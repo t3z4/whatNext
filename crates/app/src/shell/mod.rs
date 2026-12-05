@@ -654,7 +654,7 @@ mod tests {
     #[test]
     fn logic_and_ui_share_one_inbox_budget_per_frame() {
         let ctx = egui::Context::default();
-        let mut app = shell_app(&ctx);
+        let (mut app, _data_dir_guard) = shell_app(&ctx);
         let home = std::env::temp_dir().join("whatsheaven-shell-budget-test-home");
         let _ = std::fs::create_dir_all(&home);
         let count = |home: &std::path::Path| {

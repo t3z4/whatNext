@@ -306,6 +306,10 @@ mod tests {
         let _env_lock = AUTOSTART_ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
+        // This test pins the process-wide data-dir override
+        // below; hold the data-dir lock for the whole test so
+        // no parallel fixture can retarget the pin mid-flip.
+        let _data_dir_guard = backend::acquire_data_dir_lock();
         let config_home = std::env::temp_dir()
             .join(format!("whatsheaven-autostart-rollback-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&config_home);
@@ -369,6 +373,10 @@ mod tests {
     fn persist_settings_returns_the_save_error() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
+        // This test pins the process-wide data-dir override
+        // below; hold the data-dir lock for the whole test so
+        // no parallel fixture can retarget the pin mid-save.
+        let _data_dir_guard = backend::acquire_data_dir_lock();
         let temp_home = std::env::temp_dir().join("whatsheaven-persist-test-home");
         let _ = std::fs::create_dir_all(&temp_home);
         let settings_path = temp_home.join("settings.json");
