@@ -227,6 +227,12 @@ mod tests {
         let _env_lock = AUTOSTART_ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
+        // This test pins the process-wide data-dir override
+        // below; hold the data-dir lock for the whole test so
+        // no parallel fixture can retarget the pin mid-flip.
+        // The retry loop below then only guards the save
+        // itself, not the pin.
+        let _data_dir_guard = backend::acquire_data_dir_lock();
         // The autostart entry lives under the XDG config home:
         // point it at a throwaway dir, never the real home.
         let config_home = std::env::temp_dir()
