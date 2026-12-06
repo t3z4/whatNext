@@ -64,6 +64,10 @@ pub(crate) struct Args {
     /// QA hook (--community-scroll <px>): vertical scroll offset
     /// for the community home (screenshots of its lower sections).
     pub(crate) community_scroll: f32,
+    /// QA hook (--new-chat-scroll <px>): vertical scroll offset
+    /// for the new-chat picker's contact list (screenshots of the
+    /// list at a scrolled position).
+    pub(crate) new_chat_scroll: f32,
     pub(crate) pair_code: bool,
     /// QA hook (--country-picker): open the connect form's
     /// country picker (screenshots).
@@ -264,6 +268,7 @@ impl Args {
             settings_search: None,
             scroll_top: false,
             community_scroll: 0.0,
+            new_chat_scroll: 0.0,
             pair_code: false,
             country_picker: false,
             pair_form: false,
@@ -522,6 +527,15 @@ impl Args {
                     // (screenshots of its lower sections).
                     if let Some(v) = argv.get(i + 1) {
                         args.community_scroll = v.parse().unwrap_or(0.0);
+                        i += 1;
+                    }
+                }
+                "--new-chat-scroll" => {
+                    // QA hook: open the new-chat picker with its
+                    // list scrolled (screenshots of the list at a
+                    // scrolled position).
+                    if let Some(v) = argv.get(i + 1) {
+                        args.new_chat_scroll = v.parse().unwrap_or(0.0);
                         i += 1;
                     }
                 }

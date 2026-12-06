@@ -1911,11 +1911,12 @@ MenuChoice::ListPick { .. } => {
     }
 
     /// The new-chat panel's picker step: the contact search,
-    /// the New group, New contact and New community action
-    /// rows, the self-chat entry, and the merged contact list
-    /// in alphabetical sections. Clicks are reported through
-    /// the out flags and applied by the caller after the
-    /// panel has painted.
+    /// then one scroll area whose first rows are the New
+    /// group, New contact and New community action rows and
+    /// the self-chat entry, followed by the merged contact
+    /// list in alphabetical sections. Clicks are reported
+    /// through the out flags and applied by the caller after
+    /// the panel has painted.
     #[allow(clippy::too_many_arguments)]
     fn new_chat_picker_body(
         &mut self,
@@ -1944,72 +1945,38 @@ MenuChoice::ListPick { .. } => {
             lookup_username,
             retry_username_key,
         );
-        if new_chat_action_row(
-            ui,
-            t,
-            crate::icons::Icon::GroupAdd,
-            24.0,
-            &crate::i18n::t("chats.new_group"),
-        ) {
-            *open_group = true;
-        }
-        if new_chat_action_row(
-            ui,
-            t,
-            crate::icons::Icon::PersonAdd,
-            24.0,
-            &crate::i18n::t("chats.new_contact_row"),
-        ) {
-            *open_form = true;
-        }
-        // The communities trio fills its disc in the native panel: measured on
-        // the native frame, the trio's ink spans 35 px of the 58 px disc (0.60),
-        // and the vector construction spans 0.87 of its draw size, so the trio
-        // draws at 34 (ink 29.6 of the 48 pt disc, 0.62); the font glyphs draw
-        // at 24, the same 0.5-of-disc proportion the 40 pt disc carried at 20.
-        if new_chat_action_row(
-            ui,
-            t,
-            crate::icons::Icon::Communities,
-            34.0,
-            &crate::i18n::t("community.new"),
-        ) {
-            *open_community = true;
-        }
-        // A lookup in flight for a contact whose chat does not exist yet runs
-        // with the panel open; its answer (the chat opens, or the number is
-        // not on WhatsApp, or the lookup failed) lands here, above the list.
-        if self.panels.new_chat.checking.is_some() {
-            ui.add_space(SP_1);
-            crate::widgets::loading_row(
-                ui,
-                &crate::i18n::t("chats.checking_number"),
-                14.0,
-                t.text_secondary,
-            );
-        }
-        if let Some(phone) = &self.panels.new_chat.not_found {
-            ui.add_space(SP_1);
-            ui.label(
-                RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
-            );
-        }
-        if let Some(error) = &self.panels.new_chat.error {
-            ui.add_space(SP_1);
-            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-        }
-        // The self-chat entry: always present, as in the native panel. Its
-        // title is the native "@username (You)" form when the account carries
-        // a username (demo mode seeds one; the live backend model has no
-        // username field, see `App::own_username`), else the account's own
-        // name with the (You) suffix, else its own number, over the line.
+        let contacts = crate::live::filter_new_chat_contacts(
+            &self.new_chat_contacts(),
+            &self.panels.new_chat.search,
+        );
+        self.ensure_picker_abouts(&contacts);
+        // The rows' photos resolve up front, before the
+        // scroll area paints: the resolver needs the app
+        // mutably (its ensure pass starts fetches and
+        // decodes into the shared texture caches), which
+        // the paint closure cannot give it.
+        let photos: Vec<Option<egui::TextureId>> = contacts
+            .iter()
+            .map(|contact| self.new_chat_contact_photo(ui.ctx(), contact))
+            .collect();
+        // The number-lookup states the list flow paints
+        // between the action rows and the self entry,
+        // snapshotted before the area: the paint closure
+        // cannot read the app.
+        let checking = self.panels.new_chat.checking.is_some();
+        let not_found = self.panels.new_chat.not_found.clone();
+        let lookup_error = self.panels.new_chat.error.clone();
+        // The self-chat entry's title: the native "@username
+        // (You)" form when the account carries a username
+        // (demo mode seeds one; the live backend model has no
+        // username field, see `App::own_username`), else the
+        // account's own name with the (You) suffix, else its
+        // own number, over the line.
         let own_name = self.own_display_name();
         let own_username = self.own_username();
         let own_jids = self.own_jids();
         let you_suffix = crate::i18n::t("chat.you_suffix");
-        let title = if !own_username.is_empty() {
+        let self_title = if !own_username.is_empty() {
             crate::chat_list::self_chat_title("", &format!("@{own_username}"), &you_suffix)
         } else if !own_name.is_empty() {
             crate::chat_list::self_chat_title("", &own_name, &you_suffix)
@@ -2026,86 +1993,140 @@ MenuChoice::ListPick { .. } => {
             // default name for the unnamed account.
             crate::i18n::t("profile.my_default_name")
         };
-        let row = crate::widgets::list_row_std(
-            ui,
-            t,
-            ("new_chat_self", title.clone()),
-            false,
-            egui::Sense::click(),
-        );
-        crate::widgets::paint_own_avatar_new_chat(ui.painter(), row.avatar_center(), 25.0);
-        crate::widgets::paint_row_title(
-            ui,
-            &row,
-            &title,
-            crate::theme::medium(17.0),
-            rgb(t.text_primary),
-            row.rect.width() - 86.0,
-        );
-        crate::widgets::paint_row_snippet(
-            ui,
-            &row,
-            &crate::i18n::t("chats.message_yourself"),
-            egui::FontId::proportional(14.0),
-            rgb(t.text_secondary),
-            row.rect.right() - 14.0,
-        );
-        if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            *open_self = true;
+        // QA hook (--new-chat-scroll): the rig opens the
+        // picker already scrolled; applied only when the
+        // hook named an offset, so a plain run's area keeps
+        // egui's own scroll state untouched.
+        let mut area = egui::ScrollArea::vertical();
+        if self.panels.qa_new_chat_scroll > 0.0 {
+            area = area.vertical_scroll_offset(self.panels.qa_new_chat_scroll);
         }
-        let contacts = crate::live::filter_new_chat_contacts(
-            &self.new_chat_contacts(),
-            &self.panels.new_chat.search,
-        );
-        self.ensure_picker_abouts(&contacts);
-        if contacts.is_empty() {
-            ui.add_space(SP_2);
-            ui.label(
-                RichText::new(crate::i18n::t("chats.no_contacts"))
-                    .size(13.0)
-                    .color(rgb(t.text_faint)),
-            );
-            ui.add_space(SP_1);
-        } else {
-            // The rows' photos resolve up front, before the
-            // scroll area paints: the resolver needs the app
-            // mutably (its ensure pass starts fetches and
-            // decodes into the shared texture caches), which
-            // the paint closure cannot give it.
-            let photos: Vec<Option<egui::TextureId>> = contacts
-                .iter()
-                .map(|contact| self.new_chat_contact_photo(ui.ctx(), contact))
-                .collect();
-            crate::widgets::show_scroll_area_at_panel_edge(
+        crate::widgets::show_scroll_area_at_panel_edge(ui, "new_chat_contacts", area, |ui| {
+            // One scroll for the whole list: the action rows
+            // and the self-chat entry are the list's first
+            // rows, as in the native panel, so they scroll
+            // away with the contacts instead of standing over
+            // them. Only the search (and its username states)
+            // stays pinned above the area.
+            if new_chat_action_row(
                 ui,
-                "new_chat_contacts",
-                egui::ScrollArea::vertical(),
-                |ui| {
-                    // Alphabetical sections: '#' first (names
-                    // starting with a digit or symbol, including
-                    // a raw-number contact), then one section per
-                    // initial letter. The list arrives sorted by
-                    // name, so sections emerge in order.
-                    let mut section: Option<char> = None;
-                    for (contact, photo) in contacts.iter().zip(photos.iter()) {
-                        let key = new_chat_section_key(&contact.name);
-                        if section != Some(key) {
-                            section = Some(key);
-                            ui.add_space(SP_2);
-                            ui.label(
-                                RichText::new(key.to_string())
-                                    .size(13.0)
-                                    .color(rgb(t.text_secondary)),
-                            );
-                            ui.add_space(SP_1);
-                        }
-                        if new_chat_contact_row(ui, t, contact, *photo) {
-                            *picked = Some(contact.clone());
-                        }
-                    }
-                },
+                t,
+                crate::icons::Icon::GroupAdd,
+                24.0,
+                &crate::i18n::t("chats.new_group"),
+            ) {
+                *open_group = true;
+            }
+            if new_chat_action_row(
+                ui,
+                t,
+                crate::icons::Icon::PersonAdd,
+                24.0,
+                &crate::i18n::t("chats.new_contact_row"),
+            ) {
+                *open_form = true;
+            }
+            // The communities trio fills its disc in the native panel: measured on
+            // the native frame, the trio's ink spans 35 px of the 58 px disc (0.60),
+            // and the vector construction spans 0.87 of its draw size, so the trio
+            // draws at 34 (ink 29.6 of the 48 pt disc, 0.62); the font glyphs draw
+            // at 24, the same 0.5-of-disc proportion the 40 pt disc carried at 20.
+            if new_chat_action_row(
+                ui,
+                t,
+                crate::icons::Icon::Communities,
+                34.0,
+                &crate::i18n::t("community.new"),
+            ) {
+                *open_community = true;
+            }
+            // A lookup in flight for a contact whose chat does not exist yet runs
+            // with the panel open; its answer (the chat opens, or the number is
+            // not on WhatsApp, or the lookup failed) lands here, in the list
+            // flow between the action rows and the self entry.
+            if checking {
+                ui.add_space(SP_1);
+                crate::widgets::loading_row(
+                    ui,
+                    &crate::i18n::t("chats.checking_number"),
+                    14.0,
+                    t.text_secondary,
+                );
+            }
+            if let Some(phone) = &not_found {
+                ui.add_space(SP_1);
+                ui.label(
+                    RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
+                        .size(12.0)
+                        .color(rgb(t.text_secondary)),
+                );
+            }
+            if let Some(error) = &lookup_error {
+                ui.add_space(SP_1);
+                ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+            }
+            // The self-chat entry: always present, as in the
+            // native panel.
+            let row = crate::widgets::list_row_std(
+                ui,
+                t,
+                ("new_chat_self", self_title.clone()),
+                false,
+                egui::Sense::click(),
             );
-        }
+            crate::widgets::paint_own_avatar_new_chat(ui.painter(), row.avatar_center(), 25.0);
+            crate::widgets::paint_row_title(
+                ui,
+                &row,
+                &self_title,
+                crate::theme::medium(17.0),
+                rgb(t.text_primary),
+                row.rect.width() - 86.0,
+            );
+            crate::widgets::paint_row_snippet(
+                ui,
+                &row,
+                &crate::i18n::t("chats.message_yourself"),
+                egui::FontId::proportional(14.0),
+                rgb(t.text_secondary),
+                row.rect.right() - 14.0,
+            );
+            if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                *open_self = true;
+            }
+            if contacts.is_empty() {
+                ui.add_space(SP_2);
+                ui.label(
+                    RichText::new(crate::i18n::t("chats.no_contacts"))
+                        .size(13.0)
+                        .color(rgb(t.text_faint)),
+                );
+                ui.add_space(SP_1);
+            } else {
+                // Alphabetical sections: '#' first (names
+                // starting with a digit or symbol, including
+                // a raw-number contact), then one section per
+                // initial letter. The list arrives sorted by
+                // name, so sections emerge in order.
+                let mut section: Option<char> = None;
+                for (contact, photo) in contacts.iter().zip(photos.iter()) {
+                    let key = new_chat_section_key(&contact.name);
+                    if section != Some(key) {
+                        section = Some(key);
+                        ui.add_space(SP_2);
+                        ui.label(
+                            RichText::new(key.to_string())
+                                .size(13.0)
+                                .color(rgb(t.text_secondary)),
+                        );
+                        ui.add_space(SP_1);
+                    }
+                    if new_chat_contact_row(ui, t, contact, *photo) {
+                        *picked = Some(contact.clone());
+                    }
+                }
+            }
+        });
     }
 
     /// The new-chat panel's dialpad step: a number input with
