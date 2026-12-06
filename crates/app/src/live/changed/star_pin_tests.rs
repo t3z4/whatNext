@@ -446,32 +446,35 @@ pub(super) fn delete_for_me_removes_and_sends() {
     );
 }
 
-/// The context menu's delete rows ask
-/// first. Requesting a delete for everyone parks the
-/// confirmation and performs nothing: the message stands
-/// undeleted and no command leaves until the modal's
-/// confirm dispatches the parked action.
+/// The context menu's delete rows open the
+/// DeleteForms choice dialog, the deletion's only
+/// confirmation step: parking the dialog performs
+/// nothing, and picking the everyone form in it is what
+/// deletes. The pick recomputes eligibility, so this
+/// test parks the account as a group admin, the state
+/// the menu required to offer the form at all.
 #[test]
-pub(super) fn delete_for_everyone_asks_before_it_deletes() {
+pub(super) fn delete_for_everyone_pick_performs_the_delete() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
     let mid = open_message(&mut app, &tx, &ctx, alice_group_message());
     let _ = sent_commands(&cmd_rx);
-    app.request_delete_message(mid, true);
-    assert_eq!(
-        app.shell.ui_confirm,
-        Some(crate::state::UiConfirm::DeleteMessageEveryone { msg_id: mid }),
-        "the ask parks the everyone confirmation"
-    );
+    let chat_id = app.chatlist.selected_chat;
+    app.panels.groups.own_admin.insert(chat_id, true);
+    app.conversation.menu_choice = Some(crate::state::MenuChoice::DeleteForms {
+        msg_id: mid,
+        chat_id,
+        everyone: true,
+        for_me: true,
+    });
     assert!(
         app.conversation.conversation.iter().find(|m| m.id == mid).is_some_and(|m| !m.deleted),
-        "nothing is deleted before the confirm"
+        "nothing is deleted before the pick"
     );
-    assert!(sent_commands(&cmd_rx).is_empty(), "no command leaves before the confirm");
-    app.execute_ui_confirm(&ctx);
-    assert!(app.shell.ui_confirm.is_none(), "the confirmation is consumed");
+    assert!(sent_commands(&cmd_rx).is_empty(), "no command leaves before the pick");
+    app.apply_delete_pick(mid, chat_id, true);
     assert!(
         app.conversation.conversation.iter().find(|m| m.id == mid).is_some_and(|m| m.deleted),
-        "the confirm performs the deletion"
+        "the pick performs the deletion"
     );
     let sent = sent_commands(&cmd_rx);
     assert!(
@@ -479,34 +482,34 @@ pub(super) fn delete_for_everyone_asks_before_it_deletes() {
             c,
             BackendCommand::RevokeMessage { message_id, .. } if message_id == "g1"
         )),
-        "the confirm sends the revoke: {sent:?}"
+        "the pick sends the revoke: {sent:?}"
     );
 }
 
-/// The same ask-first discipline on the
-/// for-me form, collapsed row and flyout alike: the
-/// request parks its confirmation, and only the confirm
+/// The same one-step discipline on the for-me form:
+/// the parked dialog performs nothing, and the pick
 /// removes the message and sends the command.
 #[test]
-pub(super) fn delete_for_me_asks_before_it_deletes() {
+pub(super) fn delete_for_me_pick_performs_the_delete() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
     let mid = open_message(&mut app, &tx, &ctx, alice_group_message());
     let _ = sent_commands(&cmd_rx);
-    app.request_delete_message(mid, false);
-    assert_eq!(
-        app.shell.ui_confirm,
-        Some(crate::state::UiConfirm::DeleteMessageForMe { msg_id: mid }),
-        "the ask parks the for-me confirmation"
-    );
+    let chat_id = app.chatlist.selected_chat;
+    app.conversation.menu_choice = Some(crate::state::MenuChoice::DeleteForms {
+        msg_id: mid,
+        chat_id,
+        everyone: true,
+        for_me: true,
+    });
     assert!(
         app.conversation.conversation.iter().any(|m| m.id == mid),
-        "the message stands before the confirm"
+        "the message stands before the pick"
     );
-    assert!(sent_commands(&cmd_rx).is_empty(), "no command leaves before the confirm");
-    app.execute_ui_confirm(&ctx);
+    assert!(sent_commands(&cmd_rx).is_empty(), "no command leaves before the pick");
+    app.apply_delete_pick(mid, chat_id, false);
     assert!(
         app.conversation.conversation.iter().all(|m| m.id != mid),
-        "the confirm removes the message"
+        "the pick removes the message"
     );
     let sent = sent_commands(&cmd_rx);
     assert!(
@@ -514,7 +517,7 @@ pub(super) fn delete_for_me_asks_before_it_deletes() {
             c,
             BackendCommand::DeleteMessageForMe { message_id, .. } if message_id == "g1"
         )),
-        "the confirm sends the delete-for-me command: {sent:?}"
+        "the pick sends the delete-for-me command: {sent:?}"
     );
 }
 

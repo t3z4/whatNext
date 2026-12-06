@@ -162,7 +162,6 @@
 "privacy.status_shared_count" = "Only share with {count} contacts"
 "privacy.blocked_none_value" = "None"
 "privacy.exceptions_title" = "Replace the exception list?"
-"privacy.exceptions_body" = "{name} is set to \"My contacts except…\", with a list of people chosen on your phone. Changing it here replaces that list with a plain audience, and whatNext cannot restore the list."
 "privacy.exceptions_confirm" = "Replace"
 
 # ---- settings: plugins ----

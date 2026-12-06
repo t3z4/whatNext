@@ -381,7 +381,7 @@ pub(super) fn members_section(
                 }
                 Some(MemberAction::Remove(address, name)) => {
                     app.shell.ui_confirm =
-                        Some(UiConfirm::RemoveMember { chat_id: chat.id, address, name });
+                        Some(UiConfirm::RemoveMember { chat_id: chat.id, address, name, group: chat.title.clone() });
                 }
                 None => {}
             }

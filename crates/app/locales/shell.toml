@@ -38,7 +38,7 @@
 "account.quit" = "Quit"
 "account.connection" = "Connection"
 "account.log_out_title" = "Log out?"
-"account.log_out_body" = "This computer will be unlinked from your WhatsApp account and its sign-in data will be deleted. The chats saved on this computer stay in the local archive, and you can link again at any time."
+"account.log_out_body" = "Do you want to log out?"
 
 # ---- crash banner ----
 "crash.title" = "whatNext crashed last time"

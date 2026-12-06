@@ -326,15 +326,15 @@ impl App {
                         }
                     }
                     // One direct Delete row, the official
-                    // client's shape: when both delete forms
-                    // apply, the row closes the menu and the
-                    // follow-up dialog (draw_menu_choice)
-                    // names each form, and picking one
-                    // performs it. When only one form
-                    // exists, the row names it and ends in
-                    // the house confirmation modal: the row
-                    // asks, the modal's confirm button
-                    // deletes.
+                    // client's shape: the row closes the menu
+                    // and the follow-up dialog (draw_menu_choice)
+                    // names each applicable form, and picking
+                    // one performs it. That dialog is the
+                    // deletion's only confirmation step: when
+                    // both forms apply the row is the plain
+                    // Delete row, and when only one form exists
+                    // the row names it, but either way the pick
+                    // in the dialog is what deletes.
                     let can_delete_everyone = mine || admin_can_delete;
                     let can_delete_for_me = !in_channel;
                     if can_delete_everyone && can_delete_for_me {
@@ -346,11 +346,7 @@ impl App {
                         )
                         .clicked()
                         {
-                            self.conversation.menu_choice =
-                                Some(crate::state::MenuChoice::DeleteForms {
-                                    msg_id: msg.id,
-                                    chat_id: self.chatlist.selected_chat,
-                                });
+                            self.open_delete_forms(msg.id, true, true);
                             close = true;
                         }
                     } else if can_delete_everyone
@@ -362,7 +358,7 @@ impl App {
                         )
                         .clicked()
                     {
-                        self.request_delete_message(msg.id, true);
+                        self.open_delete_forms(msg.id, true, false);
                         close = true;
                     } else if can_delete_for_me
                         && crate::widgets::menu_item_danger(
@@ -373,7 +369,7 @@ impl App {
                         )
                         .clicked()
                     {
-                        self.request_delete_message(msg.id, false);
+                        self.open_delete_forms(msg.id, false, true);
                         close = true;
                     }
                     if mine
@@ -607,6 +603,53 @@ impl App {
     /// Cancel and the dim around the card walk away. It
     /// wears the confirmation modal's frame language (dim,
     /// elevated card) because it carries the same weight.
+    /// Parks the DeleteForms choice dialog for one message,
+    /// bound to the chat the menu opened in. The dialog is
+    /// the deletion's only confirmation step: picking one of
+    /// its forms performs it (see `apply_delete_pick`).
+    pub(crate) fn open_delete_forms(&mut self, msg_id: u64, everyone: bool, for_me: bool) {
+        self.conversation.menu_choice = Some(crate::state::MenuChoice::DeleteForms {
+            msg_id,
+            chat_id: self.chatlist.selected_chat,
+            everyone,
+            for_me,
+        });
+    }
+
+    /// Performs the delete form the DeleteForms choice dialog
+    /// picked. That dialog is the deletion's only confirmation
+    /// step, the native shape: the menu's Delete row opens it
+    /// and picking a form performs it, with no second modal
+    /// behind the pick. The pick stays bound to the chat the
+    /// dialog opened in, and the everyone form recomputes its
+    /// eligibility at pick time with the menu's own rule, so a
+    /// pick after a chat switch, or after the account's admin
+    /// status was revoked while the dialog was parked,
+    /// dispatches nothing.
+    pub(crate) fn apply_delete_pick(&mut self, msg_id: u64, chat_id: u64, everyone: bool) {
+        if chat_id != self.chatlist.selected_chat {
+            return;
+        }
+        if everyone {
+            let eligible = self
+                .conversation
+                .conversation
+                .iter()
+                .find(|m| m.id == msg_id)
+                .is_some_and(|m| {
+                    let mine = m.sender.is_none();
+                    mine || (!mine
+                        && self.live_jid(chat_id).is_some_and(|j| j.ends_with("@g.us"))
+                        && self.panels.groups.own_admin.get(&chat_id) == Some(&true))
+                });
+            if eligible {
+                self.delete_for_everyone(msg_id);
+            }
+        } else {
+            self.delete_for_me(msg_id);
+        }
+    }
+
     pub(crate) fn draw_menu_choice(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
         // Snapshot the choice while it is open, like the other
@@ -691,30 +734,36 @@ impl App {
                         _ => 280.0,
                     });
                     ui.add_enabled_ui(!exiting, |ui| match choice {
-                        crate::state::MenuChoice::DeleteForms { .. } => {
+                        crate::state::MenuChoice::DeleteForms { everyone, for_me, .. } => {
                             ui.label(
                                 RichText::new(crate::i18n::t("menu.delete_title"))
                                     .size(15.0)
                                     .strong(),
                             );
                             ui.add_space(SP_2);
-                            if crate::widgets::menu_item_danger(
-                                ui,
-                                t,
-                                crate::icons::Icon::Delete,
-                                &crate::i18n::t("menu.delete_for_everyone"),
-                            )
-                            .clicked()
+                            // Native marks only the for-everyone
+                            // form destructive; the for-me form
+                            // takes the plain row treatment.
+                            if everyone
+                                && crate::widgets::menu_item_danger(
+                                    ui,
+                                    t,
+                                    crate::icons::Icon::Delete,
+                                    &crate::i18n::t("menu.delete_for_everyone"),
+                                )
+                                .clicked()
                             {
                                 delete_pick = Some(true);
                             }
-                            if crate::widgets::menu_item_danger(
-                                ui,
-                                t,
-                                crate::icons::Icon::Delete,
-                                &crate::i18n::t("menu.delete_for_me"),
-                            )
-                            .clicked()
+                            if for_me
+                                && crate::widgets::menu_item_icon(
+                                    ui,
+                                    t,
+                                    Some(crate::icons::Icon::Delete),
+                                    &crate::i18n::t("menu.delete_for_me"),
+                                    None,
+                                )
+                                .clicked()
                             {
                                 delete_pick = Some(false);
                             }
@@ -781,43 +830,10 @@ MenuChoice::ListPick { .. } => {
                 });
             });
         match choice {
-            crate::state::MenuChoice::DeleteForms { msg_id, chat_id } => {
+            crate::state::MenuChoice::DeleteForms { msg_id, chat_id, .. } => {
                 if let Some(everyone) = delete_pick {
                     self.conversation.menu_choice = None;
-                    // Bound to the chat the dialog opened in:
-                    // a pick after a chat switch dispatches
-                    // nothing instead of aiming this message's
-                    // id at the new chat.
-                    if chat_id == self.chatlist.selected_chat {
-                        if everyone {
-                            // Eligibility is recomputed at pick
-                            // time with the menu's own rule: if
-                            // the account's admin status was
-                            // revoked while the dialog was parked,
-                            // the everyone form dispatches
-                            // nothing instead of a revoke the
-                            // account no longer holds.
-                            let eligible = self
-                                .conversation
-                                .conversation
-                                .iter()
-                                .find(|m| m.id == msg_id)
-                                .is_some_and(|m| {
-                                    let mine = m.sender.is_none();
-                                    mine || (!mine
-                                        && self
-                                            .live_jid(chat_id)
-                                            .is_some_and(|j| j.ends_with("@g.us"))
-                                        && self.panels.groups.own_admin.get(&chat_id)
-                                            == Some(&true))
-                                });
-                            if eligible {
-                                self.delete_for_everyone(msg_id);
-                            }
-                        } else {
-                            self.delete_for_me(msg_id);
-                        }
-                    }
+                    self.apply_delete_pick(msg_id, chat_id, everyone);
                 } else if cancel {
                     self.conversation.menu_choice = None;
                 }
@@ -2510,7 +2526,12 @@ mod tests {
         assert_eq!(app.conversation.bubble_menu, None, "the menu closed");
         assert_eq!(
             app.conversation.menu_choice,
-            Some(crate::state::MenuChoice::DeleteForms { msg_id: 4244, chat_id }),
+            Some(crate::state::MenuChoice::DeleteForms {
+                msg_id: 4244,
+                chat_id,
+                everyone: true,
+                for_me: true
+            }),
             "the choice dialog is parked"
         );
 

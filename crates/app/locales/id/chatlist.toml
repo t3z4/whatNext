@@ -88,7 +88,6 @@
 "labels.color" = "Warna"
 "labels.empty" = "Belum ada label. Label menjaga chat dan pesan tetap teratur, tersinkron di semua perangkat Anda."
 "labels.delete_title" = "Hapus label?"
-"labels.delete_body" = "Label {name} dan tandanya pada chat dan pesan akan dihapus di setiap perangkat. Tindakan ini tidak dapat dibatalkan dari sini."
 "labels.deleted" = "Label dihapus"
 "labels.clear_filter" = "Hapus filter label"
 "labels.menu" = "Label"
