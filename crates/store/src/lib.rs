@@ -507,6 +507,21 @@ impl Store {
         self.write_commits.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// Test support for other crates' tests: runs one raw
+    /// SQL batch against the archive so a downstream test can
+    /// put the store into a state its public writers cannot
+    /// produce (a corrupt message payload, a missing table)
+    /// and watch the code under test react to the resulting
+    /// read or write failure. No production code calls this.
+    ///
+    /// # Errors
+    /// [`StoreError`] on SQLite failures.
+    #[doc(hidden)]
+    pub fn test_support_execute(&self, sql: &str) -> Result<(), StoreError> {
+        self.conn.execute_batch(sql)?;
+        Ok(())
+    }
+
     /// Records one issued write commit unit (see
     /// [`Store::write_commit_count`]).
     fn note_write_commit(&self) {

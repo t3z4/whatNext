@@ -201,6 +201,7 @@ include!("gather_toggles_tests.rs");
 include!("profile_settings_tests.rs");
 include!("unread_history_tests.rs");
 include!("flush_preview_tests.rs");
+include!("flush_failure_tests.rs");
 include!("dispatch_session_tests.rs");
 include!("call_controls_tests.rs");
 include!("catalog_media_tests.rs");

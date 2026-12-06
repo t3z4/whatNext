@@ -455,6 +455,36 @@ fn queued_events_apply_only_after_the_snapshot_is_fully_installed() {
     );
 }
 
+/// Audit C-8: every other section of the archive snapshot
+/// records a load failure in the snapshot's problems list;
+/// a failed call-history read must do the same instead of
+/// silently yielding an empty history.
+#[test]
+fn snapshot_records_a_call_history_load_failure_in_its_problems() {
+    let store = store::Store::open_in_memory().unwrap();
+    store
+        .record_call(&backend::CallRecord {
+            id: 0,
+            call_id: "call-1".to_owned(),
+            chat_jid: CHAT_JID.to_owned(),
+            video: false,
+            outgoing: false,
+            missed: true,
+            duration_secs: 0,
+            started_at: 1_700_000_000,
+        })
+        .unwrap();
+    store.test_support_execute("DROP TABLE calls").unwrap();
+    assert!(store.call_history().is_err(), "control: the call history read really fails");
+    let load = load_archive_snapshot(store);
+    assert!(load.call_records.is_empty(), "a failed read still yields an empty history");
+    assert!(
+        load.problems.iter().any(|problem| problem.contains("call history")),
+        "the failure is recorded in the snapshot problems, got: {:?}",
+        load.problems
+    );
+}
+
 #[test]
 pub(super) fn a_logout_on_a_dead_channel_leaves_the_session_untouched() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
