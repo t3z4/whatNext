@@ -201,7 +201,7 @@ Actions, changed-state adoption and the message mirror:
 | `actions.rs` | chat actions from menus and panels: favorites, clear/delete, mute durations, contact cards, channel paging, the new-chat lookup | `apply_chat_action`, `apply_favorite`, `open_channel`, `fetch_channel_page` |
 | `actions/username_lookup.rs` | the new-chat picker's username lookup dispatch | `start_username_lookup` |
 | `favorites.rs` | favorite toggles in live mode: outbound dispatch and rollback of a refused toggle | `begin_favorite_toggle`, `restore_favorite_action` |
-| `readmarks.rs` | mark-as-read actions (one chat, all chats) | `mark_chat_read`, `mark_all_chats_read` |
+| `readmarks.rs` | mark-as-read action (one chat) | `mark_chat_read` |
 | `changed/mod.rs` | server-reported chat and message state adoption: module root | the `changed/` files below |
 | `changed/chat_state.rs` | the `apply_*_changed` family and its shared write-through, read-state adoption | `apply_mute_changed`, `apply_pin_changed`, `apply_archive_changed`, `apply_chat_read_changed` |
 | `changed/deletion.rs` | deletion adoption: deleted and cleared chats, delete-for-me, and the restores | `apply_chat_deleted`, `apply_chat_cleared`, `apply_message_deleted_for_me`, `restore_chat_action` |

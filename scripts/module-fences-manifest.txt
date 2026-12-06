@@ -254,6 +254,7 @@ statefield ChatListState keep_archived
 statefield ChatListState pending_community
 statefield ChatListState pending_select_chat
 statefield ChatListState preview_sources
+statefield ChatListState qa_list_menu
 statefield ChatListState qa_scroll_to
 statefield ChatListState qa_scroll_top
 statefield ChatListState search

@@ -136,6 +136,9 @@ pub(crate) struct Args {
     /// QA hook (--row-menu): open the first chat's row
     /// context menu over the chat list (screenshots).
     pub(crate) row_menu: bool,
+    /// QA hook (--list-menu): open the chat list's kebab
+    /// menu over the chat list (screenshots).
+    pub(crate) list_menu: bool,
     /// QA hook (--reaction-picker): open the reaction pill
     /// on the open conversation's last message (screenshots).
     pub(crate) reaction_picker: bool,
@@ -289,6 +292,7 @@ impl Args {
             chat_lock: false,
             header_menu: false,
             row_menu: false,
+            list_menu: false,
             reaction_picker: false,
             message_info: false,
             message_menu: false,
@@ -633,9 +637,10 @@ impl Args {
                 "--own-business-editor" => {
                     args.own_business_editor = true;
                 }
-                "--header-menu" | "--row-menu" => {
+                "--header-menu" | "--row-menu" | "--list-menu" => {
                     args.header_menu |= argv[i] == "--header-menu";
                     args.row_menu |= argv[i] == "--row-menu";
+                    args.list_menu |= argv[i] == "--list-menu";
                 }
                 "--reaction-picker" => {
                     args.reaction_picker = true;

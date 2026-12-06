@@ -209,6 +209,7 @@ impl App {
                 header_menu_open: args.header_menu,
                 labels_menu_open: args.labels_menu,
                 qa_row_menu: args.row_menu,
+                qa_list_menu: args.list_menu,
             },
             conversation: ConversationState {
                 conversation,
