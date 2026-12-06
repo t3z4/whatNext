@@ -56,6 +56,13 @@ cognitive_complexity = "deny"
 # the same aarch64 build (about 21 percent, versus about 43
 # percent for full opt-level 3 in the November measurement's
 # terms). Cold code stays at "z".
+# Profile-guided optimization (scripts/pgo-release-build.sh, wired
+# into the Linux job of .github/workflows/build.yml) retrains a
+# profile from the drain + search benches on every release build
+# and passes it with -Cprofile-use; the profile itself is never
+# checked in. Re-validated on aarch64: drain -4..-6%,
+# filter_chats -13%; the x86_64 runner retrains its own profile
+# per build, so no x86_64 number is claimed here.
 opt-level = "z"
 # Fat LTO over thin: whole-program optimisation across every crate,
 # for a smaller and faster binary at the cost of a slower link.
