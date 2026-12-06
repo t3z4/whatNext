@@ -78,11 +78,20 @@ jobs:
       - name: Rust toolchain (stable)
         uses: dtolnay/rust-toolchain@stable
 
+      - name: LLVM tools (llvm-profdata, for the PGO merge)
+        run: rustup component add llvm-tools-preview
+
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Build
-        run: cargo build --release -p app
+      # PGO release build: scripts/pgo-release-build.sh trains a
+      # fresh profile from the drain + search benches and builds
+      # the app against it (see the script header for the recipe
+      # and the measured gains). The Windows and macOS jobs still
+      # build the plain release profile; wiring them to the same
+      # script is follow-up work, not part of this change.
+      - name: Build (PGO)
+        run: bash scripts/pgo-release-build.sh
 
       - name: Package (binary, RPM, and .deb)
         shell: bash

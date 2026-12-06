@@ -13,6 +13,14 @@ versioning.
   (binary, data directory, keyring services) all carry the new
   name. WhatsHeaven starts from a fresh data directory and does
   not import WhatsHaven data; existing users re-link.
+- Release builds on Linux x86_64 now use profile-guided
+  optimization: every release build retrains a profile from the
+  in-tree drain and search benchmarks and builds the app against
+  it (scripts/pgo-release-build.sh). Measured on aarch64 during
+  re-validation: drain upsert 4-6% faster, chat search
+  (filter_chats) 13% faster, with startup and frame times also
+  improving and memory flat. The Windows and macOS release builds
+  are unchanged for now.
 
 ## [1.0.0] - 2026-12-01
 
