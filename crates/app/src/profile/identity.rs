@@ -93,7 +93,7 @@ pub(super) fn username_line(ui: &mut egui::Ui, t: Tokens, username: &str) {
 /// discloses it), then the saved-contact phone form. A LID's
 /// own digits are never printed as a number: an unresolved
 /// LID shows no line rather than a fake one.
-pub(super) fn contact_number_line(app: &App, jid: &str) -> Option<String> {
+pub(crate) fn contact_number_line(app: &App, jid: &str) -> Option<String> {
     fn user_of(j: &str) -> &str {
         j.split(['@', ':']).next().unwrap_or(j)
     }

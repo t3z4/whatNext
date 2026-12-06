@@ -12,7 +12,7 @@ use super::UpdateState;
 /// Service handles, partitioned out of the root `App` struct at
 /// modularization step 3a.
 pub(crate) struct Services {
-    /// The egui context, kept so the account modal can start live
+    /// The egui context, kept so the account popup can start live
     /// mode (the backend wake hook needs it) after startup.
     pub(crate) egui_ctx: Option<egui::Context>,
     /// Whether whatNext stays resident in the system tray when
