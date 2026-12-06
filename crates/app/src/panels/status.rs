@@ -4082,8 +4082,7 @@ mod tests {
                 .min()
                 .unwrap_or(std::time::Duration::MAX);
             assert!(
-                app.panels.updates.viewer.is_none()
-                    || delay != std::time::Duration::MAX,
+                app.panels.updates.viewer.is_none() || delay != std::time::Duration::MAX,
                 "frame {frames} at {time:.2}s asked for no repaint, the live loop stalls here"
             );
             if delay == std::time::Duration::MAX {
