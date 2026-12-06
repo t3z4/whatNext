@@ -527,24 +527,32 @@ impl Store {
     /// (schema v14), in id order.
     ///
     /// # Errors
-    /// [`StoreError`] on SQLite failures.
+    /// [`StoreError`] on SQLite failures or a stored keywords
+    /// value that is not the JSON array
+    /// [`Store::set_quick_reply`] wrote. Corrupt keywords are
+    /// a loud failure, never a silent empty list: treating
+    /// them as empty would let a later round-trip overwrite
+    /// the stored list with the emptied one.
     pub fn quick_replies(&self) -> Result<Vec<backend::LiveQuickReply>, StoreError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, shortcut, message, keywords, count FROM quick_replies ORDER BY id",
         )?;
         let rows = stmt.query_map([], |row| {
-            let keywords_json: String = row.get(3)?;
-            Ok(backend::LiveQuickReply {
-                id: row.get(0)?,
-                shortcut: row.get(1)?,
-                message: row.get(2)?,
-                keywords: serde_json::from_str(&keywords_json).unwrap_or_default(),
-                count: row.get(4)?,
-            })
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, i32>(4)?,
+            ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            out.push(row?);
+            let (id, shortcut, message, keywords_json, count) = row?;
+            let keywords: Vec<String> = serde_json::from_str(&keywords_json).map_err(|e| {
+                StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+            })?;
+            out.push(backend::LiveQuickReply { id, shortcut, message, keywords, count });
         }
         Ok(out)
     }
