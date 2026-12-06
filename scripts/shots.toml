@@ -36,7 +36,7 @@ flags = [
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",    "--calls-join-link-preview", "--profile",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--gallery", "--media-hub", "--media-hub-search",
-    "--media-hub-select", "--picker", "--stage", "--editor",
+    "--media-hub-select", "--picker", "--sticker-pack", "--stage", "--editor",
     "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
 ]
@@ -469,6 +469,20 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--picker", "stickers"]
 notes = "The composer's sticker picker open."
+
+[[scenario]]
+name = "conversation-sticker"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "15"]
+notes = "The open conversation located at its sticker message (the fifteenth demo message)."
+
+[[scenario]]
+name = "sticker-pack-view"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--sticker-pack"]
+notes = "The sticker pack view open on the first local pack (the bundled default pack the picker ensures)."
 
 [[scenario]]
 name = "stage-document"

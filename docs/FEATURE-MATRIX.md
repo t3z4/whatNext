@@ -149,7 +149,7 @@ live session.
 | Feature | Crate | Notes |
 |---|---|---|
 | Chat Export | `crates/features/export-chat` | Export the open chat as Markdown, or as a ZIP with its media attachments and a manifest |
-| Stickers | `crates/features/stickers` | Sticker packs in the media picker, plus the synced Favorites and Recents sections above them (favorites and recent removals from the account's app-state sync, persisted in the archive, resolved against the references archived with the messages that carried them, fetched by reference and sent as stickers) |
+| Stickers | `crates/features/stickers` | Sticker packs in the media picker, plus the synced Favorites and Recents sections above them (favorites and recent removals from the account's app-state sync, persisted in the archive, resolved against the references archived with the messages that carried them, fetched by reference and sent as stickers), plus the sticker pack view: clicking a loaded sticker bubble (or a picker pack header) opens the pack page (pack name, sticker count and full grid with the tapped sticker highlighted when it matches a local pack file, a grid tap sending that sticker); a received sticker carries no pack name or publisher in the data model, so a sticker in no local pack opens on itself, with its synced-favorite state shown when the sync data carries it and no pack header invented |
 
 Plugin-era bookkeeping files are no longer read. A stored
 settings document from an older build loads with its retired

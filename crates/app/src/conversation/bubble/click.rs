@@ -89,9 +89,12 @@ pub(super) fn click_action(
                     .then_some(BubbleAction::Download(msg.id))
             })
         }
-        MessageKind::Sticker if media.sticker_tile == crate::media::PhotoTile::Failed => {
-            Some(BubbleAction::RetrySticker(msg.id))
-        }
+        MessageKind::Sticker => sticker_click_action(
+            media.sticker_tile,
+            media.view_once,
+            media.view_once_opened,
+            msg.id,
+        ),
         MessageKind::Location { latitude, longitude, .. } => {
             Some(BubbleAction::OpenLocation(latitude, longitude))
         }
@@ -356,6 +359,28 @@ pub(super) fn click_action(
     }
 }
 
+/// What a primary click on a sticker bubble asks for, decided
+/// from the tile state alone so the dispatch is testable
+/// without a window: a failed tile retries its fetch (the
+/// retry gesture the tile has always had), an opened
+/// view-once sticker is a receipt rather than artwork and
+/// opens nothing, and every other sticker opens its pack
+/// view, the native tap on a sticker.
+pub(super) fn sticker_click_action(
+    tile: crate::media::PhotoTile,
+    view_once: bool,
+    view_once_opened: bool,
+    id: u64,
+) -> Option<BubbleAction> {
+    if tile == crate::media::PhotoTile::Failed {
+        return Some(BubbleAction::RetrySticker(id));
+    }
+    if view_once && view_once_opened {
+        return None;
+    }
+    Some(BubbleAction::OpenStickerPack(id))
+}
+
 /// Opens a sender-controlled external target (an event's
 /// join link, a template button's link or call target) in
 /// the system opener, on the user's own click only, when
@@ -369,5 +394,54 @@ pub(crate) fn open_external_target(target: &str) {
     };
     if matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "tel") {
         let _ = open::that(target);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sticker_click_opens_the_pack_view_for_a_loaded_sticker() {
+        // Real, Loading and Idle tiles are all the sticker
+        // itself (loaded, or on its way): the tap opens the
+        // pack view instead of falling through to nothing, the
+        // dead click the audit seeded.
+        for tile in [
+            crate::media::PhotoTile::Real,
+            crate::media::PhotoTile::Loading,
+            crate::media::PhotoTile::Idle,
+        ] {
+            assert_eq!(
+                sticker_click_action(tile, false, false, 7),
+                Some(BubbleAction::OpenStickerPack(7)),
+                "tile {tile:?} opens the pack view"
+            );
+        }
+    }
+
+    #[test]
+    fn sticker_click_keeps_the_failed_tile_retry_exactly() {
+        assert_eq!(
+            sticker_click_action(crate::media::PhotoTile::Failed, false, false, 7),
+            Some(BubbleAction::RetrySticker(7))
+        );
+        // The retry wins even on a view-once sticker: a failed
+        // fetch is the tile's state, not its receipt.
+        assert_eq!(
+            sticker_click_action(crate::media::PhotoTile::Failed, true, true, 7),
+            Some(BubbleAction::RetrySticker(7))
+        );
+    }
+
+    #[test]
+    fn sticker_click_opens_nothing_for_an_opened_view_once_receipt() {
+        assert_eq!(sticker_click_action(crate::media::PhotoTile::Real, true, true, 7), None);
+        // An unopened view-once sticker still opens the view:
+        // only the spent receipt is inert.
+        assert_eq!(
+            sticker_click_action(crate::media::PhotoTile::Real, true, false, 7),
+            Some(BubbleAction::OpenStickerPack(7))
+        );
     }
 }

@@ -86,6 +86,10 @@ pub(crate) enum BubbleAction {
     /// Retry this sticker's failed display fetch (clicking the
     /// failed sticker tile is its retry gesture).
     RetrySticker(u64),
+    /// Open the sticker pack view for this sticker message
+    /// (clicking a loaded sticker tile is its info gesture,
+    /// the native client's tap on a sticker).
+    OpenStickerPack(u64),
     /// Open this location's coordinates externally (the system
     /// browser at the map).
     OpenLocation(f64, f64),

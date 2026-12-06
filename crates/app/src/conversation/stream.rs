@@ -1407,6 +1407,9 @@ impl App {
                 BubbleAction::RetrySticker(id) => {
                     self.retry_sticker_fetch(id);
                 }
+                BubbleAction::OpenStickerPack(id) => {
+                    self.open_sticker_pack_view(id);
+                }
                 BubbleAction::OpenLocation(latitude, longitude) => {
                     // The card opens the coordinates in the
                     // system browser at the map: the same
