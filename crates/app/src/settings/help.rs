@@ -96,24 +96,22 @@ impl App {
             }
         });
         ui.add_space(SP_4);
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                let width = (ui.available_width() - 56.0).clamp(280.0, 720.0);
-                let offset = ((ui.available_width() - width) / 2.0).max(0.0);
-                ui.horizontal(|ui| {
-                    ui.add_space(offset);
-                    ui.vertical(|ui| {
-                        ui.set_width(width);
-                        if let Some(sub) = sub {
-                            self.help_sub_body(ui, t, sub);
-                        } else {
-                            self.help_index_body(ui, t);
-                        }
-                    });
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            let width = (ui.available_width() - 56.0).clamp(280.0, 720.0);
+            let offset = ((ui.available_width() - width) / 2.0).max(0.0);
+            ui.horizontal(|ui| {
+                ui.add_space(offset);
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    if let Some(sub) = sub {
+                        self.help_sub_body(ui, t, sub);
+                    } else {
+                        self.help_index_body(ui, t);
+                    }
                 });
-                ui.add_space(SP_4);
             });
+            ui.add_space(SP_4);
+        });
     }
 
     /// One sub-page in the single-pane presentation: its
@@ -378,9 +376,8 @@ impl App {
         let repo_url = format!("https://github.com/{repo}");
         let link_text = format!("github.com/{repo}");
         let title_w = text_w(ui, "GitHub", 15.0);
-        let control_w = crate::icons::SIZE_ROW
-            + ui.spacing().item_spacing.x
-            + text_w(ui, &link_text, 15.0);
+        let control_w =
+            crate::icons::SIZE_ROW + ui.spacing().item_spacing.x + text_w(ui, &link_text, 15.0);
         let mark = crate::widgets::github_texture(ui.ctx(), t);
         let control = |ui: &mut egui::Ui| {
             if let Some(tex) = mark {
