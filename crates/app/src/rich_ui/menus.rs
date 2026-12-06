@@ -1241,7 +1241,6 @@ MenuChoice::ListPick { .. } => {
             ctx,
             "message_info",
             self.conversation.message_info_id.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
