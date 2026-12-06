@@ -51,6 +51,28 @@ pub fn show_scroll_area<R>(
     show_boosted(ui, id, area.id_salt(salt), |area, ui| area.show(ui, contents))
 }
 
+/// The contents-inset counterpart of [`show_scroll_area`]:
+/// the area keeps its full width, so its floating bar
+/// keeps the area's own right edge, while the contents
+/// are inset on the right by `right`, reserving a gutter
+/// the bar floats over instead of over the content
+/// itself. The info dock's body uses it: its cards and
+/// rows end before the bar's strip, so the bar never
+/// paints across a card and the cards keep a clear
+/// margin from the frame edge behind the bar.
+pub fn show_scroll_area_inset_right<R>(
+    ui: &mut egui::Ui,
+    salt: &str,
+    area: egui::ScrollArea,
+    right: i8,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let id = ui.make_persistent_id(salt);
+    show_boosted(ui, id, area.id_salt(salt), |area, ui| {
+        area.show(ui, |ui| inset_right_by(ui, right, contents))
+    })
+}
+
 /// The variable-height counterpart of [`show_scroll_rows`]:
 /// for lists whose rows do not all share one height (the chat
 /// list's parent-line rows stand taller than the standard
@@ -171,26 +193,62 @@ pub fn show_scroll_rows_variable_at_panel_edge<R>(
     })
 }
 
-/// Runs `show` in a child ui widened on the right by the
-/// list inset, so a scroll area shown inside reaches the
-/// hosting panel's right edge; the child's height is handed
-/// back to the parent's layout as usual. The hand-back
-/// advances the parent's cursor after a rect with the
-/// child's height but the ORIGINAL right edge: advancing
-/// after the widened rect (what a scope does) hands the
-/// widened edge to every sibling that follows, so a second
-/// panel-edge area in the same panel would inset from the
-/// panel edge itself and its rows would run one inset too
-/// wide. The widening is this area's alone.
+/// The conversation counterpart of
+/// [`show_scroll_area_at_panel_edge`], for an inset that
+/// is only known at runtime: the message stream lays its
+/// contents out in a column inset from the pane's edges
+/// by the conversation side margin, so a plain area's
+/// bar floats one margin short of the pane's right edge,
+/// the column the scroll-to-bottom button's right edge
+/// also sits on, and the two land on each other. This
+/// variant widens the area's ui by `right_inset` on the
+/// right, so the bar lands flush on the pane edge like
+/// the native client's, and hands the inset back to the
+/// contents as a right margin, so the bubbles keep
+/// exactly the geometry the plain variant gives them.
+/// Only the bar moves; with the bar on the edge, the
+/// button on the margin line stands clear of it.
+pub fn show_scroll_area_at_right_edge<R>(
+    ui: &mut egui::Ui,
+    salt: &str,
+    area: egui::ScrollArea,
+    right_inset: f32,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
+    show_at_right_edge(ui, right_inset, |ui| {
+        show_scroll_area(ui, salt, area, |ui| inset_right_f32(ui, right_inset, contents))
+    })
+}
+
+/// [`show_at_right_edge`] at the list panel inset.
 fn show_at_panel_edge<R>(
     ui: &mut egui::Ui,
     show: impl FnOnce(&mut egui::Ui) -> egui::scroll_area::ScrollAreaOutput<R>,
 ) -> egui::scroll_area::ScrollAreaOutput<R> {
+    show_at_right_edge(ui, f32::from(crate::theme::LIST_PANEL_INSET_X), show)
+}
+
+/// Runs `show` in a child ui widened on the right by
+/// `right_inset`, so a scroll area shown inside reaches
+/// the hosting surface's right edge; the child's height
+/// is handed back to the parent's layout as usual. The
+/// hand-back advances the parent's cursor after a rect
+/// with the child's height but the ORIGINAL right edge:
+/// advancing after the widened rect (what a scope does)
+/// hands the widened edge to every sibling that follows,
+/// so a second widened area in the same surface would
+/// inset from the surface edge itself and its rows would
+/// run one inset too wide. The widening is this area's
+/// alone.
+fn show_at_right_edge<R>(
+    ui: &mut egui::Ui,
+    right_inset: f32,
+    show: impl FnOnce(&mut egui::Ui) -> egui::scroll_area::ScrollAreaOutput<R>,
+) -> egui::scroll_area::ScrollAreaOutput<R> {
     let avail = ui.available_rect_before_wrap();
     let mut wide = avail;
-    wide.max.x += f32::from(crate::theme::LIST_PANEL_INSET_X);
-    let mut child =
-        ui.new_child(egui::UiBuilder::new().max_rect(wide).layout(*ui.layout()));
+    wide.max.x += right_inset;
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(wide).layout(*ui.layout()));
     let out = show(&mut child);
     let mut placed = child.min_rect();
     placed.max.x = avail.max.x;
@@ -202,13 +260,37 @@ fn show_at_panel_edge<R>(
 /// list inset as a right margin, so content shown in the
 /// widened area keeps its inset from the panel edge.
 fn inset_right<R>(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    inset_right_by(ui, crate::theme::LIST_PANEL_INSET_X, contents)
+}
+
+/// [`inset_right`] with the margin named by the caller.
+fn inset_right_by<R>(ui: &mut egui::Ui, right: i8, contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::new()
-        .inner_margin(egui::Margin {
-            right: crate::theme::LIST_PANEL_INSET_X,
-            ..Default::default()
-        })
+        .inner_margin(egui::Margin { right, ..Default::default() })
         .show(ui, contents)
         .inner
+}
+
+/// The f32 contents-side inset, for insets that are not
+/// whole points: a child ui narrowed on the right by
+/// `inset`, its height handed back to the parent's
+/// layout the way [`show_at_right_edge`] hands its
+/// widening back, so the contents keep their flow
+/// position and only their right edge moves in.
+fn inset_right_f32<R>(
+    ui: &mut egui::Ui,
+    inset: f32,
+    contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let avail = ui.available_rect_before_wrap();
+    let mut inner = avail;
+    inner.max.x -= inset;
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(*ui.layout()));
+    let out = contents(&mut child);
+    let mut placed = child.min_rect();
+    placed.max.x = avail.max.x;
+    ui.advance_cursor_after_rect(placed);
+    out
 }
 
 fn show_boosted<R>(

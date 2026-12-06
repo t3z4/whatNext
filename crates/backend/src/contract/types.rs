@@ -225,6 +225,14 @@ pub struct LiveLabel {
     /// The predefined (built-in) label id this label instantiates, when it is one of the protocol's
     /// predefined labels.
     pub predefined_id: Option<i32>,
+    /// The list kind: the wire value of the protocol's
+    /// `LabelEditAction.ListType` (1 unread, 2 groups, 3
+    /// favorites, 4 predefined, 5 custom, 6 community, 10
+    /// channels, 12 archived, 13 locked; other values are
+    /// server-assigned kinds this client does not name).
+    /// Absent on labels synced before the field was carried
+    /// and on legacy labels that never declared a kind.
+    pub list_type: Option<i32>,
 }
 
 /// A label mutation that failed, carried on [`BackendEvent::LabelActionFailed`] so the app can roll

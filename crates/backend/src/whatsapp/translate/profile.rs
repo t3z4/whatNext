@@ -121,6 +121,50 @@ pub(in super::super) fn masked_user_part(jid: &str) -> String {
     }
 }
 
+/// Whether a JID user part is a plausible phone number:
+/// digits only, in the E.164 length range. This is the floor
+/// every phone-formatting arm must share with the masking
+/// arms (`masked_user_part` already refuses shorter digit
+/// strings): a shorter user part on a phone-number server is
+/// a system address, not a subscriber number, and formatting
+/// it as `+{user}` mints a fake number (`0` became the chat
+/// title `+0`). Fifteen is the E.164 maximum; a longer digit
+/// string is an opaque identifier, not a number either.
+pub(in super::super) fn is_plausible_phone_user(user: &str) -> bool {
+    (7..=15).contains(&user.len()) && user.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Whether a display string is a formatted but implausible
+/// phone label: a `+` followed by one to six digits and
+/// nothing else. It is the poisoned state the unguarded
+/// formatting arms produced from system addresses (`+0`):
+/// not a name and not a number, and a healable placeholder
+/// exactly like the raw and masked forms, so every
+/// unresolved classifier must recognise it. A real formatted
+/// number has at least seven digits after the `+`
+/// (see [`is_formatted_phone_title`]).
+pub(in super::super) fn is_bogus_phone_label(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('+') else {
+        return false;
+    };
+    !rest.is_empty() && rest.len() < 7 && rest.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The real name of a WhatsApp system account whose address
+/// is not a phone number, when the address is one: the
+/// official announcements account is the chat the reference
+/// client titles "WhatsApp". A system address has no
+/// subscriber number to fall back to, so this name is the
+/// only truthful label; any other system address gets none
+/// and falls through to the ordinary fallbacks, which after
+/// the plausibility gate no longer dress it as a number.
+pub(in super::super) fn system_account_name(jid: &str) -> Option<&'static str> {
+    match bare_jid(jid).as_str() {
+        "0@s.whatsapp.net" => Some("WhatsApp"),
+        _ => None,
+    }
+}
+
 /// Whether a display string is a server-masked phone number:
 /// a `+`, then only digits and mask glyphs, with at least four
 /// digits and at least three mask glyphs (the WhatsApp server
@@ -179,6 +223,7 @@ pub(in super::super) fn is_phone_label(text: &str) -> bool {
 pub(in super::super) fn title_is_unresolved(title: &str, chat_jid: &str) -> bool {
     title == user_part(chat_jid)
         || title == masked_user_part(chat_jid)
+        || is_bogus_phone_label(title)
         || ((chat_jid.ends_with("@s.whatsapp.net") || chat_jid.ends_with("@lid"))
             && is_masked_phone_title(title))
 }
