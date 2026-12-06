@@ -250,5 +250,7 @@ pub fn entry_row(
         FontId::proportional(12.0),
         rgb(t.text_faint),
     );
-    row.response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    // List rows keep the default arrow cursor, like native
+    // (RIF-187): no pointing hand on rows.
+    row.response
 }

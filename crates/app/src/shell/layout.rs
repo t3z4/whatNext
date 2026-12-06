@@ -106,50 +106,6 @@ impl App {
     }
 }
 
-impl App {
-    /// The shell screen-switch fade: rail and bottom-tab
-    /// switches (and, in single-pane mode, the list giving way
-    /// to an open conversation) crossfade on the motion
-    /// system's SWITCH duration, the conversation switch fade's
-    /// language one level up. The key is compared at the end of
-    /// the frame, after every switch site has run, so the first
-    /// frame of the new screen is already covered by the
-    /// overlay and never flashes uncovered. The first frame of
-    /// the app only records the key: opening never fades.
-    /// Motion Off collapses the run to zero duration, so the
-    /// switch is instant and no overlay is painted.
-    pub(super) fn paint_screen_fade(&mut self, ctx: &egui::Context) {
-        let key = (self.shell.screen, self.shell.single_pane && self.content_visible());
-        match self.shell.anim.screen_key {
-            None => self.shell.anim.screen_key = Some(key),
-            Some(prev) if prev != key => {
-                self.shell.anim.screen_key = Some(key);
-                self.shell.anim.screen_fade =
-                    Some(self.fresh_anim(crate::motion::dur::SWITCH, ctx));
-            }
-            _ => {}
-        }
-        let now = ctx.input(|i| i.time);
-        let p = crate::motion::Anim::drive_with(
-            &mut self.shell.anim.screen_fade,
-            ctx,
-            now,
-            crate::motion::ease_wa_signature,
-        );
-        if p < 1.0 {
-            let t = self.tokens();
-            let alpha = ((1.0 - p) * 220.0) as u8;
-            let layer =
-                egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("screen_fade_layer"));
-            ctx.layer_painter(layer).rect_filled(
-                ctx.content_rect(),
-                egui::CornerRadius::ZERO,
-                egui::Color32::from_rgba_unmultiplied(t.bg_app.0, t.bg_app.1, t.bg_app.2, alpha),
-            );
-        }
-    }
-}
-
 /// Which drill family a sliding page belongs to: families keep
 /// separate key and run state, so a page drilling inside itself
 /// (the privacy sub-pages) never fights the panel-level drill
@@ -234,12 +190,6 @@ impl App {
         depth: u8,
         body: impl FnOnce(&mut Self, &mut egui::Ui) -> R,
     ) -> R {
-        if !self.settings.motion.slides() {
-            let (anim_slot, key_slot, _) = self.slide_slots(family);
-            *key_slot = Some((key, depth));
-            *anim_slot = None;
-            return self.slide_scoped(ui, ui.max_rect(), 0.0, body);
-        }
         let mut start_run = false;
         {
             let (_, key_slot, dir_slot) = self.slide_slots(family);

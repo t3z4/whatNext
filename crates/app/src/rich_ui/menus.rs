@@ -357,7 +357,6 @@ impl App {
             ctx,
             "bubble_menu",
             self.conversation.bubble_menu.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
@@ -807,7 +806,6 @@ impl App {
             ctx,
             "menu_choice",
             self.conversation.menu_choice.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
@@ -1053,7 +1051,6 @@ MenuChoice::ListPick { .. } => {
             ctx,
             "reaction_picker",
             self.conversation.reaction_picker_id.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
@@ -1321,7 +1318,6 @@ MenuChoice::ListPick { .. } => {
             ctx,
             "rich_menu",
             self.conversation.composer.rich_menu_open,
-            self.settings.motion,
         ) else {
             return;
         };
@@ -1519,7 +1515,6 @@ MenuChoice::ListPick { .. } => {
             ctx,
             "join_group",
             self.panels.groups.join_link_open,
-            self.settings.motion,
         ) else {
             return;
         };
@@ -2662,7 +2657,6 @@ mod tests {
         // here and wants the plain demo shell.
         app.session.live = None;
         app.session.live_mode = false;
-        app.settings.motion = crate::motion::MotionSetting::Off;
         app
     }
 

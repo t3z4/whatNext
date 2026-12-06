@@ -2488,7 +2488,6 @@ impl App {
             ctx,
             "status_composer",
             self.panels.updates.composer_open,
-            self.settings.motion,
         ) else {
             return;
         };
@@ -2680,7 +2679,6 @@ impl App {
             ctx,
             "status_viewer",
             self.panels.updates.viewer.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };

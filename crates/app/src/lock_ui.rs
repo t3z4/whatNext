@@ -34,7 +34,6 @@ impl App {
             ctx,
             "code_prompt",
             self.session.code_prompt.is_some(),
-            self.settings.motion,
         ) else {
             ctx.data_mut(|d| d.remove_temp::<(bool, bool)>(reveal_id));
             return;
