@@ -15,9 +15,7 @@ fn healable_title_jids(app: &App) -> Vec<String> {
             .chatlist
             .chats
             .iter()
-            .filter(|chat| {
-                is_unresolved_identifier(&chat.title) || is_formatted_phone(&chat.title)
-            })
+            .filter(|chat| is_unresolved_identifier(&chat.title) || is_formatted_phone(&chat.title))
             .filter_map(|chat| session.jids.get(&chat.id).cloned())
             .collect(),
         None => Vec::new(),
