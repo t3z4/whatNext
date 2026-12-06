@@ -49,11 +49,7 @@ fn reaction_pill_placement(
     // on a very small window) the clamp range inverts and
     // clamp would panic: centre the pill on the window
     // instead, it overflows both margins equally.
-    let x = if lo <= hi {
-        anchor.center().x.clamp(lo, hi)
-    } else {
-        content.center().x
-    };
+    let x = if lo <= hi { anchor.center().x.clamp(lo, hi) } else { content.center().x };
     if anchor.top() - 6.0 - size.y >= content.top() + 8.0 {
         (Align2::CENTER_BOTTOM, egui::pos2(x, anchor.top() - 6.0))
     } else {
@@ -996,9 +992,7 @@ MenuChoice::ListPick { .. } => {
         // hanging from the rect captured at open time.
         if let Some(id) = self.conversation.reaction_picker_id {
             let live_anchor = ctx
-                .data(|d| {
-                    d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor"))
-                })
+                .data(|d| d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor")))
                 .filter(|(anchor_id, _)| *anchor_id == id)
                 .map(|(_, rect)| rect);
             if let Some(rect) = live_anchor {
