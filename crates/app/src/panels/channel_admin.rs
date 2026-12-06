@@ -148,10 +148,7 @@ pub(crate) fn draw_channel_admin_section(
     // native dock pattern, the settings pages' own
     // construction), not a stock checkbox.
     let row_w = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(
-        egui::vec2(row_w, 28.0),
-        egui::Sense::click(),
-    );
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(row_w, 28.0), egui::Sense::click());
     ui.painter().text(
         rect.left_top() + egui::vec2(0.0, 14.0),
         egui::Align2::LEFT_CENTER,

@@ -240,11 +240,8 @@ impl App {
         // (admin count, follower sample). The edit form seeds
         // from the metadata the first time the dock shows
         // this chat; a later open keeps the draft.
-        let channel_meta = if kind == ProfileKind::Channel {
-            self.channel_meta_for(chat.id)
-        } else {
-            None
-        };
+        let channel_meta =
+            if kind == ProfileKind::Channel { self.channel_meta_for(chat.id) } else { None };
         let channel_info = if kind == ProfileKind::Channel {
             self.session.live.as_ref().and_then(|s| {
                 let jid = s.jids.get(&chat.id)?;
@@ -1738,14 +1735,11 @@ impl App {
                             };
                             if let Some(note) = role_note {
                                 ui.add_space(SP_1);
-                                ui.label(
-                                    RichText::new(note).size(12.0).color(rgb(t.accent)),
-                                );
+                                ui.label(RichText::new(note).size(12.0).color(rgb(t.accent)));
                             }
                         }
                         ui.add_space(SP_3);
-                        let channel_muted =
-                            channel_meta.as_ref().map_or(chat.muted, |m| m.muted);
+                        let channel_muted = channel_meta.as_ref().map_or(chat.muted, |m| m.muted);
                         let bell_icon = if channel_muted { Icon::BellOff } else { Icon::Bell };
                         if super::dock::dock_toggle_row(
                             ui,
@@ -1819,11 +1813,9 @@ impl App {
                             if !info.follower_names.is_empty() {
                                 ui.add_space(SP_3);
                                 ui.label(
-                                    RichText::new(crate::i18n::t(
-                                        "channels.info_followers_sample",
-                                    ))
-                                    .size(12.0)
-                                    .color(rgb(t.text_secondary)),
+                                    RichText::new(crate::i18n::t("channels.info_followers_sample"))
+                                        .size(12.0)
+                                        .color(rgb(t.text_secondary)),
                                 );
                                 ui.add_space(SP_1);
                                 for name in &info.follower_names {
@@ -1837,12 +1829,9 @@ impl App {
                                         egui::vec2(ui.available_width(), 40.0),
                                         egui::Sense::hover(),
                                     );
-                                    let seed = name
-                                        .bytes()
-                                        .fold(0u8, |acc, b| acc.wrapping_add(b));
+                                    let seed = name.bytes().fold(0u8, |acc, b| acc.wrapping_add(b));
                                     let disc = crate::widgets::avatar_color(seed);
-                                    let center =
-                                        egui::pos2(rect.left() + 20.0, rect.center().y);
+                                    let center = egui::pos2(rect.left() + 20.0, rect.center().y);
                                     ui.painter().circle_filled(center, 16.0, disc);
                                     let initial = name
                                         .chars()
@@ -2083,10 +2072,8 @@ impl App {
             );
         }
         if channel_unfollow {
-            self.shell.ui_confirm = Some(UiConfirm::UnfollowChannel {
-                chat_id: chat.id,
-                name: chat.title.clone(),
-            });
+            self.shell.ui_confirm =
+                Some(UiConfirm::UnfollowChannel { chat_id: chat.id, name: chat.title.clone() });
         }
         if let Some(id) = open_sibling {
             self.select_chat_now(id);
