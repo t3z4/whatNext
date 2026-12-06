@@ -515,8 +515,7 @@ pub(crate) fn chat_row(
     let time_w = ui.ctx().fonts_mut(|f| {
         f.layout_no_wrap(chat.time.clone(), time_font.clone(), rgb(t.text_faint)).size().x
     });
-    let badges_w =
-        (if chat.verified { 20.0 } else { 0.0 }) + (if chat.meta_ai { 28.0 } else { 0.0 });
+    let badges_w = if chat.verified { 20.0 } else { 0.0 };
     // The badge stack's width on the line it sits on: the
     // mention badge's reserve plus the unread count's.
     let stack_w = (if chat.mentions > 0 { 50.0 } else { 0.0 })
@@ -558,18 +557,13 @@ pub(crate) fn chat_row(
         title_font,
         rgb(t.text_primary),
     );
-    let mut badge_x = title_rect.right() + 6.0;
     if chat.verified {
         crate::widgets::verified_badge(
             painter,
-            Pos2::new(badge_x + 7.0, title_rect.center().y),
+            Pos2::new(title_rect.right() + 13.0, title_rect.center().y),
             7.0,
             t,
         );
-        badge_x += 20.0;
-    }
-    if chat.meta_ai {
-        crate::widgets::ai_chip(painter, Pos2::new(badge_x, title_rect.center().y), t);
     }
     // Muted chats carry a small bell-off beside the time, the
     // reference wireframe's way of saying "notifications silenced"

@@ -711,27 +711,6 @@ pub fn verified_badge(painter: &egui::Painter, center: Pos2, radius: f32, t: Tok
     );
 }
 
-/// A small "AI" chip (used next to Meta AI's name).
-pub fn ai_chip(painter: &egui::Painter, left_center: Pos2, t: Tokens) -> f32 {
-    let rect = egui::Rect::from_min_size(
-        Pos2::new(left_center.x, left_center.y - 7.0),
-        Vec2::new(22.0, 14.0),
-    );
-    painter.rect_filled(
-        rect,
-        CornerRadius::same((rect.height() / 2.0).round() as u8),
-        rgb(t.accent),
-    );
-    painter.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        "AI",
-        FontId::proportional(10.0),
-        rgb(t.bg_panel),
-    );
-    22.0
-}
-
 /// The sender-name palette for the scheme: six colors chosen
 /// for contrast on the bubble background. The stream assigns
 /// them per conversation without replacement (see

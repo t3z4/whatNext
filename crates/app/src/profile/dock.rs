@@ -76,9 +76,6 @@ pub(super) fn profile_header(
     if chat.verified {
         total += gap + 18.0;
     }
-    if chat.meta_ai {
-        total += gap + 22.0;
-    }
     if title_scrolls(ui.available_width(), total) {
         // The overflowing title: the title
         // group scrolls horizontally inside a strip held off
@@ -149,10 +146,10 @@ pub(super) fn title_scrolls(row_w: f32, content_w: f32) -> bool {
     content_w > row_w - 2.0 * DOCK_TITLE_MARGIN
 }
 
-/// Paints the title group (name, then the verified badge,
-/// then the AI chip) starting at `x` on the line centred at
-/// `cy`: the one paint both the centred layout and the
-/// scrolling strip use, so the two can never drift apart.
+/// Paints the title group (name, then the verified badge)
+/// starting at `x` on the line centred at `cy`: the one
+/// paint both the centred layout and the scrolling strip
+/// use, so the two can never drift apart.
 #[allow(clippy::too_many_arguments)]
 fn paint_title_group(
     painter: &egui::Painter,
@@ -177,10 +174,6 @@ fn paint_title_group(
         x += gap;
         verified_badge(painter, egui::pos2(x + 9.0, cy), 8.0, t);
         x += 18.0;
-    }
-    if chat.meta_ai {
-        x += gap;
-        crate::widgets::ai_chip(painter, egui::pos2(x, cy), t);
     }
 }
 

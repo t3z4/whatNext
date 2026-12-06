@@ -2173,3 +2173,119 @@ mod hit_date_tests {
         assert_eq!(yesterday, "Yesterday");
     }
 }
+
+#[cfg(test)]
+mod meta_ai_row_tests {
+    use crate::state::Args;
+    use core::model::ChatKind;
+
+    fn app_with_meta_ai(verified: bool) -> (crate::state::App, egui::Context) {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(Args::for_test(), &ctx);
+        app.session.live = None;
+        app.session.live_mode = false;
+        let mut chats = core::model::demo_chats();
+        for chat in &mut chats {
+            chat.messages = core::model::demo_messages_for(chat.id);
+        }
+        let mut meta_ai = core::model::demo_announcement_chat();
+        meta_ai.id = 9901;
+        meta_ai.kind = ChatKind::Dm;
+        meta_ai.title = "Meta AI".to_owned();
+        meta_ai.subtitle = String::new();
+        meta_ai.preview = "Ask me anything".to_owned();
+        meta_ai.preview_sender = None;
+        meta_ai.community = None;
+        meta_ai.unread = 0;
+        meta_ai.verified = verified;
+        meta_ai.meta_ai = true;
+        chats.insert(0, meta_ai);
+        app.chatlist.chats = chats;
+        (app, ctx)
+    }
+
+    /// Drives the chat list panel for a few frames and
+    /// returns the last frame's painted shapes.
+    fn drive_chat_list(
+        app: &mut crate::state::App,
+        ctx: &egui::Context,
+    ) -> Vec<egui::ClippedShape> {
+        let mut time = 0.0f64;
+        let mut shapes = Vec::new();
+        for _ in 0..3 {
+            time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(1180.0, 760.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ctx| {
+                let mut root = egui::Ui::new(
+                    ctx.clone(),
+                    egui::Id::unique("meta_ai_row_test_root"),
+                    egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(1180.0, 760.0),
+                    )),
+                );
+                app.draw_chat_list(&mut root);
+            });
+            out.textures_delta.clear();
+            shapes = out.shapes;
+        }
+        shapes
+    }
+
+    fn texts(shapes: &[egui::ClippedShape]) -> Vec<String> {
+        shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Owner triage on RIF-40: the Meta AI row must not
+    /// wear the "AI" chip (original WhatsApp shows no such
+    /// badge next to the assistant's name); the name itself
+    /// and the verified badge are the native treatment and
+    /// stay. The chip was its own text shape reading exactly
+    /// "AI", so the painted texts pin its absence, and the
+    /// verified badge is counted differentially through its
+    /// check glyph (read ticks elsewhere in the list paint
+    /// the same glyph in both runs and cancel out).
+    #[test]
+    fn meta_ai_row_paints_no_ai_chip_but_keeps_the_verified_badge() {
+        let (mut app, ctx) = app_with_meta_ai(true);
+        let shapes = drive_chat_list(&mut app, &ctx);
+        let painted = texts(&shapes);
+        assert!(
+            painted.iter().any(|text| text == "Meta AI"),
+            "the assistant's row paints its name: {painted:?}"
+        );
+        assert!(
+            !painted.iter().any(|text| text.trim() == "AI"),
+            "no standalone AI chip text paints next to the name: {painted:?}"
+        );
+        let check = crate::icons::glyph(crate::icons::Icon::Check);
+        let with_badge = painted
+            .iter()
+            .filter(|text| text.contains(check))
+            .count();
+        let (mut plain_app, plain_ctx) = app_with_meta_ai(false);
+        let plain_shapes = drive_chat_list(&mut plain_app, &plain_ctx);
+        let without_badge = texts(&plain_shapes)
+            .iter()
+            .filter(|text| text.contains(check))
+            .count();
+        assert!(
+            with_badge > without_badge,
+            "the verified badge still paints for the assistant ({with_badge} vs {without_badge})"
+        );
+    }
+}
