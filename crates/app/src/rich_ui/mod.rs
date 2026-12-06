@@ -7,6 +7,7 @@
 
 mod channel_confirm;
 mod contact_confirm;
+mod cross_chat;
 pub(crate) mod emoji;
 mod event;
 pub(crate) mod group_create;

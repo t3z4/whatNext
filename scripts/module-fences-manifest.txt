@@ -25,7 +25,6 @@ file crates/app/src/panels/channels.rs 1024
 file crates/app/src/panels/communities.rs 2193
 file crates/app/src/panels/status.rs 2912
 file crates/app/src/profile/dock.rs 1153
-file crates/app/src/profile/media_hub.rs 1174
 file crates/app/src/profile/panel.rs 2342
 file crates/app/src/rich_ui/menus.rs 2926
 file crates/app/src/rich_ui/mod.rs 1617
@@ -82,8 +81,8 @@ implapp crates/app/src/panels/communities.rs
 implapp crates/app/src/panels/starred.rs
 implapp crates/app/src/panels/status.rs
 implapp crates/app/src/portrait.rs
-implapp crates/app/src/profile/media_hub.rs
 implapp crates/app/src/profile/panel.rs
+implapp crates/app/src/rich_ui/cross_chat.rs
 implapp crates/app/src/rich_ui/event.rs
 implapp crates/app/src/rich_ui/interactive.rs
 implapp crates/app/src/rich_ui/menus.rs
@@ -193,7 +192,6 @@ bigfn crates/app/src/panels/starred.rs draw_starred_panel 279
 bigfn crates/app/src/panels/status.rs draw_status_composer 174
 bigfn crates/app/src/panels/status.rs draw_status_viewer 565
 bigfn crates/app/src/panels/status.rs updates_content 273
-bigfn crates/app/src/profile/media_hub.rs draw_media_hub 407
 bigfn crates/app/src/profile/panel.rs draw_profile_dock 1787
 bigfn crates/app/src/recorder.rs start 191
 bigfn crates/app/src/rich_ui/event.rs draw_event_form_popup 113
@@ -366,7 +364,6 @@ statefield PanelState group_desc_edit_open
 statefield PanelState group_subject_edit
 statefield PanelState groups
 statefield PanelState joined_community_groups
-statefield PanelState media_hub
 statefield PanelState my_profile
 statefield PanelState my_profile_open
 statefield PanelState new_chat

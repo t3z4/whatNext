@@ -40,8 +40,8 @@ flags = [
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
     "--channel-info", "--channel-poll",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
-    "--catalog", "--gallery", "--media-hub", "--media-hub-search",
-    "--media-hub-select", "--picker", "--sticker-pack", "--stage", "--editor",
+    "--catalog", "--gallery",
+    "--picker", "--sticker-pack", "--stage", "--editor",
     "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--privacy-page",
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
@@ -513,27 +513,6 @@ group = "profile"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--gallery", "docs"]
 notes = "The profile dock gallery on the docs section."
-
-[[scenario]]
-name = "media-hub"
-group = "panels"
-mode = "demo"
-args = ["--screen", "chats", "--media-hub"]
-notes = "The global media hub overlay."
-
-[[scenario]]
-name = "media-hub-search"
-group = "panels"
-mode = "demo"
-args = ["--screen", "chats", "--media-hub-search"]
-notes = "The media hub in its search state."
-
-[[scenario]]
-name = "media-hub-select"
-group = "panels"
-mode = "demo"
-args = ["--screen", "chats", "--media-hub-select"]
-notes = "The media hub in its multi-select state."
 
 [[scenario]]
 name = "picker-emoji"

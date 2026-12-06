@@ -463,7 +463,7 @@ pub(super) fn starred_panel_unstar_removes_an_unmirrored_star() {
             "the panel first shows the archived star"
         );
     }
-    app.media_hub_toggle_star(chat_id, mid);
+    app.toggle_star_in_chat(chat_id, mid);
     let sent: Vec<BackendCommand> = std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
     let star = sent.iter().find_map(|c| match c {
         BackendCommand::StarMessage { chat_jid, message_id, star, .. } => {

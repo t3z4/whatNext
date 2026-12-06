@@ -725,7 +725,7 @@ impl App {
         let Some(msg_id) = ctx.data(|d| d.get_temp::<u64>(egui::Id::unique("forward_snap"))) else {
             return;
         };
-        let current = self.conversation.forward_source_chat.unwrap_or(self.chatlist.selected_chat);
+        let current = self.chatlist.selected_chat;
         let photos = self.forward_photos(ctx);
         // Each target carries its display title (the self
         // chat's "(You)" form) and its resolved photo.
@@ -847,16 +847,11 @@ impl App {
             fwd_p,
         );
         if let Some(target) = chosen {
-            if current == self.chatlist.selected_chat {
-                self.do_forward(msg_id, target);
-            } else {
-                self.do_forward_from(msg_id, target, current);
-            }
+            self.do_forward(msg_id, target);
             close = true;
         }
         if close {
             self.conversation.forward_from = None;
-            self.conversation.forward_source_chat = None;
         }
     }
 
