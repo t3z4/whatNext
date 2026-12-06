@@ -6,6 +6,3 @@ whatNext-windows-x86_64.exe
 whatNext-Setup.exe
 whatNext-macos-arm64
 whatNext-macos-arm64.dmg
-dict-licenses/NOTICE.md
-dict-licenses/README-en_US.txt
-dict-licenses/LICENSE-id_ID

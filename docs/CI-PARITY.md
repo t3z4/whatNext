@@ -152,7 +152,7 @@ in `rehearsal-out/` with a rehearsal report file.
 
 Platform scope: the rehearsal covers the host leg. On Linux
 x86_64 with `--package` it stages the full Linux asset subset
-(binary, RPM, .deb, dictionary licenses, installer script).
+(binary, RPM, .deb, installer script).
 On Linux arm64 it stages the nightly-style arm64 binary name;
 the stable set has no Linux arm64 asset, and the report says
 so. On macOS arm64 it stages the raw binary asset; the .app
