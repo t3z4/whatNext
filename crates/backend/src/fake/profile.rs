@@ -44,15 +44,13 @@ pub(super) fn baseline_own_profile() -> OwnProfile {
 /// The fake's scripted About for one contact: the scripted
 /// direct-chat partners carry an About; anyone else answers
 /// empty, the same shape as a real contact with none set.
-/// The two easter-egg partners carry their own.
+/// The two friend-DM partners carry their own.
 fn scripted_about(ctx: &FakeCtx<'_>, chat_jid: &str) -> String {
     let known_dm = ctx.chat_state.get(chat_jid).is_some_and(|c| c.kind == LiveChatKind::Dm);
-    if chat_jid == FAKE_DEXTER_JID {
-        "Blood spatter analyst, Miami Metro PD. \
-         Out on the water most weekends."
-            .to_owned()
-    } else if chat_jid == FAKE_MALVO_JID {
-        "I help people with problems. Risk, insurance, that sort of thing.".to_owned()
+    if chat_jid == FAKE_LIAM_JID {
+        "Out on the water most weekends. Home for Christmas.".to_owned()
+    } else if chat_jid == FAKE_ETHAN_JID {
+        "Back in town for the holidays.".to_owned()
     } else if known_dm {
         "Available (test contact)".to_owned()
     } else {

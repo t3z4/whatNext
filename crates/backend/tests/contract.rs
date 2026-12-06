@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use backend::fake::{
-    FAKE_DEXTER_JID, FAKE_DM_JID, FAKE_GROUP_JID, FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY,
+    FAKE_DM_JID, FAKE_LIAM_JID, FAKE_GROUP_JID, FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY,
 };
 use backend::{
     spawn_backend, AccountRestriction, AccountRestrictionKind, BackendChannels, BackendCommand,
@@ -2267,13 +2267,13 @@ fn contact_info_and_username_lookups_resolve_the_fixtures() {
     while ch.events.recv_timeout(Duration::from_millis(300)).is_ok() {}
     // A roster contact's public identity: username and About ride the one answer.
     ch.commands
-        .send(BackendCommand::FetchContactInfo { chat_jid: FAKE_DEXTER_JID.to_owned() })
+        .send(BackendCommand::FetchContactInfo { chat_jid: FAKE_LIAM_JID.to_owned() })
         .unwrap();
     match next(&ch, "contact info") {
         BackendEvent::ContactInfo { info: Some(info), .. } => {
-            assert_eq!(info.jid, FAKE_DEXTER_JID);
-            assert_eq!(info.username.as_deref(), Some("dexter.morgan"));
-            assert!(info.about.as_deref().is_some_and(|a| a.contains("Blood spatter")));
+            assert_eq!(info.jid, FAKE_LIAM_JID);
+            assert_eq!(info.username.as_deref(), Some("liam.walker"));
+            assert!(info.about.as_deref().is_some_and(|a| a.contains("Out on the water")));
             assert!(!info.is_business);
         }
         other => panic!("expected contact info, got {other:?}"),
