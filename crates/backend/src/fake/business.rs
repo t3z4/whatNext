@@ -275,8 +275,7 @@ pub fn scripted_business_messages() -> Vec<LiveMessage> {
             notice(
                 "fake-biz-notice-e2e",
                 crate::LiveNoticeKind::Encryption,
-                "Messages and calls are end-to-end encrypted. Only people in this chat can \
-                 read, listen to, or share them. Click to learn more",
+                "Messages and calls are end-to-end encrypted.",
                 1_700_000_390,
             ),
             notice(
