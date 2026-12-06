@@ -247,6 +247,8 @@ mod community_view_tests {
             chat_positions: HashMap::new(),
             pending_archive: None,
             channels: backend::BackendChannels { commands: cmd_tx, events: evt_rx },
+            channel_directory: Vec::new(),
+            channel_directory_requested: false,
             status: LinkStatus::Linked,
             qr: None,
             qr_expires_at: None,
