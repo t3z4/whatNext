@@ -78,25 +78,25 @@ fn quote_text_matches(candidate: &Message, excerpt: &str) -> bool {
     if text.is_empty() {
         return false;
     }
-    if text == excerpt || text.contains(excerpt) {
+    if text == excerpt {
         return true;
     }
-    // A prefix match in either direction is the truncated
-    // excerpt case: the excerpt was cut from the body, or the
-    // body is the start of a longer excerpt. It only counts
-    // when the shorter side is long enough to be distinctive:
-    // a two-letter body like "ok" is the prefix of countless
-    // longer excerpts ("ok sure") and must not claim them.
+    // Every partial match (a prefix in either direction, or
+    // the excerpt cut from the middle of the body) only
+    // counts when the shorter side is long enough to be
+    // distinctive: a two-letter body like "ok" is the prefix
+    // of countless longer excerpts ("ok sure"), and a
+    // two-letter excerpt appears inside countless bodies, so
+    // neither may claim a match on its own.
     let shorter = text.len().min(excerpt.len());
     shorter >= MIN_PREFIX_MATCH_CHARS
-        && (text.starts_with(excerpt) || excerpt.starts_with(text))
+        && (text.starts_with(excerpt) || excerpt.starts_with(text) || text.contains(excerpt))
 }
 
 /// The shortest shorter side a prefix match between a
 /// candidate body and a quote excerpt may have: below this
 /// many characters a prefix is too common to name a message.
 const MIN_PREFIX_MATCH_CHARS: usize = 8;
-
 
 #[cfg(test)]
 mod tests {
