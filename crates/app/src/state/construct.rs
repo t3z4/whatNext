@@ -199,6 +199,7 @@ impl App {
                 keep_archived: true,
                 filter_memo: std::cell::RefCell::new(None),
                 header_menu_open: args.header_menu,
+                labels_menu_open: args.labels_menu,
             },
             conversation: ConversationState {
                 conversation,

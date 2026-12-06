@@ -389,7 +389,8 @@ impl Store {
         Ok(())
     }
 
-    /// Every label definition in the archive (schema v14),
+    /// Every label definition in the archive (schema v14;
+    /// the list kind column arrived at v18),
     /// in id order. Labels are account state replayed by
     /// app-state sync at link time; this is their local
     /// persistence, written through by the same events and
@@ -398,14 +399,16 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn labels(&self) -> Result<Vec<backend::LiveLabel>, StoreError> {
-        let mut stmt =
-            self.conn.prepare("SELECT id, name, color, predefined_id FROM labels ORDER BY id")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, name, color, predefined_id, list_type FROM labels ORDER BY id")?;
         let rows = stmt.query_map([], |row| {
             Ok(backend::LiveLabel {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 color: row.get(2)?,
                 predefined_id: row.get(3)?,
+                list_type: row.get(4)?,
             })
         })?;
         let mut out = Vec::new();
@@ -421,9 +424,9 @@ impl Store {
     /// [`StoreError`] on SQLite failures.
     pub fn set_label(&self, label: &backend::LiveLabel) -> Result<(), StoreError> {
         self.conn.execute(
-            "INSERT INTO labels (id, name, color, predefined_id) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(id) DO UPDATE SET name = ?2, color = ?3, predefined_id = ?4",
-            params![label.id, label.name, label.color, label.predefined_id],
+            "INSERT INTO labels (id, name, color, predefined_id, list_type) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(id) DO UPDATE SET name = ?2, color = ?3, predefined_id = ?4, list_type = ?5",
+            params![label.id, label.name, label.color, label.predefined_id, label.list_type],
         )?;
         Ok(())
     }

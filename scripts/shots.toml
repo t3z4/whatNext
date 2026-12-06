@@ -31,7 +31,7 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--new-chat", "--new-contact", "--lock-prompt",
+    "--header-menu", "--labels-menu", "--new-chat", "--new-contact", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm",
     "--locked-open", "--error-notice", "--empty-communities", "--community",
     "--community-scroll", "--calls-filter", "--calls-picker", "--profile",
@@ -153,6 +153,16 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--confirm", "clear"]
 notes = "The shared confirmation dialog for Clear chat, with the keep-starred checkbox at its default OFF."
+
+[[scenario]]
+name = "labels-menu"
+group = "chatlist"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "chats", "--labels-menu"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The filter row's labels dropdown held open over the chat list, its rows carrying the fake fixture's synced labels (Urgent, VIP)."
 
 [[scenario]]
 name = "new-chat"
