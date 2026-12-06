@@ -247,9 +247,9 @@ update that touches only the flags column; rebuilding a stored
 row from the UI model is banned (it corrupted rows in the
 past).
 
-## First run (0.3.0)
+## First run (0.4.0)
 
-whatNext 0.3.0 starts from a clean slate. It does not
+whatNext 0.4.0 starts from a clean slate. It does not
 import data, keyring entries, or settings from any earlier
 product: the data directory, the `whatNext-credentials`
 keyring service, and the store key service are new, and
