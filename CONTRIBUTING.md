@@ -349,6 +349,25 @@ Demo mode never touches the network. Live mode stores its session
 and archive under the OS data directory (the exact paths are listed
 in Settings > Data & Storage).
 
+### Screenshots
+
+UI and design changes carry before and after screenshots (section 2).
+Capture them with the screenshot rig, not by hand: it builds the app,
+runs it headless under Xvfb at the fixed 1440x900 viewport with the
+demo dataset or the fake backend and a fresh temporary data home,
+and writes named PNGs to `screenshots/local/`.
+
+```sh
+scripts/shots.sh --list                 # the scenario catalog
+scripts/shots.sh chats                  # one named scenario
+scripts/shots.sh --pair --base nightly --candidate HEAD chats
+```
+
+The full method, the determinism rules, and the scenario catalog
+(which covers every QA hook in the Args parser and fails its
+`--check-catalog` when a new hook lands without an entry) live in
+[`docs/SCREENSHOTS.md`](docs/SCREENSHOTS.md).
+
 For device tests there is a headless pairing harness in the backend
 crate. It requests a pairing code for a phone number and prints the
 library's log lines through the same redaction the app applies to its
