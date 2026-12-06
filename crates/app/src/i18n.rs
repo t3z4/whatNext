@@ -513,6 +513,30 @@ mod tests {
         }
     }
 
+    /// The settings shell's fallback panel title: when a live
+    /// session has no account name, the panel header falls back
+    /// to a generic live account label. That label must exist
+    /// in both catalogs, resolve via `t_in` in both locales,
+    /// and be referenced by an actual `t` lookup in the shell,
+    /// so the hardcoded English literal fails here.
+    #[test]
+    fn shell_title_string_comes_from_the_locale_map() {
+        const KEY: &str = "settings.live_account";
+        let en = en_map().get(KEY).unwrap_or_else(|| panic!("{KEY} missing from en"));
+        let id = id_map().get(KEY).unwrap_or_else(|| panic!("{KEY} missing from id"));
+        assert!(!en.is_empty() && !id.is_empty(), "{KEY} is empty");
+        assert_eq!(t_in(Locale::En, KEY), *en, "{KEY} does not resolve in English");
+        assert_eq!(t_in(Locale::Id, KEY), *id, "{KEY} does not resolve in Indonesian");
+        assert_ne!(id, en, "{KEY} is not translated into Indonesian");
+        let shell = include_str!("settings/shell.rs");
+        let shell: String = shell.chars().filter(|c| !c.is_whitespace()).collect();
+        let plain = format!("i18n::t(\"{KEY}\")");
+        assert!(
+            shell.contains(&plain),
+            "{KEY} is not referenced by a t lookup in the settings shell"
+        );
+    }
+
     #[test]
     fn poll_builder_strings_resolve_in_both_locales() {
         // The poll builder's strings: its title, the field
