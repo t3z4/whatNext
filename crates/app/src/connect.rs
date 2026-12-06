@@ -692,8 +692,10 @@ impl App {
             }
             ui.add_space(SP_4);
             // The native page's green pill, sized to its label.
-            let bresp =
-                crate::connect_shell::primary_button(ui, &crate::i18n::t("connect.get_pairing_code"));
+            let bresp = crate::connect_shell::primary_button(
+                ui,
+                &crate::i18n::t("connect.get_pairing_code"),
+            );
             if bresp.clicked() {
                 if self.session.pair_national.chars().any(|c| c.is_ascii_digit()) {
                     // The shown latch arms only for a code
@@ -1141,7 +1143,11 @@ impl App {
                                             .as_ref()
                                             .map(|a| a.jid.as_str())
                                             .filter(|j| !j.trim().is_empty())
-                                            .and_then(|j| crate::profile::identity::contact_number_line(self, j));
+                                            .and_then(|j| {
+                                                crate::profile::identity::contact_number_line(
+                                                    self, j,
+                                                )
+                                            });
                                         let sub = number.unwrap_or_else(|| {
                                             session
                                                 .map(|s| {
@@ -1554,7 +1560,9 @@ mod qr_layout_tests {
 
 #[cfg(test)]
 mod connect_flow_tests {
-    use super::{country_name_galley, country_picker_rect, pair_code_tiles, waiting_line_key, FIELD_W};
+    use super::{
+        country_name_galley, country_picker_rect, pair_code_tiles, waiting_line_key, FIELD_W,
+    };
     use crate::live::LinkStatus;
     use crate::state::PairMode;
     use egui::{Pos2, Rect, Vec2};

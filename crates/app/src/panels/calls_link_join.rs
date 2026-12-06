@@ -150,7 +150,13 @@ pub(super) fn paint_link_preview(
                 );
             }
             None => {
-                crate::widgets::paint_avatar_unnamed(ui.painter(), rect.center(), 20.0, false, seed);
+                crate::widgets::paint_avatar_unnamed(
+                    ui.painter(),
+                    rect.center(),
+                    20.0,
+                    false,
+                    seed,
+                );
             }
         }
         ui.vertical(|ui| {

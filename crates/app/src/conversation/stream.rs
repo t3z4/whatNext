@@ -30,8 +30,7 @@ impl App {
         // over the fill and under the messages, fixed while they
         // scroll, in the resolved scheme's variant.
         if self.settings.chat_doodle {
-            let dark =
-                self.shell.theme_choice.resolve(true) == core::theme::ThemeId::Dark;
+            let dark = self.shell.theme_choice.resolve(true) == core::theme::ThemeId::Dark;
             crate::doodle::paint(ui.painter(), full_rect, dark);
         }
         let col_margin = side_margin(full_rect.width());

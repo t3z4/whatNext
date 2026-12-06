@@ -1112,10 +1112,7 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             decision = Some(false);
         }
-        if !exiting
-            && focus_frame.enter_allowed
-            && ctx.input(|i| i.key_pressed(egui::Key::Enter))
-        {
+        if !exiting && focus_frame.enter_allowed && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
             decision = Some(true);
         }
         egui::Area::new(egui::Id::unique("ui_confirm_dim"))

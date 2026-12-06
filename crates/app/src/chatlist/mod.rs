@@ -1135,16 +1135,15 @@ impl App {
                 .order(egui::Order::Foreground)
                 .fixed_pos(Pos2::new(272.0, 92.0))
                 .show(ui.ctx(), |ui| {
-                    crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL)
-                        .show(ui, |ui| {
-                            ui.set_width(220.0);
-                            let _ = kebab::list_kebab_menu(
-                                ui,
-                                t,
-                                self.session.lock_code.is_some(),
-                                matches!(self.panels.business.own_profile, Some(Some(_))),
-                            );
-                        });
+                    crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL).show(ui, |ui| {
+                        ui.set_width(220.0);
+                        let _ = kebab::list_kebab_menu(
+                            ui,
+                            t,
+                            self.session.lock_code.is_some(),
+                            matches!(self.panels.business.own_profile, Some(Some(_))),
+                        );
+                    });
                 });
         }
         if let Some((id, pick)) = row_action.get() {
@@ -2307,10 +2306,7 @@ mod meta_ai_row_tests {
             "no standalone AI chip text paints next to the name: {painted:?}"
         );
         let check = crate::icons::glyph(crate::icons::Icon::Check);
-        let with_badge = painted
-            .iter()
-            .filter(|text| text.contains(check))
-            .count();
+        let with_badge = painted.iter().filter(|text| text.contains(check)).count();
         let (mut plain_app, plain_ctx) = app_with_meta_ai(false);
         let without_badge = drive_chat_list(&mut plain_app, &plain_ctx)
             .iter()

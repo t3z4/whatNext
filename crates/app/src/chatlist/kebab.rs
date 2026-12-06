@@ -115,11 +115,7 @@ pub(crate) fn list_kebab_menu(
     // Log out.
     ui.add_space(SP_HALF);
     let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().hline(
-        r.x_range(),
-        r.center().y,
-        egui::Stroke::new(1.0_f32, rgb(t.border)),
-    );
+    ui.painter().hline(r.x_range(), r.center().y, egui::Stroke::new(1.0_f32, rgb(t.border)));
     ui.add_space(SP_HALF);
     if has_lock_code
         && crate::widgets::menu_item_icon(

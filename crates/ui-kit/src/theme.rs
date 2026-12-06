@@ -596,15 +596,9 @@ fn insert_emphasis_families(fonts: &mut egui::FontDefinitions, has_device_emoji:
     );
     fonts.families.insert(
         egui::FontFamily::Name("bold".into()),
-        chain(
-            &["roboto-bold", "inter-bold", "bold"],
-            &["noto-arabic-bold", "noto-hebrew-bold"],
-        ),
+        chain(&["roboto-bold", "inter-bold", "bold"], &["noto-arabic-bold", "noto-hebrew-bold"]),
     );
-    fonts.families.insert(
-        egui::FontFamily::Name("oblique".into()),
-        chain(&["oblique"], &[]),
-    );
+    fonts.families.insert(egui::FontFamily::Name("oblique".into()), chain(&["oblique"], &[]));
 }
 
 /// Builds the app's font definitions. `device_emoji` carries

@@ -342,7 +342,10 @@ mod community_view_tests {
         app.panels.community_create_name = "Harbor Lights".to_owned();
         app.panels.community_create_description = "For the harbor crew.".to_owned();
         app.panels.community_create_picture = Some((vec![9, 8, 7], tex));
-        assert!(crate::community::community_create::do_create_community(&mut app), "the create dispatches");
+        assert!(
+            crate::community::community_create::do_create_community(&mut app),
+            "the create dispatches"
+        );
         match cmd_rx.try_recv() {
             Ok(backend::BackendCommand::CreateCommunity { name, description }) => {
                 assert_eq!(name, "Harbor Lights");
@@ -350,7 +353,11 @@ mod community_view_tests {
             }
             other => panic!("the first command is the create: {other:?}"),
         }
-        crate::community::community_create::register_created_community(&mut app, "3000000001@g.us", "Harbor Lights");
+        crate::community::community_create::register_created_community(
+            &mut app,
+            "3000000001@g.us",
+            "Harbor Lights",
+        );
         let created = app
             .session
             .session_communities
