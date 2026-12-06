@@ -850,13 +850,17 @@ pub enum BackendCommand {
         /// True to block, false to unblock.
         block: bool,
     },
-    /// Create a community with the given name. The result comes
-    /// back as a [`BackendEvent::CommunityCreated`] event carrying
-    /// the new community's JID; failures surface as an `Error`
-    /// event.
+    /// Create a community with the given name and, when one was
+    /// written, its description (whatsapp-rust validates it with
+    /// the same contract as a group description update). The
+    /// result comes back as a [`BackendEvent::CommunityCreated`]
+    /// event carrying the new community's JID; failures surface
+    /// as an `Error` event.
     CreateCommunity {
         /// Community name.
         name: String,
+        /// Community description, or None for none.
+        description: Option<String>,
     },
     /// Link existing groups into a community as subgroups. The
     /// answer is a [`BackendEvent::CommunityGroupsLinked`] event

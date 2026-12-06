@@ -623,3 +623,8 @@ bigfn crates/app/src/live/session/archive_apply_tests.rs finish_purges_stranded_
 bigfn crates/app/src/live/session/lifecycle.rs send_backend_outcome 581
 bigfn crates/app/src/live/session/sending.rs resend_failed_message 140
 bigfn crates/app/src/live/session/start.rs start_live 291
+statefield PanelState community_create_description
+statefield PanelState community_create_picture
+statefield PanelState pending_community_create
+statefield PanelState community_archive_open
+statefield PanelState community_add_group_open

@@ -20,6 +20,7 @@ mod panels;
 pub(crate) use chatlist::ChatListState;
 pub(crate) use conversation::ConversationState;
 pub(crate) use panels::PanelState;
+pub(crate) use panels::PendingCommunityCreate;
 pub(crate) use panels::{
     dock_overlays, ChannelFindFilter, GallerySection, HubItemsCache, MediaHubState, DOCK_WIDTH,
 };
