@@ -253,7 +253,7 @@ pub(super) async fn try_handle_calls(
                     match &*event {
                         Event::IncomingCall(ic) => client
                             .voip()
-                            .reject(ic)
+                            .reject(&ic)
                             .await
                             .map_err(|e| error_words(&e).to_owned()),
                         _ => Ok(()),
