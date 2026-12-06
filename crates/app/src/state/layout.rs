@@ -21,7 +21,7 @@ pub(crate) enum Screen {
 }
 
 impl Screen {
-    fn parse(s: &str) -> Option<Self> {
+    pub(super) fn parse(s: &str) -> Option<Self> {
         match s.to_ascii_lowercase().as_str() {
             "chats" | "chat" => Some(Self::Chats),
             "calls" => Some(Self::Calls),

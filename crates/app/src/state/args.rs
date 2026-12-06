@@ -10,11 +10,11 @@ use super::*;
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct TreatmentOverride {
     /// QA hook (--emboss off|subtle|light|medium).
-    emboss: Option<core::theme::EmbossStrength>,
+    pub(super) emboss: Option<core::theme::EmbossStrength>,
     /// QA hook (--ladder 1|1.5|2), as a multiplier times 100.
-    ladder_x100: Option<u16>,
+    pub(super) ladder_x100: Option<u16>,
     /// QA hook (--warmth cool|neutral|warm).
-    warmth: Option<core::theme::Warmth>,
+    pub(super) warmth: Option<core::theme::Warmth>,
 }
 
 impl TreatmentOverride {
@@ -55,112 +55,112 @@ pub(crate) fn resolve_tokens(
 
 #[derive(Debug, Clone)]
 pub(crate) struct Args {
-    theme: ThemeId,
-    screen: Screen,
-    open_viewonce: bool,
-    demo_draft: bool,
-    settings_search: Option<String>,
-    scroll_top: bool,
+    pub(super) theme: ThemeId,
+    pub(super) screen: Screen,
+    pub(super) open_viewonce: bool,
+    pub(super) demo_draft: bool,
+    pub(super) settings_search: Option<String>,
+    pub(super) scroll_top: bool,
     /// QA hook (--community-scroll <px>): vertical scroll offset
     /// for the community home (screenshots of its lower sections).
-    community_scroll: f32,
-    pair_code: bool,
+    pub(super) community_scroll: f32,
+    pub(super) pair_code: bool,
     /// QA hook (--country-picker): open the connect form's
     /// country picker (screenshots).
-    country_picker: bool,
+    pub(super) country_picker: bool,
     /// QA hook (--pair-form): open the connect screen on the
     /// phone-number form, before any code is requested
     /// (screenshots).
-    pair_form: bool,
-    account_menu: bool,
+    pub(super) pair_form: bool,
+    pub(super) account_menu: bool,
     /// QA hook (--search <text>): seed the chat list's search
     /// field (screenshots of the global search results).
-    search: Option<String>,
+    pub(super) search: Option<String>,
     /// QA hook (--chat-search <text>): open the in-chat search
     /// strip with this query (screenshots).
-    chat_search: Option<String>,
+    pub(super) chat_search: Option<String>,
     /// QA hook (--gallery media|links|docs): open the profile
     /// dock on a gallery section (screenshots).
-    gallery: Option<String>,
+    pub(super) gallery: Option<String>,
     /// QA hooks (--media-hub, --media-hub-search, --media-hub-select):
     /// open the global media hub overlay (0 closed, 1 open, 2 search, 3 select).
-    media_hub_state: u8,
+    pub(super) media_hub_state: u8,
     /// QA hook (--disappearing): open the profile dock on the
     /// disappearing-messages panel (screenshots).
-    disappearing: bool,
+    pub(super) disappearing: bool,
     /// QA hook (--catalog): open the profile dock on the
     /// selected business chat's catalog (screenshots).
-    catalog: bool,
+    pub(super) catalog: bool,
     /// QA hook (--own-business-editor): open Settings on the
     /// Edit profile panel with the own business profile
     /// editor open (screenshots; pairs with --fake-backend
     /// --fake-linked and the fake business fixture).
-    own_business_editor: bool,
+    pub(super) own_business_editor: bool,
     /// QA hook (--stage <path>): stage this file in the
     /// selected chat's composer (screenshots).
-    stage: Option<String>,
+    pub(super) stage: Option<String>,
     /// QA hook (--editor): open the photo editor on the staged
     /// photo (screenshots; pairs with --stage).
-    editor: bool,
-    live: bool,
-    screen_explicit: bool,
-    fake_backend: bool,
-    fake_linked: bool,
-    saturation: f32,
-    contrast: f32,
+    pub(super) editor: bool,
+    pub(super) live: bool,
+    pub(super) screen_explicit: bool,
+    pub(super) fake_backend: bool,
+    pub(super) fake_linked: bool,
+    pub(super) saturation: f32,
+    pub(super) contrast: f32,
     /// QA hooks for the candidate captures
     /// (--emboss / --ladder / --warmth): restamp the surface
     /// treatment for this run only; nothing persists.
-    treatment_override: TreatmentOverride,
-    debug: bool,
-    select_chat: Option<u64>,
-    scroll_to: Option<usize>,
-    picker: Option<String>,
-    profile: bool,
+    pub(super) treatment_override: TreatmentOverride,
+    pub(super) debug: bool,
+    pub(super) select_chat: Option<u64>,
+    pub(super) scroll_to: Option<usize>,
+    pub(super) picker: Option<String>,
+    pub(super) profile: bool,
     /// QA hook (--verify): open the profile dock on the
     /// verify-security-code panel (screenshots).
-    verify: bool,
+    pub(super) verify: bool,
     /// QA hook (--dock-starred): open the profile dock on its
     /// starred-messages page (screenshots).
-    dock_starred: bool,
+    pub(super) dock_starred: bool,
     /// QA hook (--chat-lock): open the profile dock on its
     /// chat lock page (screenshots).
-    chat_lock: bool,
-    header_menu: bool,
+    pub(super) chat_lock: bool,
+    pub(super) header_menu: bool,
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
-    community: Option<u64>,
+    pub(super) community: Option<u64>,
     /// QA hook (--calls-filter missed): open the Calls panel
     /// with its Missed chip active (screenshots).
-    calls_missed: bool,
+    pub(super) calls_missed: bool,
     /// QA hook (--calls-picker): open the Calls panel's new
     /// call contact picker (screenshots).
-    calls_picker: bool,
+    pub(super) calls_picker: bool,
     /// QA hook (--lock-prompt): open the locked-folder code
     /// prompt over the chat list (screenshots).
-    lock_prompt: bool,
+    pub(super) lock_prompt: bool,
     /// QA hook (--locked-open): start with the locked
     /// folder's gate passed (screenshots; the folder still
     /// needs a lock code to exist in the data home).
-    locked_open: bool,
+    pub(super) locked_open: bool,
     /// QA hook (--blocked): open Settings on the
     /// blocked-contacts page (screenshots).
-    blocked_page: bool,
+    pub(super) blocked_page: bool,
     /// QA hook (--privacy-page <key>): open Settings >
     /// Privacy on one of its sub-pages (screenshots).
-    privacy_page: Option<&'static str>,
+    pub(super) privacy_page: Option<&'static str>,
     /// QA hook (--new-chat): open the unified new-chat popup
     /// on its contact picker step (screenshots).
-    new_chat_open: bool,
+    pub(super) new_chat_open: bool,
     /// QA hook (--new-contact): open the unified new-chat
     /// popup on its new-contact form step (screenshots).
-    new_contact_form: bool,
+    pub(super) new_contact_form: bool,
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
-    error_notice: bool,
+    pub(super) error_notice: bool,
     /// QA hook (--empty-communities): report no communities
     /// at all (screenshots of the Communities empty state).
-    empty_communities: bool,
+    pub(super) empty_communities: bool,
     /// A deep link handed over by the OS as a positional
     /// argument (a `whatNext://` or legacy `whatNext://`
     /// URL), captured raw; the link parser validates it at the
