@@ -51,6 +51,22 @@ impl App {
     /// on its latch while the profile dock is not taking
     /// over), the profile dock otherwise.
     pub(crate) fn draw_dock_content(&mut self, ui: &mut egui::Ui, exiting: bool) {
+        // The dock slot's scrollbar stays a whisper (owner
+        // ruling, 6 Dec 2026): the global style firms a bar
+        // up to a 6 px handle at near-full opacity on hover
+        // and on scroll activity, which against the dock's
+        // edge reads as a wide bright rail. Scoped to this
+        // slot, the bar never gets wider than the resting
+        // 3 px sliver nor brighter than the standard active
+        // presence: the quietest bar the app draws, as the
+        // ceiling for every state. The scroll wrapper's
+        // activity boost reads these same values, so an
+        // active dock scroll tops out at this ceiling too.
+        let resting = ui.style().spacing.scroll;
+        let scroll = &mut ui.style_mut().spacing.scroll;
+        scroll.bar_width = resting.floating_width;
+        scroll.active_handle_opacity = resting.dormant_handle_opacity;
+        scroll.interact_handle_opacity = resting.active_handle_opacity;
         if self.panels.profile_open && self.conversation.chat_search.open {
             // Chat Info was asked for while the search holds
             // the slot (the header avatar and menu set
