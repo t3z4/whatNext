@@ -2095,35 +2095,38 @@ MenuChoice::ListPick { .. } => {
                 .iter()
                 .map(|contact| self.new_chat_contact_photo(ui.ctx(), contact))
                 .collect();
-            crate::widgets::show_scroll_area_at_panel_edge(
-                ui,
-                "new_chat_contacts",
-                egui::ScrollArea::vertical(),
-                |ui| {
-                    // Alphabetical sections: '#' first (names
-                    // starting with a digit or symbol, including
-                    // a raw-number contact), then one section per
-                    // initial letter. The list arrives sorted by
-                    // name, so sections emerge in order.
-                    let mut section: Option<char> = None;
-                    for (contact, photo) in contacts.iter().zip(photos.iter()) {
-                        let key = new_chat_section_key(&contact.name);
-                        if section != Some(key) {
-                            section = Some(key);
-                            ui.add_space(SP_2);
-                            ui.label(
-                                RichText::new(key.to_string())
-                                    .size(13.0)
-                                    .color(rgb(t.text_secondary)),
-                            );
-                            ui.add_space(SP_1);
-                        }
-                        if new_chat_contact_row(ui, t, contact, *photo) {
-                            *picked = Some(contact.clone());
-                        }
+            // QA hook (--new-chat-scroll): the rig opens the
+            // picker already scrolled; applied only when the
+            // hook named an offset, so a plain run's area keeps
+            // egui's own scroll state untouched.
+            let mut area = egui::ScrollArea::vertical();
+            if self.panels.qa_new_chat_scroll > 0.0 {
+                area = area.vertical_scroll_offset(self.panels.qa_new_chat_scroll);
+            }
+            crate::widgets::show_scroll_area_at_panel_edge(ui, "new_chat_contacts", area, |ui| {
+                // Alphabetical sections: '#' first (names
+                // starting with a digit or symbol, including
+                // a raw-number contact), then one section per
+                // initial letter. The list arrives sorted by
+                // name, so sections emerge in order.
+                let mut section: Option<char> = None;
+                for (contact, photo) in contacts.iter().zip(photos.iter()) {
+                    let key = new_chat_section_key(&contact.name);
+                    if section != Some(key) {
+                        section = Some(key);
+                        ui.add_space(SP_2);
+                        ui.label(
+                            RichText::new(key.to_string())
+                                .size(13.0)
+                                .color(rgb(t.text_secondary)),
+                        );
+                        ui.add_space(SP_1);
                     }
-                },
-            );
+                    if new_chat_contact_row(ui, t, contact, *photo) {
+                        *picked = Some(contact.clone());
+                    }
+                }
+            });
         }
     }
 

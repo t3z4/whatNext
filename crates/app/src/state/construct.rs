@@ -356,6 +356,7 @@ impl App {
                     clock_anchor: None,
                 },
                 qa_community_scroll: args.community_scroll,
+                qa_new_chat_scroll: args.new_chat_scroll,
                 groups: GroupsState {
                     live_members: std::collections::HashMap::new(),
                     own_admin: std::collections::HashMap::new(),
