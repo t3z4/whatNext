@@ -654,10 +654,9 @@ pub(super) fn notice_for_stub(
 ) -> Option<(LiveNoticeKind, String)> {
     use whatsapp_rust::prelude::wa::web_message_info::StubType as Stub;
     let (kind, body) = match stub {
-        Stub::E2eEncrypted => (
-            LiveNoticeKind::Encryption,
-            "Messages and calls are end-to-end encrypted.".to_owned(),
-        ),
+        Stub::E2eEncrypted => {
+            (LiveNoticeKind::Encryption, "Messages and calls are end-to-end encrypted.".to_owned())
+        }
         Stub::E2eEncryptedNow => (
             LiveNoticeKind::Encryption,
             "Messages and calls are now end-to-end encrypted.".to_owned(),
