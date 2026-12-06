@@ -184,10 +184,16 @@ pub(crate) struct MediaCtx {
     /// decoded for the stream (the photo's bytes or thumb,
     /// the video's poster thumb, the demo photo for a demo
     /// photo): painted cover-cropped into the quote block's
-    /// thumbnail. `None` while nothing is decoded, when the
-    /// thumbnail footprint paints as a plain inner-card
+    /// thumbnail square through `cover_uv` with
+    /// `quoted_thumb_size`, so a non-square photo is cropped,
+    /// never stretched. `None` while nothing is decoded, when
+    /// the thumbnail footprint paints as a plain inner-card
     /// block instead.
     pub(crate) quoted_thumb: Option<egui::TextureId>,
+    /// The real size of the `quoted_thumb` texture, in
+    /// pixels: the cover-crop window is computed from it.
+    /// `None` exactly when `quoted_thumb` is.
+    pub(crate) quoted_thumb_size: Option<Vec2>,
     /// The quoted message is a video: its thumbnail wears
     /// the small play glyph, like an album tile's.
     pub(crate) quoted_video: bool,

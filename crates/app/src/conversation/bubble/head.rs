@@ -78,8 +78,11 @@ pub(super) fn paint_head(
             CornerRadius { nw: INNER_CARD_RADIUS, ne: 0, se: 0, sw: INNER_CARD_RADIUS },
             qs_color,
         );
-        let thumb_reserve = if q.thumb { q.h + QUOTE_THUMB_GAP } else { 0.0 };
-        let text_w = inner_w - QUOTE_INSET - thumb_reserve;
+        // The one reserve value the layout settled and
+        // stored: the paint pass never recomputes it from
+        // the final height, so layout and paint agree even
+        // for a boundary-length media caption.
+        let text_w = inner_w - QUOTE_INSET - q.thumb_reserve;
         let name_g =
             layout_text(ui, &q.name, crate::theme::semibold(INNER_TITLE_SIZE), qs_color, text_w);
         let name_h = name_g.size().y;
@@ -108,18 +111,18 @@ pub(super) fn paint_head(
                 on_card_fill(t, mine),
             );
             if let Some(tex) = media.quoted_thumb {
-                // The texture's own size is not carried here;
-                // the stream hands over thumbnails whose
-                // paint elsewhere (the tile paths) sizes from
-                // their aspects, while this small square
-                // paints the full frame, as the view-once
-                // row's thumbnail does.
-                painter.image(
-                    tex,
-                    thumb_rect,
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                    egui::Color32::WHITE,
-                );
+                // Cover-cropped into the square from the
+                // texture's real size, the same `cover_uv`
+                // window the tile paths use: a non-square
+                // photo fills the square by cropping its
+                // overflow, never by stretching. Without a
+                // carried size the full frame paints, which
+                // only a square texture can reach honestly.
+                let uv = media
+                    .quoted_thumb_size
+                    .map(|size| cover_uv(thumb_rect.size(), size))
+                    .unwrap_or_else(|| Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
+                painter.image(tex, thumb_rect, uv, egui::Color32::WHITE);
             }
             if media.quoted_video {
                 let disc_fill = egui::Color32::from_rgba_unmultiplied(0, 0, 0, 150);
