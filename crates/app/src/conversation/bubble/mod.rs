@@ -185,8 +185,7 @@ pub(super) struct BubbleFrame<'a> {
     quote_h: f32,
     /// Height of the forwarded line inside the bubble head
     /// (zero when the message was not forwarded): the label
-    /// rides at the top of the bubble, above the quote and
-    /// the content, never in a strip outside it.
+    /// rides at the top of the bubble, above quote and content.
     fwd_h: f32,
     /// Whether the chat is the Meta AI chat: its bodies route
     /// through the math layout (see `crate::latex`) when they
