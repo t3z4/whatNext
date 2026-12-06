@@ -277,9 +277,13 @@ impl App {
                 // the live map would forbid.
                 let sender_jids_owned = self.session.sender_jids.clone();
                 let key_of = |m: &Message| sender_key(live_now, &sender_jids_owned, m);
+                // Owned id list for the same reason as the
+                // sender key snapshot above: the closure must
+                // not borrow self across the loop's &mut calls.
+                let convo_ids: Vec<u64> =
+                    self.conversation.conversation.iter().map(|m| m.id).collect();
                 let divider_before = |i: usize| {
-                    divider
-                        .is_some_and(|d| d.first_unread_id == self.conversation.conversation[i].id)
+                    divider.is_some_and(|d| d.first_unread_id == convo_ids[i])
                 };
                 // Sender grouping (WhatsApp's rhythm):
                 // consecutive messages from the same sender
