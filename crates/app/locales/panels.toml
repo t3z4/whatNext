@@ -203,7 +203,6 @@
 "profile.add_member" = "Add member"
 "profile.add_member_caption" = "Group management applies to live chats."
 "profile.community" = "Community"
-"profile.block" = "Block"
 "profile.unblock" = "Unblock"
 "profile.block_named" = "Block {name}"
 "profile.unblock_named" = "Unblock {name}"
