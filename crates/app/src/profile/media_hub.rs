@@ -13,10 +13,14 @@
 //! with the selected chat contributing its open
 //! conversation instead (the profile dock's source rule,
 //! which is only defined for the open chat). In live mode
-//! opening the hub first pages every chat's archived
-//! history into the mirror (`App::page_chat_fully`, the
-//! latch makes repeats cheap), so the hub describes the
-//! archive, not the retained window.
+//! opening the hub queues every chat's archived history
+//! to be paged into the mirror (`App::page_chat_fully`,
+//! the latch makes repeats cheap) and the draw drains
+//! the queue a few chats per frame, so the hub describes
+//! the archive, not the retained window, without ever
+//! blocking the window on the archive's size: the
+//! overlay opens and answers input from its first frame
+//! and fills in progressively as the pages land.
 //!
 //! Backed actions: search (sender name or caption, over
 //! the aggregated items), the tabs, selection, and the
@@ -31,10 +35,10 @@
 
 use crate::icons::Icon;
 use crate::state::{App, GallerySection, Notice};
-use crate::theme::{rgb, SP_1, SP_3};
+use crate::theme::{rgb, SP_1};
 use core::model::{Message, MessageKind};
 use core::theme::Tokens;
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, CornerRadius, Pos2, Rect, Sense, Stroke, Vec2};
 
 /// The empty-state illustration: a raster extracted from
 /// the owner's reference screenshot of the native hub
@@ -56,8 +60,8 @@ pub(crate) struct HubItem {
 #[path = "media_hub_helpers.rs"]
 mod helpers;
 pub(crate) use helpers::{
-    empty_illustration, header_text_button, hub_item_by_key, hub_item_matches, search_field_inner,
-    search_field_rect,
+    header_text_button, hub_item_by_key, hub_item_matches, media_hub_body, media_hub_dim_clicked,
+    search_field_inner, search_field_rect,
 };
 
 impl App {
@@ -234,15 +238,42 @@ impl App {
     }
 
     /// Opens the hub: in live mode every chat's archive is
-    /// paged into the mirror first (full-history rule).
+    /// queued for paging into the mirror (full-history
+    /// rule), but the paging itself drains across the
+    /// following frames (`step_media_hub_paging`): paging
+    /// a large archive synchronously here ran the whole
+    /// loop on the UI thread before the overlay's first
+    /// frame, so on a real account the window sat frozen
+    /// behind an overlay that could not answer a click
+    /// until every chat had been read.
     pub(crate) fn open_media_hub(&mut self) {
         if self.session.live_mode {
-            let ids: Vec<u64> = self.chatlist.chats.iter().map(|c| c.id).collect();
-            for id in ids {
-                self.page_chat_fully(id);
-            }
+            self.panels.media_hub.pending_pages =
+                self.chatlist.chats.iter().map(|c| c.id).collect();
         }
+        self.panels.media_hub.items_cache = None;
         self.panels.media_hub.open = true;
+    }
+
+    /// Pages the next few queued chats into the mirror:
+    /// called once per hub frame while the queue stands,
+    /// and keeps the frames coming until it drains, so
+    /// the fill proceeds even when nothing else repaints.
+    fn step_media_hub_paging(&mut self, ctx: &egui::Context) {
+        if self.panels.media_hub.pending_pages.is_empty() {
+            return;
+        }
+        let batch: Vec<u64> = {
+            let queue = &mut self.panels.media_hub.pending_pages;
+            let n = queue.len().min(2);
+            queue.drain(..n).collect()
+        };
+        for id in batch {
+            self.page_chat_fully(id);
+        }
+        if !self.panels.media_hub.pending_pages.is_empty() {
+            ctx.request_repaint();
+        }
     }
 
     /// Closes the hub and resets its session states.
@@ -252,6 +283,115 @@ impl App {
         self.panels.media_hub.query.clear();
         self.panels.media_hub.selecting = false;
         self.panels.media_hub.selected.clear();
+        self.panels.media_hub.pending_pages.clear();
+        self.panels.media_hub.items_cache = None;
+    }
+
+    /// The archive's shape, for the items cache key: any
+    /// message arriving, leaving or being paged in moves
+    /// one of the counts, so a standing cache entry is
+    /// re-derived exactly when the data under it changed.
+    fn media_hub_fingerprint(&self) -> (usize, usize, usize, u64) {
+        (
+            self.chatlist.chats.len(),
+            self.chatlist.chats.iter().map(|c| c.messages.len()).sum(),
+            self.conversation.conversation.len(),
+            self.chatlist.selected_chat,
+        )
+    }
+
+    /// Ensures the state's items cache holds the hub
+    /// items of one section: the derivation scans every
+    /// message of every chat and clones the matches,
+    /// which at a real archive's scale is far too much
+    /// work to redo per frame (the overlay's frame rate,
+    /// and with it its input latency, degraded with the
+    /// archive). The cache re-derives only when the
+    /// section, the search state or the fingerprint
+    /// moves; callers then read the cached items through
+    /// the state field, so the borrow stays a plain field
+    /// borrow the draw can hold next to its other fields.
+    fn media_hub_ensure_items(&mut self, section: GallerySection) {
+        let fingerprint = self.media_hub_fingerprint();
+        let searching = self.panels.media_hub.searching;
+        let hit = self.panels.media_hub.items_cache.as_ref().is_some_and(|c| {
+            c.section == section
+                && c.searching == searching
+                && c.query == self.panels.media_hub.query
+                && c.fingerprint == fingerprint
+        });
+        if !hit {
+            let items = self
+                .media_hub_section_items(section)
+                .into_iter()
+                .map(|item| (item.chat_id, item.msg))
+                .collect();
+            self.panels.media_hub.items_cache =
+                Some(crate::state::HubItemsCache {
+                    section,
+                    searching,
+                    query: self.panels.media_hub.query.clone(),
+                    fingerprint,
+                    items,
+                });
+        }
+    }
+
+    /// The cached hub items of one section, deriving
+    /// first when the cache does not hold them.
+    pub(crate) fn media_hub_items(
+        &mut self,
+        section: GallerySection,
+    ) -> &[(u64, Message)] {
+        self.media_hub_ensure_items(section);
+        &self
+            .panels
+            .media_hub
+            .items_cache
+            .as_ref()
+            .expect("the items were just ensured")
+            .items
+    }
+
+    /// Draws the hub body for one section: ensures the
+    /// cached items first (the hub header above this call
+    /// mutably borrows the hub state for its search field,
+    /// so the items are only read here), then hands the
+    /// body the disjoint state slices it needs.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_media_hub_body(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: Tokens,
+        section: GallerySection,
+        selecting: bool,
+        actions: &mut crate::profile::gallery::GalleryActions,
+        toggle_item: &mut Option<(u64, u64)>,
+        open_item: &mut Option<HubItem>,
+    ) {
+        self.media_hub_ensure_items(section);
+        let items: &[(u64, Message)] = &self
+            .panels
+            .media_hub
+            .items_cache
+            .as_ref()
+            .expect("the items were just ensured")
+            .items;
+        let demo_allowed = self.demo_fixtures_allowed();
+        media_hub_body(
+            ui,
+            t,
+            section,
+            items,
+            &mut self.media,
+            self.session.live.as_ref(),
+            demo_allowed,
+            selecting,
+            &self.panels.media_hub.selected,
+            actions,
+            toggle_item,
+            open_item,
+        );
     }
 
     /// Toggles one item's selection membership.
@@ -581,21 +721,15 @@ impl App {
             }
             return;
         }
+        // The open-time archive paging drains a few
+        // chats per frame before anything derives.
+        self.step_media_hub_paging(&ctx);
         let t = self.tokens();
         let screen = ctx.content_rect();
-        // Dim layer: a click outside the panel closes.
+        // Set by the panel's close button below.
         let mut close = false;
-        egui::Area::new(egui::Id::unique("media_hub_dim"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(Pos2::ZERO)
-            .show(&ctx, |ui| {
-                let resp = ui.allocate_rect(screen, Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(1.0));
-                if resp.clicked() {
-                    close = true;
-                }
-            });
-        if close {
+        // Dim layer: a click outside the panel closes.
+        if media_hub_dim_clicked(&ctx, screen) {
             self.close_media_hub();
             return;
         }
@@ -605,7 +739,6 @@ impl App {
         let section = self.panels.media_hub.section;
         let searching = self.panels.media_hub.searching;
         let selecting = self.panels.media_hub.selecting;
-        let items = self.media_hub_section_items(section);
         let mut actions = crate::profile::gallery::GalleryActions::default();
         let mut toggle_item: Option<(u64, u64)> = None;
         let mut open_item: Option<HubItem> = None;
@@ -799,11 +932,11 @@ impl App {
                         ))
                         .layout(egui::Layout::top_down(egui::Align::Min)),
                 );
-                self.media_hub_body(
+                self.draw_media_hub_body(
                     &mut body_ui,
                     t,
                     section,
-                    &items,
+                    selecting,
                     &mut actions,
                     &mut toggle_item,
                     &mut open_item,
@@ -970,197 +1103,6 @@ impl App {
             }
             _ => {}
         }
-    }
-
-    /// The hub's body for one section: the empty state when
-    /// the section has nothing, else the gallery's own rows.
-    #[allow(clippy::too_many_arguments)]
-    fn media_hub_body(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: Tokens,
-        section: GallerySection,
-        items: &[HubItem],
-        actions: &mut crate::profile::gallery::GalleryActions,
-        toggle_item: &mut Option<(u64, u64)>,
-        open_item: &mut Option<HubItem>,
-    ) {
-        if items.is_empty() {
-            match section {
-                GallerySection::Media => {
-                    ui.add_space((ui.available_height() * 0.22).max(0.0));
-                    ui.vertical_centered(|ui| {
-                        if let Some(tex) = empty_illustration(ui.ctx()) {
-                            let size = tex.size_vec2();
-                            let display_w = 139.0;
-                            let display =
-                                Vec2::new(display_w, display_w * size.y / size.x.max(1.0));
-                            ui.add(egui::Image::new((tex.id(), display)));
-                        }
-                        ui.add_space(SP_3);
-                        ui.label(
-                            RichText::new(crate::i18n::t("profile.hub_empty_title"))
-                                .size(20.0)
-                                .color(rgb(t.text_primary)),
-                        );
-                        ui.add_space(SP_1);
-                        ui.label(
-                            RichText::new(crate::i18n::t("profile.hub_empty_body"))
-                                .size(13.0)
-                                .color(rgb(t.text_secondary)),
-                        );
-                    });
-                }
-                GallerySection::Docs => crate::profile::gallery::native_empty_state(
-                    ui,
-                    t,
-                    &crate::i18n::t("profile.hub_docs_empty"),
-                    &crate::i18n::t("profile.hub_docs_empty_body"),
-                ),
-                GallerySection::Links => crate::profile::gallery::native_empty_state(
-                    ui,
-                    t,
-                    &crate::i18n::t("profile.hub_links_empty"),
-                    &crate::i18n::t("profile.hub_links_empty_body"),
-                ),
-            }
-            return;
-        }
-        let selecting = self.panels.media_hub.selecting;
-        crate::widgets::show_scroll_area(
-            ui,
-            "media_hub_body",
-            egui::ScrollArea::vertical(),
-            |ui| {
-                match section {
-                    GallerySection::Media => {
-                        // The per-chat grid's cells at the
-                        // dock's cell size, panel-fit columns.
-                        let gap = 4.0;
-                        let cell = 118.0;
-                        let cols =
-                            (((ui.available_width() + gap) / (cell + gap)).floor() as usize).max(1);
-                        let ctx = ui.ctx().clone();
-                        let demo_allowed = self.demo_fixtures_allowed();
-                        for row in items.chunks(cols) {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = gap;
-                                for item in row {
-                                    let mut cell_actions =
-                                        crate::profile::gallery::GalleryActions::default();
-                                    let out = ui.allocate_ui(Vec2::splat(cell), |ui| {
-                                        crate::profile::gallery::media_cell(
-                                            ui,
-                                            t,
-                                            &mut self.media,
-                                            self.session.live.as_ref(),
-                                            demo_allowed,
-                                            &ctx,
-                                            &item.msg,
-                                            cell,
-                                            &mut cell_actions,
-                                        );
-                                    });
-                                    actions.fetch_photos.extend(cell_actions.fetch_photos);
-                                    actions.fetch_stickers.extend(cell_actions.fetch_stickers);
-                                    let clicked = cell_actions.view_photo.is_some()
-                                        || cell_actions.locate.is_some();
-                                    if selecting {
-                                        // Selection marker disc at
-                                        // the cell's top-left, filled
-                                        // with a check when selected.
-                                        let rect = out.response.rect;
-                                        let centre =
-                                            Pos2::new(rect.left() + 14.0, rect.top() + 14.0);
-                                        let picked = self
-                                            .panels
-                                            .media_hub
-                                            .selected
-                                            .contains(&(item.chat_id, item.msg.id));
-                                        if picked {
-                                            ui.painter().circle_filled(centre, 10.0, rgb(t.accent));
-                                            crate::icons::draw(
-                                                ui.painter(),
-                                                Icon::Check,
-                                                centre,
-                                                12.0,
-                                                Color32::WHITE,
-                                                rgb(t.accent),
-                                            );
-                                            ui.painter().rect_stroke(
-                                                rect,
-                                                CornerRadius::same(crate::theme::RADIUS_MICRO),
-                                                Stroke::new(2.0_f32, rgb(t.accent)),
-                                                egui::StrokeKind::Inside,
-                                            );
-                                        } else {
-                                            ui.painter().circle_filled(
-                                                centre,
-                                                10.0,
-                                                Color32::from_rgba_unmultiplied(0, 0, 0, 140),
-                                            );
-                                            ui.painter().circle_stroke(
-                                                centre,
-                                                10.0,
-                                                Stroke::new(1.4_f32, Color32::WHITE),
-                                            );
-                                        }
-                                        if clicked {
-                                            *toggle_item = Some((item.chat_id, item.msg.id));
-                                        }
-                                    } else if clicked {
-                                        *open_item = Some(item.clone());
-                                    }
-                                }
-                            });
-                            ui.add_space(gap);
-                        }
-                    }
-                    GallerySection::Docs => {
-                        let source: Vec<(u64, Message)> =
-                            items.iter().map(|i| (i.chat_id, i.msg.clone())).collect();
-                        let mut sec_actions = crate::profile::gallery::GalleryActions::default();
-                        crate::profile::gallery::docs_section_keyed(
-                            ui,
-                            t,
-                            &source,
-                            &mut sec_actions,
-                        );
-                        if let Some(key) = sec_actions.locate_item {
-                            if let Some(item) = hub_item_by_key(items, key) {
-                                if selecting {
-                                    *toggle_item = Some(key);
-                                } else {
-                                    *open_item = Some(item);
-                                }
-                            }
-                        }
-                    }
-                    GallerySection::Links => {
-                        let source: Vec<(u64, Message)> =
-                            items.iter().map(|i| (i.chat_id, i.msg.clone())).collect();
-                        let mut sec_actions = crate::profile::gallery::GalleryActions::default();
-                        crate::profile::gallery::links_section_keyed(
-                            ui,
-                            t,
-                            &source,
-                            &mut sec_actions,
-                            selecting,
-                        );
-                        // In selection mode a link click is a
-                        // selection toggle, like the Media and
-                        // Docs branches, never a browser open.
-                        if selecting {
-                            if let Some(key) = sec_actions.locate_item {
-                                if hub_item_by_key(items, key).is_some() {
-                                    *toggle_item = Some(key);
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-        );
     }
 }
 
