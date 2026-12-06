@@ -134,6 +134,12 @@ feature-combination job that also checks `backend` with no default
 features and `store` as its own resolve, and release builds per
 platform.
 
+Heavy gates run on a worker box, not on the maintainer machine:
+`scripts/box-gate.sh` resumes a box, syncs the branch, runs this
+section's gate plus the module fences there, and collects the evidence
+bundle. The full workflow (box selection, lifecycle, patch transfer,
+disk hygiene, evidence layout) is docs/BOX-WORKFLOW.md.
+
 A PR with a red check is not reviewed until it is green. Run the gate
 locally before pushing, it takes a minute and saves a round-trip.
 
