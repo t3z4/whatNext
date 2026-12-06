@@ -465,6 +465,7 @@ fn text_w(ui: &mut egui::Ui, text: &str, size: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Args;
 
     /// A plain demo-shell app for the navigation tests (the
     /// settings module's own jump tests build the same
