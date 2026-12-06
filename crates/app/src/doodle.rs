@@ -118,12 +118,12 @@ mod tests {
         let peak = image.pixels.iter().map(|p| p.a()).max().unwrap();
         // 10% of 255, peak-normalized from the file's own peak.
         assert!((peak as i32 - 26).abs() <= 1, "peak alpha {peak}");
-        // Every visible pixel carries the white ink.
+        // Color32 stores premultiplied ink: white ink reads
+        // back as r == g == b == a on every pixel.
         assert!(image
             .pixels
             .iter()
-            .filter(|p| p.a() > 0)
-            .all(|p| p.r() == 255 && p.g() == 255 && p.b() == 255));
+            .all(|p| p.r() == p.a() && p.g() == p.a() && p.b() == p.a()));
     }
 
     #[test]
@@ -132,10 +132,13 @@ mod tests {
         assert_eq!(image.size, [550, 999]);
         let peak = image.pixels.iter().map(|p| p.a()).max().unwrap();
         assert_eq!(peak, 255);
-        assert!(image
-            .pixels
-            .iter()
-            .filter(|p| p.a() > 0)
-            .all(|p| p.r() == 0xEA && p.g() == 0xE0 && p.b() == 0xD3));
+        // Premultiplied #EAE0D3: each channel reads back as
+        // the ink channel scaled by the pixel's own alpha.
+        assert!(image.pixels.iter().all(|p| {
+            let a = p.a() as i32;
+            (p.r() as i32 - (0xEA * a + 127) / 255).abs() <= 1
+                && (p.g() as i32 - (0xE0 * a + 127) / 255).abs() <= 1
+                && (p.b() as i32 - (0xD3 * a + 127) / 255).abs() <= 1
+        }));
     }
 }
