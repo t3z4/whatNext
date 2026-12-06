@@ -341,6 +341,18 @@ pub enum BackendEvent {
         /// Why the list failed, in user words.
         message: String,
     },
+    /// The channel directory landed (answering [`BackendCommand::FetchChannelDirectory`]): the recommended
+    /// channels the discovery surfaces offer, each with its server-reported metadata and the Guest role.
+    /// Replaces the app's directory cache wholesale.
+    ChannelDirectoryListed {
+        /// The recommended channels, in the server's order.
+        channels: Vec<LiveChannel>,
+    },
+    /// A [`BackendCommand::FetchChannelDirectory`] failed; the app keeps the directory it already had.
+    ChannelDirectoryFailed {
+        /// Why the directory fetch failed, in user words.
+        message: String,
+    },
     /// A channel lookup by invite code landed (answering [`BackendCommand::LookupChannel`]).
     ChannelFound {
         /// The channel behind the invite code.

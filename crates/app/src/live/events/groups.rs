@@ -5,6 +5,39 @@ use crate::state::App;
 
 pub(super) mod channel_admin;
 
+/// Applies the channel directory answers (the recommended
+/// feed and its failure) ahead of the family match, the
+/// channel_admin pre-pass shape: the listed answer
+/// replaces the session's directory wholesale and clears
+/// its request latch; the failure clears the latch too, so
+/// the next show of a discovery surface asks again. Both
+/// settle the Find page's skeleton wait, and the failure
+/// states its error in the panel. Returns the event back
+/// when it is not a directory answer.
+fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<BackendEvent> {
+    match event {
+        BackendEvent::ChannelDirectoryListed { channels } => {
+            app.panels.channel_find_loading = false;
+            if let Some(session) = &mut app.session.live {
+                session.channel_directory = channels;
+                session.channel_directory_requested = false;
+            }
+            None
+        }
+        BackendEvent::ChannelDirectoryFailed { message } => {
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel directory failed: {message}");
+            app.panels.channel_find_loading = false;
+            if let Some(session) = &mut app.session.live {
+                session.channel_directory_requested = false;
+            }
+            app.panels.channel_panel_notice = Some(human_error(&message));
+            None
+        }
+        event => Some(event),
+    }
+}
+
 /// Applies one event of this family to the app. Returns the
 /// event back when it belongs to another family; the sets are
 /// disjoint and together cover every `BackendEvent` variant
@@ -15,7 +48,8 @@ pub(super) fn try_apply(
     event: BackendEvent,
 ) -> Option<BackendEvent> {
     let event = channel_admin::try_apply(app, event)
-        .and_then(|event| channel_admin::try_apply_mute(app, event))?;
+        .and_then(|event| channel_admin::try_apply_mute(app, event))
+        .and_then(|event| try_apply_directory(app, event))?;
     match event {
         BackendEvent::CommunityCreated { jid, name } => {
             app.register_created_community(&jid, &name);
@@ -108,11 +142,11 @@ pub(super) fn try_apply(
         BackendEvent::ChannelsListFailed { message } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channels list failed: {message}");
-            // The Find page asked for this list and shows its
-            // skeleton while it is outstanding: a failure
-            // settles that wait the way the answer does, so
-            // the page states the error instead of drawing
-            // the skeleton until the timeout.
+            // The Find page's surfaces read the list too, so
+            // a list failure settles its skeleton wait the
+            // way an answer does; the directory the page
+            // itself asked for settles it in the directory
+            // pre-pass above.
             app.panels.channel_find_loading = false;
             app.panels.channel_panel_notice = Some(human_error(&message));
         }

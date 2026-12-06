@@ -218,6 +218,8 @@ mod tests {
             channel_history: std::collections::HashMap::new(),
             pending_channel_votes: std::collections::HashMap::new(),
             channels_list_requested: false,
+            channel_directory: Vec::new(),
+            channel_directory_requested: false,
             channel_info_requested: std::collections::HashSet::new(),
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),
