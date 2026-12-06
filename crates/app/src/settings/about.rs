@@ -357,9 +357,7 @@ impl App {
                 );
             }
         });
-        ui.add_space(SP_4);
         self.updates_section(ui, t);
-        ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("about_page.people"));
         settings_card(ui, t, |ui| {
             // The creator is a fact, not a link farm: the
@@ -404,7 +402,6 @@ impl App {
                 },
             );
         });
-        ui.add_space(SP_4);
         built_with_and_legal(ui, t);
         if report_bug {
             let url = core::crash::bug_issue_url();
@@ -441,7 +438,6 @@ fn built_with_and_legal(ui: &mut egui::Ui, t: core::theme::Tokens) {
             }
         }
     });
-    ui.add_space(SP_4);
     group_label(ui, t, &crate::i18n::t("about_page.legal"));
     settings_card(ui, t, |ui| {
         row_with(

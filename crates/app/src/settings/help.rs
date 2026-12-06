@@ -330,8 +330,7 @@ impl App {
     /// under the note that keeps the two owners apart:
     /// these pages are WhatsApp's, and they cover the
     /// WhatsApp service and account, not this app.
-    fn help_whatsapp_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        ui.label(
+    fn help_whatsapp_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {        ui.label(
             RichText::new(crate::i18n::t("help_page.whatsapp_note"))
                 .font(FontId::proportional(14.0))
                 .color(rgb(t.text_secondary)),
