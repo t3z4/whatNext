@@ -324,17 +324,39 @@ impl App {
                         .clicked()
                     }),
                     None => tile_add(ui, t, |ui| {
-                        // The pack tiles' skeleton language: the
-                        // same WA glimmer as the sticker tiles
-                        // (see the pulse there), staggered by the
-                        // tile's hash, frozen under Motion Off. It
-                        // senses hover only: a click on a tile whose
-                        // bytes have not landed has nothing to send,
-                        // so the tile must not promise one.
-                        let (rect, resp) =
-                            ui.allocate_exact_size(Vec2::new(52.0, 52.0), egui::Sense::hover());
+                        // Two no-texture states share this
+                        // tile. While the by-reference fetch
+                        // is still in flight the tile glimmers
+                        // (the pack tiles' skeleton language,
+                        // staggered by the tile's hash, frozen
+                        // under Motion Off) and senses hover
+                        // only: a click has nothing to send
+                        // yet, so the tile must not promise
+                        // one. Once the bytes have landed
+                        // without producing a texture the
+                        // decode has failed, and it will not
+                        // be retried: the landing handler
+                        // decodes once, and the fetch plan
+                        // never refetches a hash that holds
+                        // bytes. That tile therefore comes to
+                        // rest at full strength with the pack
+                        // tiles' failed look, border included,
+                        // and takes clicks after all: the
+                        // bytes themselves still send, exactly
+                        // as a pack tile whose preview failed
+                        // still sends its file. Before this
+                        // distinction existed the failed tiles
+                        // glimmered forever, indistinguishable
+                        // from stickers still on their way.
+                        let landed =
+                            self.conversation.picker.synced_sticker_bytes.contains_key(hash);
+                        let sense =
+                            if landed { egui::Sense::click() } else { egui::Sense::hover() };
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(52.0, 52.0), sense);
                         let now = ui.ctx().input(|i| i.time);
-                        let pulse = if !self.settings.motion.fades() {
+                        let pulse = if landed {
+                            1.0
+                        } else if !self.settings.motion.fades() {
                             0.55
                         } else {
                             // The glimmer advances on input
@@ -343,9 +365,7 @@ impl App {
                             // texture, so the animated branch
                             // asks for the next frame itself; the
                             // frozen branch above never does.
-                            ui.ctx().request_repaint_after(
-                                std::time::Duration::from_millis(50),
-                            );
+                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
                             let step = hash.bytes().map(u32::from).sum::<u32>() % 10;
                             0.25 + 0.60 * crate::motion::glimmer_factor(now, -0.1 * f64::from(step))
                         };
@@ -360,6 +380,14 @@ impl App {
                                 (255.0 * pulse) as u8,
                             ),
                         );
+                        if landed {
+                            ui.painter().rect_stroke(
+                                rect,
+                                CornerRadius::same(8),
+                                egui::Stroke::new(1.0_f32, rgb(t.border)),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
                         ui.painter().text(
                             rect.center(),
                             egui::Align2::CENTER_CENTER,
@@ -534,97 +562,132 @@ impl App {
                             }
                         }
                     });
-                    ui.horizontal(|ui| {
-                        if crate::widgets::button(ui, t, "Delete pack", crate::widgets::Btn::Danger)
-                            .clicked()
-                        {
-                            // Deleting a pack removes files with no
-                            // undo: it confirms through the shared modal
-                            // (section 24), which also speaks the result.
-                            self.shell.ui_confirm =
-                                Some(crate::state::UiConfirm::DeleteStickerPack {
-                                    dir: pack.dir.clone(),
-                                    name: pack.name.clone(),
-                                });
-                        }
-                    });
                 }
                 ui.add_space(SP_2_5);
-                ui.label(
-                    RichText::new(crate::i18n::t("pickers.new_pack_name"))
-                        .size(12.0)
-                        .color(rgb(t.text_secondary)),
-                );
-                ui.horizontal(|ui| {
-                    crate::widgets::text_field(
-                        ui,
-                        t,
-                        &mut self.conversation.picker.sticker_new_pack,
-                        "",
-                        220.0,
-                    );
-                    if crate::widgets::button(ui, t, "New pack", crate::widgets::Btn::Secondary)
-                        .clicked()
-                        && !self.conversation.picker.sticker_new_pack.trim().is_empty()
-                    {
-                        let name = self.conversation.picker.sticker_new_pack.clone();
-                        match stickers::create_pack(&root, &name) {
-                            Ok(_) => {
-                                self.conversation.picker.sticker_new_pack.clear();
-                                self.refresh_sticker_packs();
+                // Pack management lives behind one toggle at
+                // the end of the tab, not interleaved with the
+                // grids: the native picker this panel mirrors
+                // is browse-and-send only (its packs are
+                // browsed, never managed inline), while local
+                // packs are this app's own extra, so their
+                // delete buttons and create forms keep a home
+                // here without sitting in the picker's primary
+                // surface. The toggle's state rides in the
+                // context's temp data, the same place the
+                // forward picker keeps its snapshot.
+                let manage_id = egui::Id::new("sticker_manage_packs_open");
+                let manage_open = ui.ctx().data(|d| d.get_temp::<bool>(manage_id).unwrap_or(false));
+                if crate::widgets::button(
+                    ui,
+                    t,
+                    &crate::i18n::t("pickers.manage_packs"),
+                    crate::widgets::Btn::Secondary,
+                )
+                .clicked()
+                {
+                    ui.ctx().data_mut(|d| d.insert_temp(manage_id, !manage_open));
+                }
+                if manage_open {
+                    ui.add_space(SP_2);
+                    for pack in &packs {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&pack.name).size(12.0).strong());
+                            if crate::widgets::button(
+                                ui,
+                                t,
+                                "Delete pack",
+                                crate::widgets::Btn::Danger,
+                            )
+                            .clicked()
+                            {
+                                // Deleting a pack removes files with no
+                                // undo: it confirms through the shared modal
+                                // (section 24), which also speaks the result.
+                                self.shell.ui_confirm =
+                                    Some(crate::state::UiConfirm::DeleteStickerPack {
+                                        dir: pack.dir.clone(),
+                                        name: pack.name.clone(),
+                                    });
                             }
-                            Err(e) => {
-                                self.shell.notice = Some(Notice::error(e));
-                                // A create that failed partway can
-                                // leave the pack directory behind;
-                                // the cache re-reads so the row
-                                // exists and can be deleted.
-                                self.refresh_sticker_packs();
-                            }
-                        }
+                        });
                     }
-                });
-                ui.label(
-                    RichText::new(crate::i18n::t("pickers.new_sticker_text"))
-                        .size(12.0)
-                        .color(rgb(t.text_secondary)),
-                );
-                ui.horizontal(|ui| {
-                    crate::widgets::text_field(
-                        ui,
-                        t,
-                        &mut self.conversation.picker.sticker_new_text,
-                        "",
-                        220.0,
+                    ui.add_space(SP_2);
+                    ui.label(
+                        RichText::new(crate::i18n::t("pickers.new_pack_name"))
+                            .size(12.0)
+                            .color(rgb(t.text_secondary)),
                     );
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        "Add text sticker",
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        if let Some(first) = packs.first() {
-                            let text = self.conversation.picker.sticker_new_text.clone();
-                            match stickers::add_text_sticker(&first.dir, &text) {
+                    ui.horizontal(|ui| {
+                        crate::widgets::text_field(
+                            ui,
+                            t,
+                            &mut self.conversation.picker.sticker_new_pack,
+                            "",
+                            220.0,
+                        );
+                        if crate::widgets::button(ui, t, "New pack", crate::widgets::Btn::Secondary)
+                            .clicked()
+                            && !self.conversation.picker.sticker_new_pack.trim().is_empty()
+                        {
+                            let name = self.conversation.picker.sticker_new_pack.clone();
+                            match stickers::create_pack(&root, &name) {
                                 Ok(_) => {
-                                    self.conversation.picker.sticker_new_text.clear();
+                                    self.conversation.picker.sticker_new_pack.clear();
                                     self.refresh_sticker_packs();
                                 }
-                                Err(e) => self.shell.notice = Some(Notice::error(e)),
+                                Err(e) => {
+                                    self.shell.notice = Some(Notice::error(e));
+                                    // A create that failed partway can
+                                    // leave the pack directory behind;
+                                    // the cache re-reads so the row
+                                    // exists and can be deleted.
+                                    self.refresh_sticker_packs();
+                                }
                             }
-                        } else {
-                            self.shell.notice =
-                                Some(Notice::info("Create a pack first.".to_owned()));
                         }
-                    }
-                });
-                ui.label(
-                    RichText::new(crate::i18n::t("pickers.text_stickers_first_pack"))
-                        .size(10.0)
-                        .color(rgb(self.shell.tokens.text_faint)),
-                );
+                    });
+                    ui.label(
+                        RichText::new(crate::i18n::t("pickers.new_sticker_text"))
+                            .size(12.0)
+                            .color(rgb(t.text_secondary)),
+                    );
+                    ui.horizontal(|ui| {
+                        crate::widgets::text_field(
+                            ui,
+                            t,
+                            &mut self.conversation.picker.sticker_new_text,
+                            "",
+                            220.0,
+                        );
+                        if crate::widgets::button(
+                            ui,
+                            t,
+                            "Add text sticker",
+                            crate::widgets::Btn::Secondary,
+                        )
+                        .clicked()
+                        {
+                            if let Some(first) = packs.first() {
+                                let text = self.conversation.picker.sticker_new_text.clone();
+                                match stickers::add_text_sticker(&first.dir, &text) {
+                                    Ok(_) => {
+                                        self.conversation.picker.sticker_new_text.clear();
+                                        self.refresh_sticker_packs();
+                                    }
+                                    Err(e) => self.shell.notice = Some(Notice::error(e)),
+                                }
+                            } else {
+                                self.shell.notice =
+                                    Some(Notice::info("Create a pack first.".to_owned()));
+                            }
+                        }
+                    });
+                    ui.label(
+                        RichText::new(crate::i18n::t("pickers.text_stickers_first_pack"))
+                            .size(10.0)
+                            .color(rgb(self.shell.tokens.text_faint)),
+                    );
+                }
                 missing
             },
         )
@@ -1218,6 +1281,45 @@ mod tests {
         out
     }
 
+    /// Runs one headless frame of the media picker at the
+    /// screenshot rig's viewport (1440x900), the same
+    /// harness shape as [`run_picker`].
+    fn run_sticker_picker(app: &mut App, ctx: &egui::Context, time: f64) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 900.0),
+            )),
+            time: Some(time),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.draw_picker(ctx));
+        out.textures_delta.clear();
+        out
+    }
+
+    /// The painted bounds of one output shape, for the
+    /// shapes the picker paints: frame rects, tile
+    /// skeletons and their labels, texture meshes, discs.
+    fn shape_bounds(shape: &egui::Shape) -> Option<egui::Rect> {
+        match shape {
+            egui::Shape::Rect(r) => Some(r.rect),
+            egui::Shape::Text(t) => Some(egui::Rect::from_min_size(t.pos, t.galley.size())),
+            egui::Shape::Mesh(m) => {
+                let mut bounds: Option<egui::Rect> = None;
+                for v in &m.vertices {
+                    let point = egui::Rect::from_min_size(v.pos, egui::Vec2::ZERO);
+                    bounds = Some(bounds.map_or(point, |b| b.union(point)));
+                }
+                bounds
+            }
+            egui::Shape::Circle(c) => {
+                Some(egui::Rect::from_center_size(c.center, egui::Vec2::splat(2.0 * c.radius)))
+            }
+            _ => None,
+        }
+    }
+
     fn paints_texture(out: &egui::FullOutput, tex: egui::TextureId) -> bool {
         out.shapes.iter().any(|clipped| match &clipped.shape {
             egui::Shape::Mesh(mesh) => mesh.texture_id == tex,
@@ -1360,6 +1462,151 @@ mod tests {
         assert!(
             !app.conversation.picker.sticker_packs.iter().any(|p| p.name == name),
             "a refresh after the delete no longer lists it"
+        );
+    }
+
+    /// The sticker picker is a bounded panel: its content
+    /// is 340 pt wide inside the popup frame (364 with the
+    /// frame's margins), anchored at the picker's fixed
+    /// position (430 pt from the screen's left edge, the
+    /// frost underlay padding it to 420..804). However many
+    /// stickers a pack holds, the tiles wrap into rows
+    /// inside that panel; nothing the picker paints may
+    /// leave the underlay's bounds. A pack with far more
+    /// stickers than one row holds is the case that used
+    /// to stretch the panel across the whole window.
+    #[test]
+    fn sticker_picker_stays_bounded_with_a_large_pack() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        // Stage the large pack on the real feature dir
+        // (the refresh test's pattern), under a probe name
+        // this test removes again before it asserts.
+        let root = crate::extras::feature_state_dir().join("stickers");
+        let name = format!("bounds-probe-{}", std::process::id());
+        let dir = stickers::create_pack(&root, &name).expect("the probe pack is created");
+        let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([180, 60, 60, 255]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .expect("png encode");
+        let png = png.into_inner();
+        for i in 0..20 {
+            std::fs::write(dir.join(format!("s{i:02}.png")), &png).expect("sticker file");
+        }
+        app.conversation.picker.open = true;
+        app.conversation.picker.tab = "stickers".to_owned();
+        let mut out = None;
+        for i in 0..4 {
+            out = Some(run_sticker_picker(&mut app, &ctx, f64::from(i) * 0.05));
+        }
+        let out = out.expect("the picker painted");
+        stickers::delete_pack(&dir).expect("the probe pack is removed");
+        assert!(paints_text(&out, &name), "control: the probe pack section painted");
+        let mut max_x = f32::MIN;
+        let mut min_x = f32::MAX;
+        let mut tile_rows: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
+        let mut tiles = 0usize;
+        for clipped in &out.shapes {
+            if let egui::Shape::Text(t) = &clipped.shape {
+                if t.galley.job.text == "Sticker" {
+                    tiles += 1;
+                    tile_rows.insert((t.pos.y / 10.0).round() as i32);
+                }
+            }
+            if let Some(rect) = shape_bounds(&clipped.shape) {
+                max_x = max_x.max(rect.max.x);
+                min_x = min_x.min(rect.min.x);
+            }
+        }
+        assert!(tiles >= 15, "control: the probe pack's tiles painted as skeletons ({tiles})");
+        assert!(
+            tile_rows.len() >= 3,
+            "the tiles wrap into rows inside the panel ({} row bands)",
+            tile_rows.len()
+        );
+        assert!(
+            max_x <= 806.0,
+            "nothing the picker paints leaves the panel's right edge (max x {max_x})"
+        );
+        assert!(
+            min_x >= 418.0,
+            "nothing the picker paints leaves the panel's left edge (min x {min_x})"
+        );
+    }
+
+    /// A synced tile whose bytes landed but produced no
+    /// texture (the landing decode failed, and it is never
+    /// retried) rests at full strength with a border, the
+    /// pack tiles' failed look, instead of glimmering
+    /// forever like a sticker still being fetched. The
+    /// still-fetching tile next to it keeps glimmering.
+    #[test]
+    fn synced_tile_with_undecodable_bytes_comes_to_rest() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        let landed = "landed-hash".to_owned();
+        let fetching = "fetching-hash".to_owned();
+        let hashes = vec![landed.clone(), fetching.clone()];
+        app.conversation.picker.open = true;
+        app.conversation.picker.tab = "stickers".to_owned();
+        // The first frame plays the opening transition,
+        // which clears the synced scan cache; the staging
+        // lands after it, the way a resolved archive scan
+        // would.
+        let mut warm = run_sticker_picker(&mut app, &ctx, 0.0);
+        warm.textures_delta.clear();
+        app.session.live_mode = true;
+        app.conversation.picker.synced_sticker_refs = Some(scan_of(&hashes));
+        app.session.synced_sticker_favorites.insert(landed.clone());
+        app.session.synced_sticker_favorites.insert(fetching.clone());
+        // A removal at the scan's own timestamp covers the
+        // use, so both hashes stay out of Recents and each
+        // paints exactly once, in Favorites.
+        app.session.synced_recent_sticker_removals.insert(landed.clone(), 0);
+        app.session.synced_recent_sticker_removals.insert(fetching.clone(), 0);
+        // The landed tile's bytes are in (they arrived with
+        // the fetch), but no texture was ever made from
+        // them: the decode failed on landing.
+        app.conversation.picker.synced_sticker_bytes.insert(landed, vec![1, 2, 3]);
+        let mut out = None;
+        for i in 1..4 {
+            out = Some(run_sticker_picker(&mut app, &ctx, f64::from(i) * 0.05));
+        }
+        let out = out.expect("the picker painted");
+        // The synced sections paint first in the tab, in
+        // scan order, so the first two tile fills in paint
+        // order are the two Favorites tiles (the landed one
+        // first). Pack tiles paint below them and are not
+        // consulted: the packs on disk are shared with the
+        // suite's other tests, so their number and labels
+        // are not this test's business.
+        let mut fills: Vec<(egui::Rect, u8)> = Vec::new();
+        let mut bordered: Vec<egui::Rect> = Vec::new();
+        for clipped in &out.shapes {
+            if let egui::Shape::Rect(r) = &clipped.shape {
+                let s = r.rect.size();
+                if (50.0..=54.0).contains(&s.x) && (50.0..=54.0).contains(&s.y) {
+                    if r.stroke.width > 0.0 {
+                        bordered.push(r.rect);
+                    } else if r.fill.a() > 0 {
+                        fills.push((r.rect, r.fill.a()));
+                    }
+                }
+            }
+        }
+        assert!(fills.len() >= 2, "control: both synced tiles painted");
+        let (landed_rect, landed_alpha) = fills[0];
+        let (_, fetching_alpha) = fills[1];
+        assert_eq!(bordered.first(), Some(&landed_rect), "the landed tile wears a border");
+        // The panel is still fading in over these frames,
+        // so the tiles are compared against each other,
+        // not against absolute alpha values: the rested
+        // tile paints at full strength (the fade's opacity
+        // alone), the glimmering one strictly below it.
+        assert!(
+            landed_alpha > fetching_alpha,
+            "the landed tile rests at full strength ({landed_alpha}) while the fetching tile glimmers ({fetching_alpha})"
         );
     }
 
