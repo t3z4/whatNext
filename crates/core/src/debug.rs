@@ -383,37 +383,96 @@ pub struct BundleInputs {
     pub crash_report: Option<String>,
 }
 
+/// Something went wrong while building a debug bundle.
+#[derive(Debug)]
+pub enum BundleError {
+    /// The zip archive could not be started, written, or
+    /// finished. A failure here means there is no valid bundle:
+    /// in particular a failed finish leaves the bytes without a
+    /// central directory, so they must never reach the user.
+    Zip(zip::result::ZipError),
+    /// Writing a bundle member to the archive failed.
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for BundleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Zip(e) => write!(f, "the debug bundle archive could not be built: {e}"),
+            Self::Io(e) => write!(f, "writing the debug bundle failed: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for BundleError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Zip(e) => Some(e),
+            Self::Io(e) => Some(e),
+        }
+    }
+}
+
+impl From<zip::result::ZipError> for BundleError {
+    fn from(e: zip::result::ZipError) -> Self {
+        Self::Zip(e)
+    }
+}
+
+impl From<std::io::Error> for BundleError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
 /// Builds the debug bundle zip in memory. Every text member is
 /// passed through [`redact`] once more at this boundary,
 /// defense in depth for anything a caller missed.
-#[must_use]
-pub fn build_bundle(inputs: &BundleInputs) -> Vec<u8> {
-    let mut buf = std::io::Cursor::new(Vec::new());
-    {
-        let mut zip = zip::ZipWriter::new(&mut buf);
-        let opts = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
-        let mut add = |name: &str, text: &str| {
-            let _ = zip.start_file(name, opts);
-            let _ = zip.write_all(redact(text).as_bytes());
-        };
-        add("timeline.json", &inputs.timeline_json);
-        add("build-info.txt", &inputs.build_info);
-        for (name, text) in &inputs.logs {
-            add(&format!("logs/{name}"), text);
-        }
-        if let Some(crash) = &inputs.crash_report {
-            add("crash-report.txt", crash);
-        }
-        add(
-            "README.txt",
-            "whatNext debug bundle. Message bodies are excluded unless the \
-             exporter explicitly opted in. Attach this file manually to a \
-             GitHub issue if you choose to report the problem.",
-        );
-        let _ = zip.finish();
+///
+/// # Errors
+///
+/// Returns [`BundleError`] when any zip step fails, including
+/// finishing the archive. On error no bytes are returned, so a
+/// caller can never hand the user a corrupt bundle that merely
+/// looks like a successful export.
+pub fn build_bundle(inputs: &BundleInputs) -> Result<Vec<u8>, BundleError> {
+    let cursor = write_bundle(inputs, std::io::Cursor::new(Vec::new()))?;
+    Ok(cursor.into_inner())
+}
+
+/// Writes the debug bundle zip into `sink` and returns the sink
+/// once the archive is finished. This is the seam
+/// [`build_bundle`] is built on: tests drive it with a failing
+/// sink to prove zip failures surface as [`BundleError`] instead
+/// of being discarded.
+fn write_bundle<W: std::io::Write + std::io::Seek>(
+    inputs: &BundleInputs,
+    sink: W,
+) -> Result<W, BundleError> {
+    let mut zip = zip::ZipWriter::new(sink);
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    let mut add = |zip: &mut zip::ZipWriter<W>, name: &str, text: &str| -> Result<(), BundleError> {
+        zip.start_file(name, opts)?;
+        zip.write_all(redact(text).as_bytes())?;
+        Ok(())
+    };
+    add(&mut zip, "timeline.json", &inputs.timeline_json)?;
+    add(&mut zip, "build-info.txt", &inputs.build_info)?;
+    for (name, text) in &inputs.logs {
+        add(&mut zip, &format!("logs/{name}"), text)?;
     }
-    buf.into_inner()
+    if let Some(crash) = &inputs.crash_report {
+        add(&mut zip, "crash-report.txt", crash)?;
+    }
+    add(
+        &mut zip,
+        "README.txt",
+        "whatNext debug bundle. Message bodies are excluded unless the \
+         exporter explicitly opted in. Attach this file manually to a \
+         GitHub issue if you choose to report the problem.",
+    )?;
+    Ok(zip.finish()?)
 }
 
 #[cfg(test)]
@@ -498,12 +557,14 @@ mod tests {
             build_info: "whatNext 0.20.0".to_owned(),
             crash_report: Some("panic at src/lib.rs".to_owned()),
         };
-        let bytes = build_bundle(&inputs);
+        let bytes = build_bundle(&inputs).expect("bundle builds");
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let names: Vec<String> = zip.file_names().map(ToOwned::to_owned).collect();
         assert!(names.iter().any(|n| n == "timeline.json"));
+        assert!(names.iter().any(|n| n == "build-info.txt"));
         assert!(names.iter().any(|n| n == "logs/whatNext.log"));
         assert!(names.iter().any(|n| n == "crash-report.txt"));
+        assert!(names.iter().any(|n| n == "README.txt"));
         for name in &names {
             let mut f = zip.by_name(name).unwrap();
             let mut text = String::new();
@@ -512,6 +573,63 @@ mod tests {
             assert!(!text.contains("ABCD2345"), "{name} leaked a pair code");
             assert!(!text.contains("15550134472"), "{name} leaked a phone");
         }
+    }
+
+    /// A zip sink that fails every write, standing in for a
+    /// failing archive finish or member write. `Seek` reports
+    /// success so the failure under test is the write itself.
+    struct FailingSink;
+
+    impl std::io::Write for FailingSink {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("injected bundle write failure"))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl std::io::Seek for FailingSink {
+        fn seek(&mut self, _pos: std::io::SeekFrom) -> std::io::Result<u64> {
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn bundle_write_failure_is_returned_not_swallowed() {
+        let inputs = BundleInputs {
+            timeline_json: "[]".to_owned(),
+            logs: Vec::new(),
+            build_info: "whatNext test".to_owned(),
+            crash_report: None,
+        };
+        let err = write_bundle(&inputs, FailingSink)
+            .expect_err("a failing zip sink must surface as an error");
+        let text = err.to_string();
+        assert!(text.contains("injected bundle write failure"), "{text}");
+    }
+
+    #[test]
+    fn bundle_happy_path_round_trips_as_a_readable_zip() {
+        let inputs = BundleInputs {
+            timeline_json: "[]".to_owned(),
+            logs: vec![("app.log".to_owned(), "hello".to_owned())],
+            build_info: "whatNext test build".to_owned(),
+            crash_report: None,
+        };
+        let bytes = build_bundle(&inputs).expect("bundle builds");
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
+            .expect("the built bundle is a readable zip");
+        let names: Vec<String> = zip.file_names().map(ToOwned::to_owned).collect();
+        assert_eq!(
+            names,
+            vec!["timeline.json", "build-info.txt", "logs/app.log", "README.txt"]
+        );
+        let mut info = zip.by_name("build-info.txt").unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut info, &mut text).unwrap();
+        assert_eq!(text, "whatNext test build");
     }
 
     /// In-memory sink whose contents a test can inspect after

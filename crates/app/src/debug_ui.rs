@@ -513,7 +513,14 @@ impl App {
             build_info,
             crash_report: crash,
         };
-        let bytes = debug::build_bundle(&inputs);
+        let bytes = match debug::build_bundle(&inputs) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                self.shell.notice =
+                    Some(Notice::error(format!("Bundle export failed: {e}")));
+                return;
+            }
+        };
         let path = dir.join("whatNext-debug-bundle.zip");
         match std::fs::write(&path, bytes) {
             Ok(()) => {
