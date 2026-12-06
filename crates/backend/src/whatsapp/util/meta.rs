@@ -311,10 +311,11 @@ pub(in crate::whatsapp) fn forwarding_of(
 }
 
 /// The quote context a message carries, read with the same
-/// per-kind walk as [`mentioned_jids_of`]: the quoted
-/// message's protocol ID (the context's stanza ID), its
-/// author's JID (the context's participant) and the quoted
-/// payload's own text (its caption for a media payload).
+/// per-kind walk as [`mentioned_jids_of`], returned as
+/// `(participant, excerpt, stanza_id)`: the quoted author's
+/// JID (the context's participant), the quoted payload's own
+/// text (its caption for a media payload) and the quoted
+/// message's protocol ID (the context's stanza ID).
 /// A reply can ride any content kind (a captioned photo
 /// replying to a message carries its context on the image
 /// slot, not the text slot), so every slot is read and the
