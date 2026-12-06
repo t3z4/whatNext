@@ -293,6 +293,62 @@ pub(in crate::whatsapp) async fn reject_incoming_call<F, Fut>(
             .emit(BackendEvent::Error { message: format!("Rejecting the call failed: {words}") }),
     }
 }
+/// Declines the ringing call on behalf of EndCall, which
+/// reaches this path only when no call is active and no join
+/// is in flight. The wire reject is the caller's closure so
+/// the slot discipline around it can be driven in tests with
+/// a stub reject, the same seam `reject_incoming_call` uses.
+///
+/// The slot discipline is `reject_incoming_call`'s: the offer
+/// is peeked, not taken, and cleared only once the wire
+/// reject has actually landed. A failed reject leaves the
+/// caller ringing, and the user must be able to retry the
+/// decline, Reject, or still Accept, all of which read this
+/// same slot; taking the offer first and discarding the
+/// reject result would strand a still-ringing call with
+/// nothing able to act on it while the app was told it ended.
+#[cfg(feature = "calls")]
+pub(super) async fn decline_ringing_call<F, Fut>(
+    incoming: &CallIncoming,
+    events: &EventSink,
+    reject: F,
+) where
+    F: FnOnce(std::sync::Arc<Event>) -> Fut,
+    Fut: std::future::Future<Output = Result<(), String>>,
+{
+    let stored = lock_cache(incoming).clone();
+    let Some(event) = stored else {
+        events.emit(BackendEvent::Error {
+            message: "No call is in progress.".to_owned(),
+        });
+        return;
+    };
+    let Event::IncomingCall(ic) = &*event else {
+        return;
+    };
+    let (call_id, chat) = offer_call_id(ic);
+    match reject(event.clone()).await {
+        Ok(()) => {
+            // Clear only if the slot still holds this offer:
+            // a Terminate or MissedCall landing during the
+            // await already resolved the call and announced
+            // its end, so the decline is announced only when
+            // this reject is the one that ends the call.
+            if release_slot_if(incoming, |e| std::sync::Arc::ptr_eq(e, &event)).is_some() {
+                events.emit(BackendEvent::CallChanged {
+                    call_id,
+                    chat_jid: chat,
+                    phase: crate::CallPhase::Ended,
+                    seconds: 0,
+                    reason: Some("Declined".to_owned()),
+                });
+            }
+        }
+        Err(words) => events
+            .emit(BackendEvent::Error { message: format!("Rejecting the call failed: {words}") }),
+    }
+}
+
 
 /// Creates a call link of the asked kind and answers with its
 /// URL.

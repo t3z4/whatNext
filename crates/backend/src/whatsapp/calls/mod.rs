@@ -21,8 +21,8 @@ pub(super) use pump::{pump_call, spawn_call_pump};
 #[cfg(feature = "calls")]
 #[allow(unused_imports)]
 pub(super) use setup::{
-    accept_incoming_call, create_call_link, join_call_link, preview_call_link,
-    reject_incoming_call, start_group_call, start_outgoing_call,
+    accept_incoming_call, create_call_link, decline_ringing_call, join_call_link,
+    preview_call_link, reject_incoming_call, start_group_call, start_outgoing_call,
 };
 #[cfg(feature = "calls")]
 #[allow(unused_imports)]

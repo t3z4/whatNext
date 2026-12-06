@@ -504,3 +504,64 @@ fn a_landed_reject_clears_the_slot_and_declines() {
         );
     });
 }
+            let announced = rx.try_recv().expect("the decline is announced");
+            assert!(
+                matches!(
+                    announced,
+                    crate::BackendEvent::CallChanged {
+                        phase: crate::CallPhase::Ended,
+                        ref reason,
+                        ..
+                    } if reason.as_deref() == Some("Declined")
+                ),
+                "the call ends as declined: {announced:?}"
+            );
+        });
+    }
+
+    /// EndCall used on a ringing call is a decline, so it
+    /// owes the caller the same discipline as RejectCall: a
+    /// wire reject that fails must leave the ringing offer in
+    /// its slot and answer with an Error, never an Ended. The
+    /// caller is still ringing, so a retry, an Accept, and
+    /// the caller's own Terminate all still have a call to
+    /// act on.
+    #[test]
+    fn a_failed_end_call_decline_keeps_the_ringing_offer() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime builds");
+        runtime.block_on(async {
+            let slot = ringing_slot("call-a");
+            let (sink, rx) = test_sink();
+            decline_ringing_call(&slot, &sink, |_event| async {
+                Err("the connection dropped".to_owned())
+            })
+            .await;
+            let announced = rx.try_recv().expect("the failure is announced");
+            assert!(
+                matches!(announced, crate::BackendEvent::Error { .. }),
+                "a failed EndCall decline answers with an error, not an end: {announced:?}"
+            );
+            assert!(rx.try_recv().is_err(), "no Ended follows a failed EndCall decline");
+            assert!(
+                lock_cache(&slot).as_ref().is_some_and(|e| is_offer_for(e, "call-a")),
+                "the ringing offer survives a failed EndCall decline"
+            );
+        });
+    }
+
+    /// The successful leg of the EndCall decline: the slot
+    /// clears and the call ends as declined.
+    #[test]
+    fn a_landed_end_call_decline_clears_the_slot_and_declines() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime builds");
+        runtime.block_on(async {
+            let slot = ringing_slot("call-a");
+            let (sink, rx) = test_sink();
+            decline_ringing_call(&slot, &sink, |_event| async { Ok(()) }).await;
+            assert!(lock_cache(&slot).is_none(), "a landed EndCall decline clears the slot");
