@@ -624,3 +624,4 @@ statefield PanelState community_create_picture
 statefield PanelState pending_community_create
 statefield PanelState community_archive_open
 statefield PanelState community_add_group_open
+statefield ChatListState row_menu
