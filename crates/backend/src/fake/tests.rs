@@ -2421,17 +2421,14 @@ fn deferred_read_receipt_does_not_land_after_shutdown() {
     let deadline = std::time::Instant::now() + Duration::from_millis(2_500);
     let mut leaked = Vec::new();
     while std::time::Instant::now() < deadline {
-        match ch.events.recv_timeout(Duration::from_millis(200)) {
-            Ok(event) => {
-                if matches!(
-                    event,
-                    BackendEvent::Receipt { kind: crate::ReceiptKind::Read, ref message_ids, .. }
-                        if message_ids.iter().any(|id| id == "fake-bfake-read-1")
-                ) {
-                    leaked.push(event);
-                }
+        if let Ok(event) = ch.events.recv_timeout(Duration::from_millis(200)) {
+            if matches!(
+                event,
+                BackendEvent::Receipt { kind: crate::ReceiptKind::Read, ref message_ids, .. }
+                    if message_ids.iter().any(|id| id == "fake-bfake-read-1")
+            ) {
+                leaked.push(event);
             }
-            Err(_) => {}
         }
     }
     assert!(leaked.is_empty(), "no Read receipt may land after Shutdown: {leaked:?}");
