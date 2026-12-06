@@ -272,6 +272,20 @@ args = ["--screen", "updates", "--status-privacy-picker", "except"]
 notes = "The Status privacy contact picker for the except audience, against the fake backend's contacts."
 
 [[scenario]]
+name = "privacy-status-live"
+group = "settings"
+mode = "fake"
+args = ["--screen", "settings", "--privacy-page", "status", "--status-privacy-page", "except"]
+notes = "Settings > Privacy on the status sub-page against the fake backend, with the except audience selected: the page carries the radios, the live count and the Edit action, never the contact list itself."
+
+[[scenario]]
+name = "privacy-status-picker"
+group = "settings"
+mode = "fake"
+args = ["--screen", "settings", "--privacy-page", "status", "--status-privacy-picker", "except"]
+notes = "The status contact picker as a sub-page of Settings > Privacy > Status, against the fake backend's contacts."
+
+[[scenario]]
 name = "communities"
 group = "panels"
 mode = "demo"

@@ -1376,11 +1376,15 @@ impl App {
     /// The Status privacy contact picker: the checkbox list
     /// for one list audience, edited as a draft and written
     /// to the account record only on confirm, so backing
-    /// out discards the edit. The choices are the people
-    /// the Settings editor offers (see
-    /// `App::privacy_contact_options`: DM partners plus
+    /// out discards the edit. It is a sub-page of its own
+    /// (opened by the Edit action on the Status privacy
+    /// page in the Status panel, or on the Settings status
+    /// page, which hosts it the same way), never an inline
+    /// checklist on the page that names the audience. The
+    /// choices are the people the Settings editor offers
+    /// (see `App::privacy_contact_options`: DM partners plus
     /// saved contacts).
-    fn status_privacy_picker(&mut self, ui: &mut egui::Ui, mode: &str) {
+    pub(crate) fn status_privacy_picker(&mut self, ui: &mut egui::Ui, mode: &str) {
         let t = self.tokens();
         let title = match mode {
             "except" => crate::i18n::t("privacy.status_except"),
