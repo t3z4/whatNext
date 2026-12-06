@@ -16,6 +16,7 @@ pub(crate) mod comment;
 mod events;
 mod favorites;
 mod media;
+mod mentions;
 mod messages;
 mod profile;
 pub(crate) mod readmarks;
@@ -30,6 +31,7 @@ pub(crate) use business::{
     format_money, label_color, quick_reply_fragment, quick_reply_matches, quick_reply_matches_for,
     recent_sticker_suppressed,
 };
+pub(crate) use mentions::{mention_fragment, mention_matches, mention_send_set, mention_span_for, mentions_include};
 pub(crate) use restriction::{apply_account_restricted, send_failure_message};
 pub(crate) use session::note_window_visibility;
 pub(crate) use session::passkey_link::{
@@ -78,8 +80,9 @@ pub(crate) use convert::{
     to_message_with_flags, to_rsvp, voice_waveform_bars,
 };
 pub(crate) use identity::{
-    human_error, is_bot_chat, is_formatted_phone, is_masked_identifier, is_raw_identifier,
-    is_server_masked_phone, is_unresolved_identifier, jid_id, message_id, STATUS_BROADCAST_JID,
+    human_error, is_bogus_phone_label, is_bot_chat, is_formatted_phone, is_masked_identifier,
+    is_plausible_phone_user, is_raw_identifier, is_server_masked_phone, is_unresolved_identifier,
+    jid_id, message_id, STATUS_BROADCAST_JID,
 };
 pub(crate) use labels::{
     count_reactions, fallback_person_label, jid_user_part, masked_identifier, member_detail,
@@ -91,15 +94,13 @@ pub(crate) use live_session_ops::ConnectQr;
 pub(crate) use stranded::{key_decision, move_stranded_data_aside, stranded_files, KeyDecision};
 pub(crate) use timefmt::{
     civil_from_days, day_label_display, fmt_day, fmt_day_canonical, fmt_day_in_zone,
-    fmt_event_form_fields, fmt_event_when, fmt_time, fmt_time_in_zone, last_seen_label, local_day,
+    event_tile_parts, fmt_event_form_fields, fmt_event_when, fmt_time, fmt_time_in_zone, last_seen_label, local_day,
     local_day_in_zone, local_zone, unix_from_local_wall, unix_from_wall_in_zone,
     utc_offset_in_zone, MONTH_NAMES,
 };
 
-/// The mute duration choices (design standard section 24), matching the durations WhatsApp itself presents. The header overflow menu no longer offers them (the native menu carries no mute rows; mute lives in the info
-/// panels), so the timed-mute entry point has no UI caller today: it stays for the mute tests and the info-panel work that owns the duration choice.
+/// The mute duration choices (design standard section 24), matching the durations WhatsApp itself presents. The header overflow menu no longer offers them (the native menu carries no mute rows); the chat-row context menu carries the three durations natively (S7) and is the UI caller, alongside the mute tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(crate) enum MuteChoice {
     /// Mute for 8 hours.
     Hours8,

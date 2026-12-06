@@ -15,27 +15,42 @@ mod interactive;
 mod menus;
 mod pickers;
 mod poll;
+mod sticker_pack;
 
 use backend::BackendCommand;
 use core::model::{Message, MessageKind};
 use eframe::egui::{self, Align2, CornerRadius, Margin, RichText, Vec2};
 
-use crate::state::{App, Notice, UiConfirm};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5};
+use crate::state::{App, ConfirmFocusGuard, Notice, UiConfirm};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_6};
 
 /// The six quick reactions offered by the picker (WhatsApp's set).
 pub(crate) const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
-/// Runs a picker tile add inside a scope with per-state fills: a
-/// resting panel-alt fill, one hover step and one pressed step,
-/// the same derivation the shared chip uses. The stock tile
+/// Runs a picker tile add with per-state fills: a resting
+/// panel-alt fill, one hover step and one pressed step, the
+/// same derivation the shared chip uses. The stock tile
 /// buttons otherwise gave no pointer feedback at all.
+///
+/// The fills are set on the caller's own Ui and restored
+/// afterwards, never in a child scope: a scope is a child
+/// Ui, and a wrapping row's placer cannot know a child
+/// Ui's size before placing it, so its wrap check never
+/// fires for one. Through a scope every tile landed on a
+/// single row, the row's minimum width grew to the whole
+/// unwrapped line, and the picker panel (whose scroll
+/// area follows its content) stretched to fit it, clean
+/// across the window on a long sticker row. Setting the
+/// fills on the row's own Ui for the duration of the add
+/// keeps each tile a direct, pre-sized child of the row,
+/// so wrapping works and the panel keeps its bounds.
 fn tile_add<R>(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    ui.scope(|ui| {
+    let saved = ui.visuals().widgets.clone();
+    {
         let v = ui.visuals_mut();
         v.widgets.inactive.bg_fill = rgb(t.bg_panel_alt);
         v.widgets.inactive.corner_radius = CornerRadius::same(8);
@@ -43,9 +58,10 @@ fn tile_add<R>(
         v.widgets.hovered.corner_radius = CornerRadius::same(8);
         v.widgets.active.bg_fill = rgb(core::theme::pressed_step(t.bg_panel_alt));
         v.widgets.active.corner_radius = CornerRadius::same(8);
-        add(ui)
-    })
-    .inner
+    }
+    let out = add(ui);
+    ui.visuals_mut().widgets = saved;
+    out
 }
 
 /// Shows a popup frame and paints its glass specular edge once the
@@ -64,6 +80,31 @@ fn show_popup<R>(
 }
 
 impl App {
+    /// Opens the reaction picker for a message, anchored to
+    /// the bubble rect the stream last painted for it (the
+    /// same anchor the context menu hangs from). A message
+    /// with no painted rect yet opens unanchored and the
+    /// picker falls back to the content centre for that
+    /// frame, the context menu's own fallback.
+    pub(crate) fn open_reaction_picker(&mut self, ctx: &egui::Context, msg_id: u64) {
+        let anchor = ctx
+            .data(|d| d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor")))
+            .filter(|(id, _)| *id == msg_id)
+            .map(|(_, rect)| rect);
+        self.conversation.reaction_picker_anchor = anchor;
+        self.conversation.reaction_picker_expanded = false;
+        self.conversation.reaction_picker_id = Some(msg_id);
+    }
+
+    /// Closes the reaction picker and drops its anchoring
+    /// state, so a later open never inherits a stale bubble
+    /// rect or the expanded grid.
+    pub(crate) fn close_reaction_picker(&mut self) {
+        self.conversation.reaction_picker_id = None;
+        self.conversation.reaction_picker_anchor = None;
+        self.conversation.reaction_picker_expanded = false;
+    }
+
     /// Toggles my reaction on a message (demo + live).
     pub(crate) fn apply_reaction(&mut self, msg_id: u64, emoji: &str) {
         let current = self.conversation.my_reactions.get(&msg_id).cloned();
@@ -126,7 +167,7 @@ impl App {
                                 server_id,
                                 emoji: new_mine.clone().unwrap_or_default(),
                             }) {
-                                self.conversation.reaction_picker_id = None;
+                                self.close_reaction_picker();
                                 return;
                             }
                             self.conversation
@@ -171,7 +212,7 @@ impl App {
                             ));
                         }
                     }
-                    self.conversation.reaction_picker_id = None;
+                    self.close_reaction_picker();
                     return;
                 }
             }
@@ -200,7 +241,7 @@ impl App {
                     from_me,
                     emoji: new_mine.clone().unwrap_or_default(),
                 }) {
-                    self.conversation.reaction_picker_id = None;
+                    self.close_reaction_picker();
                     return;
                 }
                 // Remember what my reaction was before this
@@ -242,7 +283,7 @@ impl App {
                 }
             }
         }
-        self.conversation.reaction_picker_id = None;
+        self.close_reaction_picker();
     }
 
     /// Starts editing one of my own text messages. An echo whose send has not settled (still
@@ -652,7 +693,7 @@ impl App {
         });
     }
 
-    /// The under-bubble strip: the flag lines (forwarded, pinned)
+    /// The under-bubble strip: the flag lines (pinned, kept)
     /// and the small flag chip (retained after delete).
     /// Rendered by the conversation under each
     /// bubble; returns nothing but draws into `ui`. Starred state
@@ -660,6 +701,9 @@ impl App {
     /// own meta row (the small star beside the time) and in the
     /// message menu, so a permanent pill under every starred
     /// message would read as a debug annotation, not product UI.
+    /// The forwarded label is not a strip line either: it lives
+    /// inside the bubble's head, where the native client puts
+    /// it (see `bubble::forwarded_label`).
     pub(crate) fn draw_message_strip(&self, ui: &mut egui::Ui, msg: &Message) {
         let t = self.shell.tokens;
         let mine = msg.sender.is_none();
@@ -667,24 +711,13 @@ impl App {
         // never an emoji: the strip is permanent chrome, and
         // chrome speaks the one icon language.
         let mut texts: Vec<(crate::icons::Icon, &'static str)> = Vec::new();
-        if msg.forwarded {
-            // WhatsApp swaps the plain label for the stronger
-            // one once a message has travelled a chain of five
-            // or more chats.
-            let label = if msg.forwarding_score >= backend::FORWARDED_MANY_TIMES_THRESHOLD {
-                "Forwarded many times"
-            } else {
-                "Forwarded"
-            };
-            texts.push((crate::icons::Icon::Forward, label));
-        }
         if msg.pinned {
             texts.push((crate::icons::Icon::Pin, "Pinned"));
         }
         if msg.kept {
             texts.push((crate::icons::Icon::Bookmark, "Kept"));
         }
-        if texts.is_empty() && !msg.deleted_by_sender {
+        if texts.is_empty() {
             return;
         }
         ui.with_layout(
@@ -720,17 +753,6 @@ impl App {
                                 });
                             });
                     }
-                    ui.horizontal(|ui| {
-                        if msg.deleted_by_sender {
-                            chip_label(
-                                ui,
-                                crate::icons::Icon::Delete,
-                                "deleted by sender, retained locally",
-                                t.danger,
-                                t,
-                            );
-                        }
-                    });
                 });
             },
         );
@@ -750,7 +772,7 @@ impl App {
         self.draw_menu_choice(ctx);
         self.draw_forward_picker(ctx);
         self.draw_reaction_picker(ctx);
-        self.draw_message_info(ctx);
+        self.draw_sticker_pack_view(ctx);
         self.draw_rich_menu(ctx);
         self.draw_poll_builder(ctx);
         self.draw_event_builder(ctx);
@@ -937,14 +959,20 @@ impl App {
         }
     }
 
-    /// The house confirmation modal for destructive actions
-    /// parked in `ui_confirm` (removing a group member, leaving
-    /// a group, replacing a privacy exception list): a centered glass card over the unified dim,
-    /// naming its target, the safe action first and the
-    /// destructive action last. Escape or a click on the dim
-    /// cancels; only the confirm button performs the action, so
-    /// the click that asked (a dock row, a kebab menu item) can
-    /// never be the click that fires it.
+    /// The house confirmation modal for actions parked in
+    /// `ui_confirm` (removing a group member, leaving a group,
+    /// replacing a privacy exception list): a centered opaque
+    /// dialog at the WDS dialog radius and padding over the
+    /// tinted modal backdrop, naming its target, the safe
+    /// action first and the confirming action last. The
+    /// confirming button takes the danger treatment only when
+    /// the variant is destructive
+    /// ([`UiConfirm::is_destructive`]); the rest confirm with
+    /// the accent primary. Escape or a click on the backdrop
+    /// cancels, Enter confirms, and the safe action takes the
+    /// initial focus; only the confirm action performs the
+    /// parked action, so the click that asked (a dock row, a
+    /// kebab menu item) can never be the click that fires it.
     pub(crate) fn draw_ui_confirm(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
         // Snapshot the parked action while it exists, like the
@@ -953,6 +981,20 @@ impl App {
         if let Some(confirm) = &self.shell.ui_confirm {
             ctx.data_mut(|d| d.insert_temp(egui::Id::unique("ui_confirm_snap"), confirm.clone()));
         }
+        // Observe the parked confirm for the focus guard
+        // BEFORE the phase early return below: with Motion
+        // off a closed dialog's phase is None instantly, so
+        // anything placed after that return never runs for a
+        // close, and a direct swap has no close at all. The
+        // guard is keyed to the confirm itself, so this one
+        // observation per frame keeps the first-frame rule
+        // correct under every motion setting and every swap.
+        let focus_frame = ctx.data_mut(|d| {
+            d.get_temp_mut_or_default::<ConfirmFocusGuard>(egui::Id::unique(
+                "ui_confirm_focus_guard",
+            ))
+            .observe(self.shell.ui_confirm.as_ref())
+        });
         let Some(p) = crate::anim::modal_phase(
             ctx,
             "ui_confirm",
@@ -1056,9 +1098,22 @@ impl App {
             ),
             _ => channel_confirm::pre_confirm_text(&confirm).unwrap(),
         };
+        // Initial-focus bookkeeping, decided by the guard
+        // observed before the phase return above: the safe
+        // action is focused on the first frame of an opening,
+        // and Enter only confirms from the second frame of
+        // that same opening on, so the keystroke (or click)
+        // that opened the dialog can never be the one that
+        // confirms it.
         let mut decision: Option<bool> = None;
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             decision = Some(false);
+        }
+        if !exiting
+            && focus_frame.enter_allowed
+            && ctx.input(|i| i.key_pressed(egui::Key::Enter))
+        {
+            decision = Some(true);
         }
         egui::Area::new(egui::Id::unique("ui_confirm_dim"))
             .order(egui::Order::Foreground)
@@ -1066,7 +1121,7 @@ impl App {
             .show(ctx, |ui| {
                 let screen = ui.ctx().content_rect();
                 let resp = ui.allocate_rect(screen, egui::Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(p));
+                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_backdrop(t, p));
                 if resp.clicked() && !exiting {
                     decision = Some(false);
                 }
@@ -1079,56 +1134,64 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                // A destructive decision gets an opaque card:
-                // the glass fill lets a bright surface behind
-                // ghost through, and nothing behind a Remove or
-                // Leave question may compete with its text.
-                let frame = self.popup_frame().fill(crate::theme::popup_fill(t));
+                // A decision gets an opaque card: a translucent
+                // fill lets a bright surface behind ghost
+                // through, and nothing behind a Remove or Leave
+                // question may compete with its text. The frame
+                // is the dialog frame (WDS radius 32, 24 pt
+                // padding), and the content width makes the
+                // whole dialog 400 pt, the native dialog class.
+                let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
                 show_popup(frame, t, ui, |ui| {
-                    ui.set_width(320.0);
+                    ui.set_width(352.0);
                     ui.add_enabled_ui(!exiting, |ui| {
-                        ui.label(RichText::new(&title).size(15.0).strong());
-                        ui.add_space(SP_1);
-                        ui.label(RichText::new(&body).size(12.0).color(rgb(t.text_secondary)));
+                        ui.label(RichText::new(&title).size(20.0).strong());
+                        ui.add_space(SP_2);
+                        ui.label(RichText::new(&body).size(15.0).color(rgb(t.text_secondary)));
                         if matches!(confirm, UiConfirm::ClearChat { .. }) {
                             // The keep-starred choice the wire
-                            // supports (section 24), defaulting
-                            // to keeping them: clearing is the
-                            // destructive act, the stars are a
-                            // separate decision the user makes
-                            // here, not a default taken for them.
+                            // supports (section 24): it opens at
+                            // the user's last choice, default
+                            // OFF, the native dialog's unmade
+                            // choice; no open site re-arms it.
                             ui.add_space(SP_1_5);
                             ui.checkbox(
                                 &mut self.shell.clear_keep_starred,
                                 crate::i18n::t("chat.keep_starred"),
                             );
                         }
-                        ui.add_space(SP_2_5);
+                        ui.add_space(SP_6);
                         // Dialog convention: the safe action
-                        // first (left), the destructive action
+                        // first (left), the confirming action
                         // last (right), never adjacent to the
-                        // surface that asked for it.
+                        // surface that asked for it. Cancel is
+                        // the native quiet outline, and it takes
+                        // the initial focus on the opening frame
+                        // so the keyboard lands on the safe
+                        // action, not the destructive one.
                         ui.horizontal(|ui| {
-                            if crate::widgets::button(
+                            let cancel_resp = crate::widgets::button(
                                 ui,
                                 t,
                                 &crate::i18n::t("common.cancel"),
-                                crate::widgets::Btn::Secondary,
-                            )
-                            .clicked()
-                            {
+                                crate::widgets::Btn::Quiet,
+                            );
+                            if !exiting && focus_frame.focus_cancel {
+                                cancel_resp.request_focus();
+                            }
+                            if cancel_resp.clicked() {
                                 decision = Some(false);
                             }
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if crate::widgets::button(
-                                        ui,
-                                        t,
-                                        &confirm_label,
-                                        crate::widgets::Btn::Danger,
-                                    )
-                                    .clicked()
+                                    let confirm_kind = if confirm.is_destructive() {
+                                        crate::widgets::Btn::Danger
+                                    } else {
+                                        crate::widgets::Btn::Primary
+                                    };
+                                    if crate::widgets::button(ui, t, &confirm_label, confirm_kind)
+                                        .clicked()
                                     {
                                         decision = Some(true);
                                     }
@@ -1264,35 +1327,6 @@ impl App {
     }
 }
 
-fn chip_label(
-    ui: &mut egui::Ui,
-    icon: crate::icons::Icon,
-    text: &str,
-    color: core::theme::Rgb,
-    t: core::theme::Tokens,
-) {
-    egui::Frame::new()
-        .fill(rgb(t.bg_panel_alt))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(6, 2))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(
-                    egui::Vec2::splat(crate::icons::SIZE_BADGE),
-                    egui::Sense::hover(),
-                );
-                crate::icons::draw(
-                    ui.painter(),
-                    icon,
-                    rect.center(),
-                    crate::icons::SIZE_BADGE,
-                    rgb(color),
-                    rgb(t.bg_panel_alt),
-                );
-                ui.label(RichText::new(text).size(crate::theme::TEXT_CAPTION).color(rgb(color)));
-            });
-        });
-}
 
 impl App {
     /// Forwards one message into another chat. Live mode relays

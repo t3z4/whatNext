@@ -619,7 +619,7 @@ impl App {
             }
             ShortcutAction::ChatInfo => {
                 if self.shell.conversation_open {
-                    self.panels.profile_open = true;
+                    self.open_profile_dock();
                 }
             }
             ShortcutAction::AttachOptions => {

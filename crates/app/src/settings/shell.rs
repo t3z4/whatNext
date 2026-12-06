@@ -97,16 +97,25 @@ impl App {
         // page drills into that same panel (the native drill:
         // the panel's content swaps from the menu list to the
         // page, and the page's back step returns to the list).
-        // The content area on the right never carries a
-        // settings page: it keeps the empty conversation
-        // placeholder in every settings state. While the Edit
-        // profile panel is open it takes the left panel's
-        // place instead (the native S5 layout: the editor
-        // stays in the list zone).
+        // The content area on the right carries no settings
+        // page but one: Help and feedback is presented there
+        // (see help_open below), while every other page drills
+        // into the panel and the right side keeps the empty
+        // conversation placeholder. While the Edit profile
+        // panel is open it takes the left panel's place
+        // instead (the native S5 layout: the editor stays in
+        // the list zone).
         let width = crate::state::list_panel_width(root.ctx().content_rect().width());
         let profile_open = self.panels.my_profile_open;
-        let page_open =
-            !profile_open && (self.shell.settings_dest_open || self.panels.settings_blocked_open);
+        // The Help destination is the exception: the panel
+        // keeps the settings menu (its Help row shows
+        // selected) and the page presents in the content area.
+        let help_open = !profile_open
+            && self.shell.settings_dest_open
+            && self.settings.settings_tab == "Help";
+        let page_open = !profile_open
+            && (self.shell.settings_dest_open || self.panels.settings_blocked_open)
+            && !help_open;
         // The drill key for the panel slide: the landing is
         // depth 0, every page drilled into is depth 1, and the
         // key names the page so a page-to-page step (Privacy to
@@ -150,8 +159,17 @@ impl App {
         // The native landing state: the ordinary Chats empty
         // state on the right while Settings is open, the same
         // placeholder the conversation pane shows when no
-        // chat is selected.
-        self.draw_conversation_placeholder(root);
+        // chat is selected. With the Help destination open,
+        // the Help and feedback page takes that area instead.
+        if help_open {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(rgb(t.bg_app)))
+                .show(root, |ui| {
+                    self.draw_help_page(ui, t);
+                });
+        } else {
+            self.draw_conversation_placeholder(root);
+        }
     }
 
     /// A picked row's page inside the two-pane left panel:
@@ -764,12 +782,19 @@ impl App {
                     // list panel and keeps the list geometry.
                     egui::Frame::new().inner_margin(Margin::symmetric(24, 0)).show(ui, |ui| {
                         match self.settings.settings_tab {
-                            "Appearance" => self.page_appearance(ui, t),
                             "Chats" => self.page_chats(ui, t),
                             "Notifications" => self.page_notifications(ui, t),
                             "Privacy & Security" => self.page_privacy(ui, t),
                             "Help" => self.page_help(ui, t),
-                            _ => self.page_about(ui, t),
+                            "About" => self.page_about(ui, t),
+                            // Any other tab value is stale
+                            // (the removed Appearance page is
+                            // the one a stored or launched
+                            // state can still name): it lands
+                            // on the Chats page, the theme
+                            // row's native home, never on a
+                            // page it did not ask for.
+                            _ => self.page_chats(ui, t),
                         }
                     });
                 }

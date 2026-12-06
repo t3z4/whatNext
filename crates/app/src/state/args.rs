@@ -73,6 +73,9 @@ pub(crate) struct Args {
     /// (screenshots).
     pub(crate) pair_form: bool,
     pub(crate) account_menu: bool,
+    /// QA hook (--labels-menu): hold the chat list filter
+    /// row's labels dropdown open (screenshots).
+    pub(crate) labels_menu: bool,
     /// QA hook (--search <text>): seed the chat list's search
     /// field (screenshots of the global search results).
     pub(crate) search: Option<String>,
@@ -116,6 +119,9 @@ pub(crate) struct Args {
     pub(crate) select_chat: Option<u64>,
     pub(crate) scroll_to: Option<usize>,
     pub(crate) picker: Option<String>,
+    /// QA hook (--sticker-pack): open the sticker pack view on
+    /// the first local pack (screenshots).
+    pub(crate) sticker_pack: bool,
     pub(crate) profile: bool,
     /// QA hook (--verify): open the profile dock on the
     /// verify-security-code panel (screenshots).
@@ -127,9 +133,22 @@ pub(crate) struct Args {
     /// chat lock page (screenshots).
     pub(crate) chat_lock: bool,
     pub(crate) header_menu: bool,
+    /// QA hook (--row-menu): open the first chat's row
+    /// context menu over the chat list (screenshots).
+    pub(crate) row_menu: bool,
+    /// QA hook (--reaction-picker): open the reaction pill
+    /// on the open conversation's last message (screenshots).
+    pub(crate) reaction_picker: bool,
+    /// QA hook (--message-info): open the message-info dock
+    /// on the open conversation's last own message
+    /// (screenshots).
+    pub(crate) message_info: bool,
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
     pub(crate) community: Option<u64>,
+    /// QA hook (--create-community): open the New community form
+    /// over the Communities panel (screenshots).
+    pub(crate) create_community: bool,
     /// QA hook (--calls-filter missed): open the Calls panel
     /// with its Missed chip active (screenshots).
     pub(crate) calls_missed: bool,
@@ -147,6 +166,14 @@ pub(crate) struct Args {
     /// QA hook (--lock-prompt): open the locked-folder code
     /// prompt over the chat list (screenshots).
     pub(crate) lock_prompt: bool,
+    /// QA hook (--lock-create): open the code prompt in its
+    /// create form (no code set), for screenshots of the
+    /// create flow.
+    pub(crate) lock_create: bool,
+    /// QA hook (--lock-create-mismatch): the create form with
+    /// two different codes typed and the mismatch stated, the
+    /// create flow's error state (screenshots).
+    pub(crate) lock_create_mismatch: bool,
     /// QA hook (--locked-open): start with the locked
     /// folder's gate passed (screenshots; the folder still
     /// needs a lock code to exist in the data home).
@@ -154,6 +181,9 @@ pub(crate) struct Args {
     /// QA hook (--blocked): open Settings on the
     /// blocked-contacts page (screenshots).
     pub(crate) blocked_page: bool,
+    /// QA hook (--help-page): open Settings with the Help
+    /// and feedback page presented (screenshots).
+    pub(crate) help_page: bool,
     /// QA hook (--privacy-page <key>): open Settings >
     /// Privacy on one of its sub-pages (screenshots).
     pub(crate) privacy_page: Option<&'static str>,
@@ -166,6 +196,12 @@ pub(crate) struct Args {
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
     pub(crate) error_notice: bool,
+    /// QA hook (--confirm delete|clear|report): park that
+    /// confirmation dialog over the selected chat at startup
+    /// (screenshots of the shared confirmation chrome: delete
+    /// is the destructive variant, report the accent one,
+    /// clear carries the keep-starred checkbox).
+    pub(crate) confirm: Option<&'static str>,
     /// QA hook (--empty-communities): report no communities
     /// at all (screenshots of the Communities empty state).
     pub(crate) empty_communities: bool,
@@ -202,6 +238,7 @@ impl Args {
             country_picker: false,
             pair_form: false,
             account_menu: false,
+            labels_menu: false,
             search: None,
             chat_search: None,
             gallery: None,
@@ -222,23 +259,32 @@ impl Args {
             select_chat: None,
             scroll_to: None,
             picker: None,
+            sticker_pack: false,
             profile: false,
             verify: false,
             dock_starred: false,
             chat_lock: false,
             header_menu: false,
+            row_menu: false,
+            reaction_picker: false,
+            message_info: false,
             community: None,
+            create_community: false,
             calls_missed: false,
             calls_picker: false,
             calls_join_link: false,
             calls_join_link_preview: false,
             lock_prompt: false,
+            lock_create: false,
+            lock_create_mismatch: false,
             locked_open: false,
             blocked_page: false,
+            help_page: false,
             privacy_page: None,
             new_chat_open: false,
             new_contact_form: false,
             error_notice: false,
+            confirm: None,
             empty_communities: false,
             deep_link: None,
             saturation: 1.0,
@@ -318,14 +364,15 @@ impl Args {
                 }
                 "--calls-join-link" => args.calls_join_link = true,
                 "--calls-join-link-preview" => args.calls_join_link_preview = true,
-                "--lock-prompt" => {
-                    args.lock_prompt = true;
-                }
-                "--locked-open" => {
-                    args.locked_open = true;
-                }
+                "--lock-prompt" => args.lock_prompt = true,
+                "--lock-create" => args.lock_create = true,
+                "--lock-create-mismatch" => args.lock_create_mismatch = true,
+                "--locked-open" => args.locked_open = true,
                 "--blocked" => {
                     args.blocked_page = true;
+                }
+                "--help-page" => {
+                    args.help_page = true;
                 }
                 "--privacy-page" => {
                     // QA hook: open Settings > Privacy on the
@@ -354,9 +401,21 @@ impl Args {
                 "--error-notice" => {
                     args.error_notice = true;
                 }
+                "--confirm" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.confirm = match v.as_str() {
+                            "delete" => Some("delete"),
+                            "clear" => Some("clear"),
+                            "report" => Some("report"),
+                            _ => None,
+                        };
+                        i += 1;
+                    }
+                }
                 "--empty-communities" => {
                     args.empty_communities = true;
                 }
+                "--create-community" => args.create_community = true,
                 "--demo" => {
                     // Offline demo dataset, no network, no backend.
                     // The only way into demo mode; a plain launch is
@@ -439,6 +498,9 @@ impl Args {
                 "--account-menu" => {
                     args.account_menu = true;
                 }
+                "--labels-menu" => {
+                    args.labels_menu = true;
+                }
                 "--live" => {
                     args.live = true;
                 }
@@ -495,8 +557,15 @@ impl Args {
                 "--own-business-editor" => {
                     args.own_business_editor = true;
                 }
-                "--header-menu" => {
-                    args.header_menu = true;
+                "--header-menu" | "--row-menu" => {
+                    args.header_menu |= argv[i] == "--header-menu";
+                    args.row_menu |= argv[i] == "--row-menu";
+                }
+                "--reaction-picker" => {
+                    args.reaction_picker = true;
+                }
+                "--message-info" => {
+                    args.message_info = true;
                 }
                 "--disappearing" => {
                     args.disappearing = true;
@@ -508,6 +577,9 @@ impl Args {
                         args.picker = Some(v.clone());
                         i += 1;
                     }
+                }
+                "--sticker-pack" => {
+                    args.sticker_pack = true;
                 }
                 "--debug" => {
                     // Opt-in debug mode: banner + inspector +

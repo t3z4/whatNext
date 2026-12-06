@@ -189,6 +189,14 @@ pub enum BackendEvent {
         /// the ID its command carried, where the echo already
         /// answers to that name directly.
         echo_id: Option<String>,
+        /// The link preview the send attached to the wire
+        /// message, when the outgoing preview step produced
+        /// one: the app stamps it onto the bound echo, so the
+        /// sender's own bubble carries the same embed card the
+        /// recipients render, instead of a preview that exists
+        /// only on the wire. `None` for sends that attach no
+        /// preview.
+        link_preview: Option<LivePreview>,
     },
     /// A message this client tried to send to a chat never reached the server: a text, media, location, contact, interactive, or interactive-response send failed. The event names the send's protocol ID (`message_id`: the
     /// caller-minted [`BackendCommand`] `send_id` when one was supplied, otherwise the ID the backend minted at dispatch), so the app binds the failure to that exact echo rather than guessing by order. The failure means
@@ -339,6 +347,18 @@ pub enum BackendEvent {
     /// A [`BackendCommand::FetchChannels`] failed; the app keeps the channel cache it already had.
     ChannelsListFailed {
         /// Why the list failed, in user words.
+        message: String,
+    },
+    /// The channel directory landed (answering [`BackendCommand::FetchChannelDirectory`]): the recommended
+    /// channels the discovery surfaces offer, each with its server-reported metadata and the Guest role.
+    /// Replaces the app's directory cache wholesale.
+    ChannelDirectoryListed {
+        /// The recommended channels, in the server's order.
+        channels: Vec<LiveChannel>,
+    },
+    /// A [`BackendCommand::FetchChannelDirectory`] failed; the app keeps the directory it already had.
+    ChannelDirectoryFailed {
+        /// Why the directory fetch failed, in user words.
         message: String,
     },
     /// A channel lookup by invite code landed (answering [`BackendCommand::LookupChannel`]).
@@ -2030,6 +2050,9 @@ pub enum BackendEvent {
         color: Option<i32>,
         /// Predefined label id, when this label is one of the protocol's predefined labels.
         predefined_id: Option<i32>,
+        /// The list kind: the wire value of the protocol's
+        /// `LabelEditAction.ListType` (see [`crate::LiveLabel::list_type`]).
+        list_type: Option<i32>,
         /// Whether this report deletes the label.
         deleted: bool,
     },

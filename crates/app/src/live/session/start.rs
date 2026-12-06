@@ -165,92 +165,7 @@ impl crate::state::App {
         } else {
             spawn_backend(|| Box::new(WhatsappBackend) as Box<dyn Backend>, config, wake)
         };
-        let session = LiveSession {
-            saved_contacts: std::collections::HashMap::new(),
-            saved_contact_forms: std::collections::HashMap::new(),
-            retired_contact_forms: std::collections::HashMap::new(),
-            saved_contacts_report_step: 0,
-            orphaned_contact_forms: std::collections::HashSet::new(),
-            sync_finishing: false,
-            chat_positions: std::collections::HashMap::new(),
-            roster_generation: 0,
-            archive_starred_generation: 0,
-            channels,
-            status: LinkStatus::Starting,
-            qr: None,
-            qr_expires_at: None,
-            pair_code: None,
-            pair_code_at: None,
-            passkey: None,
-            passkey_ceremony: Default::default(),
-            account: String::new(),
-            meta_ai_jid: None,
-            connected_at: None,
-            syncing: false,
-            sync_last_activity: None,
-            synced_once: false,
-            sync_percent: None,
-            sync_completed_at: None,
-            seeded_unread: std::collections::HashSet::new(),
-            msg_index: HashMap::new(),
-            msg_index_complete: std::collections::HashSet::new(),
-            ephemeral_index: std::collections::BTreeMap::new(),
-            // The store starts unset: when it opened, it is
-            // away with the archive-load worker and is installed
-            // here when the snapshot lands (see poll_archive_load).
-            // An archive that failed to open leaves it unset for
-            // the session, exactly as before.
-            store: None,
-            pending_archive: None,
-            jids: HashMap::new(),
-            messages: HashMap::new(),
-            times: HashMap::new(),
-            fake,
-            logout_requested: false,
-            app_state_resyncing: false,
-            flags: HashMap::new(),
-            engaged_chats: std::collections::HashSet::new(),
-            photo_refs: HashMap::new(),
-            voice_refs: HashMap::new(),
-            video_refs: HashMap::new(),
-            video_thumbs: HashMap::new(),
-            poster_refs: HashMap::new(),
-            video_dims: HashMap::new(),
-            document_refs: HashMap::new(),
-            gif_videos: std::collections::HashSet::new(),
-            sticker_anim: HashMap::new(),
-            sticker_thumbs: HashMap::new(),
-            document_thumbs: HashMap::new(),
-            location_thumbs: HashMap::new(),
-            preview_thumbs: HashMap::new(),
-            view_once_ids: std::collections::HashSet::new(),
-            verified_names: HashMap::new(),
-            verified_levels: HashMap::new(),
-            verified_checked: std::collections::HashSet::new(),
-            sticker_refs: HashMap::new(),
-            photo_thumbs: HashMap::new(),
-            message_mentions: HashMap::new(),
-            names: HashMap::new(),
-            avatar_bytes: HashMap::new(),
-            media_thumb_budget: crate::live::ByteBudget::default(),
-            avatar_byte_budget: crate::live::ByteBudget::default(),
-            avatar_missing: HashMap::new(),
-            avatar_requested: std::collections::HashSet::new(),
-            history: HashMap::new(),
-            channel_meta: HashMap::new(),
-            channel_infos: HashMap::new(),
-            server_ids: HashMap::new(),
-            channel_history: HashMap::new(),
-            pending_channel_votes: HashMap::new(),
-            channels_list_requested: false,
-            channel_info_requested: std::collections::HashSet::new(),
-            history_armed: std::collections::HashSet::new(),
-            paged_chats: std::collections::HashSet::new(),
-            paged_to_start: std::collections::HashSet::new(),
-            history_boundary: std::collections::HashSet::new(),
-            poll_ballots: HashMap::new(),
-            event_ballots: HashMap::new(),
-        };
+        let session = fresh_live_session(channels, fake);
         // Live mode never shows demo data: start from empty
         // and fill from the archive when its load lands.
         self.chatlist.chats = Vec::new();
@@ -711,6 +626,14 @@ impl crate::state::App {
         for cmd in poll_secrets {
             self.send_backend(cmd);
         }
+        // The seeded chats' mention badges derive from their
+        // unread tails now that the tails are in the mirror:
+        // the rows were installed with the conversion's zero
+        // (see begin_archive_apply), and the seeding that
+        // files the tails finishes here. When the account's
+        // addresses are not known yet the derivation skips,
+        // and the own-profile landing re-derives instead.
+        self.refresh_mention_badges();
         // The snapshot is fully installed: the formal pending
         // load closes here, which is what releases the held
         // backend events.
@@ -743,6 +666,13 @@ impl crate::state::App {
         // flag.
         if flags & store::FLAG_VIEW_ONCE_OPENED != 0 {
             self.media.opened_view_once.insert(message_id(&m.chat_jid, &m.id));
+        }
+        // A played voice note stays played across
+        // restarts: seed the played set from the
+        // stored flag, the same way as the opened
+        // set above.
+        if flags & store::FLAG_PLAYED != 0 {
+            self.media.played_voice.insert(message_id(&m.chat_jid, &m.id));
         }
         // Archived messages must stay actionable
         // after a restart: per-message live actions
@@ -865,5 +795,101 @@ impl crate::state::App {
         if let Some(cmd) = event_secret_registration(m) {
             poll_secrets.push(cmd);
         }
+    }
+}
+
+/// A fresh live session's starting state: every map and
+/// latch empty, the link status at Starting, the backend
+/// channels and the fake flag the only inputs. Split out
+/// of `start_live` so that function stays within its
+/// fence; the state itself is unchanged.
+fn fresh_live_session(channels: backend::BackendChannels, fake: bool) -> LiveSession {
+    LiveSession {
+        saved_contacts: std::collections::HashMap::new(),
+        saved_contact_forms: std::collections::HashMap::new(),
+        retired_contact_forms: std::collections::HashMap::new(),
+        saved_contacts_report_step: 0,
+        orphaned_contact_forms: std::collections::HashSet::new(),
+        sync_finishing: false,
+        chat_positions: std::collections::HashMap::new(),
+        roster_generation: 0,
+        archive_starred_generation: 0,
+        channels,
+        status: LinkStatus::Starting,
+        qr: None,
+        qr_expires_at: None,
+        pair_code: None,
+        pair_code_at: None,
+        passkey: None,
+        passkey_ceremony: Default::default(),
+        account: String::new(),
+        meta_ai_jid: None,
+        connected_at: None,
+        syncing: false,
+        sync_last_activity: None,
+        synced_once: false,
+        sync_percent: None,
+        sync_completed_at: None,
+        seeded_unread: std::collections::HashSet::new(),
+        msg_index: HashMap::new(),
+        msg_index_complete: std::collections::HashSet::new(),
+        ephemeral_index: std::collections::BTreeMap::new(),
+        // The store starts unset: when it opened, it is
+        // away with the archive-load worker and is installed
+        // here when the snapshot lands (see poll_archive_load).
+        // An archive that failed to open leaves it unset for
+        // the session, exactly as before.
+        store: None,
+        pending_archive: None,
+        jids: HashMap::new(),
+        messages: HashMap::new(),
+        times: HashMap::new(),
+        fake,
+        logout_requested: false,
+        app_state_resyncing: false,
+        flags: HashMap::new(),
+        engaged_chats: std::collections::HashSet::new(),
+        photo_refs: HashMap::new(),
+        voice_refs: HashMap::new(),
+        video_refs: HashMap::new(),
+        video_thumbs: HashMap::new(),
+        poster_refs: HashMap::new(),
+        video_dims: HashMap::new(),
+        document_refs: HashMap::new(),
+        gif_videos: std::collections::HashSet::new(),
+        sticker_anim: HashMap::new(),
+        sticker_thumbs: HashMap::new(),
+        document_thumbs: HashMap::new(),
+        location_thumbs: HashMap::new(),
+        preview_thumbs: HashMap::new(),
+        view_once_ids: std::collections::HashSet::new(),
+        verified_names: HashMap::new(),
+        verified_levels: HashMap::new(),
+        verified_checked: std::collections::HashSet::new(),
+        sticker_refs: HashMap::new(),
+        photo_thumbs: HashMap::new(),
+        message_mentions: HashMap::new(),
+        names: HashMap::new(),
+        avatar_bytes: HashMap::new(),
+        media_thumb_budget: crate::live::ByteBudget::default(),
+        avatar_byte_budget: crate::live::ByteBudget::default(),
+        avatar_missing: HashMap::new(),
+        avatar_requested: std::collections::HashSet::new(),
+        history: HashMap::new(),
+        channel_meta: HashMap::new(),
+        channel_infos: HashMap::new(),
+        server_ids: HashMap::new(),
+        channel_history: HashMap::new(),
+        pending_channel_votes: HashMap::new(),
+        channels_list_requested: false,
+        channel_directory: Vec::new(),
+        channel_directory_requested: false,
+        channel_info_requested: std::collections::HashSet::new(),
+        history_armed: std::collections::HashSet::new(),
+        paged_chats: std::collections::HashSet::new(),
+        paged_to_start: std::collections::HashSet::new(),
+        history_boundary: std::collections::HashSet::new(),
+        poll_ballots: HashMap::new(),
+        event_ballots: HashMap::new(),
     }
 }

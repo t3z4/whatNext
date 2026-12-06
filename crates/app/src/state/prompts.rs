@@ -40,6 +40,120 @@ pub(crate) enum CodeError {
     TooShort,
 }
 
+/// Validates a create-form pair exactly as the prompt's
+/// submit does: length first, then agreement. The length is
+/// counted in characters and compared against
+/// [`core::lockcode::MIN_CODE_LEN`]; an empty code is a
+/// short code.
+pub(crate) fn validate_new_code(code: &str, repeat: &str) -> Result<(), CodeError> {
+    if code.chars().count() < core::lockcode::MIN_CODE_LEN {
+        return Err(CodeError::TooShort);
+    }
+    if code != repeat {
+        return Err(CodeError::Mismatch);
+    }
+    Ok(())
+}
+
+/// The create form's live error while typing: the same
+/// checks as [`validate_new_code`], but a field the user has
+/// not reached yet stays silent (an empty code is not yet
+/// "too short" and an empty repeat does not yet
+/// "mismatch"), so the form only speaks about what has
+/// actually been typed.
+pub(crate) fn live_create_error(code: &str, repeat: &str) -> Option<CodeError> {
+    if !code.is_empty() && code.chars().count() < core::lockcode::MIN_CODE_LEN {
+        return Some(CodeError::TooShort);
+    }
+    if !repeat.is_empty() && code != repeat {
+        return Some(CodeError::Mismatch);
+    }
+    None
+}
+
+/// The code prompt a QA rig flag opens at startup, if any:
+/// --lock-prompt opens the locked folder's gate, the
+/// --lock-create flags open the create form (screenshots).
+pub(crate) fn qa_code_prompt(args: &Args) -> Option<CodePrompt> {
+    if args.lock_prompt {
+        Some(CodePrompt::OpenFolder)
+    } else if args.lock_create || args.lock_create_mismatch {
+        Some(CodePrompt::CreateThenFolder)
+    } else {
+        None
+    }
+}
+
+/// The first field's QA seed: the mismatch rig state types
+/// a valid-length code so only the mismatch can fire.
+pub(crate) fn qa_code_entry(args: &Args) -> String {
+    if args.lock_create_mismatch { "2468".to_owned() } else { String::new() }
+}
+
+/// The repeat field's QA seed: one digit off the first
+/// field's seed, so the pair mismatches.
+pub(crate) fn qa_code_repeat(args: &Args) -> String {
+    if args.lock_create_mismatch { "2469".to_owned() } else { String::new() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{live_create_error, validate_new_code, CodeError};
+
+    #[test]
+    fn an_empty_create_form_is_too_short_not_ok() {
+        assert_eq!(validate_new_code("", ""), Err(CodeError::TooShort));
+    }
+
+    #[test]
+    fn a_short_code_fails_before_the_match_is_checked() {
+        assert_eq!(validate_new_code("abc", "abc"), Err(CodeError::TooShort));
+        assert_eq!(validate_new_code("abc", "abcd"), Err(CodeError::TooShort));
+    }
+
+    #[test]
+    fn a_mismatched_repeat_is_a_mismatch() {
+        assert_eq!(validate_new_code("abcd", "abce"), Err(CodeError::Mismatch));
+        assert_eq!(validate_new_code("abcd", "abc"), Err(CodeError::Mismatch));
+    }
+
+    #[test]
+    fn a_matching_code_at_the_minimum_validates() {
+        assert_eq!(validate_new_code("abcd", "abcd"), Ok(()));
+        assert_eq!(validate_new_code("a longer passphrase", "a longer passphrase"), Ok(()));
+    }
+
+    #[test]
+    fn the_length_counts_characters_not_bytes() {
+        assert_eq!(
+            validate_new_code("\u{1f511}\u{1f511}\u{1f511}", "\u{1f511}\u{1f511}\u{1f511}"),
+            Err(CodeError::TooShort)
+        );
+        assert_eq!(
+            validate_new_code(
+                "\u{1f511}\u{1f511}\u{1f511}\u{1f511}",
+                "\u{1f511}\u{1f511}\u{1f511}\u{1f511}"
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn live_validation_stays_silent_on_untouched_fields() {
+        assert_eq!(live_create_error("", ""), None);
+        assert_eq!(live_create_error("abcd", ""), None);
+        assert_eq!(live_create_error("abcd", "abcd"), None);
+    }
+
+    #[test]
+    fn live_validation_speaks_about_what_was_typed() {
+        assert_eq!(live_create_error("ab", ""), Some(CodeError::TooShort));
+        assert_eq!(live_create_error("ab", "ab"), Some(CodeError::TooShort));
+        assert_eq!(live_create_error("abcd", "ab"), Some(CodeError::Mismatch));
+        assert_eq!(live_create_error("", "ab"), Some(CodeError::Mismatch));
+    }
+}
+
 /// A destructive action parked for the house confirmation
 /// modal. The surface that asked (a dock row, a kebab menu)
 /// A choice a menu defers to a small dialog
@@ -206,4 +320,230 @@ pub(crate) enum UiConfirm {
     /// key), so it is confirmed like the other destructive
     /// actions, never run from the panel button directly.
     StartFresh,
+}
+
+/// What one frame of the confirmation modal may do with the
+/// keyboard, decided by [`ConfirmFocusGuard::observe`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ConfirmFocusFrame {
+    /// True only on the first frame of an opening: that frame
+    /// gives the safe (Cancel) action the initial focus.
+    pub(crate) focus_cancel: bool,
+    /// True only on frames after the first frame of the same
+    /// opening: only then may Enter confirm.
+    pub(crate) enter_allowed: bool,
+}
+
+/// The confirmation modal's first-frame guard, keyed to the
+/// parked confirm itself instead of a bare armed flag.
+///
+/// A bare bool reset when the dialog closes goes stale
+/// whenever the close is never drawn: with Motion off the
+/// phase machine returns `None` instantly for a closed
+/// dialog, so a reset placed after that early return never
+/// runs, and a direct swap of one parked confirm for another
+/// has no closing frame at all. Keying the guard to the
+/// confirm value fixes both: a frame whose confirm differs
+/// from the one the guard last saw (including a reopen of the
+/// same value after a `None` frame reset the guard) is a new
+/// opening, so it focuses Cancel and forbids Enter; only a
+/// frame that repeats the exact confirm the guard already
+/// saw may let Enter confirm. Observing `None` resets the
+/// guard, and the caller observes every frame before any
+/// phase early return, so no motion setting can skip it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct ConfirmFocusGuard {
+    seen: Option<UiConfirm>,
+}
+
+impl ConfirmFocusGuard {
+    /// Records one drawn frame's parked confirm (or its
+    /// absence) and says what that frame may do.
+    pub(crate) fn observe(&mut self, current: Option<&UiConfirm>) -> ConfirmFocusFrame {
+        let Some(confirm) = current else {
+            self.seen = None;
+            return ConfirmFocusFrame { focus_cancel: false, enter_allowed: false };
+        };
+        if self.seen.as_ref() == Some(confirm) {
+            ConfirmFocusFrame { focus_cancel: false, enter_allowed: true }
+        } else {
+            self.seen = Some(confirm.clone());
+            ConfirmFocusFrame { focus_cancel: true, enter_allowed: false }
+        }
+    }
+}
+
+impl UiConfirm {
+    /// Whether the native treatment paints this confirmation's
+    /// confirm button in the danger (red) treatment. Native
+    /// reserves red for the actions that delete, remove, clear,
+    /// leave, unfollow, cancel or deactivate something the user
+    /// has: the message, chat, member, picture, label, pack,
+    /// status or community goes away. The eight remaining
+    /// variants confirm with the accent primary instead,
+    /// because nothing is destroyed by the act itself: a
+    /// privacy list is replaced, a report is sent, a channel
+    /// ownership transfer or admin demote changes roles, a
+    /// group is unlinked (it keeps its members and messages),
+    /// a log out ends only this linked session, and a start
+    /// fresh sets the old data aside in a backup folder rather
+    /// than deleting it. The renderer reads this flag so the
+    /// classification lives with the variant, not at a call
+    /// site.
+    pub(crate) fn is_destructive(&self) -> bool {
+        !matches!(
+            self,
+            UiConfirm::ReplaceExceptionList { .. }
+                | UiConfirm::TransferChannelOwnership { .. }
+                | UiConfirm::DemoteChannelAdmin { .. }
+                | UiConfirm::UnlinkCommunityGroup { .. }
+                | UiConfirm::ReportSpam { .. }
+                | UiConfirm::ReportToAdmins { .. }
+                | UiConfirm::LogOut
+                | UiConfirm::StartFresh
+        )
+    }
+}
+
+#[cfg(test)]
+mod confirm_tests {
+    use super::{ConfirmFocusGuard, UiConfirm};
+
+    fn s(v: &str) -> String {
+        v.to_owned()
+    }
+
+    /// One instance of every variant, in enum order.
+    fn all_variants() -> Vec<UiConfirm> {
+        vec![
+            UiConfirm::RemoveMember { chat_id: 1, address: s("a"), name: s("n") },
+            UiConfirm::RemoveGroupPhoto { chat_id: 1, name: s("n") },
+            UiConfirm::LeaveGroup { chat_id: 1, name: s("n") },
+            UiConfirm::ReplaceExceptionList { category: s("c"), label: s("l"), target: None },
+            UiConfirm::ClearChat { chat_id: 1, name: s("n") },
+            UiConfirm::DeleteChat { chat_id: 1, name: s("n") },
+            UiConfirm::RemoveContact { chat_id: 1, name: s("n") },
+            UiConfirm::UnfollowChannel { chat_id: 1, name: s("n") },
+            UiConfirm::TransferChannelOwnership { chat_id: 1, user_jid: s("j"), name: s("n") },
+            UiConfirm::DemoteChannelAdmin { chat_id: 1, user_jid: s("j"), name: s("n") },
+            UiConfirm::RemoveChannelPicture { chat_id: 1, name: s("n") },
+            UiConfirm::CancelEvent { chat_id: 1, msg_id: 1, name: s("n") },
+            UiConfirm::UnlinkCommunityGroup { parent_id: 1, group_id: 2, name: s("n") },
+            UiConfirm::RemoveCommunityMember { parent_id: 1, address: s("a"), name: s("n") },
+            UiConfirm::DeactivateCommunity { parent_id: 1, name: s("n") },
+            UiConfirm::ReportSpam { chat_id: 1, msg_id: 1, name: s("n") },
+            UiConfirm::ReportToAdmins { chat_id: 1, msg_id: 1, name: s("n") },
+            UiConfirm::DeleteStickerPack { dir: std::path::PathBuf::from("p"), name: s("n") },
+            UiConfirm::DeleteStatus { message_id: s("m") },
+            UiConfirm::DeleteMessageEveryone { msg_id: 1 },
+            UiConfirm::DeleteMessageForMe { msg_id: 1 },
+            UiConfirm::LogOut,
+            UiConfirm::DeleteLabel { label_id: s("l"), name: s("n") },
+            UiConfirm::StartFresh,
+        ]
+    }
+
+    #[test]
+    fn destructive_classification_covers_all_24_variants() {
+        let all = all_variants();
+        assert_eq!(all.len(), 24, "the UiConfirm family has 24 variants");
+        let accent: Vec<&UiConfirm> = all.iter().filter(|c| !c.is_destructive()).collect();
+        assert_eq!(accent.len(), 8, "exactly the eight non-destructive variants take the accent");
+        let destructive: Vec<&UiConfirm> = all.iter().filter(|c| c.is_destructive()).collect();
+        assert_eq!(destructive.len(), 16);
+    }
+
+    #[test]
+    fn destructive_classification_names_the_accent_eight() {
+        let all = all_variants();
+        let accent_names: Vec<String> = all
+            .iter()
+            .filter(|c| !c.is_destructive())
+            .map(|c| format!("{c:?}").split([' ', '{']).next().unwrap_or("").to_owned())
+            .collect();
+        assert_eq!(
+            accent_names,
+            [
+                "ReplaceExceptionList",
+                "TransferChannelOwnership",
+                "DemoteChannelAdmin",
+                "UnlinkCommunityGroup",
+                "ReportSpam",
+                "ReportToAdmins",
+                "LogOut",
+                "StartFresh",
+            ]
+        );
+    }
+
+    #[test]
+    fn confirm_guard_first_frame_focuses_cancel_and_forbids_enter() {
+        let mut guard = ConfirmFocusGuard::default();
+        let a = UiConfirm::LogOut;
+        let first = guard.observe(Some(&a));
+        assert!(first.focus_cancel, "the opening frame focuses Cancel");
+        assert!(!first.enter_allowed, "Enter cannot confirm on the first frame");
+        let second = guard.observe(Some(&a));
+        assert!(!second.focus_cancel, "Cancel is focused exactly once per opening");
+        assert!(second.enter_allowed, "Enter confirms from the second frame on");
+        let third = guard.observe(Some(&a));
+        assert_eq!(third, second, "later frames of the same opening stay armed");
+    }
+
+    #[test]
+    fn confirm_guard_rearms_after_a_close_with_no_exit_frame() {
+        // Motion off: the closed dialog draws no exit frame,
+        // so the only reset is the None observation itself.
+        // Reopening the very same confirm value must still be
+        // a new opening.
+        let mut guard = ConfirmFocusGuard::default();
+        let a = UiConfirm::LogOut;
+        guard.observe(Some(&a));
+        guard.observe(Some(&a));
+        let closed = guard.observe(None);
+        assert!(!closed.focus_cancel && !closed.enter_allowed);
+        let reopened = guard.observe(Some(&a));
+        assert!(reopened.focus_cancel, "a reopened dialog focuses Cancel again");
+        assert!(!reopened.enter_allowed, "a reopened dialog forbids first-frame Enter");
+    }
+
+    #[test]
+    fn confirm_guard_rearms_on_a_direct_swap() {
+        let mut guard = ConfirmFocusGuard::default();
+        let a = UiConfirm::LogOut;
+        let b = UiConfirm::StartFresh;
+        guard.observe(Some(&a));
+        assert!(guard.observe(Some(&a)).enter_allowed);
+        let swapped = guard.observe(Some(&b));
+        assert!(swapped.focus_cancel, "a swapped-in dialog focuses Cancel");
+        assert!(!swapped.enter_allowed, "a swapped-in dialog forbids first-frame Enter");
+        assert!(guard.observe(Some(&b)).enter_allowed);
+    }
+
+    #[test]
+    fn confirm_guard_stays_disarmed_while_closed() {
+        let mut guard = ConfirmFocusGuard::default();
+        for _ in 0..3 {
+            let frame = guard.observe(None);
+            assert!(!frame.focus_cancel && !frame.enter_allowed);
+        }
+    }
+
+    #[test]
+    fn deletes_removes_and_leaves_are_destructive() {
+        for c in all_variants() {
+            let name = format!("{c:?}");
+            let verb = name.split([' ', '{']).next().unwrap_or("");
+            if verb.starts_with("Delete")
+                || verb.starts_with("Remove")
+                || verb == "LeaveGroup"
+                || verb == "ClearChat"
+                || verb == "UnfollowChannel"
+                || verb == "CancelEvent"
+                || verb == "DeactivateCommunity"
+            {
+                assert!(c.is_destructive(), "{verb} must take the danger treatment");
+            }
+        }
+    }
 }

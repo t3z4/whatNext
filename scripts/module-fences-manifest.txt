@@ -48,7 +48,6 @@ file crates/core/src/model.rs 2218
 file crates/core/src/theme.rs 1289
 file crates/store/src/lib.rs 3383
 file crates/store/src/messages.rs 1574
-file crates/ui-kit/src/doodle.rs 2355
 
 # Files allowed to contain `impl App` (frozen set).
 implapp crates/app/src/attach.rs
@@ -239,8 +238,6 @@ bigfn crates/core/src/model.rs demo_messages_for 238
 bigfn crates/store/src/lib.rs corrupt_payload_rows_degrade_per_row_and_fail_loudly_on_write 1667
 bigfn crates/store/src/messages.rs write_message 275
 bigfn crates/store/src/schema.rs migrate 414
-bigfn crates/ui-kit/src/doodle.rs build_stamps 199
-bigfn crates/ui-kit/src/doodle.rs draw_glyph 1222
 bigfn crates/ui-kit/src/theme.rs apply_visuals 112
 bigfn crates/ui-kit/src/theme.rs font_definitions 133
 
@@ -626,3 +623,8 @@ bigfn crates/app/src/live/session/archive_apply_tests.rs finish_purges_stranded_
 bigfn crates/app/src/live/session/lifecycle.rs send_backend_outcome 581
 bigfn crates/app/src/live/session/sending.rs resend_failed_message 140
 bigfn crates/app/src/live/session/start.rs start_live 291
+statefield PanelState community_create_description
+statefield PanelState community_create_picture
+statefield PanelState pending_community_create
+statefield PanelState community_archive_open
+statefield PanelState community_add_group_open

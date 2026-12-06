@@ -261,6 +261,18 @@ impl App {
         }
     }
 
+    /// Applies a tray-residence flip from the About page's
+    /// switch: stores the choice and persists it, so the
+    /// stamped settings document carries it and the choice
+    /// wins on the next launch (see the loader's stamp rule
+    /// in extras.rs). The shell's per-frame tray step reads
+    /// the field every frame, so the tray starts or stops
+    /// to match on the next frame with no further wiring.
+    pub(crate) fn apply_tray_residence(&mut self, v: bool) {
+        self.services.tray_residence = v;
+        let _ = self.persist_settings();
+    }
+
     pub(crate) fn page_about(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         page_header(ui, &crate::i18n::t("settings.about"));
         let repo = core::crash::GITHUB_REPO;
@@ -355,6 +367,47 @@ impl App {
                     "",
                     control,
                 );
+            }
+            divider(ui, t);
+            // The two desktop-behaviour switches live in
+            // this app-level group: they are this app's own
+            // behaviour, not WhatsApp settings, so they do
+            // not sit on a WhatsApp page (they used to sit
+            // on Notifications, which is a WhatsApp surface).
+            // They cannot live in the tray icon's own menu
+            // either: that menu exists only while tray
+            // residence is on and a tray host is present, so
+            // the residence switch's only home would vanish
+            // exactly when the switch is off, and the menu
+            // could never turn it back on.
+            let mut start_at_login = self.services.autostart;
+            switch_row_hl(
+                ui,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
+                "about.autostart",
+                t,
+                &crate::i18n::t("about_page.autostart"),
+                &crate::i18n::t("about_page.autostart_caption"),
+                &mut start_at_login,
+            );
+            if start_at_login != self.services.autostart {
+                self.apply_autostart(start_at_login);
+            }
+            divider(ui, t);
+            let mut tray_residence = self.services.tray_residence;
+            switch_row_hl(
+                ui,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
+                "about.tray",
+                t,
+                &crate::i18n::t("about_page.tray"),
+                &crate::i18n::t("about_page.tray_caption"),
+                &mut tray_residence,
+            );
+            if tray_residence != self.services.tray_residence {
+                self.apply_tray_residence(tray_residence);
             }
         });
         ui.add_space(SP_4);

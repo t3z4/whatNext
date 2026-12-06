@@ -274,8 +274,8 @@ pub(super) fn try_apply(
         BackendEvent::OwnProfileSaveFailed { message } => {
             app.apply_own_profile_save_failed(message);
         }
-        BackendEvent::LabelEdited { label_id, name, color, predefined_id, deleted } => {
-            app.apply_label_edited(label_id, name, color, predefined_id, deleted);
+        BackendEvent::LabelEdited { label_id, name, color, predefined_id, list_type, deleted } => {
+            app.apply_label_edited(label_id, name, color, predefined_id, list_type, deleted);
         }
         BackendEvent::ChatLabelChanged { label_id, chat_jid, labeled } => {
             app.apply_chat_label_changed(label_id, chat_jid, labeled);

@@ -4,7 +4,6 @@
 # like {name} or {count}. See docs/I18N.md.
 
 # ---- settings shell ----
-"settings.appearance" = "Appearance"
 "settings.chats" = "Chats"
 "settings.notifications" = "Notifications"
 "settings.privacy" = "Privacy & Security"
@@ -16,7 +15,7 @@
 "settings.panel_profile_sub" = "Name, profile photo, username"
 "settings.panel_privacy" = "Privacy"
 "settings.panel_privacy_sub" = "Blocked contacts, disappearing messages"
-"settings.panel_chats_sub" = "Theme, wallpaper, chat settings"
+"settings.panel_chats_sub" = "Theme, chat settings"
 "settings.panel_notifications_sub" = "Messages, groups, sounds"
 "settings.panel_shortcuts" = "Keyboard shortcuts"
 "settings.panel_shortcuts_sub" = "Quick actions"
@@ -27,6 +26,11 @@
 "help_page.help_center" = "Help Center"
 "help_page.contact_us" = "Contact us"
 "help_page.privacy_policy" = "Privacy Policy"
+"help_page.tagline" = "An unofficial WhatsApp client for desktop, written in Rust."
+"help_page.group_project" = "The whatNext project"
+"help_page.group_whatsapp" = "WhatsApp help"
+"help_page.whatsapp_note" = "WhatsApp's and Meta's own pages. They cover the WhatsApp service and your WhatsApp account, not this app."
+"help_page.releases" = "Releases"
 
 # ---- settings: about (also the Help page's app-info block) ----
 "about_page.updates" = "Updates"
@@ -55,10 +59,15 @@
 "about_page.version" = "Version"
 "about_page.license" = "License"
 "about_page.repository" = "Repository"
+"about_page.autostart" = "Start at login"
+"about_page.autostart_caption" = "Launch whatNext automatically when you sign in to this computer"
+"about_page.tray" = "Keep whatNext in the system tray"
+"about_page.tray_caption" = "Closing the window hides whatNext to the tray instead of quitting, while a tray host is running"
 "about_page.people" = "People"
 "about_page.created_by" = "Created by"
 "about_page.report_bug" = "Report a bug"
 "about_page.built_with" = "Built with"
+"about_page.built_with_summary" = "egui and eframe for the interface, whatsapp-rust for the WhatsApp protocol, rusqlite and SQLCipher for the local archive."
 "about_page.built_egui" = "The immediate-mode UI toolkit every screen is drawn with."
 "about_page.built_whatsapp_rust" = "The WhatsApp protocol library the backend speaks through."
 "about_page.built_rusqlite" = "The encrypted local archive for chats and messages."
@@ -66,7 +75,6 @@
 "about_page.built_keyring" = "OS credential storage for saved keys."
 "about_page.built_image" = "Photo, video poster and sticker decoding."
 "about_page.built_ureq" = "The small HTTPS client behind update checks and downloads."
-"about_page.built_with_summary" = "egui and eframe for the interface, whatsapp-rust for the WhatsApp protocol, rusqlite and SQLCipher for the local archive."
 "about_page.legal" = "Legal"
 "about_page.unofficial" = "Unofficial client"
 "about_page.unofficial_body" = "whatNext is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. \"WhatsApp\" is a trademark of its respective owner."
@@ -99,15 +107,6 @@
 
 # ---- settings: appearance ----
 "appearance.theme" = "Theme"
-"appearance.motion" = "Motion"
-"appearance.motion_caption" = "Animations for panels, the picker and switching chats. Reduced keeps short fades and drops slides; Off is instant."
-"appearance.motion_full" = "Full"
-"appearance.motion_reduced" = "Reduced"
-"appearance.motion_off" = "Off"
-"appearance.font_size" = "Font size"
-"appearance.font_small" = "Small"
-"appearance.font_default" = "Default"
-"appearance.font_large" = "Large"
 "appearance.doodle" = "Chat doodle background"
 "appearance.doodle_caption" = "A faint doodle pattern behind the messages in every chat."
 
@@ -150,7 +149,6 @@
 
 # ---- settings: plugins ----
 # ---- settings: storage ----
-"appearance.interface" = "Interface"
 "privacy.default_timer" = "Default message timer"
 "privacy.default_timer_caption" = "New chats start with this disappearing-messages timer. Chats you already have keep their own setting."
 "privacy.exceptions_caption" = "People on this list are excluded, even though they are contacts. Changes are sent to WhatsApp immediately."
@@ -161,6 +159,7 @@
 "privacy.blocked" = "Blocked contacts"
 "privacy.blocked_count" = "{count} blocked"
 "privacy.blocked_none" = "No blocked contacts"
+"privacy.blocked_none_caption" = "When you block someone, they will appear here."
 "privacy.block_contact" = "Block a contact"
 "privacy.block_picker_none" = "No direct chats left to block"
 "privacy.lock_caption" = "One code gates the locked chats folder and the app lock. It protects this window from casual access; it does not encrypt your chat archive, and deleting the settings file removes it."
@@ -172,10 +171,6 @@
 "privacy.app_lock" = "App lock"
 "privacy.app_lock_caption" = "Start whatNext behind the lock screen"
 "privacy.lock_now" = "Lock now"
-"notifications.tray" = "Keep whatNext in the system tray"
-"notifications.tray_caption" = "Closing the window hides whatNext to the tray instead of quitting, while a tray host is running"
-"notifications.autostart" = "Start at login"
-"notifications.autostart_caption" = "Launch whatNext automatically when you sign in to this computer"
 "notifications.autostart_change_failed" = "Could not change the start at login setting: {error}"
 "notifications.autostart_save_failed" = "Could not save the start at login setting: {error}"
 "notifications.autostart_save_failed_unrestored" = "Could not save the start at login setting: {error}; the start at login entry could not be restored: {rollback_error}"

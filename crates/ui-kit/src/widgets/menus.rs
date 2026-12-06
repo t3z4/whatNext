@@ -61,6 +61,36 @@ pub fn menu_item_icon_tinted(
     menu_item_row(ui, t, Some((icon, color)), label, None, false)
 }
 
+/// A popup menu row with no icon at all: the label starts at
+/// the row's text inset, with no gutter reserved for a glyph.
+/// The native chat-row menu (S7) is text-only, so its rows use
+/// this form instead of [`menu_item_icon`] with a `None` icon,
+/// which would leave an empty gutter the native menu does not
+/// carry.
+pub fn menu_item_text(ui: &mut egui::Ui, t: Tokens, label: &str) -> egui::Response {
+    menu_item_text_row(ui, t, label, false)
+}
+
+/// Like [`menu_item_text`], with the label in the danger
+/// colour: the destructive tail of a text-only menu.
+pub fn menu_item_text_danger(ui: &mut egui::Ui, t: Tokens, label: &str) -> egui::Response {
+    menu_item_text_row(ui, t, label, true)
+}
+
+fn menu_item_text_row(ui: &mut egui::Ui, t: Tokens, label: &str, danger: bool) -> egui::Response {
+    let width = ui.available_width().max(120.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 32.0), menu_sense(ui));
+    menu_wash(ui, t, rect, &resp, label);
+    ui.painter().text(
+        egui::pos2(rect.left() + 16.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        crate::theme::medium(12.0),
+        if danger { rgb(t.danger) } else { rgb(t.text_primary) },
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// A destructive popup menu row: icon and label in the danger
 /// colour, same gutter anatomy as [`menu_item_icon`].
 pub fn menu_item_danger(

@@ -52,12 +52,16 @@ impl Store {
              ON CONFLICT(jid) DO UPDATE SET
                 title = CASE WHEN ((length(excluded.title) >= 9 AND excluded.title NOT GLOB '*[^0-9]*')
                                     OR excluded.title LIKE '% ••• %'
+                                    OR (length(excluded.title) BETWEEN 2 AND 7 AND excluded.title LIKE '+%'
+                                        AND substr(excluded.title, 2) NOT GLOB '*[^0-9]*')
                                     OR (excluded.title LIKE '+%' AND (excluded.title LIKE '%•%'
                                         OR excluded.title LIKE '%∙%' OR excluded.title LIKE '%․%'
                                         OR excluded.title LIKE '%█%' OR excluded.title LIKE '%·%'
                                         OR excluded.title LIKE '%●%' OR excluded.title LIKE '%∗%')))
                                   AND NOT ((length(chats.title) >= 9 AND chats.title NOT GLOB '*[^0-9]*')
                                            OR chats.title LIKE '% ••• %'
+                                           OR (length(chats.title) BETWEEN 2 AND 7 AND chats.title LIKE '+%'
+                                               AND substr(chats.title, 2) NOT GLOB '*[^0-9]*')
                                            OR (chats.title LIKE '+%' AND (chats.title LIKE '%•%'
                                                OR chats.title LIKE '%∙%' OR chats.title LIKE '%․%'
                                                OR chats.title LIKE '%█%' OR chats.title LIKE '%·%'
@@ -97,8 +101,9 @@ impl Store {
     }
 
     /// Applies a resolved display name to a chat whose stored
-    /// title is still a raw identifier (or empty, or the chat's
-    /// own formatted phone number from the LID-to-phone heal).
+    /// title is still a raw identifier (or empty, or a bogus
+    /// formatted label like `+0`, or the chat's own formatted
+    /// phone number from the LID-to-phone heal).
     /// Returns whether a row changed. A resolved title is never
     /// overwritten, and a raw identifier is never accepted as the
     /// new title: renames only ever move a title upward from an
@@ -123,6 +128,8 @@ impl Store {
                       OR title LIKE '%․%' OR title LIKE '%█%' OR title LIKE '%·%'
                       OR title LIKE '%●%' OR title LIKE '%∗%'))
                   OR (length(title) >= 10 AND title LIKE '+%'
+                      AND substr(title, 2) NOT GLOB '*[^0-9]*')
+                  OR (length(title) BETWEEN 2 AND 7 AND title LIKE '+%'
                       AND substr(title, 2) NOT GLOB '*[^0-9]*'))",
             params![chat_jid, title],
         )?;
@@ -382,7 +389,8 @@ impl Store {
         Ok(())
     }
 
-    /// Every label definition in the archive (schema v14),
+    /// Every label definition in the archive (schema v14;
+    /// the list kind column arrived at v18),
     /// in id order. Labels are account state replayed by
     /// app-state sync at link time; this is their local
     /// persistence, written through by the same events and
@@ -391,14 +399,16 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn labels(&self) -> Result<Vec<backend::LiveLabel>, StoreError> {
-        let mut stmt =
-            self.conn.prepare("SELECT id, name, color, predefined_id FROM labels ORDER BY id")?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, name, color, predefined_id, list_type FROM labels ORDER BY id")?;
         let rows = stmt.query_map([], |row| {
             Ok(backend::LiveLabel {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 color: row.get(2)?,
                 predefined_id: row.get(3)?,
+                list_type: row.get(4)?,
             })
         })?;
         let mut out = Vec::new();
@@ -414,9 +424,9 @@ impl Store {
     /// [`StoreError`] on SQLite failures.
     pub fn set_label(&self, label: &backend::LiveLabel) -> Result<(), StoreError> {
         self.conn.execute(
-            "INSERT INTO labels (id, name, color, predefined_id) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(id) DO UPDATE SET name = ?2, color = ?3, predefined_id = ?4",
-            params![label.id, label.name, label.color, label.predefined_id],
+            "INSERT INTO labels (id, name, color, predefined_id, list_type) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(id) DO UPDATE SET name = ?2, color = ?3, predefined_id = ?4, list_type = ?5",
+            params![label.id, label.name, label.color, label.predefined_id, label.list_type],
         )?;
         Ok(())
     }
@@ -755,12 +765,26 @@ fn server_masked_candidates(user: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether a display string is a formatted but implausible
+/// phone label: a `+` followed by one to six digits and
+/// nothing else. It is the poisoned state unguarded
+/// formatting produced from system addresses (`+0`): not a
+/// name and not a number, and a healable placeholder like
+/// the raw and masked forms. A real formatted number has at
+/// least seven digits after the `+`.
+fn is_bogus_phone_label(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('+') else {
+        return false;
+    };
+    !rest.is_empty() && rest.len() < 7 && rest.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// Whether a display string is an unresolved placeholder: a raw
-/// identifier or its masked form. Renames refuse both as the
-/// incoming name and accept both as the state a name may
-/// replace.
+/// identifier, its masked form, or a bogus formatted label.
+/// Renames refuse all three as the incoming name and accept
+/// all three as the state a name may replace.
 fn is_unresolved_title(text: &str) -> bool {
-    is_raw_identifier(text) || is_masked_identifier(text)
+    is_raw_identifier(text) || is_masked_identifier(text) || is_bogus_phone_label(text)
 }
 
 /// The masked stand-in for a JID's user part, mirroring the app

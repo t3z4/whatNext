@@ -217,6 +217,15 @@ pub(crate) fn day_label_display(label: &str) -> String {
 /// optional end): "29 November 2026 · 19:00", with the end
 /// appended as " – 22:00" on the same day or with its own
 /// date across days. Same local grid as [`fmt_day`]/[`fmt_time`].
+/// The event card's calendar tile parts for a start instant:
+/// the month's short name and the day of the month, in local
+/// time, the two lines the tile carries.
+pub(crate) fn event_tile_parts(start_time: i64) -> (String, String) {
+    let (_y, m, d) = civil_from_days(local_day(start_time));
+    let month = crate::i18n::month_name(m);
+    (month.chars().take(3).collect(), d.to_string())
+}
+
 pub(crate) fn fmt_event_when(start_time: i64, end_time: i64) -> String {
     let one = |ts: i64| {
         let (y, m, d) = civil_from_days(local_day(ts));

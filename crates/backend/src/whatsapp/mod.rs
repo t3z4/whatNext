@@ -22,6 +22,7 @@ mod app_state_resync;
 mod bots;
 mod business;
 mod calls;
+mod channel_mex;
 mod channels;
 mod comments;
 mod community;
@@ -193,6 +194,7 @@ mod tests {
             "my answer",
             Some(&quoted("wamid.1", Some("12025550111@s.whatsapp.net"), "the question")),
             &jid,
+            &[],
         );
         let text = msg.extended_text_message.as_option().expect("extended text");
         let ctx = text.context_info.as_option().expect("context");
@@ -205,7 +207,7 @@ mod tests {
     #[test]
     fn reply_without_an_author_falls_back_to_the_chat_jid() {
         let jid = "12025550112@s.whatsapp.net".parse().unwrap();
-        let msg = outgoing_text_message("hi", Some(&quoted("wamid.2", None, "earlier")), &jid);
+        let msg = outgoing_text_message("hi", Some(&quoted("wamid.2", None, "earlier")), &jid, &[]);
         let ctx = msg
             .extended_text_message
             .as_option()
@@ -217,7 +219,7 @@ mod tests {
     #[test]
     fn plain_text_sends_without_context() {
         let jid = "12025550112@s.whatsapp.net".parse().unwrap();
-        let msg = outgoing_text_message("hello", None, &jid);
+        let msg = outgoing_text_message("hello", None, &jid, &[]);
         assert_eq!(msg.conversation.as_deref(), Some("hello"));
         assert!(msg.extended_text_message.as_option().is_none());
     }

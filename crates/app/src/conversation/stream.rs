@@ -25,11 +25,14 @@ impl App {
         let (full_rect, _) =
             ui.allocate_exact_size(Vec2::new(available.x, available.y.max(120.0)), Sense::hover());
         // The chat background is the panel's solid bg_chat fill;
-        // the messages sit directly on it. The doodle field,
-        // when the Appearance setting is on, paints over the
-        // fill and under the messages, fixed while they scroll.
+        // the messages sit directly on it. The original WhatsApp
+        // doodle tile, when the Appearance setting is on, paints
+        // over the fill and under the messages, fixed while they
+        // scroll, in the resolved scheme's variant.
         if self.settings.chat_doodle {
-            crate::doodle::paint(ui.painter(), full_rect, rgb(t.doodle));
+            let dark =
+                self.shell.theme_choice.resolve(true) == core::theme::ThemeId::Dark;
+            crate::doodle::paint(ui.painter(), full_rect, dark);
         }
         let col_margin = side_margin(full_rect.width());
         let rect = full_rect.shrink2(Vec2::new(col_margin, 0.0));
@@ -143,12 +146,21 @@ impl App {
         let mut pending_photo_fetches: Vec<u64> = Vec::new();
         let mut pending_sticker_fetches: Vec<u64> = Vec::new();
         let mut pending_poster_fetches: Vec<u64> = Vec::new();
-        let scroll_out = crate::widgets::show_scroll_area(
+        // The stream's bar hugs the pane's right edge, not
+        // the margin line the bubbles inset by: the
+        // right-edge variant widens the area by the side
+        // margin and hands it back to the contents, so the
+        // bubbles keep this column's geometry and only the
+        // bar moves out to the edge, clear of the
+        // scroll-to-bottom button whose right edge sits on
+        // the same margin line (owner ruling, 6 Dec 2026).
+        let scroll_out = crate::widgets::show_scroll_area_at_right_edge(
             &mut child,
             "conversation_stream",
             egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(
                 !self.chatlist.qa_scroll_top && self.conversation.scroll_to_message.is_none(),
             ),
+            col_margin,
             |ui| {
                 // The content's top edge in frame coordinates:
                 // the windowing math below converts between
@@ -271,10 +283,19 @@ impl App {
                 } = prepass;
                 // The identity key of one message's sender,
                 // resolved per message in the loop below.
-                let key_of = |m: &Message| sender_key(live_now, &self.session.sender_jids, m);
+                // Owned snapshot: the GIF pump inside the
+                // loop below starts fetches and players
+                // through &mut self, which a closure borrowing
+                // the live map would forbid.
+                let sender_jids_owned = self.session.sender_jids.clone();
+                let key_of = |m: &Message| sender_key(live_now, &sender_jids_owned, m);
+                // Owned id list for the same reason as the
+                // sender key snapshot above: the closure must
+                // not borrow self across the loop's &mut calls.
+                let convo_ids: Vec<u64> =
+                    self.conversation.conversation.iter().map(|m| m.id).collect();
                 let divider_before = |i: usize| {
-                    divider
-                        .is_some_and(|d| d.first_unread_id == self.conversation.conversation[i].id)
+                    divider.is_some_and(|d| d.first_unread_id == convo_ids[i])
                 };
                 // Sender grouping (WhatsApp's rhythm):
                 // consecutive messages from the same sender
@@ -466,6 +487,93 @@ impl App {
                         core::model::MessageKind::Notice(core::model::NoticeKind::Encryption)
                     )
                 });
+                // A GIF animates in place in the stream. The
+                // pump lives in this pre-pass, before the render
+                // loop, because the loop holds a reference into
+                // the conversation that forbids the &mut self
+                // player calls. The shared player can animate
+                // one GIF at a time (the same player the viewer
+                // uses); the first visible GIF owns it, the rest
+                // keep their posters. The viewer path is
+                // untouched: opening the viewer takes the player
+                // over.
+                let mut gif_frame: Option<egui::TextureId> = None;
+                let mut gif_frame_msg: Option<u64> = None;
+                if self.media.viewing_photo.is_none() {
+                    let gif_candidates: Vec<(usize, u64, u32)> = self
+                        .conversation
+                        .conversation
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, m)| match m.kind {
+                            core::model::MessageKind::Video { view_once: false, secs, .. }
+                                if self
+                                    .session
+                                    .live
+                                    .as_ref()
+                                    .is_some_and(|ls| ls.gif_videos.contains(&m.id)) =>
+                            {
+                                Some((i, m.id, secs))
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    for (i, id, secs) in gif_candidates {
+                        if !in_window(iter_of_msg[i]) {
+                            continue;
+                        }
+                        match self.video_play_route(id) {
+                            crate::media::VideoPlayRoute::Idle => {
+                                self.ensure_video_fetch(id, false);
+                            }
+                            crate::media::VideoPlayRoute::Ready => {
+                                self.start_video_player(id, secs);
+                            }
+                            _ => {}
+                        }
+                        let is_current =
+                            self.media.video_player.as_ref().is_some_and(|pl| pl.key == id);
+                        if !is_current {
+                            continue;
+                        }
+                        if let Some(player) = self.media.video_player.as_mut() {
+                            player.pump();
+                            if player.ended && self.settings.animated_autoplay {
+                                player.play();
+                            }
+                            if let Some(frame) = &player.current {
+                                let key = (id, frame.pts.to_bits());
+                                if self.media.video_frame_key != Some(key) {
+                                    let image = egui::ColorImage::from_rgba_unmultiplied(
+                                        [frame.width as usize, frame.height as usize],
+                                        &frame.rgba,
+                                    );
+                                    match &mut self.media.video_frame {
+                                        Some(handle) => {
+                                            handle.set(image, egui::TextureOptions::LINEAR)
+                                        }
+                                        None => {
+                                            self.media.video_frame = Some(ui.ctx().load_texture(
+                                                "gif-frame",
+                                                image,
+                                                egui::TextureOptions::LINEAR,
+                                            ));
+                                        }
+                                    }
+                                    self.media.video_frame_key = Some(key);
+                                }
+                            }
+                            if player.is_playing() {
+                                ui.ctx().request_repaint_after(
+                                    std::time::Duration::from_millis(33),
+                                );
+                            }
+                        }
+                        gif_frame = self.media.video_frame.as_ref().map(|h| h.id());
+                        gif_frame_msg = Some(id);
+                        break;
+                    }
+                }
                 // A manual index (not an iterator) so an album run
                 // can consume its whole run of messages in one step.
                 let mut idx = 0;
@@ -982,6 +1090,71 @@ impl App {
                     } else {
                         None
                     };
+                    let poll_voters: Vec<(String, Vec<usize>)> = {
+                        // The voter list is every ballot, mine
+                        // included: other voters arrive in the
+                        // session's ballot table, while my own
+                        // ballot lives only in the poll's
+                        // my_votes, so my row is built from
+                        // my_votes and my own identity, resolved
+                        // through the same name lookup as the
+                        // other rows. A ballot table that
+                        // already carries my JID (a vote echoed
+                        // back under it) is not listed twice.
+                        let resolve = |jid: &str| -> String {
+                            self.session
+                                .live
+                                .as_ref()
+                                .and_then(|s| s.names.get(jid).cloned())
+                                .unwrap_or_else(|| {
+                                    let user = jid.split('@').next().unwrap_or(jid);
+                                    if jid.ends_with("@s.whatsapp.net") {
+                                        format!("+{user}")
+                                    } else {
+                                        user.to_owned()
+                                    }
+                                })
+                        };
+                        let raw_ballots: Vec<(String, Vec<usize>)> = self
+                            .session
+                            .live
+                            .as_ref()
+                            .and_then(|s| s.poll_ballots.get(&msg.id))
+                            .cloned()
+                            .unwrap_or_default();
+                        let own_jids = self.own_jids();
+                        let mut voters: Vec<(String, Vec<usize>)> = raw_ballots
+                            .iter()
+                            .map(|(jid, picks)| (resolve(jid), picks.clone()))
+                            .collect();
+                        if let core::model::MessageKind::Poll { my_votes, .. } = &msg.kind {
+                            if !my_votes.is_empty()
+                                && !raw_ballots.iter().any(|(jid, _)| own_jids.contains(jid))
+                            {
+                                let own_label = own_jids
+                                    .first()
+                                    .and_then(|jid| {
+                                        self.session
+                                            .live
+                                            .as_ref()
+                                            .and_then(|s| s.names.get(jid).cloned())
+                                    })
+                                    .filter(|label| !label.is_empty())
+                                    .unwrap_or_else(|| {
+                                        let name = self.own_display_name();
+                                        if !name.is_empty() {
+                                            name
+                                        } else if let Some(jid) = own_jids.first() {
+                                            resolve(jid)
+                                        } else {
+                                            "You".to_owned()
+                                        }
+                                    });
+                                voters.push((own_label, my_votes.clone()));
+                            }
+                        }
+                        voters
+                    };
                     let media = MediaCtx {
                         photo: if photo_tile == crate::media::PhotoTile::Demo {
                             self.media.photo_texture.as_ref().map(egui::TextureHandle::id)
@@ -1010,6 +1183,7 @@ impl App {
                             _ => None,
                         },
                         voice_fetch: self.media.voice_fetch.get(&msg.id).copied(),
+                        voice_played: self.media.played_voice.contains(&msg.id),
                         view_once_opened: self.media.opened_view_once.contains(&msg.id),
                         // Live view-once content is not served
                         // to linked devices: the bubble becomes
@@ -1028,6 +1202,9 @@ impl App {
                             .live
                             .as_ref()
                             .is_some_and(|s| s.gif_videos.contains(&msg.id)),
+                        gif_frame: if gif_frame_msg == Some(msg.id) { gif_frame } else { None },
+                        poll_voters,
+                        poll_votes_open: self.conversation.poll_votes_open.contains(&msg.id),
                         location_thumb: location_thumb_pair.map(|(id, _)| id),
                         document_thumb: document_thumb_pair.map(|(id, _)| id),
                         preview_thumb: preview_thumb_pair.map(|(id, _)| id),
@@ -1122,6 +1299,7 @@ impl App {
                     // message snapshot.
                     if matches!(action, Some(BubbleAction::ContextMenu(_)))
                         || self.conversation.bubble_menu == Some(msg.id)
+                        || self.conversation.reaction_picker_id == Some(msg.id)
                     {
                         menu_target_painted = true;
                         ui.ctx().data_mut(|d| {
@@ -1395,6 +1573,9 @@ impl App {
                 BubbleAction::RetrySticker(id) => {
                     self.retry_sticker_fetch(id);
                 }
+                BubbleAction::OpenStickerPack(id) => {
+                    self.open_sticker_pack_view(id);
+                }
                 BubbleAction::OpenLocation(latitude, longitude) => {
                     // The card opens the coordinates in the
                     // system browser at the map: the same
@@ -1407,6 +1588,49 @@ impl App {
                 }
                 BubbleAction::ContextMenu(id) => {
                     self.conversation.bubble_menu = Some(id);
+                }
+                BubbleAction::ContactMessage(name, phone) => {
+                    // The contact card's Message row: a chat
+                    // with the person, through the same number
+                    // lookup the new-chat flow uses (an existing
+                    // roster chat is selected by the resolution).
+                    // The new-chat panel opens first, as the
+                    // visible surface for the lookup: its
+                    // checking, not-found and error states land
+                    // in the panel, so a number that is not on
+                    // WhatsApp or a failed lookup is never a
+                    // silent dead click, in demo mode either.
+                    self.panels.new_chat.open = true;
+                    self.panels.new_chat.step = crate::state::NewChatStep::Picker;
+                    self.panels.new_chat.phone = phone.clone();
+                    if self.session.live_mode {
+                        self.start_new_chat_lookup();
+                    } else if let Some(chat) =
+                        self.chatlist.chats.iter().find(|c| c.title == name).map(|c| c.id)
+                    {
+                        self.close_new_chat();
+                        self.select_chat_now(chat);
+                    } else {
+                        self.panels.new_chat.not_found = Some(phone);
+                    }
+                }
+                BubbleAction::ContactAdd(name, phone) => {
+                    // The Add to contacts row: the prefilled
+                    // new-contact form opens, and nothing is
+                    // saved until the form's own Save action
+                    // runs, the native flow. The form is the
+                    // visible surface for the save outcome too.
+                    self.panels.new_chat.open = true;
+                    self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
+                    self.panels.new_chat.first_name = name;
+                    self.panels.new_chat.surname = String::new();
+                    self.panels.new_chat.phone = phone;
+                    self.panels.new_chat.save_error = None;
+                }
+                BubbleAction::TogglePollVotes(id) => {
+                    if !self.conversation.poll_votes_open.remove(&id) {
+                        self.conversation.poll_votes_open.insert(id);
+                    }
                 }
             }
         }
@@ -1541,8 +1765,10 @@ impl App {
         }
         // End of stream closes the session: the bubble falls
         // back to its idle state (the waveform keeps its heard
-        // fill from the final progress read). While a note plays,
-        // the paint loop follows the engine's real position.
+        // fill from the persisted played record, which the paint
+        // pass consults when no session is active). While a note
+        // plays, the paint loop follows the engine's real
+        // position.
         if let Some(player) = &self.media.voice_player {
             if player.is_ended() {
                 self.media.voice_player = None;
@@ -2293,8 +2519,8 @@ const SYSTEM_PILL_FONT: f32 = 12.0;
 
 /// Which system voice a centered stream row speaks in: the
 /// hierarchy is date = a small solid pill, encryption = a
-/// distinct tinted card, events = a plain centered caption
-/// with no surface at all.
+/// distinct tinted card, events = the same small pill
+/// surface family as the date chips.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum SystemPillKind {
     /// Day and time separators: a small solid pill.
@@ -2302,7 +2528,9 @@ pub(crate) enum SystemPillKind {
     /// The end-to-end encryption notice: a tinted card with
     /// more padding and a smaller corner radius than the pill.
     Encryption,
-    /// Group events and other system rows: plain centered text.
+    /// Group events and other system rows: the same small
+    /// pill surface as the date chips, with the label centered
+    /// on it (see `paint_system_pill`).
     Event,
 }
 
@@ -2337,13 +2565,13 @@ fn system_pill_layout(
 /// Paints the surface for a system row of `kind` at `rect`:
 /// the date pill gets the card-soft step, fully rounded; the
 /// encryption card gets the system chip fill at a card
-/// radius; an event paints nothing (its quietness is the
-/// point). Returns the fill color (the padlock's keyhole is
-/// punched in it).
+/// radius; an event gets the same pill surface as a date.
+/// Returns the fill color (the padlock's keyhole is punched
+/// in it).
 fn paint_system_pill(ui: &egui::Ui, t: Tokens, rect: egui::Rect, kind: SystemPillKind) -> Color32 {
-    if kind == SystemPillKind::Event {
-        return rgb(t.bg_chat);
-    }
+    // Group events sit on the same small pill surface as the
+    // date chips (the native system-row family); the old
+    // bare-text event row is retired.
     let radius =
         if kind == SystemPillKind::Encryption { 12 } else { (rect.height() / 2.0).round() as u8 };
     let fill = if kind == SystemPillKind::Encryption {
@@ -2470,13 +2698,10 @@ fn encryption_notice(ui: &mut egui::Ui, t: Tokens) {
 /// notice tokens), its text centered with the trailing
 /// learn-more span in the bold face, the way the native
 /// client renders the notices the service places in a
-/// conversation. The card is inert: it senses hover only,
-/// so it can never be selected, quoted, replied to or
-/// opened like a participant's message. The learn-more
-/// span's native destination (the service's help page) has
-/// no counterpart in this client, so the span renders in
-/// its native styled form and nothing more: a named gap,
-/// never a fake page.
+/// conversation. The card can never be selected, quoted,
+/// replied to or forwarded like a participant's message;
+/// its one action is the learn-more span's, which opens
+/// the service's help page through the external opener.
 pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::NoticeKind, body: &str) {
     use core::model::NoticeKind;
     let (fill, ink, icon) = match kind {
@@ -2502,7 +2727,29 @@ pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::Notic
     let job = notice_job(&body, ink, icon, wrap);
     let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
     let size = Vec2::new(galley.size().x + 40.0, (galley.size().y + 21.0).max(23.0));
-    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size.y), Sense::hover());
+    // The learn-more span is a real link: the whole card is
+    // its tap target (the span's exact glyphs are not
+    // hit-tested by the centered job), and clicking opens the
+    // help destination native uses, through the app's normal
+    // external-open path. A body without the span stays inert.
+    let has_span = ["Click to learn", "Tap to learn", "Click for more info"]
+        .iter()
+        .any(|needle| body.contains(needle));
+    let sense = if has_span { Sense::click() } else { Sense::hover() };
+    let (row, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size.y), sense);
+    if has_span {
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if resp.clicked() {
+            let url = if kind == NoticeKind::Encryption {
+                "https://faq.whatsapp.com/general/security-and-privacy/end-to-end-encryption"
+            } else {
+                "https://faq.whatsapp.com/"
+            };
+            crate::bubble::open_external_target(url);
+        }
+    }
     let card = egui::Rect::from_center_size(row.center(), size);
     let painter = ui.painter();
     painter.rect(card, CornerRadius::same(12), fill, Stroke::NONE, egui::StrokeKind::Inside);
