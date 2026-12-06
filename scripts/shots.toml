@@ -37,7 +37,7 @@ flags = [
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--gallery", "--media-hub", "--media-hub-search",
     "--media-hub-select", "--picker", "--stage", "--editor",
-    "--open-viewonce", "--demo-draft", "--blocked", "--privacy-page",
+    "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--privacy-page",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
 ]
 
@@ -511,6 +511,13 @@ group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--blocked"]
 notes = "Settings on the blocked-contacts page."
+
+[[scenario]]
+name = "settings-help"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page"]
+notes = "Settings with the Help and feedback page presented in the content area."
 
 [[scenario]]
 name = "privacy-last-seen"

@@ -406,7 +406,7 @@ impl UiConfirm {
 }
 
 #[cfg(test)]
-mod tests {
+mod confirm_tests {
     use super::{ConfirmFocusGuard, UiConfirm};
 
     fn s(v: &str) -> String {
