@@ -117,7 +117,6 @@ impl App {
                 self.set_read_receipts(v);
             }
         });
-        ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("privacy.disappearing_group"));
         settings_card(ui, t, |ui| {
             let timer_value =
@@ -134,7 +133,6 @@ impl App {
                 open = Some("timer");
             }
         });
-        ui.add_space(SP_4);
         let mut open_blocked = false;
         settings_card(ui, t, |ui| {
             if nav_row(
@@ -191,7 +189,6 @@ impl App {
                 open = Some("app_lock");
             }
         });
-        ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("privacy.advanced_group"));
         settings_card(ui, t, |ui| {
             self.disable_link_previews_row(ui, t);
@@ -363,7 +360,7 @@ impl App {
             {
                 back = true;
             }
-            ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_TITLE)));
+            ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_HEADING)));
         });
         ui.add_space(SP_4);
         back

@@ -46,7 +46,6 @@ impl App {
             );
             self.settings.notify_groups = v;
         });
-        ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("notifications.sound_preview"));
         settings_card(ui, t, |ui| {
             let mut v = self.settings.notify_sound;
