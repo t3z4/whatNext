@@ -289,19 +289,22 @@ class Rig:
         linking; its card overlays the conversation pane. The Decline
         button sits at a fixed spot in the fixed viewport (measured
         on the reference capture: x 0.4396, y 0.5856 of the window).
-        When no call is ringing, that spot is empty conversation
-        background, so the click is harmless. This is the same
-        cleanup the business-editor capture originally did by hand.
+        Declining swaps the card for a Call ended card; its Close
+        button (x 0.4993, y 0.7022) is clicked next. When no call is
+        ringing, both spots are empty conversation background, so
+        the clicks are harmless. This is the same cleanup the
+        business-editor capture originally did by hand.
         """
         if not shutil.which("xdotool"):
             return
-        x = int(width * 0.4396)
-        y = int(height * 0.5856)
-        subprocess.run(
-            ["xdotool", "mousemove", str(x), str(y), "click", "1"],
-            env=env, capture_output=True,
-        )
-        time.sleep(1.5)
+        for fx, fy, wait in ((0.4396, 0.5856, 1.5), (0.4993, 0.7022, 1.0)):
+            x = int(width * fx)
+            y = int(height * fy)
+            subprocess.run(
+                ["xdotool", "mousemove", str(x), str(y), "click", "1"],
+                env=env, capture_output=True,
+            )
+            time.sleep(wait)
 
     @staticmethod
     def _size_window(display, env, width, height):
