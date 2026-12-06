@@ -154,6 +154,7 @@ WANTED = [
     ("Eye", ["visibility"]),
     ("EyeOff", ["visibility_off"]),
     ("PersonAdd", ["person_add"]),
+    ("PersonRemove", ["person_remove"]),
     ("Heart", ["favorite_border"]),
     ("Share", ["share"]),
     ("Cancel", ["cancel"]),
