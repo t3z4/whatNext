@@ -405,8 +405,11 @@ pub fn rail_button(
     }
     let color = if selected { rgb(t.text_primary) } else { rgb(t.text_secondary) };
     // The two-style language: the resting glyph is the outline
-    // construction, the hovered or selected glyph is filled.
-    if selected || response.hovered() {
+    // construction, the selected glyph is filled. Hover alone
+    // never fills the glyph (the native rule, REPORT section
+    // 2.1): an unselected item under the pointer keeps the
+    // outline construction, with only the hover wash behind it.
+    if selected {
         crate::icons::draw_filled(
             ui.painter(),
             icon,
