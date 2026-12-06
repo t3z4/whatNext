@@ -592,7 +592,7 @@ mod tests {
     fn search_matches_title_preview_and_sender() {
         let chats = demo_chats();
         assert_eq!(filter_chats(&chats, ChatFilter::All, "handover").len(), 1);
-        assert_eq!(filter_chats(&chats, ChatFilter::All, "MALVO").len(), 1);
+        assert_eq!(filter_chats(&chats, ChatFilter::All, "ETHAN").len(), 1);
         assert_eq!(filter_chats(&chats, ChatFilter::All, "yoga").len(), 1);
         assert!(filter_chats(&chats, ChatFilter::All, "no-such-chat").is_empty());
     }

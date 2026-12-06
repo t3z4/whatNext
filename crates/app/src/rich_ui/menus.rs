@@ -3473,7 +3473,7 @@ mod tests {
         chat
     }
 
-    /// The owner's screenshot: Dexter Morgan's picker row
+    /// The owner's screenshot: Liam Walker's picker row
     /// painted his initials while the chat list behind the
     /// popup painted his portrait. The picker must resolve
     /// the same texture the chat list resolves for the same
@@ -3483,7 +3483,7 @@ mod tests {
     fn picker_rows_resolve_the_chat_list_photo() {
         let ctx = egui::Context::default();
         let mut app = picker_app(&ctx);
-        for name in ["Dexter Morgan", "David Kim"] {
+        for name in ["Liam Walker", "David Kim"] {
             let contact = picker_contact(&app, name);
             let chat = app
                 .chatlist
@@ -3614,7 +3614,7 @@ mod tests {
     }
 
     /// The painted picker itself, over the demo roster:
-    /// Dexter Morgan's row paints his portrait mesh (the
+    /// Liam Walker's row paints his portrait mesh (the
     /// chat list's texture), not the "DM" initials, David
     /// Kim's row paints no "DK" either, and a roster contact
     /// with no portrait paints the silhouette fallback.
@@ -3625,18 +3625,18 @@ mod tests {
         let extra = photo_less_chat(&app);
         app.chatlist.chats.push(extra);
         app.panels.new_chat.open = true;
-        let dexter_tex =
-            app.demo_avatar(&ctx, "Dexter Morgan").expect("Dexter has a demo portrait");
+        let liam_tex =
+            app.demo_avatar(&ctx, "Liam Walker").expect("Liam has a demo portrait");
         // The first frames size the popup area and lay the
         // scroll area out; the third paints the settled rows.
         let _ = run_new_chat(&mut app, &ctx, 0.0);
         let _ = run_new_chat(&mut app, &ctx, 0.05);
         let painted = run_new_chat(&mut app, &ctx, 0.10);
         assert!(
-            frame_photo_textures(&painted).contains(&dexter_tex),
-            "Dexter's row paints his portrait"
+            frame_photo_textures(&painted).contains(&liam_tex),
+            "Liam's row paints his portrait"
         );
-        assert!(!frame_has_text(&painted, "DM"), "no initials disc for Dexter");
+        assert!(!frame_has_text(&painted, "LW"), "no initials disc for Liam");
         assert!(!frame_has_text(&painted, "DK"), "no initials disc for David Kim");
         assert!(!frame_has_text(&painted, "AN"), "the photo-less row paints no initials");
     }

@@ -523,9 +523,9 @@ fn favorites_section_honors_search_lock_and_channel_rules() {
     let locked_id = chats[1].id;
     chats[1].favorite = true;
     chats[1].locked = true;
-    let found = favorite_chats(&chats, "dexter");
+    let found = favorite_chats(&chats, "liam");
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].title, "Dexter Morgan");
+    assert_eq!(found[0].title, "Liam Walker");
     assert!(favorite_chats(&chats, "").iter().all(|c| c.id != locked_id));
     assert!(favorite_chats(&chats, "nobody").is_empty());
 }

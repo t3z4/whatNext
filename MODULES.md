@@ -299,9 +299,8 @@ Split plans for successor files still over 1,500 lines (rule
 6): `contract/events.rs` (2,245) and `contract/types.rs`
 (1,790) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
-the `commands.rs` grouping. `fake/messages.rs` (3,218) splits
-per fixture family (scripted chats, stress, easter eggs) if it
-grows. `whatsapp/translate/messages.rs` (2,857) splits the
+the `commands.rs` grouping. `fake/messages.rs` (3,246) splits
+per fixture family (scripted chats, stress, friend threads) if itgrows. `whatsapp/translate/messages.rs` (2,857) splits the
 history-sync payload path from the live-message path if it
 grows. `whatsapp/util.rs` (2,909) and `whatsapp/calls.rs`
 (1,768) predate step 8; WP-24 split them along their own

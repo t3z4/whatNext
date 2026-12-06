@@ -249,7 +249,7 @@ mod tests {
         assert_eq!(ids, vec![1, 8, 12], "Sarah is in Lake House, Book Club and Family Trip");
         let mike = demo_common_groups(&chats, "Mike");
         assert_eq!(mike.iter().map(|g| g.0).collect::<Vec<_>>(), vec![1, 6, 12]);
-        assert!(demo_common_groups(&chats, "Dexter").is_empty(), "Dexter is in no demo group");
+        assert!(demo_common_groups(&chats, "Liam").is_empty(), "Liam is in no demo group");
         assert!(demo_common_groups(&chats, "").is_empty(), "an empty name matches nothing");
     }
 }

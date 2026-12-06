@@ -37,7 +37,7 @@ pub fn scripted_statuses() -> Vec<LiveStatus> {
             id: "fake-status-sarah-1".to_owned(),
             author_jid: FAKE_DM_JID.to_owned(),
             author_name: Some("Sarah Miller".to_owned()),
-            body: "At the lake house this weekend".to_owned(),
+            body: "Lake house for Christmas this year, can't wait".to_owned(),
             timestamp: 1_700_000_240,
             background_argb: Some(0xFF7A_4A21),
             ..base.clone()
@@ -46,11 +46,11 @@ pub fn scripted_statuses() -> Vec<LiveStatus> {
             id: "fake-status-emma-1".to_owned(),
             author_jid: "10000000007@s.whatsapp.net".to_owned(),
             author_name: Some("Emma Wilson".to_owned()),
-            body: "Morning run, done".to_owned(),
+            body: "Christmas market run, done".to_owned(),
             timestamp: 1_700_000_180,
             kind: crate::LiveMessageKind::Media {
                 media: crate::MediaKind::Photo,
-                caption: "Morning run, done".to_owned(),
+                caption: "Christmas market run, done".to_owned(),
                 seconds: 0,
                 size_bytes: 144_000,
             },
