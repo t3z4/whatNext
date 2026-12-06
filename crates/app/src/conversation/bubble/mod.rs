@@ -344,7 +344,15 @@ struct QuoteLayout {
     body: String,
     w: f32,
     h: f32,
+    /// The quoted message is a photo or video: a square
+    /// thumbnail as tall as the block rides at its right
+    /// edge, and the text gives up its width.
+    thumb: bool,
 }
+
+/// The gap between the quote block's text and its media
+/// thumbnail, when the quoted message is a photo or video.
+const QUOTE_THUMB_GAP: f32 = 8.0;
 
 /// The measured link embed card.
 struct EmbedLayout {
@@ -739,7 +747,44 @@ pub(crate) fn message_bubble(
     // block's height follows the lines it actually shows.
     let quote = match (&msg.quoted_sender, &msg.quoted_body) {
         (Some(qs), Some(qb)) => {
-            let text_w = inner_max - QUOTE_INSET;
+            // A media quote's thumbnail is a square as tall
+            // as the text block (name + body + its padding),
+            // measured from the full-width text first, the
+            // same two-pass settle the link embed's thumbnail
+            // uses: the side is then known, and the text
+            // re-lays out at the width left beside it.
+            let full_text_w = inner_max - QUOTE_INSET;
+            let full_name = core::bidi::display(&crate::widgets::ellipsize(
+                ui,
+                qs,
+                crate::theme::semibold(INNER_TITLE_SIZE),
+                full_text_w,
+            ));
+            let full_body = core::bidi::display(&ellipsize_lines(
+                ui,
+                qb,
+                FontId::proportional(INNER_BODY_SIZE),
+                full_text_w,
+                2,
+            ));
+            let full_name_g = layout_text(
+                ui,
+                &full_name,
+                crate::theme::semibold(INNER_TITLE_SIZE),
+                text_color,
+                full_text_w,
+            );
+            let full_body_g = layout_text(
+                ui,
+                &full_body,
+                FontId::proportional(INNER_BODY_SIZE),
+                secondary,
+                full_text_w,
+            );
+            let block_h = full_name_g.size().y + full_body_g.size().y + 9.0;
+            let thumb = media.quoted_media;
+            let thumb_reserve = if thumb { block_h + QUOTE_THUMB_GAP } else { 0.0 };
+            let text_w = inner_max - QUOTE_INSET - thumb_reserve;
             let name = core::bidi::display(&crate::widgets::ellipsize(
                 ui,
                 qs,
@@ -763,10 +808,11 @@ pub(crate) fn message_bubble(
             let body_g =
                 layout_text(ui, &body, FontId::proportional(INNER_BODY_SIZE), secondary, text_w);
             Some(QuoteLayout {
-                w: name_g.size().x.max(body_g.size().x) + QUOTE_INSET,
+                w: name_g.size().x.max(body_g.size().x) + QUOTE_INSET + thumb_reserve,
                 h: name_g.size().y + body_g.size().y + 9.0,
                 name,
                 body,
+                thumb,
             })
         }
         _ => None,

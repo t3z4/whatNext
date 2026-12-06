@@ -1006,6 +1006,74 @@ impl App {
                     } else {
                         None
                     };
+                    // The quote block's media thumbnail: the
+                    // quoted message, resolved from this
+                    // conversation like the quote jump resolves
+                    // it, when it is a photo or a video. Its
+                    // texture is the one its own tile paints
+                    // (the decoded bytes, the wire thumb, the
+                    // video poster, the demo photo), read
+                    // through the same helpers.
+                    let quoted_kind = if msg.quoted_body.is_some() {
+                        crate::conversation::quote_jump::resolve_quote_target(
+                            &self.conversation.conversation,
+                            msg,
+                        )
+                        .and_then(|target| {
+                            self.conversation.conversation.iter().find(|m| m.id == target)
+                        })
+                        .map(|target| (target.id, target.kind.clone()))
+                    } else {
+                        None
+                    };
+                    let quoted_media = matches!(
+                        quoted_kind.as_ref().map(|(_, kind)| kind),
+                        Some(core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. })
+                    );
+                    let quoted_video = matches!(
+                        quoted_kind.as_ref().map(|(_, kind)| kind),
+                        Some(core::model::MessageKind::Video { .. })
+                    );
+                    let mut quoted_thumb = None;
+                    if let Some((target_id, kind)) = &quoted_kind {
+                        match kind {
+                            core::model::MessageKind::Image { .. } => {
+                                quoted_thumb = self
+                                    .media
+                                    .textures
+                                    .get(target_id)
+                                    .map(egui::TextureHandle::id);
+                                if quoted_thumb.is_none()
+                                    && self.photo_tile(*target_id) == crate::media::PhotoTile::Demo
+                                {
+                                    quoted_thumb = self
+                                        .media
+                                        .photo_texture
+                                        .as_ref()
+                                        .map(egui::TextureHandle::id);
+                                }
+                                if quoted_thumb.is_none() {
+                                    quoted_thumb = Self::photo_thumb_texture(
+                                        &mut self.media,
+                                        self.session.live.as_ref(),
+                                        ui.ctx(),
+                                        *target_id,
+                                    )
+                                    .map(|(id, _)| id);
+                                }
+                            }
+                            core::model::MessageKind::Video { .. } => {
+                                quoted_thumb = Self::video_thumb_texture(
+                                    &mut self.media,
+                                    self.session.live.as_ref(),
+                                    ui.ctx(),
+                                    *target_id,
+                                )
+                                .map(|(id, _)| id);
+                            }
+                            _ => {}
+                        }
+                    }
                     // The media extras for this message: the
                     // sticker's animation state, the embedded
                     // thumbnails of a location, a document and a
@@ -1232,6 +1300,9 @@ impl App {
                             let key = key_by_name.get(name).map(String::as_str).unwrap_or(name);
                             sender_colors.get(key).copied()
                         }),
+                        quoted_media,
+                        quoted_thumb,
+                        quoted_video,
                     };
                     // Entrance: a genuinely new arrival near
                     // the end of the stream fades in and
