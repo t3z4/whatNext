@@ -308,7 +308,7 @@ fn hub_run(app: &mut App, ctx: &egui::Context, frame: &mut u32, events: Vec<egui
         events,
         ..Default::default()
     };
-    let out = ctx.run_ui(input, |ctx| {
+    let mut out = ctx.run_ui(input, |ctx| {
         let mut root = egui::Ui::new(
             ctx.clone(),
             egui::Id::unique("media_hub_test_root"),
@@ -316,7 +316,7 @@ fn hub_run(app: &mut App, ctx: &egui::Context, frame: &mut u32, events: Vec<egui
         );
         app.draw_media_hub(&mut root);
     });
-    let _ = out;
+    out.textures_delta.clear();
 }
 
 fn hub_settle(app: &mut App, ctx: &egui::Context, frame: &mut u32, n: usize) {
