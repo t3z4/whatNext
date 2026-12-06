@@ -202,7 +202,7 @@ leg is the fast loop:
 scripts/check-change.sh --fences-only
 ```
 
-Measured on the reference box (large aarch64, rustc 1.93.1) at
+Measured on the reference box (large aarch64, stable rustc) at
 the time this landed: the fences-only run takes 0.5 seconds; the
 full run takes about 7.5 minutes, dominated by running the cargo
 legs on both the candidate and the base tree. Every fence
