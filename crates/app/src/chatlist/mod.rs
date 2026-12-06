@@ -440,7 +440,16 @@ impl App {
                                 .max_height(28.0)
                                 .scroll_offset(egui::Vec2::new(offset_x, 0.0))
                                 .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
+                                    // Centered at the strip's
+                                    // full height: a plain
+                                    // horizontal row sizes to
+                                    // the 20 pt interact height
+                                    // and centers that shorter
+                                    // row inside the strip,
+                                    // which drops the chips
+                                    // 4 pt under the labels
+                                    // disc at the row's end.
+                                    ui.horizontal_centered(|ui| {
                                         // The native chip set:
                                         // All, Unread, Favorites,
                                         // Groups (no Personal or
