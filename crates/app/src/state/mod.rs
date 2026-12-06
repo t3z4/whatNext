@@ -1920,6 +1920,17 @@ pub(crate) struct BusinessState {
     /// The own business profile save's failure, in user
     /// words, shown inside the editor.
     pub(crate) own_save_failed: Option<String>,
+    /// The business category directory, once fetched
+    /// (`None` until a fetch lands): the pickable id and
+    /// name pairs a category picker will offer. The fetch
+    /// is backend-only for now (no surface sends it yet),
+    /// but its answers are stored here so the directory is
+    /// ready when a picker opens.
+    pub(crate) business_categories: Option<Vec<backend::LiveBusinessCategory>>,
+    /// The category directory fetch's failure, in user
+    /// words (`None` when the last fetch landed or none
+    /// has run).
+    pub(crate) business_categories_failed: Option<String>,
     /// QA hook (--own-business-editor): stage the editor
     /// open once the own profile lands (screenshots only).
     pub(crate) own_editor_qa_open: bool,
@@ -1962,6 +1973,8 @@ impl BusinessState {
             own_editor: None,
             own_saving: false,
             own_save_failed: None,
+            business_categories: None,
+            business_categories_failed: None,
             own_editor_qa_open: false,
             id_counter: 0,
         }

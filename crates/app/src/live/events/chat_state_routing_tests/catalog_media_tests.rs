@@ -943,3 +943,64 @@ pub(super) fn a_collections_fetch_in_flight_at_a_crash_is_reasked_in_the_restart
     assert!(reasked, "the restarted run re-dispatches the collections fetch");
 }
 
+
+/// The business category directory's answers are
+/// claimed by the dispatch: a fetched directory and a
+/// fetch failure both go through `apply_event` (via the
+/// harness drain) instead of falling through every
+/// dispatch leg into the unhandled tripwire.
+#[test]
+pub(super) fn business_categories_answers_are_handled_by_the_dispatch() {
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
+    tx.send(BackendEvent::BusinessCategoriesFetched {
+        categories: vec![
+            backend::LiveBusinessCategory { id: "cat-cafe".into(), name: "Cafe".into() },
+            backend::LiveBusinessCategory { id: "cat-bakery".into(), name: "Bakery".into() },
+        ],
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(
+        app.panels.business.business_categories,
+        Some(vec![
+            backend::LiveBusinessCategory { id: "cat-cafe".into(), name: "Cafe".into() },
+            backend::LiveBusinessCategory { id: "cat-bakery".into(), name: "Bakery".into() },
+        ]),
+        "the fetched directory is stored in the business panel state"
+    );
+    assert_eq!(
+        app.panels.business.business_categories_failed, None,
+        "a landed fetch records no failure"
+    );
+    tx.send(BackendEvent::BusinessCategoriesFetchFailed { message: "boom".to_owned() }).unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(
+        app.panels.business.business_categories_failed.as_deref(),
+        Some("boom"),
+        "the failure is recorded in the business panel state"
+    );
+    assert_eq!(
+        app.panels.business.business_categories.as_ref().map(Vec::len),
+        Some(2),
+        "a failed refresh keeps the directory fetched earlier"
+    );
+    // A later landed fetch replaces the directory whole
+    // and clears the recorded failure.
+    tx.send(BackendEvent::BusinessCategoriesFetched {
+        categories: vec![backend::LiveBusinessCategory {
+            id: "cat-cafe".into(),
+            name: "Cafe".into(),
+        }],
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(
+        app.panels.business.business_categories.as_ref().map(Vec::len),
+        Some(1),
+        "the next landed directory replaces the stored one"
+    );
+    assert_eq!(
+        app.panels.business.business_categories_failed, None,
+        "a landed fetch clears the recorded failure"
+    );
+}
