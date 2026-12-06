@@ -150,6 +150,17 @@ pub(in crate::whatsapp) fn media_part<'p>(
     None
 }
 
+/// The classifier's fragment for an app-state write attempted
+/// before the collection's bootstrap completed: a premature
+/// attempt, not a failure of the action itself. Callers that
+/// apply state on the session's behalf (the link-previews
+/// handover) match on this fragment to stay silent in that
+/// window instead of reporting an error the user cannot act
+/// on; user-initiated chat actions keep the wording, where
+/// waiting for the sync is the actionable answer.
+pub(in crate::whatsapp) const STILL_SYNCING_WORDS: &str =
+    "chats are still syncing; wait for the sync to finish and try again";
+
 /// The backend boundary's error whitelist: a raw
 /// library error never crosses into an event message. This
 /// classifier maps a raw error to one of a fixed set of
@@ -200,7 +211,7 @@ pub(in crate::whatsapp) fn error_words<E: std::fmt::Display + ?Sized>(error: &E)
         // incomplete, and before that it may not even hold a sync
         // key. Both are the same user situation, a mark or other
         // chat action attempted while chats are still syncing.
-        "chats are still syncing; wait for the sync to finish and try again"
+        STILL_SYNCING_WORDS
     } else if m.contains("still conflicting") || m.contains("conflicted on") {
         // The library rebuilt the patch against the winning
         // device's base on every attempt and still lost: another

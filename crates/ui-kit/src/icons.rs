@@ -8,8 +8,9 @@
 //! below. One consistent, friendly icon set everywhere instead
 //! of hand drawn strokes. Stateful surfaces (the rail, the
 //! portrait tab bar) draw the resting glyph with [`draw`] and
-//! the hovered or selected glyph with [`draw_filled`], the
-//! reference client's two-style language.
+//! the selected glyph with [`draw_filled`], the reference
+//! client's two-style language: filled only when selected,
+//! never on hover alone.
 //!
 //! Eight glyphs are not Material at all: Status, Channel,
 //! Communities, ChatPlus, ChatLines, MetaAi, Verified and
@@ -351,7 +352,7 @@ pub fn draw(
     text_glyph(painter, icon, center, size, color, "whatNext-material");
 }
 
-/// The hovered or selected state of [`draw`]: Material glyphs
+/// The selected state of [`draw`]: Material glyphs
 /// come from the FILL 1 instance of the same font, WDS glyphs
 /// from the filled WDS font.
 pub fn draw_filled(

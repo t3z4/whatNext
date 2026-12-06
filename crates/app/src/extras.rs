@@ -470,7 +470,23 @@ impl App {
         // session. Hand it over once per session and once per
         // change; while no session runs the marker stays unset,
         // so the next session is told on its first frame.
-        if self.session.live.is_some() {
+        //
+        // The handover waits for a session that can actually
+        // apply it: the account write is an app-state patch,
+        // which cannot be built until the session is linked
+        // and its first sync has completed (the readiness the
+        // deep-link path parks on). Handing over earlier, on
+        // the pairing screen above all, attempted the write in
+        // the one state where it cannot succeed, and the
+        // failure surfaced as an error banner over the QR
+        // code. While the session is not ready the marker
+        // stays unset, so the first frame after sync completes
+        // hands the current value over: the deferral needs no
+        // queue of its own.
+        let session_ready = self.session.live.as_ref().is_some_and(|session| {
+            session.status.is_linked() && session.synced_once
+        });
+        if session_ready {
             if self.settings.link_previews_synced != Some(self.settings.link_previews) {
                 // The synced mark stands only when the handover
                 // actually left, so a later frame
@@ -481,7 +497,7 @@ impl App {
                     self.settings.link_previews_synced = Some(self.settings.link_previews);
                 }
             }
-        } else if self.settings.link_previews_synced.is_some() {
+        } else if self.session.live.is_none() && self.settings.link_previews_synced.is_some() {
             self.settings.link_previews_synced = None;
         }
         // Chat export: the worker wrote the file (or failed);
