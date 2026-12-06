@@ -64,6 +64,31 @@ fn show_popup<R>(
 }
 
 impl App {
+    /// Opens the reaction picker for a message, anchored to
+    /// the bubble rect the stream last painted for it (the
+    /// same anchor the context menu hangs from). A message
+    /// with no painted rect yet opens unanchored and the
+    /// picker falls back to the content centre for that
+    /// frame, the context menu's own fallback.
+    pub(crate) fn open_reaction_picker(&mut self, ctx: &egui::Context, msg_id: u64) {
+        let anchor = ctx
+            .data(|d| d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor")))
+            .filter(|(id, _)| *id == msg_id)
+            .map(|(_, rect)| rect);
+        self.conversation.reaction_picker_anchor = anchor;
+        self.conversation.reaction_picker_expanded = false;
+        self.conversation.reaction_picker_id = Some(msg_id);
+    }
+
+    /// Closes the reaction picker and drops its anchoring
+    /// state, so a later open never inherits a stale bubble
+    /// rect or the expanded grid.
+    pub(crate) fn close_reaction_picker(&mut self) {
+        self.conversation.reaction_picker_id = None;
+        self.conversation.reaction_picker_anchor = None;
+        self.conversation.reaction_picker_expanded = false;
+    }
+
     /// Toggles my reaction on a message (demo + live).
     pub(crate) fn apply_reaction(&mut self, msg_id: u64, emoji: &str) {
         let current = self.conversation.my_reactions.get(&msg_id).cloned();
@@ -126,7 +151,7 @@ impl App {
                                 server_id,
                                 emoji: new_mine.clone().unwrap_or_default(),
                             }) {
-                                self.conversation.reaction_picker_id = None;
+                                self.close_reaction_picker();
                                 return;
                             }
                             self.conversation
@@ -171,7 +196,7 @@ impl App {
                             ));
                         }
                     }
-                    self.conversation.reaction_picker_id = None;
+                    self.close_reaction_picker();
                     return;
                 }
             }
@@ -200,7 +225,7 @@ impl App {
                     from_me,
                     emoji: new_mine.clone().unwrap_or_default(),
                 }) {
-                    self.conversation.reaction_picker_id = None;
+                    self.close_reaction_picker();
                     return;
                 }
                 // Remember what my reaction was before this
@@ -242,7 +267,7 @@ impl App {
                 }
             }
         }
-        self.conversation.reaction_picker_id = None;
+        self.close_reaction_picker();
     }
 
     /// Starts editing one of my own text messages. An echo whose send has not settled (still
@@ -750,7 +775,6 @@ impl App {
         self.draw_menu_choice(ctx);
         self.draw_forward_picker(ctx);
         self.draw_reaction_picker(ctx);
-        self.draw_message_info(ctx);
         self.draw_rich_menu(ctx);
         self.draw_poll_builder(ctx);
         self.draw_event_builder(ctx);

@@ -61,6 +61,12 @@ impl App {
             // hand (and the conversation restored instead).
             self.close_chat_search();
         }
+        if self.conversation.message_info_id.is_some()
+            || (self.conversation.message_info_latch.is_some() && !self.panels.profile_open)
+        {
+            self.draw_message_info_dock(ui, exiting);
+            return;
+        }
         let cs = &self.conversation.chat_search;
         if cs.open || (cs.in_dock && !self.panels.profile_open) {
             self.draw_chat_search_dock(ui, exiting);

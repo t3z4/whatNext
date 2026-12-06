@@ -1122,6 +1122,7 @@ impl App {
                     // message snapshot.
                     if matches!(action, Some(BubbleAction::ContextMenu(_)))
                         || self.conversation.bubble_menu == Some(msg.id)
+                        || self.conversation.reaction_picker_id == Some(msg.id)
                     {
                         menu_target_painted = true;
                         ui.ctx().data_mut(|d| {
