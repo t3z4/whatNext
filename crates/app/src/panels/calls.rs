@@ -34,15 +34,18 @@
 //! two never mix.
 
 use crate::state::App;
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_SECTION};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3_5, SP_SECTION};
 use core::model::{CallDirection, CallEntry, CallKind, Chat, ChatKind};
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
 #[path = "calls_favorites.rs"]
 mod calls_favorites;
+#[path = "calls_link_join.rs"]
+mod calls_link_join;
 use calls_favorites::{
     draw_favorites_section, favorite_chats, favorites_all_open, set_favorites_all_open,
 };
+use calls_link_join::link_creator_name;
 
 /// The demo call history, seeded from the demo contacts and
 /// spread across the past week relative to `now` (unix
@@ -1574,9 +1577,11 @@ impl App {
 impl App {
     /// The call-link dialogs: create (pick a kind, get the
     /// URL, copy it or join the call it names) and join (paste
-    /// a link, preview its facts, join). Both talk to the
-    /// backend through the link commands; a failure lands as
-    /// the typed CallLinkFailed notice.
+    /// a link, it resolves in place to the join preview, then
+    /// one Join call action). Both talk to the backend
+    /// through the link commands; a create failure lands as
+    /// the typed CallLinkFailed notice, a join resolution
+    /// failure as the join dialog's inline error.
     pub(crate) fn draw_link_dialogs(&mut self, ctx: &egui::Context) {
         if self.calls.link_create_open {
             self.draw_link_create_dialog(ctx);
@@ -1598,13 +1603,25 @@ impl App {
         }
     }
 
-    /// Sends the call-link preview command, under the same
-    /// arm-on-dispatch rule as the creation.
+    /// Sends the call-link resolution command, under the same
+    /// arm-on-dispatch rule as the creation. The resolution
+    /// is the join dialog's only path to its preview: pasting
+    /// a link or pressing Enter in the field lands here, and
+    /// its answer (preview or failure) lands back in the
+    /// dialog, as the preview state or as the inline error.
     pub(crate) fn start_call_link_preview(&mut self) {
-        self.calls.link_preview = None;
         let link = self.calls.link_input.trim().to_owned();
+        if link.is_empty() {
+            self.calls.link_error = Some(crate::i18n::t("call.link_error_empty"));
+            return;
+        }
+        self.calls.link_preview = None;
+        self.calls.link_error = None;
+        self.calls.link_attempt = link.clone();
         if self.send_backend_outcome(backend::BackendCommand::PreviewCallLink { link }) {
             self.calls.link_busy = true;
+        } else {
+            self.calls.link_error = Some(crate::i18n::t("call.link_error_failed"));
         }
     }
 
@@ -1749,123 +1766,7 @@ impl App {
     }
 
     fn draw_link_join_dialog(&mut self, ctx: &egui::Context) {
-        let t = self.shell.tokens;
-        let mut close = false;
-        let mut preview = false;
-        let mut join: Option<(String, bool)> = None;
-        let preview_state = self.calls.link_preview.clone();
-        egui::Window::new(crate::i18n::t("call.join_link"))
-            .title_bar(false)
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-            .fixed_size(Vec2::new(340.0, 320.0))
-            .frame(crate::theme::popup_frame(t))
-            .show(ctx, |ui| {
-                // Title row in the converged modal anatomy: the
-                // title at the body step and the shared icon
-                // close at the right edge, replacing the old
-                // text Close button at the dialog's foot.
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(crate::i18n::t("call.join_link"))
-                            .font(crate::theme::semibold(15.0))
-                            .color(rgb(t.text_primary)),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::X,
-                            28.0,
-                            &crate::i18n::t("common.close"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            close = true;
-                        }
-                    });
-                });
-                ui.add_space(SP_2);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.calls.link_input)
-                        .hint_text(crate::i18n::t("call.link_paste_hint"))
-                        .desired_width(f32::INFINITY),
-                );
-                ui.add_space(SP_3);
-                if crate::widgets::button(
-                    ui,
-                    t,
-                    &crate::i18n::t("call.link_preview"),
-                    crate::widgets::Btn::Secondary,
-                )
-                .clicked()
-                    && !self.calls.link_busy
-                {
-                    preview = true;
-                }
-                if let Some(facts) = &preview_state {
-                    ui.add_space(SP_SECTION);
-                    ui.label(
-                        RichText::new(crate::i18n::t(if facts.video {
-                            "call.link_kind_video"
-                        } else {
-                            "call.link_kind_audio"
-                        }))
-                        .size(15.0)
-                        .color(rgb(t.text_primary)),
-                    );
-                    let creator = self
-                        .chatlist
-                        .chats
-                        .iter()
-                        .find(|c| {
-                            self.live_jid(c.id).as_deref() == Some(facts.creator_jid.as_str())
-                        })
-                        .map_or_else(
-                            || facts.creator_jid.split('@').next().unwrap_or_default().to_owned(),
-                            |c| c.title.clone(),
-                        );
-                    ui.add_space(SP_2);
-                    ui.label(
-                        RichText::new(format!("{} {}", crate::i18n::t("call.link_by"), creator))
-                            .size(12.0)
-                            .color(rgb(t.text_secondary)),
-                    );
-                    if facts.waiting_room {
-                        ui.add_space(SP_2);
-                        ui.label(
-                            RichText::new(crate::i18n::t("call.link_waiting_note"))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
-                        );
-                    }
-                    ui.add_space(SP_SECTION);
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("call.join_call"),
-                        crate::widgets::Btn::Primary,
-                    )
-                    .clicked()
-                    {
-                        join = Some((facts.url.clone(), facts.video));
-                    }
-                }
-            });
-        if preview {
-            self.start_call_link_preview();
-        }
-        if let Some((url, video)) = join {
-            self.calls.link_join_open = false;
-            self.calls.link_preview = None;
-            self.join_call_link(&url, video);
-        }
-        if close {
-            self.calls.link_join_open = false;
-            self.calls.link_preview = None;
-        }
+        calls_link_join::draw_link_join_dialog(self, ctx);
     }
 }
 

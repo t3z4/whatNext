@@ -136,6 +136,14 @@ pub(crate) struct Args {
     /// QA hook (--calls-picker): open the Calls panel's new
     /// call contact picker (screenshots).
     pub(crate) calls_picker: bool,
+    /// QA hook (--calls-join-link): open the Calls panel's
+    /// Join with a link dialog in its entry state (screenshots).
+    pub(crate) calls_join_link: bool,
+    /// QA hook (--calls-join-link-preview): open the Join with
+    /// a link dialog with a fake call link seeded and its
+    /// resolution dispatched, so the preview state is captured
+    /// once the fake backend answers (screenshots).
+    pub(crate) calls_join_link_preview: bool,
     /// QA hook (--lock-prompt): open the locked-folder code
     /// prompt over the chat list (screenshots).
     pub(crate) lock_prompt: bool,
@@ -222,6 +230,8 @@ impl Args {
             community: None,
             calls_missed: false,
             calls_picker: false,
+            calls_join_link: false,
+            calls_join_link_preview: false,
             lock_prompt: false,
             locked_open: false,
             blocked_page: false,
@@ -306,6 +316,8 @@ impl Args {
                 "--calls-picker" => {
                     args.calls_picker = true;
                 }
+                "--calls-join-link" => args.calls_join_link = true,
+                "--calls-join-link-preview" => args.calls_join_link_preview = true,
                 "--lock-prompt" => {
                     args.lock_prompt = true;
                 }
