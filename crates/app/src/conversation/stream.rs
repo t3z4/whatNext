@@ -1078,33 +1078,71 @@ impl App {
                     } else {
                         None
                     };
-                    let poll_voters: Vec<(String, Vec<usize>)> = self
-                        .session
-                        .live
-                        .as_ref()
-                        .and_then(|s| s.poll_ballots.get(&msg.id))
-                        .map(|ballots| {
-                            ballots
-                                .iter()
-                                .map(|(jid, picks)| {
-                                    let name = self
-                                        .session
-                                        .live
-                                        .as_ref()
-                                        .and_then(|s| s.names.get(jid).cloned())
-                                        .unwrap_or_else(|| {
-                                            let user = jid.split('@').next().unwrap_or(jid);
-                                            if jid.ends_with("@s.whatsapp.net") {
-                                                format!("+{user}")
-                                            } else {
-                                                user.to_owned()
-                                            }
-                                        });
-                                    (name, picks.clone())
+                    let poll_voters: Vec<(String, Vec<usize>)> = {
+                        // The voter list is every ballot, mine
+                        // included: other voters arrive in the
+                        // session's ballot table, while my own
+                        // ballot lives only in the poll's
+                        // my_votes, so my row is built from
+                        // my_votes and my own identity, resolved
+                        // through the same name lookup as the
+                        // other rows. A ballot table that
+                        // already carries my JID (a vote echoed
+                        // back under it) is not listed twice.
+                        let resolve = |jid: &str| -> String {
+                            self.session
+                                .live
+                                .as_ref()
+                                .and_then(|s| s.names.get(jid).cloned())
+                                .unwrap_or_else(|| {
+                                    let user = jid.split('@').next().unwrap_or(jid);
+                                    if jid.ends_with("@s.whatsapp.net") {
+                                        format!("+{user}")
+                                    } else {
+                                        user.to_owned()
+                                    }
                                 })
-                                .collect()
-                        })
-                        .unwrap_or_default();
+                        };
+                        let raw_ballots: Vec<(String, Vec<usize>)> = self
+                            .session
+                            .live
+                            .as_ref()
+                            .and_then(|s| s.poll_ballots.get(&msg.id))
+                            .cloned()
+                            .unwrap_or_default();
+                        let own_jids = self.own_jids();
+                        let mut voters: Vec<(String, Vec<usize>)> = raw_ballots
+                            .iter()
+                            .map(|(jid, picks)| (resolve(jid), picks.clone()))
+                            .collect();
+                        if let core::model::MessageKind::Poll { my_votes, .. } = &msg.kind {
+                            if !my_votes.is_empty()
+                                && !raw_ballots.iter().any(|(jid, _)| own_jids.contains(jid))
+                            {
+                                let own_label = own_jids
+                                    .first()
+                                    .and_then(|jid| {
+                                        self.session
+                                            .live
+                                            .as_ref()
+                                            .and_then(|s| s.names.get(jid).cloned())
+                                    })
+                                    .filter(|label| !label.is_empty())
+                                    .unwrap_or_else(|| {
+                                        let name = self.own_display_name();
+                                        if !name.is_empty() {
+                                            name
+                                        } else if let Some(jid) = own_jids.first() {
+                                            resolve(jid)
+                                        } else {
+                                            "You".to_owned()
+                                        }
+                                    });
+                                voters.push((own_label, my_votes.clone()));
+                            }
+                        }
+                        voters
+                    };
                     let media = MediaCtx {
                         photo: if photo_tile == crate::media::PhotoTile::Demo {
                             self.media.photo_texture.as_ref().map(egui::TextureHandle::id)
@@ -1540,23 +1578,38 @@ impl App {
                     // with the person, through the same number
                     // lookup the new-chat flow uses (an existing
                     // roster chat is selected by the resolution).
-                    let _ = name;
-                    self.panels.new_chat.phone = phone;
+                    // The new-chat panel opens first, as the
+                    // visible surface for the lookup: its
+                    // checking, not-found and error states land
+                    // in the panel, so a number that is not on
+                    // WhatsApp or a failed lookup is never a
+                    // silent dead click, in demo mode either.
+                    self.panels.new_chat.open = true;
+                    self.panels.new_chat.step = crate::state::NewChatStep::Picker;
+                    self.panels.new_chat.phone = phone.clone();
                     if self.session.live_mode {
                         self.start_new_chat_lookup();
                     } else if let Some(chat) =
                         self.chatlist.chats.iter().find(|c| c.title == name).map(|c| c.id)
                     {
+                        self.close_new_chat();
                         self.select_chat_now(chat);
+                    } else {
+                        self.panels.new_chat.not_found = Some(phone);
                     }
                 }
                 BubbleAction::ContactAdd(name, phone) => {
-                    // The Add to contacts row: the new-contact
-                    // form's save, prefilled from the card.
+                    // The Add to contacts row: the prefilled
+                    // new-contact form opens, and nothing is
+                    // saved until the form's own Save action
+                    // runs, the native flow. The form is the
+                    // visible surface for the save outcome too.
+                    self.panels.new_chat.open = true;
+                    self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
                     self.panels.new_chat.first_name = name;
                     self.panels.new_chat.surname = String::new();
                     self.panels.new_chat.phone = phone;
-                    self.do_new_contact_save();
+                    self.panels.new_chat.save_error = None;
                 }
                 BubbleAction::TogglePollVotes(id) => {
                     if !self.conversation.poll_votes_open.remove(&id) {
@@ -2459,7 +2512,9 @@ pub(crate) enum SystemPillKind {
     /// The end-to-end encryption notice: a tinted card with
     /// more padding and a smaller corner radius than the pill.
     Encryption,
-    /// Group events and other system rows: plain centered text.
+    /// Group events and other system rows: the same small
+    /// pill surface as the date chips, with the label centered
+    /// on it (see `paint_system_pill`).
     Event,
 }
 
@@ -2494,9 +2549,9 @@ fn system_pill_layout(
 /// Paints the surface for a system row of `kind` at `rect`:
 /// the date pill gets the card-soft step, fully rounded; the
 /// encryption card gets the system chip fill at a card
-/// radius; an event paints nothing (its quietness is the
-/// point). Returns the fill color (the padlock's keyhole is
-/// punched in it).
+/// radius; an event gets the same pill surface as a date.
+/// Returns the fill color (the padlock's keyhole is punched
+/// in it).
 fn paint_system_pill(ui: &egui::Ui, t: Tokens, rect: egui::Rect, kind: SystemPillKind) -> Color32 {
     // Group events sit on the same small pill surface as the
     // date chips (the native system-row family); the old
