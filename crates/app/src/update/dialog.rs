@@ -158,22 +158,22 @@ fn card_rect(ctx: &egui::Context) -> egui::Rect {
 /// action; the safe action alone closes them.
 fn title_for(phase: &UpdatePhase) -> (String, Option<(String, Action)>) {
     match phase {
-        UpdatePhase::Checking => (crate::i18n::t("update_dialog.title_checking"), None),
+        UpdatePhase::Checking => (crate::i18n::t("about_page.dialog_title_checking"), None),
         UpdatePhase::Available => (
-            crate::i18n::t("update_dialog.title_available"),
+            crate::i18n::t("about_page.dialog_title_available"),
             Some((crate::i18n::t("about_page.update_now"), Action::Download)),
         ),
-        UpdatePhase::Downloading => (crate::i18n::t("update_dialog.title_downloading"), None),
+        UpdatePhase::Downloading => (crate::i18n::t("about_page.dialog_title_downloading"), None),
         UpdatePhase::Ready => (
-            crate::i18n::t("update_dialog.title_ready"),
+            crate::i18n::t("about_page.dialog_title_ready"),
             Some((crate::i18n::t("about_page.restart_now"), Action::Restart)),
         ),
         UpdatePhase::Failed(_) => (
-            crate::i18n::t("update_dialog.title_failed"),
-            Some((crate::i18n::t("update_dialog.retry"), Action::Retry)),
+            crate::i18n::t("about_page.dialog_title_failed"),
+            Some((crate::i18n::t("about_page.dialog_retry"), Action::Retry)),
         ),
         UpdatePhase::UpToDate | UpdatePhase::Idle => {
-            (crate::i18n::t("update_dialog.title_up_to_date"), None)
+            (crate::i18n::t("about_page.dialog_title_up_to_date"), None)
         }
     }
 }
@@ -205,7 +205,7 @@ fn body(
                     .color(crate::theme::rgb(t.text_secondary)),
             );
             ui.add_space(crate::theme::SP_2);
-            version_line(ui, t, &crate::i18n::t("update_dialog.current_version"), current);
+            version_line(ui, t, &crate::i18n::t("about_page.dialog_current_version"), current);
         }
         UpdatePhase::Available => {
             if let Some(release) = release {
@@ -217,7 +217,7 @@ fn body(
             if let Some(release) = release {
                 ui.label(
                     egui::RichText::new(crate::i18n::tf(
-                        "update_dialog.ready_body",
+                        "about_page.dialog_ready_body",
                         "version",
                         &release.version.to_string(),
                     ))
@@ -247,8 +247,8 @@ fn offer_body(
     install_kind: InstallKind,
     current: &str,
 ) -> bool {
-    version_line(ui, t, &crate::i18n::t("update_dialog.current_version"), current);
-    version_line(ui, t, &crate::i18n::t("update_dialog.new_version"), &release.version.to_string());
+    version_line(ui, t, &crate::i18n::t("about_page.dialog_current_version"), current);
+    version_line(ui, t, &crate::i18n::t("about_page.dialog_new_version"), &release.version.to_string());
     if install_kind == InstallKind::SystemPackage {
         ui.add_space(crate::theme::SP_2);
         ui.label(
@@ -262,7 +262,7 @@ fn offer_body(
     if !release.notes.trim().is_empty() {
         ui.add_space(crate::theme::SP_3);
         ui.label(
-            egui::RichText::new(crate::i18n::t("update_dialog.notes_heading"))
+            egui::RichText::new(crate::i18n::t("about_page.dialog_notes_heading"))
                 .size(13.5)
                 .strong()
                 .color(crate::theme::rgb(t.text_primary)),
@@ -290,7 +290,7 @@ fn download_body(ui: &mut egui::Ui, t: crate::theme::Tokens, progress: Option<(u
             let percent = (frac * 100.0).round() as u32;
             ui.label(
                 egui::RichText::new(crate::i18n::tf(
-                    "update_dialog.downloading",
+                    "about_page.dialog_downloading",
                     "percent",
                     &percent.to_string(),
                 ))
@@ -311,7 +311,7 @@ fn download_body(ui: &mut egui::Ui, t: crate::theme::Tokens, progress: Option<(u
         None => {
             crate::widgets::loading_row(
                 ui,
-                &crate::i18n::t("update_dialog.downloading_unknown"),
+                &crate::i18n::t("about_page.dialog_downloading_unknown"),
                 16.0,
                 t.text_secondary,
             );
@@ -336,7 +336,7 @@ fn actions_row(
         if crate::widgets::button(
             ui,
             t,
-            &crate::i18n::t("update_dialog.later"),
+            &crate::i18n::t("about_page.dialog_later"),
             crate::widgets::Btn::Quiet,
         ) {
             outcome = Outcome::Close;
