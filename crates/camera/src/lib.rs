@@ -183,6 +183,56 @@ impl Camera {
     }
 }
 
+/// RAII guard for the mmap'd capture buffers while `negotiate`
+/// is still setting a device up. Before this guard existed the
+/// buffers lived in a plain local `Vec` of raw pointers: if
+/// QUERYBUF or mmap failed for buffer N, `negotiate` returned
+/// `Err` and buffers 0..N were never munmap'd, because the only
+/// munmap site is `Drop for Camera` and no `Camera` had been
+/// constructed yet. This guard owns the buffers from the first
+/// push, so every early return drops it and unmaps everything
+/// accumulated so far. On success `into_buffers` hands the vec
+/// to the new `Camera` without unmapping.
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+struct MappedBuffers {
+    buffers: Vec<(*mut libc::c_void, usize)>,
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+impl MappedBuffers {
+    fn new() -> Self {
+        Self { buffers: Vec::new() }
+    }
+
+    fn push(&mut self, map: *mut libc::c_void, len: usize) {
+        self.buffers.push((map, len));
+    }
+
+    /// Hands the buffers to the caller without unmapping them:
+    /// the vec is taken out, leaving the guard empty, so its
+    /// `Drop` below is a no-op.
+    fn into_buffers(mut self) -> Vec<(*mut libc::c_void, usize)> {
+        std::mem::take(&mut self.buffers)
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+impl Drop for MappedBuffers {
+    fn drop(&mut self) {
+        // SAFETY: every entry came from a successful mmap in
+        // `negotiate` (or, in tests, an anonymous mmap) with
+        // exactly this length, and each is unmapped at most
+        // once: ownership moves out only through `into_buffers`,
+        // which empties the vec first. Best effort: teardown
+        // must not panic.
+        unsafe {
+            for (map, len) in &self.buffers {
+                libc::munmap(*map, *len);
+            }
+        }
+    }
+}
+
 /// The Video4Linux2 implementation (Linux).
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 impl Camera {
@@ -297,7 +347,7 @@ impl Camera {
             return Err(());
         }
 
-        let mut buffers = Vec::new();
+        let mut buffers = MappedBuffers::new();
         for index in 0..request.count {
             let mut buffer: V4l2Buffer = unsafe { std::mem::zeroed() };
             buffer.typ = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -325,10 +375,10 @@ impl Camera {
             if map == libc::MAP_FAILED {
                 return Err(());
             }
-            buffers.push((map, buffer.length as usize));
+            buffers.push(map, buffer.length as usize);
         }
 
-        let camera = Self { fd, width, height, buffers };
+        let camera = Self { fd, width, height, buffers: buffers.into_buffers() };
         for index in 0..camera.buffers.len() {
             camera.queue(index as u32)?;
         }
