@@ -1795,11 +1795,11 @@ MenuChoice::ListPick { .. } => {
         if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             *open_self = true;
         }
-        self.ensure_picker_abouts();
         let contacts = crate::live::filter_new_chat_contacts(
             &self.new_chat_contacts(),
             &self.panels.new_chat.search,
         );
+        self.ensure_picker_abouts(&contacts);
         if contacts.is_empty() {
             ui.add_space(SP_2);
             ui.label(

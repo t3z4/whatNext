@@ -156,16 +156,6 @@ pub(super) fn try_handle_profile(
             let about = scripted_about(ctx, &chat_jid);
             ctx.events.emit(BackendEvent::ContactAbout { chat_jid, about });
         }
-        BackendCommand::FetchContactsAbout { jids } => {
-            // The bulk answer carries only the contacts
-            // holding an About, the real backend's shape.
-            let abouts: Vec<(String, String)> = jids
-                .iter()
-                .map(|jid| (jid.clone(), scripted_about(ctx, jid)))
-                .filter(|(_, about)| !about.is_empty())
-                .collect();
-            ctx.events.emit(BackendEvent::ContactsAbout { abouts });
-        }
         BackendCommand::FetchAvatar { jid, .. } => {
             // A group picture changed this session wins
             // over the defaults below: it is the state

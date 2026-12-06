@@ -118,22 +118,15 @@ pub(crate) struct SessionState {
     /// Per-contact About texts fetched this session (contact
     /// JID → About), filled by `BackendEvent::ContactAbout`
     /// answers. Session-scoped like the other per-contact
-    /// profile caches: the profile panel asks once per contact
+    /// profile caches: every surface asks once per contact
     /// per session and reads the answer from here.
     pub(crate) contact_about: std::collections::HashMap<String, String>,
     /// Contact JIDs whose About fetch is in flight or done
-    /// this session, so the profile panel asks once, not once
-    /// per frame.
+    /// this session, so no surface asks once per frame. The
+    /// profile dock and the contact pickers share this one
+    /// set: both dispatch the same single-contact fetch, and
+    /// its answer fills the one cache above.
     pub(crate) contact_about_requested: std::collections::HashSet<String>,
-    /// Contact JIDs the pickers already asked about in
-    /// their bulk fetch this session: a separate set from
-    /// `contact_about_requested`, so a failed bulk fetch
-    /// never spends the profile dock's fetch-once mark (a
-    /// bulk failure must not block the dock's own single
-    /// About fetch for the session). The picker asks once
-    /// per contact per session; the dock's gate never
-    /// consults this set.
-    pub(crate) contact_about_bulk_requested: std::collections::HashSet<String>,
     /// Per-contact public identities fetched this session
     /// (contact JID -> identity), filled by
     /// `BackendEvent::ContactInfo` answers. Session-scoped

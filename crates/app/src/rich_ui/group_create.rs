@@ -204,11 +204,11 @@ pub(crate) fn draw_participants_page(
 /// checkbox. An empty result paints the same no-contacts
 /// line the picker paints.
 fn draw_participant_list(app: &mut crate::state::App, ui: &mut egui::Ui, t: core::theme::Tokens) {
-    app.ensure_picker_abouts();
     let contacts = crate::live::filter_new_chat_contacts(
         &app.new_chat_contacts(),
         &app.panels.groups.create_search,
     );
+    app.ensure_picker_abouts(&contacts);
     if contacts.is_empty() {
         ui.add_space(SP_2);
         ui.label(
