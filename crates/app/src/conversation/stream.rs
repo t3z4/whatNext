@@ -25,11 +25,14 @@ impl App {
         let (full_rect, _) =
             ui.allocate_exact_size(Vec2::new(available.x, available.y.max(120.0)), Sense::hover());
         // The chat background is the panel's solid bg_chat fill;
-        // the messages sit directly on it. The doodle field,
-        // when the Appearance setting is on, paints over the
-        // fill and under the messages, fixed while they scroll.
+        // the messages sit directly on it. The original WhatsApp
+        // doodle tile, when the Appearance setting is on, paints
+        // over the fill and under the messages, fixed while they
+        // scroll, in the resolved scheme's variant.
         if self.settings.chat_doodle {
-            crate::doodle::paint(ui.painter(), full_rect, rgb(t.doodle));
+            let dark =
+                self.shell.theme_choice.resolve(true) == core::theme::ThemeId::Dark;
+            crate::doodle::paint(ui.painter(), full_rect, dark);
         }
         let col_margin = side_margin(full_rect.width());
         let rect = full_rect.shrink2(Vec2::new(col_margin, 0.0));
