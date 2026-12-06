@@ -84,7 +84,6 @@
 "labels.color" = "Color"
 "labels.empty" = "No labels yet. Labels keep chats and messages organized, synced across your devices."
 "labels.delete_title" = "Delete label?"
-"labels.delete_body" = "The label {name} and its tags on chats and messages will be removed on every device. This cannot be undone from here."
 "lists.new_entry" = "New list"
 "lists.intro_title" = "Manage your chats with Lists"
 "lists.intro_filters" = "All lists you create become filters at the top of the Chats tab."

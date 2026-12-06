@@ -32,7 +32,7 @@ flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
     "--header-menu", "--labels-menu", "--row-menu", "--reaction-picker", "--message-info", "--message-menu", "--new-chat", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
-    "--lock-create", "--lock-create-mismatch", "--confirm",
+    "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
@@ -161,14 +161,21 @@ name = "confirm-report-spam"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--confirm", "report"]
-notes = "The shared confirmation dialog in its non-destructive form: Report spam for the first demo chat, accent confirm button over the tinted backdrop."
+notes = "The shared confirmation dialog in its non-destructive form: Report this message to WhatsApp? for the first demo chat, accent confirm button over the tinted backdrop."
 
 [[scenario]]
 name = "confirm-clear-chat"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--confirm", "clear"]
-notes = "The shared confirmation dialog for Clear chat, with the keep-starred checkbox at its default OFF."
+notes = "The shared confirmation dialog for Clear messages in this chat?, with the keep-starred checkbox at its default OFF."
+
+[[scenario]]
+name = "delete-message-forms"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--delete-forms"]
+notes = "The Delete message? choice sheet over the first demo chat: Delete for everyone danger-styled, Delete for me plain, and the Cancel row; picking a form is the deletion's only confirmation step."
 
 [[scenario]]
 name = "labels-menu"

@@ -380,8 +380,12 @@ pub(super) fn members_section(
                     app.group_participant_op(chat.id, Some(address), op);
                 }
                 Some(MemberAction::Remove(address, name)) => {
-                    app.shell.ui_confirm =
-                        Some(UiConfirm::RemoveMember { chat_id: chat.id, address, name });
+                    app.shell.ui_confirm = Some(UiConfirm::RemoveMember {
+                        chat_id: chat.id,
+                        address,
+                        name,
+                        group: chat.title.clone(),
+                    });
                 }
                 None => {}
             }
