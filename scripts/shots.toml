@@ -31,7 +31,7 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--row-menu", "--reaction-picker", "--message-info", "--message-menu", "--new-chat", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
+    "--header-menu", "--labels-menu", "--row-menu", "--reaction-picker", "--message-info", "--message-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
@@ -215,6 +215,13 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--new-chat"]
 notes = "The new-chat popup on its contact picker step."
+
+[[scenario]]
+name = "new-chat-scrolled"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-chat", "--new-chat-scroll", "300"]
+notes = "The new-chat picker with its list scrolled 300 px: the action rows and the self-chat entry are the list's first rows and scroll away with the contacts (RIF-141)."
 
 [[scenario]]
 name = "new-contact"
