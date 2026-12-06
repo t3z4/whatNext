@@ -379,11 +379,11 @@ fn spell_row(
         ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
     }
     let label_rect =
-        egui::Rect::from_min_max(rect.min, Pos2::new(rect.left() + label_w, rect.bottom()));
+        centered_label_rect(rect, label_w, label_block_height(ui, title, desc, label_w));
     ui.scope_builder(
         egui::UiBuilder::new()
             .max_rect(label_rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            .layout(egui::Layout::top_down(egui::Align::Min)),
         |ui| {
             label_column(ui, t, title, desc);
         },

@@ -248,12 +248,13 @@ impl App {
             let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
             ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
         }
-        let label_rect = switch_label_rect(rect, label_w);
+        let label_rect =
+            switch_label_rect(ui, rect, &title, &format!("{desc} {learn}"), label_w);
         let mut learn_more = false;
         ui.scope_builder(
             egui::UiBuilder::new()
                 .max_rect(label_rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                .layout(egui::Layout::top_down(egui::Align::Min)),
             |ui| {
                 ui.vertical(|ui| {
                     ui.label(RichText::new(&title).size(16.0));
