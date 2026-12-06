@@ -29,18 +29,10 @@ pub(crate) struct GalleryActions {
     pub view_photo: Option<u64>,
     /// Locate this message in the stream.
     pub locate: Option<u64>,
-    /// Locate this message, named with the chat that owns
-    /// it: message ids are only unique within a chat, so a
-    /// cross-chat surface (the media hub) resolves through
-    /// this pair, never the bare id above.
-    pub locate_item: Option<(u64, u64)>,
     /// Start the display fetch for these photo messages.
     pub fetch_photos: Vec<u64>,
     /// Start the display fetch for these sticker messages.
     pub fetch_stickers: Vec<u64>,
-    /// Open the global media hub (the Media empty state
-    /// "See media from all chats" row).
-    pub open_media_hub: bool,
 }
 
 /// Paints a texture into a cell with cover cropping (the cell
@@ -94,10 +86,7 @@ const EMPTY_STATE_BLOCK_H: f32 = 44.0;
 /// centred in the space under the tabs: in the native
 /// reference (image-007ea6df, 583x1141) the block spans
 /// y 593-722 under a tabs baseline at y 179, so its centre
-/// sits at 49.7 percent of the region below the tabs. The
-/// native Media tab also carries a "See media from all
-/// chats" link under the text (see `media_section`),
-/// which opens the global media hub.
+/// sits at 49.7 percent of the region below the tabs.
 pub(crate) fn native_empty_state(ui: &mut egui::Ui, t: Tokens, title: &str, body: &str) {
     ui.add_space(((ui.available_height() - EMPTY_STATE_BLOCK_H) / 2.0).max(0.0));
     ui.vertical_centered(|ui| {
@@ -143,7 +132,8 @@ pub(crate) fn profile_gallery_body(
     // colour with the accent underline, the rest secondary.
     // The cross-chat "see media from all chats" row the
     // native empty state carries is not drawn: this client
-    // has no all-chats media hub for it to open (UNVERIFIED).
+    // has no all-chats media hub for it to open. The hub
+    // was an invented composite and was removed (RIF-86).
     let tab_w = ui.available_width() / 3.0;
     let (tab_rect, _) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::hover());
@@ -187,7 +177,7 @@ pub(crate) fn profile_gallery_body(
     ui.add_space(SP_2_5);
     match section {
         GallerySection::Media => media_section(ui, t, media, live, demo_allowed, source, actions),
-        GallerySection::Links => links_section(ui, t, source, actions),
+        GallerySection::Links => links_section(ui, t, source),
         GallerySection::Docs => docs_section(ui, t, source, actions),
     }
 }
@@ -215,25 +205,6 @@ pub(crate) fn media_section(
             &crate::i18n::t("profile.gallery_media_empty"),
             &crate::i18n::t("profile.gallery_media_empty_body"),
         );
-        // The native Media empty state carries one more row:
-        // the green link to the global media hub, which the
-        // rail gallery entry also opens.
-        ui.add_space(SP_2);
-        ui.vertical_centered(|ui| {
-            let link = ui
-                .add(
-                    egui::Label::new(
-                        RichText::new(crate::i18n::t("profile.gallery_see_all_media"))
-                            .size(13.0)
-                            .color(rgb(t.accent)),
-                    )
-                    .sense(Sense::click()),
-                )
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            if link.clicked() {
-                actions.open_media_hub = true;
-            }
-        });
         return;
     }
     let gap = 4.0;
@@ -438,77 +409,18 @@ pub(crate) fn media_cell(
 /// The Links section: one row per link, newest first, the
 /// preview's title (or the host) over the URL. A click opens
 /// the URL through the system opener.
-pub(crate) fn links_section(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    source: &[Message],
-    actions: &mut GalleryActions,
-) {
-    let rows: Vec<(Option<u64>, &Message, String)> = core::model::gallery_links(source)
+pub(crate) fn links_section(ui: &mut egui::Ui, t: Tokens, source: &[Message]) {
+    let rows: Vec<(&Message, String)> = core::model::gallery_links(source)
         .into_iter()
-        .map(|link| (None, link.message, link.url))
+        .map(|link| (link.message, link.url))
         .collect();
-    links_rows(ui, t, &rows, actions, false);
-}
-
-/// The Links section over cross-chat hub items, each named
-/// with the chat that owns it, in the style of
-/// `docs_section_keyed`: a click reports the (chat, message)
-/// pair in `locate_item`, so the hub acts on the item's own
-/// chat even when another chat carries a message with the
-/// same id (ids are only unique within a chat). While the
-/// hub is selecting, the caller routes that pair to its
-/// selection toggle instead of opening the URL.
-pub(crate) fn links_section_keyed(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    items: &[(u64, Message)],
-    actions: &mut GalleryActions,
-    selecting: bool,
-) {
-    let rows: Vec<(Option<u64>, &Message, String)> = items
-        .iter()
-        .filter_map(|(chat_id, m)| {
-            core::model::gallery_links(std::slice::from_ref(m))
-                .into_iter()
-                .next()
-                .map(|link| (Some(*chat_id), link.message, link.url))
-        })
-        .collect();
-    links_rows(ui, t, &rows, actions, selecting);
-}
-
-/// What a link row click reports: in selection mode, the
-/// item's (chat, message) pair, for the caller to toggle;
-/// otherwise nothing, and the row opens the URL itself. A
-/// per-chat row carries no chat, so it can never report a
-/// pair.
-pub(crate) fn link_click_item(
-    selecting: bool,
-    chat_id: Option<u64>,
-    msg_id: u64,
-) -> Option<(u64, u64)> {
-    if selecting {
-        chat_id.map(|chat_id| (chat_id, msg_id))
-    } else {
-        None
-    }
+    links_rows(ui, t, &rows);
 }
 
 /// The Links rows themselves: `rows` are the section's
-/// links in source order, each optionally named with its
-/// owning chat; the rows paint newest first. A click opens
-/// the URL through the system opener, except in the keyed
-/// hub's selection mode, where it reports the item's
-/// (chat, message) pair in `locate_item` for the caller to
-/// toggle, exactly like the hub's Media and Docs branches.
-fn links_rows(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    rows: &[(Option<u64>, &Message, String)],
-    actions: &mut GalleryActions,
-    selecting: bool,
-) {
+/// links in source order; the rows paint newest first. A
+/// click opens the URL through the system opener.
+fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
     if rows.is_empty() {
         native_empty_state(
             ui,
@@ -518,8 +430,7 @@ fn links_rows(
         );
         return;
     }
-    for (chat_id, msg, url) in rows.iter().rev() {
-        let chat_id = *chat_id;
+    for (msg, url) in rows.iter().rev() {
         let url = url.as_str();
         let (rect, resp) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
@@ -569,11 +480,7 @@ fn links_rows(
             rgb(t.accent),
         );
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            if let Some(key) = link_click_item(selecting, chat_id, msg.id) {
-                actions.locate_item = Some(key);
-            } else if !selecting {
-                let _ = open::that(url);
-            }
+            let _ = open::that(url);
         }
         ui.add_space(SP_HALF);
     }
@@ -589,39 +496,13 @@ pub(crate) fn docs_section(
     source: &[Message],
     actions: &mut GalleryActions,
 ) {
-    let rows: Vec<(Option<u64>, &Message)> =
-        core::model::gallery_docs(source).into_iter().map(|m| (None, m)).collect();
-    docs_rows(ui, t, &rows, actions);
-}
-
-/// The Docs section over cross-chat hub items, each named
-/// with the chat that owns it: a click reports the (chat,
-/// message) pair in `locate_item`, so the hub acts on the
-/// item's own chat even when another chat carries a message
-/// with the same id (ids are only unique within a chat).
-pub(crate) fn docs_section_keyed(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    items: &[(u64, Message)],
-    actions: &mut GalleryActions,
-) {
-    let rows: Vec<(Option<u64>, &Message)> = items
-        .iter()
-        .filter(|(_, m)| !core::model::gallery_docs(std::slice::from_ref(m)).is_empty())
-        .map(|(chat_id, m)| (Some(*chat_id), m))
-        .collect();
+    let rows: Vec<&Message> = core::model::gallery_docs(source).into_iter().collect();
     docs_rows(ui, t, &rows, actions);
 }
 
 /// The Docs rows themselves: `rows` are the section's
-/// documents in source order, each optionally named with
-/// its owning chat; the rows paint newest first.
-fn docs_rows(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    rows: &[(Option<u64>, &Message)],
-    actions: &mut GalleryActions,
-) {
+/// documents in source order; the rows paint newest first.
+fn docs_rows(ui: &mut egui::Ui, t: Tokens, rows: &[&Message], actions: &mut GalleryActions) {
     if rows.is_empty() {
         native_empty_state(
             ui,
@@ -631,7 +512,7 @@ fn docs_rows(
         );
         return;
     }
-    for &(chat_id, msg) in rows.iter().rev() {
+    for &msg in rows.iter().rev() {
         let MessageKind::Document { name, size_bytes, .. } = &msg.kind else {
             continue;
         };
@@ -696,10 +577,8 @@ fn docs_rows(
         );
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             actions.locate = Some(msg.id);
-            if let Some(chat_id) = chat_id {
-                actions.locate_item = Some((chat_id, msg.id));
-            }
         }
         ui.add_space(SP_HALF);
     }
 }
+

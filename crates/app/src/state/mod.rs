@@ -22,7 +22,7 @@ pub(crate) use conversation::ConversationState;
 pub(crate) use panels::PanelState;
 pub(crate) use panels::PendingCommunityCreate;
 pub(crate) use panels::{
-    dock_overlays, ChannelFindFilter, GallerySection, HubItemsCache, MediaHubState, DOCK_WIDTH,
+    dock_overlays, ChannelFindFilter, GallerySection, DOCK_WIDTH,
 };
 pub(crate) use panels::{
     insert_decode_negative, upsert_status, StagedStatusMedia, StatusEntry, StatusViewer,

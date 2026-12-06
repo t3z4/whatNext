@@ -12,15 +12,15 @@ impl App {
     // other mode draws it, single-pane included.
     //
     // Lower-rail disposition: the reference rail's lower set is
-    // not shipped as dead buttons. Its gallery icon opens the
-    // cross-chat Media hub (see `profile::media_hub`), shipped
-    // as its own slice; its glyph is the tree's existing Image
-    // glyph (the official Material "image" glyph, U+E3F4).
+    // not shipped as dead buttons. Its gallery icon opened the
+    // cross-chat Media hub, an invented composite with no
+    // native counterpart (WhatsApp galleries are per chat);
+    // the hub was removed (RIF-86), so the entry does not ship.
     // The account-swap icon's function is not available on
     // linked devices (account switching is a phone-side
     // feature), so it does not ship until it can do its real
     // work. The Meta AI flower sits in the lower set above the
-    // media entry, and only while the server offers this
+    // avatar, and only while the server offers this
     // account the bot (see `meta_ai_chat_id`): no offer, no
     // entry, never a dead button.
     pub(crate) fn draw_rail(&mut self, root: &mut egui::Ui) {
@@ -95,12 +95,7 @@ impl App {
                         ui.add_space(SP_2);
                         self.rail_profile_entry(ui, t);
                         ui.add_space(SP_1);
-                        // The gallery entry: the media hub.
-                        if self.rail_media_entry(ui, t) {
-                            self.open_media_hub();
-                        }
-                        // The Meta AI entry, above the media
-                        // entry in the lower set, present only
+                        // The Meta AI entry in the lower set, present only
                         // while the bot is offered (or its chat
                         // already stands in the roster).
                         if let Some(meta_id) = self.meta_ai_chat_id() {

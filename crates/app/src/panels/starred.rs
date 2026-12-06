@@ -633,8 +633,8 @@ impl App {
                             // The row's own menu: unstar, the
                             // one management action this panel
                             // owes its rows (the message menu
-                            // and the media hub already carry
-                            // it). Without it a star could be
+                            // already carries it). Without it a
+                            // star could be
                             // removed only by hunting the
                             // message down in its conversation.
                             row.response.context_menu(|ui| {
@@ -673,7 +673,7 @@ impl App {
             self.chatlist.filter = ChatFilter::All;
         }
         if let Some((chat_id, msg_id)) = unstar {
-            self.media_hub_toggle_star(chat_id, msg_id);
+            self.toggle_star_in_chat(chat_id, msg_id);
         }
         if let Some((id, msg_id)) = open {
             // Switching chats: write the working copy back first

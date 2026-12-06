@@ -300,7 +300,6 @@ impl App {
                 selection_chat: None,
                 selection_drag: false,
                 forward_from: None,
-                forward_source_chat: None,
                 typing_sent_for: None,
                 recording_sent_for: None,
             },
@@ -394,7 +393,6 @@ impl App {
                 community_home_from_overview: false,
                 global_search: GlobalSearch::default(),
                 gallery_section: None,
-                media_hub: MediaHubState::default(),
                 community_origin: None,
                 channel_find_page_open: false,
                 channel_find_query: String::new(),
@@ -846,7 +844,6 @@ impl App {
             });
             app.panels.profile_open = true;
         }
-        app.apply_media_hub_args(args.media_hub_state);
         if args.help_page {
             // QA hook: open Settings on the Help and feedback
             // page, the state the panel row's click produces.
