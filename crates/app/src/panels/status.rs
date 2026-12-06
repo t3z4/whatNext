@@ -687,10 +687,8 @@ impl App {
     /// the context menu carries the feed row's mute toggle.
     fn status_card(&mut self, ui: &mut egui::Ui, row: &FeedRow) -> FeedRowAction {
         let t = self.tokens();
-        let (rect, resp) = ui.allocate_exact_size(
-            Vec2::new(STATUS_CARD_W, STATUS_CARD_H),
-            Sense::click(),
-        );
+        let (rect, resp) =
+            ui.allocate_exact_size(Vec2::new(STATUS_CARD_W, STATUS_CARD_H), Sense::click());
         let entry = self
             .panels
             .updates
@@ -712,11 +710,7 @@ impl App {
         };
         let painter = ui.painter().with_clip_rect(rect);
         let center = Pos2::new(rect.center().x, rect.top() + 44.0);
-        let ring = if row.unviewed > 0 && !row.muted {
-            rgb(t.accent)
-        } else {
-            rgb(t.text_faint)
-        };
+        let ring = if row.unviewed > 0 && !row.muted { rgb(t.accent) } else { rgb(t.text_faint) };
         painter.circle_stroke(center, STATUS_CARD_AVATAR_R + 3.0, egui::Stroke::new(2.5, ring));
         crate::widgets::paint_avatar(
             &painter,
@@ -726,11 +720,7 @@ impl App {
             false,
             (crate::live::jid_id(&row.author_jid) & 0xff) as u8,
         );
-        let name_color = if dark_cover {
-            egui::Color32::WHITE
-        } else {
-            rgb(t.text_primary)
-        };
+        let name_color = if dark_cover { egui::Color32::WHITE } else { rgb(t.text_primary) };
         let galley = painter.layout(
             row.name.clone(),
             crate::theme::semibold(13.0),
@@ -744,11 +734,7 @@ impl App {
         );
         let mut action = FeedRowAction::None;
         resp.context_menu(|ui| {
-            let label = crate::i18n::t(if row.muted {
-                "updates.unmute"
-            } else {
-                "updates.mute"
-            });
+            let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
             if crate::widgets::menu_item_text(ui, t, &label).clicked() {
                 action = FeedRowAction::ToggleMute;
                 ui.close();
@@ -777,10 +763,8 @@ impl App {
     /// card was clicked (the caller opens the viewer).
     fn my_status_card(&mut self, ui: &mut egui::Ui) -> bool {
         let t = self.tokens();
-        let (rect, resp) = ui.allocate_exact_size(
-            Vec2::new(STATUS_CARD_W, STATUS_CARD_H),
-            Sense::click(),
-        );
+        let (rect, resp) =
+            ui.allocate_exact_size(Vec2::new(STATUS_CARD_W, STATUS_CARD_H), Sense::click());
         // The cached poster first: my newest status may
         // carry a whole video file in `local_bytes`, and
         // cloning the entry to paint the card copied that
@@ -820,11 +804,7 @@ impl App {
             &self.panels.my_profile,
             t,
         );
-        let label_color = if dark_cover {
-            egui::Color32::WHITE
-        } else {
-            rgb(t.text_primary)
-        };
+        let label_color = if dark_cover { egui::Color32::WHITE } else { rgb(t.text_primary) };
         let galley = painter.layout(
             crate::i18n::t("updates.my_status"),
             crate::theme::semibold(13.0),
@@ -846,10 +826,8 @@ impl App {
     /// shared create menu; the picks land in the flags.
     fn add_status_card(&mut self, ui: &mut egui::Ui, media: &mut bool, composer: &mut bool) {
         let t = self.tokens();
-        let (rect, resp) = ui.allocate_exact_size(
-            Vec2::new(STATUS_CARD_W, STATUS_CARD_H),
-            Sense::click(),
-        );
+        let (rect, resp) =
+            ui.allocate_exact_size(Vec2::new(STATUS_CARD_W, STATUS_CARD_H), Sense::click());
         let painter = ui.painter();
         painter.rect_filled(
             rect,
@@ -981,10 +959,7 @@ impl App {
         }
         if matches!(
             status.kind,
-            backend::LiveMessageKind::Media {
-                media: backend::MediaKind::Photo,
-                ..
-            }
+            backend::LiveMessageKind::Media { media: backend::MediaKind::Photo, .. }
         ) {
             self.ensure_status_photo_fetch(status);
         }
@@ -1611,16 +1586,10 @@ fn paint_cover_image(ui: &egui::Ui, tex: &egui::TextureHandle, rect: egui::Rect)
 fn cover_uv(aspect: f32, target: f32) -> egui::Rect {
     if aspect > target {
         let w = target / aspect;
-        egui::Rect::from_min_max(
-            Pos2::new((1.0 - w) / 2.0, 0.0),
-            Pos2::new((1.0 + w) / 2.0, 1.0),
-        )
+        egui::Rect::from_min_max(Pos2::new((1.0 - w) / 2.0, 0.0), Pos2::new((1.0 + w) / 2.0, 1.0))
     } else {
         let h = aspect / target;
-        egui::Rect::from_min_max(
-            Pos2::new(0.0, (1.0 - h) / 2.0),
-            Pos2::new(1.0, (1.0 + h) / 2.0),
-        )
+        egui::Rect::from_min_max(Pos2::new(0.0, (1.0 - h) / 2.0), Pos2::new(1.0, (1.0 + h) / 2.0))
     }
 }
 
@@ -1631,12 +1600,7 @@ fn paint_card_scrim(painter: &egui::Painter, rect: egui::Rect) {
     let strip = egui::Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 46.0), rect.max);
     painter.rect_filled(
         strip,
-        CornerRadius {
-            nw: 0,
-            ne: 0,
-            sw: STATUS_CARD_RADIUS as u8,
-            se: STATUS_CARD_RADIUS as u8,
-        },
+        CornerRadius { nw: 0, ne: 0, sw: STATUS_CARD_RADIUS as u8, se: STATUS_CARD_RADIUS as u8 },
         egui::Color32::from_black_alpha(110),
     );
 }
@@ -2780,8 +2744,7 @@ impl App {
         let reply_focused = ctx.data(|d| {
             d.get_temp::<bool>(egui::Id::unique("status_viewer_reply_focus")).unwrap_or(false)
         });
-        let paused =
-            exiting || viewer.show_viewers || menu_open || reply_focused || stage_held;
+        let paused = exiting || viewer.show_viewers || menu_open || reply_focused || stage_held;
         ctx.data_mut(|d| {
             d.insert_temp(egui::Id::unique("status_viewer_menu_open"), false);
         });
@@ -2933,7 +2896,11 @@ impl App {
                             seg.min,
                             Vec2::new(seg.width() * frac, seg.height()),
                         );
-                        painter.rect_filled(filled, CornerRadius::same(2), crate::shell::VIEWER_TEXT);
+                        painter.rect_filled(
+                            filled,
+                            CornerRadius::same(2),
+                            crate::shell::VIEWER_TEXT,
+                        );
                     }
                 }
                 // Header: the author's avatar and name, the
@@ -2992,11 +2959,8 @@ impl App {
                 // painting so a failed photo's tap-to-retry
                 // interact, registered during the painting,
                 // keeps the click in that state.
-                let photo_failed = self
-                    .media
-                    .photo_fetch
-                    .get(&vid)
-                    .is_some_and(|s| *s == PhotoFetchState::Failed);
+                let photo_failed =
+                    self.media.photo_fetch.get(&vid).is_some_and(|s| *s == PhotoFetchState::Failed);
                 let stage_resp = ui.interact(
                     stage_rect,
                     egui::Id::unique("status_viewer_stage"),
@@ -3087,7 +3051,6 @@ impl App {
                         self.paint_status_label(ui, stage_rect, &status);
                     }
                 }
-
             });
 
         // The header's controls: the kebab with the run's
@@ -3123,10 +3086,7 @@ impl App {
                             core::theme::Rgb(45, 45, 45),
                         );
                         egui::Popup::menu(&kebab)
-                            .frame(crate::theme::glass_panel_frame(
-                                t,
-                                crate::theme::RADIUS_PANEL,
-                            ))
+                            .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
                             .width(220.0)
                             .show(|ui| {
                                 ui.ctx().data_mut(|d| {
@@ -3420,9 +3380,7 @@ impl App {
                                                 ui.label(
                                                     RichText::new(crate::live::fmt_time(*at))
                                                         .size(12.0)
-                                                        .color(
-                                                            crate::shell::VIEWER_TEXT_SECONDARY,
-                                                        ),
+                                                        .color(crate::shell::VIEWER_TEXT_SECONDARY),
                                                 );
                                             },
                                         );
@@ -3572,7 +3530,10 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{status_age_label, status_audience, status_item_seconds, status_preview, status_progress, STATUS_VIEW_SECONDS};
+    use super::{
+        status_age_label, status_audience, status_item_seconds, status_preview, status_progress,
+        STATUS_VIEW_SECONDS,
+    };
     use crate::state::{App, Args, Screen};
     use eframe::egui::{Pos2, Vec2};
 
@@ -4070,10 +4031,7 @@ mod tests {
         );
         drive(&mut app, 12.0);
         drive(&mut app, 12.05);
-        assert!(
-            app.panels.updates.viewer.is_none(),
-            "past the last item, the viewer closed"
-        );
+        assert!(app.panels.updates.viewer.is_none(), "past the last item, the viewer closed");
     }
 
     /// Every text a frame painted, recursively: the
