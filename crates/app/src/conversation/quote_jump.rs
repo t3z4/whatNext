@@ -174,6 +174,25 @@ mod tests {
     }
 
     #[test]
+    fn a_short_excerpt_contained_mid_body_does_not_match() {
+        // The contains direction, not the prefix one: "in"
+        // sits inside the body twice over (mid-word in
+        // "pinned", mid-sentence before it), but a two-letter
+        // excerpt is too common to name a message on its own,
+        // so the length floor refuses it like any other
+        // partial match.
+        let original = Message::theirs(
+            101,
+            "Sarah",
+            "the plan so far is in the pinned post",
+            "17:32",
+        );
+        let quote = quoting(105, "Sarah", "in");
+        let messages = vec![original, quote.clone()];
+        assert_eq!(resolve_quote_target(&messages, &quote), None);
+    }
+
+    #[test]
     fn the_excerpt_cut_from_a_longer_body_resolves() {
         // The demo conversation's own shape: David quotes a
         // phrase from the middle of Sarah's longer message.
