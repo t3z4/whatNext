@@ -1,0 +1,353 @@
+//! The Join with a link dialog: its window and wiring, the
+//! link field, the creator name resolution, and the join
+//! preview the field resolves to. Split out of the parent
+//! Calls module so that file stays within its size fence;
+//! the parent keeps only the dialog's entry point.
+
+use crate::theme::{rgb, SP_2, SP_SECTION};
+use core::model::Chat;
+use eframe::egui::{self, RichText, Sense, Vec2};
+
+/// The name the join preview shows for a call link's creator:
+/// the resolved chat's title when the creator's JID belongs
+/// to a chat (a title that is itself a raw address does not
+/// count as a name), otherwise the creator's number alone
+/// when the JID's local part is one, otherwise the generic
+/// unknown label. A raw JID is never the displayed name.
+pub(crate) fn link_creator_name(chat: Option<&Chat>, creator_jid: &str) -> String {
+    if let Some(chat) = chat {
+        let title = chat.title.trim();
+        if !title.is_empty() && !title.contains('@') {
+            return title.to_owned();
+        }
+    }
+    let local = creator_jid.split('@').next().unwrap_or_default();
+    if !local.is_empty() && local.bytes().all(|b| b.is_ascii_digit() || b == b'+') {
+        return local.to_owned();
+    }
+    crate::i18n::t("call.unknown")
+}
+
+/// The creator side of the join preview, resolved from the
+/// resolution's own data before the dialog paints.
+pub(super) struct CreatorPreview {
+    /// The chat the creator's JID belongs to, if any.
+    pub chat: Option<Chat>,
+    /// The name the preview shows (see [`link_creator_name`]).
+    pub name: String,
+    /// The creator chat's picture, if it has one.
+    pub photo: Option<egui::TextureId>,
+    /// The fallback avatar seed for a creator with no chat.
+    pub seed: u8,
+}
+
+/// Resolves a preview's creator: the chat the creator JID
+/// belongs to gives its name and picture; with no chat, the
+/// name falls back to the creator's number.
+pub(super) fn creator_preview(
+    app: &mut crate::state::App,
+    ctx: &egui::Context,
+    facts: &crate::call_ui::LinkPreviewUi,
+) -> CreatorPreview {
+    let chat = app
+        .chatlist
+        .chats
+        .iter()
+        .find(|c| app.live_jid(c.id).as_deref() == Some(facts.creator_jid.as_str()))
+        .cloned();
+    let name = link_creator_name(chat.as_ref(), &facts.creator_jid);
+    let photo = chat.as_ref().and_then(|chat| app.chat_avatar_photo(ctx, chat));
+    let seed = facts.creator_jid.bytes().fold(0u8, |acc, b| acc.wrapping_add(b));
+    CreatorPreview { chat, name, photo, seed }
+}
+
+/// What one frame of the link field did.
+pub(super) struct LinkFieldOutcome {
+    /// The text changed this frame.
+    pub changed: bool,
+    /// The clear action was clicked.
+    pub clear: bool,
+    /// Enter was pressed while the field held focus.
+    pub submit: bool,
+}
+
+/// Paints the join dialog's link field: a link glyph at its
+/// left, the single-line text field, and a clear action at
+/// its right once the field holds text.
+pub(super) fn paint_link_field(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    input: &mut String,
+    has_input: bool,
+) -> LinkFieldOutcome {
+    let mut outcome = LinkFieldOutcome { changed: false, clear: false, submit: false };
+    ui.horizontal(|ui| {
+        let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+        crate::icons::draw(
+            ui.painter(),
+            crate::icons::Icon::Link,
+            icon_rect.center(),
+            crate::icons::SIZE_ROW,
+            rgb(t.text_secondary),
+            rgb(t.bg_panel),
+        );
+        let response = ui.add(
+            egui::TextEdit::singleline(input)
+                .hint_text(crate::i18n::t("call.link_paste_hint"))
+                .desired_width(f32::INFINITY),
+        );
+        outcome.changed = response.changed();
+        if has_input
+            && crate::widgets::icon_button(
+                ui,
+                t,
+                crate::icons::Icon::X,
+                28.0,
+                &crate::i18n::t("common.close"),
+                None,
+            )
+            .clicked()
+        {
+            outcome.clear = true;
+        }
+        outcome.submit =
+            response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+    });
+    outcome
+}
+
+/// Paints the join preview the resolved link produced: the
+/// creator's picture and name, the call kind with its glyph,
+/// and the waiting-room note when joining needs the host's
+/// approval. Returns true when the Join call action clicked:
+/// the preview state's one primary action.
+pub(super) fn paint_link_preview(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    facts: &crate::call_ui::LinkPreviewUi,
+    name: &str,
+    chat: Option<&Chat>,
+    photo: Option<egui::TextureId>,
+    seed: u8,
+) -> bool {
+    let mut join = false;
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+        match chat {
+            Some(chat) => {
+                crate::widgets::paint_chat_avatar_photo(ui.painter(), rect.center(), 20.0, chat, photo);
+            }
+            None => {
+                crate::widgets::paint_avatar_unnamed(ui.painter(), rect.center(), 20.0, false, seed);
+            }
+        }
+        ui.vertical(|ui| {
+            ui.label(
+                RichText::new(name)
+                    .font(crate::theme::semibold(15.0))
+                    .color(rgb(t.text_primary)),
+            );
+            ui.horizontal(|ui| {
+                let (kind_rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                crate::icons::draw(
+                    ui.painter(),
+                    if facts.video { crate::icons::Icon::Videocam } else { crate::icons::Icon::Phone },
+                    kind_rect.center(),
+                    crate::icons::SIZE_ROW,
+                    rgb(t.text_secondary),
+                    rgb(t.bg_panel),
+                );
+                ui.label(
+                    RichText::new(crate::i18n::t(if facts.video {
+                        "call.link_kind_video"
+                    } else {
+                        "call.link_kind_audio"
+                    }))
+                    .size(12.0)
+                    .color(rgb(t.text_secondary)),
+                );
+            });
+        });
+    });
+    if facts.waiting_room {
+        ui.add_space(crate::theme::SP_2);
+        ui.label(
+            RichText::new(crate::i18n::t("call.link_waiting_note"))
+                .size(12.0)
+                .color(rgb(t.text_secondary)),
+        );
+    }
+    ui.add_space(crate::theme::SP_SECTION);
+    if crate::widgets::button(ui, t, &crate::i18n::t("call.join_call"), crate::widgets::Btn::Primary)
+        .clicked()
+    {
+        join = true;
+    }
+    join
+}
+
+/// The dialog's title row: the title at the body step and
+/// the shared icon close at the right edge. Returns true
+/// when the close action clicked.
+fn paint_dialog_title(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
+    let mut close = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(crate::i18n::t("call.join_link"))
+                .font(crate::theme::semibold(15.0))
+                .color(rgb(t.text_primary)),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if crate::widgets::icon_button(
+                ui,
+                t,
+                crate::icons::Icon::X,
+                28.0,
+                &crate::i18n::t("common.close"),
+                None,
+            )
+            .clicked()
+            {
+                close = true;
+            }
+        });
+    });
+    close
+}
+
+/// The Join with a link dialog: one link field that resolves
+/// in place (paste or Enter) to the join preview below it,
+/// with the resolution failure standing inline under the
+/// field. The window sizes to its content in both states:
+/// the entry state is the title, the field and at most one
+/// status line; the preview state adds the preview card and
+/// the Join call action. Each state rides its own window id
+/// so the auto sizing never inherits the other state's size.
+pub(super) fn draw_link_join_dialog(app: &mut crate::state::App, ctx: &egui::Context) {
+    let t = app.shell.tokens;
+    let mut close = false;
+    let mut resolve = false;
+    let mut clear = false;
+    let mut join: Option<(String, bool)> = None;
+    // The preview counts only while the field still holds
+    // the link it was resolved for (the typed text or the
+    // preview's canonical URL).
+    let trimmed = app.calls.link_input.trim().to_owned();
+    let preview_state = app.calls.link_preview.clone().filter(|facts| {
+        !app.calls.link_attempt.is_empty()
+            && (trimmed == app.calls.link_attempt || trimmed == facts.url)
+    });
+    let creator = preview_state.as_ref().map(|facts| creator_preview(app, ctx, facts));
+    let busy = app.calls.link_busy;
+    let error_state = app.calls.link_error.clone();
+    let has_input = !trimmed.is_empty();
+    // A paste lands in the field this frame: the pasted
+    // link resolves at once, no button press in between.
+    let pasted = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+    egui::Window::new(crate::i18n::t("call.join_link"))
+        .id(egui::Id::new(if preview_state.is_some() {
+            "call_link_join_preview"
+        } else {
+            "call_link_join_entry"
+        }))
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .auto_sized()
+        .frame(crate::theme::popup_frame(t))
+        .show(ctx, |ui| {
+            ui.set_width(316.0);
+            if paint_dialog_title(ui, t) {
+                close = true;
+            }
+            ui.add_space(SP_2);
+            let field = paint_link_field(ui, t, &mut app.calls.link_input, has_input);
+            if field.clear {
+                clear = true;
+            }
+            if field.changed {
+                // Editing retires the previous attempt's
+                // outcome: a preview or error for a link
+                // the field no longer holds must not stay
+                // on screen under the new text.
+                let now = app.calls.link_input.trim().to_owned();
+                if now != app.calls.link_attempt {
+                    app.calls.link_preview = None;
+                    app.calls.link_error = None;
+                }
+            }
+            if pasted && has_input && !busy {
+                resolve = true;
+            }
+            if field.submit {
+                if let Some(facts) = &preview_state {
+                    join = Some((facts.url.clone(), facts.video));
+                } else if !busy {
+                    resolve = true;
+                }
+            }
+            if busy {
+                ui.add_space(SP_2);
+                ui.label(
+                    RichText::new(crate::i18n::t("call.link_resolving"))
+                        .size(12.0)
+                        .color(rgb(t.text_secondary)),
+                );
+            }
+            if let Some(error) = &error_state {
+                ui.add_space(SP_2);
+                ui.label(RichText::new(error).size(12.0).color(rgb(t.danger)));
+            }
+            if let (Some(facts), Some(creator)) = (&preview_state, &creator) {
+                ui.add_space(SP_SECTION);
+                if paint_link_preview(
+                    ui,
+                    t,
+                    facts,
+                    &creator.name,
+                    creator.chat.as_ref(),
+                    creator.photo,
+                    creator.seed,
+                ) {
+                    join = Some((facts.url.clone(), facts.video));
+                }
+            }
+        });
+    finish_link_join_dialog(app, close, clear, resolve, join);
+}
+
+/// Applies one frame's dialog outcomes: clear the field,
+/// dispatch a resolution, join through the resolved link,
+/// or close. Every exit clears the attempt state, so a
+/// reopened dialog starts from its entry state.
+fn finish_link_join_dialog(
+    app: &mut crate::state::App,
+    close: bool,
+    clear: bool,
+    resolve: bool,
+    join: Option<(String, bool)>,
+) {
+    if clear {
+        app.calls.link_input.clear();
+        app.calls.link_preview = None;
+        app.calls.link_error = None;
+        app.calls.link_attempt.clear();
+    }
+    if resolve {
+        app.start_call_link_preview();
+    }
+    if let Some((url, video)) = join {
+        app.calls.link_join_open = false;
+        app.calls.link_preview = None;
+        app.calls.link_error = None;
+        app.calls.link_attempt.clear();
+        app.join_call_link(&url, video);
+    }
+    if close {
+        app.calls.link_join_open = false;
+        app.calls.link_preview = None;
+        app.calls.link_error = None;
+        app.calls.link_attempt.clear();
+    }
+}

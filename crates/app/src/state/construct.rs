@@ -448,9 +448,15 @@ impl App {
                 link_create_open: false,
                 link_create_video: true,
                 link_created: None,
-                link_join_open: false,
-                link_input: String::new(),
+                link_join_open: args.calls_join_link || args.calls_join_link_preview,
+                link_input: if args.calls_join_link_preview {
+                    "https://call.whatsapp.com/video/fake-link-1622".to_owned()
+                } else {
+                    String::new()
+                },
                 link_preview: None,
+                link_attempt: String::new(),
+                link_error: None,
                 link_busy: false,
                 invite_open: false,
                 media: crate::call_ui::CallMediaState::default(),
@@ -636,6 +642,12 @@ impl App {
                     app.session.restore_gate = Some(std::time::Instant::now());
                 }
             }
+        }
+        if args.calls_join_link_preview {
+            // QA hook: resolve the seeded fake call link, so
+            // the screenshot captures the join dialog's preview
+            // state once the backend's answer lands.
+            app.start_call_link_preview();
         }
         if let Some(id) = args.select_chat {
             // The demo announcement chat can be selected directly (screenshots,

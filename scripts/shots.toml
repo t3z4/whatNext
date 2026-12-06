@@ -33,7 +33,8 @@ flags = [
     "--search", "--chat-search", "--settings-search", "--account-menu",
     "--header-menu", "--new-chat", "--new-contact", "--lock-prompt",
     "--locked-open", "--error-notice", "--empty-communities", "--community",
-    "--community-scroll", "--calls-filter", "--calls-picker", "--profile",
+    "--community-scroll", "--calls-filter", "--calls-picker", "--calls-join-link",
+    "--calls-join-link-preview", "--profile",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--gallery", "--media-hub", "--media-hub-search",
     "--media-hub-select", "--picker", "--stage", "--editor",
@@ -257,6 +258,24 @@ group = "calls"
 mode = "demo"
 args = ["--screen", "calls", "--calls-picker"]
 notes = "The Calls panel's new-call contact picker."
+
+[[scenario]]
+name = "calls-join-link"
+group = "calls"
+mode = "fake"
+args = ["--screen", "calls", "--calls-join-link"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The Join with a link dialog in its entry state: one field, no Preview button, sized to its content."
+
+[[scenario]]
+name = "calls-join-link-preview"
+group = "calls"
+mode = "fake"
+args = ["--screen", "calls", "--calls-join-link-preview"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The Join with a link dialog after the seeded fake link resolves: creator preview with the single Join call action."
 
 [[scenario]]
 name = "profile-dock"

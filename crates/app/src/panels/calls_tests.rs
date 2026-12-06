@@ -878,3 +878,126 @@ fn dial_resolution_starts_a_voice_call_to_the_resolved_chat() {
         "a voice StartCall leaves for the resolved JID, got {sent:?}"
     );
 }
+
+/// The join preview's creator name comes from the resolved
+/// chat's title when the creator JID belongs to a chat; with
+/// no chat it is the creator's number alone, never the raw
+/// JID, and a chat title that is itself a raw address does
+/// not count as a name either.
+#[test]
+fn link_creator_name_uses_the_resolved_name_or_the_number_never_the_jid() {
+    let chats = core::model::demo_chats();
+    let mike = chats.iter().find(|c| c.id == 4).unwrap();
+    assert_eq!(
+        super::link_creator_name(Some(mike), "6281234567890@s.whatsapp.net"),
+        "Mike Johnson"
+    );
+    assert_eq!(
+        super::link_creator_name(None, "6281234567890@s.whatsapp.net"),
+        "6281234567890",
+        "only a number resolvable: the number shows, not the JID"
+    );
+    let mut raw_titled = mike.clone();
+    raw_titled.title = "6281234567890@s.whatsapp.net".to_owned();
+    assert_eq!(
+        super::link_creator_name(Some(&raw_titled), "6281234567890@s.whatsapp.net"),
+        "6281234567890",
+        "a raw-address title is not a name"
+    );
+    assert_eq!(
+        super::link_creator_name(None, "123456789@lid"),
+        crate::i18n::t("call.unknown"),
+        "a non-number identifier falls back to the unknown label"
+    );
+}
+
+/// Drives the join dialog alone for a few frames and returns
+/// the last frame's shapes.
+fn drive_join_dialog(
+    app: &mut App,
+    ctx: &eframe::egui::Context,
+) -> Vec<eframe::egui::epaint::ClippedShape> {
+    let mut time = 0.0f64;
+    let mut shapes = Vec::new();
+    for _ in 0..3 {
+        time += 0.05;
+        let input = eframe::egui::RawInput {
+            screen_rect: Some(eframe::egui::Rect::from_min_size(
+                eframe::egui::Pos2::ZERO,
+                eframe::egui::Vec2::new(1180.0, 760.0),
+            )),
+            time: Some(time),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ctx| {
+            app.draw_link_dialogs(ctx);
+        });
+        out.textures_delta.clear();
+        shapes = out.shapes;
+    }
+    shapes
+}
+
+/// The rebuilt join dialog's preview state: the resolved
+/// creator's name and the single Join call action paint, and
+/// the old Preview button is gone from the frame.
+#[test]
+fn join_dialog_preview_shows_the_creator_and_one_join_action() {
+    let ctx = eframe::egui::Context::default();
+    let (mut app, _cmd_rx) = fake_call_app(&ctx);
+    app.calls.link_join_open = true;
+    app.calls.link_input = "https://call.whatsapp.com/video/fake-link-1622".to_owned();
+    app.calls.link_attempt = app.calls.link_input.clone();
+    app.calls.link_preview = Some(crate::call_ui::LinkPreviewUi {
+        url: "https://call.whatsapp.com/video/fake-link-1622".to_owned(),
+        creator_jid: "6281234567890@s.whatsapp.net".to_owned(),
+        video: true,
+        waiting_room: true,
+    });
+    let shapes = drive_join_dialog(&mut app, &ctx);
+    assert!(frame_carries_text(&shapes, "Mike Johnson"), "the creator's resolved name paints");
+    assert!(frame_carries_text(&shapes, "Join call"), "the single primary action paints");
+    assert!(
+        frame_carries_text(&shapes, "The host will need to let you in."),
+        "the waiting-room note paints"
+    );
+    assert!(!frame_carries_text(&shapes, "Preview"), "the old Preview button is gone");
+    assert!(
+        !frame_carries_text(&shapes, "6281234567890@s.whatsapp.net"),
+        "the raw creator JID never paints as the name"
+    );
+}
+
+/// A failed resolution stands inline in the dialog: the
+/// error text paints inside the frame and no Join action is
+/// offered for the bad link.
+#[test]
+fn join_dialog_failed_resolution_shows_the_inline_error() {
+    let ctx = eframe::egui::Context::default();
+    let (mut app, _cmd_rx) = fake_call_app(&ctx);
+    app.calls.link_join_open = true;
+    app.calls.link_input = "not a call link".to_owned();
+    app.calls.link_attempt = app.calls.link_input.clone();
+    app.calls.link_error =
+        Some("That call link could not be read: not a call link".to_owned());
+    let shapes = drive_join_dialog(&mut app, &ctx);
+    assert!(
+        frame_carries_text(&shapes, "That call link could not be read: not a call link"),
+        "the inline error paints in the dialog"
+    );
+    assert!(!frame_carries_text(&shapes, "Join call"), "no join is offered for a bad link");
+}
+
+/// The entry state paints the field alone: no Preview
+/// button, no Join action, nothing but the title and the
+/// paste field until a link resolves.
+#[test]
+fn join_dialog_entry_state_has_no_preview_or_join_button() {
+    let ctx = eframe::egui::Context::default();
+    let (mut app, _cmd_rx) = fake_call_app(&ctx);
+    app.calls.link_join_open = true;
+    let shapes = drive_join_dialog(&mut app, &ctx);
+    assert!(frame_carries_text(&shapes, "Join with a link"), "the title paints");
+    assert!(!frame_carries_text(&shapes, "Preview"), "no Preview button in the entry state");
+    assert!(!frame_carries_text(&shapes, "Join call"), "no Join action before a resolution");
+}

@@ -476,10 +476,12 @@ statefield CallState active
 statefield CallState dial
 statefield CallState entries
 statefield CallState invite_open
+statefield CallState link_attempt
 statefield CallState link_busy
 statefield CallState link_create_open
 statefield CallState link_create_video
 statefield CallState link_created
+statefield CallState link_error
 statefield CallState link_input
 statefield CallState link_join_open
 statefield CallState link_preview

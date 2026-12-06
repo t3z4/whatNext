@@ -173,13 +173,23 @@ pub(super) fn try_apply(
         }
         BackendEvent::CallLinkPreview { url, creator_jid, video, waiting_room } => {
             app.calls.link_busy = false;
+            app.calls.link_error = None;
             app.calls.link_preview =
                 Some(crate::call_ui::LinkPreviewUi { url, creator_jid, video, waiting_room });
         }
         BackendEvent::CallLinkFailed { message } => {
             app.calls.link_busy = false;
             let message = core::crash::scrub_for_display(&message);
-            app.shell.notice = Some(Notice::error(human_error(&message)));
+            if app.calls.link_join_open {
+                // A failed join resolution belongs to the
+                // dialog that asked for it: the error stands
+                // inline under its field, not as a toast the
+                // user must connect to the field themselves.
+                app.calls.link_preview = None;
+                app.calls.link_error = Some(human_error(&message));
+            } else {
+                app.shell.notice = Some(Notice::error(human_error(&message)));
+            }
         }
         BackendEvent::CallControlFailed { control, message } => {
             // Same discipline as CallAudioFailed: the
