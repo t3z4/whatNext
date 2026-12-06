@@ -110,8 +110,7 @@ pub(super) fn paint_link_field(
         {
             outcome.clear = true;
         }
-        outcome.submit =
-            response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        outcome.submit = response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
     });
     outcome
 }
@@ -135,7 +134,13 @@ pub(super) fn paint_link_preview(
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
         match chat {
             Some(chat) => {
-                crate::widgets::paint_chat_avatar_photo(ui.painter(), rect.center(), 20.0, chat, photo);
+                crate::widgets::paint_chat_avatar_photo(
+                    ui.painter(),
+                    rect.center(),
+                    20.0,
+                    chat,
+                    photo,
+                );
             }
             None => {
                 crate::widgets::paint_avatar_unnamed(ui.painter(), rect.center(), 20.0, false, seed);
@@ -143,15 +148,17 @@ pub(super) fn paint_link_preview(
         }
         ui.vertical(|ui| {
             ui.label(
-                RichText::new(name)
-                    .font(crate::theme::semibold(15.0))
-                    .color(rgb(t.text_primary)),
+                RichText::new(name).font(crate::theme::semibold(15.0)).color(rgb(t.text_primary)),
             );
             ui.horizontal(|ui| {
                 let (kind_rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
                 crate::icons::draw(
                     ui.painter(),
-                    if facts.video { crate::icons::Icon::Videocam } else { crate::icons::Icon::Phone },
+                    if facts.video {
+                        crate::icons::Icon::Videocam
+                    } else {
+                        crate::icons::Icon::Phone
+                    },
                     kind_rect.center(),
                     crate::icons::SIZE_ROW,
                     rgb(t.text_secondary),
@@ -178,8 +185,13 @@ pub(super) fn paint_link_preview(
         );
     }
     ui.add_space(crate::theme::SP_SECTION);
-    if crate::widgets::button(ui, t, &crate::i18n::t("call.join_call"), crate::widgets::Btn::Primary)
-        .clicked()
+    if crate::widgets::button(
+        ui,
+        t,
+        &crate::i18n::t("call.join_call"),
+        crate::widgets::Btn::Primary,
+    )
+    .clicked()
     {
         join = true;
     }

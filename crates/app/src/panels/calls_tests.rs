@@ -978,8 +978,7 @@ fn join_dialog_failed_resolution_shows_the_inline_error() {
     app.calls.link_join_open = true;
     app.calls.link_input = "not a call link".to_owned();
     app.calls.link_attempt = app.calls.link_input.clone();
-    app.calls.link_error =
-        Some("That call link could not be read: not a call link".to_owned());
+    app.calls.link_error = Some("That call link could not be read: not a call link".to_owned());
     let shapes = drive_join_dialog(&mut app, &ctx);
     assert!(
         frame_carries_text(&shapes, "That call link could not be read: not a call link"),

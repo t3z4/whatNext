@@ -42,10 +42,10 @@ use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Ve
 mod calls_favorites;
 #[path = "calls_link_join.rs"]
 mod calls_link_join;
-use calls_link_join::link_creator_name;
 use calls_favorites::{
     draw_favorites_section, favorite_chats, favorites_all_open, set_favorites_all_open,
 };
+use calls_link_join::link_creator_name;
 
 /// The demo call history, seeded from the demo contacts and
 /// spread across the past week relative to `now` (unix
