@@ -1076,14 +1076,19 @@ impl IdentityBook {
     }
 
     /// The best display name the payload knows for a JID: a saved
-    /// contact name first, then a push name, each tried under the
-    /// JID itself and under its counterpart form. A candidate in
-    /// the server-masked phone shape is not a name (see
-    /// [`is_masked_phone_title`]): it is skipped, so resolution
-    /// falls through to the next source instead of settling on
-    /// the mask.
+    /// contact name first, then the well-known service name the
+    /// address itself carries (the assistant's two addresses are
+    /// "Meta AI" from the address mapping alone; see
+    /// `super::bots::well_known_name`), then a push name, each
+    /// tried under the JID itself and under its counterpart
+    /// form. A candidate in the server-masked phone shape is
+    /// not a name (see [`is_masked_phone_title`]): it is
+    /// skipped, so resolution falls through to the next source
+    /// instead of settling on the mask.
     pub(super) fn name_for(&self, jid: &str) -> Option<String> {
-        self.saved_name_for(jid).or_else(|| self.push_name_for(jid))
+        self.saved_name_for(jid)
+            .or_else(|| super::bots::well_known_name(jid).map(ToOwned::to_owned))
+            .or_else(|| self.push_name_for(jid))
     }
 
     /// The display label for a live message's sender: the book's

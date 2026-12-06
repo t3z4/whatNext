@@ -2,13 +2,22 @@
 
 use super::*;
 
+/// The assistant's legacy phone-number address: a Meta AI
+/// conversation created before the bot JID migration lives
+/// under it, and native clients treat the number and the bot
+/// address as the same contact.
+pub(crate) const META_AI_CLASSIC_JID: &str = "13135550002@s.whatsapp.net";
+
 /// Whether a chat address is a bot-server address (the `@bot`
-/// server). The app's Meta AI chats are flagged from the
-/// address alone: the backend only ever surfaces bots the
-/// server's directory offers this account, so a `@bot` chat in
-/// the roster is the assistant, never a lookalike contact.
+/// server) or the assistant's classic address above. The
+/// app's Meta AI chats are flagged from the address alone:
+/// the backend only ever surfaces bots the server's directory
+/// offers this account, so a `@bot` chat in the roster is the
+/// assistant, never a lookalike contact, and the classic
+/// address is the one service number native clients map to
+/// the same assistant.
 pub(crate) fn is_bot_chat(jid: &str) -> bool {
-    jid.ends_with("@bot")
+    jid.ends_with("@bot") || jid == META_AI_CLASSIC_JID
 }
 
 /// Stable numeric ID for a JID (FNV-1a). The UI's model uses `u64`

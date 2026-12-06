@@ -118,8 +118,12 @@ pub(in super::super) fn translate_special(
         // empty body. Its creation still registers in the
         // filing book, so the text edit that follows it
         // files instead of being refused as an unknown
-        // target (see `bot_reply_should_file`).
-        if chat_jid.ends_with("@bot") {
+        // target (see `bot_reply_should_file`). The chats the
+        // filing runs in are the bot-server chats and the
+        // classic Meta AI chat (see `is_bot_reply_chat`): the
+        // assistant's replies stream in the same chunk shape
+        // under its legacy phone-number address.
+        if super::super::bots::is_bot_reply_chat(&chat_jid) {
             if let Some(edited) = bot_reply_payload(protocol) {
                 // The filing book is held across the
                 // accept and the upsert: two chunks of
@@ -756,8 +760,31 @@ pub(super) fn history_message(
     let id = key.id.clone()?;
     let from_me = key.from_me.unwrap_or(false);
     let timestamp = i64::try_from(info.message_timestamp.unwrap_or(0)).unwrap_or(0);
-    let text = proto.text_content().map(ToOwned::to_owned).or_else(|| structured_text(proto));
+    // A stored Meta AI answer chunk: a MESSAGE_EDIT protocol
+    // payload whose edited message is an AI rich response, the
+    // streamed-reply shape the live path files through
+    // `bot_reply_payload`. Stored, it is not an edit of
+    // anything: it files as the answer itself, a text message
+    // carrying the chunk's words. A chunk with no text parts
+    // yet files nothing, the live filing's own rule: no empty
+    // bubble, and no unsupported placeholder in its place.
+    let bot_chunk_text = match proto.protocol_message.as_option().and_then(bot_reply_payload) {
+        Some(edited) => match structured_text(edited) {
+            Some(text) => Some(text),
+            None => return None,
+        },
+        None => None,
+    };
+    let is_bot_chunk = bot_chunk_text.is_some();
+    let text = proto
+        .text_content()
+        .map(ToOwned::to_owned)
+        .or_else(|| structured_text(proto))
+        .or(bot_chunk_text);
     let (mut kind, view_once) = classify_message(proto);
+    if is_bot_chunk {
+        kind = LiveMessageKind::Text;
+    }
     if matches!(kind, LiveMessageKind::Text) && text.is_none() {
         kind = LiveMessageKind::Unsupported(unhandled_label(proto));
     }
@@ -1162,6 +1189,27 @@ pub(in super::super) fn structured_text(
     // recover them from there, the same descent the
     // classifier makes.
     if let Some(inner) = base.comment_message.as_option().and_then(|c| c.message.as_option()) {
+        if let Some(text) = clean(inner.text_content().map(ToOwned::to_owned)) {
+            return Some(text);
+        }
+        if let Some(text) = structured_text(inner) {
+            return Some(text);
+        }
+    }
+    // A bot envelope (an invoke, a task, a forwarded bot
+    // message) wraps the bot's own message the same way: the
+    // classifier descends these envelopes for the kind, so
+    // text recovery descends them for the words. Without the
+    // descent a wrapped AI answer classified as text but
+    // recovered nothing, and rendered as an unsupported
+    // placeholder.
+    if let Some(inner) = base
+        .bot_invoke_message
+        .as_option()
+        .or_else(|| base.bot_task_message.as_option())
+        .or_else(|| base.bot_forwarded_message.as_option())
+        .and_then(|e| e.message.as_option())
+    {
         if let Some(text) = clean(inner.text_content().map(ToOwned::to_owned)) {
             return Some(text);
         }
