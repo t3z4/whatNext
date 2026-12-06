@@ -3572,7 +3572,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{status_age_label, status_audience, status_preview};
+    use super::{status_age_label, status_audience, status_item_seconds, status_preview, status_progress, STATUS_VIEW_SECONDS};
     use crate::state::{App, Args, Screen};
     use eframe::egui::{Pos2, Vec2};
 
