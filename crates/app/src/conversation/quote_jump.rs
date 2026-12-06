@@ -36,7 +36,9 @@ pub(crate) fn resolve_quote_target(messages: &[Message], quoting: &Message) -> O
     messages[..pos]
         .iter()
         .rev()
-        .find(|candidate| quote_sender_matches(candidate, sender) && quote_text_matches(candidate, excerpt))
+        .find(|candidate| {
+            quote_sender_matches(candidate, sender) && quote_text_matches(candidate, excerpt)
+        })
         .map(|candidate| candidate.id)
 }
 
@@ -101,7 +103,8 @@ mod tests {
 
     #[test]
     fn a_carried_id_beats_a_text_match() {
-        let original = Message::theirs(101, "Sarah", "the plan so far is in the pinned post", "17:32");
+        let original =
+            Message::theirs(101, "Sarah", "the plan so far is in the pinned post", "17:32");
         let decoy = Message::theirs(103, "Sarah", "the plan so far is in the pinned post", "17:40");
         let mut quote = quoting(105, "Sarah", "the plan so far is in the pinned post");
         quote.quoted_id = Some(101);
@@ -167,7 +170,8 @@ mod tests {
 
     #[test]
     fn a_truncated_excerpt_resolves_to_its_full_body() {
-        let original = Message::theirs(101, "Sarah", "a long announcement about the hall booking", "17:32");
+        let original =
+            Message::theirs(101, "Sarah", "a long announcement about the hall booking", "17:32");
         let quote = quoting(105, "Sarah", "a long announcement about the hall");
         let messages = vec![original, quote.clone()];
         assert_eq!(resolve_quote_target(&messages, &quote), Some(101));
@@ -176,7 +180,10 @@ mod tests {
     #[test]
     fn a_media_caption_is_the_quoted_text() {
         let mut photo = Message::theirs(101, "Sarah", "Photo", "17:32");
-        photo.kind = MessageKind::Image { caption: "last christmas at the cabin".to_owned(), view_once: false };
+        photo.kind = MessageKind::Image {
+            caption: "last christmas at the cabin".to_owned(),
+            view_once: false,
+        };
         let quote = quoting(105, "Sarah", "last christmas at the cabin");
         let messages = vec![photo, quote.clone()];
         assert_eq!(resolve_quote_target(&messages, &quote), Some(101));
