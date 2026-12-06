@@ -3144,24 +3144,39 @@ mod tests {
             }],
         );
         app.open_message_info(4242);
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(900.0, 700.0),
-            )),
-            time: Some(0.0),
-            ..Default::default()
+        let run_dock = |app: &mut App, time: f64| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 700.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_pass(input, |ctx| {
+                egui::Area::new(egui::Id::new("info_dock_test"))
+                    .fixed_pos(egui::Pos2::ZERO)
+                    .show(ctx, |ui| {
+                        ui.set_width(360.0);
+                        app.draw_message_info_dock(ui, false);
+                    });
+            });
+            out.textures_delta.clear();
+            out
         };
-        let mut out = ctx.run_pass(input, |ctx| {
-            egui::Area::new(egui::Id::new("info_dock_test"))
-                .fixed_pos(egui::Pos2::ZERO)
-                .show(ctx, |ui| {
-                    ui.set_width(360.0);
-                    app.draw_message_info_dock(ui, false);
-                });
-        });
-        out.textures_delta.clear();
-        assert!(label_centre(&out, "Read by").is_some(), "the Read by section painted");
+        let _ = run_dock(&mut app, 0.0);
+        let out = run_dock(&mut app, 0.05);
+        assert!(
+            label_centre(&out, "Read by").is_some(),
+            "the Read by section painted; painted texts: {:?}",
+            out.shapes
+                .iter()
+                .filter_map(|c| match &c.shape {
+                    egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        );
         assert!(
             label_centre(&out, "+6281234567890").is_some(),
             "the actor's row painted under it"
