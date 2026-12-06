@@ -25,7 +25,8 @@ impl App {
                 UpdatePhase::UpToDate => crate::i18n::t("about_page.status_up_to_date"),
                 UpdatePhase::Available => match &self.services.update.release {
                     Some(r) => {
-                        crate::i18n::tf("about_page.status_available", "version", &r.version)
+                        let version = r.version.to_string();
+                        crate::i18n::tf("about_page.status_available", "version", &version)
                     }
                     None => crate::i18n::t("about_page.status_available_generic"),
                 },
@@ -416,41 +417,41 @@ impl App {
 /// page. A free function so `page_about` stays inside its
 /// size ceiling; neither group touches app state.
 fn built_with_and_legal(ui: &mut egui::Ui, t: core::theme::Tokens) {
-        group_label(ui, t, &crate::i18n::t("about_page.built_with"));
-        settings_card(ui, t, |ui| {
-            // The main libraries whatNext stands on, named
-            // plainly: the protocol library does the WhatsApp
-            // wire work, everything on screen is the app's own.
-            // The library names are proper nouns and stay as
-            // they are; their roles come from the locale files.
-            let built_with: [(&str, String); 7] = [
-                ("egui and eframe", crate::i18n::t("about_page.built_egui")),
-                ("whatsapp-rust", crate::i18n::t("about_page.built_whatsapp_rust")),
-                ("rusqlite and SQLCipher", crate::i18n::t("about_page.built_rusqlite")),
-                ("tokio", crate::i18n::t("about_page.built_tokio")),
-                ("keyring", crate::i18n::t("about_page.built_keyring")),
-                ("image", crate::i18n::t("about_page.built_image")),
-                ("ureq", crate::i18n::t("about_page.built_ureq")),
-            ];
-            let last = built_with.len() - 1;
-            for (i, (name, role)) in built_with.iter().enumerate() {
-                row_with(ui, t, name, role, |_| {});
-                if i != last {
-                    divider(ui, t);
-                }
+    group_label(ui, t, &crate::i18n::t("about_page.built_with"));
+    settings_card(ui, t, |ui| {
+        // The main libraries whatNext stands on, named
+        // plainly: the protocol library does the WhatsApp
+        // wire work, everything on screen is the app's own.
+        // The library names are proper nouns and stay as
+        // they are; their roles come from the locale files.
+        let built_with: [(&str, String); 7] = [
+            ("egui and eframe", crate::i18n::t("about_page.built_egui")),
+            ("whatsapp-rust", crate::i18n::t("about_page.built_whatsapp_rust")),
+            ("rusqlite and SQLCipher", crate::i18n::t("about_page.built_rusqlite")),
+            ("tokio", crate::i18n::t("about_page.built_tokio")),
+            ("keyring", crate::i18n::t("about_page.built_keyring")),
+            ("image", crate::i18n::t("about_page.built_image")),
+            ("ureq", crate::i18n::t("about_page.built_ureq")),
+        ];
+        let last = built_with.len() - 1;
+        for (i, (name, role)) in built_with.iter().enumerate() {
+            row_with(ui, t, name, role, |_| {});
+            if i != last {
+                divider(ui, t);
             }
-        });
-        ui.add_space(SP_4);
-        group_label(ui, t, &crate::i18n::t("about_page.legal"));
-        settings_card(ui, t, |ui| {
-            row_with(
-                ui,
-                t,
-                &crate::i18n::t("about_page.unofficial"),
-                &crate::i18n::t("about_page.unofficial_body"),
-                |_| {},
-            );
-        });
+        }
+    });
+    ui.add_space(SP_4);
+    group_label(ui, t, &crate::i18n::t("about_page.legal"));
+    settings_card(ui, t, |ui| {
+        row_with(
+            ui,
+            t,
+            &crate::i18n::t("about_page.unofficial"),
+            &crate::i18n::t("about_page.unofficial_body"),
+            |_| {},
+        );
+    });
 }
 
 /// The natural single-line width of `text` at `size`, for
