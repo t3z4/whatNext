@@ -2,11 +2,11 @@
 
 use super::*;
 
-/// The QA treatment overrides: hidden flags
-/// that restamp the surface-vitality treatment for one run so
-/// candidate captures can sweep emboss strength, ladder
-/// separation, and neutral warmth. All unset is the shipped
-/// treatment.
+/// The QA treatment overrides: hidden flags kept for
+/// capture-script compatibility. Since wave 0.6.0 (RIF-227)
+/// the shipped treatment is flat and every override resolves
+/// to it, so the flags parse as before but can no longer
+/// raise a surface, widen the ladder, or tint the neutrals.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct TreatmentOverride {
     /// QA hook (--emboss off|subtle|light|medium).
@@ -18,20 +18,12 @@ pub(crate) struct TreatmentOverride {
 }
 
 impl TreatmentOverride {
-    /// The effective treatment for a scheme: the shipped
-    /// treatment with this run's overrides applied.
+    /// The effective treatment for a scheme: always the flat
+    /// shipped treatment (RIF-227). The parsed overrides are
+    /// intentionally unused.
     fn effective(self, dark: bool) -> core::theme::Treatment {
-        let mut treatment = core::theme::Treatment::for_scheme(dark);
-        if let Some(strength) = self.emboss {
-            treatment = treatment.with_strength(strength, dark);
-        }
-        if let Some(ladder_x100) = self.ladder_x100 {
-            treatment.ladder_separation_x100 = ladder_x100;
-        }
-        if let Some(warmth) = self.warmth {
-            treatment.warmth = warmth;
-        }
-        treatment
+        let _ = (self.emboss, self.ladder_x100, self.warmth);
+        core::theme::Treatment::for_scheme(dark)
     }
 }
 
@@ -89,9 +81,6 @@ pub(crate) struct Args {
     /// QA hook (--gallery media|links|docs): open the profile
     /// dock on a gallery section (screenshots).
     pub(crate) gallery: Option<String>,
-    /// QA hooks (--media-hub, --media-hub-search, --media-hub-select):
-    /// open the global media hub overlay (0 closed, 1 open, 2 search, 3 select).
-    pub(crate) media_hub_state: u8,
     /// QA hook (--disappearing): open the profile dock on the
     /// disappearing-messages panel (screenshots).
     pub(crate) disappearing: bool,
@@ -174,6 +163,38 @@ pub(crate) struct Args {
     /// resolution dispatched, so the preview state is captured
     /// once the fake backend answers (screenshots).
     pub(crate) calls_join_link_preview: bool,
+    /// QA hook (--call-link-create): open the Calls panel's
+    /// Create call link dialog (screenshots).
+    pub(crate) call_link_create: bool,
+    /// QA hook (--poll-builder): open the poll builder over
+    /// the selected chat with a seeded draft (screenshots).
+    pub(crate) poll_builder: bool,
+    /// QA hook (--event-builder): open the event builder over
+    /// the selected chat with a seeded draft (screenshots).
+    pub(crate) event_builder: bool,
+    /// QA hook (--location-dialog): open the location dialog
+    /// over the selected chat with a seeded draft
+    /// (screenshots).
+    pub(crate) location_dialog: bool,
+    /// QA hook (--forward-picker): open the forward picker
+    /// over the selected chat's first message (screenshots).
+    pub(crate) forward_picker: bool,
+    /// QA hook (--menu-choice): open the delete-forms choice
+    /// sheet over the selected chat's first message
+    /// (screenshots).
+    pub(crate) menu_choice: bool,
+    /// QA hook (--join-group): open the join-group-via-link
+    /// dialog (screenshots).
+    pub(crate) join_group: bool,
+    /// QA hook (--contact-picker): open the contact-share
+    /// picker over the selected chat (screenshots).
+    pub(crate) contact_picker: bool,
+    /// QA hook (--channel-info): open the channel info dialog
+    /// on the first channel chat (screenshots).
+    pub(crate) channel_info: bool,
+    /// QA hook (--channel-poll): open the channel poll
+    /// composer on the first channel chat (screenshots).
+    pub(crate) channel_poll: bool,
     /// QA hook (--lock-prompt): open the locked-folder code
     /// prompt over the chat list (screenshots).
     pub(crate) lock_prompt: bool,
@@ -297,7 +318,6 @@ impl Args {
             search: None,
             chat_search: None,
             gallery: None,
-            media_hub_state: 0,
             disappearing: false,
             catalog: false,
             own_business_editor: false,
@@ -331,6 +351,16 @@ impl Args {
             calls_picker: false,
             calls_join_link: false,
             calls_join_link_preview: false,
+            call_link_create: false,
+            poll_builder: false,
+            event_builder: false,
+            location_dialog: false,
+            forward_picker: false,
+            menu_choice: false,
+            join_group: false,
+            contact_picker: false,
+            channel_info: false,
+            channel_poll: false,
             lock_prompt: false,
             lock_create: false,
             lock_create_mismatch: false,
@@ -439,6 +469,16 @@ impl Args {
                 }
                 "--calls-join-link" => args.calls_join_link = true,
                 "--calls-join-link-preview" => args.calls_join_link_preview = true,
+                "--call-link-create" => args.call_link_create = true,
+                "--poll-builder" => args.poll_builder = true,
+                "--event-builder" => args.event_builder = true,
+                "--location-dialog" => args.location_dialog = true,
+                "--forward-picker" => args.forward_picker = true,
+                "--menu-choice" => args.menu_choice = true,
+                "--join-group" => args.join_group = true,
+                "--contact-picker" => args.contact_picker = true,
+                "--channel-info" => args.channel_info = true,
+                "--channel-poll" => args.channel_poll = true,
                 "--lock-prompt" => args.lock_prompt = true,
                 "--lock-create" => args.lock_create = true,
                 "--lock-create-mismatch" => args.lock_create_mismatch = true,
@@ -605,9 +645,6 @@ impl Args {
                         i += 1;
                     }
                 }
-                "--media-hub" => args.media_hub_state = 1,
-                "--media-hub-search" => args.media_hub_state = 2,
-                "--media-hub-select" => args.media_hub_state = 3,
                 "--stage" => {
                     // Stage a file in the selected chat's
                     // composer (screenshots).

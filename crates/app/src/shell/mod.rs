@@ -65,11 +65,9 @@ impl eframe::App for App {
         self.draw_titlebar(ui);
         self.paint_resize_borders(&ctx);
         self.step_restore_gate();
-        self.step_theme_fade(&ctx);
         apply_visuals(&ctx, self.shell.tokens);
         // The shared wash helpers read the Motion setting from
         // the frame (they are free functions without App access).
-        crate::anim::publish_motion(&ctx, self.settings.motion);
         // The layout mode follows the window size in the
         // points the width budget spends: below the breakpoint
         // the panes take turns (single-pane), above it they
@@ -241,7 +239,6 @@ impl eframe::App for App {
         if self.bottom_nav_visible() {
             self.draw_bottom_nav(ui);
         }
-        self.paint_screen_fade(&ctx);
         // The account surfaces paint the signed-in user's photo
         // from the same state the profile editor maintains; keep
         // its texture current even while the editor is closed.
@@ -255,7 +252,6 @@ impl eframe::App for App {
         self.draw_status_viewer(&ctx);
         self.draw_photo_viewer(ui);
         self.draw_photo_editor(&ctx);
-        self.draw_media_hub(ui);
         self.draw_call_overlay(&ctx);
         self.draw_invite_picker(&ctx);
         self.draw_link_dialogs(&ctx);
@@ -389,7 +385,6 @@ mod tests {
         app.session.live = None;
         app.session.live_mode = false;
         app.shell.screen = crate::state::Screen::Chats;
-        app.settings.motion = crate::motion::MotionSetting::Off;
         app.shell.account_menu_open = false;
         (app, guard)
     }
@@ -703,28 +698,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(crate::deep_link::inbox_dir(&home));
     }
 
-    /// The media hub overlay, driven through the FULL shell
-    /// frame: at 1180x760 the panel is 1084x688 centred, so
-    /// its header spans y 36..100, the close button centres
-    /// at (1104, 68) and the Docs tab at (590, 68). The hub
-    /// in isolation answers clicks (media_hub_tests); this
-    /// pins the same behaviour with every other shell
-    /// surface drawn around it.
-    #[test]
-    fn media_hub_responds_through_the_full_shell() {
-        let ctx = egui::Context::default();
-        let (mut app, _data_dir_guard) = shell_app(&ctx);
-        let mut time = 0.0;
-        app.open_media_hub();
-        run_empty(&mut app, &ctx, 3, &mut time);
-        assert!(app.panels.media_hub.open, "precondition: the hub is open");
-        click_at(&mut app, &ctx, egui::pos2(590.0, 68.0), &mut time);
-        assert_eq!(
-            app.panels.media_hub.section,
-            crate::state::GallerySection::Docs,
-            "the Docs tab answers through the full shell"
-        );
-        click_at(&mut app, &ctx, egui::pos2(1104.0, 68.0), &mut time);
-        assert!(!app.panels.media_hub.open, "the close button answers through the full shell");
-    }
 }

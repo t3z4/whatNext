@@ -47,7 +47,7 @@ enum Outcome {
 pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
     let t = app.shell.tokens;
     let open = app.services.update.dialog_open;
-    let Some(p) = crate::anim::modal_phase(ctx, "update_dialog", open, app.settings.motion)
+    let Some(p) = crate::anim::modal_phase(ctx, "update_dialog", open)
     else {
         return;
     };

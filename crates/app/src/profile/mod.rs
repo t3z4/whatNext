@@ -24,7 +24,6 @@ pub(crate) mod dock;
 pub(crate) mod gallery;
 pub(crate) mod group_permissions;
 pub(crate) mod identity;
-pub(crate) mod media_hub;
 pub(crate) mod members;
 mod members_panel;
 mod my_profile;

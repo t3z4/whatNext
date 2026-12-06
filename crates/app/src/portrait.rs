@@ -322,7 +322,6 @@ impl App {
     /// its edge.
     pub(crate) fn draw_bottom_nav(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let motion = self.settings.motion;
         let unread = total_unread(&self.chatlist.chats);
         let mut go: Option<Screen> = None;
         let bar = nav_bar_rect(root.ctx().content_rect());
@@ -387,7 +386,7 @@ impl App {
                     ),
                 ];
                 for (index, (screen, tab)) in tabs.into_iter().enumerate() {
-                    if bottom_tab(ui, t, motion, nav_slot(alloc, index), tab) {
+                    if bottom_tab(ui, t, nav_slot(alloc, index), tab) {
                         go = Some(screen);
                     }
                 }
@@ -403,7 +402,6 @@ impl App {
     /// header's compose action opens, never a second flow.
     pub(crate) fn draw_new_chat_fab(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let motion = self.settings.motion;
         let size = FAB_SIZE;
         let rect = fab_rect(root.ctx().content_rect(), size);
         let mut clicked = false;
@@ -417,7 +415,7 @@ impl App {
                 // the allocation never moves, so nothing around
                 // the button shifts while it swells.
                 let pop =
-                    crate::anim::activation_pop(ui, "portrait_fab", false, resp.clicked(), motion);
+                    crate::anim::activation_pop(ui, "portrait_fab", false, resp.clicked());
                 let body = Rect::from_center_size(r.center(), r.size() * pop);
                 paint_fab(ui.painter(), t, body, fill);
                 crate::icons::draw(
@@ -446,7 +444,6 @@ impl App {
     /// the Calls header's new call button opens in the other modes.
     pub(crate) fn draw_calls_fab(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let motion = self.settings.motion;
         let size = FAB_SIZE;
         let rect = fab_rect(root.ctx().content_rect(), size);
         let mut clicked = false;
@@ -464,7 +461,6 @@ impl App {
                     "portrait_calls_fab",
                     false,
                     resp.clicked(),
-                    motion,
                 );
                 let body = Rect::from_center_size(r.center(), r.size() * pop);
                 paint_fab(ui.painter(), t, body, fill);
@@ -495,7 +491,6 @@ impl App {
     /// Add status card's own menu, anchored to the button.
     pub(crate) fn draw_updates_fab(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
-        let motion = self.settings.motion;
         let size = FAB_SIZE;
         let rect = fab_rect(root.ctx().content_rect(), size);
         let mut media = false;
@@ -511,7 +506,6 @@ impl App {
                     "portrait_updates_fab",
                     false,
                     resp.clicked(),
-                    motion,
                 );
                 let body = Rect::from_center_size(r.center(), r.size() * pop);
                 paint_fab(ui.painter(), t, body, fill);
@@ -582,14 +576,12 @@ struct BottomTab<'a> {
 /// badge's language, or the unviewed dot where the tab's
 /// state is a marker, not a count.
 /// Everything is positioned from the slot rect, so a tab can
-/// never drift out of the bar. The icon pops once when the tab
-/// is activated (the switch itself is instant; the pop is
-/// paint-only, at the Motion setting's amplitude). Returns
-/// true on click.
+/// never drift out of the bar. Activation changes the tab's
+/// state directly, with no pop (RIF-164). Returns true on
+/// click.
 fn bottom_tab(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
-    motion: crate::motion::MotionSetting,
     slot: Rect,
     tab: BottomTab<'_>,
 ) -> bool {
@@ -604,7 +596,6 @@ fn bottom_tab(
         ("portrait_tab", key),
         selected,
         selected && clicked,
-        motion,
     );
     let icon_center = Pos2::new(slot.center().x, slot.top() + 26.0);
     let pill = egui::Rect::from_center_size(icon_center, Vec2::new(64.0, 32.0));

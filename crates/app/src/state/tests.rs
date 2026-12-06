@@ -602,14 +602,14 @@ fn stored_language_key_is_honored_as_the_locale_override() {
         "language": "id",
         "motion": "reduced",
     }));
-    assert_eq!(
-        fresh.settings.motion,
-        crate::motion::MotionSetting::Reduced,
-        "known keys in the same document still apply"
-    );
     assert_eq!(crate::i18n::language_override(), Some(crate::i18n::Locale::Id));
     let doc = fresh.settings_json();
     assert_eq!(doc["language"], serde_json::json!("id"), "the choice is written back");
+    // The stale "motion" key rides the same document: the
+    // Motion preference was removed in wave 0.6.0 (RIF-174),
+    // so the loader ignores it without failing and the next
+    // save never writes it back.
+    assert!(doc.get("motion").is_none(), "the retired motion key is never written back");
     // No stored choice: no override, and the document's
     // null reads back as no override too.
     crate::i18n::set_language_override(None);

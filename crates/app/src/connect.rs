@@ -872,7 +872,6 @@ impl App {
             ctx,
             "country_picker",
             self.session.country_picker_open,
-            self.settings.motion,
         ) else {
             return;
         };
@@ -1018,7 +1017,6 @@ impl App {
             &ctx,
             "account_menu",
             self.shell.account_menu_open,
-            self.settings.motion,
         ) else {
             return;
         };

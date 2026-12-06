@@ -8,6 +8,7 @@
 mod avatars;
 mod brand;
 mod buttons;
+mod dialog;
 mod indicators;
 mod inputs;
 mod list_row;
@@ -17,6 +18,7 @@ mod scroll;
 pub use avatars::*;
 pub use brand::*;
 pub use buttons::*;
+pub use dialog::*;
 pub use indicators::*;
 pub use inputs::*;
 pub use list_row::*;

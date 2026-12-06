@@ -38,7 +38,6 @@ impl App {
             root.ctx(),
             "photo_viewer",
             self.media.viewing_photo.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
@@ -440,8 +439,7 @@ impl App {
                                 thumb_rect,
                                 egui::Id::unique(("viewer_thumb", *mid)),
                                 egui::Sense::click(),
-                            )
-                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                            );
                         if resp.clicked() && !current {
                             nav_to = Some(*mid);
                         }
@@ -836,8 +834,7 @@ impl App {
             // seek bar with real positions under it.
             let disc = egui::Rect::from_center_size(frame_rect.center(), egui::Vec2::splat(56.0));
             let resp = ui
-                .interact(disc, egui::Id::unique("video_toggle"), egui::Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                .interact(disc, egui::Id::unique("video_toggle"), egui::Sense::click());
             painter.circle_filled(frame_rect.center(), 28.0, rgb(t.accent));
             crate::icons::draw(
                 &painter,
@@ -875,8 +872,7 @@ impl App {
                     bar.expand2(egui::Vec2::new(0.0, 6.0)),
                     egui::Id::unique("video_seek"),
                     egui::Sense::click_and_drag(),
-                )
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                );
             if !exiting && (bar_resp.clicked() || bar_resp.dragged()) {
                 if let Some(pos) = bar_resp.interact_pointer_pos() {
                     let frac = ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0);
@@ -926,8 +922,7 @@ impl App {
                     );
                     // Clicking the tile retries the fetch.
                     let resp = ui
-                        .interact(frame_rect, egui::Id::unique("video_retry"), egui::Sense::click())
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        .interact(frame_rect, egui::Id::unique("video_retry"), egui::Sense::click());
                     if resp.clicked() && !exiting {
                         retry_clicked = true;
                     }

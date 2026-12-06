@@ -2378,3 +2378,35 @@ impl App {
         self.persist_blocked_chats();
     }
 }
+
+impl App {
+
+    /// Applies the gallery clicks gathered during the dock
+    /// draw (section 25): section switches, photo viewing,
+    /// message location, display fetches.
+    pub(crate) fn apply_gallery_actions(
+        &mut self,
+        gallery_actions: super::gallery::GalleryActions,
+    ) {
+        if gallery_actions.back {
+            self.panels.gallery_section = None;
+        }
+        if let Some(section) = gallery_actions.section {
+            self.panels.gallery_section = Some(section);
+        }
+        if let Some(id) = gallery_actions.view_photo {
+            self.media.viewing_photo = Some(id);
+        }
+        if let Some(id) = gallery_actions.locate {
+            self.conversation.scroll_to_message = Some(id);
+            self.conversation.highlight_message = Some(id);
+            self.conversation.highlight_started = None;
+        }
+        for id in gallery_actions.fetch_photos {
+            self.ensure_photo_fetch(id);
+        }
+        for id in gallery_actions.fetch_stickers {
+            self.ensure_sticker_fetch(id);
+        }
+    }
+}

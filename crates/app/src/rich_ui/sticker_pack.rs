@@ -131,7 +131,6 @@ impl App {
             ctx,
             "sticker_pack_view",
             self.conversation.picker.sticker_pack_view.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
@@ -152,21 +151,8 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
-        // The modal backdrop: WA Web's tinted scrim owns the
-        // pointer while the dialog is up, and a click on it
-        // dismisses, the modal family's dismissal protocol
-        // (the same shape the confirmation modal draws).
-        egui::Area::new(egui::Id::unique("sticker_pack_view_dim"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(egui::Pos2::ZERO)
-            .show(ctx, |ui| {
-                let screen = ui.ctx().content_rect();
-                let resp = ui.allocate_rect(screen, egui::Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_backdrop(t, p));
-                if resp.clicked() && !exiting {
-                    close = true;
-                }
-            });
+        let backdrop_hit = crate::widgets::dialog_backdrop(ctx, "sticker_pack_view", t, p);
+        close |= !exiting && backdrop_hit;
         // The tapped sticker's own texture, when the view came
         // from a bubble and its bytes are decoded.
         let preview = view.message_id.and_then(|id| self.media.textures.get(&id).map(|h| h.id()));
@@ -182,8 +168,11 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
-                show_popup(frame, t, ui, |ui| {
+                show_popup(self.dialog_frame(), t, ui, |ui| {
+                    // The pack grid keeps the wider 400 pt
+                    // content width RIF-227 gave this surface:
+                    // a sticker grid needs the columns, and
+                    // the width is content, not the shell.
                     ui.set_width(400.0);
                     ui.add_enabled_ui(!exiting, |ui| {
                         // Header: the pack's first decoded

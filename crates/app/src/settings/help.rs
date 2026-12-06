@@ -182,7 +182,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "help.about",
                 t,
                 &crate::i18n::t("help_page.about_row"),
@@ -194,7 +193,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "help.github",
                 t,
                 &crate::i18n::t("help_page.group_project"),
@@ -206,7 +204,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "help.whatsapp",
                 t,
                 &crate::i18n::t("help_page.group_whatsapp"),
@@ -236,7 +233,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.version",
                 t,
                 &crate::i18n::t("about_page.version"),
@@ -249,7 +245,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.license",
                 t,
                 &crate::i18n::t("about_page.license"),
@@ -262,7 +257,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.created_by",
                 t,
                 &crate::i18n::t("about_page.created_by"),
@@ -305,7 +299,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "help.contact_us",
                 t,
                 &crate::i18n::t("help_page.contact_us"),
@@ -341,7 +334,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "help.help_center",
                 t,
                 &crate::i18n::t("help_page.help_center"),
@@ -354,7 +346,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "help.privacy_policy",
                 t,
                 &crate::i18n::t("help_page.privacy_policy"),
@@ -389,7 +380,6 @@ impl App {
             super::row_hl_stacked(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "help.github",
                 t,
                 "GitHub",
@@ -400,7 +390,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "help.github",
                 t,
                 "GitHub",
@@ -426,7 +415,6 @@ impl App {
             super::row_hl_stacked(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "help.releases",
                 t,
                 &title,
@@ -437,7 +425,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "help.releases",
                 t,
                 &title,

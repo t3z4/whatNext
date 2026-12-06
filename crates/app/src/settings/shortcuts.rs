@@ -71,7 +71,6 @@ impl App {
                                     ui,
                                     t,
                                     &mut self.settings.settings_highlight,
-                                    self.settings.motion,
                                     &main,
                                 );
                                 ui.add_space(SP_4);
@@ -89,7 +88,6 @@ impl App {
                                     ui,
                                     t,
                                     &mut self.settings.settings_highlight,
-                                    self.settings.motion,
                                     &calls,
                                 );
                             });
@@ -124,12 +122,11 @@ fn shortcut_columns(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     rows: &[&Shortcut],
 ) {
     ui.columns(2, |cols| {
         for (i, shortcut) in rows.iter().enumerate() {
-            shortcut_row(&mut cols[i % 2], t, hl, motion, shortcut);
+            shortcut_row(&mut cols[i % 2], t, hl, shortcut);
         }
     });
 }
@@ -141,7 +138,6 @@ fn shortcut_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     shortcut: &Shortcut,
 ) {
     // The 12 px right inset keeps the key caps clear of the
@@ -151,7 +147,7 @@ fn shortcut_row(
         Vec2::new((ui.available_width() - 12.0).max(0.0), 45.0),
         Sense::hover(),
     );
-    paint_highlight(ui, hl, motion, shortcut.id, rect, t);
+    paint_highlight(ui, hl, shortcut.id, rect, t);
     ui.painter().text(
         Pos2::new(rect.left(), rect.center().y),
         egui::Align2::LEFT_CENTER,

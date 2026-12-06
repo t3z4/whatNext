@@ -22,18 +22,19 @@ pub(crate) use crate::widgets::{
 mod filters;
 mod header;
 mod kebab;
+mod row_menu;
 mod rows;
 
 use filters::{filter_label_key, VerifiedBadgeMemo};
 pub(crate) use filters::{roster_counts, FilterMemo};
 #[cfg(test)]
 use rows::preview_adds_beyond_label;
+use rows::RowPick;
 #[allow(unused_imports)] // chat_preview_display is called from test code only
 pub(crate) use rows::{
     chat_has_parent_line, chat_preview_display, chat_preview_line, chat_row, is_self_chat,
     preview_sender_for_label, self_chat_title, strip_device_part, window_visible,
 };
-use rows::{RowPick, ROW_MENU_MIN_W};
 
 impl App {
     pub(crate) fn draw_chat_list(&mut self, root: &mut egui::Ui) {
@@ -895,9 +896,20 @@ impl App {
                     if resp.clicked() {
                         clicked = Some(chat.id);
                     }
-                    resp.context_menu(|ui| {
-                        row_context_menu(ui, chat, &row_action, t);
-                    });
+                    // A right-click opens the row's context
+                    // menu: the hand-drawn popup in row_menu.rs
+                    // (the stock egui popup cannot carry the
+                    // native menu's width or fill). The popup
+                    // itself is drawn after the list, below.
+                    if resp.secondary_clicked() {
+                        if let Some(anchor) = resp.interact_pointer_pos() {
+                            self.chatlist.row_menu = Some(crate::state::RowMenuState {
+                                chat_id: chat.id,
+                                anchor,
+                                opened_frame: ui.ctx().cumulative_frame_nr(),
+                            });
+                        }
+                    }
                 }
             },
         );
@@ -976,28 +988,35 @@ impl App {
         }
         if self.chatlist.qa_row_menu {
             // QA hook (--row-menu): stage the first chat's row
-            // menu open in a popup area, so the screenshot rig
-            // can capture the surface a right-click opens (the
-            // rig cannot right-click). The body is the row
-            // menu's own, drawn through the same helper the
-            // context menu uses, and a pick here applies
-            // through the same row_action path below.
-            if let Some(chat) = self.chatlist.chats.first().cloned() {
-                egui::Area::new(egui::Id::unique("qa_row_menu"))
-                    .order(egui::Order::Foreground)
-                    .fixed_pos(Pos2::new(84.0, 236.0))
-                    .show(ui.ctx(), |ui| {
-                        crate::theme::popup_frame(t).show(ui, |ui| {
-                            // No fixed width: the staging uses
-                            // the real menu's own width logic,
-                            // which is the ROW_MENU_MIN_W minimum
-                            // inside row_context_menu with the
-                            // content sizing above it, exactly
-                            // what a right-click's context menu
-                            // gets.
-                            row_context_menu(ui, &chat, &row_action, t);
-                        });
-                    });
+            // menu open, so the screenshot rig can capture the
+            // surface a right-click opens (the rig cannot
+            // right-click). It opens the same popup state a
+            // right-click sets, re-asserted every frame (which
+            // also keeps the dismissal exemption live), so the
+            // staged surface is the real one by construction.
+            if let Some(chat) = self.chatlist.chats.first() {
+                self.chatlist.row_menu = Some(crate::state::RowMenuState {
+                    chat_id: chat.id,
+                    anchor: Pos2::new(84.0, 236.0),
+                    opened_frame: ui.ctx().cumulative_frame_nr(),
+                });
+            }
+        }
+        if let Some(open) = self.chatlist.row_menu {
+            // The menu's chat may have left the roster (a
+            // filter change, a delete): a menu whose chat is
+            // gone closes instead of drawing stale rows.
+            match self.chatlist.chats.iter().find(|c| c.id == open.chat_id).cloned() {
+                Some(chat) => {
+                    row_menu::draw_row_menu_popup(
+                        ui.ctx(),
+                        t,
+                        &mut self.chatlist.row_menu,
+                        &chat,
+                        &row_action,
+                    );
+                }
+                None => self.chatlist.row_menu = None,
             }
         }
         if self.chatlist.qa_list_menu {
@@ -1154,86 +1173,6 @@ impl App {
                 });
             }
         });
-    }
-}
-
-/// The chat-row context menu body, in the native S7 set and
-/// order (REPORT section 2.12): View profile, Export as
-/// Markdown, Export as ZIP with media, Pin chat, Lock chat,
-/// Labels, Mute for 8 hours, Mute for 1 week, Mute always,
-/// Mark as unread, Clear chat (red), Delete chat (red).
-/// Text-only rows: the native menu carries no per-row icons.
-/// Pin and Lock keep their state-aware labels (Unpin chat /
-/// Unlock chat on an already pinned or locked chat), the
-/// same toggle wording the rest of the app uses. Mark as
-/// unread is offered only while the chat stands read, as
-/// before. Archive and Favorite are not members of the
-/// native row menu and are gone from it. Favorite stays
-/// reachable from the conversation header menu; Archive's
-/// only remaining door is the ToggleArchive keyboard
-/// shortcut (the filtered Archived view's own rows use this
-/// same menu, so it offers no archive door either). The
-/// body only records the pick in `row_action`; the list
-/// applies it after rendering.
-fn row_context_menu(
-    ui: &mut egui::Ui,
-    chat: &core::model::Chat,
-    row_action: &std::cell::Cell<Option<(u64, RowPick)>>,
-    t: Tokens,
-) {
-    ui.set_min_width(ROW_MENU_MIN_W);
-    if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("conversation.view_profile")).clicked()
-    {
-        row_action.set(Some((chat.id, RowPick::ViewProfile)));
-        ui.close();
-    }
-    let pin_label = if chat.pinned {
-        crate::i18n::t("conversation.unpin")
-    } else {
-        crate::i18n::t("conversation.pin")
-    };
-    if crate::widgets::menu_item_text(ui, t, &pin_label).clicked() {
-        row_action.set(Some((chat.id, RowPick::SetPinned(!chat.pinned))));
-        ui.close();
-    }
-    let lock_label = if chat.locked {
-        crate::i18n::t("conversation.unlock_chat")
-    } else {
-        crate::i18n::t("conversation.lock_chat")
-    };
-    if crate::widgets::menu_item_text(ui, t, &lock_label).clicked() {
-        row_action.set(Some((chat.id, RowPick::SetLocked(!chat.locked))));
-        ui.close();
-    }
-    if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("labels.menu")).clicked() {
-        row_action.set(Some((chat.id, RowPick::LabelPicker)));
-        ui.close();
-    }
-    for (label, choice) in [
-        (crate::i18n::t("conversation.mute_8_hours"), crate::live::MuteChoice::Hours8),
-        (crate::i18n::t("conversation.mute_1_week"), crate::live::MuteChoice::Week),
-        (crate::i18n::t("conversation.mute_always"), crate::live::MuteChoice::Always),
-    ] {
-        if crate::widgets::menu_item_text(ui, t, &label).clicked() {
-            row_action.set(Some((chat.id, RowPick::Mute(choice))));
-            ui.close();
-        }
-    }
-    if chat.unread == 0
-        && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("conversation.mark_unread"))
-            .clicked()
-    {
-        row_action.set(Some((chat.id, RowPick::MarkUnread)));
-        ui.close();
-    }
-    if crate::widgets::menu_item_text_danger(ui, t, &crate::i18n::t("chat.clear_title")).clicked() {
-        row_action.set(Some((chat.id, RowPick::ClearChat)));
-        ui.close();
-    }
-    if crate::widgets::menu_item_text_danger(ui, t, &crate::i18n::t("chat.delete_title")).clicked()
-    {
-        row_action.set(Some((chat.id, RowPick::DeleteChat)));
-        ui.close();
     }
 }
 
@@ -1618,7 +1557,7 @@ impl App {
                         rgb(t.text_secondary),
                         rect.right() - 14.0,
                     );
-                    if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    if row.response.clicked() {
                         open = Some((hit.chat_id, hit.msg_id));
                     }
                 }

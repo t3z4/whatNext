@@ -62,11 +62,7 @@ impl App {
         // Visual openness: the entrance run drives it 0 to 1,
         // the exit run drives it 1 back to 0.
         let picker_p = if self.shell.anim.picker_closing { 1.0 - run_p } else { run_p };
-        let picker_slide = if self.settings.motion.slides() {
-            (1.0 - picker_p) * crate::motion::PICKER_RISE_PX
-        } else {
-            0.0
-        };
+        let picker_slide = (1.0 - picker_p) * crate::motion::PICKER_RISE_PX;
         // The pack list is refreshed when the picker
         // opens and after a pack changes (see
         // `refresh_sticker_packs`), never per frame: the
@@ -356,15 +352,12 @@ impl App {
                         let now = ui.ctx().input(|i| i.time);
                         let pulse = if landed {
                             1.0
-                        } else if !self.settings.motion.fades() {
-                            0.55
                         } else {
                             // The glimmer advances on input
                             // time, and nothing else repaints
                             // while a synced tile waits for its
                             // texture, so the animated branch
-                            // asks for the next frame itself; the
-                            // frozen branch above never does.
+                            // asks for the next frame itself.
                             ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
                             let step = hash.bytes().map(u32::from).sum::<u32>() % 10;
                             0.25 + 0.60 * crate::motion::glimmer_factor(now, -0.1 * f64::from(step))
@@ -513,15 +506,10 @@ impl App {
                                     // step here derives from the sticker
                                     // name so it is stable per tile). A
                                     // failed preview rests at full strength
-                                    // instead, and Motion Off freezes the
-                                    // glimmer at its midpoint, the same
-                                    // stillness WA's reduced-motion rule
-                                    // gives its own glimmer.
+                                    // instead.
                                     let now = ui.ctx().input(|i| i.time);
                                     let pulse = if failed {
                                         1.0
-                                    } else if !self.settings.motion.fades() {
-                                        0.55
                                     } else {
                                         let step = name.bytes().map(u32::from).sum::<u32>() % 10;
                                         let g = crate::motion::glimmer_factor(
@@ -730,7 +718,6 @@ impl App {
             ctx,
             "forward_picker",
             self.conversation.forward_from.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
@@ -738,7 +725,7 @@ impl App {
         let Some(msg_id) = ctx.data(|d| d.get_temp::<u64>(egui::Id::unique("forward_snap"))) else {
             return;
         };
-        let current = self.conversation.forward_source_chat.unwrap_or(self.chatlist.selected_chat);
+        let current = self.chatlist.selected_chat;
         let photos = self.forward_photos(ctx);
         // Each target carries its display title (the self
         // chat's "(You)" form) and its resolved photo.
@@ -759,6 +746,12 @@ impl App {
             .collect();
         let mut chosen: Option<u64> = None;
         let mut close = false;
+        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            close = true;
+        }
+        if crate::widgets::dialog_backdrop(ctx, "forward_picker", t, fwd_p) && !exiting {
+            close = true;
+        }
         egui::Area::new(egui::Id::unique("forward_picker"))
             .pivot(Align2::CENTER_CENTER)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -767,13 +760,11 @@ impl App {
                 if fwd_p < 0.999 {
                     ui.set_opacity(fwd_p);
                 }
-                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
-                    ui.set_width(260.0);
+                show_popup(self.dialog_frame(), self.shell.tokens, ui, |ui| {
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
-                        ui.label(
-                            RichText::new(crate::i18n::t("forward.title")).size(12.0).strong(),
-                        );
-                        ui.add_space(SP_1);
+                        crate::widgets::dialog_title(ui, &crate::i18n::t("forward.title"));
+                        ui.add_space(SP_2);
                         crate::widgets::show_scroll_area(
                             ui,
                             "forward_targets",
@@ -846,18 +837,6 @@ impl App {
                                 }
                             },
                         );
-                        crate::widgets::soft_separator(ui, t);
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::X),
-                            &crate::i18n::t("common.cancel"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            close = true;
-                        }
                     });
                 });
             });
@@ -868,16 +847,11 @@ impl App {
             fwd_p,
         );
         if let Some(target) = chosen {
-            if current == self.chatlist.selected_chat {
-                self.do_forward(msg_id, target);
-            } else {
-                self.do_forward_from(msg_id, target, current);
-            }
+            self.do_forward(msg_id, target);
             close = true;
         }
         if close {
             self.conversation.forward_from = None;
-            self.conversation.forward_source_chat = None;
         }
     }
 
@@ -1259,7 +1233,6 @@ mod tests {
         let mut app = App::new(Args::for_test(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        app.settings.motion = crate::motion::MotionSetting::Off;
         app.chatlist.chats = core::model::demo_chats();
         app.chatlist.selected_chat = 1;
         app

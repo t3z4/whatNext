@@ -11,17 +11,16 @@ use whatsapp_rust::prelude::MessageField;
 type Stub = wa::web_message_info::StubType;
 
 #[test]
-fn encryption_stubs_carry_the_native_wording() {
+fn encryption_stubs_carry_the_short_owner_form() {
+    // The owner's order (7 Dec 2026): the encryption notice
+    // is one short line, a deliberate deviation from the
+    // native long text the stub wording otherwise follows.
     let (kind, body) = notice_for_stub(Stub::E2eEncrypted, None).expect("e2e stub maps");
     assert_eq!(kind, LiveNoticeKind::Encryption);
-    assert_eq!(
-        body,
-        "Messages and calls are end-to-end encrypted. Only people in this chat can read, \
-         listen to, or share them. Click to learn more"
-    );
+    assert_eq!(body, "Messages and calls are end-to-end encrypted.");
     let (kind, body) = notice_for_stub(Stub::E2eEncryptedNow, None).expect("e2e-now stub maps");
     assert_eq!(kind, LiveNoticeKind::Encryption);
-    assert!(body.starts_with("Messages and calls are now end-to-end encrypted."));
+    assert_eq!(body, "Messages and calls are now end-to-end encrypted.");
 }
 
 #[test]

@@ -1534,7 +1534,7 @@ impl crate::state::App {
             s.channel_infos.get(jid).cloned()
         });
         crate::channel_admin::seed_channel_edit_form(self, chat_id, meta.as_ref());
-        let mut close = false;
+        let mut close = crate::widgets::dialog_dismissed(ctx, "channel_info", t);
         let mut copy_invite: Option<String> = None;
         let mut admin_picks = crate::channel_admin::ChannelAdminPicks::default();
         egui::Window::new(crate::i18n::t("channels.info_title"))
@@ -1542,9 +1542,9 @@ impl crate::state::App {
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .frame(crate::theme::popup_frame(t))
+            .frame(crate::widgets::dialog_frame(t))
             .show(ctx, |ui| {
-                ui.set_width(300.0);
+                ui.set_width(crate::widgets::dialog_content_width(ctx));
                 let name = meta
                     .as_ref()
                     .map(|m| m.name.clone())
@@ -1663,13 +1663,17 @@ impl crate::state::App {
         let t = self.tokens();
         let mut send = false;
         let mut cancel = false;
+        cancel |= crate::widgets::dialog_dismissed(ctx, "channel_poll", t);
         egui::Window::new(crate::i18n::t("channels.poll_title"))
+            .title_bar(false)
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .frame(crate::theme::popup_frame(t))
+            .frame(crate::widgets::dialog_frame(t))
             .show(ctx, |ui| {
-                ui.set_width(300.0);
+                ui.set_width(crate::widgets::dialog_content_width(ctx));
+                crate::widgets::dialog_title(ui, &crate::i18n::t("channels.poll_title"));
+                ui.add_space(SP_2);
                 let field_w = ui.available_width().max(120.0);
                 crate::widgets::text_field(
                     ui,
@@ -1685,10 +1689,13 @@ impl crate::state::App {
                 // centred on the 480 height, which pushed the
                 // action row below the bottom edge.
                 // The cap follows the same derivation: the
-                // screen height minus the frame, the question
-                // field, the add row, the toggle and the action
-                // row (280 px at the 480 minimum height).
-                let options_max = (ui.ctx().content_rect().height() - 200.0).max(120.0);
+                // screen height minus the dialog frame, the
+                // title row, the question field, the add row,
+                // the toggle and the action row (about 350 px
+                // of chrome at the 480 minimum height, the
+                // dialog shell's taller frame and title
+                // included).
+                let options_max = (ui.ctx().content_rect().height() - 272.0).max(120.0);
                 egui::ScrollArea::vertical().max_height(options_max).show(ui, |ui| {
                     for (i, opt) in self.panels.channel_poll_options.iter_mut().enumerate() {
                         ui.horizontal(|ui| {
@@ -1722,29 +1729,15 @@ impl crate::state::App {
                     &mut self.panels.channel_poll_multiple,
                     crate::i18n::t("channels.poll_multiple"),
                 );
-                ui.add_space(SP_3);
-                ui.horizontal(|ui| {
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("common.cancel"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        cancel = true;
-                    }
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("channels.poll_send"),
-                        crate::widgets::Btn::Primary,
-                    )
-                    .clicked()
-                    {
-                        send = true;
-                    }
-                });
+                let (c, s) = crate::widgets::dialog_actions(
+                    ui,
+                    t,
+                    &crate::i18n::t("common.cancel"),
+                    &crate::i18n::t("channels.poll_send"),
+                    crate::widgets::Btn::Primary,
+                );
+                cancel |= c;
+                send |= s;
             });
         if cancel {
             self.panels.channel_poll_for = None;

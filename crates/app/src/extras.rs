@@ -308,9 +308,10 @@ impl App {
             self.session.blocked_chats =
                 blocked.iter().filter_map(serde_json::Value::as_u64).collect();
         }
-        if let Some(m) = v["motion"].as_str() {
-            self.settings.motion = crate::motion::MotionSetting::from_str_or_full(m);
-        }
+        // No "motion" read here: the Motion preference was
+        // removed in wave 0.6.0 (RIF-174); a stored key from
+        // older builds is ignored by the loader and scrubbed
+        // on the next save, like every retired key.
         // The stored language choice is the locale override.
         crate::i18n::note_settings_language(&v["language"]);
         if let Some(u) = v["update_last_check"].as_u64() {
@@ -453,7 +454,9 @@ impl App {
             // Omitting the field also scrubs
             // the legacy copy older builds wrote, on the next
             // save.
-            "motion": self.settings.motion.as_str(),
+            // No "motion" here: the preference was removed in
+            // wave 0.6.0 (RIF-174); omitting the key scrubs the
+            // stored copy older builds wrote, on the next save.
             "language": crate::i18n::language_override().map(|l| l.code()),
             // No "list_panel_width" here: the panel width is
             // fixed, so there is no split position to write;
