@@ -348,4 +348,3 @@ pub(crate) fn apply_channel_dock_out(
             Some(UiConfirm::UnfollowChannel { chat_id: chat.id, name: chat.title.clone() });
     }
 }
-
