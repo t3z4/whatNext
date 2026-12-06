@@ -385,6 +385,20 @@ change.
    for the panel state; the matrix gains a row only when the
    panel is a user-facing feature in its own right.
 
+## Companion: platform-backed ceremony features
+
+One family of slices has its own companion document: features
+where the protocol library stops at a boundary and the app
+must run an OS or hardware ceremony (a WebAuthn passkey check
+is the landed instance), then hand the ceremony's result back
+across the contract. `docs/PLATFORM-FEATURES.md` codifies that
+pattern layer by layer from the passkey slice: the ceremony
+seam and its traits, the per-platform adapter rule, the fake's
+gate fixture and its demo env toggle, the session-side state
+and settle path, and the per-layer tests. Build a ceremony
+feature from that document; build everything else from the
+slice above.
+
 ## Preflight, gate, evidence, review
 
 Setup and the fast loop come first (`scripts/setup.sh`,
