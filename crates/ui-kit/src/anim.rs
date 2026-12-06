@@ -317,6 +317,11 @@ fn phase_run(
         }
         (false, None) => (None, 0.0),
         (false, Some(a)) if a.phase != PopupPhase::Exiting => {
+            // A transition starting schedules its next frame
+            // like a transition already in flight does: without
+            // it the popup can sit at full opacity until some
+            // unrelated repaint happens.
+            ctx.request_repaint_after(Duration::from_millis(16));
             let p = current(a);
             (Some(PopupAnim { phase: PopupPhase::Exiting, start: now, from: p }), p)
         }

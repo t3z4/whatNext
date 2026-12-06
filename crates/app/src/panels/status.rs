@@ -4050,7 +4050,9 @@ mod tests {
     /// own. This catches a timer that advances only when the
     /// harness drives frames by hand: without a repaint
     /// request on the advance frame, the loop stalls with
-    /// the run still open.
+    /// the run still open, and without one on the exit's
+    /// first frame, the run closes in state but stays
+    /// painted on screen.
     #[test]
     fn viewer_timer_advances_on_repaint_requests_alone() {
         let ctx = egui::Context::default();
@@ -4060,6 +4062,7 @@ mod tests {
         app.open_status_viewer(Some(SARAH.to_owned()), false, 0);
         let mut time = 0.05f64;
         let mut frames = 0;
+        let mut last_painted: Vec<String> = Vec::new();
         while time < 30.0 && frames < 10_000 {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1180.0, 760.0))),
@@ -4071,25 +4074,33 @@ mod tests {
             });
             out.textures_delta.clear();
             frames += 1;
-            if app.panels.updates.viewer.is_none() {
-                break;
-            }
+            last_painted = painted_texts(&out.shapes);
             let delay = out
                 .viewport_output
                 .values()
                 .map(|viewport| viewport.repaint_delay)
                 .min()
                 .unwrap_or(std::time::Duration::MAX);
-            assert_ne!(
-                delay,
-                std::time::Duration::MAX,
+            assert!(
+                app.panels.updates.viewer.is_none()
+                    || delay != std::time::Duration::MAX,
                 "frame {frames} at {time:.2}s asked for no repaint, the live loop stalls here"
             );
+            if delay == std::time::Duration::MAX {
+                // Nothing asked for another frame: the live
+                // loop goes idle here, so this is the last
+                // frame it would ever paint.
+                break;
+            }
             time += delay.as_secs_f64().max(0.016);
         }
         assert!(
             app.panels.updates.viewer.is_none(),
             "the run did not close on repaint requests alone after {frames} frames"
+        );
+        assert!(
+            !last_painted.iter().any(|text| text == "one" || text == "two"),
+            "the last painted frame still shows a status after the run closed: {last_painted:?}"
         );
     }
 
