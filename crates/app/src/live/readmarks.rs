@@ -18,17 +18,27 @@ use super::*;
 /// contract: the read really happened here, only the sync
 /// failed, and the app shows the notice). Demo mode
 /// applies the same local change with no command behind
-/// it.
+/// it. A live chat whose JID the session map does not
+/// know is not marked at all: there is no patch to send,
+/// and a local-only mark would silently diverge from
+/// the account's other devices.
 pub(crate) fn mark_chat_read(app: &mut crate::state::App, chat_id: u64) {
     // Dispatch first, the mark_chat_unread order: the
     // badge change below persists through the archive,
     // while the failure event can only answer a command
     // that left.
     if app.session.live.is_some() {
-        if let Some(jid) = app.live_jid(chat_id) {
-            if !app.send_backend_outcome(BackendCommand::MarkChatRead { chat_jid: jid }) {
-                return;
-            }
+        // A live chat with no JID in the session map has
+        // nothing to dispatch against: following the
+        // delete_chat contract for the same case, the mark
+        // does not happen at all instead of silently
+        // becoming a local-only mark the account's other
+        // devices never hear about.
+        let Some(jid) = app.live_jid(chat_id) else {
+            return;
+        };
+        if !app.send_backend_outcome(BackendCommand::MarkChatRead { chat_jid: jid }) {
+            return;
         }
     }
     app.apply_chat_read_changed(chat_id, true, 0);
