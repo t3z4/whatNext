@@ -84,6 +84,7 @@ pub const FORM_CONTROL_W: f32 = 300.0;
 /// The width a form control may actually take in this row: the
 /// kit width, or what the row offers when that is less, so a
 /// fixed-width control never runs past the row's right edge.
+#[cfg(test)]
 fn form_control_w_for(avail: f32) -> f32 {
     FORM_CONTROL_W.min(avail)
 }
