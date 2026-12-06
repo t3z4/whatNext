@@ -153,6 +153,38 @@ pub fn menu_item_icon_tinted(
     menu_item_row(ui, t, Some((icon, color)), label, None, false)
 }
 
+/// A popup menu row with no icon at all: the label starts at
+/// the row's text inset, with no gutter reserved for a glyph.
+/// Other menus (message rows, header overflow) use this form.
+/// The chat-row menu does NOT: every native S7 row carries an
+/// icon, so its rows use [`menu_item_context`] instead.
+pub fn menu_item_text(ui: &mut egui::Ui, t: Tokens, label: &str) -> egui::Response {
+    menu_item_text_row(ui, t, label, false)
+}
+
+/// Like [`menu_item_text`], with the label in the danger
+/// colour: the destructive tail of a text-only menu.
+pub fn menu_item_text_danger(ui: &mut egui::Ui, t: Tokens, label: &str) -> egui::Response {
+    menu_item_text_row(ui, t, label, true)
+}
+
+fn menu_item_text_row(ui: &mut egui::Ui, t: Tokens, label: &str, danger: bool) -> egui::Response {
+    // Text inset 16 on the left, the same again on the right.
+    let content_w = 32.0 + text_w(ui, label, crate::theme::medium(12.0));
+    let width = menu_row_width(ui, content_w, MENU_MAX_W);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 32.0), menu_sense(ui));
+    menu_wash(ui, t, rect, &resp, label);
+    paint_row_label(
+        ui,
+        rect,
+        rect.left() + 16.0,
+        (width - 32.0).max(0.0),
+        label,
+        if danger { t.danger } else { t.text_primary },
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
 /// One row of the chat-row context menu, at the native menu's
 /// own metrics (owner frame S7, measured): a 41 pt row, a 20 pt
 /// icon centred 30 pt from the menu's left edge, and the label
