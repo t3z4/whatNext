@@ -152,9 +152,17 @@ sums_order=""
 while IFS= read -r name; do
     name="$(printf '%s' "$name" | sed "s/@VERSION@/$version/")"
     case "$name" in
-        whatNext-linux-arm64)
-            [ "$host_asset" = "whatNext-linux-arm64" ] && sums_order="$sums_order $name" ;;
-        whatNext-linux-x86_64|whatNext-linux-x86_64.rpm|whatnext_*_amd64.deb)
+        whatNext-linux-x86_64)
+            # The Linux binary slot in the canonical order:
+            # on an arm64 host the nightly-style arm64 asset
+            # takes this slot (the stable set has no Linux
+            # arm64 asset; see the report note).
+            if [ "$host_asset" = "whatNext-linux-arm64" ]; then
+                sums_order="$sums_order $host_asset"
+            elif [ -f "$out/release/$name" ]; then
+                sums_order="$sums_order $name"
+            fi ;;
+        whatNext-linux-x86_64.rpm|whatnext_*_amd64.deb)
             [ -f "$out/release/$name" ] && sums_order="$sums_order $name" ;;
         whatNext-windows*|whatNext-Setup.exe|whatNext-macos-arm64*)
             : "not staged on this host" ;;
