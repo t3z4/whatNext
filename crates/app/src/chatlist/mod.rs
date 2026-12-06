@@ -1262,8 +1262,27 @@ pub(crate) fn search_snippet(body: &str, query: &str) -> String {
         return crate::widgets::truncate_chars(&flat, 90);
     };
     let chars: Vec<char> = flat.chars().collect();
-    let match_at = lower[..byte_pos].chars().count();
-    let match_len = needle.chars().count();
+    // The window counts characters of the original string,
+    // but the match is located in the lowercased copy, whose
+    // character count runs ahead of the original wherever a
+    // character's lowercase expands (U+0130 lowercases to
+    // 'i' plus a combining dot above). Map every lowercased
+    // character back to the original character it came from
+    // so the two counts translate exactly. Per-char lowercase
+    // counts are the counts the whole-string lowercase
+    // produces: the only context-sensitive default mapping,
+    // the Greek final sigma, is one character either way.
+    let origin: Vec<usize> = flat
+        .chars()
+        .enumerate()
+        .flat_map(|(index, c)| std::iter::repeat_n(index, c.to_lowercase().count()))
+        .collect();
+    let lower_at = lower[..byte_pos].chars().count();
+    let match_at = origin.get(lower_at).copied().unwrap_or(0);
+    let match_len = match needle.chars().count() {
+        0 => 0,
+        n => origin.get(lower_at + n - 1).map(|last| last + 1 - match_at).unwrap_or(n),
+    };
     let start = match_at.saturating_sub(24);
     let end = (match_at + match_len + 56).min(chars.len());
     // The window edges are char counts; turn them into byte
