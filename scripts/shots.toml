@@ -100,6 +100,13 @@ args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "3"]
 notes = "The open conversation located at its third message (the search-jump locate)."
 
 [[scenario]]
+name = "conversation-media-quote"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "24"]
+notes = "The open conversation located at the photo-quote reply (message 24), with the video quote just below it: the media-quote thumbnails in frame."
+
+[[scenario]]
 name = "conversation-draft"
 group = "conversation"
 mode = "demo"
