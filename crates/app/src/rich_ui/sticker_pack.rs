@@ -314,8 +314,7 @@ impl App {
                                             {
                                                 missing.push(path.clone());
                                             }
-                                            let highlighted =
-                                                view.highlight.as_ref() == Some(path);
+                                            let highlighted = view.highlight.as_ref() == Some(path);
                                             let clicked = tile_add(ui, t, |ui| {
                                                 let resp = match texture_id {
                                                     Some(id) => ui.add(egui::Button::image(
@@ -325,11 +324,10 @@ impl App {
                                                         ),
                                                     )),
                                                     None => {
-                                                        let (rect, resp) =
-                                                            ui.allocate_exact_size(
-                                                                Vec2::new(52.0, 52.0),
-                                                                egui::Sense::click(),
-                                                            );
+                                                        let (rect, resp) = ui.allocate_exact_size(
+                                                            Vec2::new(52.0, 52.0),
+                                                            egui::Sense::click(),
+                                                        );
                                                         ui.painter().rect_filled(
                                                             rect,
                                                             CornerRadius::same(8),
@@ -349,10 +347,7 @@ impl App {
                                                     ui.painter().rect_stroke(
                                                         resp.rect.expand(2.0),
                                                         CornerRadius::same(10),
-                                                        egui::Stroke::new(
-                                                            2.0,
-                                                            rgb(t.accent),
-                                                        ),
+                                                        egui::Stroke::new(2.0, rgb(t.accent)),
                                                         egui::StrokeKind::Outside,
                                                     );
                                                 }
