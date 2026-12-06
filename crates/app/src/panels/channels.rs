@@ -221,6 +221,23 @@ impl App {
                 }
             }
         }
+        self.channels_request_directory();
+    }
+
+    /// The directory ask the discovery surfaces share:
+    /// while no directory answer is in flight, ask for the
+    /// recommended feed; the answer (or its failure) clears
+    /// the latch, so a later show may ask again and the
+    /// first show never asks twice.
+    pub(crate) fn channels_request_directory(&mut self) {
+        if self.session.live_mode {
+            let ask = self.session.live.as_ref().is_some_and(|s| !s.channel_directory_requested);
+            if ask && self.send_backend_outcome(BackendCommand::FetchChannelDirectory) {
+                if let Some(session) = &mut self.session.live {
+                    session.channel_directory_requested = true;
+                }
+            }
+        }
     }
 
     /// The portrait Updates surface's Channels section: the
@@ -231,9 +248,8 @@ impl App {
     /// the surface's one search text: it filters the
     /// followed rows by title, and while it is non-empty
     /// the discovery block gives way to the matching
-    /// suggestions (the only directory data the client
-    /// carries), so the one field searches the whole
-    /// section.
+    /// suggestions (the directory data the client carries),
+    /// so the one field searches the whole section.
     pub(crate) fn channels_section(&mut self, ui: &mut egui::Ui, query: &str) {
         let t = self.tokens();
         ui.label(
@@ -323,7 +339,6 @@ impl App {
         }
         (clicked, row_pick)
     }
-
 }
 
 /// A followed channel row's context menu (Open, Channel
@@ -364,19 +379,12 @@ fn channel_row_menu(
     }
     if live {
         let muted = meta.is_some_and(|m| m.muted);
-        let mute_label = if muted {
-            crate::i18n::t("channels.unmute")
-        } else {
-            crate::i18n::t("channels.mute")
-        };
+        let mute_label =
+            if muted { crate::i18n::t("channels.unmute") } else { crate::i18n::t("channels.mute") };
         if crate::widgets::menu_item_icon(
             ui,
             t,
-            Some(if muted {
-                crate::icons::Icon::Bell
-            } else {
-                crate::icons::Icon::BellOff
-            }),
+            Some(if muted { crate::icons::Icon::Bell } else { crate::icons::Icon::BellOff }),
             &mute_label,
             None,
         )
@@ -534,36 +542,36 @@ impl App {
         }
     }
 
-    /// The channels the session knows but the account does
-    /// not follow: the discovery surfaces' suggested rows.
-    /// Only metadata the backend actually reported counts
-    /// (Guest-role entries in the channel metadata); the
-    /// backend contract has no channel directory feed, so
-    /// nothing else can be offered honestly. Ordered by
-    /// follower count, the only ranking signal the metadata
-    /// carries.
+    /// The channels the discovery surfaces offer: the
+    /// directory the backend reported (the recommended
+    /// feed) merged with the Guest-role metadata the
+    /// session holds (invite lookups land there), minus
+    /// every channel the account already follows: a
+    /// non-Guest role in the metadata is the follow state
+    /// of record, and a followed channel never shows as a
+    /// suggestion with a Follow pill. Only metadata the
+    /// backend actually reported counts; nothing is
+    /// invented. Ordered by follower count, the ranking
+    /// signal the metadata carries.
     pub(crate) fn channel_suggestions(&self) -> Vec<backend::LiveChannel> {
-        let mut out: Vec<backend::LiveChannel> = self
-            .session
-            .live
-            .as_ref()
-            .map(|s| {
-                s.channel_meta
-                    .values()
-                    .filter(|c| c.role == backend::LiveChannelRole::Guest)
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
+        let Some(session) = &self.session.live else {
+            return Vec::new();
+        };
+        let mut out: Vec<backend::LiveChannel> = Vec::new();
+        for channel in session.channel_directory.iter().chain(session.channel_meta.values()) {
+            let followed = session
+                .channel_meta
+                .get(&channel.jid)
+                .is_some_and(|meta| meta.role != backend::LiveChannelRole::Guest);
+            if followed || out.iter().any(|seen| seen.jid == channel.jid) {
+                continue;
+            }
+            out.push(channel.clone());
+        }
         out.sort_by_key(|c| std::cmp::Reverse(c.followers));
         out
     }
 
-    /// Opens the Find channels page: in live mode it asks
-    /// for the channel list again and the page shows its
-    /// skeleton rows until the answer lands (the timeout
-    /// fallback covers a backend that never answers); in
-    /// demo mode there is nothing to load.
     /// Sends a channel follow, at most one in flight per
     /// channel: until the follow outcome lands, the metadata
     /// still shows the channel as a Guest, so a repeat from
@@ -576,12 +584,18 @@ impl App {
         self.send_backend(BackendCommand::FollowChannel { jid });
     }
 
+    /// Opens the Find channels page: in live mode it asks
+    /// for the directory (a fresh ask whenever no answer is
+    /// in flight) and the page shows its skeleton rows until
+    /// the answer lands (the timeout fallback covers a
+    /// backend that never answers); in demo mode there is
+    /// nothing to load.
     fn open_channel_find_page(&mut self) {
         self.panels.channel_find_page_open = true;
         self.panels.channel_find_opened_at = Some(std::time::Instant::now());
         if self.session.live_mode {
             self.panels.channel_find_loading = true;
-            self.send_backend(BackendCommand::FetchChannels);
+            self.channels_request_directory();
         } else {
             self.panels.channel_find_loading = false;
         }
@@ -762,16 +776,15 @@ impl App {
     /// the left panel. A back chevron and the page title,
     /// the filter icon at the right (its menu carries WA
     /// Web's directory filter set with the native labels),
-    /// the search pill, and the results. While the channel
-    /// list answer the page asked for on open is
-    /// outstanding it shows the native skeleton rows;
-    /// afterwards it shows the found card when an invite
-    /// lookup has landed one, and the suggested rows,
-    /// filtered by the search text and ordered by the active
-    /// filter. Any non-empty search text also offers the
-    /// invite lookup for that text below the rows (the app's
-    /// real discovery mechanism: the backend has no
-    /// directory feed).
+    /// the search pill, and the results. While the directory
+    /// answer the page asked for on open is outstanding it
+    /// shows the native skeleton rows; afterwards it shows
+    /// the found card when an invite lookup has landed one,
+    /// and the suggested rows, filtered by the search text
+    /// and ordered by the active filter. Any non-empty
+    /// search text also offers the invite lookup for that
+    /// text below the rows, for channels the directory does
+    /// not carry.
     pub(crate) fn draw_channel_find_page(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         if self.panels.channel_find_loading {
@@ -907,9 +920,7 @@ impl App {
                         // sorts last). The remaining native
                         // filters are not selectable (see
                         // ChannelFindFilter::supported).
-                        if self.panels.channel_find_filter
-                            == crate::state::ChannelFindFilter::New
-                        {
+                        if self.panels.channel_find_filter == crate::state::ChannelFindFilter::New {
                             results.sort_by_key(|c| std::cmp::Reverse(c.created_at));
                         }
                         for channel in &results {
