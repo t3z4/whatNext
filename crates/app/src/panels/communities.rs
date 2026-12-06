@@ -1404,6 +1404,7 @@ impl App {
                 parent_id: announcement_id,
                 address,
                 name,
+                group: community.name.clone(),
             });
         }
         if intents.deactivate {

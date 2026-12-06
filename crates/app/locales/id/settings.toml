@@ -164,7 +164,6 @@
 "privacy.status_shared_count" = "Hanya bagikan kepada {count} kontak"
 "privacy.blocked_none_value" = "Tidak ada"
 "privacy.exceptions_title" = "Ganti daftar pengecualian?"
-"privacy.exceptions_body" = "{name} diatur ke \"Kontak saya kecuali…\", dengan daftar orang yang dipilih di telepon Anda. Mengubahnya di sini akan mengganti daftar tersebut dengan audiens biasa, dan whatNext tidak dapat memulihkan daftar itu."
 "privacy.exceptions_confirm" = "Ganti"
 
 # ---- settings: storage ----

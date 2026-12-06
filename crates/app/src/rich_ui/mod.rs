@@ -374,21 +374,6 @@ impl App {
         }
     }
 
-    /// Parks a message deletion in the house confirmation
-    /// modal: the context menu's single-form delete rows ask
-    /// here, and only the modal's confirm button performs the
-    /// deletion, so the click that asked can never be the
-    /// click that fires it. (The both-forms case never lands
-    /// here: its choice dialog performs the picked form
-    /// itself, like the official client's delete dialog.)
-    pub(crate) fn request_delete_message(&mut self, msg_id: u64, everyone: bool) {
-        self.shell.ui_confirm = Some(if everyone {
-            UiConfirm::DeleteMessageEveryone { msg_id }
-        } else {
-            UiConfirm::DeleteMessageForMe { msg_id }
-        });
-    }
-
     /// Deletes one of my messages for everyone (local state +
     /// backend command; the backend's library limitation is
     /// surfaced as an event, not hidden).
@@ -1015,24 +1000,25 @@ impl App {
             return;
         };
         let (title, body, confirm_label) = match &confirm {
-            UiConfirm::RemoveMember { name, .. } => (
-                crate::i18n::t("profile.remove_member_title"),
-                crate::i18n::tf("profile.remove_member_body", "name", name),
+            UiConfirm::RemoveMember { name, group, .. } => (
+                crate::i18n::tf("profile.remove_member_title", "name", name)
+                    .replace("{group}", group),
+                String::new(),
                 crate::i18n::t("common.remove"),
             ),
-            UiConfirm::RemoveGroupPhoto { name, .. } => (
+            UiConfirm::RemoveGroupPhoto { .. } => (
                 crate::i18n::t("profile.remove_group_photo_title"),
-                crate::i18n::tf("profile.remove_group_photo_body", "name", name),
+                String::new(),
                 crate::i18n::t("common.remove"),
             ),
             UiConfirm::LeaveGroup { name, .. } => (
-                crate::i18n::t("profile.leave_group"),
-                crate::i18n::tf("profile.leave_group_body", "name", name),
-                crate::i18n::t("profile.leave_group"),
+                crate::i18n::tf("profile.leave_group_title", "name", name),
+                crate::i18n::t("profile.leave_group_body"),
+                crate::i18n::t("profile.exit_confirm"),
             ),
-            UiConfirm::ReplaceExceptionList { label, .. } => (
+            UiConfirm::ReplaceExceptionList { .. } => (
                 crate::i18n::t("privacy.exceptions_title"),
-                crate::i18n::tf("privacy.exceptions_body", "name", label),
+                String::new(),
                 crate::i18n::t("privacy.exceptions_confirm"),
             ),
             UiConfirm::LogOut => (
@@ -1047,19 +1033,20 @@ impl App {
             ),
             UiConfirm::RemoveContact { name, .. } => contact_confirm::remove_contact_texts(name),
             UiConfirm::UnlinkCommunityGroup { name, .. } => (
-                crate::i18n::t("community.unlink_title"),
-                crate::i18n::tf("community.unlink_body", "name", name),
+                crate::i18n::tf("community.unlink_title", "name", name),
+                String::new(),
                 crate::i18n::t("community.unlink_confirm"),
             ),
-            UiConfirm::RemoveCommunityMember { name, .. } => (
-                crate::i18n::t("community.remove_member_title"),
-                crate::i18n::tf("community.remove_member_body", "name", name),
+            UiConfirm::RemoveCommunityMember { name, group, .. } => (
+                crate::i18n::tf("community.remove_member_title", "name", name)
+                    .replace("{group}", group),
+                String::new(),
                 crate::i18n::t("common.remove"),
             ),
             UiConfirm::DeactivateCommunity { name, .. } => (
-                crate::i18n::t("community.deactivate_title"),
-                crate::i18n::tf("community.deactivate_body", "name", name),
-                crate::i18n::t("community.deactivate"),
+                crate::i18n::tf("community.deactivate_title", "name", name),
+                crate::i18n::t("community.deactivate_body"),
+                crate::i18n::t("community.deactivate_confirm"),
             ),
             UiConfirm::ReportSpam { name, .. } => (
                 crate::i18n::t("chat.report_title"),
@@ -1071,9 +1058,9 @@ impl App {
                 crate::i18n::tf("group.report_admins_body", "name", name),
                 crate::i18n::t("group.report_admins_confirm"),
             ),
-            UiConfirm::DeleteStickerPack { name, .. } => (
+            UiConfirm::DeleteStickerPack { .. } => (
                 crate::i18n::t("stickers.delete_pack_title"),
-                crate::i18n::tf("stickers.delete_pack_body", "name", name),
+                String::new(),
                 crate::i18n::t("common.delete"),
             ),
             UiConfirm::DeleteStatus { .. } => (
@@ -1081,24 +1068,14 @@ impl App {
                 crate::i18n::t("updates.delete_body"),
                 crate::i18n::t("common.delete"),
             ),
-            UiConfirm::DeleteMessageEveryone { .. } => (
-                crate::i18n::t("chat.delete_message_everyone_title"),
-                crate::i18n::t("chat.delete_message_everyone_body"),
-                crate::i18n::t("common.delete"),
-            ),
-            UiConfirm::DeleteMessageForMe { .. } => (
-                crate::i18n::t("chat.delete_message_for_me_title"),
-                crate::i18n::t("chat.delete_message_for_me_body"),
-                crate::i18n::t("common.delete"),
-            ),
-            UiConfirm::DeleteLabel { name, .. } => (
+            UiConfirm::DeleteLabel { .. } => (
                 crate::i18n::t("labels.delete_title"),
-                crate::i18n::tf("labels.delete_body", "name", name),
+                String::new(),
                 crate::i18n::t("common.delete"),
             ),
-            UiConfirm::CancelEvent { name, .. } => (
+            UiConfirm::CancelEvent { .. } => (
                 crate::i18n::t("event.cancel_title"),
-                crate::i18n::tf("event.cancel_body", "name", name),
+                String::new(),
                 crate::i18n::t("event.cancel_confirm"),
             ),
             _ => channel_confirm::pre_confirm_text(&confirm).unwrap(),
@@ -1148,8 +1125,14 @@ impl App {
                     ui.set_width(352.0);
                     ui.add_enabled_ui(!exiting, |ui| {
                         ui.label(RichText::new(&title).size(20.0).strong());
-                        ui.add_space(SP_2);
-                        ui.label(RichText::new(&body).size(15.0).color(rgb(t.text_secondary)));
+                        if !body.is_empty() {
+                            // Dialogs whose native form carries
+                            // no body render the title alone; an
+                            // empty label would leave a phantom
+                            // gap under it.
+                            ui.add_space(SP_2);
+                            ui.label(RichText::new(&body).size(15.0).color(rgb(t.text_secondary)));
+                        }
                         if matches!(confirm, UiConfirm::ClearChat { .. }) {
                             // The keep-starred choice the wire
                             // supports (section 24): it opens at
@@ -1304,12 +1287,6 @@ impl App {
                         self.refresh_sticker_packs();
                     }
                 }
-            }
-            Some(UiConfirm::DeleteMessageEveryone { msg_id }) => {
-                self.delete_for_everyone(msg_id);
-            }
-            Some(UiConfirm::DeleteMessageForMe { msg_id }) => {
-                self.delete_for_me(msg_id);
             }
             Some(UiConfirm::UnfollowChannel { .. })
             | Some(UiConfirm::TransferChannelOwnership { .. })
