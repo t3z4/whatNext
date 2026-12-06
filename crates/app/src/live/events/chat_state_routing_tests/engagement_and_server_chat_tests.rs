@@ -1,3 +1,5 @@
+// Chat-state routing tests: engagement and server-reported chat state.
+
 /// A completed link resets pair_code_shown,
 /// so a later session's code mode can reach the number
 /// form again.

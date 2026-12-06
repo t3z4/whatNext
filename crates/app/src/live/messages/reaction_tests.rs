@@ -1,3 +1,5 @@
+//! Reaction tests: reaction application in the message mirror.
+
 use super::*;
 use crate::state::{App, Args};
 

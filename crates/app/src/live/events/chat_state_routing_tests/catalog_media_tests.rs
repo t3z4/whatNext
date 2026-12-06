@@ -1,3 +1,5 @@
+// Chat-state routing tests: catalog and business media.
+
 /// Label toggles whose dispatches fail apply
 /// no association, on a chat or on a message.
 #[test]

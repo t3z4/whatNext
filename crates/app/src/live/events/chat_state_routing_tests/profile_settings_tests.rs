@@ -1,3 +1,5 @@
+// Chat-state routing tests: profile and settings events.
+
 /// The connect-time profile read-back populates the editor:
 /// the account becomes the editor's truth and the buffers
 /// take its values, so the panel opens on the account's real

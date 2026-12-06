@@ -1,3 +1,5 @@
+// Chat-state routing tests: dispatch and session events.
+
 /// A history fetch whose dispatch fails arms
 /// no Fetching latch, in the chat path and the channel
 /// path alike: the latch clears only in the fetch's

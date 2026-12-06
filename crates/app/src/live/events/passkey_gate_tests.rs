@@ -1,3 +1,5 @@
+//! Passkey gate tests: the required, confirmation and failure event flow.
+
 use super::burst_drain_tests::{drain_all, live_app};
 use super::*;
 use backend::{BackendCommand, BackendEvent};

@@ -1,3 +1,5 @@
+// Burst-drain tests: media fetch bytes and fetch failures under a full event burst.
+
 /// Privacy finding B1: a received message containing a URL
 /// must never make the client fetch a preview from the
 /// sender-chosen host (that leaks the recipient's address and

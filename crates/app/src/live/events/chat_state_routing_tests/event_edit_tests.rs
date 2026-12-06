@@ -1,3 +1,5 @@
+// Chat-state routing tests: event edits and poll votes.
+
 /// An event edit of
 /// the newest message moves the chat preview, in the
 /// mirror and the archive, the way a text edit does (item

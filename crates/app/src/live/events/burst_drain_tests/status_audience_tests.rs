@@ -1,3 +1,5 @@
+// Burst-drain tests: status, privacy audience and call state under a full event burst.
+
 /// With read receipts off, viewing a status must not tell the author. The local viewed
 /// mark still lands, so the UI shows the status as seen, but no MarkAsRead command leaves the app.
 #[test]

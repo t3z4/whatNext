@@ -1,3 +1,5 @@
+// Burst-drain tests: sync lifecycle and roster naming under a full event burst.
+
 /// An interrupted drain is not a completion:
 /// the sync row stays up and synced_once stays unlatched
 /// until a real completion arrives.

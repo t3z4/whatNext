@@ -1,3 +1,5 @@
+// Chat-state routing tests: flush and preview landings.
+
 /// A chat deleted in the same batch as a queued upsert
 /// stays deleted: the delete applies at once (its archive
 /// write included), so the batch flush must not write the

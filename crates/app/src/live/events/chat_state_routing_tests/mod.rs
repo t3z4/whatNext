@@ -1,3 +1,5 @@
+//! Chat-state routing test harness root: shared builders imported from the burst-drain harness.
+
 use super::burst_drain_tests::{
     call_changed, dm_upsert, make_real, photo_message, sticker_message, video_message,
     viewed_status, voice_message,

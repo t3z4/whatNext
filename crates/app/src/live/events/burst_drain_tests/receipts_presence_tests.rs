@@ -1,3 +1,5 @@
+// Burst-drain tests: receipts, presence, typing, contacts and group pictures under a full event burst.
+
 /// The message-info popover renders exactly what the
 /// receipt log holds for a message (draw_message_info
 /// reads `receipt_log` for its rows), so the log's

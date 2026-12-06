@@ -1,3 +1,5 @@
+//! Burst-drain test harness root: the shared live app builders and event constructors the burst suites drive.
+
 use super::*;
 use crate::state::{App, Args};
 use std::path::PathBuf;

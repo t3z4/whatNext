@@ -1,3 +1,5 @@
+// Chat-state routing tests: call controls.
+
 /// Call Accept and Decline whose dispatches
 /// fail arm no pending latch and mark nothing declined.
 #[test]
