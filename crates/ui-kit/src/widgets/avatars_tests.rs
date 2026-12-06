@@ -167,6 +167,28 @@ mod tests {
         assert!(!text_runs(&group).iter().any(|t| t == "L"));
     }
 
+    /// The group fallback is a disc, not a square: WhatsApp
+    /// draws the group placeholder as a circle like any other
+    /// identity (the owner's WA mobile reference shows the
+    /// tinted disc with the people glyph); the rounded square
+    /// belongs to communities alone. The painted group
+    /// placeholder must be exactly one filled shape, the disc
+    /// in the pair's color, with the group glyph over it: no
+    /// rect tile and no fanned squares behind it.
+    #[test]
+    fn group_placeholder_paints_a_disc_not_a_square() {
+        let seed = 3;
+        let shapes = painted_placeholder("Lake House Christmas", true, seed, true);
+        assert_eq!(disc_fills(&shapes), vec![avatar_pair(seed).disc]);
+        assert!(
+            !shapes.iter().any(|s| matches!(s, Shape::Rect(_))),
+            "group fallback must not paint a square tile"
+        );
+        let fills = shapes.iter().filter(|s| !matches!(s, Shape::Text(_))).count();
+        assert_eq!(fills, 1, "group fallback paints exactly one shape, the disc");
+        assert!(text_runs(&shapes).iter().any(|t| t == "\u{f233}"));
+    }
+
     /// Paints one photo-less community tile through the real
     /// painter and collects the frame's shapes.
     fn painted_community_tile(seed: u8) -> Vec<Shape> {
