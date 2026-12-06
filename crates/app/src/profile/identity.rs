@@ -94,7 +94,9 @@ pub(super) fn username_line(ui: &mut egui::Ui, t: Tokens, username: &str) {
 /// own digits are never printed as a number: an unresolved
 /// LID shows no line rather than a fake one.
 pub(super) fn contact_number_line(app: &App, jid: &str) -> Option<String> {
-    let user_of = |j: &str| j.split(['@', ':']).next().unwrap_or(j);
+    fn user_of(j: &str) -> &str {
+        j.split(['@', ':']).next().unwrap_or(j)
+    }
     if jid.ends_with("@s.whatsapp.net") {
         let user = user_of(jid);
         return crate::live::is_plausible_phone_user(user).then(|| format!("+{user}"));
