@@ -597,12 +597,6 @@ impl App {
         }
     }
 
-    /// The context menu's follow-up choice dialog: the
-    /// Delete, Pin and Mute rows park here to offer their
-    /// forms and durations; picking one performs it, and
-    /// Cancel and the dim around the card walk away. It
-    /// wears the confirmation modal's frame language (dim,
-    /// elevated card) because it carries the same weight.
     /// Parks the DeleteForms choice dialog for one message,
     /// bound to the chat the menu opened in. The dialog is
     /// the deletion's only confirmation step: picking one of
@@ -650,6 +644,12 @@ impl App {
         }
     }
 
+    /// The context menu's follow-up choice dialog: the
+    /// Delete, Pin and Mute rows park here to offer their
+    /// forms and durations; picking one performs it, and
+    /// Cancel and the dim around the card walk away. It
+    /// wears the confirmation modal's frame language (dim,
+    /// elevated card) because it carries the same weight.
     pub(crate) fn draw_menu_choice(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
         // Snapshot the choice while it is open, like the other
