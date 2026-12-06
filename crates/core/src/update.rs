@@ -76,6 +76,18 @@ impl Version {
             if ids.iter().any(std::string::String::is_empty) {
                 return None;
             }
+            // SemVer forbids leading zeros in numeric prerelease
+            // identifiers: `01` is not a valid spelling of `1`.
+            // Accepting it would also break the Ord contract,
+            // because `cmp` compares numeric identifiers by value
+            // while derived `Eq` compares the raw strings, so
+            // `1.0.0-01` and `1.0.0-1` would compare equal without
+            // being equal. A single `0` is a valid identifier.
+            if ids.iter().any(|id| {
+                is_numeric_id(id) && id.len() > 1 && id.starts_with('0')
+            }) {
+                return None;
+            }
             ids
         };
         Some(Self { major, minor, patch, pre })
@@ -514,13 +526,17 @@ fn move_file(from: &Path, to: &Path) -> Result<(), UpdateError> {
     Ok(())
 }
 
-/// Sets the executable bit on Unix; a no-op on Windows.
+/// Sets the executable bits on Unix; a no-op on Windows. Only
+/// the execute bits are added: the file's existing read and
+/// write permissions are left exactly as they are, so a staged
+/// file that arrived as `0600` becomes `0711`, not world-readable
+/// `0755`.
 #[cfg(unix)]
 fn set_executable(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     if let Ok(meta) = std::fs::metadata(path) {
         let mut perms = meta.permissions();
-        perms.set_mode(perms.mode() | 0o755);
+        perms.set_mode(perms.mode() | 0o111);
         let _ = std::fs::set_permissions(path, perms);
     }
 }
@@ -662,11 +678,10 @@ mod tests {
         // alphanumeric one, as SemVer requires of numeric ids.
         let alpha = Version::parse("0.3.0-alpha").unwrap();
         assert_eq!(nines.cmp(&alpha), Ordering::Less);
-        // Leading zeros do not change the numeric value.
-        assert_eq!(
-            Version::parse("0.3.0-007").unwrap().cmp(&Version::parse("0.3.0-7").unwrap()),
-            Ordering::Equal
-        );
+        // Leading zeros in a numeric identifier are not valid
+        // SemVer, so that spelling is rejected at parse (see
+        // `version_eq_agrees_with_cmp`) instead of comparing
+        // equal to the canonical spelling without being equal.
     }
 
     #[test]
@@ -691,10 +706,34 @@ mod tests {
 
     #[test]
     fn version_eq_agrees_with_cmp() {
-        let a = Version::parse("1.0.0-01").unwrap();
-        let b = Version::parse("1.0.0-1").unwrap();
-        assert_eq!(a.cmp(&b), Ordering::Equal);
-        assert_eq!(a, b, "Eq and Ord disagree");
+        // SemVer forbids leading zeros in numeric prerelease
+        // identifiers, so the spelling that used to break the
+        // Ord contract is rejected at parse instead of parsing
+        // to a value that compares equal but is not equal.
+        assert!(Version::parse("1.0.0-01").is_none());
+        assert!(Version::parse("1.0.0-007").is_none());
+        assert!(Version::parse("1.0.0-00").is_none());
+        // A single zero and alphanumeric identifiers that merely
+        // start with a zero are valid SemVer and still parse.
+        assert!(Version::parse("1.0.0-0").is_some());
+        assert!(Version::parse("1.0.0-01a").is_some());
+        // For every version that does parse, Eq and Ord agree.
+        let versions = [
+            "1.0.0-1",
+            "1.0.0-2",
+            "1.0.0-alpha",
+            "1.0.0-alpha.1",
+            "1.0.0",
+            "1.0.1",
+            "0.3.0-nightly.20261205",
+        ];
+        for raw_a in versions {
+            for raw_b in versions {
+                let a = Version::parse(raw_a).unwrap();
+                let b = Version::parse(raw_b).unwrap();
+                assert_eq!(a == b, a.cmp(&b) == Ordering::Equal, "{raw_a} vs {raw_b}");
+            }
+        }
     }
 
     #[cfg(unix)]
