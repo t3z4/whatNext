@@ -31,7 +31,7 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--row-menu", "--reaction-picker", "--message-info", "--new-chat", "--new-contact", "--lock-prompt",
+    "--header-menu", "--labels-menu", "--row-menu", "--reaction-picker", "--message-info", "--message-menu", "--new-chat", "--new-contact", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm",
     "--locked-open", "--error-notice", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
@@ -178,6 +178,13 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--reaction-picker"]
 notes = "The reaction pill open above the open conversation's last bubble."
+
+[[scenario]]
+name = "message-menu"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--message-menu"]
+notes = "The message context menu staged open on the open conversation's last message by the --message-menu QA hook (the rig cannot right-click): the reaction strip at the top, then the native text-only rows."
 
 [[scenario]]
 name = "message-info"
