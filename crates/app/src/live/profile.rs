@@ -513,7 +513,7 @@ impl crate::state::App {
     /// the mirror. A chat title that is just the partner's own
     /// number (the fallback when no push name was ever seen) is
     /// not a name and is skipped.
-    pub(super) fn known_person_names(&self) -> HashMap<String, String> {
+    pub(crate) fn known_person_names(&self) -> HashMap<String, String> {
         let mut names: HashMap<String, String> = HashMap::new();
         let Some(session) = &self.session.live else {
             return names;
