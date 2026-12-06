@@ -1,3 +1,5 @@
+//! Link preview tests: link preview change handling in the profile event family.
+
 use super::super::chat_state_routing_tests::{drain_all, live_app};
 use super::super::*;
 

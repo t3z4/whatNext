@@ -1,3 +1,5 @@
+// Chat-state routing tests: gather and toggle flows (blocklist, lock, mute, media).
+
 /// Section 25: the ZIP gather issues one fetch at a time on the item's own rail, settles the item when the
 /// answering event lands, and hands the completed collection to the writer, whose ZIP holds the transcript, the gathered media, and a manifest that accounts for the item that failed.
 #[test]

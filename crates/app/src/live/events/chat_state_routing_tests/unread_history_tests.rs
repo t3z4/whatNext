@@ -1,3 +1,5 @@
+// Chat-state routing tests: unread markers and history pages.
+
 const OTHER_JID: &str = "6281987654321@s.whatsapp.net";
 
 /// An arrival-style chat upsert for an arbitrary JID, the

@@ -2,17 +2,12 @@
 //!
 //! In live mode the chat list and conversation are fed by backend
 //! events (and, on start, by the `store` archive) instead of the demo
-//! dataset. Everything protocol-shaped stays in this module: JID →
-//! numeric ID mapping, unix timestamps → display times, and the
-//! write-through of every upsert into the archive.
-
-//! Live mode: the bridge between the `backend` crate and the UI.
-//!
-//! In live mode the chat list and conversation are fed by backend
-//! events (and, on start, by the `store` archive) instead of the demo
-//! dataset. Everything protocol-shaped stays in this module: JID →
-//! numeric ID mapping, unix timestamps → display times, and the
-//! write-through of every upsert into the archive.
+//! dataset. This root holds the shared live types (`LinkStatus`,
+//! `MuteChoice`) and the submodule registry; the protocol-shaped
+//! helpers live in their own files (JID and identifier mapping in
+//! `identity`, timestamps and display times in `timefmt`, model
+//! conversion in `convert`). The full map is in MODULES.md, section
+//! "Live sub-map".
 
 mod actions;
 mod business;

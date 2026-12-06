@@ -1,3 +1,5 @@
+//! Changed-state adoption tests: star, pin, mute, lock, delete and their failure restores, driven through the live harness.
+
 use super::*;
 use crate::state::{App, Args};
 

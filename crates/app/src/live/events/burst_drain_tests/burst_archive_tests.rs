@@ -1,3 +1,5 @@
+// Burst-drain tests: archive, delete, edit, pin, revoke and star landings under a full event burst.
+
 /// The audit's freeze scenario, shrunk: a 600-message history
 /// burst must spread over several frames (never all in the
 /// first), lose nothing, and keep arrival order. Completeness

@@ -1,3 +1,5 @@
+// Chat-state routing tests: channel info and layout.
+
 /// A call start
 /// whose dispatch fails arms no outgoing-video flag, and
 /// a later Ringing adoption is not painted as a video

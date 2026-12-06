@@ -1,3 +1,5 @@
+// Chat-state routing tests: dead channels and session snapshots.
+
 /// The other half of the merge rule: an upsert that does
 /// carry the state (the fake's chat-action and LeaveGroup
 /// echoes) still lands, so demo-mode flows that report

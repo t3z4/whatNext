@@ -1,3 +1,5 @@
+// Chat-state routing tests: chat-row flush failure handling.
+
 // Audit C-4: the batch flush surfaces its message-upsert
 // failures through the archive-write notice, and every
 // other store write in the same flush (favorite, delivery,

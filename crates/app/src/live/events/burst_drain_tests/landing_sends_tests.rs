@@ -1,3 +1,5 @@
+// Burst-drain tests: sends, send failures, and call and avatar landings under a full event burst.
+
 /// A call record synced from the phone's history
 /// lands in the archive and in the Calls panel data, filed
 /// under its chat, without any live call taking place.
