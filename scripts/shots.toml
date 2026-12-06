@@ -33,7 +33,7 @@ flags = [
     "--search", "--chat-search", "--settings-search", "--account-menu",
     "--header-menu", "--labels-menu", "--row-menu", "--reaction-picker", "--message-info", "--new-chat", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm",
-    "--locked-open", "--error-notice", "--empty-communities", "--community",
+    "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
@@ -250,6 +250,14 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--error-notice"]
 notes = "A standing Error notice banner spanning the full window width, its own message shown in the banner."
+
+[[scenario]]
+name = "info-notice"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--info-notice"]
+settle_seconds = 2.5
+notes = "A fresh Info toast in the same banner column as the error banner (the one toast host). Settles fast on purpose: the toast expires after six seconds."
 
 [[scenario]]
 name = "channels"

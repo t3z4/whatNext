@@ -430,7 +430,6 @@ impl crate::state::App {
         if was_saving {
             self.panels.my_profile.save_phase = crate::profile::SavePhase::Idle;
             self.panels.my_profile.adopt_account(account);
-            self.shell.notice = Some(Notice::info(crate::i18n::t("profile.my_saved")));
         } else if !dirty {
             self.panels.my_profile.adopt_account(account);
         } else {

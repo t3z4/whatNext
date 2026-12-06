@@ -2310,9 +2310,6 @@ impl App {
                 }
             }
         }
-        if self.session.live.is_none() {
-            self.shell.notice = Some(Notice::info("You left the group.".to_owned()));
-        }
     }
 
     /// Reports a DM contact from the info dock's Report row.
@@ -2355,17 +2352,15 @@ impl App {
     }
 
     /// Blocks/unblocks a DM contact: local state plus the backend
-    /// command in live mode. The set flips at once, but in live
-    /// mode the success is announced only when the server's
-    /// Blocklist report confirms the toggle, and a BlockFailed
-    /// restores the set: a "Contact blocked." spoken at click
-    /// time was a claim the server had not yet agreed to. Demo
-    /// mode has no server to wait for, so its notice stays
-    /// immediate and local, like the demo's other truths.
+    /// command in live mode. The set flips at once and the flip
+    /// is the feedback (the panel and the chat's blocked bar show
+    /// the new state); in live mode a BlockFailed restores the
+    /// set and speaks as an error, so no success toast is needed
+    /// in either mode: a "Contact blocked." spoken at click
+    /// time was a claim the server had not yet agreed to.
     pub(crate) fn toggle_block_contact(&mut self, chat_id: u64) {
         let was_blocked = self.session.blocked_chats.contains(&chat_id);
         let now_blocked = !was_blocked;
-        let mut sent = false;
         if let Some(jid) = self.live_jid(chat_id) {
             // Dispatch first: the set flip below
             // is persisted at once, while the failure event
@@ -2378,7 +2373,6 @@ impl App {
                 return;
             }
             self.conversation.pending_blocks.entry(chat_id).or_insert(was_blocked);
-            sent = true;
         }
         if was_blocked {
             self.session.blocked_chats.remove(&chat_id);
@@ -2390,12 +2384,5 @@ impl App {
         // state after a restart, before (or without) the
         // backend's connect-time blocklist fetch.
         self.persist_blocked_chats();
-        if !sent {
-            self.shell.notice = Some(Notice::info(if now_blocked {
-                "Contact blocked.".to_owned()
-            } else {
-                "Contact unblocked.".to_owned()
-            }));
-        }
     }
 }
