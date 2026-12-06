@@ -1496,6 +1496,19 @@ mod tests {
     }
 
     #[test]
+    fn search_finds_the_theme_row_by_its_indonesian_name() {
+        // The Appearance page paints this row through the
+        // locale system (`appearance.theme` = "Tema" in the
+        // Indonesian catalog), so on an Indonesian system
+        // searching that painted name must find the row, the
+        // way the panel-row search already matches localized
+        // titles. On the unmodified base the haystack is the
+        // English title plus keywords only, so "tema" finds
+        // nothing.
+        assert!(result_ids("tema").contains(&("Appearance", "appearance.theme")));
+    }
+
+    #[test]
     fn search_finds_the_resync_action_by_its_indonesian_name() {
         assert!(result_ids("sinkronkan").contains(&("Chats", "chats.resync_app_state")));
     }
