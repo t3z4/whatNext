@@ -28,12 +28,6 @@ pub(super) enum RowPick {
     /// Open the chat's profile dock (the native row menu's
     /// first item, S7).
     ViewProfile,
-    /// Export the chat as a Markdown transcript through the
-    /// existing Markdown exporter.
-    ExportMarkdown,
-    /// Export the chat as a ZIP with media through the
-    /// existing ZIP exporter.
-    ExportZip,
     /// Set the chat's pinned state.
     SetPinned(bool),
     /// Set the chat's locked state.

@@ -1047,23 +1047,6 @@ impl App {
                         self.panels.profile_open = true;
                     }
                 }
-                RowPick::ExportMarkdown => {
-                    // Both exporters read the open conversation
-                    // (see export_current_chat): open this chat
-                    // first when it is not the selected one, so
-                    // the export carries this chat, not whichever
-                    // chat happened to be open.
-                    if id != self.chatlist.selected_chat {
-                        self.select_chat_now(id);
-                    }
-                    self.export_current_chat();
-                }
-                RowPick::ExportZip => {
-                    if id != self.chatlist.selected_chat {
-                        self.select_chat_now(id);
-                    }
-                    self.export_current_chat_zip();
-                }
                 RowPick::SetLocked(target_locked) => {
                     self.request_lock_chat(id, target_locked);
                 }
@@ -1202,14 +1185,6 @@ fn row_context_menu(
     if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("conversation.view_profile")).clicked()
     {
         row_action.set(Some((chat.id, RowPick::ViewProfile)));
-        ui.close();
-    }
-    if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("chat.export_markdown")).clicked() {
-        row_action.set(Some((chat.id, RowPick::ExportMarkdown)));
-        ui.close();
-    }
-    if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("chat.export_zip")).clicked() {
-        row_action.set(Some((chat.id, RowPick::ExportZip)));
         ui.close();
     }
     let pin_label = if chat.pinned {
