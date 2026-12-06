@@ -330,6 +330,11 @@ impl crate::state::App {
         }
         if self.my_profile_mode() == crate::profile::MyProfileMode::Live {
             self.send_backend(BackendCommand::FetchOwnProfile);
+            // The panel's own business section reads the
+            // account's business profile: ask for it too
+            // (the ask latches while a fetch is in flight,
+            // a profile is held, or a failure is recorded).
+            self.ensure_own_business_profile();
         }
     }
 

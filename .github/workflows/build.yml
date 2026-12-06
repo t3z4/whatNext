@@ -51,27 +51,10 @@ jobs:
       # binary up front, instead of failing obscurely on a
       # missing target/release/whatNext in packaging below.
       - name: Verify the checkout builds the whatNext binary
-        shell: bash
-        run: |
-          set -euo pipefail
-          bin_name="$(awk '/^\[\[bin\]\]/{in_bin=1; next} /^\[/{in_bin=0} in_bin && /^name = /{gsub(/"/, "", $3); print $3; exit}' crates/app/Cargo.toml)"
-          if [ -z "$bin_name" ]; then
-            bin_name="$(grep -m1 '^name = ' crates/app/Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
-          fi
-          if [ "$bin_name" != "whatNext" ]; then
-            echo "refusing to build this checkout: its app crate builds a binary named '$bin_name', but this workflow packages 'whatNext'." >&2
-            echo "This workflow only packages the whatNext binary." >&2
-            exit 1
-          fi
-          echo "checkout builds the whatNext binary"
+        run: scripts/ci/verify-binary-name.sh
 
       - name: System dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake perl clang \
-            libclang-dev libasound2-dev libpipewire-0.3-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libgl1-mesa-dev libgtk-3-dev libopus-dev rpm dpkg-dev
+        run: scripts/ci/linux-deps.sh --release
 
       - name: Rust toolchain (stable)
         uses: dtolnay/rust-toolchain@stable
@@ -92,43 +75,7 @@ jobs:
         run: bash scripts/pgo-release-build.sh
 
       - name: Package (binary, RPM, and .deb)
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$(grep -m1 '^version = ' Cargo.toml | sed 's/.*\"\(.*\)\".*/\1/')"
-          # RPM forbids '-' in Version, so a prerelease version
-          # stamps with the tilde spelling instead.
-          rpm_version="${version//-/"~"}"
-          mkdir -p dist
-          install -m 0755 target/release/whatNext dist/whatNext-linux-x86_64
-          # The bundled spell-check dictionaries carry license
-          # terms that must ship with the binary (see
-          # crates/app/assets/dicts/NOTICE.md): stage the notice
-          # and both license texts next to the raw binary and
-          # inside the RPM staging tree.
-          mkdir -p dist/dict-licenses
-          for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
-            install -m 0644 "crates/app/assets/dicts/$f" "dist/dict-licenses/$f"
-          done
-          stage="$PWD/pkgstage"
-          mkdir -p "$stage/usr/bin" "$stage/usr/share/applications" \
-            "$stage/usr/share/icons/hicolor/512x512/apps" \
-            "$stage/usr/share/licenses/whatNext/dicts"
-          for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
-            install -m 0644 "crates/app/assets/dicts/$f" "$stage/usr/share/licenses/whatNext/dicts/$f"
-          done
-          install -m 0755 target/release/whatNext "$stage/usr/bin/whatNext"
-          install -m 0644 packaging/whatNext.desktop "$stage/usr/share/applications/whatNext.desktop"
-          install -m 0644 packaging/icons/whatNext-plate-512.png "$stage/usr/share/icons/hicolor/512x512/apps/whatNext.png"
-          mkdir -p "$PWD/rpmbuild/SPECS" "$PWD/rpmbuild/RPMS"
-          sed -e "s/@VERSION@/$rpm_version/" -e "s/@ARCH@/x86_64/" \
-            -e "s|@STAGE@|$stage|" packaging/whatNext.spec > "$PWD/rpmbuild/SPECS/whatNext.spec"
-          rpmbuild -bb --define "_topdir $PWD/rpmbuild" \
-            --target x86_64 "$PWD/rpmbuild/SPECS/whatNext.spec"
-          cp "$PWD/rpmbuild/RPMS/x86_64/"*.rpm dist/whatNext-linux-x86_64.rpm
-          bash packaging/debian/build-deb.sh target/release/whatNext \
-            "$version" "dist/whatnext_${version}_amd64.deb"
-          ls -la dist
+        run: scripts/ci/package-linux.sh
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -152,19 +99,7 @@ jobs:
       # app crate builds a differently named binary instead
       # of failing obscurely in packaging.
       - name: Verify the checkout builds the whatNext binary
-        shell: bash
-        run: |
-          set -euo pipefail
-          bin_name="$(awk '/^\[\[bin\]\]/{in_bin=1; next} /^\[/{in_bin=0} in_bin && /^name = /{gsub(/"/, "", $3); print $3; exit}' crates/app/Cargo.toml)"
-          if [ -z "$bin_name" ]; then
-            bin_name="$(grep -m1 '^name = ' crates/app/Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
-          fi
-          if [ "$bin_name" != "whatNext" ]; then
-            echo "refusing to build this checkout: its app crate builds a binary named '$bin_name', but this workflow packages 'whatNext'." >&2
-            echo "This workflow only packages the whatNext binary." >&2
-            exit 1
-          fi
-          echo "checkout builds the whatNext binary"
+        run: scripts/ci/verify-binary-name.sh
 
       # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
       # the Windows runners carry it in the preinstalled
@@ -306,19 +241,7 @@ jobs:
       # checkout whose app crate builds a differently named
       # binary instead of failing obscurely in packaging.
       - name: Verify the checkout builds the whatNext binary
-        shell: bash
-        run: |
-          set -euo pipefail
-          bin_name="$(awk '/^\[\[bin\]\]/{in_bin=1; next} /^\[/{in_bin=0} in_bin && /^name = /{gsub(/"/, "", $3); print $3; exit}' crates/app/Cargo.toml)"
-          if [ -z "$bin_name" ]; then
-            bin_name="$(grep -m1 '^name = ' crates/app/Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
-          fi
-          if [ "$bin_name" != "whatNext" ]; then
-            echo "refusing to build this checkout: its app crate builds a binary named '$bin_name', but this workflow packages 'whatNext'." >&2
-            echo "This workflow only packages the whatNext binary." >&2
-            exit 1
-          fi
-          echo "checkout builds the whatNext binary"
+        run: scripts/ci/verify-binary-name.sh
 
       # Same set the macos job in ci.yml installs: the bundled C
       # dependencies (openh264, opusic-sys, SQLCipher via rusqlite)

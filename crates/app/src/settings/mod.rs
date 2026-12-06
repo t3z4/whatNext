@@ -500,13 +500,31 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
 ];
 
 /// Every searchable row as (tab, id, title, lowercase
-/// haystack): the static registry, in panel order.
+/// haystack): the static registry, in panel order. The
+/// haystack carries the English title, the keywords, and
+/// the row's localized title in every shipped locale (a
+/// registry id doubles as the locale key for the rows the
+/// pages paint through the locale system), so search finds
+/// a row by the name its page actually paints, the way
+/// `panel_rows_for_query` matches the panel rows' localized
+/// titles. The returned title is the active locale's title
+/// when the id resolves as a locale key, else the English
+/// title.
 fn search_candidates() -> Vec<(&'static str, &'static str, String, String)> {
     let out: Vec<(&'static str, &'static str, String, String)> = SETTINGS_REGISTRY
         .iter()
         .map(|e| {
-            let haystack = format!("{} {}", e.title_en.to_lowercase(), e.keywords);
-            (e.tab, e.id, e.title_en.to_owned(), haystack)
+            let mut haystack = format!("{} {}", e.title_en.to_lowercase(), e.keywords);
+            for locale in [crate::i18n::Locale::En, crate::i18n::Locale::Id] {
+                let localized = crate::i18n::t_in(locale, e.id);
+                if localized != e.id {
+                    haystack.push(' ');
+                    haystack.push_str(&localized.to_lowercase());
+                }
+            }
+            let active_title = crate::i18n::t(e.id);
+            let title = if active_title != e.id { active_title } else { e.title_en.to_owned() };
+            (e.tab, e.id, title, haystack)
         })
         .collect();
     out
@@ -1493,6 +1511,19 @@ mod tests {
 
     fn result_ids(query: &str) -> Vec<(&'static str, &'static str)> {
         settings_search_results(query).into_iter().map(|(tab, id, _)| (tab, id)).collect()
+    }
+
+    #[test]
+    fn search_finds_the_theme_row_by_its_indonesian_name() {
+        // The Appearance page paints this row through the
+        // locale system (`appearance.theme` = "Tema" in the
+        // Indonesian catalog), so on an Indonesian system
+        // searching that painted name must find the row, the
+        // way the panel-row search already matches localized
+        // titles. On the unmodified base the haystack is the
+        // English title plus keywords only, so "tema" finds
+        // nothing.
+        assert!(result_ids("tema").contains(&("Appearance", "appearance.theme")));
     }
 
     #[test]

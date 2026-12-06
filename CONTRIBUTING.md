@@ -23,20 +23,30 @@ and the client crates never draw anything.
 | `crates/core` | Pure logic, no GUI: data model, theme tokens, credentials, crash reports, rich-message reducers, update logic, debug redaction. |
 | `crates/backend` | The `Backend` trait plus the event/command protocol, the real WhatsApp backend, a deterministic fake backend for tests and screenshots, QR encoding, audio, and the panic-containing supervisor. |
 | `crates/store` | The app's own chat archive on SQLite, with versioned migrations. |
-| `crates/features/*` | One crate per native feature: `quick-replies`, `export-chat`, `stickers`. Every feature is compiled in and always present; there is no plugin system and there are no feature switches. |
+| `crates/camera` | Camera capture for video calls, one module per platform behind a single `Camera` API. |
+| `crates/macos-url` | macOS delivery of clicked `whatNext://` links to the running app (Apple Events; macOS does not pass them in argv). |
+| `crates/features/*` | One crate per native feature: `export-chat`, `stickers`. Every feature is compiled in and always present; there is no plugin system and there are no feature switches. Quick replies are not a feature crate: the synced set lives in the store (`crates/store/src/chats.rs`) and is applied by the live business sync and the composer. |
 
 ### Frontend
 
 | Path | Role |
 |---|---|
 | `crates/app` | The egui application; ships the `whatNext` binary. A thin shell over `core`: screens, live session wiring, demo data. |
+| `crates/ui-kit` | Pure drawing: widgets, icons, fonts, and theme helpers shared by the app's surfaces. It never sees app state or the backend. |
 | `crates/app/src/conversation/` | The open conversation: `composer.rs` (input row, send path) and `stream.rs` (day chips, unread divider, scrolling). |
 | `crates/app/src/rich_ui/` | Rich message surfaces: `pickers.rs`, `menus.rs`, `poll.rs`. |
 | `crates/app/src/settings/` | One module per Settings category, plus the settings registry that powers Settings search. |
 
 Feature status and honest limits live in
 [`docs/FEATURE-MATRIX.md`](docs/FEATURE-MATRIX.md); the system design
-lives in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+lives in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Adding a
+feature or a fix follows the playbook in
+[`docs/FEATURE-DEV.md`](docs/FEATURE-DEV.md): the lane a change
+travels (branch, tests, preflight, box gate, evidence, review,
+promotion) and the vertical slice a protocol-visible feature is
+built as, layer by layer, with worked examples traced through
+this tree. `scripts/new-feature-checklist.sh <domain>` prints
+that recipe for one domain.
 
 ## 2. Ground rules
 
@@ -51,16 +61,30 @@ lives in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## 3. Development setup
 
+One command sets up the environment on each platform:
+
 ```bash
 git clone https://github.com/t3z4/whatNext
 cd whatNext
+scripts/setup.sh                   # Linux and macOS (setup.ps1 on Windows)
 cargo run -p app                   # the real client (live; links or reconnects an account)
 cargo run -p app -- --demo         # offline demo mode with sample data
 cargo run -p app -- --live --fake-backend --fake-linked   # scripted live mode
 ```
 
+Setup installs the system packages below, adds the rustfmt and
+clippy components, and ends with a doctor pass;
+`scripts/setup.sh --doctor` re-checks the environment any time and
+names what is missing before the first compile error does. The
+full guide (per-distro tables for Debian/Ubuntu, Fedora/RPM, and
+Arch, the fast iteration loop, measured build times, and the
+toolchain story) is [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+
 Rust: stable via rustup. The workspace MSRV is 1.85 (declared in the
-workspace `Cargo.toml`); development happens on the current stable.
+workspace `Cargo.toml`), but the `app` crate's floor is 1.89
+(`crates/app/Cargo.toml`, for `File::try_lock`): on Rust 1.85 to
+1.88 the library crates build and the app does not. Development
+happens on the current stable.
 System packages per OS:
 
 ### Linux (Debian/Ubuntu)
@@ -69,12 +93,15 @@ System packages per OS:
 sudo apt-get install -y build-essential cmake perl clang \
   libclang-dev libasound2-dev libpipewire-0.3-dev \
   libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-  libgl1-mesa-dev libgtk-3-dev libopus-dev pkg-config
+  libgl1-mesa-dev libgtk-3-dev libopus-dev pkg-config \
+  libudev-dev libssl-dev
 ```
 
 (The `libclang`/`cmake`/`perl` set is for the protocol library's
 native dependencies; the rest is the usual egui/winit set, and
-`libopus` encodes voice notes.)
+`libopus` encodes voice notes. `libssl-dev` is for SQLCipher and
+`libudev-dev` for the hidapi build script; the workflow runner
+images preinstall both, a bare machine does not have them.)
 
 ### Windows
 
@@ -115,31 +142,128 @@ Crate names in this repo are short on purpose:
 
 ## 4. The checks
 
-Every PR must pass this gate locally before it is opened:
+Every PR must pass this gate locally before it is opened. The
+gate is a set of scripts, and CI runs the same scripts: the
+parity map is docs/CI-PARITY.md, and
+`scripts/check-ci-parity.sh` proves the map mechanically.
+
+```bash
+scripts/check-modules.sh              # module fences
+scripts/ci/gate.sh                    # format, clippy, tests, release build
+scripts/ci/feature-matrix.sh          # standalone feature resolves
+scripts/check-ci-parity.sh            # workflows and local gate still agree
+```
+
+`scripts/ci/gate.sh` runs, in order:
 
 ```bash
 cargo fmt --all -- --check
-cargo check --workspace --all-targets
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
-cargo check -p backend
-cargo check -p backend --features calls
+cargo build --release -p app
 ```
 
-The two standalone `backend` checks matter: the workspace build unifies
-features through the `app` crate, so a broken standalone feature
-combination (default features without `calls`, or no default features)
-would otherwise slip through. CI runs the same gate plus a
-feature-combination job that also checks `backend` with no default
-features and `store` as its own resolve, and release builds per
-platform.
+One local-only leg is available as `scripts/ci/gate.sh
+--with-check`, which adds `cargo check --workspace
+--all-targets` after the format leg. It is not a CI leg
+(clippy with all targets type checks the same targets); it is
+kept, labelled, and recorded by the parity checker instead of
+drifting silently.
+
+For the test leg, prefer the repo runner over a bare
+`cargo test --workspace`:
+
+```bash
+scripts/test-app.sh
+```
+
+It runs the non-app suites directly and the app suite in
+fresh-process chunks, re-runs every failure in isolation, and
+reports each failure as known baseline, suspected flake, venue
+population, or real. On constrained boxes a single-process app
+run starves threads and produces venue failures that say nothing
+about the tree. The method, the recorded baseline failures, and
+the one known environmental flake are documented in
+docs/TESTING.md.
+
+The standalone checks in `scripts/ci/feature-matrix.sh`
+matter: the workspace build unifies features through the `app`
+crate, so a broken standalone feature combination (default
+features without `calls`, or no default features) would
+otherwise slip through, and the store crate is never resolved
+on its own by the workspace build.
+
+Heavy gates run on a worker box, not on the maintainer machine:
+`scripts/box-gate.sh` resumes a box, syncs the branch, runs this
+section's gate plus the module fences there, and collects the evidence
+bundle. The full workflow (box selection, lifecycle, patch transfer,
+disk hygiene, evidence layout) is docs/BOX-WORKFLOW.md.
+
+### The change preflight
+
+Before pushing, run the preflight:
+
+```bash
+scripts/check-change.sh
+```
+
+It is the local mirror of the CI fences and feature-matrix jobs,
+run against the change's own merge-base with `nightly` (or
+`--base <ref>`): the module fences plain, the fences with
+`--ratchet <base>`, clippy with the workspace lint table, and the
+standalone feature-matrix checks (`backend` default, `calls`, and
+no-default-features, plus `store`). In change mode only violations
+the change itself introduces can fail the run: new fence
+violations, measurements that grew past the base, ratchet
+loosening, and new cargo error signatures. Violations inherited
+from the base are printed in full as inherited drift, not hidden.
+On a checkout with no change to isolate (HEAD is the base), and
+with `--full`, every leg gates the tree itself. The fences-only
+leg is the fast loop:
+
+```bash
+scripts/check-change.sh --fences-only
+```
+
+For a change that touches a platform seam (MODULES.md,
+"Platform seam": the tray modules or the camera crate),
+add `--platform`: it runs the camera cross-checks for
+the Windows GNU and macOS targets as gating legs, plus
+the workspace Windows GNU cross-check as a report-only
+leg while the full-app Windows compile gap stands. The
+cross targets must be installed first (`rustup target
+add x86_64-pc-windows-gnu aarch64-apple-darwin`).
+
+Measured on the reference box (large aarch64, stable rustc) at
+the time this landed: the fences-only run takes 0.5 seconds; the
+full run takes about 7.5 minutes, dominated by running the cargo
+legs on both the candidate and the base tree. Every fence
+violation message names the rule, the measured size, the ceiling,
+and the exact remediation step (for a state field, the exact
+manifest line to append once the field is approved in review).
+To see how close the tree is to the ceilings before you start,
+run `scripts/check-modules.sh --headroom`, which lists the ten
+files and ten functions closest to their ceilings.
+
+An optional pre-push hook template lives at
+`scripts/hooks/pre-push`; it runs the fences-only preflight. It
+is opt-in and never installed silently: copy it to
+`.git/hooks/pre-push` and make it executable to use it, delete
+the copy to stop.
 
 A PR with a red check is not reviewed until it is green. Run the gate
-locally before pushing, it takes a minute and saves a round-trip.
+locally before pushing; it is the full gate sequence above,
+so a cold run takes a while, and it still saves a
+round-trip. For iteration while you work, use the fast loop in
+docs/DEVELOPMENT.md (`scripts/dev.sh`), but the gate itself is
+always these commands in the default target dir.
 
-All workflows are manual-only: nothing builds on push. CI and releases
-are started from the Actions tab (the Release workflow takes the
-existing version tag as its input).
+Workflow triggers differ per workflow. The CI workflow
+(`.github/workflows/ci.yml`) and the Nightly workflow are
+manual-only (`workflow_dispatch`). The Build workflow
+(`.github/workflows/build.yml`) also runs automatically on pushes
+to `main` and on `v*` version tags, and can be run manually with
+an existing version tag as its input.
 
 ## 5. Review standards
 
@@ -196,9 +320,14 @@ style; the subsections after them are the enforcement details.
 
 - Edition 2021. The toolchain is not pinned to a version: it floats
   on stable (`rust-toolchain.toml` tracks the stable channel, CI
-  installs stable the same way). The floor is MSRV 1.85, declared in
-  the workspace `Cargo.toml` and inherited by every crate; do not
-  rely on language or std features newer than the MSRV.
+  installs stable the same way), because the locked dependency set
+  already requires a newer rustc than the toolchain the lint
+  ceilings were measured on; docs/DEVELOPMENT.md tells the full
+  story. The floor is MSRV 1.85, declared in the workspace
+  `Cargo.toml` and inherited by every crate except `app`,
+  whose floor is 1.89 (`crates/app/Cargo.toml`); do not rely
+  on language or std features newer than the floor of the crate
+  you are editing.
 - `rustfmt` output is the only acceptable formatting. No manual exceptions.
 - Clippy must be warning-free. Any `#[allow(...)]` needs a one-line reason
   comment next to it.
@@ -250,7 +379,10 @@ considered, the compatibility impact, and the migration path.
 - a theme token (add or remove),
 - the persisted data model (archive schema, settings format),
 - the settings registry (a new Settings row must register its title
-  and keywords in both locales with the form definition).
+  and keywords as locale keys with the form definition: the English
+  keys in the owning locale file, and the Indonesian keys in the
+  matching `crates/app/locales/id/` file for the domains that carry
+  a translation).
 
 Everything else is a normal PR.
 
@@ -276,9 +408,9 @@ type(scope): subject
   `feat(app): motion settings, micro-animations and localization`,
   `docs: fix contributor guide references and changelog structure`.
 - Check your subjects before pushing with
-  `scripts/check-commits.sh origin/nightly..HEAD`. All workflows are
-  manual-only, so no CI job runs this check; the maintainer verifies
-  commit subjects again at review.
+  `scripts/check-commits.sh origin/nightly..HEAD`. No CI job runs
+  this check; the maintainer verifies commit subjects again at
+  review.
 
 ### Branches and releases
 
@@ -300,8 +432,9 @@ History on all three branches is linear. Rebase your branch onto its
 target before merging, and merge pull requests by rebasing or
 fast-forwarding. Merge commits are not used.
 - Stable releases are cut from tags (`v0.3.0`) on `main`: pushing
-  the tag runs the Build workflow, which builds all three platforms
-  and publishes the release with signed checksums. The same
+  the tag runs the Build workflow, which builds all three
+  platforms (`linux-x86_64`, `windows-x86_64`, `macos-arm64`) and
+  publishes the release with signed checksums. The same
   workflow can be run manually from the Actions tab with an
   existing tag as input.
 - Automated builds run on `main` only (plus version tags). Pushes
@@ -320,12 +453,35 @@ fast-forwarding. Merge commits are not used.
 whatNext                 # the real client: link an account (QR or pairing code)
 whatNext --demo          # offline demo mode with sample data
 whatNext --debug         # debug banner, inspector, structured logs
-whatNext --seed blue     # theme seed preset (or a hex color)
+whatNext --theme dark    # color scheme: dark, light, or auto
 ```
+
+The retired `--seed <value>` flag is still accepted and ignored,
+for the QA scripts that pass it; appearance is theme-based now
+and there is no seed system.
 
 Demo mode never touches the network. Live mode stores its session
 and archive under the OS data directory (the exact paths are listed
 in Settings > Data & Storage).
+
+### Screenshots
+
+UI and design changes carry before and after screenshots (section 2).
+Capture them with the screenshot rig, not by hand: it builds the app,
+runs it headless under Xvfb at the fixed 1440x900 viewport with the
+demo dataset or the fake backend and a fresh temporary data home,
+and writes named PNGs to `screenshots/local/`.
+
+```sh
+scripts/shots.sh --list                 # the scenario catalog
+scripts/shots.sh chats                  # one named scenario
+scripts/shots.sh --pair --base nightly --candidate HEAD chats
+```
+
+The full method, the determinism rules, and the scenario catalog
+(which covers every QA hook in the Args parser and fails its
+`--check-catalog` when a new hook lands without an entry) live in
+[`docs/SCREENSHOTS.md`](docs/SCREENSHOTS.md).
 
 For device tests there is a headless pairing harness in the backend
 crate. It requests a pairing code for a phone number and prints the
@@ -342,4 +498,11 @@ connection events as they arrive.
 
 ## Translations
 
-User-facing strings live in locale files; see `docs/I18N.md` for how to add or extend a language.
+User-facing strings live in locale files. English is the source
+locale; Indonesian ships as a partial translation (the coverage
+list is in `docs/I18N.md`). There is no add-a-language path in
+Settings: the UI language follows the system locale or a stored
+override. Adding a language means adding a
+`crates/app/locales/<code>/` directory and registering its files
+in the loader lists in `crates/app/src/i18n.rs`; see
+`docs/I18N.md` for the layout and the key rules.

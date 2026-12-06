@@ -545,7 +545,22 @@ fn see_all_pill_opens_the_full_favorites_list() {
     app.session.live = None;
     app.session.live_mode = false;
     app.shell.portrait = false;
-    app.chatlist.chats = core::model::demo_chats();
+    // The pill is offered only when favorites overflow the
+    // collapsed cap, so the roster is arranged past it.
+    let mut chats = core::model::demo_chats();
+    let mut marked = 0;
+    for chat in &mut chats {
+        if marked > super::calls_favorites::FAVORITES_COLLAPSED {
+            break;
+        }
+        if chat.kind != core::model::ChatKind::Channel && !chat.locked {
+            if !chat.favorite {
+                chat.favorite = true;
+            }
+            marked += 1;
+        }
+    }
+    app.chatlist.chats = chats;
     app.calls.entries = super::demo_call_log(crate::state::now_unix() as i64);
     let shapes = drive_calls_panel(&mut app, &ctx);
     let center = shapes
@@ -601,6 +616,57 @@ fn see_all_pill_opens_the_full_favorites_list() {
         super::calls_favorites::favorites_all_open(&ctx),
         "the pill click switches the panel to the full favorites list"
     );
+}
+
+/// The See all pill is the door to the favorites the
+/// collapsed section cannot show: with no more favorites
+/// than the collapsed cap, the full list would show exactly
+/// the rows already on screen, so the pill must not be
+/// offered. The sibling See all affordances follow the same
+/// rule (communities expand only when rows are hidden, the
+/// members panel only when more remain). With one favorite
+/// past the cap the pill returns.
+#[test]
+fn see_all_pill_only_offered_when_favorites_overflow_the_cap() {
+    let ctx = eframe::egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = App::new(Args::parse(), &ctx);
+    app.session.live = None;
+    app.session.live_mode = false;
+    app.shell.portrait = false;
+    app.calls.entries = super::demo_call_log(crate::state::now_unix() as i64);
+    let see_all_painted = |app: &mut App| {
+        drive_calls_panel(app, &ctx).iter().any(|clipped| match &clipped.shape {
+            eframe::egui::Shape::Text(text) => text.galley.job.text == "See all",
+            _ => false,
+        })
+    };
+    let set_favorites = |app: &mut App, count: usize| {
+        let mut chats = core::model::demo_chats();
+        for chat in &mut chats {
+            chat.favorite = false;
+            chat.locked = false;
+        }
+        let mut marked = 0;
+        for chat in &mut chats {
+            if marked >= count {
+                break;
+            }
+            if chat.kind != core::model::ChatKind::Channel {
+                chat.favorite = true;
+                marked += 1;
+            }
+        }
+        assert_eq!(marked, count, "the demo roster carries enough callable chats");
+        app.chatlist.chats = chats;
+    };
+    set_favorites(&mut app, super::calls_favorites::FAVORITES_COLLAPSED);
+    assert!(
+        !see_all_painted(&mut app),
+        "at the collapsed cap nothing is hidden, so no See all pill"
+    );
+    set_favorites(&mut app, super::calls_favorites::FAVORITES_COLLAPSED + 1);
+    assert!(see_all_painted(&mut app), "one past the cap the pill is offered");
 }
 
 /// Drives the portrait Calls panel for a few frames and
@@ -676,7 +742,9 @@ fn portrait_favorites_render_when_the_call_log_is_empty() {
         frame_carries_text(&shapes, "Favorites"),
         "the section header paints over an empty log"
     );
-    assert!(frame_carries_text(&shapes, "See all"), "the See all pill paints over an empty log");
+    // No See all assertion here: the demo roster sits at
+    // the collapsed cap, so the pill is not offered (the
+    // overflow rule has its own test).
     assert!(
         frame_carries_text_prefix(&shapes, "Lake House"),
         "the favorite row paints over an empty log"
@@ -702,10 +770,9 @@ fn portrait_favorites_render_when_search_matches_no_recent_row() {
         frame_carries_text(&shapes, "Favorites"),
         "the section header paints when search matches no log row"
     );
-    assert!(
-        frame_carries_text(&shapes, "See all"),
-        "the See all pill paints when search matches no log row"
-    );
+    // No See all assertion here: the query leaves a single
+    // favorite, under the collapsed cap, so the pill is not
+    // offered (the overflow rule has its own test).
 }
 
 /// The Missed filter still hides the section: it filters

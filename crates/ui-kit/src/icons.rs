@@ -18,8 +18,11 @@
 //! `whatNext-wds-filled` fonts (registered in theme.rs) from
 //! the verbatim WDS SVG files in `packaging/wds/` by
 //! `packaging/wds-icons.py`. Their codepoints are private use
-//! values local to those two fonts; [`wds_glyph`] carries the
-//! table. No icon in the app is hand drawn: every glyph comes
+//! values local to those two fonts; [`wds_glyph`] reads the
+//! generated table in `icons/generated.rs`, which the WDS
+//! generator emits from its SLOTS table (the single source;
+//! `scripts/check-icons.py` fails on drift). No icon in the app
+//! is hand drawn: every glyph comes
 //! from the Material subset above or from the WDS fonts.
 //!
 //! The codepoints are private use area values taken from the source
@@ -27,6 +30,8 @@
 //! the build script verifies every one survives subsetting.
 
 use egui::{self, Align2, Color32, FontFamily, FontId, Pos2};
+
+mod generated;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
@@ -280,21 +285,12 @@ pub fn glyph(icon: Icon) -> char {
 
 /// The WDS codepoint for `icon` in the bundled WDS fonts, or
 /// None when the icon is a Material glyph. The WDS fonts carry
-/// only the seven WhatsApp-native glyphs; their codepoints are
-/// private use values local to those fonts (see
-/// packaging/wds-icons.py, which carries the same table).
+/// only the eight WhatsApp-native glyphs; their codepoints are
+/// private use values local to those fonts. The table is
+/// generated from the SLOTS table in packaging/wds-icons.py
+/// (see icons/generated.rs); do not hand edit it.
 pub fn wds_glyph(icon: Icon) -> Option<char> {
-    match icon {
-        Icon::Status => Some('\u{e001}'),      // wds-ic-status
-        Icon::Channel => Some('\u{e002}'),     // wds-ic-channels
-        Icon::Communities => Some('\u{e003}'), // wds-ic-communities
-        Icon::ChatPlus => Some('\u{e004}'),    // wds-ic-new-chat
-        Icon::ChatLines => Some('\u{e005}'),   // wds-ic-chat
-        Icon::MetaAi => Some('\u{e006}'),      // wds-ic-logo-meta-ai
-        Icon::Verified => Some('\u{e007}'),    // wds-ic-verified
-        Icon::CalendarSearch => Some('\u{e008}'), // wds-ic-calendar-search
-        _ => None,
-    }
+    generated::WDS_GLYPHS.iter().find(|(slot, _, _, _)| *slot == icon).map(|(_, ch, _, _)| *ch)
 }
 
 /// Paints one font glyph from the named bundled family.

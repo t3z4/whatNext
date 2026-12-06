@@ -387,6 +387,16 @@ pub struct MyProfileIntents {
     /// the removal; the shell persists it at once through
     /// the in-place save.
     pub remove_photo: bool,
+    /// The own business section's Edit button was clicked:
+    /// the shell seeds the business editor's draft from the
+    /// fetched own business profile.
+    pub own_business_open: bool,
+    /// The own business editor's Cancel was clicked: the
+    /// shell drops the business draft.
+    pub own_business_close: bool,
+    /// The own business editor's Save was clicked: the
+    /// shell sends the business delta.
+    pub own_business_save: bool,
 }
 
 /// Which field the panel's inline editor is open on. View
@@ -518,6 +528,7 @@ pub fn draw_my_profile_body(
     state: &mut MyProfileState,
     mode: MyProfileMode,
     rows: MyProfileRows<'_>,
+    business: Option<&mut crate::state::BusinessState>,
 ) -> MyProfileIntents {
     let mut intents = MyProfileIntents::default();
     my_profile_sync_photo(ui.ctx(), state, mode);
@@ -541,6 +552,7 @@ pub fn draw_my_profile_body(
         );
     });
     ui.add_space(SP_4);
+    let mut business = business;
     crate::widgets::show_scroll_area_at_panel_edge(
         ui,
         "my_profile_editor",
@@ -561,7 +573,25 @@ pub fn draw_my_profile_body(
                     t.text_secondary,
                 );
             }
-            _ => draw_editor_form(ui, t, state, mode, rows, &mut intents),
+            _ => {
+                draw_editor_form(ui, t, state, mode, rows, &mut intents);
+                // The own business profile section sits
+                // under the personal form in the same panel:
+                // the account's business profile is part of
+                // its own profile, and the removed standalone
+                // Settings > Business page stays removed.
+                // The host passes the business state only in
+                // live mode, where the own-profile fetch can
+                // actually answer.
+                if let Some(business) = business.as_deref_mut() {
+                    ui.add_space(SECTION_GAP);
+                    let business_intents =
+                        super::own_business::draw_own_business_section(ui, t, business);
+                    intents.own_business_open = business_intents.open_editor;
+                    intents.own_business_close = business_intents.close_editor;
+                    intents.own_business_save = business_intents.save_editor;
+                }
+            }
         },
     );
     intents

@@ -1,0 +1,165 @@
+# CI parity and the release rehearsal
+
+This document is the map between what CI runs, what a developer
+runs locally, and what the release rehearsal runs. The rule it
+records: there is one definition of each gate leg, in a script
+under `scripts/ci/`, and the workflows call those scripts. The
+checker `scripts/check-ci-parity.sh` proves the map below is
+still true; run it after touching any workflow or gate script.
+
+## The parity map
+
+| CI job (file) | Shared script | Local command |
+|---|---|---|
+| fences (`.github/workflows/ci.yml`) | `scripts/check-modules.sh` | `scripts/check-modules.sh` |
+| linux (`.github/workflows/ci.yml`) | `scripts/ci/gate.sh` | `scripts/ci/gate.sh` |
+| feature-matrix (`.github/workflows/ci.yml`) | `scripts/ci/feature-matrix.sh` | `scripts/ci/feature-matrix.sh` |
+| linux, feature-matrix, linux-arm deps (`.github/workflows/ci.yml`) | `scripts/ci/linux-deps.sh` | `scripts/ci/linux-deps.sh` |
+| windows, macos, windows-arm (`.github/workflows/ci.yml`) | none (see gaps) | `scripts/ci/gate.sh` on the matching host |
+| Linux deps, release flavor (`.github/workflows/build.yml`) | `scripts/ci/linux-deps.sh --release` | same |
+| binary-name guard, all three build jobs (`.github/workflows/build.yml`) | `scripts/ci/verify-binary-name.sh` | same |
+| Linux packaging (`.github/workflows/build.yml`) | `scripts/ci/package-linux.sh` | same, or via the rehearsal |
+| Windows packaging (`.github/workflows/build.yml`) | `scripts/ci/package-windows.ps1` (mirror, not yet called) | read-only rehearsal by eye |
+| macOS packaging (`.github/workflows/build.yml`) | `packaging/macos/assemble-app.sh`, `packaging/macos/make-dmg.sh` | same scripts on a Mac |
+| release staging and signing (`.github/workflows/build.yml`) | asset order in `scripts/ci/release-assets.txt` | `scripts/release-rehearsal.sh` |
+| nightly Linux deps (`.github/workflows/nightly.yml`) | `scripts/ci/linux-deps.sh` | same |
+
+`scripts/ci/gate.sh` runs, in order: the format check, clippy
+with warnings denied over the whole workspace with all
+features, the workspace tests, and the release build of the
+app. `scripts/ci/feature-matrix.sh` runs the standalone
+resolves: backend with default features, backend with the
+calls feature, backend with no default features, the store
+crate on its own, and clippy over the backend and store
+standalone resolves. The change preflight
+(`scripts/check-change.sh`) runs the fences and the same cargo
+legs against a change's merge-base; the parity checker also
+verifies that every cargo leg the preflight knows appears in
+one of the two gate scripts, so the preflight cannot invent a
+leg CI does not run.
+
+For the test leg, the repo runner (`scripts/test-app.sh`, see
+`docs/TESTING.md`) remains the recommended local shape on
+constrained boxes: it runs the same workspace test suite in
+fresh-process chunks and classifies failures. CI runs the plain
+workspace test command inside `scripts/ci/gate.sh`; the suite
+is the same, only the process shape differs, and that
+difference is the documented one in `docs/TESTING.md`.
+
+## Gaps found on the base tree, and what closed them
+
+Measured against the nightly tree this work branched from:
+
+1. The local gate in CONTRIBUTING.md section 4 and the CI
+   linux job had drifted in both directions. The local gate
+   listed a workspace check leg CI never ran; CI ran a release
+   build the local gate never listed. The local gate is now
+   `scripts/ci/gate.sh`, which the CI job calls verbatim. The
+   workspace check leg survives as the explicit opt-in
+   `scripts/ci/gate.sh --with-check`, labelled a local-only
+   leg: clippy with all targets already type checks the same
+   targets, so CI does not need both, and the parity checker
+   records the leg as known rather than letting it drift.
+2. The local gate omitted three legs CI ran in the
+   feature-matrix job: backend with no default features, the
+   store standalone resolve, and clippy on the standalone
+   resolves. Section 4 now names `scripts/ci/feature-matrix.sh`
+   as part of the gate, and the script is the job's steps.
+3. The local gate block omitted the module fences entirely,
+   although CI has a fences job. Section 4 now lists the fences
+   as the first gate leg.
+4. The Linux system dependency lists existed in four places
+   (three CI jobs, the release workflow, the nightly workflow,
+   plus the documented list in CONTRIBUTING.md section 3) and
+   had already drifted: the documented local list requires
+   `pkg-config`, `libudev-dev`, and `libssl-dev`, which no
+   workflow installed; the workflows only worked because the
+   runner images preinstall them. There is now one list, in
+   `scripts/ci/linux-deps.sh`, which every Linux job calls;
+   the release flavor adds the packaging tools via `--release`.
+5. The binary-name guard was copy-pasted into all three build
+   jobs. It is now `scripts/ci/verify-binary-name.sh`, called
+   by all three.
+6. The Linux packaging step existed only as workflow YAML.
+   It is now `scripts/ci/package-linux.sh`, called by the
+   workflow and runnable locally (and through the rehearsal).
+7. The release staging order existed only inside the release
+   job's shell. It is now written down in
+   `scripts/ci/release-assets.txt`; the parity checker extracts
+   the order from the workflow on every run and fails if the
+   two ever differ.
+
+## Intentional gaps (recorded, not drift)
+
+- The CI workflow stays manual-only, and the Build workflow
+  keeps exactly its triggers (pushes to the main branch,
+  version tags, and manual runs naming an existing tag). No
+  parity work may widen a trigger; the parity checker fails
+  if a trigger block changes shape.
+- The windows and macos CI jobs run clippy as informational
+  (continue-on-error) until a control run proves those trees
+  warning-clean; their tests and release builds are strict.
+  The ARM CI jobs run no format or clippy leg; the x86_64
+  linux job owns those legs.
+- The fences ratchet comparison stays a local and pre-push
+  gate: a manual CI run has no per-change base ref to compare
+  against.
+- `scripts/ci/package-windows.ps1` mirrors the Windows
+  packaging and signing steps but the workflow does not call
+  it yet: no Windows runner is available in the local or box
+  workflow to prove the moved steps end to end, and an
+  unproven change to the release path is worse than a
+  documented mirror. The parity checker prints this as a
+  warning on every run so it cannot be forgotten.
+- The macOS signing and notarizing steps stay inline in the
+  Build workflow: they are bound to runner secrets and the
+  macOS runner keychain, so they cannot be rehearsed locally.
+  The unsigned packaging path (app bundle and DMG assembly)
+  is already script-based and is rehearsable on a Mac.
+- The release job's staging and publishing steps stay inline
+  in the Build workflow, because publishing is exactly what
+  must never become a local script. What is shared is the
+  shape: the asset list and order, the checksum generation,
+  the signing commands, and the verification checks, all of
+  which the rehearsal runs locally.
+
+## The release rehearsal
+
+`scripts/release-rehearsal.sh` rehearses the stable release
+flow on the machine that runs it, with a throwaway key,
+stopping before anything real:
+
+```bash
+scripts/release-rehearsal.sh --dry-run   # plan and prerequisites only
+scripts/release-rehearsal.sh             # full rehearsal, host platform
+scripts/release-rehearsal.sh --package   # x86_64 Linux: also stage RPM and .deb
+```
+
+It builds the release binary (or stages one you name), stages
+the asset set in the canonical order, generates `SHA256SUMS`,
+generates a throwaway Ed25519 key and pins its public half in
+the output directory, signs, and then runs the verifications
+the workflow, the updater, and the installer each apply:
+signature verification against the pinned (rehearsal) key, the
+88 base64 character / 64 raw byte signature shape, checksum
+verification of every staged file, and the installer's own
+verification path. Two negative controls must fail for the
+rehearsal to pass: a tampered `SHA256SUMS` and a signature
+from a different key. The throwaway key is deleted when the
+script exits, and the script first proves the throwaway
+public key is not the pinned release pubkey. The output lands
+in `rehearsal-out/` with a rehearsal report file.
+
+Platform scope: the rehearsal covers the host leg. On Linux
+x86_64 with `--package` it stages the full Linux asset subset
+(binary, RPM, .deb, dictionary licenses, installer script).
+On Linux arm64 it stages the nightly-style arm64 binary name;
+the stable set has no Linux arm64 asset, and the report says
+so. On macOS arm64 it stages the raw binary asset; the .app
+and DMG legs use the packaging scripts the workflow calls and
+need a Mac. The Windows leg cannot be rehearsed from this
+script; its packaging mirror is
+`scripts/ci/package-windows.ps1`.
+
+The rehearsal is the pre-tag checklist: see
+`packaging/RELEASE-SIGNING.md`.

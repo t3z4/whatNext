@@ -8,9 +8,9 @@ use whatsapp_rust::wacore::types::events::Event;
 
 #[cfg(feature = "calls")]
 use super::super::calls::{
-    accept_incoming_call, create_call_link, join_call_link, offer_call_id, preview_call_link,
-    reject_incoming_call, set_call_video, start_group_call, start_outgoing_call, CallActive,
-    CallJoining,
+    accept_incoming_call, create_call_link, decline_ringing_call, join_call_link,
+    preview_call_link, reject_incoming_call, set_call_video, start_group_call,
+    start_outgoing_call, CallActive, CallJoining,
 };
 
 /// The slots EndCall acts on, read under one combined lock
@@ -248,25 +248,18 @@ pub(super) async fn try_handle_calls(
             } else {
                 // Ringing incoming call: EndCall
                 // declines it.
-                let stored = lock_cache(&ctx.call_incoming).take();
-                match stored {
-                    Some(event) => {
-                        if let Event::IncomingCall(ic) = &*event {
-                            let _ = ctx.client.voip().reject(ic).await;
-                            let (call_id, chat) = offer_call_id(ic);
-                            ctx.events.emit(BackendEvent::CallChanged {
-                                call_id,
-                                chat_jid: chat,
-                                phase: crate::CallPhase::Ended,
-                                seconds: 0,
-                                reason: Some("Declined".to_owned()),
-                            });
-                        }
+                let client = ctx.client.clone();
+                decline_ringing_call(&ctx.call_incoming, &ctx.events, move |event| async move {
+                    match &*event {
+                        Event::IncomingCall(ic) => client
+                            .voip()
+                            .reject(&ic)
+                            .await
+                            .map_err(|e| error_words(&e).to_owned()),
+                        _ => Ok(()),
                     }
-                    None => ctx.events.emit(BackendEvent::Error {
-                        message: "No call is in progress.".to_owned(),
-                    }),
-                }
+                })
+                .await;
             }
         }
         #[cfg(feature = "calls")]

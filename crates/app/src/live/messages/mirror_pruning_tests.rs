@@ -1,3 +1,5 @@
+//! Mirror pruning tests: receipt pruning, polls and reactions in the message mirror.
+
 use super::*;
 use crate::state::{App, Args};
 

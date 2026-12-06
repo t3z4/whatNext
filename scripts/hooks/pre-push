@@ -1,0 +1,14 @@
+#!/bin/sh
+# Optional pre-push template: run the change preflight (fences
+# only, the fast leg) before a push. Opt-in only, never installed
+# silently. To use it, copy this file to .git/hooks/pre-push and
+# make it executable:
+#
+#   cp scripts/hooks/pre-push .git/hooks/pre-push
+#   chmod +x .git/hooks/pre-push
+#
+# Remove the copy to stop. The full preflight (with the cargo
+# legs) stays a manual step: scripts/check-change.sh
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+exec scripts/check-change.sh --fences-only

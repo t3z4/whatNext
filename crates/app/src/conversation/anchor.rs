@@ -18,18 +18,7 @@
 /// follow the message when older pages prepend in front of
 /// it, never by position).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(dead_code)]
-// Chip, Notice and Divider are part of the pinned key
-// space: the stream keys only message rows today, and the
-// invariant tests construct the full space.
 pub(crate) enum RowKey {
-    /// A day or time separator chip, keyed by the message
-    /// that follows it.
-    Chip(u64),
-    /// The encryption notice (one per conversation view).
-    Notice,
-    /// The unread divider, keyed by the first unread message.
-    Divider(u64),
     /// A message row (a bubble, a system chip, or an album
     /// run), keyed by its first message.
     Row(u64),
@@ -128,31 +117,6 @@ impl Heights {
         (start, end, top_spacer, bottom_spacer)
     }
 
-    /// The scroll offset after a measurement correction: when
-    /// a row above the anchor is measured and its height
-    /// differs from the estimate that stood in for it, the
-    /// offset moves by the same delta, so the anchor's
-    /// viewport position is preserved exactly. A correction
-    /// at or below the anchor moves nothing.
-    // Part of the pinned surface, covered by the
-    // correction invariant test; the stream restores a moved
-    // anchor by scrolling its painted rect into place instead.
-    #[allow(dead_code)]
-    pub(crate) fn offset_after_correction(
-        &self,
-        offset: f32,
-        corrected_index: usize,
-        old_height: f32,
-        new_height: f32,
-    ) -> f32 {
-        let (anchor, _) = self.anchor_at(offset);
-        if corrected_index < anchor {
-            offset + (new_height - old_height)
-        } else {
-            offset
-        }
-    }
-
     /// The clamped scroll offset for stick-to-bottom: the
     /// newest row's bottom edge sits at the viewport's bottom
     /// edge, and the offset never goes negative on content
@@ -194,38 +158,6 @@ mod tests {
         assert!(approx(anchor_after.1, anchor.1), "the intra-row offset is unchanged");
         let pos_after = after.offset_of(anchor_after.0) - shifted;
         assert!(approx(pos_before, pos_after), "the anchor's viewport position is exact");
-    }
-
-    /// Invariant 2 (correction above the anchor): measuring
-    /// an estimated row above the anchor shifts the anchor's
-    /// content position; the compensated offset keeps its
-    /// viewport position exact.
-    #[test]
-    fn correction_above_the_anchor_is_compensated_exactly() {
-        let mut table = Heights::new(vec![None, Some(60.0), Some(30.0), Some(80.0)], 50.0);
-        let offset = 120.0;
-        let anchor = table.anchor_at(offset);
-        let pos_before = table.offset_of(anchor.0) - offset;
-
-        // Row 0 measures at 74 instead of the 50 estimate.
-        let fixed = table.offset_after_correction(offset, 0, 50.0, 74.0);
-        table.items[0] = Some(74.0);
-        assert!(approx(fixed, offset + 24.0), "the offset moves by the delta");
-        let anchor_after = table.anchor_at(fixed);
-        assert_eq!(anchor_after, anchor, "the same anchor, the same intra-row offset");
-        let pos_after = table.offset_of(anchor_after.0) - fixed;
-        assert!(approx(pos_before, pos_after), "the anchor's viewport position is exact");
-    }
-
-    /// Invariant 3 (correction below the anchor): measuring
-    /// a row at or below the anchor changes nothing about the
-    /// anchor's position, and the offset must not move.
-    #[test]
-    fn correction_below_the_anchor_moves_nothing() {
-        let table = Heights::new(vec![Some(40.0), None, Some(30.0)], 50.0);
-        let offset = 20.0;
-        let fixed = table.offset_after_correction(offset, 1, 50.0, 90.0);
-        assert!(approx(fixed, offset), "no compensation below the anchor");
     }
 
     /// Invariant 4 (append + stick): with stick-to-bottom
@@ -290,27 +222,6 @@ mod tests {
                 assert!(last < end, "the bottom row is rendered");
             }
         }
-    }
-
-    /// Invariant 7 (estimates converge): a stream that starts
-    /// fully estimated and measures its rows one by one ends
-    /// with the same total as the fully measured table, and
-    /// every intermediate correction above the anchor is
-    /// exactly compensated (invariant 2 applied repeatedly).
-    #[test]
-    fn repeated_corrections_converge_to_the_measured_total() {
-        let truth = [42.0, 77.0, 35.0, 90.0, 51.0];
-        let mut table = Heights::new(vec![None; 5], 50.0);
-        let mut offset = 130.0;
-        for i in 0..5 {
-            let old = table.height(i);
-            offset = table.offset_after_correction(offset, i, old, truth[i]);
-            table.items[i] = Some(truth[i]);
-        }
-        let measured = heights(&truth);
-        assert!(approx(table.total(), measured.total()), "the totals converge");
-        let anchor = table.anchor_at(offset);
-        assert!(approx(table.offset_for_anchor(anchor), offset), "the anchor still round-trips");
     }
 
     /// The prefix sums the stream paints spacers from agree

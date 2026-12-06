@@ -10,7 +10,7 @@
 /// removal helpers below match files by it, so a rename here
 /// renames both sides of the contract.
 pub fn downloaded_media_stem(chat_jid: &str, message_id: &str) -> String {
-    let user = chat_jid.split('@').next().unwrap_or(chat_jid);
+    let user = safe_user_part(chat_jid);
     // The id segment never contains a dash: that is what
     // makes the chat sweep below exact. A dash anywhere
     // after the `{user}-` prefix can then only be part of a
@@ -22,6 +22,25 @@ pub fn downloaded_media_stem(chat_jid: &str, message_id: &str) -> String {
         .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
         .collect();
     format!("{user}-{safe}")
+}
+
+/// The chat segment of a download stem: the JID's user part
+/// kept filename-safe. Every download sink builds its target
+/// as `dir.join("{stem}.{ext}")` with no further validation,
+/// so the user part gets the same treatment the message id
+/// always had: anything that is not an ASCII alphanumeric,
+/// an underscore or a dash folds to an underscore. Path
+/// separators and dots can therefore never reach the stem,
+/// and a crafted JID cannot steer a download outside its
+/// directory or collide through separator tricks. Dashes
+/// stay: group user parts legitimately contain them, and
+/// the id segment never does, so the chat/id boundary the
+/// sweeps rely on is unchanged.
+fn safe_user_part(chat_jid: &str) -> String {
+    let user = chat_jid.split('@').next().unwrap_or(chat_jid);
+    user.chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect()
 }
 
 /// Removes the downloaded media file of one message, if the
@@ -65,7 +84,7 @@ pub fn remove_download_for_message(
 /// per-message removal can still find files saved under
 /// the old rule; new downloads never use it.
 fn legacy_media_stem(chat_jid: &str, message_id: &str) -> String {
-    let user = chat_jid.split('@').next().unwrap_or(chat_jid);
+    let user = safe_user_part(chat_jid);
     let safe: String = message_id
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
@@ -248,6 +267,45 @@ mod tests {
             "a longer chat's file is not swept by the shorter prefix"
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Audit B Minor 7: the stem is joined straight onto a
+    /// directory at every download sink, so a chat JID whose
+    /// user part carried path separators or parent references
+    /// must not be able to put a separator into the stem: the
+    /// joined path has to stay a single file directly inside
+    /// the target directory.
+    #[test]
+    fn downloaded_media_stem_keeps_a_separator_bearing_jid_inside_the_dir() {
+        for jid in
+            ["../../tmp/x@s.whatsapp.net", "..\\..\\win@s.whatsapp.net", "/abs/path@s.whatsapp.net"]
+        {
+            let stem = downloaded_media_stem(jid, "m1");
+            assert!(
+                !stem.contains('/') && !stem.contains('\\'),
+                "stem {stem:?} from {jid:?} carries a path separator"
+            );
+            let dir = std::path::Path::new("/data/downloads");
+            let joined = dir.join(format!("{stem}.jpg"));
+            assert_eq!(
+                joined.parent(),
+                Some(dir),
+                "joined path {joined:?} escapes the downloads directory"
+            );
+            assert_eq!(joined.components().count(), 4, "joined path {joined:?} nests deeper");
+        }
+        // A bare parent reference as the whole user part folds
+        // away too, and the stem never starts with a dot.
+        let stem = downloaded_media_stem("..@s.whatsapp.net", "m1");
+        assert!(!stem.starts_with('.'), "stem {stem:?} starts with a dot");
+        // Ordinary JIDs keep their established stems: digits,
+        // the broadcast name, and dash-containing group parts.
+        assert_eq!(downloaded_media_stem("6281234567890@s.whatsapp.net", "ABC"), "6281234567890-ABC");
+        assert_eq!(downloaded_media_stem("status@broadcast", "M1"), "status-M1");
+        assert_eq!(
+            downloaded_media_stem("12025550123-998877@g.us", "GRP1"),
+            "12025550123-998877-GRP1"
+        );
     }
 
     /// A file saved before the dash rule changed carries

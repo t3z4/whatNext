@@ -351,17 +351,6 @@ pub fn glass_frame(t: Tokens, radius: u8) -> egui::Frame {
         .shadow(modal_shadow(t))
 }
 
-/// A text-bearing frame: the solid panel fill with the
-/// lighter card shadow, for cards and bars that carry body text
-/// (settings cards, the connect card, notice bars).
-pub fn glass_text_frame(t: Tokens, radius: u8) -> egui::Frame {
-    egui::Frame::new()
-        .fill(glass_text_fill(t))
-        .corner_radius(egui::CornerRadius::same(radius))
-        .stroke(Stroke::NONE)
-        .shadow(card_shadow(t))
-}
-
 pub fn rgb(c: Rgb) -> Color32 {
     Color32::from_rgb(c.0, c.1, c.2)
 }
