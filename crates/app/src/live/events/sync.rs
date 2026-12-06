@@ -293,7 +293,7 @@ pub(super) fn try_apply(
             if let Some(session) = &mut app.session.live {
                 session.app_state_resyncing = false;
             }
-            app.shell.notice = Some(Notice::info(crate::i18n::t("notice.app_state_resynced")));
+            app.clear_busy_notice();
         }
         BackendEvent::AppStateResyncFailed { message } => {
             if let Some(session) = &mut app.session.live {

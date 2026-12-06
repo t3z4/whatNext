@@ -121,7 +121,8 @@ impl App {
                         "chat export",
                     ))
                 } else {
-                    None
+                    args.info_notice
+                        .then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
                 },
                 error_copied_at: None,
                 crash_report: core::crash::unseen_report(&backend::data_dir().join("crashes")),
@@ -408,7 +409,6 @@ impl App {
                 channel_found: None,
                 channel_found_query: None,
                 channel_lookup_submitted: None,
-                channel_panel_notice: None,
                 channel_create_open: false,
                 channel_create_name: String::new(),
                 channel_create_desc: String::new(),

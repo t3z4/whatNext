@@ -190,6 +190,9 @@ pub(crate) struct Args {
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
     pub(crate) error_notice: bool,
+    /// QA hook (--info-notice): seed a fresh Info toast
+    /// (screenshots of the unified toast in the banner column).
+    pub(crate) info_notice: bool,
     /// QA hook (--confirm delete|clear|report): park that
     /// confirmation dialog over the selected chat at startup
     /// (screenshots of the shared confirmation chrome: delete
@@ -276,6 +279,7 @@ impl Args {
             new_group: false,
             new_group_info: false,
             error_notice: false,
+            info_notice: false,
             confirm: None,
             empty_communities: false,
             deep_link: None,
@@ -397,6 +401,9 @@ impl Args {
                 }
                 "--error-notice" => {
                     args.error_notice = true;
+                }
+                "--info-notice" => {
+                    args.info_notice = true;
                 }
                 "--confirm" => {
                     if let Some(v) = argv.get(i + 1) {

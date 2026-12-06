@@ -1347,12 +1347,7 @@ impl App {
             if self.session.live_mode {
                 community_query::handle_live_join(self, announcement_id, id, &other_owned);
             } else {
-                let joined_title = other_owned.iter().find(|c| c.id == id).map(|c| c.title.clone());
                 self.join_community_group(id);
-                if let Some(title) = joined_title {
-                    self.shell.notice =
-                        Some(Notice::info(crate::i18n::tf("community.joined", "name", &title)));
-                }
             }
         }
         if let Some(id) = intents.open_chat {
@@ -2060,7 +2055,7 @@ impl App {
         self.apply_chat_deleted(parent_id, community_jid);
         self.panels.open_community = None;
         self.panels.community_home_from_overview = false;
-        self.shell.notice = Some(Notice::info(crate::i18n::t("community.deactivated")));
+        self.clear_busy_notice();
     }
 }
 

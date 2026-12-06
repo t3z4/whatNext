@@ -1940,10 +1940,10 @@ mod channel_tests {
     }
 
     /// Following from the panel's preview card caches the
-    /// followed metadata and clears the panel notice; a
-    /// lookup failure lands in the panel, in place.
+    /// followed metadata; a lookup failure lands in the one
+    /// banner as an error, not in a private panel notice.
     #[test]
-    pub(super) fn channel_follow_and_lookup_failure_lands_in_the_panel() {
+    pub(super) fn channel_follow_and_lookup_failure_lands_in_the_banner() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         app.panels.channel_lookup_submitted = Some("invite-code".to_owned());
         tx.send(BackendEvent::ChannelLookupFailed {
@@ -1954,12 +1954,13 @@ mod channel_tests {
         drain_all(&mut app, &ctx);
         assert!(app.panels.channel_found.is_none(), "no card for a failed lookup");
         assert!(
-            app.panels
-                .channel_panel_notice
-                .as_deref()
-                .is_some_and(|n| n.contains("could not be found")),
-            "the failure is stated in the panel: {:?}",
-            app.panels.channel_panel_notice
+            app.shell
+                .notice
+                .as_ref()
+                .is_some_and(|n| n.kind == crate::state::NoticeKind::Error
+                    && n.text.contains("could not be found")),
+            "the failure is stated in the banner: {:?}",
+            app.shell.notice.as_ref().map(|n| &n.text)
         );
         tx.send(BackendEvent::ChannelFound {
             channel: channel_meta(CHANNEL_JID, backend::LiveChannelRole::Guest),
@@ -1971,7 +1972,6 @@ mod channel_tests {
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        assert!(app.panels.channel_panel_notice.is_none(), "the follow clears the panel notice");
         assert_eq!(
             app.panels.channel_found.as_ref().map(|c| c.role),
             Some(backend::LiveChannelRole::Follower),
@@ -2025,7 +2025,7 @@ mod channel_tests {
     /// A failed channel list ends the Find page's loading
     /// state: before the fix the skeleton kept drawing
     /// until the three-second timeout even though the
-    /// error was already stated in the panel.
+    /// error was already stated.
     #[test]
     pub(super) fn channel_list_failure_ends_the_find_loading_state() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
@@ -2037,8 +2037,8 @@ mod channel_tests {
         drain_all(&mut app, &ctx);
         assert!(!app.panels.channel_find_loading, "the failure settles the loading state");
         assert!(
-            app.panels.channel_panel_notice.is_some(),
-            "the error is still stated in the panel"
+            app.shell.notice.as_ref().is_some_and(|n| n.kind == crate::state::NoticeKind::Error),
+            "the error is stated in the banner"
         );
     }
 

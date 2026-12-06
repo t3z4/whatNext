@@ -630,10 +630,10 @@ mod logout_tests {
         assert!(app.can_resync_app_state());
     }
 
-    /// The completion event releases the latch and replaces
-    /// the Busy notice with the success notice: the run the
-    /// user started visibly finishes, and the action can run
-    /// again.
+    /// The completion event releases the latch and clears
+    /// the Busy notice without a success toast: the run the
+    /// user started visibly finishes (the banner goes away),
+    /// and the action can run again.
     #[test]
     pub(super) fn resync_completion_releases_the_latch_and_reports_success() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
@@ -642,8 +642,7 @@ mod logout_tests {
         drain_all(&mut app, &ctx);
         assert!(!app.session.live.as_ref().unwrap().app_state_resyncing);
         assert!(app.can_resync_app_state());
-        assert_eq!(app.shell.notice.as_ref().map(|n| n.kind), Some(crate::state::NoticeKind::Info));
-        assert_eq!(app.notice_str(), Some("Your account data was refreshed from the server."));
+        assert!(app.shell.notice.is_none(), "the busy banner clears, no toast follows");
     }
 
     /// The failure event releases the latch too and surfaces
