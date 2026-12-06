@@ -337,7 +337,7 @@ pub(crate) struct BusinessState {
 }
 
 impl BusinessState {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             catalog_qa_open: false,
             labels: Vec::new(),
