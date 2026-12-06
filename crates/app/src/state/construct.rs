@@ -198,7 +198,8 @@ impl App {
                 qa_scroll_to: args.scroll_to,
                 keep_archived: true,
                 filter_memo: std::cell::RefCell::new(None),
-                header_menu_open: args.header_menu, qa_row_menu: args.row_menu,
+                header_menu_open: args.header_menu,
+                qa_row_menu: args.row_menu,
             },
             conversation: ConversationState {
                 conversation,
