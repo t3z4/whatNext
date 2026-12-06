@@ -286,10 +286,8 @@ fn load_dataset(dir: &std::path::Path) -> Dataset {
         serde_json::from_str(&manifest_text).expect("manifest.json parses");
     let chats: Vec<backend::LiveChat> =
         read_jsonl(&dir.join("chats.jsonl")).iter().map(parse_chat).collect();
-    let messages: Vec<(backend::LiveMessage, i64)> = read_jsonl(&dir.join("messages.jsonl"))
-        .iter()
-        .map(parse_message)
-        .collect();
+    let messages: Vec<(backend::LiveMessage, i64)> =
+        read_jsonl(&dir.join("messages.jsonl")).iter().map(parse_message).collect();
     assert_eq!(
         chats.len() as u64,
         value_u64(&manifest, "chats"),
