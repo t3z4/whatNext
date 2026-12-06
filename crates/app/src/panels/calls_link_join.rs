@@ -257,7 +257,7 @@ pub(super) fn draw_link_join_dialog(app: &mut crate::state::App, ctx: &egui::Con
     // link resolves at once, no button press in between.
     let pasted = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
     egui::Window::new(crate::i18n::t("call.join_link"))
-        .id(egui::Id::new(if preview_state.is_some() {
+        .id(egui::Id::unique(if preview_state.is_some() {
             "call_link_join_preview"
         } else {
             "call_link_join_entry"
