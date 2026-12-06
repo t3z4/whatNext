@@ -376,6 +376,7 @@ impl App {
                 business: BusinessState::new(),
                 settings_blocked_open: args.blocked_page,
                 privacy_subpage: args.privacy_page,
+                help_subpage: args.help_sub,
                 block_picker_open: false,
                 profile_form_for: None,
                 contact_picker_open: false,

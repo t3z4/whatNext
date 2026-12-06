@@ -799,6 +799,16 @@ impl App {
         // would fire on a surface that is not on screen.
         self.panels.privacy_subpage =
             if id == "privacy.lock_code" { Some("app_lock") } else { None };
+        // The Help rows live one drill down: the WhatsApp
+        // pair inside the WhatsApp help sub-page, Contact us
+        // inside the project sub-page. Open the sub-page
+        // that paints the row, and clear any stale one for
+        // the rest, the same rule as the lock code above.
+        self.panels.help_subpage = match id {
+            "help.help_center" | "help.privacy_policy" => Some("whatsapp"),
+            "help.contact_us" => Some("github"),
+            _ => None,
+        };
         self.shell.settings_dest_open = true;
         self.shell.settings_page_open = true;
         self.settings.settings_highlight =

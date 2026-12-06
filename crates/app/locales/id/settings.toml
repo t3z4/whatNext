@@ -46,6 +46,7 @@
 "help_page.group_whatsapp" = "Bantuan WhatsApp"
 "help_page.whatsapp_note" = "Halaman milik WhatsApp dan Meta sendiri. Isinya soal layanan WhatsApp dan akun WhatsApp Anda, bukan aplikasi ini."
 "help_page.releases" = "Rilis"
+"help_page.about_row" = "Tentang"
 
 # ---- settings: about (also the Help page's app-info block) ----
 "about_page.updates" = "Pembaruan"

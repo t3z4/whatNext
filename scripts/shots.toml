@@ -37,7 +37,7 @@ flags = [
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--gallery", "--media-hub", "--media-hub-search",
     "--media-hub-select", "--picker", "--stage", "--editor",
-    "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--privacy-page",
+    "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
 ]
 
@@ -520,6 +520,26 @@ args = ["--screen", "settings", "--help-page"]
 notes = "Settings with the Help and feedback page presented in the content area."
 
 [[scenario]]
+name = "settings-help-about"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "about"]
+notes = "Settings > Help and feedback on the About sub-page."
+
+[[scenario]]
+name = "settings-help-github"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "github"]
+notes = "Settings > Help and feedback on the whatNext project sub-page."
+
+[[scenario]]
+name = "settings-help-whatsapp"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "whatsapp"]
+notes = "Settings > Help and feedback on the WhatsApp help sub-page."
+
 name = "privacy-last-seen"
 group = "settings"
 mode = "demo"
