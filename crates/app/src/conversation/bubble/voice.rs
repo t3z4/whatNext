@@ -84,7 +84,7 @@ pub(super) fn voice_pill_rect(x: f32, y: f32, inner_w: f32) -> Rect {
 /// Shared by the paint and hit-test passes so
 /// seeking lands exactly on the bars the user sees. Vertically it
 /// covers the bars (centred on `y + 16`) with a little slack.
-pub(super) fn voice_wave_rect(x: f32, y: f32, inner_w: f32, session: bool, download: bool) -> Rect {
+pub(super) fn voice_wave_rect(x: f32, y: f32, inner_w: f32, session: bool, download: bool, avatar: bool) -> Rect {
     let reserve = if session {
         VOICE_PILL_W + 8.0 + CHEVRON_LANE
     } else if download {
@@ -96,8 +96,9 @@ pub(super) fn voice_wave_rect(x: f32, y: f32, inner_w: f32, session: bool, downl
     // narrow for the play disc plus the reserve, the strip is
     // empty rather than inverted (an inverted rect panics the
     // playhead clamp in the paint pass).
-    let x1 = (x + inner_w - reserve).max(x + 52.0);
-    Rect::from_min_max(Pos2::new(x + 52.0, y + 4.0), Pos2::new(x1, y + 28.0))
+    let x0 = x + if avatar { 94.0 } else { 52.0 };
+    let x1 = (x + inner_w - reserve).max(x0);
+    Rect::from_min_max(Pos2::new(x0, y + 4.0), Pos2::new(x1, y + 28.0))
 }
 
 /// The seek fraction for a pointer x inside the waveform strip.
@@ -126,12 +127,14 @@ mod tests {
 
     #[test]
     fn voice_waveform_reserves_the_download_and_speed_slots() {
-        let plain = voice_wave_rect(0.0, 0.0, 264.0, false, false);
+        let plain = voice_wave_rect(0.0, 0.0, 264.0, false, false, false);
         assert_eq!(plain.right(), 264.0);
-        let with_dl = voice_wave_rect(0.0, 0.0, 264.0, false, true);
+        let with_dl = voice_wave_rect(0.0, 0.0, 264.0, false, true, false);
         assert_eq!(with_dl.right(), 264.0 - VOICE_DL - 8.0 - CHEVRON_LANE);
-        let with_pill = voice_wave_rect(0.0, 0.0, 264.0, true, false);
+        let with_pill = voice_wave_rect(0.0, 0.0, 264.0, true, false, false);
         assert_eq!(with_pill.right(), 264.0 - VOICE_PILL_W - 8.0 - CHEVRON_LANE);
+        let with_avatar = voice_wave_rect(0.0, 0.0, 264.0, false, false, true);
+        assert_eq!(with_avatar.left(), 94.0, "the avatar head shifts the waveform lane");
     }
 
     #[test]
@@ -141,7 +144,7 @@ mod tests {
         // edge instead of inverting (the paint pass clamps the
         // playhead into this rect, and an inverted clamp
         // panics).
-        let wave = voice_wave_rect(10.0, 0.0, 40.0, false, true);
+        let wave = voice_wave_rect(10.0, 0.0, 40.0, false, true, false);
         assert_eq!(wave.left(), 62.0);
         assert_eq!(wave.right(), wave.left());
         assert_eq!(wave.width(), 0.0);

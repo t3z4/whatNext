@@ -45,6 +45,29 @@ pub(super) fn paint_media(
             );
             painter.galley(Pos2::new(x, y), g, secondary);
         }
+        MessageKind::Text | MessageKind::System | MessageKind::Notice(_)
+            if msg.deleted && !msg.deleted_by_sender =>
+        {
+            // A deleted message paints as the native tombstone:
+            // the no-entry glyph and the placeholder in the
+            // oblique face, never the sender's own styling.
+            crate::icons::draw(
+                painter,
+                crate::icons::Icon::Block,
+                Pos2::new(x + 8.0, y + 10.0),
+                crate::icons::SIZE_ROW,
+                secondary,
+                rgb(t.bg_panel),
+            );
+            let g = layout_text(
+                ui,
+                body_text,
+                FontId::new(crate::theme::TEXT_BODY, egui::FontFamily::Name("oblique".into())),
+                secondary,
+                inner_w - 24.0,
+            );
+            painter.galley(Pos2::new(x + 24.0, y), g, secondary);
+        }
         MessageKind::Text | MessageKind::System | MessageKind::Notice(_) => {
             // The link embed rides above the body text, the
             // way Telegram stacks it: the card is the
@@ -343,20 +366,48 @@ pub(super) fn paint_media(
                         );
                     }
                 }
-                // Play glyph + duration chip, WhatsApp-style.
+                // Play glyph + duration chip, WhatsApp-style:
+                // the centre disc is a dark translucent circle
+                // with a white glyph, and the duration rides on
+                // a dark scrim chip so it survives bright frames.
                 let c = img_rect.center();
-                painter.circle_filled(c, 22.0, rgb(t.accent));
+                let disc_fill = Color32::from_rgba_unmultiplied(0, 0, 0, 150);
+                painter.circle_filled(c, 22.0, disc_fill);
                 crate::icons::draw(
                     painter,
                     crate::icons::Icon::Play,
                     c,
                     crate::icons::SIZE_CONTROL,
-                    rgb(t.bg_panel),
-                    rgb(t.accent),
+                    Color32::WHITE,
+                    disc_fill,
                 );
                 let dur = format!("{}:{:02}", secs / 60, secs % 60);
-                let g = layout_text(ui, &dur, FontId::proportional(10.0), text_color, 60.0);
-                painter.galley(Pos2::new(x + 8.0, y + tile_h - 24.0), g, rgb(t.text_secondary));
+                let g = layout_text(ui, &dur, FontId::proportional(10.0), Color32::WHITE, 60.0);
+                let chip = Rect::from_min_size(
+                    Pos2::new(x + 6.0, y + tile_h - 22.0),
+                    Vec2::new(g.size().x + 10.0, 16.0),
+                );
+                painter.rect_filled(
+                    chip,
+                    CornerRadius::same(4),
+                    Color32::from_rgba_unmultiplied(0, 0, 0, 160),
+                );
+                painter.galley(Pos2::new(chip.left() + 5.0, chip.top() + 2.0), g, Color32::WHITE);
+                if media.video_gif {
+                    // A GIF animates in place: the live frame
+                    // texture paints over the poster and no play
+                    // disc is offered (the click still opens the
+                    // viewer, where the same loop runs with its
+                    // transport rules).
+                    if let Some(frame_tex) = media.gif_frame {
+                        painter.image(
+                            frame_tex,
+                            img_rect,
+                            Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    }
+                }
                 if media.video_gif {
                     // The badge rides the tile's top-left
                     // (the duration owns the bottom-left): a
@@ -415,7 +466,27 @@ pub(super) fn paint_media(
             // while a playback session is active.
             let snap = media.voice;
             let (progress, playing) = snap.map_or((0.0, false), |s| (s.progress, s.playing));
-            let disc = Pos2::new(x + 20.0, y + 24.0);
+            // An incoming note carries the sender's avatar at
+            // the left with the mic badge on it, the native
+            // voice-note head; the play disc shifts right to
+            // make room for it.
+            if !mine {
+                if let Some(sender) = msg.sender.as_deref() {
+                    let center = Pos2::new(x + 17.0, y + 24.0);
+                    avatar::paint_sender_avatar(painter, center, Some(sender), media.sender_photo);
+                    let badge = Pos2::new(center.x + 12.0, center.y + 12.0);
+                    painter.circle_filled(badge, 7.5, rgb(t.accent));
+                    crate::icons::draw(
+                        painter,
+                        crate::icons::Icon::Mic,
+                        badge,
+                        10.0,
+                        Color32::WHITE,
+                        rgb(t.accent),
+                    );
+                }
+            }
+            let disc = Pos2::new(x + if mine { 20.0 } else { 62.0 }, y + 24.0);
             // A note whose bytes were requested but produced
             // no session (still fetching, or failed) wears a
             // muted disc instead of the accent one: it is not
@@ -454,24 +525,21 @@ pub(super) fn paint_media(
                     }
                 }
                 None => {
-                    // The play disc is a neutral inner-card
-                    // disc and the glyph carries the accent:
-                    // the disc is a control on the bubble, not
-                    // a second accent surface competing with
-                    // the played waveform.
-                    let fill = inner_card_fill(t, mine);
+                    // The play disc is the native filled disc:
+                    // a solid accent disc with a white glyph.
+                    let fill = rgb(t.accent);
                     painter.circle_filled(disc, 19.0, fill);
                     crate::icons::draw(
                         painter,
                         if playing { crate::icons::Icon::Pause } else { crate::icons::Icon::Play },
                         disc,
                         crate::icons::SIZE_CONTROL,
-                        rgb(t.accent),
+                        Color32::WHITE,
                         fill,
                     );
                 }
             }
-            let wave = voice_wave_rect(x, y, inner_w, snap.is_some(), !mine && snap.is_none());
+            let wave = voice_wave_rect(x, y, inner_w, snap.is_some(), !mine && snap.is_none(), !mine);
             let bar_x0 = wave.left();
             let bar_x1 = wave.right();
             let bar_cy = wave.center().y;
@@ -536,7 +604,14 @@ pub(super) fn paint_media(
             };
             let dur = format!("{}:{:02}", shown_secs / 60, shown_secs % 60);
             let g = layout_text(ui, &dur, small_font.clone(), secondary, 48.0);
+            let dur_w = g.size().x;
             painter.galley(Pos2::new(bar_x0, y + 33.0), g, secondary);
+            if !mine && snap.is_none() {
+                // The unplayed dot: an incoming note nobody has
+                // played in this client yet wears the accent dot
+                // beside its duration, the native unplayed mark.
+                painter.circle_filled(Pos2::new(bar_x0 + dur_w + 9.0, y + 38.5), 4.0, rgb(t.accent));
+            }
             if !mine && snap.is_none() {
                 let dl = voice_dl_rect(x, y, inner_w);
                 let resp = ui

@@ -111,6 +111,9 @@ pub(crate) struct ConversationState {
     /// message ID: the stepper's value rides with my Going
     /// answer when it changes.
     pub(crate) event_guests: std::collections::HashMap<u64, i32>,
+    /// Polls whose voter list is expanded under the View
+    /// votes row, per poll message ID.
+    pub(crate) poll_votes_open: std::collections::HashSet<u64>,
     /// Live mode: a chat's (archived, pinned, muted, mute_until)
     /// before a chat action the backend has not yet settled,
     /// keyed by chat ID and the action's field group ("archive",

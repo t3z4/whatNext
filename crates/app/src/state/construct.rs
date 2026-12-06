@@ -240,6 +240,7 @@ impl App {
                 pending_event_edits: std::collections::HashMap::new(),
                 event_edit_draft: None,
                 event_guests: std::collections::HashMap::new(),
+                poll_votes_open: std::collections::HashSet::new(),
                 pending_chat_actions: std::collections::HashMap::new(),
                 pending_lock_actions: std::collections::HashMap::new(),
                 pending_favorites: std::collections::HashMap::new(),

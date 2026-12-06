@@ -684,7 +684,7 @@ impl App {
         if msg.kept {
             texts.push((crate::icons::Icon::Bookmark, "Kept"));
         }
-        if texts.is_empty() && !msg.deleted_by_sender {
+        if texts.is_empty() {
             return;
         }
         ui.with_layout(
@@ -720,17 +720,6 @@ impl App {
                                 });
                             });
                     }
-                    ui.horizontal(|ui| {
-                        if msg.deleted_by_sender {
-                            chip_label(
-                                ui,
-                                crate::icons::Icon::Delete,
-                                "deleted by sender, retained locally",
-                                t.danger,
-                                t,
-                            );
-                        }
-                    });
                 });
             },
         );
@@ -1264,35 +1253,6 @@ impl App {
     }
 }
 
-fn chip_label(
-    ui: &mut egui::Ui,
-    icon: crate::icons::Icon,
-    text: &str,
-    color: core::theme::Rgb,
-    t: core::theme::Tokens,
-) {
-    egui::Frame::new()
-        .fill(rgb(t.bg_panel_alt))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(6, 2))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(
-                    egui::Vec2::splat(crate::icons::SIZE_BADGE),
-                    egui::Sense::hover(),
-                );
-                crate::icons::draw(
-                    ui.painter(),
-                    icon,
-                    rect.center(),
-                    crate::icons::SIZE_BADGE,
-                    rgb(color),
-                    rgb(t.bg_panel_alt),
-                );
-                ui.label(RichText::new(text).size(crate::theme::TEXT_CAPTION).color(rgb(color)));
-            });
-        });
-}
 
 impl App {
     /// Forwards one message into another chat. Live mode relays
