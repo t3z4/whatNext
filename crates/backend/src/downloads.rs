@@ -10,7 +10,7 @@
 /// removal helpers below match files by it, so a rename here
 /// renames both sides of the contract.
 pub fn downloaded_media_stem(chat_jid: &str, message_id: &str) -> String {
-    let user = chat_jid.split('@').next().unwrap_or(chat_jid);
+    let user = safe_user_part(chat_jid);
     // The id segment never contains a dash: that is what
     // makes the chat sweep below exact. A dash anywhere
     // after the `{user}-` prefix can then only be part of a
@@ -22,6 +22,25 @@ pub fn downloaded_media_stem(chat_jid: &str, message_id: &str) -> String {
         .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
         .collect();
     format!("{user}-{safe}")
+}
+
+/// The chat segment of a download stem: the JID's user part
+/// kept filename-safe. Every download sink builds its target
+/// as `dir.join("{stem}.{ext}")` with no further validation,
+/// so the user part gets the same treatment the message id
+/// always had: anything that is not an ASCII alphanumeric,
+/// an underscore or a dash folds to an underscore. Path
+/// separators and dots can therefore never reach the stem,
+/// and a crafted JID cannot steer a download outside its
+/// directory or collide through separator tricks. Dashes
+/// stay: group user parts legitimately contain them, and
+/// the id segment never does, so the chat/id boundary the
+/// sweeps rely on is unchanged.
+fn safe_user_part(chat_jid: &str) -> String {
+    let user = chat_jid.split('@').next().unwrap_or(chat_jid);
+    user.chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect()
 }
 
 /// Removes the downloaded media file of one message, if the
@@ -65,7 +84,7 @@ pub fn remove_download_for_message(
 /// per-message removal can still find files saved under
 /// the old rule; new downloads never use it.
 fn legacy_media_stem(chat_jid: &str, message_id: &str) -> String {
-    let user = chat_jid.split('@').next().unwrap_or(chat_jid);
+    let user = safe_user_part(chat_jid);
     let safe: String = message_id
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
