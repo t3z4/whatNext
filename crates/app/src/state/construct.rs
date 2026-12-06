@@ -572,6 +572,7 @@ impl App {
                     crate::extras::MAX_MEDIA_TEXTURES,
                 ),
                 opened_view_once: std::collections::HashSet::new(),
+                played_voice: std::collections::HashSet::new(),
                 viewing_photo: if args.open_viewonce { Some(112) } else { None },
                 photo_fetch: std::collections::HashMap::new(),
                 downloads: std::collections::HashSet::new(),

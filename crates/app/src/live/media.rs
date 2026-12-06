@@ -619,6 +619,13 @@ impl crate::state::App {
     /// when the account has receipts off, the same rule as read
     /// receipts. Own notes earn no receipt, and a note without
     /// a protocol ID or a session cannot be addressed.
+    ///
+    /// The local played record is taken here too, before the
+    /// receipt's addressing checks: a note that started playing
+    /// in this client is played in this client whether or not
+    /// its receipt can be addressed (demo mode, a missing
+    /// protocol ID), and the record, not the ephemeral playback
+    /// session, is what the bubble's dot and waveform consult.
     fn note_note_played(&mut self, msg_id: u64) {
         let incoming = self
             .conversation
@@ -629,6 +636,7 @@ impl crate::state::App {
         if !incoming {
             return;
         }
+        self.mark_voice_played(msg_id);
         let Some(session) = &self.session.live else { return };
         let Some(chat_jid) = session.jids.get(&self.chatlist.selected_chat).cloned() else {
             return;

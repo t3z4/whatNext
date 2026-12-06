@@ -159,6 +159,11 @@ pub(crate) struct MediaCtx {
     /// requested but no session could start: loading, or failed
     /// (the note is honestly unavailable until retried).
     pub(crate) voice_fetch: Option<crate::state::VoiceFetchState>,
+    /// This voice message is in the persisted played record:
+    /// it was played before, so it wears no unplayed dot and
+    /// its waveform keeps the heard fill even with no live
+    /// playback session.
+    pub(crate) voice_played: bool,
     /// The group sender's profile photo, when the sender is a demo
     /// persona with a bundled portrait.
     pub(crate) sender_photo: Option<egui::TextureId>,

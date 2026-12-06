@@ -465,7 +465,16 @@ pub(super) fn paint_media(
             // under the waveform, and a speed pill at the right
             // while a playback session is active.
             let snap = media.voice;
-            let (progress, playing) = snap.map_or((0.0, false), |s| (s.progress, s.playing));
+            // Progress and the unplayed dot derive from the
+            // persisted played record, not from the session's
+            // existence: a session is ephemeral (it ends, is
+            // replaced by another note, and is gone after a
+            // restart), while the record is what a played note
+            // keeps. A live session's own progress wins while
+            // it runs; a recorded note with no session paints
+            // its full heard fill.
+            let progress = voice_paint_progress(media.voice_played, snap.map(|s| s.progress));
+            let playing = snap.is_some_and(|s| s.playing);
             // An incoming note carries the sender's avatar at
             // the left with the mic badge on it, the native
             // voice-note head; the play disc shifts right to
@@ -606,7 +615,7 @@ pub(super) fn paint_media(
             let g = layout_text(ui, &dur, small_font.clone(), secondary, 48.0);
             let dur_w = g.size().x;
             painter.galley(Pos2::new(bar_x0, y + 33.0), g, secondary);
-            if !mine && snap.is_none() {
+            if voice_show_unplayed_dot(mine, media.voice_played, snap.is_some()) {
                 // The unplayed dot: an incoming note nobody has
                 // played in this client yet wears the accent dot
                 // beside its duration, the native unplayed mark.

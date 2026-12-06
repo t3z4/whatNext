@@ -101,6 +101,39 @@ pub(super) fn voice_wave_rect(x: f32, y: f32, inner_w: f32, session: bool, downl
     Rect::from_min_max(Pos2::new(x0, y + 4.0), Pos2::new(x1, y + 28.0))
 }
 
+/// Whether a voice note counts as played for paint: the
+/// persisted played record says so, or a playback session is
+/// active for it right now (playback starting records the
+/// note at the same dispatch point, so the session leg only
+/// covers the frame between the tap and that record landing).
+/// Pure, so the dot and fill derivation is testable without a
+/// frame.
+pub(crate) fn voice_is_played(recorded: bool, has_session: bool) -> bool {
+    recorded || has_session
+}
+
+/// The waveform progress a voice note paints: the live
+/// session's own progress while one is active, the full heard
+/// fill for a note the played record names (its session is
+/// gone, but it was heard to the end of its last play), and
+/// zero for a note nobody has played. Pure, like
+/// [`voice_is_played`].
+pub(crate) fn voice_paint_progress(recorded: bool, session_progress: Option<f32>) -> f32 {
+    match session_progress {
+        Some(progress) => progress,
+        None if recorded => 1.0,
+        None => 0.0,
+    }
+}
+
+/// Whether an incoming voice note wears the unplayed dot:
+/// only a note that is not mine and does not count as played
+/// (see [`voice_is_played`]) carries it. Pure, like the rest
+/// of this derivation.
+pub(crate) fn voice_show_unplayed_dot(mine: bool, recorded: bool, has_session: bool) -> bool {
+    !mine && !voice_is_played(recorded, has_session)
+}
+
 /// The seek fraction for a pointer x inside the waveform strip.
 pub(super) fn voice_seek_fraction(wave: Rect, px: f32) -> f32 {
     if wave.width() <= 0.0 {
@@ -135,6 +168,28 @@ mod tests {
         assert_eq!(with_pill.right(), 264.0 - VOICE_PILL_W - 8.0 - CHEVRON_LANE);
         let with_avatar = voice_wave_rect(0.0, 0.0, 264.0, false, false, true);
         assert_eq!(with_avatar.left(), 94.0, "the avatar head shifts the waveform lane");
+    }
+
+    #[test]
+    fn played_state_derives_from_the_record_not_the_session() {
+        // No record and no session: unplayed, no fill, dot on.
+        assert!(!voice_is_played(false, false));
+        assert_eq!(voice_paint_progress(false, None), 0.0);
+        assert!(voice_show_unplayed_dot(false, false, false));
+        // A live session: played, its own progress, dot off.
+        assert!(voice_is_played(false, true));
+        assert_eq!(voice_paint_progress(false, Some(0.4)), 0.4);
+        assert!(!voice_show_unplayed_dot(false, false, true));
+        // The session ended (or another note took it, or the
+        // app restarted): the record alone keeps the note
+        // played, its heard fill full, and the dot off.
+        assert!(voice_is_played(true, false));
+        assert_eq!(voice_paint_progress(true, None), 1.0);
+        assert!(!voice_show_unplayed_dot(false, true, false));
+        // A new session on a recorded note follows the engine.
+        assert_eq!(voice_paint_progress(true, Some(0.25)), 0.25);
+        // Own notes never wear the dot, played or not.
+        assert!(!voice_show_unplayed_dot(true, false, false));
     }
 
     #[test]

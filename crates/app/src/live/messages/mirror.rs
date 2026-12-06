@@ -290,6 +290,30 @@ impl crate::state::App {
         }
     }
 
+    /// Marks an incoming voice note played, in memory and in
+    /// the archive. The in-memory set drives the bubble's
+    /// unplayed dot and heard waveform fill for this session;
+    /// the stored flag ([`store::FLAG_PLAYED`]) is what the
+    /// archive load seeds that set from after a restart, so a
+    /// played note never presents as unplayed again: once
+    /// played, it stays played. The voice counterpart of
+    /// [`App::mark_view_once_opened`].
+    pub(crate) fn mark_voice_played(&mut self, msg_id: u64) {
+        if !self.media.played_voice.insert(msg_id) {
+            return;
+        }
+        let chat_id = self.session.live.as_ref().and_then(|session| {
+            session
+                .messages
+                .iter()
+                .find(|(_, msgs)| msgs.iter().any(|(_, m)| m.id == msg_id))
+                .map(|(chat_id, _)| *chat_id)
+        });
+        if let Some(chat_id) = chat_id {
+            self.set_live_flag(chat_id, msg_id, store::FLAG_PLAYED, true);
+        }
+    }
+
     /// Handles a delete-for-everyone for one message: the native
     /// behaviour, the message is replaced by the placeholder.
     pub(crate) fn apply_revoke(

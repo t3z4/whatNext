@@ -39,6 +39,13 @@ pub(crate) struct MediaState {
     pub(crate) photo_thumb_textures: crate::extras::TextureCache<u64>,
     /// View-once photos the user has already opened.
     pub(crate) opened_view_once: std::collections::HashSet<u64>,
+    /// Incoming voice notes the user has already played, by
+    /// app message ID. Recorded at the played-receipt dispatch
+    /// point and persisted with the archive (see
+    /// `store::FLAG_PLAYED`), so the unplayed dot and the heard
+    /// waveform fill survive the playback session ending,
+    /// another note playing, and a restart.
+    pub(crate) played_voice: std::collections::HashSet<u64>,
     /// The view-once photo currently open in the viewer, if any.
     pub(crate) viewing_photo: Option<u64>,
     /// Live photo fetches in flight or failed, per app message ID.

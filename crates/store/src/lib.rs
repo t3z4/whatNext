@@ -246,6 +246,12 @@ pub const FLAG_VIEW_ONCE_OPENED: i64 = 32;
 /// the star and pin flags.
 pub const FLAG_KEPT: i64 = 64;
 
+/// Message flag: this incoming voice note has been played.
+/// Once played it stays played, so the state is persisted
+/// with the message like the view-once opened flag, instead
+/// of living only in the playback session.
+pub const FLAG_PLAYED: i64 = 128;
+
 /// The rich payload of one message, stored as JSON in the
 /// `messages.data` column (schema v2). Absence (NULL) means a plain
 /// text message with no extras.
@@ -2058,6 +2064,28 @@ mod tests {
         assert!(store.set_message_flags(&msg.chat_jid, &msg.id, FLAG_STARRED).unwrap());
         let rows = store.messages(&msg.chat_jid).unwrap();
         assert_eq!(rows[0].1 & FLAG_VIEW_ONCE_OPENED, 0);
+        assert_eq!(rows[0].1, FLAG_STARRED);
+    }
+
+    /// The played state of a voice note persists with the
+    /// message's flags, the same round trip as the view-once
+    /// opened bit: it comes back on reload, so a restart never
+    /// presents a played note as unplayed again.
+    #[test]
+    fn played_flag_survives_a_round_trip() {
+        let store = Store::open_in_memory().unwrap();
+        let msg = scripted_messages()[0].clone();
+        store.upsert_message(&msg, 0).unwrap();
+        assert!(store
+            .set_message_flags(&msg.chat_jid, &msg.id, FLAG_STARRED | FLAG_PLAYED)
+            .unwrap());
+        let rows = store.messages(&msg.chat_jid).unwrap();
+        let flags = rows[0].1;
+        assert_ne!(flags & FLAG_PLAYED, 0, "the played bit is stored");
+        assert_ne!(flags & FLAG_STARRED, 0, "the other bits are untouched");
+        assert!(store.set_message_flags(&msg.chat_jid, &msg.id, FLAG_STARRED).unwrap());
+        let rows = store.messages(&msg.chat_jid).unwrap();
+        assert_eq!(rows[0].1 & FLAG_PLAYED, 0);
         assert_eq!(rows[0].1, FLAG_STARRED);
     }
 

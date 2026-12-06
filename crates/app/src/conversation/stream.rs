@@ -1133,6 +1133,7 @@ impl App {
                             _ => None,
                         },
                         voice_fetch: self.media.voice_fetch.get(&msg.id).copied(),
+                        voice_played: self.media.played_voice.contains(&msg.id),
                         view_once_opened: self.media.opened_view_once.contains(&msg.id),
                         // Live view-once content is not served
                         // to linked devices: the bubble becomes
@@ -1695,8 +1696,10 @@ impl App {
         }
         // End of stream closes the session: the bubble falls
         // back to its idle state (the waveform keeps its heard
-        // fill from the final progress read). While a note plays,
-        // the paint loop follows the engine's real position.
+        // fill from the persisted played record, which the paint
+        // pass consults when no session is active). While a note
+        // plays, the paint loop follows the engine's real
+        // position.
         if let Some(player) = &self.media.voice_player {
             if player.is_ended() {
                 self.media.voice_player = None;

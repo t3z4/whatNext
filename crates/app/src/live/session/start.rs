@@ -744,6 +744,13 @@ impl crate::state::App {
         if flags & store::FLAG_VIEW_ONCE_OPENED != 0 {
             self.media.opened_view_once.insert(message_id(&m.chat_jid, &m.id));
         }
+        // A played voice note stays played across
+        // restarts: seed the played set from the
+        // stored flag, the same way as the opened
+        // set above.
+        if flags & store::FLAG_PLAYED != 0 {
+            self.media.played_voice.insert(message_id(&m.chat_jid, &m.id));
+        }
         // Archived messages must stay actionable
         // after a restart: per-message live actions
         // look the protocol id up here, so this map is
