@@ -311,11 +311,6 @@ pub(crate) struct SessionState {
     /// occurrences at or before its cutoff; a later
     /// occurrence revives it.
     pub(crate) synced_recent_sticker_removals: std::collections::HashMap<String, i64>,
-    /// The ZIP export's attachment collection in flight
-    /// (section 25), when one is gathering.
-    pub(crate) zip_gather: Option<crate::live::ZipGather>,
-    /// The ZIP export worker's result channel.
-    pub(crate) zip_export_rx: Option<std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>>,
     /// Communities created during this session, through the
     /// "New community" form: demo mode creates them locally, live
     /// mode appends them when the backend's CommunityCreated
@@ -380,8 +375,4 @@ pub(crate) struct SessionState {
     /// conversation rebuild and the archive writes are coalesced
     /// to once per batch instead of once per event (see live.rs).
     pub(crate) event_batch: crate::live::EventBatch,
-    /// In-flight chat export: a worker renders and writes the
-    /// file off the UI thread; the result is the written path or
-    /// the error text (see conversation/mod.rs).
-    pub(crate) export_rx: Option<std::sync::mpsc::Receiver<Result<std::path::PathBuf, String>>>,
 }

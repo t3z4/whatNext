@@ -240,7 +240,6 @@ impl App {
         // after the draw like the other header actions.
         let mut edit_pencil = false;
         let mut toggle_mute = false;
-        let mut export = false;
         let mut open_sibling: Option<u64> = None;
         // The group settings' Change photo button defers its
         // file pick to after the dock draw (the pick is a
@@ -1812,9 +1811,6 @@ impl App {
         if intents.open_disappearing {
             self.shell.disappearing_open = true;
         }
-        if intents.export {
-            export = true;
-        }
         if let Some(section) = intents.gallery {
             self.panels.gallery_section = Some(section);
         }
@@ -1823,10 +1819,6 @@ impl App {
             // flips locally at once and sends the backend command
             // in live mode.
             self.apply_chat_action(chat.id, chat.archived, chat.pinned, !chat.muted);
-        }
-        if export {
-            self.export_current_chat();
-            close = true;
         }
         if let Some(id) = open_sibling {
             self.select_chat_now(id);

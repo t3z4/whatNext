@@ -1627,9 +1627,7 @@ mod tests {
         // switches must not surface them. The GIF search
         // rows went with the feature itself, so its switch
         // query must not surface anything either.
-        for (query, id) in
-            [("markdown", "export-chat"), ("stickers", "stickers"), ("gif search", "giphy")]
-        {
+        for (query, id) in [("stickers", "stickers"), ("gif search", "giphy")] {
             assert!(
                 !result_ids(query).iter().any(|(_, found)| *found == id),
                 "the removed switch must not surface for {query:?}"

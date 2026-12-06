@@ -64,8 +64,6 @@ partitions land.
 | `app.lock_form_error` | `app.session.lock_form_error` |
 | `app.synced_sticker_favorites` | `app.session.synced_sticker_favorites` |
 | `app.synced_recent_sticker_removals` | `app.session.synced_recent_sticker_removals` |
-| `app.zip_gather` | `app.session.zip_gather` |
-| `app.zip_export_rx` | `app.session.zip_export_rx` |
 | `app.session_communities` | `app.session.session_communities` |
 | `app.participating_communities` | `app.session.participating_communities` |
 | `app.participating_loaded` | `app.session.participating_loaded` |
@@ -79,7 +77,6 @@ partitions land.
 | `app.pending_notifications` | `app.session.pending_notifications` |
 | `app.event_queue` | `app.session.event_queue` |
 | `app.event_batch` | `app.session.event_batch` |
-| `app.export_rx` | `app.session.export_rx` |
 | `app.egui_ctx` | `app.services.egui_ctx` |
 | `app.tray_residence` | `app.services.tray_residence` |
 | `app.autostart` | `app.services.autostart` |

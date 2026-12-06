@@ -2,7 +2,7 @@
 //! when a download or a video fetch delivers its file, and
 //! the deletion guard both landings share.
 
-use crate::live::{jid_id, ZipKind};
+use crate::live::jid_id;
 use crate::state::{App, Notice};
 
 /// Whether a chat still exists anywhere the app keeps one:
@@ -19,9 +19,8 @@ fn chat_still_exists(app: &App, chat_id: u64) -> bool {
 }
 
 /// Whether any rail still tracks this landing's fetch as
-/// in flight: the shared download set, the video fetch
-/// state, or a ZIP gather waiting on the message. Deleting
-/// a chat untracks its downloads (see
+/// in flight: the shared download set or the video fetch
+/// state. Deleting a chat untracks its downloads (see
 /// [`untrack_downloads_for_chat`]) and forgets its messages,
 /// which drops their fetch entries, so a landing still
 /// tracked by a rail the app issued cannot be told apart
@@ -31,7 +30,6 @@ fn chat_still_exists(app: &App, chat_id: u64) -> bool {
 fn landing_still_tracked(app: &App, mid: u64) -> bool {
     app.media.downloads.contains(&mid)
         || app.media.video_fetch.get(&mid) == Some(&crate::state::PhotoFetchState::Loading)
-        || app.session.zip_gather.as_ref().is_some_and(|g| g.waiting == Some(mid))
 }
 
 /// Drops the in-flight download entries of every message
@@ -63,7 +61,7 @@ pub(super) fn untrack_downloads_for_chat(app: &mut App, chat_id: u64) {
 /// recreate the deleted chat's plaintext there until size
 /// eviction happened to reach it. The landing handlers call
 /// this first; a true answer means nothing else settles for
-/// the event (no Saved notice, no export item, no playable
+/// the event (no Saved notice, no playable
 /// file). Absence from the roster alone does not prove a
 /// deletion, so a landing still tracked as in flight (see
 /// [`landing_still_tracked`]) settles as usual.
@@ -76,25 +74,15 @@ pub(super) fn sweep_if_chat_deleted(app: &App, chat_jid: &str, message_id: &str,
 }
 
 /// Settles a landed download for a chat that still exists:
-/// a ZIP export gathering this document settles its item
-/// with the saved file; its notice is the export's own,
-/// not a per-file Saved line.
-pub(super) fn settle_media_saved(app: &mut App, mid: u64, path: String) {
-    let for_export = app.session.zip_gather.as_ref().is_some_and(|g| g.waiting == Some(mid));
-    if for_export {
-        app.zip_collect_file(mid, ZipKind::Document, std::path::PathBuf::from(&path));
-    } else {
-        app.shell.notice = Some(Notice::info(format!("Saved to {path}")));
-    }
+/// the Saved notice names the file.
+pub(super) fn settle_media_saved(app: &mut App, path: String) {
+    app.shell.notice = Some(Notice::info(format!("Saved to {path}")));
 }
 
 /// Settles a landed video for a chat that still exists: a
-/// ZIP export waiting on this video settles with the cache
-/// file, whatever the display fetch state says, and a
 /// display fetch still in flight takes the path as the
 /// player's file.
 pub(super) fn settle_video_ready(app: &mut App, mid: u64, path: String) {
-    app.zip_collect_file(mid, ZipKind::Video, std::path::PathBuf::from(&path));
     if app.media.video_fetch.get(&mid) == Some(&crate::state::PhotoFetchState::Loading) {
         app.media.video_fetch.remove(&mid);
         app.media.video_files.insert(mid, path);

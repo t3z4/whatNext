@@ -1115,7 +1115,7 @@ pub(super) fn try_apply(
             // The download is done: its chip stops spinning.
             app.media.downloads.remove(&mid);
             if !deleted {
-                landing::settle_media_saved(app, mid, path);
+                landing::settle_media_saved(app, path);
             }
         }
         BackendEvent::MediaDownloadFailed { chat_jid, message_id: pid, message } => {
@@ -1128,9 +1128,6 @@ pub(super) fn try_apply(
             // are a failed fetch, never a reason to substitute
             // another image.
             let mid = message_id(&chat_jid, &pid);
-            // A ZIP export waiting on this photo keeps its
-            // own copy of the bytes (section 25).
-            app.zip_collect_bytes(mid, ZipKind::Photo, bytes.clone());
             match crate::media::decode_photo(ctx, &bytes) {
                 Some(tex) => {
                     app.media.textures.insert(mid, tex);
@@ -1141,9 +1138,8 @@ pub(super) fn try_apply(
                 }
             }
         }
-        BackendEvent::PhotoFetchFailed { chat_jid, message_id: pid, message } => {
+        BackendEvent::PhotoFetchFailed { chat_jid, message_id: pid, .. } => {
             let mid = message_id(&chat_jid, &pid);
-            app.zip_collect_missing(mid, Some(ZipKind::Photo), message);
             // Only a fetch still in flight can fail; a late
             // failure must not clobber a photo that has since
             // landed.
@@ -1155,7 +1151,6 @@ pub(super) fn try_apply(
             // A sticker's fetched bytes become its texture,
             // the same landing as a photo's.
             let mid = message_id(&chat_jid, &pid);
-            app.zip_collect_bytes(mid, ZipKind::Sticker, bytes.clone());
             match crate::media::decode_photo(ctx, &bytes) {
                 Some(tex) => {
                     app.media.textures.insert(mid, tex);
@@ -1182,11 +1177,6 @@ pub(super) fn try_apply(
         }
         BackendEvent::StickerFetchFailed { chat_jid, message_id: pid } => {
             let mid = message_id(&chat_jid, &pid);
-            app.zip_collect_missing(
-                mid,
-                Some(ZipKind::Sticker),
-                "the sticker could not be fetched".to_owned(),
-            );
             if app.media.sticker_fetch.get(&mid) == Some(&crate::state::PhotoFetchState::Loading) {
                 app.media.sticker_fetch.insert(mid, crate::state::PhotoFetchState::Failed);
             }
@@ -1303,11 +1293,6 @@ pub(super) fn try_apply(
         }
         BackendEvent::VoiceBytes { chat_jid, message_id: pid, bytes } => {
             let mid = message_id(&chat_jid, &pid);
-            // A ZIP export waiting on this note keeps its
-            // own copy: the playback path below drops bytes
-            // for any note but the wanted one, and the
-            // export's claim on them is independent.
-            app.zip_collect_bytes(mid, ZipKind::Voice, bytes.clone());
             // Bytes that land for a note the user has already
             // moved past are dropped, never played over the
             // current one; only the wanted note decodes.
@@ -1337,7 +1322,6 @@ pub(super) fn try_apply(
         }
         BackendEvent::VoiceFetchFailed { chat_jid, message_id: pid, message } => {
             let mid = message_id(&chat_jid, &pid);
-            app.zip_collect_missing(mid, Some(ZipKind::Voice), message.clone());
             // Only a fetch still in flight can fail (see the
             // photo arm); the failure is surfaced only for the
             // note the user is actually trying to hear.
@@ -1370,7 +1354,6 @@ pub(super) fn try_apply(
         }
         BackendEvent::VideoFetchFailed { chat_jid, message_id: pid, message } => {
             let mid = message_id(&chat_jid, &pid);
-            app.zip_collect_missing(mid, Some(ZipKind::Video), message.clone());
             // Only a fetch still in flight can fail (see the
             // photo arm). The viewer paints the failed state
             // and offers a retry.

@@ -471,7 +471,7 @@ impl App {
         })
     }
 
-    /// Polls all worker channels (exports, staged sends,
+    /// Polls all worker channels (staged sends,
     /// sticker previews). Called every frame from the shell.
     pub(crate) fn poll_workers(&mut self, ctx: &egui::Context) {
         // Link previews preference: the backend does the fetch,
@@ -508,59 +508,6 @@ impl App {
             }
         } else if self.session.live.is_none() && self.settings.link_previews_synced.is_some() {
             self.settings.link_previews_synced = None;
-        }
-        // Chat export: the worker wrote the file (or failed);
-        // the outcome is reported via the notice banner.
-        if let Some(rx) = &self.session.export_rx {
-            match rx.try_recv() {
-                Ok(Ok(path)) => {
-                    self.shell.notice =
-                        Some(Notice::info(format!("Chat exported to {}", path.display())));
-                    self.session.export_rx = None;
-                }
-                Ok(Err(e)) => {
-                    self.shell.notice = Some(Notice::error(format!("Export failed: {e}")));
-                    self.session.export_rx = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    // The worker died without reporting: the
-                    // export did not happen, and leaving the
-                    // Busy notice standing would claim otherwise
-                    // forever.
-                    self.shell.notice =
-                        Some(Notice::error("Export failed: the export worker stopped.".to_owned()));
-                    self.session.export_rx = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-            }
-        }
-        // ZIP export (section 25): drive the attachment
-        // collection one step per frame (issue, watchdog,
-        // finish), and report the writer's result the same way
-        // the Markdown export reports its own.
-        if self.session.zip_gather.is_some() {
-            self.zip_gather_advance(ctx.input(|i| i.time));
-        }
-        if let Some(rx) = &self.session.zip_export_rx {
-            match rx.try_recv() {
-                Ok(Ok(path)) => {
-                    self.shell.notice = Some(Notice::info(format!(
-                        "Chat exported with media to {}",
-                        path.display()
-                    )));
-                    self.session.zip_export_rx = None;
-                }
-                Ok(Err(e)) => {
-                    self.shell.notice = Some(Notice::error(format!("Export failed: {e}")));
-                    self.session.zip_export_rx = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.shell.notice =
-                        Some(Notice::error("Export failed: the export worker stopped.".to_owned()));
-                    self.session.zip_export_rx = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-            }
         }
         // Staged album sends: files the send worker has read.
         self.poll_staged_send();
