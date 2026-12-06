@@ -1162,6 +1162,9 @@ mod link_previews_translate_tests;
 #[path = "tests/live_pairing_fix_tests.rs"]
 mod live_pairing_fix_tests;
 #[cfg(test)]
+#[path = "tests/meta_ai_classic_tests.rs"]
+mod meta_ai_classic_tests;
+#[cfg(test)]
 #[path = "tests/mute_action_tests.rs"]
 mod mute_action_tests;
 #[cfg(test)]
