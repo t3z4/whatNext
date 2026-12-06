@@ -205,15 +205,18 @@ impl App {
     }
 
     /// The Status row's value line, in the native wording:
-    /// the plain audience name, or the list size for the two
-    /// list audiences ("7 contacts excluded" is the native
-    /// form for the except audience).
-    fn status_audience_label(&self) -> String {
+    /// the plain audience name, or the list size for a list
+    /// audience ("7 contacts excluded" is the native form
+    /// for the except audience). Shared with the Status
+    /// panel's own Status privacy page, which shows the
+    /// same line under the selected audience.
+    pub(crate) fn status_audience_label(&self) -> String {
         let mode = self.panels.updates.status_privacy_mode.as_str();
         let count = self.panels.updates.status_privacy_list.len().to_string();
         match mode {
             "except" => crate::i18n::tf("privacy.status_excluded_count", "count", &count),
             "share_with" => crate::i18n::tf("privacy.status_shared_count", "count", &count),
+            "close_friends" => crate::i18n::tf("privacy.status_included_count", "count", &count),
             _ => crate::i18n::t("privacy.status_contacts"),
         }
     }
@@ -603,9 +606,9 @@ impl App {
     }
 
     /// The status privacy editor of the Status picker page:
-    /// who may see my status updates. The three audiences
+    /// who may see my status updates. The four audiences
     /// are the protocol's own (my contacts, my contacts
-    /// except a list, only share with a list); picking one
+    /// except a list, only share with a list, close friends); picking one
     /// writes the account's status-privacy record through
     /// the backend, and the list modes edit their list
     /// here, one checkbox per person offered by
@@ -631,6 +634,7 @@ impl App {
                     ("contacts", "privacy.status_contacts"),
                     ("except", "privacy.status_except"),
                     ("share_with", "privacy.status_share_with"),
+                    ("close_friends", "privacy.status_close_friends"),
                 ]
                 .into_iter()
                 .enumerate()

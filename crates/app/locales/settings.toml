@@ -175,6 +175,8 @@
 "privacy.status_contacts" = "My contacts"
 "privacy.status_except" = "My contacts except"
 "privacy.status_share_with" = "Only share with"
+"privacy.status_close_friends" = "Close friends"
+"privacy.status_included_count" = "{count} included"
 "privacy.blocked" = "Blocked contacts"
 "privacy.blocked_count" = "{count} blocked"
 "privacy.blocked_none" = "No blocked contacts"

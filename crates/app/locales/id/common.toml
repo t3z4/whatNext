@@ -5,6 +5,7 @@
 
 # ---- common actions ----
 "common.cancel" = "Batal"
+"common.done" = "Selesai"
 "common.ok" = "OKE"
 "common.edit" = "Edit"
 "common.close" = "Tutup"

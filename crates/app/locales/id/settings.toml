@@ -175,6 +175,8 @@
 "privacy.status_contacts" = "Kontak saya"
 "privacy.status_except" = "Kontak saya kecuali"
 "privacy.status_share_with" = "Hanya bagikan kepada"
+"privacy.status_close_friends" = "Teman dekat"
+"privacy.status_included_count" = "{count} disertakan"
 "privacy.blocked" = "Kontak yang diblokir"
 "privacy.blocked_count" = "{count} diblokir"
 "privacy.blocked_none" = "Tidak ada kontak yang diblokir"
