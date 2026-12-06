@@ -179,7 +179,7 @@ mod tests {
             .filter(|s| match s {
                 Shape::Circle(c) => slot.contains(c.center),
                 Shape::Rect(r) => slot.contains_rect(r.rect),
-                Shape::ConvexPolygon(p) => p.points.iter().all(|pt| slot.contains(*pt)),
+                Shape::Path(p) => p.points.iter().all(|pt| slot.contains(*pt)),
                 _ => false,
             })
             .collect()
