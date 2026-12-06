@@ -93,6 +93,45 @@ pub(crate) struct MediaHubState {
     /// the pair, never the bare id, decides whether a hub
     /// download is already running.
     pub downloads_in_flight: std::collections::HashSet<(u64, u64)>,
+    /// Chats whose archived history still has to be paged
+    /// into the mirror (live mode): opening the hub queues
+    /// every chat here instead of paging them all on the
+    /// UI thread before the first frame, and the draw
+    /// drains the queue a few chats per frame, so the
+    /// overlay answers input from its first frame on an
+    /// archive of any size and fills in progressively.
+    pub pending_pages: Vec<u64>,
+    /// The last derived section items, with the key they
+    /// were derived under: the aggregation scans every
+    /// message of every chat, so it is recomputed only
+    /// when the section, the search state or the archive's
+    /// shape (the fingerprint) changes, never per frame.
+    pub items_cache: Option<HubItemsCache>,
+}
+
+/// The media hub's derived-items cache entry: the section
+/// items of one derivation, plus the full key they were
+/// derived under (see [`MediaHubState::items_cache`]).
+#[derive(Debug, Clone)]
+pub(crate) struct HubItemsCache {
+    /// The section the items belong to.
+    pub section: GallerySection,
+    /// Whether the search state was active.
+    pub searching: bool,
+    /// The search query the items were filtered by.
+    pub query: String,
+    /// The archive's shape when the items were derived:
+    /// (chat count, total stored messages, open
+    /// conversation length, selected chat id). Any
+    /// message arriving, leaving or being paged in
+    /// changes a count and so re-derives; an in-place
+    /// edit that changes no count (a caption fix) is the
+    /// documented blind spot, and it heals on the next
+    /// count change or on reopen.
+    pub fingerprint: (usize, usize, usize, u64),
+    /// The items, as (chat id, message) pairs in the
+    /// hub's presentation order (newest first).
+    pub items: Vec<(u64, core::model::Message)>,
 }
 
 /// Panel state, partitioned out of the root `App` struct at

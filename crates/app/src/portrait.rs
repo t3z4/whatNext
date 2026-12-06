@@ -660,8 +660,9 @@ fn bottom_tab(
     }
     let color = if selected { rgb(t.nav_selected_glyph) } else { rgb(t.text_secondary) };
     // The rail's two-style language: outline at rest, filled
-    // while hovered or selected.
-    if selected || response.hovered() {
+    // only while selected. Hover alone never fills the glyph
+    // (the native rule, REPORT section 2.1), same as the rail.
+    if selected {
         crate::icons::draw_filled(
             ui.painter(),
             icon,

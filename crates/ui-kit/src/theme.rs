@@ -625,7 +625,7 @@ pub fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefinitions 
     // Material Symbols Rounded, subset to the app's icon set by
     // packaging/material-icons.py (about 5 KB): a real icon font,
     // not hand-drawn paths (see icons.rs). The FILL 1 instance
-    // beside it serves hovered and selected glyphs (draw_filled).
+    // beside it serves selected glyphs (draw_filled).
     insert_icon_font(
         &mut fonts,
         "whatNext-material",
