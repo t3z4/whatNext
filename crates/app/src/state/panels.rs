@@ -157,6 +157,9 @@ pub(crate) struct PanelState {
     /// QA hook (--community-scroll <px>): the community home's
     /// initial vertical scroll offset.
     pub(crate) qa_community_scroll: f32,
+    /// QA hook (--new-chat-scroll <px>): the new-chat picker's
+    /// initial vertical scroll offset.
+    pub(crate) qa_new_chat_scroll: f32,
     /// Group state: member lists, modes and invite data reported by the backend, plus the join-by-link and create-group dialog state.
     pub(crate) groups: GroupsState,
     /// New-chat-by-number dialog state (see NewChatState).
