@@ -14,7 +14,7 @@ impl App {
                 self.settings.motion,
                 "notifications.messages",
                 t,
-                "Message notifications",
+                &crate::i18n::t("notifications.messages"),
                 "",
                 &mut v,
             );
@@ -27,8 +27,8 @@ impl App {
                 self.settings.motion,
                 "notifications.groups",
                 t,
-                "Group notifications",
-                "Including @mentions and replies",
+                &crate::i18n::t("notifications.groups"),
+                &crate::i18n::t("notifications.groups_caption"),
                 &mut v,
             );
             self.settings.notify_groups = v;
@@ -43,7 +43,7 @@ impl App {
                 self.settings.motion,
                 "notifications.sound",
                 t,
-                "Sound",
+                &crate::i18n::t("notifications.sound"),
                 "",
                 &mut v,
             );
@@ -56,8 +56,8 @@ impl App {
                 self.settings.motion,
                 "notifications.preview",
                 t,
-                "Show preview",
-                "Message text inside the notification (less private)",
+                &crate::i18n::t("notifications.preview"),
+                &crate::i18n::t("notifications.preview_caption"),
                 &mut v,
             );
             self.settings.notify_preview = v;
@@ -121,8 +121,10 @@ impl App {
     pub(crate) fn apply_autostart(&mut self, v: bool) {
         let previous = self.services.autostart;
         if let Err(error) = crate::autostart::sync_autostart(v) {
-            self.shell.notice = Some(Notice::error(format!(
-                "Could not change the start at login setting: {error}"
+            self.shell.notice = Some(Notice::error(crate::i18n::tf(
+                "notifications.autostart_change_failed",
+                "error",
+                &error.to_string(),
             )));
             return;
         }
@@ -133,8 +135,10 @@ impl App {
             match crate::autostart::sync_autostart(previous) {
                 Ok(()) => {
                     self.services.autostart = previous;
-                    self.shell.notice = Some(Notice::error(format!(
-                        "Could not save the start at login setting: {error}"
+                    self.shell.notice = Some(Notice::error(crate::i18n::tf(
+                        "notifications.autostart_save_failed",
+                        "error",
+                        &error.to_string(),
                     )));
                 }
                 Err(rollback_error) => {
@@ -142,10 +146,14 @@ impl App {
                     // value: the switch keeps showing it, and
                     // the notice reports both failures instead
                     // of claiming the restore landed.
-                    self.shell.notice = Some(Notice::error(format!(
-                        "Could not save the start at login setting: {error}; \
-                         the start at login entry could not be restored: {rollback_error}"
-                    )));
+                    self.shell.notice = Some(Notice::error(
+                        crate::i18n::tf(
+                            "notifications.autostart_save_failed_unrestored",
+                            "error",
+                            &error.to_string(),
+                        )
+                        .replace("{rollback_error}", &rollback_error.to_string()),
+                    ));
                 }
             }
         }
