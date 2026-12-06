@@ -3153,9 +3153,12 @@ mod tests {
             ..Default::default()
         };
         let mut out = ctx.run_pass(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                app.draw_message_info_dock(ui, false);
-            });
+            egui::Area::new(egui::Id::new("info_dock_test"))
+                .fixed_pos(egui::Pos2::ZERO)
+                .show(ctx, |ui| {
+                    ui.set_width(360.0);
+                    app.draw_message_info_dock(ui, false);
+                });
         });
         out.textures_delta.clear();
         assert!(label_centre(&out, "Read by").is_some(), "the Read by section painted");
