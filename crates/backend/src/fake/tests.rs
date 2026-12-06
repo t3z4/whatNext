@@ -2480,3 +2480,13 @@ fn send_text_echo_carries_the_quoted_message() {
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
 
+
+/// Audit B Minor 6: the fake dispatch fall-through is loud.
+/// All current variants are claimed, so the tail itself is
+/// exercised directly with a probe command: it must panic
+/// instead of silently dropping the command.
+#[test]
+#[should_panic(expected = "a command reached the end of fake dispatch unclaimed")]
+fn unclaimed_command_tail_panics_instead_of_dropping() {
+    unclaimed_command(BackendCommand::Shutdown);
+}
