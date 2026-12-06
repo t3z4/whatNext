@@ -208,6 +208,57 @@ pub(crate) enum UiConfirm {
     StartFresh,
 }
 
+/// What one frame of the confirmation modal may do with the
+/// keyboard, decided by [`ConfirmFocusGuard::observe`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ConfirmFocusFrame {
+    /// True only on the first frame of an opening: that frame
+    /// gives the safe (Cancel) action the initial focus.
+    pub(crate) focus_cancel: bool,
+    /// True only on frames after the first frame of the same
+    /// opening: only then may Enter confirm.
+    pub(crate) enter_allowed: bool,
+}
+
+/// The confirmation modal's first-frame guard, keyed to the
+/// parked confirm itself instead of a bare armed flag.
+///
+/// A bare bool reset when the dialog closes goes stale
+/// whenever the close is never drawn: with Motion off the
+/// phase machine returns `None` instantly for a closed
+/// dialog, so a reset placed after that early return never
+/// runs, and a direct swap of one parked confirm for another
+/// has no closing frame at all. Keying the guard to the
+/// confirm value fixes both: a frame whose confirm differs
+/// from the one the guard last saw (including a reopen of the
+/// same value after a `None` frame reset the guard) is a new
+/// opening, so it focuses Cancel and forbids Enter; only a
+/// frame that repeats the exact confirm the guard already
+/// saw may let Enter confirm. Observing `None` resets the
+/// guard, and the caller observes every frame before any
+/// phase early return, so no motion setting can skip it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct ConfirmFocusGuard {
+    seen: Option<UiConfirm>,
+}
+
+impl ConfirmFocusGuard {
+    /// Records one drawn frame's parked confirm (or its
+    /// absence) and says what that frame may do.
+    pub(crate) fn observe(&mut self, current: Option<&UiConfirm>) -> ConfirmFocusFrame {
+        let Some(confirm) = current else {
+            self.seen = None;
+            return ConfirmFocusFrame { focus_cancel: false, enter_allowed: false };
+        };
+        if self.seen.as_ref() == Some(confirm) {
+            ConfirmFocusFrame { focus_cancel: false, enter_allowed: true }
+        } else {
+            self.seen = Some(confirm.clone());
+            ConfirmFocusFrame { focus_cancel: true, enter_allowed: false }
+        }
+    }
+}
+
 impl UiConfirm {
     /// Whether the native treatment paints this confirmation's
     /// confirm button in the danger (red) treatment. Native
@@ -242,7 +293,7 @@ impl UiConfirm {
 
 #[cfg(test)]
 mod tests {
-    use super::UiConfirm;
+    use super::{ConfirmFocusGuard, UiConfirm};
 
     fn s(v: &str) -> String {
         v.to_owned()
@@ -309,6 +360,59 @@ mod tests {
                 "StartFresh",
             ]
         );
+    }
+
+    #[test]
+    fn confirm_guard_first_frame_focuses_cancel_and_forbids_enter() {
+        let mut guard = ConfirmFocusGuard::default();
+        let a = UiConfirm::LogOut;
+        let first = guard.observe(Some(&a));
+        assert!(first.focus_cancel, "the opening frame focuses Cancel");
+        assert!(!first.enter_allowed, "Enter cannot confirm on the first frame");
+        let second = guard.observe(Some(&a));
+        assert!(!second.focus_cancel, "Cancel is focused exactly once per opening");
+        assert!(second.enter_allowed, "Enter confirms from the second frame on");
+        let third = guard.observe(Some(&a));
+        assert_eq!(third, second, "later frames of the same opening stay armed");
+    }
+
+    #[test]
+    fn confirm_guard_rearms_after_a_close_with_no_exit_frame() {
+        // Motion off: the closed dialog draws no exit frame,
+        // so the only reset is the None observation itself.
+        // Reopening the very same confirm value must still be
+        // a new opening.
+        let mut guard = ConfirmFocusGuard::default();
+        let a = UiConfirm::LogOut;
+        guard.observe(Some(&a));
+        guard.observe(Some(&a));
+        let closed = guard.observe(None);
+        assert!(!closed.focus_cancel && !closed.enter_allowed);
+        let reopened = guard.observe(Some(&a));
+        assert!(reopened.focus_cancel, "a reopened dialog focuses Cancel again");
+        assert!(!reopened.enter_allowed, "a reopened dialog forbids first-frame Enter");
+    }
+
+    #[test]
+    fn confirm_guard_rearms_on_a_direct_swap() {
+        let mut guard = ConfirmFocusGuard::default();
+        let a = UiConfirm::LogOut;
+        let b = UiConfirm::StartFresh;
+        guard.observe(Some(&a));
+        assert!(guard.observe(Some(&a)).enter_allowed);
+        let swapped = guard.observe(Some(&b));
+        assert!(swapped.focus_cancel, "a swapped-in dialog focuses Cancel");
+        assert!(!swapped.enter_allowed, "a swapped-in dialog forbids first-frame Enter");
+        assert!(guard.observe(Some(&b)).enter_allowed);
+    }
+
+    #[test]
+    fn confirm_guard_stays_disarmed_while_closed() {
+        let mut guard = ConfirmFocusGuard::default();
+        for _ in 0..3 {
+            let frame = guard.observe(None);
+            assert!(!frame.focus_cancel && !frame.enter_allowed);
+        }
     }
 
     #[test]

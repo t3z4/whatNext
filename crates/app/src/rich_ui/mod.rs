@@ -20,7 +20,7 @@ use backend::BackendCommand;
 use core::model::{Message, MessageKind};
 use eframe::egui::{self, Align2, CornerRadius, Margin, RichText, Vec2};
 
-use crate::state::{App, Notice, UiConfirm};
+use crate::state::{App, ConfirmFocusGuard, Notice, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_6};
 
 /// The six quick reactions offered by the picker (WhatsApp's set).
@@ -959,6 +959,20 @@ impl App {
         if let Some(confirm) = &self.shell.ui_confirm {
             ctx.data_mut(|d| d.insert_temp(egui::Id::unique("ui_confirm_snap"), confirm.clone()));
         }
+        // Observe the parked confirm for the focus guard
+        // BEFORE the phase early return below: with Motion
+        // off a closed dialog's phase is None instantly, so
+        // anything placed after that return never runs for a
+        // close, and a direct swap has no close at all. The
+        // guard is keyed to the confirm itself, so this one
+        // observation per frame keeps the first-frame rule
+        // correct under every motion setting and every swap.
+        let focus_frame = ctx.data_mut(|d| {
+            d.get_temp_mut_or_default::<ConfirmFocusGuard>(egui::Id::unique(
+                "ui_confirm_focus_guard",
+            ))
+            .observe(self.shell.ui_confirm.as_ref())
+        });
         let Some(p) = crate::anim::modal_phase(
             ctx,
             "ui_confirm",
@@ -1062,22 +1076,19 @@ impl App {
             ),
             _ => channel_confirm::pre_confirm_text(&confirm).unwrap(),
         };
-        // Initial-focus bookkeeping: the safe action is
-        // focused on the first frame the modal is open, and
-        // Enter only confirms from the second frame on, so
-        // the keystroke (or click) that opened the dialog can
-        // never be the one that confirms it.
-        let focus_id = egui::Id::unique("ui_confirm_focus_armed");
-        let focus_was_armed = ctx.data(|d| d.get_temp::<bool>(focus_id).unwrap_or(false));
-        if self.shell.ui_confirm.is_none() {
-            ctx.data_mut(|d| d.insert_temp(focus_id, false));
-        }
+        // Initial-focus bookkeeping, decided by the guard
+        // observed before the phase return above: the safe
+        // action is focused on the first frame of an opening,
+        // and Enter only confirms from the second frame of
+        // that same opening on, so the keystroke (or click)
+        // that opened the dialog can never be the one that
+        // confirms it.
         let mut decision: Option<bool> = None;
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             decision = Some(false);
         }
         if !exiting
-            && focus_was_armed
+            && focus_frame.enter_allowed
             && ctx.input(|i| i.key_pressed(egui::Key::Enter))
         {
             decision = Some(true);
@@ -1143,9 +1154,8 @@ impl App {
                                 &crate::i18n::t("common.cancel"),
                                 crate::widgets::Btn::Quiet,
                             );
-                            if !exiting && !focus_was_armed {
+                            if !exiting && focus_frame.focus_cancel {
                                 cancel_resp.request_focus();
-                                ui.ctx().data_mut(|d| d.insert_temp(focus_id, true));
                             }
                             if cancel_resp.clicked() {
                                 decision = Some(false);
