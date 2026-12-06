@@ -420,6 +420,28 @@ pub(super) fn try_apply(
                     session.put_avatar_bytes(jid.clone(), bytes);
                 }
                 app.media.live_avatar_textures.insert(jid, tex);
+            } else {
+                // Undecodable bytes are an answer too, and
+                // they must record negatives like every other
+                // failed avatar landing: the decode failure is
+                // filed against the bytes' fingerprint (the
+                // staged-bytes path's discipline in
+                // ensure_avatar), and the in-memory negative
+                // is backdated exactly like AvatarUnavailable,
+                // so the retry is rate-limited to once per
+                // five minutes of display instead of once per
+                // paint for the whole session. Nothing is
+                // persisted as a miss: the backend did answer.
+                // A picture change still clears the negative
+                // through drop_avatar, and a later decodable
+                // answer clears it in the success arm above.
+                crate::state::insert_decode_negative(
+                    &mut app.media.avatar_decode_failed,
+                    (jid.clone(), crate::media::byte_fingerprint(&bytes)),
+                );
+                if let Some(session) = &mut app.session.live {
+                    session.avatar_missing.insert(jid, now - 86_400 + 300);
+                }
             }
         }
         BackendEvent::AvatarMissing { jid } => {
