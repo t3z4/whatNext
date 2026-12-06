@@ -537,10 +537,19 @@ pub(crate) struct StatusViewer {
     /// dispatch). Reset when the item changes or a retry is
     /// asked for.
     pub(crate) dispatched: Option<String>,
-    /// The viewers list of the shown own status is expanded
-    /// in the bottom bar (my runs only). Reset when the item
-    /// changes.
+    /// The viewers bottom sheet of the shown own status is
+    /// open (my runs only). Reset when the item changes.
     pub(crate) show_viewers: bool,
+    /// The egui clock second at which the shown item's
+    /// playback timer started, shifted forward by every
+    /// pause, so the segmented progress and the auto-advance
+    /// read one honest elapsed value. None until the first
+    /// frame of an item arms it; reset when the item changes.
+    pub(crate) started_at: Option<f64>,
+    /// The egui clock second at which the current hold on
+    /// the stage began, while a press-and-hold pauses the
+    /// timer. None while the timer runs.
+    pub(crate) held_since: Option<f64>,
 }
 
 /// A media file staged in the status composer: the picked

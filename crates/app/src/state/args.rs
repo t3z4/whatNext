@@ -232,6 +232,9 @@ pub(crate) struct Args {
     /// Status panel's Status privacy page with the named
     /// audience mode seeded (screenshots).
     pub(crate) status_privacy_page: Option<&'static str>,
+    /// QA hook (--status-viewer): seed a two-item demo
+    /// status run and open the viewer on it (screenshots).
+    pub(crate) status_viewer: bool,
     /// QA hook (--status-privacy-picker <mode>): open the
     /// Status privacy page's contact picker for the named
     /// list audience (screenshots).
@@ -371,6 +374,7 @@ impl Args {
             update_stage: 0,
             privacy_page: None,
             status_privacy_page: None,
+            status_viewer: false,
             status_privacy_picker: None,
             new_chat_open: false,
             new_contact_form: false,
@@ -533,6 +537,9 @@ impl Args {
                             _ => None,
                         };
                     }
+                }
+                "--status-viewer" => {
+                    args.status_viewer = true;
                 }
                 "--status-privacy-picker" => {
                     // QA hook: open the Status privacy page's

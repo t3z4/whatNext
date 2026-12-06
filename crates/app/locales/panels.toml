@@ -48,6 +48,8 @@
 "updates.delete_title" = "Delete this status update?"
 "updates.delete_body" = "This status update will be deleted for everyone who received it."
 "updates.viewed_by" = "Viewed by"
+"updates.viewer_menu" = "More options"
+"updates.react" = "React"
 "updates.no_viewers" = "No views yet"
 "updates.attach_media" = "Photo or video"
 "updates.caption_hint" = "Add a caption"
