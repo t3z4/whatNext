@@ -32,14 +32,17 @@ const ROW_MENU_ROW_H: f32 = 41.0;
 /// row's centre sits ~28.5 pt from the top = 9 + 41 / 2).
 const ROW_MENU_PAD_Y: i8 = 9;
 
-/// How many rows the menu shows for this chat: the eleven
+/// How many rows the menu shows for this chat: the nine
 /// standing rows plus Mark as unread while the chat is read
-/// (the native menu offers no Mark-as-read inverse).
+/// (the native menu offers no Mark-as-read inverse). The
+/// two Export rows S7 shows are gone: the owner deleted the
+/// Export Chat feature (RIF-87, nightly merge 7c3489e), so
+/// the rows have no backend to call.
 fn row_menu_rows(chat: &core::model::Chat) -> usize {
     if chat.unread == 0 {
-        12
+        10
     } else {
-        11
+        9
     }
 }
 
@@ -118,10 +121,12 @@ pub(super) fn draw_row_menu_popup(
     }
 }
 
-/// The menu body, in the native order (S7): View profile, the
-/// two Exports, Pin, Lock, Labels, the three Mute durations,
-/// Mark as unread (read chats only), and the red Clear/Delete
-/// tail. Archive is not a row-menu item in native (the only
+/// The menu body, in the native order (S7): View profile,
+/// Pin, Lock, Labels, the three Mute durations, Mark as
+/// unread (read chats only), and the red Clear/Delete tail.
+/// The two Export rows S7 shows are not here: the owner
+/// deleted the Export Chat feature (RIF-87), so there is no
+/// export to offer. Archive is not a row-menu item in native (the only
 /// remaining door is the ToggleArchive keyboard shortcut, and
 /// the filtered Archived view's own rows use this same menu,
 /// so it offers no archive door either). The body only records
@@ -144,28 +149,6 @@ fn row_context_menu(
     .clicked()
     {
         row_action.set(Some((chat.id, RowPick::ViewProfile)));
-    }
-    if crate::widgets::menu_item_context(
-        ui,
-        t,
-        Icon::Download,
-        &crate::i18n::t("chat.export_markdown"),
-        false,
-    )
-    .clicked()
-    {
-        row_action.set(Some((chat.id, RowPick::ExportMarkdown)));
-    }
-    if crate::widgets::menu_item_context(
-        ui,
-        t,
-        Icon::Download,
-        &crate::i18n::t("chat.export_zip"),
-        false,
-    )
-    .clicked()
-    {
-        row_action.set(Some((chat.id, RowPick::ExportZip)));
     }
     let pin_label = if chat.pinned {
         crate::i18n::t("conversation.unpin")
@@ -245,21 +228,21 @@ mod tests {
 
     #[test]
     fn menu_height_counts_the_rows_each_state_shows() {
-        // Read chat: all twelve rows (Mark as unread stands).
-        assert_eq!(row_menu_height(&chat(0)), 12.0 * 41.0 + 18.0);
-        // Unread chat: eleven rows, no Mark-as-read inverse.
-        assert_eq!(row_menu_height(&chat(3)), 11.0 * 41.0 + 18.0);
+        // Read chat: all ten rows (Mark as unread stands).
+        assert_eq!(row_menu_height(&chat(0)), 10.0 * 41.0 + 18.0);
+        // Unread chat: nine rows, no Mark-as-read inverse.
+        assert_eq!(row_menu_height(&chat(3)), 9.0 * 41.0 + 18.0);
     }
 
     #[test]
     fn menu_pos_keeps_the_box_on_screen() {
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 900.0));
-        let size = Vec2::new(ROW_MENU_W, 510.0);
+        let size = Vec2::new(ROW_MENU_W, 428.0);
         // Room to spare: the box sits at the anchor.
         assert_eq!(row_menu_pos(Pos2::new(100.0, 100.0), size, screen), Pos2::new(100.0, 100.0));
         // Bottom-right anchor: shifted left, opened upward.
         let pos = row_menu_pos(Pos2::new(1400.0, 850.0), size, screen);
         assert_eq!(pos.x, 1440.0 - 4.0 - ROW_MENU_W);
-        assert_eq!(pos.y, 850.0 - 510.0);
+        assert_eq!(pos.y, 850.0 - 428.0);
     }
 }
