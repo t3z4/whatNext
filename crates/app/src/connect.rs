@@ -182,10 +182,13 @@ impl App {
         crate::connect_shell::footer(&mut *col);
     }
 
-    /// The card's QR layout, the native page's own: heading,
-    /// step list and status line on the left, the code (or
-    /// its state panel) on the right, the help link under the
-    /// steps, and the mode switch at the card's bottom right.
+    /// The card's QR layout, the native page's own: heading
+    /// and step list on the left, the code (or its state
+    /// panel) on the right, the help link under the steps,
+    /// and the mode switch at the card's bottom right. The
+    /// native page carries no status line under the steps
+    /// and no caption under the code, so neither does this
+    /// card; the pairing-code mode keeps its own status line.
     /// A card too narrow for two columns stacks the same
     /// parts in one column. Two states own the whole card
     /// instead: the passkey gate (it replaces the flow until
@@ -204,9 +207,9 @@ impl App {
             });
         } else {
             let steps = [
-                crate::i18n::t("connect.step_scan_camera"),
-                crate::i18n::t("connect.step_tap_link"),
-                crate::i18n::t("connect.step_scan_again"),
+                crate::i18n::t("connect.step_open_phone"),
+                crate::i18n::t("connect.step_linked_devices"),
+                crate::i18n::t("connect.step_point_phone"),
             ];
             let complete = self.stepper_complete();
             let title = RichText::new(crate::i18n::t("connect.title"))
@@ -227,8 +230,6 @@ impl App {
                 left.add_space(26.0);
                 crate::connect_shell::steps(&mut left, &steps, complete);
                 left.add_space(16.0);
-                self.connect_status_line(&mut left, t, left_w);
-                left.add_space(12.0);
                 self.connect_help_link(&mut left);
                 let qr_rect = egui::Rect::from_min_size(
                     Pos2::new(row_rect.left() + left_w + 48.0, row_rect.top()),
@@ -246,9 +247,6 @@ impl App {
                 });
                 ui.add_space(22.0);
                 crate::connect_shell::steps(ui, &steps, complete);
-                ui.add_space(14.0);
-                let inner_w = ui.available_width();
-                self.connect_status_line(ui, t, inner_w);
                 ui.add_space(16.0);
                 ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
                     self.connect_card_main(ui, t);
@@ -337,17 +335,6 @@ impl App {
                     match self.connect_qr() {
                         crate::live::ConnectQr::Live(matrix) => {
                             draw_qr_matrix(ui.painter(), rect, matrix);
-                            ui.add_space(SP_3);
-                            let fake = self.session.live.as_ref().is_some_and(|s| s.fake);
-                            ui.label(
-                                RichText::new(if fake {
-                                    crate::i18n::t("connect.qr_test_mode")
-                                } else {
-                                    crate::i18n::t("connect.qr_live")
-                                })
-                                .size(10.0)
-                                .color(rgb(t.text_faint)),
-                            );
                         }
                         _ => self.connect_qr_placeholder(ui, rect, t),
                     }
@@ -357,10 +344,10 @@ impl App {
         }
     }
 
-    /// The status line: a fixed-height slot, so waiting,
-    /// confirming, linked and error states swap in place
-    /// without moving anything around them. The slot is
-    /// fixed-width for the same reason, and its labels
+    /// The pairing-code mode's status line: a fixed-height
+    /// slot, so waiting, confirming, linked and error states
+    /// swap in place without moving anything around them. The
+    /// slot is fixed-width for the same reason, and its labels
     /// truncate to the slot instead of overflowing it: a long
     /// line once ran past the card's steps pane and slid
     /// under the QR plate.
