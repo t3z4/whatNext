@@ -2067,7 +2067,7 @@ pub(super) fn try_handle_messages(
             // warm, and the command is fire-and-forget
             // with no answer event in either backend.
         }
-        BackendCommand::SendText { chat_jid, send_id, body, ephemeral_secs, .. } => {
+        BackendCommand::SendText { chat_jid, send_id, body, quoted, ephemeral_secs } => {
             ctx.sent_counter += 1;
             // A caller-minted ID is honored exactly, the
             // way the real backend sends under it: the
@@ -2080,6 +2080,38 @@ pub(super) fn try_handle_messages(
             if ephemeral_secs > 0 {
                 echo.expires_at = ts + i64::from(ephemeral_secs);
             }
+            if let Some(quoted) = &quoted {
+                // The reply context rides the echo the way
+                // the real backend's wire echo carries it:
+                // the quoted excerpt as the body, and the
+                // quoted author's display name resolved
+                // from the fake's message state when the
+                // target is one of its scripted or sent
+                // messages (a message of mine quotes as
+                // "You", like the scripted quote replies).
+                let original = ctx
+                    .message_state
+                    .values()
+                    .find(|m| m.id == quoted.message_id);
+                echo.quoted_sender = original
+                    .and_then(|m| {
+                        m.sender.clone().or_else(|| m.from_me.then(|| "You".to_owned()))
+                    })
+                    .or_else(|| {
+                        // A direct chat's title is its author's
+                        // name, so it names the quoted sender
+                        // when the target is not in the state.
+                        (quoted.sender_jid.as_deref() == Some(chat_jid.as_str()))
+                            .then(|| ctx.chat_state.get(&chat_jid).map(|c| c.title.clone()))
+                            .flatten()
+                    });
+                echo.quoted_body = Some(if quoted.excerpt.is_empty() {
+                    original.map_or_else(|| quoted.excerpt.clone(), |m| m.body.clone())
+                } else {
+                    quoted.excerpt.clone()
+                });
+            }
+            ctx.message_state.insert((chat_jid.clone(), id.clone()), echo.clone());
             ctx.events.emit(BackendEvent::MessageSent {
                 chat_jid: chat_jid.clone(),
                 message_id: id.clone(),
