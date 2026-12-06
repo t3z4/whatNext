@@ -101,3 +101,8 @@
 "poll.error_needs_question_and_options" = "Polling memerlukan pertanyaan dan setidaknya dua opsi."
 "poll.error_mark_correct" = "Tandai jawaban yang benar sebelum mengirim kuis."
 "poll.channel_loading" = "Memuat pembaruan saluran ini. Coba pilih lagi sebentar lagi."
+"contact.message" = "Kirim pesan"
+"contact.add" = "Tambah ke kontak"
+"poll.view_votes" = "Lihat suara"
+"message.deleted" = "Pesan ini telah dihapus"
+"message.deleted_mine" = "Anda menghapus pesan ini"

@@ -185,6 +185,20 @@ pub(crate) struct MediaCtx {
     /// This video is a GIF: it loops in the viewer and its tile
     /// wears the GIF badge.
     pub(crate) video_gif: bool,
+    /// The current decoded frame of this message's GIF while
+    /// it animates in place in the stream (the stream pumps
+    /// the shared video player for a visible GIF and hands
+    /// its frame texture here); `None` until the first frame
+    /// lands, when the poster tile stands in.
+    pub(crate) gif_frame: Option<egui::TextureId>,
+    /// This poll's per-voter ballots as display rows (voter
+    /// display name, the option indices they picked), from
+    /// the session's ballot table; empty when the backend
+    /// exposed no ballots for this poll.
+    pub(crate) poll_voters: Vec<(String, Vec<usize>)>,
+    /// Whether this poll's voter list is expanded under its
+    /// View votes row.
+    pub(crate) poll_votes_open: bool,
     /// This location's decoded map snapshot, when the payload
     /// embedded one.
     pub(crate) location_thumb: Option<egui::TextureId>,
@@ -243,6 +257,7 @@ pub(super) struct DerivedLabels {
     pub(super) order_summary: Option<String>,
     pub(super) location_coords: Option<String>,
     pub(super) event_when: Option<String>,
+    pub(super) event_tile: Option<(String, String)>,
     pub(super) poll_vote_texts: Vec<String>,
 }
 
@@ -281,6 +296,12 @@ pub(super) fn derived_labels(
         }
         _ => None,
     };
+    let event_tile = match &msg.kind {
+        MessageKind::Event { start_time, .. } if *start_time > 0 => {
+            Some(crate::live::event_tile_parts(*start_time))
+        }
+        _ => None,
+    };
     let poll_vote_texts: Vec<String> = match &msg.kind {
         MessageKind::Poll { options, .. } => {
             options.iter().map(|(_, votes)| format!("{votes}")).collect()
@@ -288,6 +309,7 @@ pub(super) fn derived_labels(
         _ => Vec::new(),
     };
     DerivedLabels {
+        event_tile,
         meta_text_w: measure_text(ui, meta_text, small_font),
         doc_sub,
         audio_sub,
@@ -657,14 +679,15 @@ pub(crate) fn message_album(
         // Videos wear the play disc; the "+N" overlay caps the grid.
         if let MessageKind::Video { .. } = &item.kind {
             let c = rect.center();
-            painter.circle_filled(c, 14.0, rgb(t.accent));
+            let disc_fill = Color32::from_rgba_unmultiplied(0, 0, 0, 150);
+            painter.circle_filled(c, 14.0, disc_fill);
             crate::icons::draw(
                 painter,
                 crate::icons::Icon::Play,
                 c,
                 crate::icons::SIZE_ROW,
-                rgb(t.bg_panel),
-                rgb(t.accent),
+                Color32::WHITE,
+                disc_fill,
             );
         }
         if i == shown - 1 && items.len() > shown {

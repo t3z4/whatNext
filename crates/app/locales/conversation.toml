@@ -204,3 +204,8 @@
 "export.already_running" = "An export is already in progress."
 "export.exporting" = "Exporting chat…"
 "menu.report_to_admins" = "Send for admin review"
+"contact.message" = "Message"
+"contact.add" = "Add to contacts"
+"poll.view_votes" = "View votes"
+"message.deleted" = "This message was deleted"
+"message.deleted_mine" = "You deleted this message"

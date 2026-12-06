@@ -258,7 +258,8 @@ pub(super) fn paint_cards(
             }
         }
         MessageKind::Poll { question, options, my_votes, correct, .. } => {
-            let g = layout_text(ui, question, body_font.clone(), text_color, inner_w);
+            // The question carries the native semibold face.
+            let g = layout_text(ui, question, crate::theme::semibold(15.0), text_color, inner_w);
             painter.galley(Pos2::new(x, y), g, text_color);
             let reveal = quiz_reveal(*correct, mine, my_votes);
             let mut oy = y + body_galley.size().y + 8.0;
@@ -310,6 +311,77 @@ pub(super) fn paint_cards(
                 painter.rect_filled(fill, CornerRadius::same(2), rgb(t.accent));
                 oy += poll_option_row_h(label_h);
             }
+            if total > 1 || options.iter().any(|o| o.1 > 0) {
+                // The View votes row: a hairline over a flat
+                // row naming the affordance, and while it is
+                // expanded, one row per voter the backend
+                // exposed (avatar initial, name, their picks).
+                // A poll whose backend exposed no ballots still
+                // gets the row; the expanded area then states
+                // the total only through the option counts
+                // above, never invented voter rows.
+                painter.hline(
+                    x..=x + inner_w,
+                    oy + 0.5,
+                    Stroke::new(1.0_f32, rgb(t.border)),
+                );
+                let label = crate::i18n::t("poll.view_votes");
+                let g = layout_text(ui, &label, FontId::proportional(13.0), rgb(t.accent), inner_w - 24.0);
+                painter.galley(Pos2::new(x, oy + 8.0), g, rgb(t.accent));
+                crate::icons::draw(
+                    painter,
+                    if media.poll_votes_open {
+                        crate::icons::Icon::ChevronUp
+                    } else {
+                        crate::icons::Icon::ChevronDown
+                    },
+                    Pos2::new(x + inner_w - 10.0, oy + POLL_VOTES_ROW_H / 2.0 + 1.0),
+                    crate::icons::SIZE_ROW,
+                    rgb(t.accent),
+                    bubble_color,
+                );
+                oy += POLL_VOTES_ROW_H;
+                if media.poll_votes_open {
+                    for (voter, picks) in &media.poll_voters {
+                        crate::widgets::paint_person_avatar(
+                            painter,
+                            Pos2::new(x + 9.0, oy + POLL_VOTER_ROW_H / 2.0),
+                            9.0,
+                            voter,
+                            sender_seed(voter),
+                        );
+                        let g = layout_text(
+                            ui,
+                            voter,
+                            FontId::proportional(12.0),
+                            text_color,
+                            inner_w - 26.0,
+                        );
+                        painter.galley(Pos2::new(x + 24.0, oy + 3.0), g, text_color);
+                        let pick_labels: Vec<&str> = picks
+                            .iter()
+                            .filter_map(|i| options.get(*i).map(|o| o.0.as_str()))
+                            .collect();
+                        if !pick_labels.is_empty() {
+                            let joined = pick_labels.join(", ");
+                            let gw = measure_text(ui, &joined, FontId::proportional(11.0));
+                            let g = layout_text(
+                                ui,
+                                &joined,
+                                FontId::proportional(11.0),
+                                secondary,
+                                inner_w - 26.0,
+                            );
+                            painter.galley(
+                                Pos2::new(x + inner_w - gw.min(inner_w - 26.0), oy + 4.0),
+                                g,
+                                secondary,
+                            );
+                        }
+                        oy += POLL_VOTER_ROW_H;
+                    }
+                }
+            }
         }
         MessageKind::Event {
             name,
@@ -333,32 +405,45 @@ pub(super) fn paint_cards(
             // canceled event paints its state instead of the
             // controls. All offsets follow the shared
             // layout formula in `event_card_h`.
+            // Head: the calendar date tile (month over day on
+            // an inner-card tile) at the left, the name over
+            // the when line in the column beside it.
+            let tile = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(EVENT_TILE));
+            painter.rect_filled(tile, CornerRadius::same(8), inner_card_fill(t, mine));
+            if let Some((month, day)) = &frame.derived.event_tile {
+                let g = layout_text(ui, month, FontId::proportional(10.0), secondary, EVENT_TILE);
+                painter.galley(
+                    Pos2::new(x + (EVENT_TILE - g.size().x) / 2.0, y + 5.0),
+                    g,
+                    secondary,
+                );
+                let g = layout_text(ui, day, crate::theme::semibold(17.0), text_color, EVENT_TILE);
+                painter.galley(
+                    Pos2::new(x + (EVENT_TILE - g.size().x) / 2.0, y + 17.0),
+                    g,
+                    text_color,
+                );
+            }
+            let col_x = x + EVENT_TILE + 8.0;
+            let col_w = inner_w - EVENT_TILE - 8.0;
             let g =
-                layout_text(ui, &core::bidi::display(name), body_font.clone(), text_color, inner_w);
-            painter.galley(Pos2::new(x, y), g, text_color);
-            let mut cy = y + body_galley.size().y + 6.0;
-            crate::icons::draw(
-                painter,
-                crate::icons::Icon::CalendarMonth,
-                Pos2::new(x + 7.0, cy + 9.0),
-                crate::icons::SIZE_BADGE,
-                secondary,
-                bubble_color,
-            );
+                layout_text(ui, &core::bidi::display(name), body_font.clone(), text_color, col_w);
+            let name_h = g.size().y;
+            painter.galley(Pos2::new(col_x, y), g, text_color);
             let when = frame.derived.event_when.as_deref().unwrap_or("");
             let g = layout_text(
                 ui,
                 when,
                 FontId::proportional(INNER_BODY_SIZE),
                 secondary,
-                inner_w - 20.0,
+                col_w,
             );
             let when_h = (g.size().y + 2.0).max(EVENT_LINE_H);
-            painter.galley(Pos2::new(x + 20.0, cy + 2.0), g, secondary);
-            cy += when_h;
+            painter.galley(Pos2::new(col_x, y + name_h + 2.0), g, secondary);
+            let mut cy = y + event_head_h(name_h, when_h);
             if !location.is_empty() {
                 let loc = location;
-                cy += 2.0;
+                cy += 6.0;
                 crate::icons::draw(
                     painter,
                     crate::icons::Icon::LocationOn,
@@ -443,7 +528,13 @@ pub(super) fn paint_cards(
             cy += EVENT_LINE_H;
             if !*canceled {
                 cy += 8.0;
-                let bw = (inner_w - 12.0) / 3.0;
+                // The native RSVP row: flat text actions on a
+                // bottom row divided by hairlines (a rule above
+                // the row, vertical rules between the actions);
+                // my answer reads in the accent semibold, the
+                // others in the plain text face. No fills.
+                painter.hline(x..=x + inner_w, cy + 0.5, Stroke::new(1.0_f32, rgb(t.border)));
+                let bw = inner_w / 3.0;
                 for (i, (label, value)) in [
                     (crate::i18n::t("event.going"), core::model::EventRsvp::Going),
                     (crate::i18n::t("event.maybe"), core::model::EventRsvp::Maybe),
@@ -452,16 +543,21 @@ pub(super) fn paint_cards(
                 .iter()
                 .enumerate()
                 {
-                    let bx = x + i as f32 * (bw + 6.0);
-                    let btn = Rect::from_min_size(Pos2::new(bx, cy), Vec2::new(bw, EVENT_RSVP_H));
+                    let bx = x + i as f32 * bw;
+                    if i > 0 {
+                        painter.vline(
+                            bx,
+                            cy..=cy + EVENT_RSVP_H,
+                            Stroke::new(1.0_f32, rgb(t.border)),
+                        );
+                    }
                     let selected = *my_rsvp == Some(*value);
-                    let (fill, fg) = if selected {
-                        (rgb(t.accent), rgb(t.bg_panel))
+                    let (font, fg) = if selected {
+                        (crate::theme::semibold(14.0), rgb(t.accent))
                     } else {
-                        (inner_card_fill(t, mine), text_color)
+                        (FontId::proportional(14.0), text_color)
                     };
-                    painter.rect_filled(btn, CornerRadius::same(INNER_CARD_RADIUS), fill);
-                    let g = layout_text(ui, label, FontId::proportional(15.0), fg, bw);
+                    let g = layout_text(ui, label, font, fg, bw);
                     painter.galley(
                         Pos2::new(
                             bx + (bw - g.size().x) / 2.0,
@@ -565,8 +661,12 @@ pub(super) fn paint_cards(
             painter.galley(Pos2::new(x + 34.0, row_y + 2.0 + title_h), g, secondary);
         }
         MessageKind::Contact { name, phone } => {
-            // Render-only contact card: the contact's default
-            // avatar + name + number.
+            // The contact card: avatar + name + number at the
+            // head, then the native action rows (Message / Add
+            // to contacts) as flat accent text rows divided by
+            // hairlines. The head and the Message row both
+            // start the chat; the Add row saves the contact
+            // (the click pass owns the zones).
             let cy = y + 21.0;
             crate::widgets::paint_person_avatar(
                 painter,
@@ -580,6 +680,31 @@ pub(super) fn paint_cards(
             painter.galley(Pos2::new(x + 36.0, y + 2.0), g, text_color);
             let g = layout_text(ui, phone, FontId::proportional(12.0), secondary, inner_w - 40.0);
             painter.galley(Pos2::new(x + 36.0, y + 2.0 + name_h), g, secondary);
+            let head_h = name_h + 22.0;
+            for (i, (icon, label)) in [
+                (crate::icons::Icon::Chat, crate::i18n::t("contact.message")),
+                (crate::icons::Icon::PersonAdd, crate::i18n::t("contact.add")),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let ry = y + head_h + i as f32 * CONTACT_ACTION_H;
+                painter.hline(x..=x + inner_w, ry + 0.5, Stroke::new(1.0_f32, rgb(t.border)));
+                crate::icons::draw(
+                    painter,
+                    *icon,
+                    Pos2::new(x + 10.0, ry + CONTACT_ACTION_H / 2.0),
+                    crate::icons::SIZE_ROW,
+                    rgb(t.accent),
+                    bubble_color,
+                );
+                let g = layout_text(ui, label, FontId::proportional(13.0), rgb(t.accent), inner_w - 32.0);
+                painter.galley(
+                    Pos2::new(x + 28.0, ry + (CONTACT_ACTION_H - g.size().y) / 2.0),
+                    g,
+                    rgb(t.accent),
+                );
+            }
         }
         MessageKind::Order { .. } => {
             // The order card, mirroring the contact card's
@@ -588,14 +713,17 @@ pub(super) fn paint_cards(
             // whole bubble is the click target (the click
             // pass opens the details dialog).
             let cy = y + 21.0;
-            painter.circle_filled(Pos2::new(x + 15.0, cy), 13.0, rgb(t.accent));
+            // The disc is an inner element of the bubble, so it
+            // takes the bubble's own inner step like the
+            // document disc, not a solid accent surface.
+            painter.circle_filled(Pos2::new(x + 15.0, cy), 13.0, inner_card_fill(t, mine));
             crate::icons::draw(
                 painter,
                 crate::icons::Icon::Receipt,
                 Pos2::new(x + 15.0, cy),
                 14.0,
-                rgb(t.bg_panel),
-                rgb(t.accent),
+                text_color,
+                inner_card_fill(t, mine),
             );
             let g = layout_text(
                 ui,

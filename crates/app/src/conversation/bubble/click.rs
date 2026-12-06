@@ -52,6 +52,7 @@ pub(super) fn click_action(
                 inner_w,
                 media.voice.is_some(),
                 !mine && media.voice.is_none(),
+                !mine,
             );
             if on_pill {
                 Some(BubbleAction::CycleVoiceSpeed(msg.id))
@@ -102,13 +103,32 @@ pub(super) fn click_action(
         }
         MessageKind::Image { view_once: false, .. } => Some(BubbleAction::OpenPhoto(msg.id)),
         MessageKind::Video { view_once: false, .. } => Some(BubbleAction::OpenPhoto(msg.id)),
+        MessageKind::Contact { name, phone } => {
+            // Zones follow the paint pass: the head and the
+            // first action row message the contact, the second
+            // row saves them.
+            response.interact_pointer_pos().and_then(|pos| {
+                let top = rect.top() + pad_top + sender_h + quote_h;
+                let head_h = body_galley.size().y + 22.0;
+                let rel = pos.y - top;
+                if rel < head_h + CONTACT_ACTION_H {
+                    Some(BubbleAction::ContactMessage(name.clone(), phone.clone()))
+                } else if rel < head_h + 2.0 * CONTACT_ACTION_H {
+                    Some(BubbleAction::ContactAdd(name.clone(), phone.clone()))
+                } else {
+                    None
+                }
+            })
+        }
         MessageKind::Order { .. } => Some(BubbleAction::OpenOrder(msg.id)),
         MessageKind::Poll { ref options, .. } => {
             // Rows start below the question galley;
             // each row is as tall as its label's
             // wrap (the measure and paint passes'
             // shared heights), so a tap lands on
-            // the option it visually hit.
+            // the option it visually hit. Below the options
+            // sits the View votes row, which toggles the
+            // voter list instead of voting.
             response.interact_pointer_pos().and_then(|pos| {
                 let mut row_top =
                     rect.top() + pad_top + sender_h + quote_h + body_galley.size().y + 8.0;
@@ -130,6 +150,13 @@ pub(super) fn click_action(
                             break;
                         }
                         row_top += rh;
+                    }
+                    if hit.is_none()
+                        && options.iter().any(|o| o.1 > 0)
+                        && pos.y >= row_top
+                        && pos.y < row_top + POLL_VOTES_ROW_H
+                    {
+                        hit = Some(BubbleAction::TogglePollVotes(msg.id));
                     }
                 }
                 hit
@@ -279,9 +306,9 @@ pub(super) fn click_action(
                 let show_guests = event_show_guests(extra_guests, my_rsvp, canceled);
                 let when = frame.derived.event_when.as_deref().unwrap_or("");
                 let when_h = event_row_h(ui, when, inner_w - 20.0, text_color);
-                let mut y = content_top + body_galley.size().y + 6.0 + when_h;
+                let mut y = content_top + event_head_h(body_galley.size().y, when_h);
                 if !location.is_empty() {
-                    y += 2.0 + event_row_h(ui, location, inner_w - 20.0, text_color);
+                    y += 6.0 + event_row_h(ui, location, inner_w - 20.0, text_color);
                 }
                 if desc_h > 0.0 {
                     y += 6.0 + desc_h;
@@ -304,12 +331,11 @@ pub(super) fn click_action(
                 }
                 let btn_top = y + 8.0 + EVENT_LINE_H + 8.0;
                 if pos.y >= btn_top && pos.y < btn_top + EVENT_RSVP_H {
-                    let bw = (inner_w - 12.0) / 3.0;
+                    let bw = inner_w / 3.0;
                     let rel = pos.x - content_x;
                     if rel >= 0.0 {
-                        let idx = (rel / (bw + 6.0)) as i32;
-                        let within = rel - idx as f32 * (bw + 6.0);
-                        if (0..3).contains(&idx) && within <= bw {
+                        let idx = (rel / bw) as i32;
+                        if (0..3).contains(&idx) {
                             return Some(BubbleAction::Rsvp(
                                 msg.id,
                                 [
