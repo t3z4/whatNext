@@ -36,7 +36,15 @@ import tomllib
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MANIFEST = os.path.join(REPO, "scripts", "shots.toml")
 ARGS_RS = os.path.join(REPO, "crates", "app", "src", "state", "args.rs")
-BINARY = os.path.join(REPO, "target", "debug", "whatNext")
+def default_binary():
+    target_dir = os.environ.get(
+        "CARGO_TARGET_DIR", os.path.join(REPO, "target"))
+    if not os.path.isabs(target_dir):
+        target_dir = os.path.join(REPO, target_dir)
+    return os.path.join(target_dir, "debug", "whatNext")
+
+
+BINARY = default_binary()
 
 
 def load_manifest():
@@ -244,7 +252,7 @@ class Rig:
                 cmd, env=env,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
-            self._wait_for_window(display, env)
+            self._wait_for_window(display, env, app)
             self._size_window(display, env, width, height)
             time.sleep(settle)
             if scenario.get("dismiss_call"):
@@ -266,12 +274,18 @@ class Rig:
         return png_size(out_path)
 
     @staticmethod
-    def _wait_for_window(display, env, timeout=60.0):
+    def _wait_for_window(display, env, app=None, timeout=60.0):
         if not shutil.which("xdotool"):
             time.sleep(3.0)
             return
         deadline = time.time() + timeout
         while time.time() < deadline:
+            if app is not None and app.poll() is not None:
+                raise RuntimeError(
+                    f"the app process exited early (status "
+                    f"{app.returncode}); check the binary path and "
+                    f"that a session bus is available"
+                )
             found = subprocess.run(
                 ["xdotool", "search", "--name", "whatNext"],
                 env=env, capture_output=True, text=True,
@@ -374,8 +388,12 @@ def pair(manifest, base_ref, candidate_ref, name, out_dir):
                 ["cargo", "build", "-p", "app", "--bin", "whatNext"],
                 cwd=worktree, check=True,
             )
-            binary = os.path.join(
-                worktree, "target", "debug", "whatNext")
+            target_dir = os.environ.get(
+                "CARGO_TARGET_DIR",
+                os.path.join(worktree, "target"))
+            if not os.path.isabs(target_dir):
+                target_dir = os.path.join(worktree, target_dir)
+            binary = os.path.join(target_dir, "debug", "whatNext")
             rig = Rig(manifest, binary)
             by_name = {sc["name"]: sc for sc in manifest["scenario"]}
             out_path = os.path.join(out_dir, f"{name}-{label}.png")
