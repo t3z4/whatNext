@@ -977,7 +977,13 @@ impl App {
                     .fixed_pos(Pos2::new(84.0, 236.0))
                     .show(ui.ctx(), |ui| {
                         crate::theme::popup_frame(t).show(ui, |ui| {
-                            ui.set_width(220.0);
+                            // No fixed width: the staging uses
+                            // the real menu's own width logic,
+                            // which is the ROW_MENU_MIN_W minimum
+                            // inside row_context_menu with the
+                            // content sizing above it, exactly
+                            // what a right-click's context menu
+                            // gets.
                             row_context_menu(ui, &chat, &row_action, t);
                         });
                     });
@@ -1145,10 +1151,13 @@ impl App {
 /// same toggle wording the rest of the app uses. Mark as
 /// unread is offered only while the chat stands read, as
 /// before. Archive and Favorite are not members of the
-/// native row menu and are gone from it; both stay reachable
-/// from their other surfaces (the filtered Archived view and
-/// the conversation header menu). The body only records the
-/// pick in `row_action`; the list applies it after rendering.
+/// native row menu and are gone from it. Favorite stays
+/// reachable from the conversation header menu; Archive's
+/// only remaining door is the ToggleArchive keyboard
+/// shortcut (the filtered Archived view's own rows use this
+/// same menu, so it offers no archive door either). The
+/// body only records the pick in `row_action`; the list
+/// applies it after rendering.
 fn row_context_menu(
     ui: &mut egui::Ui,
     chat: &core::model::Chat,
