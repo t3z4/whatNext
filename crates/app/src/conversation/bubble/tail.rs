@@ -77,7 +77,10 @@ pub(super) fn paint_tail(
             .reactions
             .iter()
             .map(|(emoji, count)| {
-                let label = format!("{emoji} {count}");
+                // Native suppresses the count for a single
+                // reaction: the pill is the emoji alone.
+                let label =
+                    if *count == 1 { emoji.clone() } else { format!("{emoji} {count}") };
                 let w = measure_text(ui, &label, small_font.clone()) + 13.0;
                 (label, w)
             })
@@ -94,10 +97,17 @@ pub(super) fn paint_tail(
                 ),
                 Vec2::new(*w, REACTION_PILL_H),
             );
+            // The native pill is elevated: the panel surface
+            // with the bubble shadow under it, not the flat
+            // panel-alt fill.
+            painter.add(egui::Shape::Rect(
+                crate::theme::bubble_shadow(t)
+                    .as_shape(pill, CornerRadius::same((pill.height() / 2.0).round() as u8)),
+            ));
             painter.rect_filled(
                 pill,
                 CornerRadius::same((pill.height() / 2.0).round() as u8),
-                rgb(t.bg_panel_alt),
+                rgb(t.bg_panel),
             );
             let g = layout_text(ui, label, small_font.clone(), text_color, *w);
             painter.galley(Pos2::new(pill.left() + 6.5, pill.top() + 3.0), g, text_color);

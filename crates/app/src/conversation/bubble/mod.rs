@@ -43,19 +43,19 @@ use media::{
     CAROUSEL_MAX_CARDS, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_DISC, DOC_DL, DOC_GAP, DOC_ROW_H,
     DOC_THUMB_H, VIEW_ONCE_THUMB,
 };
-use poll::{paint_poll_option_mark, poll_option_row_h, quiz_reveal};
+use poll::{paint_poll_option_mark, poll_option_row_h, poll_votes_block_h, quiz_reveal, POLL_VOTER_ROW_H, POLL_VOTES_ROW_H};
 use system::{
-    buttons_block_h, event_card_h, event_desc_h, event_row_h, event_show_guests, event_tally_line,
-    interactive_line_h, list_block_h, order_summary_line, BUTTON_ROW_PITCH, EVENT_GUESTS_H,
-    EVENT_LINE_H, EVENT_RSVP_H,
+    buttons_block_h, event_card_h, event_desc_h, event_head_h, event_row_h, event_show_guests, event_tally_line,
+    interactive_line_h, list_block_h, order_summary_line, BUTTON_ROW_PITCH, CONTACT_ACTION_H, EVENT_GUESTS_H,
+    EVENT_LINE_H, EVENT_RSVP_H, EVENT_TILE,
 };
 use text::{
     clock_span, layout_text, measure_text, meta_display_text, meta_glyph_reserve,
     paint_caption_galley,
 };
 use voice::{
-    speed_label, voice_dl_rect, voice_pill_rect, voice_seek_fraction, voice_wave_rect, VOICE_DL,
-    VOICE_H, VOICE_PILL_W,
+    speed_label, voice_dl_rect, voice_paint_progress, voice_pill_rect, voice_seek_fraction,
+    voice_show_unplayed_dot, voice_wave_rect, VOICE_DL, VOICE_H, VOICE_PILL_W,
 };
 
 #[cfg(test)]
@@ -126,6 +126,14 @@ pub(crate) enum BubbleAction {
     CopyText(String),
     /// Secondary click: open the message context menu.
     ContextMenu(u64),
+    /// Start a chat with this contact card's person (the
+    /// card's Message row, or the card head itself).
+    ContactMessage(String, String),
+    /// Save this contact card's person to the address book
+    /// (the card's Add to contacts row).
+    ContactAdd(String, String),
+    /// Toggle this poll's voter list under its View votes row.
+    TogglePollVotes(u64),
 }
 
 /// Where this message sits in its sender group (consecutive
@@ -841,8 +849,17 @@ pub(crate) fn message_bubble(
     let sending = msg.delivery == Some(Delivery::Sending);
     // A revoked message renders as the standard placeholder;
     // its body is never painted.
-    let body_text: &str =
-        if msg.deleted && !msg.deleted_by_sender { "This message was deleted" } else { &msg.body };
+    let deleted_text;
+    let body_text: &str = if msg.deleted && !msg.deleted_by_sender {
+        deleted_text = if mine {
+            crate::i18n::t("message.deleted_mine")
+        } else {
+            crate::i18n::t("message.deleted")
+        };
+        &deleted_text
+    } else {
+        &msg.body
+    };
     // The display form of the body (core::bidi): reshaped
     // and visual-ordered for RTL text, byte-identical for
     // everything else. Every measure and paint pass below
