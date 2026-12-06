@@ -308,7 +308,7 @@ pub(in crate::whatsapp) async fn reject_incoming_call<F, Fut>(
 /// reject result would strand a still-ringing call with
 /// nothing able to act on it while the app was told it ended.
 #[cfg(feature = "calls")]
-pub(super) async fn decline_ringing_call<F, Fut>(
+pub(in crate::whatsapp) async fn decline_ringing_call<F, Fut>(
     incoming: &CallIncoming,
     events: &EventSink,
     reject: F,
