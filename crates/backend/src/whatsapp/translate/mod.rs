@@ -1096,7 +1096,6 @@ impl IdentityBook {
         self.saved_name_for(jid)
             .or_else(|| self.push_name_for(jid))
     }
-    }
 
     /// The display label for a live message's sender: the book's
     /// best name (saved contact name first), then the push name
