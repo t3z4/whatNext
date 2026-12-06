@@ -69,11 +69,7 @@
 "picker.title" = "Emoji and stickers"
 
 # ---- photo viewer ----
-"viewer.photo" = "Photo"
-"viewer.view_once" = "View once photo"
 "viewer.photo_failed" = "This photo could not be loaded."
-"viewer.video" = "Video"
-"viewer.view_once_video" = "View once video"
 "viewer.video_failed" = "This video could not be loaded."
 "viewer.previous" = "Previous"
 "viewer.next" = "Next"
