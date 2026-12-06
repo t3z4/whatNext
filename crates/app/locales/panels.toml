@@ -93,7 +93,6 @@
 "channels.bar_follower" = "Only admins can post in this channel."
 "channels.bar_guest" = "You are not following this channel."
 "channels.bar_follow_action" = "Follow channel"
-"channels.info_title" = "Channel info"
 "channels.info_admins" = "Admins"
 "channels.info_created" = "Created"
 "channels.info_invite" = "Invite link"

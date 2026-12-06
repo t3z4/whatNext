@@ -401,7 +401,6 @@ pub(super) fn try_apply(
         BackendEvent::ChannelInfoFailed { message, .. } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel info failed: {message}");
-            app.panels.channel_info_for = None;
             app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::GroupInfoSaved { chat_jid } => {

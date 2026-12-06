@@ -18,6 +18,7 @@
 use core::model::{Chat, ChatKind};
 
 pub(crate) mod business;
+mod channel_dock;
 mod contact;
 mod disappearing;
 pub(crate) mod dock;

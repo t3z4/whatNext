@@ -5,8 +5,8 @@
 
 use super::dock::{
     dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator, ephemeral_value,
-    info_bottom_rows, on_off, profile_ai_body, profile_counts_section, profile_header,
-    profile_user_body, InfoDanger, DOCK_LABEL_X,
+    info_bottom_rows, on_off, profile_ai_body, profile_header, profile_user_body, InfoDanger,
+    DOCK_LABEL_X,
 };
 use super::{
     group_permissions::{draw_group_mode_rows, draw_group_permission_rows},
@@ -341,11 +341,16 @@ impl App {
                 }
             }
             ProfileKind::Channel => {
-                // Live channels carry no subtitle (the backend
-                // surfaces no subscriber count), so the line is
-                // the bare kind word rather than a dangling
-                // separator after nothing.
-                if chat.subtitle.is_empty() {
+                // The header line is the real follower count
+                // from the channel metadata when it is on hand
+                // (the directory and info paths carry it, the
+                // MEX parser reads subscribers_count). Without
+                // metadata the line falls back to the chat's
+                // own subtitle, then the bare kind word rather
+                // than a dangling separator after nothing.
+                if let Some(m) = &self.channel_meta_for(chat.id) {
+                    crate::channels::followers_text(m.followers)
+                } else if chat.subtitle.is_empty() {
                     crate::i18n::t("profile.channel_plain")
                 } else {
                     crate::i18n::tf("profile.channel_line", "subtitle", &chat.subtitle)
@@ -713,14 +718,15 @@ impl App {
                     header_photo,
                     self.is_own_chat(&chat),
                 );
-                // Mute as a body row for the channel and AI
-                // variants only: the native contact panel has no
-                // mute row (its settings rows carry the state),
-                // and the native group panel carries it as its
-                // Notification settings row, composed in the
-                // group arm below. The click routes through the
+                // Mute as a body row for the AI variant only:
+                // the native contact panel has no mute row (its
+                // settings rows carry the state), the native
+                // group panel carries it as its Notification
+                // settings row, and the channel arm below
+                // carries its own switch row in the native
+                // channel order. The click routes through the
                 // same apply_chat_action path as the header menu.
-                if matches!(kind, ProfileKind::Channel | ProfileKind::Ai) {
+                if matches!(kind, ProfileKind::Ai) {
                     ui.add_space(SP_3);
                     let (mute_icon, mute_key) = if chat.muted {
                         (Icon::Bell, "conversation.unmute_notifications")
@@ -799,7 +805,7 @@ impl App {
                             &mut intents,
                         );
                     }
-                    ProfileKind::Group | ProfileKind::Channel => {
+                    ProfileKind::Group => {
                         // The native group info structure, top to
                         // bottom: description with its edit pencil,
                         // the single Media row with its thumbnail
@@ -977,30 +983,17 @@ impl App {
                             close = true;
                         }
 
-                        // Channels keep the counts section (their
-                        // info surface is out of this program's
-                        // scope); groups close with the native
-                        // bottom action group instead.
-                        if chat.kind == ChatKind::Group {
-                            dock_separator(ui, t);
-                            info_bottom_rows(
-                                ui,
-                                t,
-                                chat.favorite,
-                                InfoDanger::ExitGroup,
-                                None,
-                                &mut intents,
-                            );
-                        } else {
-                            profile_counts_section(
-                                ui,
-                                t,
-                                media_count,
-                                link_count,
-                                doc_count,
-                                &mut intents,
-                            );
-                        }
+                        // Groups close with the native bottom
+                        // action group.
+                        dock_separator(ui, t);
+                        info_bottom_rows(
+                            ui,
+                            t,
+                            chat.favorite,
+                            InfoDanger::ExitGroup,
+                            None,
+                            &mut intents,
+                        );
                         // Community + sibling groups.
                         if let Some(name) = &chat.community {
                             let name = name.clone();
@@ -1676,6 +1669,21 @@ impl App {
                                 );
                             }
                         }
+                    }
+                    ProfileKind::Channel => {
+                        let out = super::channel_dock::draw_channel_dock_body(
+                            self,
+                            ui,
+                            t,
+                            &chat,
+                            media_count,
+                            link_count,
+                            doc_count,
+                            &strip_tiles,
+                            &mut intents,
+                            exiting,
+                        );
+                        super::channel_dock::apply_channel_dock_out(self, &ctx, &chat, out);
                     }
                 }
             },

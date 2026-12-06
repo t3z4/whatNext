@@ -26,12 +26,12 @@ pub(super) fn try_apply(app: &mut App, event: BackendEvent) -> Option<BackendEve
                 }
             }
             // The edit form re-seeds from the confirmed
-            // metadata, so what the dialog shows is the
+            // metadata, so what the dock shows is the
             // server's new state, not the draft; a field
             // the user has edited since seeding keeps
             // their text, and the seed advances to the
             // confirmed values either way.
-            if app.panels.channel_info_for == Some(chat_id) {
+            if app.panels.profile_open && app.chatlist.selected_chat == chat_id {
                 if app.panels.channel_edit_name == app.panels.channel_edit_seed_name {
                     app.panels.channel_edit_name = channel.name.clone();
                 }

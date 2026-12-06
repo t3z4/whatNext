@@ -781,11 +781,11 @@ args = ["--screen", "groups", "--join-group"]
 notes = "The join-group-via-link dialog on the shared dialog shell (RIF-76)."
 
 [[scenario]]
-name = "modal-channel-info"
+name = "dock-channel-info"
 group = "panels"
 mode = "demo"
 args = ["--screen", "channels", "--channel-info"]
-notes = "The channel info dialog on the shared dialog shell (RIF-76)."
+notes = "The channel info surface in the right dock (RIF-211)."
 
 [[scenario]]
 name = "modal-channel-poll"
