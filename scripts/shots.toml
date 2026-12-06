@@ -31,7 +31,7 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--row-menu", "--reaction-picker", "--message-info", "--message-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
+    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
@@ -42,7 +42,7 @@ flags = [
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--gallery",
     "--picker", "--sticker-pack", "--stage", "--editor",
-    "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--privacy-page",
+    "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
     "--status-privacy-page", "--status-privacy-picker", "--tab",
@@ -590,6 +590,27 @@ group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--help-page"]
 notes = "Settings with the Help and feedback page presented in the content area."
+
+[[scenario]]
+name = "settings-help-about"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "about"]
+notes = "Settings > Help and feedback on the About sub-page."
+
+[[scenario]]
+name = "settings-help-github"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "github"]
+notes = "Settings > Help and feedback on the whatNext project sub-page."
+
+[[scenario]]
+name = "settings-help-whatsapp"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "whatsapp"]
+notes = "Settings > Help and feedback on the WhatsApp help sub-page."
 
 [[scenario]]
 name = "update-badge"
