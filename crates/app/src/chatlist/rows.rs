@@ -448,16 +448,24 @@ pub(crate) fn chat_row(
         0.15,
     );
     if let Some(icon) = avatar_icon {
-        // Avatar override (the community announcement row): a
-        // seed-colored disc with the given icon instead of the
-        // chat's own avatar.
+        // Avatar override (the community announcement row): the
+        // announcement group wears the community's rounded-square
+        // tile on the community's own surfaces, as in WhatsApp
+        // (the owner's WA mobile community home shows the
+        // announcement tile square while the groups around it are
+        // circles); the same chat in the plain chat list renders
+        // through the normal group dispatch instead, a circle.
+        let r = AVATAR_R + 1.0 * lift;
+        let side = r * 1.9;
+        let corner = (side * 0.22).round() as u8;
         let disc = crate::widgets::avatar_color(chat.avatar_seed);
-        painter.circle_filled(center, AVATAR_R + 1.0 * lift, disc);
+        let rect = egui::Rect::from_center_size(center, egui::Vec2::splat(side));
+        painter.rect_filled(rect, egui::CornerRadius::same(corner), disc);
         crate::icons::draw(
             painter,
             icon,
             center,
-            (AVATAR_R + 1.0 * lift) * 1.15,
+            side * 0.58,
             egui::Color32::from_rgba_unmultiplied(255, 255, 255, 235),
             disc,
         );
