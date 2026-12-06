@@ -186,7 +186,6 @@ pub fn menu_item_context(
         label,
         FontId::proportional(14.0),
         ink,
->>>>>>> e954c01 (fix(chatlist): rebuild the row context menu at the native metrics)
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

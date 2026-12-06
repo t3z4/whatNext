@@ -77,4 +77,3 @@ pub(crate) struct RowMenuState {
     pub(crate) anchor: egui::Pos2,
     pub(crate) opened_frame: u64,
 }
-}

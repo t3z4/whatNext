@@ -18,6 +18,13 @@ use egui::{Pos2, Rect, Vec2};
 /// it, and shorter state variants keep the same box.
 pub(super) const ROW_MENU_W: f32 = 244.0;
 
+/// The menu's corner radius. S7 (WhatsApp Windows native)
+/// measures 25 px at the owner's 125% display scale = 20 pt,
+/// but the owner decision of 7 Dec 01:54 (RIF-235) aligns
+/// menu radius to the WDS value 16, not the old house 20;
+/// the WDS number governs, so the menu uses 16.
+const ROW_MENU_RADIUS: u8 = 16;
+
 /// One row's height (S7 pitch 51.5 px = 41.2 pt).
 const ROW_MENU_ROW_H: f32 = 41.0;
 
@@ -97,7 +104,7 @@ pub(super) fn draw_row_menu_popup(
         .show(ctx, |ui| {
             egui::Frame::new()
                 .fill(crate::theme::context_menu_fill(t))
-                .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS_PANEL))
+                .corner_radius(egui::CornerRadius::same(ROW_MENU_RADIUS))
                 .shadow(crate::theme::overlay_shadow(t))
                 .inner_margin(egui::Margin::symmetric(0, ROW_MENU_PAD_Y))
                 .show(ui, |ui| {
