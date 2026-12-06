@@ -66,9 +66,22 @@ fn run_session(
     runtime: tokio::runtime::Runtime,
     session: impl std::future::Future<Output = Result<(), String>>,
 ) -> Result<(), String> {
-    let result = runtime.block_on(session);
+    // A panicking session must not skip the bounded teardown:
+    // unwinding straight past it would drop the runtime during
+    // the unwind, and a runtime drop waits without a limit for
+    // blocking work that may never finish (a wedged camera
+    // construction, a stuck store write), hanging the worker
+    // thread so the supervisor's own catch_unwind never runs
+    // and no Crashed is ever emitted. Catch, tear down within
+    // the bound, then let the panic continue to the supervisor.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        runtime.block_on(session)
+    }));
     runtime.shutdown_timeout(RUNTIME_TEARDOWN_TIMEOUT);
-    result
+    match result {
+        Ok(result) => result,
+        Err(payload) => std::panic::resume_unwind(payload),
+    }
 }
 
 /// The real WhatsApp backend. See the module docs.
