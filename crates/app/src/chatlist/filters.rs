@@ -1357,4 +1357,62 @@ mod filter_row_tests {
             "the group flag rides the roster row: {roster:?}"
         );
     }
+
+    /// The whole filter row paints on ONE axis: every
+    /// chip shares its top and bottom with the labels
+    /// disc at the row's right end, so the chevron rides
+    /// the chips' center line (the owner's report: the
+    /// arrow sat above the labels). The regression shape:
+    /// the inner chip row once sized itself to the 20 pt
+    /// interact height and centered that shorter row
+    /// inside the 28 pt strip, which dropped the chips
+    /// 4 pt under the disc (chips y 112..140 against the
+    /// disc's 108..136 in this harness).
+    #[test]
+    fn chip_row_paints_on_the_disc_axis() {
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        let mut frame = 0;
+        let out = settle(&mut app, &ctx, &mut frame, 4);
+        let all = text_rect(&out, "All").expect("the All chip paints");
+        let cy = all.center().y;
+        let mut chips: Vec<egui::Rect> = Vec::new();
+        let mut disc: Option<egui::Rect> = None;
+        for clipped in &out.shapes {
+            let r = clipped.shape.visual_bounding_rect();
+            if (r.center().y - cy).abs() >= 20.0 || r.left() >= 460.0 {
+                continue;
+            }
+            match &clipped.shape {
+                egui::Shape::Rect(_)
+                    if (r.height() - 28.0).abs() < 0.51 && r.width() > 30.0 =>
+                {
+                    chips.push(r)
+                }
+                egui::Shape::Circle(_) => disc = Some(r),
+                _ => {}
+            }
+        }
+        let disc = disc.expect("the labels disc paints");
+        assert_eq!(chips.len(), 4, "four filter chips paint: {chips:?}");
+        for chip in &chips {
+            assert!(
+                (chip.top() - disc.top()).abs() < 0.51,
+                "chip {chip:?} shares the disc's top edge {disc:?}"
+            );
+            assert!(
+                (chip.bottom() - disc.bottom()).abs() < 0.51,
+                "chip {chip:?} shares the disc's bottom edge {disc:?}"
+            );
+        }
+        let glyph = text_rect(&out, "\u{e5cf}").expect("the chevron glyph paints");
+        assert!(
+            (glyph.center().x - disc.center().x).abs() < 0.51,
+            "the chevron centers horizontally in the disc: {glyph:?} vs {disc:?}"
+        );
+        assert!(
+            (glyph.center().y - disc.center().y).abs() <= 1.0,
+            "the chevron ink rides the disc axis: {glyph:?} vs {disc:?}"
+        );
+    }
 }
