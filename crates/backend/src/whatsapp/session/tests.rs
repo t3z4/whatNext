@@ -366,6 +366,43 @@ fn send_isolation_observes_a_panic() {
     });
 }
 
+/// A command bridge that cannot start is a startup
+/// failure, not a clean exit: the spawn error becomes the
+/// session's `Err`, so the supervisor restarts and reports
+/// it instead of live mode dying silently when the bridge's
+/// sender drops and the dispatch loop reads its command
+/// channel as closed.
+#[test]
+fn command_bridge_spawn_failure_is_a_startup_error() {
+    let (_tx, rx) = std::sync::mpsc::channel::<BackendCommand>();
+    let (cmd_tx, _cmd_rx) = tokio::sync::mpsc::channel::<BackendCommand>(64);
+    let failing = |_body: Box<dyn FnOnce() + Send + 'static>| -> std::io::Result<std::thread::JoinHandle<()>> {
+        Err(std::io::Error::other("no threads left"))
+    };
+    let err = spawn_command_bridge_with(failing, rx, cmd_tx)
+        .expect_err("a failed bridge spawn must surface as an error");
+    assert!(err.contains("command bridge"), "the error names the bridge: {err}");
+    assert!(err.contains("no threads left"), "the error carries the spawn failure: {err}");
+}
+
+/// The spawned bridge forwards commands from the std
+/// channel into the tokio channel and ends when the std
+/// sender goes away.
+#[test]
+fn command_bridge_forwards_commands() {
+    run_test(async move {
+        let (tx, rx) = std::sync::mpsc::channel::<BackendCommand>();
+        let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<BackendCommand>(64);
+        spawn_command_bridge(rx, cmd_tx).expect("the bridge spawns");
+        tx.send(BackendCommand::ConnectQr).expect("std channel open");
+        let got = tokio::time::timeout(Duration::from_secs(5), cmd_rx.recv())
+            .await
+            .expect("the bridge forwards promptly")
+            .expect("a command arrives");
+        assert!(matches!(got, BackendCommand::ConnectQr));
+    });
+}
+
 /// Commands that arrive while a handler runs are not lost and
 /// not reordered: they queue into `pending`, in arrival order,
 /// and the handler still runs to completion.
