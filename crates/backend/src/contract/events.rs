@@ -341,6 +341,18 @@ pub enum BackendEvent {
         /// Why the list failed, in user words.
         message: String,
     },
+    /// The channel directory landed (answering [`BackendCommand::FetchChannelDirectory`]): the recommended
+    /// channels the discovery surfaces offer, each with its server-reported metadata and the Guest role.
+    /// Replaces the app's directory cache wholesale.
+    ChannelDirectoryListed {
+        /// The recommended channels, in the server's order.
+        channels: Vec<LiveChannel>,
+    },
+    /// A [`BackendCommand::FetchChannelDirectory`] failed; the app keeps the directory it already had.
+    ChannelDirectoryFailed {
+        /// Why the directory fetch failed, in user words.
+        message: String,
+    },
     /// A channel lookup by invite code landed (answering [`BackendCommand::LookupChannel`]).
     ChannelFound {
         /// The channel behind the invite code.
@@ -1868,24 +1880,6 @@ pub enum BackendEvent {
         /// The contact's About text.
         about: String,
     },
-    /// Many contacts' About texts arrived, answering
-    /// [`BackendCommand::FetchContactsAbout`]. Only contacts
-    /// holding a non-empty About are carried, as
-    /// (chat JID, About) pairs spelled with the address the
-    /// answer names; a requested contact missing from the
-    /// list has no About the caller may show.
-    ContactsAbout {
-        /// The (chat JID, About) pairs that hold an About.
-        abouts: Vec<(String, String)>,
-    },
-    /// A bulk About fetch failed (answering
-    /// [`BackendCommand::FetchContactsAbout`]): the query
-    /// could not be sent or the server refused it. Nothing
-    /// is known about any of the requested contacts.
-    ContactsAboutFailed {
-        /// Why the fetch failed, in user words.
-        message: String,
-    },
     /// A contact's public identity arrived, answering
     /// [`BackendCommand::FetchContactInfo`]. `None` means
     /// the server holds no entry for the address: an
@@ -2030,6 +2024,9 @@ pub enum BackendEvent {
         color: Option<i32>,
         /// Predefined label id, when this label is one of the protocol's predefined labels.
         predefined_id: Option<i32>,
+        /// The list kind: the wire value of the protocol's
+        /// `LabelEditAction.ListType` (see [`crate::LiveLabel::list_type`]).
+        list_type: Option<i32>,
         /// Whether this report deletes the label.
         deleted: bool,
     },

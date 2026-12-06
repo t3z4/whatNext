@@ -201,10 +201,25 @@ pub(crate) struct ConversationState {
     pub(crate) pending_chat_deletes: std::collections::HashSet<u64>,
     /// Media picker state: the emoji, GIF and sticker panel, its drafts and results, decoded textures and in-flight workers.
     pub(crate) picker: PickerState,
-    /// Message whose info popover is open, if any.
+    /// Message whose info popup is open, if any. The popup
+    /// is a centred dialog over the conversation, never the
+    /// dock slot (owner ruling, 7 Dec 2026).
     pub(crate) message_info_id: Option<u64>,
     /// Message whose reaction picker is open, if any.
     pub(crate) reaction_picker_id: Option<u64>,
+    /// The bubble rect the open reaction picker anchors to,
+    /// captured when the picker opens (the context menu's
+    /// anchor for the same message). The stream keeps
+    /// painting bubbles under the picker, so the rect is a
+    /// snapshot, not a live lookup: a message that scrolls
+    /// while the pill is open does not drag the pill along,
+    /// matching the native pill, which hangs where the tap
+    /// landed until it is dismissed.
+    pub(crate) reaction_picker_anchor: Option<egui::Rect>,
+    /// The reaction picker is expanded to the full emoji
+    /// grid (the pill's "+" affordance) instead of showing
+    /// only the quick reactions.
+    pub(crate) reaction_picker_expanded: bool,
     /// One-shot request from the Starred page: the message stream
     /// scrolls this message into view on the next draw, then
     /// clears the request.

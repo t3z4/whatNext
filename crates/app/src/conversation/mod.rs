@@ -323,7 +323,7 @@ impl App {
                 if is_channel {
                     self.open_channel_info(chat.id);
                 } else {
-                    self.panels.profile_open = true;
+                    self.open_profile_dock();
                 }
                 close = true;
             }
@@ -353,7 +353,7 @@ impl App {
                 close = true;
             }
             Some("disappearing") => {
-                self.panels.profile_open = true;
+                self.open_profile_dock();
                 self.shell.disappearing_open = true;
                 close = true;
             }
@@ -385,7 +385,6 @@ impl App {
                 close = true;
             }
             Some("clear") => {
-                self.shell.clear_keep_starred = true;
                 self.shell.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
                     chat_id: chat.id,
                     name: chat.title.clone(),
@@ -575,7 +574,7 @@ impl App {
                                 if chat.kind == core::model::ChatKind::Channel {
                                     self.open_channel_info(chat.id);
                                 } else {
-                                    self.panels.profile_open = true;
+                                    self.open_profile_dock();
                                 }
                             }
                             ui.vertical(|ui| {
@@ -590,8 +589,7 @@ impl App {
                                     // buttons, and the reserved
                                     // width widens the whole
                                     // conversation column with it.
-                                    let badge_w = if chat.verified { 20.0 } else { 0.0 }
-                                        + if chat.meta_ai { 26.0 } else { 0.0 };
+                                    let badge_w = if chat.verified { 20.0 } else { 0.0 };
                                     let title_budget =
                                         (ui.available_width() - 112.0 - badge_w).max(48.0);
                                     // The header title is the
@@ -619,7 +617,7 @@ impl App {
                                         if chat.kind == core::model::ChatKind::Channel {
                                             self.open_channel_info(chat.id);
                                         } else {
-                                            self.panels.profile_open = true;
+                                            self.open_profile_dock();
                                         }
                                     }
                                     if chat.verified {
@@ -647,17 +645,6 @@ impl App {
                                                 t,
                                             );
                                         }
-                                    }
-                                    if chat.meta_ai {
-                                        let (r, _) = ui.allocate_exact_size(
-                                            Vec2::new(22.0, 14.0),
-                                            Sense::hover(),
-                                        );
-                                        crate::widgets::ai_chip(
-                                            ui.painter(),
-                                            Pos2::new(r.left(), r.center().y),
-                                            t,
-                                        );
                                     }
                                 });
                                 let typing_now = self
@@ -846,6 +833,9 @@ impl App {
                     self.draw_composer(ui, full_rect, t, now, &mut engaged);
                 }
                 self.draw_scroll_bottom(ui, full_rect, &chat, &scroll_out, t, &mut engaged);
+                // The document preview screen covers the whole
+                // panel while it is open (see attach.rs).
+                self.draw_doc_preview(ui, full_rect, &mut engaged);
                 // Switch fade overlay: bg_chat at fading alpha over
                 // the whole panel; gone (and not repainting) once
                 // the animation completes.

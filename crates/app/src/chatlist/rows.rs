@@ -448,16 +448,24 @@ pub(crate) fn chat_row(
         0.15,
     );
     if let Some(icon) = avatar_icon {
-        // Avatar override (the community announcement row): a
-        // seed-colored disc with the given icon instead of the
-        // chat's own avatar.
+        // Avatar override (the community announcement row): the
+        // announcement group wears the community's rounded-square
+        // tile on the community's own surfaces, as in WhatsApp
+        // (the owner's WA mobile community home shows the
+        // announcement tile square while the groups around it are
+        // circles); the same chat in the plain chat list renders
+        // through the normal group dispatch instead, a circle.
+        let r = AVATAR_R + 1.0 * lift;
+        let side = r * 1.9;
+        let corner = (side * 0.22).round() as u8;
         let disc = crate::widgets::avatar_color(chat.avatar_seed);
-        painter.circle_filled(center, AVATAR_R + 1.0 * lift, disc);
+        let rect = egui::Rect::from_center_size(center, egui::Vec2::splat(side));
+        painter.rect_filled(rect, egui::CornerRadius::same(corner), disc);
         crate::icons::draw(
             painter,
             icon,
             center,
-            (AVATAR_R + 1.0 * lift) * 1.15,
+            side * 0.58,
             egui::Color32::from_rgba_unmultiplied(255, 255, 255, 235),
             disc,
         );
@@ -514,8 +522,7 @@ pub(crate) fn chat_row(
     let time_w = ui.ctx().fonts_mut(|f| {
         f.layout_no_wrap(chat.time.clone(), time_font.clone(), rgb(t.text_faint)).size().x
     });
-    let badges_w =
-        (if chat.verified { 20.0 } else { 0.0 }) + (if chat.meta_ai { 28.0 } else { 0.0 });
+    let badges_w = if chat.verified { 20.0 } else { 0.0 };
     // The badge stack's width on the line it sits on: the
     // mention badge's reserve plus the unread count's.
     let stack_w = (if chat.mentions > 0 { 50.0 } else { 0.0 })
@@ -557,18 +564,13 @@ pub(crate) fn chat_row(
         title_font,
         rgb(t.text_primary),
     );
-    let mut badge_x = title_rect.right() + 6.0;
     if chat.verified {
         crate::widgets::verified_badge(
             painter,
-            Pos2::new(badge_x + 7.0, title_rect.center().y),
+            Pos2::new(title_rect.right() + 13.0, title_rect.center().y),
             7.0,
             t,
         );
-        badge_x += 20.0;
-    }
-    if chat.meta_ai {
-        crate::widgets::ai_chip(painter, Pos2::new(badge_x, title_rect.center().y), t);
     }
     // Muted chats carry a small bell-off beside the time, the
     // reference wireframe's way of saying "notifications silenced"

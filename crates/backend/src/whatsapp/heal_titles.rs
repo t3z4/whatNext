@@ -33,9 +33,19 @@ pub(super) fn heal_unresolved_titles(
     if fresh.is_empty() {
         return;
     }
+    let attempts_task = attempts.clone();
     tokio::spawn(async move {
         for (jid, kind) in fresh {
-            heal_one(&client, &sink, &jid, kind, &identities).await;
+            // A heal that reports "not settled" (the mapping
+            // it waits for has not been learned yet) releases
+            // the JID from the attempts set: the answer may
+            // exist minutes later, and a later upsert of the
+            // same chat must be allowed to ask again instead
+            // of the once-per-run mark silencing it for the
+            // whole run.
+            if !heal_one(&client, &sink, &jid, kind, &identities).await {
+                attempts_task.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&jid);
+            }
         }
     });
 }
@@ -141,16 +151,34 @@ pub(super) async fn heal_one(
                 });
                 return true;
             }
-            if jid.ends_with("@s.whatsapp.net") {
-                // The title is the phone number itself; the
-                // formatted form is the improvement the
-                // precedence order asks for, and it needs no
-                // lookup.
+            // The number the session's own book already knows
+            // (the JID itself for a phone-addressed chat, the
+            // learned LID-to-phone pairing for a LID-addressed
+            // one) outranks the library cache lookup below:
+            // the book may hold a pairing the cache was never
+            // fed, and a heal that ignores it reports failure
+            // while holding the answer. `phone_for` applies
+            // the plausibility gate, so a system address never
+            // heals into a fake number here.
+            let book_phone = {
+                let book = identities.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                book.phone_for(jid)
+            };
+            if let Some(phone) = book_phone {
                 sink.emit(BackendEvent::ChatRenamed {
                     chat_jid: jid.to_owned(),
-                    title: format!("+{}", super::translate::user_part(jid)),
+                    title: phone.clone(),
                     authoritative: false,
                 });
+                sink.emit(BackendEvent::SenderNamed { sender_jid: jid.to_owned(), name: phone });
+                return true;
+            }
+            if jid.ends_with("@s.whatsapp.net") {
+                // A phone-addressed chat the book can neither
+                // name nor number (a system address whose name
+                // no source carried): nothing better exists to
+                // offer, and the formatted form is exactly
+                // what must not be minted for it. Settled.
                 true
             } else if let Ok(parsed) = jid.parse::<Jid>() {
                 match client.get_lid_pn_entry(&parsed).await {

@@ -1257,44 +1257,41 @@ impl crate::state::App {
         out
     }
 
-    /// Asks the backend (once per contact per session) for
-    /// the picker contacts' About texts, in one bulk fetch:
-    /// the native picker rows carry the person's About as
-    /// their second line, and the data exists only behind
-    /// the user-info query. The marks ride the picker's own
-    /// bulk set, never the profile panel's: a failed bulk
-    /// fetch must not spend the dock's fetch-once mark for
-    /// the session. A contact the dock already asked about
-    /// is skipped too: its single answer fills the same
-    /// cache the rows read. A dispatch that never left
-    /// releases its bulk marks, like the dock's own
-    /// dispatch does. Called from the pickers' draw, the
-    /// verified-badge precedent.
-    pub(crate) fn ensure_picker_abouts(&mut self) {
+    /// Asks the backend for the About text of each picker
+    /// contact being shown, one single-contact fetch per
+    /// person: the native picker rows carry the person's
+    /// About as their second line, and the data exists only
+    /// behind the user-info query. The pickers pass the
+    /// contacts they are about to paint (their filtered
+    /// list), so a contact is only ever asked about when
+    /// its row is actually shown, never the whole address
+    /// book up front in one bulk fetch. Each ask rides the
+    /// session's shared fetch-once set, the profile dock's
+    /// own: the single answer fills the one cache both
+    /// surfaces read, a contact already answered or already
+    /// in flight is skipped, and a dispatch that never left
+    /// releases its mark, like the dock's own dispatch does.
+    /// Called from the pickers' draw, the verified-badge
+    /// precedent.
+    pub(crate) fn ensure_picker_abouts(&mut self, contacts: &[crate::state::NewChatContact]) {
         if !self.session.live_mode {
             return;
         }
-        let mut missing: Vec<String> = Vec::new();
-        for contact in self.new_chat_contacts() {
+        for contact in contacts {
             if contact.jid.is_empty()
                 || !contact.about.is_empty()
-                || self.session.contact_about_requested.contains(&contact.jid)
+                || self.session.contact_about.contains_key(&contact.jid)
             {
                 continue;
             }
-            if self.session.contact_about_bulk_requested.insert(contact.jid.clone()) {
-                missing.push(contact.jid);
+            if !self.session.contact_about_requested.insert(contact.jid.clone()) {
+                continue;
             }
-        }
-        if missing.is_empty() {
-            return;
-        }
-        let sent = self.send_backend_outcome(backend::BackendCommand::FetchContactsAbout {
-            jids: missing.clone(),
-        });
-        if !sent {
-            for jid in &missing {
-                self.session.contact_about_bulk_requested.remove(jid);
+            let sent = self.send_backend_outcome(backend::BackendCommand::FetchContactAbout {
+                chat_jid: contact.jid.clone(),
+            });
+            if !sent {
+                self.session.contact_about_requested.remove(&contact.jid);
             }
         }
     }
@@ -1592,6 +1589,8 @@ mod channel_tests {
             channel_history: HashMap::new(),
             pending_channel_votes: HashMap::new(),
             channels_list_requested: false,
+            channel_directory: Vec::new(),
+            channel_directory_requested: false,
             channel_info_requested: std::collections::HashSet::new(),
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),
@@ -1938,10 +1937,10 @@ mod channel_tests {
     }
 
     /// Following from the panel's preview card caches the
-    /// followed metadata and clears the panel notice; a
-    /// lookup failure lands in the panel, in place.
+    /// followed metadata; a lookup failure lands in the one
+    /// banner as an error, not in a private panel notice.
     #[test]
-    pub(super) fn channel_follow_and_lookup_failure_lands_in_the_panel() {
+    pub(super) fn channel_follow_and_lookup_failure_lands_in_the_banner() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         app.panels.channel_lookup_submitted = Some("invite-code".to_owned());
         tx.send(BackendEvent::ChannelLookupFailed {
@@ -1952,12 +1951,10 @@ mod channel_tests {
         drain_all(&mut app, &ctx);
         assert!(app.panels.channel_found.is_none(), "no card for a failed lookup");
         assert!(
-            app.panels
-                .channel_panel_notice
-                .as_deref()
-                .is_some_and(|n| n.contains("could not be found")),
-            "the failure is stated in the panel: {:?}",
-            app.panels.channel_panel_notice
+            app.shell.notice.as_ref().is_some_and(|n| n.kind == crate::state::NoticeKind::Error
+                && n.text.contains("could not be found")),
+            "the failure is stated in the banner: {:?}",
+            app.shell.notice.as_ref().map(|n| &n.text)
         );
         tx.send(BackendEvent::ChannelFound {
             channel: channel_meta(CHANNEL_JID, backend::LiveChannelRole::Guest),
@@ -1969,7 +1966,6 @@ mod channel_tests {
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        assert!(app.panels.channel_panel_notice.is_none(), "the follow clears the panel notice");
         assert_eq!(
             app.panels.channel_found.as_ref().map(|c| c.role),
             Some(backend::LiveChannelRole::Follower),
@@ -2023,7 +2019,7 @@ mod channel_tests {
     /// A failed channel list ends the Find page's loading
     /// state: before the fix the skeleton kept drawing
     /// until the three-second timeout even though the
-    /// error was already stated in the panel.
+    /// error was already stated.
     #[test]
     pub(super) fn channel_list_failure_ends_the_find_loading_state() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
@@ -2035,8 +2031,88 @@ mod channel_tests {
         drain_all(&mut app, &ctx);
         assert!(!app.panels.channel_find_loading, "the failure settles the loading state");
         assert!(
-            app.panels.channel_panel_notice.is_some(),
-            "the error is still stated in the panel"
+            app.shell.notice.as_ref().is_some_and(|n| n.kind == crate::state::NoticeKind::Error),
+            "the error is stated in the banner"
+        );
+    }
+
+    /// The directory answer is what the discovery surfaces
+    /// offer: its channels become the suggestions with their
+    /// reported names and counts, ordered by follower count,
+    /// and the answer settles the Find page's loading state
+    /// and the request latch.
+    #[test]
+    pub(super) fn a_directory_answer_becomes_the_suggestions() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        app.panels.channel_find_loading = true;
+        let mut small = channel_meta("10000000011@newsletter", backend::LiveChannelRole::Guest);
+        small.name = "Weekend Markets".to_owned();
+        small.followers = 958;
+        let mut big = channel_meta("10000000012@newsletter", backend::LiveChannelRole::Guest);
+        big.name = "Night Trains".to_owned();
+        big.followers = 27_410;
+        tx.send(BackendEvent::ChannelDirectoryListed { channels: vec![small, big] }).unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(!app.panels.channel_find_loading, "the answer settles the loading state");
+        let suggestions = app.channel_suggestions();
+        assert_eq!(suggestions.len(), 2, "both directory channels are offered: {suggestions:?}");
+        assert_eq!(suggestions[0].name, "Night Trains", "ordered by follower count");
+        assert_eq!(suggestions[0].followers, 27_410, "the reported count is the shown count");
+        assert_eq!(suggestions[1].name, "Weekend Markets");
+        assert_eq!(suggestions[1].followers, 958);
+        let session = app.session.live.as_ref().unwrap();
+        assert!(!session.channel_directory_requested, "the answer clears the request latch");
+    }
+
+    /// A channel the account follows is never a suggestion,
+    /// even when the directory offers it: the metadata's
+    /// non-Guest role is the follow state of record, so no
+    /// Follow pill is drawn for a followed channel.
+    #[test]
+    pub(super) fn a_followed_channel_is_not_a_suggestion() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        tx.send(BackendEvent::ChannelsListed {
+            channels: vec![channel_meta(CHANNEL_JID, backend::LiveChannelRole::Follower)],
+        })
+        .unwrap();
+        tx.send(BackendEvent::ChannelDirectoryListed {
+            channels: vec![
+                channel_meta(CHANNEL_JID, backend::LiveChannelRole::Guest),
+                channel_meta("10000000012@newsletter", backend::LiveChannelRole::Guest),
+            ],
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        let suggestions = app.channel_suggestions();
+        assert_eq!(suggestions.len(), 1, "only the unfollowed channel is offered: {suggestions:?}");
+        assert_eq!(suggestions[0].jid, "10000000012@newsletter");
+    }
+
+    /// The panel's show asks for the directory once: the
+    /// latch holds while the answer is in flight, and the
+    /// failure releases it so a later show asks again.
+    #[test]
+    pub(super) fn the_panel_asks_for_the_directory_once_per_answer() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        app.channels_request_directory();
+        app.channels_request_directory();
+        let sent = sent_commands(&cmd_rx);
+        assert_eq!(
+            sent.iter().filter(|c| matches!(c, BackendCommand::FetchChannelDirectory)).count(),
+            1,
+            "one directory ask while the answer is in flight: {sent:?}"
+        );
+        tx.send(BackendEvent::ChannelDirectoryFailed {
+            message: "Loading the channel directory failed: connection lost".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        app.channels_request_directory();
+        let sent = sent_commands(&cmd_rx);
+        assert_eq!(
+            sent.iter().filter(|c| matches!(c, BackendCommand::FetchChannelDirectory)).count(),
+            1,
+            "the failure released the latch, so the next show asks again: {sent:?}"
         );
     }
 
@@ -2230,11 +2306,11 @@ mod new_chat_tests {
     }
 
     /// The picker About flow end to end on the harness:
-    /// ensure_picker_abouts dispatches one bulk fetch for
-    /// the roster addresses not yet asked about, a second
-    /// call asks nothing while the first is in flight, and
-    /// the ContactsAbout answer lands in the session cache
-    /// the picker rows read.
+    /// ensure_picker_abouts dispatches one single-contact
+    /// fetch for the shown contact not yet asked about, a
+    /// second pass asks nothing while the first is in
+    /// flight, and the ContactAbout answer lands in the
+    /// session cache the picker rows read.
     #[test]
     fn picker_abouts_fetch_once_and_fill_the_rows() {
         let (mut app, evt_tx, ctx, cmd_rx) = super::channel_tests::live_app();
@@ -2248,7 +2324,8 @@ mod new_chat_tests {
         chat.title = "Picker Person".to_owned();
         app.chatlist.chats = vec![chat];
         app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
-        app.ensure_picker_abouts();
+        let contacts = app.new_chat_contacts();
+        app.ensure_picker_abouts(&contacts);
         let mut commands = Vec::new();
         while let Ok(cmd) = cmd_rx.try_recv() {
             commands.push(cmd);
@@ -2256,15 +2333,21 @@ mod new_chat_tests {
         assert!(
             commands.iter().any(|cmd| matches!(
                 cmd,
-                BackendCommand::FetchContactsAbout { jids } if jids == &vec![jid.to_owned()]
+                BackendCommand::FetchContactAbout { chat_jid } if chat_jid == jid
             )),
-            "one bulk fetch for the roster: {commands:?}"
+            "one single-contact fetch for the shown contact: {commands:?}"
         );
-        app.ensure_picker_abouts();
+        assert!(
+            app.session.contact_about_requested.contains(jid),
+            "the ask rides the shared fetch-once set"
+        );
+        let contacts = app.new_chat_contacts();
+        app.ensure_picker_abouts(&contacts);
         assert!(cmd_rx.try_recv().is_err(), "the in-flight ask is not repeated");
         evt_tx
-            .send(BackendEvent::ContactsAbout {
-                abouts: vec![(jid.to_owned(), "At the gym".to_owned())],
+            .send(BackendEvent::ContactAbout {
+                chat_jid: jid.to_owned(),
+                about: "At the gym".to_owned(),
             })
             .unwrap();
         app.poll_backend(&ctx);
@@ -2276,16 +2359,16 @@ mod new_chat_tests {
         assert_eq!(person.about, "At the gym");
     }
 
-    /// A failed picker bulk About fetch must not spend the
-    /// profile dock's fetch-once mark (CodeRabbit Major on
-    /// PR #235): the dock dispatches its single
-    /// FetchContactAbout only when
-    /// contact_about_requested.insert(jid) is true, so a
-    /// bulk failure that leaves the mark standing blocks
-    /// the dock's About fetch for the session.
+    /// A picker About dispatch that never left releases
+    /// its fetch-once mark, so a later pass on a live
+    /// channel asks again. The picker rides the same
+    /// single-contact fetch and the same requested set as
+    /// the profile dock: one ask per contact per session,
+    /// whichever surface shows the contact first, and the
+    /// one answer fills the cache both surfaces read.
     #[test]
-    fn picker_about_failure_leaves_the_profile_fetch_open() {
-        let (mut app, evt_tx, ctx, cmd_rx) = super::channel_tests::live_app();
+    fn picker_about_dispatch_failure_releases_the_fetch_once_mark() {
+        let (mut app, _evt_tx, _ctx, cmd_rx) = super::channel_tests::live_app();
         let jid = "15550101@s.whatsapp.net";
         let chat_id = crate::live::jid_id(jid);
         let mut chat = core::model::demo_chats()
@@ -2296,38 +2379,28 @@ mod new_chat_tests {
         chat.title = "Picker Person".to_owned();
         app.chatlist.chats = vec![chat];
         app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
-        app.ensure_picker_abouts();
+        drop(cmd_rx);
+        let contacts = app.new_chat_contacts();
+        app.ensure_picker_abouts(&contacts);
+        assert!(
+            !app.session.contact_about_requested.contains(jid),
+            "an About fetch that never left releases its requested mark"
+        );
+        let (cmd_tx, cmd_rx2) = std::sync::mpsc::channel::<BackendCommand>();
+        app.session.live.as_mut().unwrap().channels.commands = cmd_tx;
+        let contacts = app.new_chat_contacts();
+        app.ensure_picker_abouts(&contacts);
         let mut commands = Vec::new();
-        while let Ok(cmd) = cmd_rx.try_recv() {
+        while let Ok(cmd) = cmd_rx2.try_recv() {
             commands.push(cmd);
         }
         assert!(
             commands.iter().any(|cmd| matches!(
                 cmd,
-                BackendCommand::FetchContactsAbout { jids } if jids == &vec![jid.to_owned()]
+                BackendCommand::FetchContactAbout { chat_jid } if chat_jid == jid
             )),
-            "one bulk fetch for the roster: {commands:?}"
+            "a later pass dispatches the About fetch again: {commands:?}"
         );
-        evt_tx
-            .send(BackendEvent::ContactsAboutFailed { message: "the lookup failed".to_owned() })
-            .unwrap();
-        app.poll_backend(&ctx);
-        // The dock gate, probed directly: insert is true
-        // exactly when the dock would still dispatch its
-        // single fetch for this contact.
-        assert!(
-            app.session.contact_about_requested.insert(jid.to_owned()),
-            "a failed picker bulk fetch blocks the profile dock's About fetch for the session"
-        );
-        app.session.contact_about_requested.remove(jid);
-        // The picker's own bulk mark stands, so the picker
-        // does not re-ask on every frame.
-        assert!(
-            app.session.contact_about_bulk_requested.contains(jid),
-            "the failed bulk ask stays asked once per session for the picker"
-        );
-        app.ensure_picker_abouts();
-        assert!(cmd_rx.try_recv().is_err(), "the failed bulk ask is not repeated");
     }
 
     /// A multiline About reaches the picker row as one

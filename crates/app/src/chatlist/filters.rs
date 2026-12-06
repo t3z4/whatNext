@@ -140,10 +140,38 @@ fn menu_hairline(ui: &mut egui::Ui, t: Tokens) {
     ui.add_space(crate::theme::SP_1);
 }
 
+/// The dropdown row's icon for one label, chosen by the
+/// list kind the sync carried (the protocol's ListType
+/// wire values, see `backend::LiveLabel::list_type`): the
+/// built-in lists get their own glyphs (unread the mail,
+/// groups the people, favorites the star, community the
+/// communities glyph, channels the channel glyph, archived
+/// the box, locked the lock), and everything else (custom
+/// lists, predefined business labels, labels whose kind
+/// never arrived) gets the tag, the glyph the Lists
+/// surfaces already draw for a list. The label model
+/// carries no per-list icon or emoji of its own, so the
+/// kind is the only honest signal to choose by; the name
+/// is never matched (built-in lists can be renamed, and
+/// names arrive in the account's locale).
+fn label_icon(label: &backend::LiveLabel) -> crate::icons::Icon {
+    match label.list_type {
+        Some(1) => crate::icons::Icon::Mail,
+        Some(2) => crate::icons::Icon::Group,
+        Some(3) => crate::icons::Icon::Star,
+        Some(6) => crate::icons::Icon::Communities,
+        Some(10) => crate::icons::Icon::Channel,
+        Some(12) => crate::icons::Icon::Archive,
+        Some(13) => crate::icons::Icon::Lock,
+        _ => crate::icons::Icon::Label,
+    }
+}
+
 /// The filter row's chevron button and the labels
-/// dropdown it opens: one row per label (the name, its
-/// tagged-chat count in the hint slot), a hairline, and
-/// the new-label door wired to the real editor. The
+/// dropdown it opens: one row per label (its list-kind
+/// icon, the name, its tagged-chat count in the hint
+/// slot), a hairline, and the new-label door wired to the
+/// real editor. The
 /// button is the row's fixed right end, outside the chip
 /// strip, so it is always on screen and pressable. The
 /// construction it replaces kept the button inside the
@@ -151,11 +179,14 @@ fn menu_hairline(ui: &mut egui::Ui, t: Tokens) {
 /// chips, and its click only stepped the strip sideways:
 /// invisible whenever the chips already fit, which read
 /// as a dead button (the owner's report). The native
-/// button opens this dropdown instead.
+/// button opens this dropdown instead. `force_open` is
+/// the screenshot rig's hook (--labels-menu): the popup
+/// is held open so a capture can record it.
 pub(super) fn filter_labels_button(
     ui: &mut egui::Ui,
     t: Tokens,
     business: &crate::state::BusinessState,
+    force_open: bool,
 ) -> FilterLabelPick {
     let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(28.0), egui::Sense::click());
     ui.painter().circle_filled(rect.center(), 14.0, rgb(t.bg_panel_alt));
@@ -172,34 +203,43 @@ pub(super) fn filter_labels_button(
     labels.sort_by(|a, b| a.name.cmp(&b.name));
     let counts = label_chat_counts(&business.chat_labels);
     let mut pick = FilterLabelPick::None;
-    egui::Popup::menu(&resp)
+    let popup = egui::Popup::menu(&resp)
         .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-        .width(220.0)
-        .show(|ui| {
-            for label in &labels {
-                let count = counts.get(&label.id).copied().unwrap_or(0);
-                let hint = core::filter::format_count(count as u64);
-                if crate::widgets::menu_item_icon(ui, t, None, &label.name, Some(&hint)).clicked() {
-                    pick = FilterLabelPick::Filter(label.id.clone());
-                    ui.close();
-                }
-            }
-            if !labels.is_empty() {
-                menu_hairline(ui, t);
-            }
+        .width(220.0);
+    let popup = if force_open { popup.open(true) } else { popup };
+    popup.show(|ui| {
+        for label in &labels {
+            let count = counts.get(&label.id).copied().unwrap_or(0);
+            let hint = core::filter::format_count(count as u64);
             if crate::widgets::menu_item_icon(
                 ui,
                 t,
-                Some(crate::icons::Icon::Plus),
-                &crate::i18n::t("lists.new_entry"),
-                None,
+                Some(label_icon(label)),
+                &label.name,
+                Some(&hint),
             )
             .clicked()
             {
-                pick = FilterLabelPick::Create;
+                pick = FilterLabelPick::Filter(label.id.clone());
                 ui.close();
             }
-        });
+        }
+        if !labels.is_empty() {
+            menu_hairline(ui, t);
+        }
+        if crate::widgets::menu_item_icon(
+            ui,
+            t,
+            Some(crate::icons::Icon::Plus),
+            &crate::i18n::t("lists.new_entry"),
+            None,
+        )
+        .clicked()
+        {
+            pick = FilterLabelPick::Create;
+            ui.close();
+        }
+    });
     crate::anim::stock_popup_enter(
         ui.ctx(),
         egui::Popup::default_response_id(&resp),
@@ -950,12 +990,14 @@ mod filter_row_tests {
                 name: "ITK".into(),
                 color: 3,
                 predefined_id: None,
+                list_type: Some(5),
             },
             backend::LiveLabel {
                 id: "l2".into(),
                 name: "developer suko".into(),
                 color: 5,
                 predefined_id: None,
+                list_type: Some(5),
             },
         ];
         let tag = |app: &mut App, jid: &str, label: &str| {
@@ -1052,6 +1094,88 @@ mod filter_row_tests {
         assert_eq!(counts.get("l1"), Some(&2));
         assert_eq!(counts.get("l2"), Some(&1));
         assert_eq!(counts.get("l3"), None);
+    }
+
+    /// The dropdown's icon choice follows the list kind
+    /// the sync carried, never the (renamable, localized)
+    /// name: the built-in lists wear their own glyphs and
+    /// everything else the tag.
+    #[test]
+    fn label_icon_follows_the_list_kind() {
+        let icon = |list_type: Option<i32>| {
+            super::label_icon(&backend::LiveLabel {
+                id: "x".into(),
+                name: "x".into(),
+                color: 0,
+                predefined_id: None,
+                list_type,
+            })
+        };
+        use crate::icons::Icon;
+        assert_eq!(icon(Some(1)), Icon::Mail, "unread wears the mail");
+        assert_eq!(icon(Some(2)), Icon::Group, "groups wear the people");
+        assert_eq!(icon(Some(3)), Icon::Star, "favorites wear the star");
+        assert_eq!(icon(Some(6)), Icon::Communities, "community wears its glyph");
+        assert_eq!(icon(Some(10)), Icon::Channel, "channels wear the channel glyph");
+        assert_eq!(icon(Some(12)), Icon::Archive, "archived wears the box");
+        assert_eq!(icon(Some(13)), Icon::Lock, "locked wears the lock");
+        assert_eq!(icon(Some(5)), Icon::Label, "custom lists wear the tag");
+        assert_eq!(icon(Some(4)), Icon::Label, "predefined labels wear the tag");
+        assert_eq!(icon(Some(7)), Icon::Label, "unnamed server kinds wear the tag");
+        assert_eq!(icon(None), Icon::Label, "a kind that never arrived wears the tag");
+    }
+
+    /// The open dropdown paints an icon on every label
+    /// row: the built-in lists wear their own glyphs and
+    /// the custom lists the tag, where before every label
+    /// row painted bare text (the owner's report). Glyphs
+    /// are counted closed vs open, so painting elsewhere
+    /// in the list cannot satisfy the assertions.
+    #[test]
+    fn dropdown_rows_paint_their_list_kind_icons() {
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        for (id, name, list_type) in [
+            ("b1", "Unread", 1),
+            ("b2", "Groups", 2),
+            ("b3", "Favorites", 3),
+            ("b4", "Communities", 6),
+        ] {
+            app.panels.business.labels.push(backend::LiveLabel {
+                id: id.into(),
+                name: name.into(),
+                color: 0,
+                predefined_id: None,
+                list_type: Some(list_type),
+            });
+        }
+        let watched: Vec<(char, &str)> = vec![
+            (crate::icons::glyph(crate::icons::Icon::Mail), "unread"),
+            (crate::icons::glyph(crate::icons::Icon::Group), "groups"),
+            (crate::icons::glyph(crate::icons::Icon::Star), "favorites"),
+            (crate::icons::glyph(crate::icons::Icon::Label), "custom"),
+            (
+                crate::icons::wds_glyph(crate::icons::Icon::Communities)
+                    .expect("the communities glyph is a WDS slot"),
+                "communities",
+            ),
+        ];
+        let glyph_count = |out: &egui::FullOutput, glyph: char| {
+            texts(out).iter().filter(|text| text.contains(glyph)).count()
+        };
+        let mut frame = 0;
+        let closed = settle(&mut app, &ctx, &mut frame, 4);
+        let before: Vec<usize> = watched.iter().map(|(g, _)| glyph_count(&closed, *g)).collect();
+        let chevron = text_rect(&closed, "\u{e5cf}").expect("the chevron glyph paints");
+        click(&mut app, &ctx, &mut frame, chevron.center());
+        let open = settle(&mut app, &ctx, &mut frame, 2);
+        for (index, (glyph, kind)) in watched.iter().enumerate() {
+            assert!(
+                glyph_count(&open, *glyph) > before[index],
+                "the open dropdown paints the {kind} icon: {:?}",
+                texts(&open)
+            );
+        }
     }
 
     /// Every counted chip paints its live count, Favorites

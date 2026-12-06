@@ -31,9 +31,10 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--new-chat", "--new-contact", "--lock-prompt",
-    "--locked-open", "--error-notice", "--empty-communities", "--community",
-    "--community-scroll", "--calls-filter", "--calls-picker", "--profile",
+    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--new-chat", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt", "--confirm",
+    "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
+    "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
+    "--calls-join-link-preview", "--profile",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--gallery", "--media-hub", "--media-hub-search",
     "--media-hub-select", "--picker", "--stage", "--editor",
@@ -61,6 +62,13 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats"]
 notes = "The chat list on the demo dataset. The reference scenario for pixel-stability checks."
+
+[[scenario]]
+name = "chats-list-menu"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--list-menu"]
+notes = "The chat list's kebab menu staged open by the --list-menu QA hook (the rig cannot click the kebab): the native list menu rows in order."
 
 [[scenario]]
 name = "chats-light"
@@ -133,6 +141,52 @@ args = ["--screen", "chats", "--select-chat", "1", "--header-menu"]
 notes = "The conversation header menu open."
 
 [[scenario]]
+name = "confirm-delete-chat"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--confirm", "delete"]
+notes = "The shared confirmation dialog in its destructive form: Delete chat for the first demo chat, danger confirm button over the tinted backdrop."
+
+[[scenario]]
+name = "confirm-report-spam"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--confirm", "report"]
+notes = "The shared confirmation dialog in its non-destructive form: Report spam for the first demo chat, accent confirm button over the tinted backdrop."
+
+[[scenario]]
+name = "confirm-clear-chat"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--confirm", "clear"]
+notes = "The shared confirmation dialog for Clear chat, with the keep-starred checkbox at its default OFF."
+
+[[scenario]]
+name = "labels-menu"
+group = "chatlist"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "chats", "--labels-menu"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The filter row's labels dropdown held open over the chat list, its rows carrying the fake fixture's synced labels (Urgent, VIP)."
+
+[[scenario]]
+name = "reaction-picker"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--reaction-picker"]
+notes = "The reaction pill open above the open conversation's last bubble."
+
+[[scenario]]
+name = "message-info"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--message-info"]
+notes = "The message-info dock open in the right dock slot for the open conversation's last own message."
+
+
+[[scenario]]
 name = "new-chat"
 group = "chatlist"
 mode = "demo"
@@ -145,6 +199,20 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--new-contact"]
 notes = "The new-chat popup on its new-contact form step."
+
+[[scenario]]
+name = "group-participants"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-group"]
+notes = "The new-group flow on its participant picker step."
+
+[[scenario]]
+name = "group-info"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-group-info"]
+notes = "The new-group flow on its group-info step, one participant picked by the hook."
 
 [[scenario]]
 name = "lock-prompt"
@@ -166,6 +234,14 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--error-notice"]
 notes = "A standing Error notice banner over the chat list."
+
+[[scenario]]
+name = "info-notice"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--info-notice"]
+settle_seconds = 2.5
+notes = "A fresh Info toast in the same banner column as the error banner (the one toast host). Settles fast on purpose: the toast expires after six seconds."
 
 [[scenario]]
 name = "channels"
@@ -238,6 +314,20 @@ args = ["--screen", "communities", "--community", "1", "--community-scroll", "60
 notes = "The community home scrolled to its lower sections."
 
 [[scenario]]
+name = "community-create"
+group = "panels"
+mode = "demo"
+args = ["--screen", "communities", "--create-community"]
+notes = "The New community form over the Communities panel."
+
+[[scenario]]
+name = "community-create-live"
+group = "panels"
+mode = "fake"
+args = ["--screen", "communities", "--create-community"]
+notes = "The New community form with a backend session: the photo step the create flow offers only when a picture can really be set."
+
+[[scenario]]
 name = "calls"
 group = "calls"
 mode = "demo"
@@ -257,6 +347,24 @@ group = "calls"
 mode = "demo"
 args = ["--screen", "calls", "--calls-picker"]
 notes = "The Calls panel's new-call contact picker."
+
+[[scenario]]
+name = "calls-join-link"
+group = "calls"
+mode = "fake"
+args = ["--screen", "calls", "--calls-join-link"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The Join with a link dialog in its entry state: one field, no Preview button, sized to its content."
+
+[[scenario]]
+name = "calls-join-link-preview"
+group = "calls"
+mode = "fake"
+args = ["--screen", "calls", "--calls-join-link-preview"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The Join with a link dialog after the seeded fake link resolves: creator preview with the single Join call action."
 
 [[scenario]]
 name = "profile-dock"
@@ -348,6 +456,13 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--picker", "stickers"]
 notes = "The composer's sticker picker open."
+
+[[scenario]]
+name = "stage-document"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_doc}"]
+notes = "The document preview screen the attach flow opens on a document pick: the file's card, name and size over the chat backdrop, the caption pill and the send disc. The rig generates the document (a fixed 24 KiB fixture named quarterly-report.pdf) into the shot's temp dir."
 
 [[scenario]]
 name = "stage-photo"
@@ -503,6 +618,26 @@ dismiss_call = true
 notes = "The fake backend's scripted DM open, before the demo script starts arriving."
 
 [[scenario]]
+name = "meta-ai-classic"
+group = "conversation"
+mode = "fake"
+env = { WHATNEXT_FAKE_META_AI_CLASSIC = "1" }
+args = ["--screen", "chats", "--select-chat", "10440916492939461862"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The classic Meta AI conversation (the assistant under its legacy phone-number address) as the unresolved backend titles it: the raw number, no AI treatment. The select-chat id is the chat id the app derives from the address 13135550002@s.whatsapp.net. The fixture stages the shell only; the real backend's resolution of this address is proven by the translate tests."
+
+[[scenario]]
+name = "meta-ai-classic-named"
+group = "conversation"
+mode = "fake"
+env = { WHATNEXT_FAKE_META_AI_CLASSIC = "1", WHATNEXT_FAKE_META_AI_CLASSIC_NAMED = "1" }
+args = ["--screen", "chats", "--select-chat", "10440916492939461862"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The classic Meta AI conversation with the resolved name staged (WHATNEXT_FAKE_META_AI_CLASSIC_NAMED): the state the fixed backend's title resolution produces for the same address, with the app's address-keyed AI treatment (chip, verified badge, AI avatar fallback) live. The fixture stages the shell only; the resolution itself is proven by the translate tests."
+
+[[scenario]]
 name = "business-catalog"
 group = "profile"
 mode = "fake"
@@ -521,3 +656,21 @@ args = ["--screen", "settings", "--own-business-editor"]
 settle_seconds = 8.0
 dismiss_call = true
 notes = "The Edit profile panel with the own business profile editor open, seeded by the fake business fixture. This is the capture the business-editor lane originally ran by hand. dismiss_call declines the fake script's incoming call before the capture, the cleanup that lane did with xdotool by hand."
+
+[[scenario]]
+name = "channels-panel-fake"
+group = "channels"
+mode = "fake"
+args = ["--screen", "channels"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The Channels panel against the fake backend: the followed rows, then the discovery block fed by the scripted directory (named channels with their follower counts and Follow pills)."
+
+[[scenario]]
+name = "channel-view-fake"
+group = "conversation"
+mode = "fake"
+args = ["--screen", "chats", "--select-chat", "15142428271665955020"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The fake backend's followed City News channel open: the channel conversation header (avatar, name, follower count) over its scripted updates. The select-chat value is the channel chat's ID (the FNV-1a hash of its JID, the rig's addressing)."

@@ -5,6 +5,39 @@ use crate::state::App;
 
 pub(super) mod channel_admin;
 
+/// Applies the channel directory answers (the recommended
+/// feed and its failure) ahead of the family match, the
+/// channel_admin pre-pass shape: the listed answer
+/// replaces the session's directory wholesale and clears
+/// its request latch; the failure clears the latch too, so
+/// the next show of a discovery surface asks again. Both
+/// settle the Find page's skeleton wait, and the failure
+/// states its error in the one banner. Returns the event
+/// back when it is not a directory answer.
+fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<BackendEvent> {
+    match event {
+        BackendEvent::ChannelDirectoryListed { channels } => {
+            app.panels.channel_find_loading = false;
+            if let Some(session) = &mut app.session.live {
+                session.channel_directory = channels;
+                session.channel_directory_requested = false;
+            }
+            None
+        }
+        BackendEvent::ChannelDirectoryFailed { message } => {
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel directory failed: {message}");
+            app.panels.channel_find_loading = false;
+            if let Some(session) = &mut app.session.live {
+                session.channel_directory_requested = false;
+            }
+            app.shell.notice = Some(Notice::error(human_error(&message)));
+            None
+        }
+        event => Some(event),
+    }
+}
+
 /// Applies one event of this family to the app. Returns the
 /// event back when it belongs to another family; the sets are
 /// disjoint and together cover every `BackendEvent` variant
@@ -15,16 +48,17 @@ pub(super) fn try_apply(
     event: BackendEvent,
 ) -> Option<BackendEvent> {
     let event = channel_admin::try_apply(app, event)
-        .and_then(|event| channel_admin::try_apply_mute(app, event))?;
+        .and_then(|event| channel_admin::try_apply_mute(app, event))
+        .and_then(|event| try_apply_directory(app, event))?;
     match event {
         BackendEvent::CommunityCreated { jid, name } => {
-            app.register_created_community(&jid, &name);
+            crate::community::community_create::register_created_community(app, &jid, &name);
         }
         BackendEvent::CommunityGroupsLinked { failed, .. } => {
             // The structure itself lands through the ChatCommunity events the backend emits per
             // linked group; this arm only speaks for the groups the server refused.
             if !failed.is_empty() {
-                app.shell.notice = Some(Notice::info(crate::i18n::tf(
+                app.shell.notice = Some(Notice::error(crate::i18n::tf(
                     "community.link_failed",
                     "count",
                     &failed.len().to_string(),
@@ -33,7 +67,7 @@ pub(super) fn try_apply(
         }
         BackendEvent::CommunityGroupsUnlinked { failed, .. } => {
             if !failed.is_empty() {
-                app.shell.notice = Some(Notice::info(crate::i18n::tf(
+                app.shell.notice = Some(Notice::error(crate::i18n::tf(
                     "community.unlink_failed",
                     "count",
                     &failed.len().to_string(),
@@ -108,20 +142,20 @@ pub(super) fn try_apply(
         BackendEvent::ChannelsListFailed { message } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channels list failed: {message}");
-            // The Find page asked for this list and shows its
-            // skeleton while it is outstanding: a failure
-            // settles that wait the way the answer does, so
-            // the page states the error instead of drawing
-            // the skeleton until the timeout.
+            // The Find page's surfaces read the list too, so
+            // a list failure settles its skeleton wait the
+            // way an answer does; the failure itself is
+            // stated by the one notice host as a banner
+            // error, like every other failure in the app
+            // (the panel keeps no private notice).
             app.panels.channel_find_loading = false;
-            app.panels.channel_panel_notice = Some(human_error(&message));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ChannelFound { channel, code } => {
             // The card belongs to the latest submitted
             // query only: a late answer for a lookup the
             // user already superseded restores nothing.
             if app.panels.channel_lookup_submitted.as_deref() == Some(code.as_str()) {
-                app.panels.channel_panel_notice = None;
                 app.panels.channel_found_query = Some(code);
                 app.panels.channel_found = Some(channel);
             }
@@ -129,14 +163,14 @@ pub(super) fn try_apply(
         BackendEvent::ChannelLookupFailed { message, code } => {
             // Same staleness rule as the found card: a
             // failure for a superseded lookup must not
-            // clear the newer query's card or overwrite
-            // the panel with its error.
+            // clear the newer query's card or raise its
+            // error over the current one.
             if app.panels.channel_lookup_submitted.as_deref() == Some(code.as_str()) {
                 let message = core::crash::scrub_for_display(&message);
                 tracing::warn!("channel lookup failed: {message}");
                 app.panels.channel_found = None;
                 app.panels.channel_found_query = None;
-                app.panels.channel_panel_notice = Some(human_error(&message));
+                app.shell.notice = Some(Notice::error(human_error(&message)));
             }
         }
         BackendEvent::ChannelFollowed { channel } => {
@@ -147,13 +181,12 @@ pub(super) fn try_apply(
             if app.panels.channel_found.as_ref().is_some_and(|c| c.jid == channel.jid) {
                 app.panels.channel_found = Some(channel);
             }
-            app.panels.channel_panel_notice = None;
         }
         BackendEvent::ChannelFollowFailed { jid, message } => {
             app.panels.channel_follow_pending.remove(&jid);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel follow failed: {message}");
-            app.panels.channel_panel_notice = Some(human_error(&message));
+            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::ChannelUnfollowed { jid } => {
             if let Some(session) = &mut app.session.live {
@@ -394,8 +427,11 @@ pub(super) fn try_apply(
                 app.conversation.pending_group_info.remove(&chat_id);
             }
             if had_entry {
-                // The save landed: only now does its title apply, and only now is it announced.
-                // (Not apply_chat_renamed: that is the heal
+                // The save landed: only now does its title apply. No success
+                // toast (the applied title is the feedback), and a failure
+                // banner an earlier save of this same flow left standing is
+                // answered by the success, so it clears with it. (Not
+                // apply_chat_renamed: that is the heal
                 // path, which never overwrites a real name; a
                 // confirmed rename replaces it outright.)
                 if let Some(subject) = subject {
@@ -417,7 +453,14 @@ pub(super) fn try_apply(
                         }
                     }
                 }
-                app.shell.notice = Some(Notice::info("Group info saved.".to_owned()));
+                if app
+                    .shell
+                    .notice
+                    .as_ref()
+                    .is_some_and(|n| n.kind == crate::state::NoticeKind::Error)
+                {
+                    app.shell.notice = None;
+                }
             }
         }
         BackendEvent::GroupInfoFailed { chat_jid, message } => {
@@ -468,8 +511,10 @@ pub(super) fn try_apply(
             // Our own picture write landed (section 23):
             // reconcile through the avatar pipeline, never
             // by painting the picked bytes as server state.
+            // No success toast (the picture itself shows it);
+            // the Busy the write armed clears with its outcome.
             app.drop_avatar(&chat_jid);
-            app.shell.notice = Some(Notice::info(crate::i18n::t("profile.group_picture_updated")));
+            app.clear_busy_notice();
         }
         BackendEvent::GroupPictureFailed { message, .. } => {
             app.shell.notice = Some(Notice::error(message));
@@ -582,10 +627,8 @@ pub(super) fn try_apply(
             }
             if label.is_empty() {
                 app.panels.groups.own_member_labels.remove(&chat_id);
-                app.shell.notice = Some(Notice::info(crate::i18n::t("group.member_label_cleared")));
             } else {
                 app.panels.groups.own_member_labels.insert(chat_id, label);
-                app.shell.notice = Some(Notice::info(crate::i18n::t("group.member_label_set")));
             }
         }
         BackendEvent::MemberLabelFailed { chat_jid, message } => {
@@ -907,9 +950,7 @@ fn apply_community_subgroup_joined(app: &mut App, group: &backend::LiveChat) {
     let chat_id = jid_id(&group.jid);
     app.session.community_other_chats.retain(|c| c.id != chat_id);
     app.panels.joined_community_groups.insert(chat_id);
-    let title = group.title.clone();
     app.apply_chat_upsert(group);
-    app.shell.notice = Some(Notice::info(crate::i18n::tf("community.joined", "name", &title)));
 }
 
 /// A subgroup join that first needs membership approval: the

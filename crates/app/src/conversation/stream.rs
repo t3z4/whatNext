@@ -25,11 +25,13 @@ impl App {
         let (full_rect, _) =
             ui.allocate_exact_size(Vec2::new(available.x, available.y.max(120.0)), Sense::hover());
         // The chat background is the panel's solid bg_chat fill;
-        // the messages sit directly on it. The doodle field,
-        // when the Appearance setting is on, paints over the
-        // fill and under the messages, fixed while they scroll.
+        // the messages sit directly on it. The original WhatsApp
+        // doodle tile, when the Appearance setting is on, paints
+        // over the fill and under the messages, fixed while they
+        // scroll, in the resolved scheme's variant.
         if self.settings.chat_doodle {
-            crate::doodle::paint(ui.painter(), full_rect, rgb(t.doodle));
+            let dark = self.shell.theme_choice.resolve(true) == core::theme::ThemeId::Dark;
+            crate::doodle::paint(ui.painter(), full_rect, dark);
         }
         let col_margin = side_margin(full_rect.width());
         let rect = full_rect.shrink2(Vec2::new(col_margin, 0.0));
@@ -143,12 +145,21 @@ impl App {
         let mut pending_photo_fetches: Vec<u64> = Vec::new();
         let mut pending_sticker_fetches: Vec<u64> = Vec::new();
         let mut pending_poster_fetches: Vec<u64> = Vec::new();
-        let scroll_out = crate::widgets::show_scroll_area(
+        // The stream's bar hugs the pane's right edge, not
+        // the margin line the bubbles inset by: the
+        // right-edge variant widens the area by the side
+        // margin and hands it back to the contents, so the
+        // bubbles keep this column's geometry and only the
+        // bar moves out to the edge, clear of the
+        // scroll-to-bottom button whose right edge sits on
+        // the same margin line (owner ruling, 6 Dec 2026).
+        let scroll_out = crate::widgets::show_scroll_area_at_right_edge(
             &mut child,
             "conversation_stream",
             egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(
                 !self.chatlist.qa_scroll_top && self.conversation.scroll_to_message.is_none(),
             ),
+            col_margin,
             |ui| {
                 // The content's top edge in frame coordinates:
                 // the windowing math below converts between
@@ -1122,6 +1133,7 @@ impl App {
                     // message snapshot.
                     if matches!(action, Some(BubbleAction::ContextMenu(_)))
                         || self.conversation.bubble_menu == Some(msg.id)
+                        || self.conversation.reaction_picker_id == Some(msg.id)
                     {
                         menu_target_painted = true;
                         ui.ctx().data_mut(|d| {

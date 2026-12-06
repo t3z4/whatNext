@@ -471,25 +471,25 @@ mod tests {
         assert!(app.shell.account_menu_open, "precondition: the menu is open");
     }
 
-    /// The rail avatar is the Settings door, the reference
-    /// client's pattern: the click lands on the Settings
-    /// screen, and no account menu opens with it (the menu's
-    /// door is the Settings home's profile header).
+    /// The rail avatar is the account popup's door (owner's
+    /// ruling, 6 Dec 2026): the click opens the popup anchored
+    /// at the rail, and the screen does not change. The
+    /// profile surface no longer rides through Settings.
     #[test]
-    fn avatar_click_opens_settings_not_the_account_menu() {
+    fn avatar_click_opens_the_account_popup_not_settings() {
         let ctx = egui::Context::default();
         let (mut app, _data_dir_guard) = shell_app(&ctx);
         let mut time = 0.0;
         click_avatar(&mut app, &ctx, &mut time);
-        assert_eq!(app.shell.screen, Screen::Settings, "the avatar click opens Settings");
-        assert!(!app.shell.account_menu_open, "the account menu does not open");
+        assert!(app.shell.account_menu_open, "the avatar click opens the account popup");
+        assert_ne!(app.shell.screen, Screen::Settings, "the avatar click never opens Settings");
         run_empty(&mut app, &ctx, 3, &mut time);
-        assert_eq!(app.shell.screen, Screen::Settings, "Settings stays up on later frames");
-        assert!(!app.shell.account_menu_open, "the account menu stays closed");
+        assert!(app.shell.account_menu_open, "the account popup stays open on later frames");
+        assert_ne!(app.shell.screen, Screen::Settings, "Settings never appears");
     }
 
-    /// A genuine outside click (well away from the centred
-    /// modal) still dismisses the account menu.
+    /// A genuine outside click (well away from the anchored
+    /// popup) still dismisses the account menu.
     #[test]
     fn outside_click_closes_the_account_menu() {
         let ctx = egui::Context::default();
@@ -550,18 +550,17 @@ mod tests {
         assert_eq!(app.chatlist.selected_chat, 5);
     }
 
-    /// A second avatar click is no toggle: Settings simply
-    /// stays open and the account menu never appears.
+    /// A second avatar click toggles the popup closed: the
+    /// avatar is a toggle, not a one-way door.
     #[test]
-    fn avatar_click_again_keeps_settings_open() {
+    fn avatar_click_again_toggles_the_account_popup_closed() {
         let ctx = egui::Context::default();
         let (mut app, _data_dir_guard) = shell_app(&ctx);
         let mut time = 0.0;
         let avatar = click_avatar(&mut app, &ctx, &mut time);
-        assert_eq!(app.shell.screen, Screen::Settings, "precondition: Settings is open");
+        assert!(app.shell.account_menu_open, "precondition: the popup is open");
         click_at(&mut app, &ctx, avatar, &mut time);
-        assert_eq!(app.shell.screen, Screen::Settings, "a second avatar click keeps Settings open");
-        assert!(!app.shell.account_menu_open, "the account menu never opens");
+        assert!(!app.shell.account_menu_open, "a second avatar click closes the popup");
     }
 
     /// A link the second process left in the inbox drains from

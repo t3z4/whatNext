@@ -782,8 +782,9 @@ fn forward_refuses_view_once_and_still_forwards_plain_media() {
     assert_eq!(app.notice_str(), Some("View-once media cannot be forwarded."));
     assert_eq!(count(&app), before, "view-once media must not land in the target chat");
 
+    app.shell.notice = None;
     app.do_forward(9002, target);
-    assert_eq!(app.notice_str(), Some("Message forwarded."));
+    assert_eq!(app.notice_str(), None, "a landed forward needs no toast");
     assert_eq!(count(&app), before + 1, "ordinary media still forwards");
 }
 
@@ -866,13 +867,13 @@ fn create_community_in_demo_registers_a_resolvable_community() {
     let mut app = demo_app();
     // An empty name is refused and the form keeps its error.
     app.panels.community_create_name = "   ".to_owned();
-    assert!(!app.do_create_community());
+    assert!(!crate::community::community_create::do_create_community(&mut app));
     assert!(app.panels.community_create_error.is_some());
     // A named community is created locally: it appears in the
     // overview list, and its announcement chat resolves from
     // the session store without joining the chat list.
     app.panels.community_create_name = "Harbor Community".to_owned();
-    assert!(app.do_create_community());
+    assert!(crate::community::community_create::do_create_community(&mut app));
     let created = app
         .communities()
         .into_iter()

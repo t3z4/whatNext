@@ -119,6 +119,8 @@ pub(super) fn live_app() -> (
         channel_history: HashMap::new(),
         pending_channel_votes: HashMap::new(),
         channels_list_requested: false,
+        channel_directory: Vec::new(),
+        channel_directory_requested: false,
         channel_info_requested: std::collections::HashSet::new(),
         history_armed: std::collections::HashSet::new(),
         paged_chats: std::collections::HashSet::new(),
@@ -1115,7 +1117,10 @@ fn a_community_creation_whose_dispatch_fails_keeps_its_form() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
     app.panels.community_create_name = "Study".to_owned();
     drop(cmd_rx);
-    assert!(!app.do_create_community(), "the dialog stays open on a dispatch failure");
+    assert!(
+        !crate::community::community_create::do_create_community(&mut app),
+        "the dialog stays open on a dispatch failure"
+    );
     assert_eq!(app.panels.community_create_name, "Study");
     let notice = app.shell.notice.as_ref().expect("a notice stands");
     assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));

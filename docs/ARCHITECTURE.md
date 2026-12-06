@@ -130,16 +130,22 @@ the code.
 
 ## Identity flags (verified, Meta AI)
 
-The chat model carries `verified` and `meta_ai` flags. The pinned
-protocol library does not surface a verified flag, so in live mode
-`verified` is always false today; demo data carries examples
-(channels) and the UI draws the badge wherever the flag is set.
-No address is hardcoded for Meta AI: a live chat is treated as the
-Meta AI contact when its title is exactly "Meta AI" (the library
-exposes no dedicated AI-contact marker), and it then renders with the
-AI avatar and an "AI" chip while behaving as a normal DM. That
-heuristic is deliberate and documented here because it can, in
-principle, misfire on a contact literally named "Meta AI".
+The chat model carries `verified` and `meta_ai` flags, and in live
+mode both are keyed on the chat's address, never on its title: a
+chat on the `@bot` server flags, and so does the assistant's
+classic phone-number address (`13135550002@s.whatsapp.net`), which
+native clients treat as the same Meta AI contact as the bot
+address. A flagged chat renders with the AI avatar treatment and
+the verified badge while behaving as a normal DM; no "AI" chip is
+drawn next to its name, because the reference client shows none.
+A contact merely named "Meta AI" on a person address never flags.
+The backend resolves the assistant's display name from the same
+address mapping (a name the owner saved for the address still
+wins), files the assistant's streamed rich-response replies as
+ordinary messages in both of its chats, and sends addressed to
+the classic chat go out to the bot chat the server's directory
+offers this account, the conversion native clients make on the
+outgoing path.
 
 ## Privacy wiring
 

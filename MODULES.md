@@ -201,7 +201,7 @@ Actions, changed-state adoption and the message mirror:
 | `actions.rs` | chat actions from menus and panels: favorites, clear/delete, mute durations, contact cards, channel paging, the new-chat lookup | `apply_chat_action`, `apply_favorite`, `open_channel`, `fetch_channel_page` |
 | `actions/username_lookup.rs` | the new-chat picker's username lookup dispatch | `start_username_lookup` |
 | `favorites.rs` | favorite toggles in live mode: outbound dispatch and rollback of a refused toggle | `begin_favorite_toggle`, `restore_favorite_action` |
-| `readmarks.rs` | mark-as-read actions (one chat, all chats) | `mark_chat_read`, `mark_all_chats_read` |
+| `readmarks.rs` | mark-as-read action (one chat) | `mark_chat_read` |
 | `changed/mod.rs` | server-reported chat and message state adoption: module root | the `changed/` files below |
 | `changed/chat_state.rs` | the `apply_*_changed` family and its shared write-through, read-state adoption | `apply_mute_changed`, `apply_pin_changed`, `apply_archive_changed`, `apply_chat_read_changed` |
 | `changed/deletion.rs` | deletion adoption: deleted and cleared chats, delete-for-me, and the restores | `apply_chat_deleted`, `apply_chat_cleared`, `apply_message_deleted_for_me`, `restore_chat_action` |
@@ -287,7 +287,7 @@ the app crate is unchanged.
 | `contract/` | `mod.rs`, `commands.rs`, `events.rs`, `types.rs` | the `BackendCommand` / `BackendEvent` contract and the `Live*` types the app consumes |
 | `downloads.rs` | one file at the crate root | downloaded-media file naming, eviction, and per-chat/per-message removal |
 | `whatsapp/session/` | `mod.rs` (setup, event wiring, the dispatch loop), `dispatch.rs` (router + core commands), `dispatch_messages.rs`, `dispatch_media.rs`, `dispatch_calls.rs`, `dispatch_status.rs`, `tests.rs` | the live session driver; command arms live in the per-domain `try_handle_*` handlers, which return the command unclaimed when it is not theirs |
-| `whatsapp/` domain modules | `privacy.rs`, `status_privacy.rs`, `groups.rs`, `community.rs`, `channels.rs`, `business.rs`, `profile.rs`, `heal_titles.rs`, `send_queue.rs`, `reupload.rs`, `contact_ops.rs`, `history_page.rs`, `session_helpers.rs` | the session command handlers and helpers for one domain each, called from the session router |
+| `whatsapp/` domain modules | `privacy.rs`, `status_privacy.rs`, `groups.rs`, `community.rs`, `channels.rs`, `channel_mex.rs`, `business.rs`, `profile.rs`, `heal_titles.rs`, `send_queue.rs`, `reupload.rs`, `contact_ops.rs`, `history_page.rs`, `session_helpers.rs` | the session command handlers and helpers for one domain each, called from the session router |
 | `whatsapp/translate/` | `mod.rs`, `messages.rs`, `profile.rs`, `groups.rs`, `calls.rs`, `tests/` | protocol-to-contract translation per payload domain |
 | `fake/` | `mod.rs` (the `FakeBackend` run loop and router), `messages.rs`, `chats.rs`, `channels.rs`, `calls.rs`, `groups.rs`, `group_permissions.rs`, `community.rs`, `business.rs`, `profile.rs`, `contacts.rs`, `status.rs`, `poll_quiz.rs`, `env.rs`, `png.rs`, `tests.rs` | the scripted fake backend, one fixture/handler file per domain |
 
@@ -297,12 +297,12 @@ domain handler takes the context plus the command and either
 handles it or hands it back unclaimed.
 
 Split plans for successor files still over 1,500 lines (rule
-6): `contract/events.rs` (2,248) and `contract/types.rs`
-(1,782) are flat enum/type catalogs; if they grow past their
+6): `contract/events.rs` (2,245) and `contract/types.rs`
+(1,790) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
-the `commands.rs` grouping. `fake/messages.rs` (3,181) splits
+the `commands.rs` grouping. `fake/messages.rs` (3,218) splits
 per fixture family (scripted chats, stress, easter eggs) if it
-grows. `whatsapp/translate/messages.rs` (2,830) splits the
+grows. `whatsapp/translate/messages.rs` (2,857) splits the
 history-sync payload path from the live-message path if it
 grows. `whatsapp/util.rs` (2,909) and `whatsapp/calls.rs`
 (1,768) predate step 8; WP-24 split them along their own

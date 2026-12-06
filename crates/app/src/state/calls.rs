@@ -70,6 +70,17 @@ pub(crate) struct CallState {
     pub(crate) link_input: String,
     /// The join dialog's preview, once the backend answers.
     pub(crate) link_preview: Option<crate::call_ui::LinkPreviewUi>,
+    /// The trimmed link text the current resolution was
+    /// dispatched for: a preview counts as the preview of
+    /// the field only while the field still holds this text
+    /// (or the preview's canonical URL), and a new dispatch
+    /// for the same text is not repeated.
+    pub(crate) link_attempt: String,
+    /// The join dialog's inline error, in user words, when
+    /// the last resolution failed or the field was submitted
+    /// empty. Shown inside the dialog under the field, never
+    /// only as a toast.
+    pub(crate) link_error: Option<String>,
     /// A link create or preview is in flight.
     pub(crate) link_busy: bool,
     /// The in-call Add people picker is open.

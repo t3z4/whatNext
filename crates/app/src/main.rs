@@ -7,7 +7,7 @@
 //! - [`chat_list`], search, filters, chat rows.
 //! - [`conversation`], header, message stream, composer.
 //! - [`bubble`], message bubble rendering.
-//! - [`connect`], the link flow (QR / pairing code) + account modal.
+//! - [`connect`], the link flow (QR / pairing code) + account popup.
 //! - [`live`], live mode: backend events → UI data, archive
 //!   write-through.
 //! - [`crash_ui`], the "crashed last time" banner and report flow.
@@ -66,6 +66,7 @@ mod debug_ui;
 mod deep_link;
 mod demo_avatars;
 mod desktop_install;
+mod doc_preview;
 mod doodle;
 mod emoji_font;
 mod empty_states;

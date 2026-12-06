@@ -45,16 +45,16 @@ pub(super) fn receipt_events_populate_the_message_info_log() {
     assert_eq!(
         app.session.receipt_log.get(&mid1),
         Some(&vec![
-            (ReceiptKind::Sent, fmt_time(BASE_TS + 600)),
-            (ReceiptKind::Delivered, fmt_time(BASE_TS + 1_200)),
-            (ReceiptKind::Read, fmt_time(BASE_TS + 1_800)),
+            crate::state::ReceiptEntry { kind: ReceiptKind::Sent, at: fmt_time(BASE_TS + 600), actor: None },
+            crate::state::ReceiptEntry { kind: ReceiptKind::Delivered, at: fmt_time(BASE_TS + 1_200), actor: None },
+            crate::state::ReceiptEntry { kind: ReceiptKind::Read, at: fmt_time(BASE_TS + 1_800), actor: None },
         ]),
         "every receipt lands in the log, in order, with its own time"
     );
     let mid2 = message_id(CHAT_JID, "mine-2");
     assert_eq!(
         app.session.receipt_log.get(&mid2),
-        Some(&vec![(ReceiptKind::Read, fmt_time(BASE_TS + 1_800))]),
+        Some(&vec![crate::state::ReceiptEntry { kind: ReceiptKind::Read, at: fmt_time(BASE_TS + 1_800), actor: None }]),
         "the shared receipt logs once for the other message too"
     );
     let mine = stored_messages(&app).iter().find(|(_, m)| m.id == mid1).unwrap();
@@ -86,10 +86,10 @@ pub(super) fn receipt_log_keeps_only_the_newest_entries() {
     assert_eq!(log.len(), 32, "the log is capped");
     assert_eq!(
         log.first(),
-        Some(&(ReceiptKind::Delivered, fmt_time(BASE_TS + 8 * 60))),
+        Some(&crate::state::ReceiptEntry { kind: ReceiptKind::Delivered, at: fmt_time(BASE_TS + 8 * 60), actor: None }),
         "the oldest entries drain away"
     );
-    assert_eq!(log.last(), Some(&(ReceiptKind::Delivered, fmt_time(BASE_TS + 39 * 60))));
+    assert_eq!(log.last(), Some(&crate::state::ReceiptEntry { kind: ReceiptKind::Delivered, at: fmt_time(BASE_TS + 39 * 60), actor: None }));
 }
 
 /// The log's size cap drops the oldest histories
@@ -98,7 +98,7 @@ pub(super) fn receipt_log_keeps_only_the_newest_entries() {
 pub(super) fn receipt_log_cap_drops_oldest_and_keeps_recent() {
     let (mut app, _tx, _ctx, _cmd_rx) = live_app();
     for id in 0..4_100u64 {
-        app.session.receipt_log.insert(id, vec![(ReceiptKind::Read, "09:05".to_owned())]);
+        app.session.receipt_log.insert(id, vec![crate::state::ReceiptEntry { kind: ReceiptKind::Read, at: "09:05".to_owned(), actor: None }]);
         app.session.receipt_log_order.push_back(id);
     }
     app.prune_receipt_log();
@@ -111,7 +111,7 @@ pub(super) fn receipt_log_cap_drops_oldest_and_keeps_recent() {
     // A stale slot in the order queue (a forgotten
     // message) does not stall or corrupt the prune.
     app.session.receipt_log_order.push_front(999_999);
-    app.session.receipt_log.insert(500_000, vec![(ReceiptKind::Read, "09:06".to_owned())]);
+    app.session.receipt_log.insert(500_000, vec![crate::state::ReceiptEntry { kind: ReceiptKind::Read, at: "09:06".to_owned(), actor: None }]);
     app.session.receipt_log_order.push_back(500_000);
     app.prune_receipt_log();
     assert_eq!(app.session.receipt_log.len(), 4_096);
@@ -514,6 +514,9 @@ pub(super) fn group_picture_events_invalidate_and_report() {
     .unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.session.live.as_ref().unwrap().avatar_bytes.contains_key(CHAT_JID));
+    // Isolate the change event's own notice effect: anything
+    // the setup drain left standing is not this event's voice.
+    app.shell.notice = None;
     tx.send(BackendEvent::GroupPictureChanged { chat_jid: CHAT_JID.to_owned() }).unwrap();
     drain_all(&mut app, &ctx);
     {
@@ -524,10 +527,9 @@ pub(super) fn group_picture_events_invalidate_and_report() {
             "and its archive row"
         );
     }
-    assert_eq!(
-        app.shell.notice.as_ref().map(|n| n.kind),
-        Some(crate::state::NoticeKind::Info),
-        "the landed write confirms"
+    assert!(
+        app.shell.notice.is_none(),
+        "the landed write is silent, the picture itself shows it"
     );
     tx.send(BackendEvent::GroupPictureFailed {
         chat_jid: CHAT_JID.to_owned(),

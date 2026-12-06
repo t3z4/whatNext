@@ -78,8 +78,9 @@ pub(crate) use convert::{
     to_message_with_flags, to_rsvp, voice_waveform_bars,
 };
 pub(crate) use identity::{
-    human_error, is_bot_chat, is_formatted_phone, is_masked_identifier, is_raw_identifier,
-    is_server_masked_phone, is_unresolved_identifier, jid_id, message_id, STATUS_BROADCAST_JID,
+    human_error, is_bogus_phone_label, is_bot_chat, is_formatted_phone, is_masked_identifier,
+    is_plausible_phone_user, is_raw_identifier, is_server_masked_phone, is_unresolved_identifier,
+    jid_id, message_id, STATUS_BROADCAST_JID,
 };
 pub(crate) use labels::{
     count_reactions, fallback_person_label, jid_user_part, masked_identifier, member_detail,
@@ -119,7 +120,7 @@ pub(crate) fn unix_now_secs() -> u64 {
 }
 
 /// Where the link flow currently stands (drives the connect screen's
-/// status line and the account modal).
+/// status line and the account popup).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum LinkStatus {
     /// Backend started, nothing heard yet.
@@ -318,6 +319,22 @@ mod bot_chat_flag_tests {
         let lookalike = to_chat(&live_chat("10000000001@s.whatsapp.net", "Meta AI"));
         assert!(!lookalike.meta_ai);
         assert!(!lookalike.verified);
+    }
+
+    /// The assistant's legacy phone-number address flags the
+    /// same way: a conversation created before the bot JID
+    /// migration lives under 13135550002@s.whatsapp.net, and
+    /// native clients treat that number and the bot address
+    /// as the same contact. A neighboring number never flags:
+    /// the special case is the one service address.
+    #[test]
+    fn the_classic_meta_ai_address_flags_as_meta_ai() {
+        let classic = to_chat(&live_chat("13135550002@s.whatsapp.net", "Meta AI"));
+        assert!(classic.meta_ai);
+        assert!(classic.verified);
+        let neighbor = to_chat(&live_chat("13135550003@s.whatsapp.net", "Meta AI"));
+        assert!(!neighbor.meta_ai);
+        assert!(!neighbor.verified);
     }
 }
 

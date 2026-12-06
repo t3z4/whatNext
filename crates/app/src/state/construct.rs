@@ -121,14 +121,15 @@ impl App {
                         "chat export",
                     ))
                 } else {
-                    None
+                    args.info_notice
+                        .then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
                 },
                 error_copied_at: None,
                 crash_report: core::crash::unseen_report(&backend::data_dir().join("crashes")),
                 crash_details_open: false,
                 crash_copied: false,
                 ui_confirm: None,
-                clear_keep_starred: true,
+                clear_keep_starred: false,
                 anim: AnimState {
                     picker: None,
                     chat_fade: None,
@@ -199,6 +200,8 @@ impl App {
                 keep_archived: true,
                 filter_memo: std::cell::RefCell::new(None),
                 header_menu_open: args.header_menu,
+                labels_menu_open: args.labels_menu,
+                qa_list_menu: args.list_menu,
             },
             conversation: ConversationState {
                 conversation,
@@ -217,6 +220,7 @@ impl App {
                     event_draft: None,
                     staged: Vec::new(),
                     staged_caption: String::new(),
+                    doc_preview: None,
                     location_draft: None,
                     reply_to: None,
                     comment_to: None,
@@ -280,6 +284,8 @@ impl App {
                 },
                 message_info_id: None,
                 reaction_picker_id: None,
+                reaction_picker_anchor: None,
+                reaction_picker_expanded: false,
                 scroll_to_message: None,
                 stream_heights: std::collections::HashMap::new(),
                 stream_anchor: None,
@@ -403,7 +409,6 @@ impl App {
                 channel_found: None,
                 channel_found_query: None,
                 channel_lookup_submitted: None,
-                channel_panel_notice: None,
                 channel_create_open: false,
                 channel_create_name: String::new(),
                 channel_create_desc: String::new(),
@@ -420,9 +425,14 @@ impl App {
                 channel_poll_question: String::new(),
                 channel_poll_options: vec![String::new(), String::new()],
                 channel_poll_multiple: false,
-                community_create_open: false,
+                community_create_open: args.create_community,
                 community_create_name: String::new(),
+                community_create_description: String::new(),
                 community_create_error: None,
+                community_create_picture: None,
+                pending_community_create: None,
+                community_archive_open: None,
+                community_add_group_open: None,
                 community_link_picker_open: false,
                 community_subgroup_name: String::new(),
                 starred_memo: std::cell::RefCell::new(None),
@@ -448,9 +458,15 @@ impl App {
                 link_create_open: false,
                 link_create_video: true,
                 link_created: None,
-                link_join_open: false,
-                link_input: String::new(),
+                link_join_open: args.calls_join_link || args.calls_join_link_preview,
+                link_input: if args.calls_join_link_preview {
+                    "https://call.whatsapp.com/video/fake-link-1622".to_owned()
+                } else {
+                    String::new()
+                },
                 link_preview: None,
+                link_attempt: String::new(),
+                link_error: None,
                 link_busy: false,
                 invite_open: false,
                 media: crate::call_ui::CallMediaState::default(),
@@ -485,7 +501,6 @@ impl App {
                 own_presence_sent: None,
                 contact_about: std::collections::HashMap::new(),
                 contact_about_requested: std::collections::HashSet::new(),
-                contact_about_bulk_requested: std::collections::HashSet::new(),
                 contact_info: std::collections::HashMap::new(),
                 contact_info_requested: std::collections::HashSet::new(),
                 username_lookup_in_flight: None,
@@ -637,6 +652,12 @@ impl App {
                 }
             }
         }
+        if args.calls_join_link_preview {
+            // QA hook: resolve the seeded fake call link, so
+            // the screenshot captures the join dialog's preview
+            // state once the backend's answer lands.
+            app.start_call_link_preview();
+        }
         if let Some(id) = args.select_chat {
             // The demo announcement chat can be selected directly (screenshots,
             // debugging): it takes the detached slot, never a chat-list place.
@@ -665,6 +686,26 @@ impl App {
                 app.chatlist.pending_community = Some(id);
             }
         }
+        if let Some(kind) = args.confirm {
+            // QA hook: park a confirmation dialog over the
+            // selected chat (or the first chat when none is
+            // selected), so the rig can capture the shared
+            // confirmation chrome without clicking through.
+            let target = app
+                .chatlist
+                .chats
+                .iter()
+                .find(|c| c.id == app.chatlist.selected_chat)
+                .or_else(|| app.chatlist.chats.first())
+                .map(|c| (c.id, c.title.clone()));
+            if let Some((chat_id, name)) = target {
+                app.shell.ui_confirm = Some(match kind {
+                    "clear" => UiConfirm::ClearChat { chat_id, name },
+                    "report" => UiConfirm::ReportSpam { chat_id, msg_id: 1, name },
+                    _ => UiConfirm::DeleteChat { chat_id, name },
+                });
+            }
+        }
         if let Some(query) = &args.search {
             // QA hook: seed the chat list's search field.
             app.chatlist.search = query.clone();
@@ -675,6 +716,27 @@ impl App {
             app.open_chat_search();
             app.conversation.chat_search.chat_id = app.chatlist.selected_chat;
             app.conversation.chat_search.query = query.clone();
+        }
+        if args.reaction_picker {
+            // QA hook: open the reaction pill on the open
+            // conversation's last message. No bubble rect
+            // exists yet; the stream refreshes the anchor for
+            // the picker's message while it is open and the
+            // picker adopts it.
+            if let Some(msg) = app.conversation.conversation.last() {
+                app.conversation.reaction_picker_id = Some(msg.id);
+            }
+        }
+        if args.message_info {
+            // QA hook: open the message-info popup on the open
+            // conversation's last own message (the only kind
+            // the info surface is offered for).
+            if let Some(msg) =
+                app.conversation.conversation.iter().rev().find(|m| m.sender.is_none())
+            {
+                let id = msg.id;
+                app.open_message_info(id);
+            }
         }
         if args.catalog {
             // QA hook: stage the business catalog open in the
@@ -712,6 +774,15 @@ impl App {
             // QA hook: open the photo editor on the first
             // staged photo.
             app.open_photo_editor(0);
+        }
+        if args.new_group_info {
+            // QA hook: the group-info step is screenshotted
+            // with a participant picked (the state the flow
+            // reaches it in), so seed the draft with the
+            // picker's first contact.
+            if let Some(contact) = app.new_chat_contacts().into_iter().next() {
+                app.panels.groups.create_participants = vec![contact];
+            }
         }
         // macOS delivers links as Apple Events outside any egui
         // pass: the handler wakes the app through this repaint
@@ -865,6 +936,11 @@ impl App {
         }
         self.conversation.composer.draft =
             self.conversation.composer.chat_drafts.remove(&next).unwrap_or_default();
+        // Leaving the chat dismisses the document preview
+        // screen (WhatsApp leaves its preview the same way);
+        // the staged files themselves park and restore with
+        // the bundle below, back in the composer strip.
+        self.conversation.composer.doc_preview = None;
         // The attachments park as one bundle; a chat with
         // nothing attached leaves no entry behind.
         let parked = ParkedComposer {

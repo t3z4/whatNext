@@ -11,7 +11,7 @@ name: Build
 # from main and from version tags. Pushes to contributor
 # branches (t3z4/*) never trigger it.
 #
-# The release job stages the eleven release assets, generates
+# The release job stages the ten release assets, generates
 # SHA256SUMS, signs it with the RELEASE_SIGNING_KEY secret
 # (an Ed25519 key whose public half must match the pubkey
 # pinned in crates/core/src/update.rs, enforced by a guard
@@ -107,7 +107,6 @@ jobs:
             dist/whatNext-linux-x86_64
             dist/whatNext-linux-x86_64.rpm
             dist/whatnext_*_amd64.deb
-            dist/dict-licenses/*
 
   windows-x86_64:
     name: windows-x86_64
@@ -170,12 +169,11 @@ jobs:
           New-Item -ItemType Directory -Force dist, setup | Out-Null
           Copy-Item target/release/whatNext.exe dist/whatNext-windows-x86_64.exe
           Copy-Item target/release/whatNext.exe setup/whatNext.exe
-          # Ship the dictionary notice and license texts with
-          # the binary: next to the raw exe in dist, and staged
-          # for the installer (see the .iss [Files] entries).
-          New-Item -ItemType Directory -Force dist/dict-licenses, setup/dict-licenses | Out-Null
+          # Stage the dictionary notice and license texts for
+          # the installer (see the .iss [Files] entries): they
+          # ship inside the installer, not as loose files.
+          New-Item -ItemType Directory -Force setup/dict-licenses | Out-Null
           foreach ($f in "NOTICE.md", "README-en_US.txt", "LICENSE-id_ID") {
-            Copy-Item "crates/app/assets/dicts/$f" "dist/dict-licenses/$f"
             Copy-Item "crates/app/assets/dicts/$f" "setup/dict-licenses/$f"
           }
           Copy-Item packaging/windows/whatNext.ico setup/whatNext.ico
@@ -254,7 +252,6 @@ jobs:
           path: |
             dist/whatNext-windows-x86_64.exe
             dist/whatNext-Setup.exe
-            dist/dict-licenses/*
 
   macos-arm64:
     name: macos-arm64
@@ -570,23 +567,18 @@ jobs:
             test -n "$src"
             cp "$src" "release/$f"
           done
-          # The dictionary notice and license texts ship as
-          # release assets too, so the raw binaries on the
-          # release page carry them just like the packages do.
-          mkdir -p release/dict-licenses
-          for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
-            src="$(find artifacts -path "*dict-licenses/$f" -type f | head -n 1)"
-            test -n "$src"
-            cp "$src" "release/dict-licenses/$f"
-          done
+          # The dictionary notice and license texts are not
+          # release assets: they ship inside the packages (the
+          # .deb and RPM license directories, the Windows
+          # installer, and the .app bundle Resources), so no
+          # loose license files land on the release page.
           cp install.sh release/install.sh
           ls -la release
           (cd release && sha256sum install.sh whatNext-linux-x86_64 \
             whatNext-linux-x86_64.rpm "whatnext_${TAG#v}_amd64.deb" \
             whatNext-windows-x86_64.exe \
             whatNext-Setup.exe whatNext-macos-arm64 \
-            whatNext-macos-arm64.dmg dict-licenses/NOTICE.md \
-            dict-licenses/README-en_US.txt dict-licenses/LICENSE-id_ID \
+            whatNext-macos-arm64.dmg \
             > SHA256SUMS)
           cat release/SHA256SUMS
           key_file="$(mktemp)"
@@ -674,9 +666,6 @@ jobs:
             "release/whatnext_${TAG#v}_amd64.deb" \
             release/whatNext-windows-x86_64.exe release/whatNext-Setup.exe \
             release/whatNext-macos-arm64 release/whatNext-macos-arm64.dmg \
-            release/dict-licenses/NOTICE.md \
-            release/dict-licenses/README-en_US.txt \
-            release/dict-licenses/LICENSE-id_ID \
             release/SHA256SUMS release/SHA256SUMS.sig)
           if [ "$release_exists" = true ]; then
             # Attach the staged assets to the existing
