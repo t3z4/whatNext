@@ -2407,7 +2407,7 @@ fn send_comment_echoes_threaded_under_its_parent_post() {
     // the real facade, the fake does not send under the echo's
     // own name.
     let sent_id = match next(&ch, "MessageSent") {
-        BackendEvent::MessageSent { chat_jid, message_id, echo_id } => {
+        BackendEvent::MessageSent { chat_jid, message_id, echo_id, .. } => {
             assert_eq!(chat_jid, FAKE_GROUP_JID);
             assert_eq!(echo_id.as_deref(), Some("echo-comment-1"));
             assert_ne!(message_id, "echo-comment-1");

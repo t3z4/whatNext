@@ -2134,6 +2134,7 @@ pub(super) fn try_handle_messages(
                 chat_jid: chat_jid.clone(),
                 message_id: id.clone(),
                 echo_id: None,
+                link_preview: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(echo));
             // Receipt stages are separate:
@@ -2258,6 +2259,7 @@ pub(super) fn try_handle_messages(
                     chat_jid: chat_jid.clone(),
                     message_id: id.clone(),
                     echo_id: None,
+                    link_preview: None,
                 });
                 ctx.events.emit(BackendEvent::MessageUpsert(echo));
                 ctx.events.emit(BackendEvent::Receipt {
@@ -2355,6 +2357,7 @@ pub(super) fn try_handle_messages(
                 chat_jid: chat_jid.clone(),
                 message_id: id.clone(),
                 echo_id: None,
+                link_preview: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(msg));
             ctx.events.emit(BackendEvent::Receipt {
@@ -2398,6 +2401,7 @@ pub(super) fn try_handle_messages(
                 chat_jid: chat_jid.clone(),
                 message_id: id.clone(),
                 echo_id: None,
+                link_preview: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(msg));
             ctx.events.emit(BackendEvent::Receipt {
@@ -2815,6 +2819,7 @@ pub(super) fn try_handle_messages(
                 chat_jid: chat_jid.clone(),
                 message_id: id,
                 echo_id: None,
+                link_preview: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(echo));
         }

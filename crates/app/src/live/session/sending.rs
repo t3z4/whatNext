@@ -184,6 +184,7 @@ impl crate::state::App {
         chat_jid: &str,
         proto_id: &str,
         echo_id: Option<&str>,
+        preview: Option<&backend::LivePreview>,
     ) {
         let chat_id = jid_id(chat_jid);
         let mid = message_id(chat_jid, proto_id);
@@ -230,6 +231,15 @@ impl crate::state::App {
                 let old_id = echo.id;
                 echo.id = mid;
                 echo.delivery = Some(Delivery::Sent);
+                // The preview the send attached rides the
+                // confirmation onto the echo: without it the
+                // sender's own bubble never shows the embed
+                // card, because the echo was composed before
+                // the preview existed and nothing else writes
+                // it back.
+                if let Some(preview) = preview {
+                    echo.link_preview = Some(crate::live::convert::core_link_preview(preview));
+                }
                 // The confirmation is what dates the echo:
                 // it went out at the row's stamp, so the
                 // bubble can show its clock time from here
@@ -266,6 +276,15 @@ impl crate::state::App {
             self.refresh_preview_from_mirror(chat_id);
         }
         if bound {
+            // A carried preview's thumbnail joins the preview
+            // map under the bound ID, so the sender's own
+            // embed paints its picture, the same state an
+            // upsert of the message would have produced.
+            if let Some(thumb) = preview.and_then(|p| p.thumbnail.as_ref()) {
+                if let Some(session) = &mut self.session.live {
+                    session.preview_thumbs.insert(mid, thumb.clone());
+                }
+            }
             // A send whose wire ID the library assigned (a
             // channel comment) filed its pending archive row
             // under the app-minted ID: migrate that row to the
@@ -332,6 +351,34 @@ impl crate::state::App {
                         proto_id,
                         backend::DeliveryState::Sent,
                     );
+                }
+            }
+            // The carried preview is archived with the bound
+            // echo, so the sender's embed survives a restart
+            // instead of living only until the backend's own
+            // upsert happens to land.
+            if let Some(preview) = preview {
+                if let Some(store) = store {
+                    let archived = self.session.live.as_ref().and_then(|session| {
+                        session.messages.get(&chat_id).and_then(|entry| {
+                            entry.iter().find(|row| row.1.id == mid).map(|row| {
+                                let mut m = backend::LiveMessage::text(
+                                    proto_id.to_owned(),
+                                    chat_jid.to_owned(),
+                                    None,
+                                    row.1.body.clone(),
+                                    row.0,
+                                    true,
+                                );
+                                m.delivery = Some(backend::DeliveryState::Sent);
+                                m.link_preview = Some(preview.clone());
+                                m
+                            })
+                        })
+                    });
+                    if let Some(archived) = archived {
+                        let _ = store.upsert_message(&archived, 0);
+                    }
                 }
             }
             if self.chatlist.selected_chat == chat_id {
