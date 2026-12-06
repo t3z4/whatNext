@@ -1305,6 +1305,32 @@ mod tests {
     }
 
     #[test]
+    fn quick_replies_report_corrupt_keywords_instead_of_emptying_them() {
+        // A corrupt keywords column must surface as an error,
+        // not read back as an empty list: a later set_quick_reply
+        // round-trip over a silently emptied list would
+        // permanently overwrite the stored keywords.
+        let store = Store::open_in_memory().unwrap();
+        let reply = backend::LiveQuickReply {
+            id: "q1".to_owned(),
+            shortcut: "hours".to_owned(),
+            message: "We are open 8 to 5.".to_owned(),
+            keywords: vec!["open".to_owned(), "time".to_owned()],
+            count: 2,
+        };
+        store.set_quick_reply(&reply).unwrap();
+        store
+            .conn
+            .execute(
+                "UPDATE quick_replies SET keywords = 'not json' WHERE id = ?1",
+                rusqlite::params![reply.id],
+            )
+            .unwrap();
+        let err = store.quick_replies().unwrap_err();
+        assert!(matches!(err, StoreError::Sqlite(_)), "got {err:?}");
+    }
+
+    #[test]
     fn blocked_chats_round_trip_through_the_archive() {
         // The blocked set's persisted home is this encrypted
         // archive: a fresh archive has never
