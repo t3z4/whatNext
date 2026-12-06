@@ -719,10 +719,16 @@ impl crate::state::App {
                             .iter()
                             .find(|c| self.live_jid(c.id).as_deref() == Some(jid.as_str()))
                             .map_or(favorite, |c| c.favorite);
+                        let mut write_error = None;
                         if let Some(session) = &self.session.live {
                             if let Some(store) = &session.store {
-                                let _ = store.set_chat_favorite(&jid, favorite);
+                                if let Err(error) = store.set_chat_favorite(&jid, favorite) {
+                                    write_error = Some(error);
+                                }
                             }
+                        }
+                        if let Some(error) = write_error {
+                            self.surface_archive_write_failure(&error);
                         }
                         units += 1;
                     }
@@ -896,7 +902,9 @@ impl crate::state::App {
                                         latest.remove(&key).map(|state| (key.0, key.1, state))
                                     })
                                     .collect();
-                                let _ = store.set_message_deliveries(&rows);
+                                if let Err(error) = store.set_message_deliveries(&rows) {
+                                    self.surface_archive_write_failure(&error);
+                                }
                             }
                         }
                         units += 1;
@@ -917,16 +925,22 @@ impl crate::state::App {
                             break;
                         }
                         let tally = rest.next().expect("the queue was checked");
+                        let mut write_error = None;
                         if let Some(session) = &self.session.live {
                             if let Some(store) = &session.store {
-                                let _ = store.set_poll_tally(
+                                if let Err(error) = store.set_poll_tally(
                                     &tally.chat_jid,
                                     &tally.message_id,
                                     &tally.counts,
                                     &tally.my_votes,
                                     &tally.ballots,
-                                );
+                                ) {
+                                    write_error = Some(error);
+                                }
                             }
+                        }
+                        if let Some(error) = write_error {
+                            self.surface_archive_write_failure(&error);
                         }
                         units += 1;
                     }
@@ -948,9 +962,10 @@ impl crate::state::App {
                             break;
                         }
                         let tally = rest.next().expect("the queue was checked");
+                        let mut write_error = None;
                         if let Some(session) = &self.session.live {
                             if let Some(store) = &session.store {
-                                let _ = store.set_event_tally(
+                                if let Err(error) = store.set_event_tally(
                                     &tally.chat_jid,
                                     &tally.message_id,
                                     tally.going,
@@ -958,8 +973,13 @@ impl crate::state::App {
                                     tally.not_going,
                                     tally.my_rsvp,
                                     &tally.ballots,
-                                );
+                                ) {
+                                    write_error = Some(error);
+                                }
                             }
+                        }
+                        if let Some(error) = write_error {
+                            self.surface_archive_write_failure(&error);
                         }
                         units += 1;
                     }
@@ -1071,7 +1091,9 @@ impl crate::state::App {
                         self.session.event_batch.deferred_writes = others;
                         if let Some(session) = &self.session.live {
                             if let Some(store) = &session.store {
-                                let _ = store.rename_senders(&renames);
+                                if let Err(error) = store.rename_senders(&renames) {
+                                    self.surface_archive_write_failure(&error);
+                                }
                             }
                         }
                         units += 1;
@@ -1093,6 +1115,7 @@ impl crate::state::App {
                             break;
                         }
                         let write = rest.next().expect("the queue was checked");
+                        let mut write_error = None;
                         if let Some(session) = &self.session.live {
                             if let Some(store) = &session.store {
                                 match write {
@@ -1124,7 +1147,7 @@ impl crate::state::App {
                                         canceled,
                                         body,
                                     } => {
-                                        let _ = store.set_event_fields(
+                                        if let Err(error) = store.set_event_fields(
                                             &chat_jid,
                                             &message_id,
                                             &name,
@@ -1137,7 +1160,9 @@ impl crate::state::App {
                                             extra_guests,
                                             canceled,
                                             &body,
-                                        );
+                                        ) {
+                                            write_error = Some(error);
+                                        }
                                         let edited_chat = jid_id(&chat_jid);
                                         let edited_mid =
                                             crate::live::message_id(&chat_jid, &message_id);
@@ -1195,8 +1220,11 @@ impl crate::state::App {
                                         message_id,
                                         body,
                                     } => {
-                                        let _ =
-                                            store.set_message_body(&chat_jid, &message_id, &body);
+                                        if let Err(error) =
+                                            store.set_message_body(&chat_jid, &message_id, &body)
+                                        {
+                                            write_error = Some(error);
+                                        }
                                         let edited_chat = jid_id(&chat_jid);
                                         let edited_mid =
                                             crate::live::message_id(&chat_jid, &message_id);
@@ -1228,12 +1256,14 @@ impl crate::state::App {
                                         reactions,
                                         my_reaction,
                                     } => {
-                                        let _ = store.set_message_reactions(
+                                        if let Err(error) = store.set_message_reactions(
                                             &chat_jid,
                                             &message_id,
                                             &reactions,
                                             my_reaction.as_deref(),
-                                        );
+                                        ) {
+                                            write_error = Some(error);
+                                        }
                                     }
                                     DeferredStoreWrite::PreviewRecheck { chat_jid } => {
                                         // The batch's upserts
@@ -1281,25 +1311,32 @@ impl crate::state::App {
                                         message_id,
                                         direct_path,
                                     } => {
-                                        let _ = store.update_media_direct_path(
+                                        if let Err(error) = store.update_media_direct_path(
                                             &chat_jid,
                                             &message_id,
                                             &direct_path,
-                                        );
+                                        ) {
+                                            write_error = Some(error);
+                                        }
                                     }
                                     DeferredStoreWrite::VideoThumbnail {
                                         chat_jid,
                                         message_id,
                                         bytes,
                                     } => {
-                                        let _ = store.set_video_thumbnail(
+                                        if let Err(error) = store.set_video_thumbnail(
                                             &chat_jid,
                                             &message_id,
                                             &bytes,
-                                        );
+                                        ) {
+                                            write_error = Some(error);
+                                        }
                                     }
                                 }
                             }
+                        }
+                        if let Some(error) = write_error {
+                            self.surface_archive_write_failure(&error);
                         }
                         units += 1;
                     }
