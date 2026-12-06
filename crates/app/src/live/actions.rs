@@ -1259,44 +1259,41 @@ impl crate::state::App {
         out
     }
 
-    /// Asks the backend (once per contact per session) for
-    /// the picker contacts' About texts, in one bulk fetch:
-    /// the native picker rows carry the person's About as
-    /// their second line, and the data exists only behind
-    /// the user-info query. The marks ride the picker's own
-    /// bulk set, never the profile panel's: a failed bulk
-    /// fetch must not spend the dock's fetch-once mark for
-    /// the session. A contact the dock already asked about
-    /// is skipped too: its single answer fills the same
-    /// cache the rows read. A dispatch that never left
-    /// releases its bulk marks, like the dock's own
-    /// dispatch does. Called from the pickers' draw, the
-    /// verified-badge precedent.
-    pub(crate) fn ensure_picker_abouts(&mut self) {
+    /// Asks the backend for the About text of each picker
+    /// contact being shown, one single-contact fetch per
+    /// person: the native picker rows carry the person's
+    /// About as their second line, and the data exists only
+    /// behind the user-info query. The pickers pass the
+    /// contacts they are about to paint (their filtered
+    /// list), so a contact is only ever asked about when
+    /// its row is actually shown, never the whole address
+    /// book up front in one bulk fetch. Each ask rides the
+    /// session's shared fetch-once set, the profile dock's
+    /// own: the single answer fills the one cache both
+    /// surfaces read, a contact already answered or already
+    /// in flight is skipped, and a dispatch that never left
+    /// releases its mark, like the dock's own dispatch does.
+    /// Called from the pickers' draw, the verified-badge
+    /// precedent.
+    pub(crate) fn ensure_picker_abouts(&mut self, contacts: &[crate::state::NewChatContact]) {
         if !self.session.live_mode {
             return;
         }
-        let mut missing: Vec<String> = Vec::new();
-        for contact in self.new_chat_contacts() {
+        for contact in contacts {
             if contact.jid.is_empty()
                 || !contact.about.is_empty()
-                || self.session.contact_about_requested.contains(&contact.jid)
+                || self.session.contact_about.contains_key(&contact.jid)
             {
                 continue;
             }
-            if self.session.contact_about_bulk_requested.insert(contact.jid.clone()) {
-                missing.push(contact.jid);
+            if !self.session.contact_about_requested.insert(contact.jid.clone()) {
+                continue;
             }
-        }
-        if missing.is_empty() {
-            return;
-        }
-        let sent = self.send_backend_outcome(backend::BackendCommand::FetchContactsAbout {
-            jids: missing.clone(),
-        });
-        if !sent {
-            for jid in &missing {
-                self.session.contact_about_bulk_requested.remove(jid);
+            let sent = self.send_backend_outcome(backend::BackendCommand::FetchContactAbout {
+                chat_jid: contact.jid.clone(),
+            });
+            if !sent {
+                self.session.contact_about_requested.remove(&contact.jid);
             }
         }
     }
@@ -2382,11 +2379,11 @@ mod new_chat_tests {
     }
 
     /// The picker About flow end to end on the harness:
-    /// ensure_picker_abouts dispatches one bulk fetch for
-    /// the roster addresses not yet asked about, a second
-    /// call asks nothing while the first is in flight, and
-    /// the ContactsAbout answer lands in the session cache
-    /// the picker rows read.
+    /// ensure_picker_abouts dispatches one single-contact
+    /// fetch for the shown contact not yet asked about, a
+    /// second pass asks nothing while the first is in
+    /// flight, and the ContactAbout answer lands in the
+    /// session cache the picker rows read.
     #[test]
     fn picker_abouts_fetch_once_and_fill_the_rows() {
         let (mut app, evt_tx, ctx, cmd_rx) = super::channel_tests::live_app();
@@ -2400,7 +2397,8 @@ mod new_chat_tests {
         chat.title = "Picker Person".to_owned();
         app.chatlist.chats = vec![chat];
         app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
-        app.ensure_picker_abouts();
+        let contacts = app.new_chat_contacts();
+        app.ensure_picker_abouts(&contacts);
         let mut commands = Vec::new();
         while let Ok(cmd) = cmd_rx.try_recv() {
             commands.push(cmd);
@@ -2408,15 +2406,21 @@ mod new_chat_tests {
         assert!(
             commands.iter().any(|cmd| matches!(
                 cmd,
-                BackendCommand::FetchContactsAbout { jids } if jids == &vec![jid.to_owned()]
+                BackendCommand::FetchContactAbout { chat_jid } if chat_jid == jid
             )),
-            "one bulk fetch for the roster: {commands:?}"
+            "one single-contact fetch for the shown contact: {commands:?}"
         );
-        app.ensure_picker_abouts();
+        assert!(
+            app.session.contact_about_requested.contains(jid),
+            "the ask rides the shared fetch-once set"
+        );
+        let contacts = app.new_chat_contacts();
+        app.ensure_picker_abouts(&contacts);
         assert!(cmd_rx.try_recv().is_err(), "the in-flight ask is not repeated");
         evt_tx
-            .send(BackendEvent::ContactsAbout {
-                abouts: vec![(jid.to_owned(), "At the gym".to_owned())],
+            .send(BackendEvent::ContactAbout {
+                chat_jid: jid.to_owned(),
+                about: "At the gym".to_owned(),
             })
             .unwrap();
         app.poll_backend(&ctx);
@@ -2428,16 +2432,16 @@ mod new_chat_tests {
         assert_eq!(person.about, "At the gym");
     }
 
-    /// A failed picker bulk About fetch must not spend the
-    /// profile dock's fetch-once mark (CodeRabbit Major on
-    /// PR #235): the dock dispatches its single
-    /// FetchContactAbout only when
-    /// contact_about_requested.insert(jid) is true, so a
-    /// bulk failure that leaves the mark standing blocks
-    /// the dock's About fetch for the session.
+    /// A picker About dispatch that never left releases
+    /// its fetch-once mark, so a later pass on a live
+    /// channel asks again. The picker rides the same
+    /// single-contact fetch and the same requested set as
+    /// the profile dock: one ask per contact per session,
+    /// whichever surface shows the contact first, and the
+    /// one answer fills the cache both surfaces read.
     #[test]
-    fn picker_about_failure_leaves_the_profile_fetch_open() {
-        let (mut app, evt_tx, ctx, cmd_rx) = super::channel_tests::live_app();
+    fn picker_about_dispatch_failure_releases_the_fetch_once_mark() {
+        let (mut app, _evt_tx, _ctx, cmd_rx) = super::channel_tests::live_app();
         let jid = "15550101@s.whatsapp.net";
         let chat_id = crate::live::jid_id(jid);
         let mut chat = core::model::demo_chats()
@@ -2448,38 +2452,28 @@ mod new_chat_tests {
         chat.title = "Picker Person".to_owned();
         app.chatlist.chats = vec![chat];
         app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
-        app.ensure_picker_abouts();
+        drop(cmd_rx);
+        let contacts = app.new_chat_contacts();
+        app.ensure_picker_abouts(&contacts);
+        assert!(
+            !app.session.contact_about_requested.contains(jid),
+            "an About fetch that never left releases its requested mark"
+        );
+        let (cmd_tx, cmd_rx2) = std::sync::mpsc::channel::<BackendCommand>();
+        app.session.live.as_mut().unwrap().channels.commands = cmd_tx;
+        let contacts = app.new_chat_contacts();
+        app.ensure_picker_abouts(&contacts);
         let mut commands = Vec::new();
-        while let Ok(cmd) = cmd_rx.try_recv() {
+        while let Ok(cmd) = cmd_rx2.try_recv() {
             commands.push(cmd);
         }
         assert!(
             commands.iter().any(|cmd| matches!(
                 cmd,
-                BackendCommand::FetchContactsAbout { jids } if jids == &vec![jid.to_owned()]
+                BackendCommand::FetchContactAbout { chat_jid } if chat_jid == jid
             )),
-            "one bulk fetch for the roster: {commands:?}"
+            "a later pass dispatches the About fetch again: {commands:?}"
         );
-        evt_tx
-            .send(BackendEvent::ContactsAboutFailed { message: "the lookup failed".to_owned() })
-            .unwrap();
-        app.poll_backend(&ctx);
-        // The dock gate, probed directly: insert is true
-        // exactly when the dock would still dispatch its
-        // single fetch for this contact.
-        assert!(
-            app.session.contact_about_requested.insert(jid.to_owned()),
-            "a failed picker bulk fetch blocks the profile dock's About fetch for the session"
-        );
-        app.session.contact_about_requested.remove(jid);
-        // The picker's own bulk mark stands, so the picker
-        // does not re-ask on every frame.
-        assert!(
-            app.session.contact_about_bulk_requested.contains(jid),
-            "the failed bulk ask stays asked once per session for the picker"
-        );
-        app.ensure_picker_abouts();
-        assert!(cmd_rx.try_recv().is_err(), "the failed bulk ask is not repeated");
     }
 
     /// A multiline About reaches the picker row as one

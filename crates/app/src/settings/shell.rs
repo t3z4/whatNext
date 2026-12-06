@@ -312,11 +312,34 @@ impl App {
             });
     }
 
+    /// The account's own phone number in display form
+    /// ("+<digits>"), from the own-profile read-back's
+    /// phone-number JID: the user part before the server,
+    /// with any device suffix dropped. None before a
+    /// read-back lands (demo mode, or a live session that
+    /// has not adopted one yet). The profile editor's Phone
+    /// row is its only reader: the identity read-back lives
+    /// there, not on a settings page of its own.
+    pub(crate) fn own_phone_number(&self) -> Option<String> {
+        self.own_jids().into_iter().find_map(|jid| {
+            if !jid.ends_with("@s.whatsapp.net") {
+                return None;
+            }
+            let user = jid.split('@').next().unwrap_or("");
+            let digits = user.split(':').next().unwrap_or("");
+            if digits.is_empty() {
+                None
+            } else {
+                Some(format!("+{digits}"))
+            }
+        })
+    }
+
     /// The Edit profile panel's body in the settings flow:
     /// the profile editor drawn into the panel the settings
     /// layout is hosting (the left panel, or the full width
     /// in single-pane mode), with the account's phone number
-    /// from the same read-back the Account page reads.
+    /// from the own-profile read-back above.
     fn settings_my_profile_body(
         &mut self,
         ui: &mut egui::Ui,
@@ -476,6 +499,14 @@ impl App {
                                 // panel for the page (ignored in
                                 // two-pane mode).
                                 self.shell.settings_page_open = true;
+                            }
+                            None if row.id == "shortcuts" => {
+                                // The Keyboard shortcuts row
+                                // opens the shortcuts dialog
+                                // directly, the native entry's
+                                // destination: there is no
+                                // shortcuts page behind it.
+                                self.shell.shortcuts_open = true;
                             }
                             None => {
                                 // The Profile row opens the Edit
@@ -735,13 +766,6 @@ impl App {
                 // instead of clipping at the window edge
                 // under display scaling.
                 ui.set_max_width(ui.available_width().min(680.0));
-                // The Shortcuts visit ends the same way:
-                // showing any other page re-arms the page's
-                // once-per-visit raise of the shortcuts
-                // dialog.
-                if self.settings.settings_tab != "Shortcuts" {
-                    self.shell.shortcuts_page_seen = false;
-                }
                 if self.panels.settings_blocked_open {
                     // The blocked-contacts page lives inside
                     // the settings panel (reached from Privacy
@@ -758,11 +782,9 @@ impl App {
                     // list panel and keeps the list geometry.
                     egui::Frame::new().inner_margin(Margin::symmetric(24, 0)).show(ui, |ui| {
                         match self.settings.settings_tab {
-                            "Account" => self.page_account(ui, t),
                             "Chats" => self.page_chats(ui, t),
                             "Notifications" => self.page_notifications(ui, t),
                             "Privacy & Security" => self.page_privacy(ui, t),
-                            "Shortcuts" => self.page_shortcuts(ui, t),
                             "Help" => self.page_help(ui, t),
                             "About" => self.page_about(ui, t),
                             // Any other tab value is stale
@@ -795,7 +817,21 @@ impl App {
     /// activation: switch to the row's page, open it (in
     /// single-pane mode the page replaces the category list),
     /// arm the row highlight, and clear the search field.
+    /// A shortcut entry has no page: the jump raises the
+    /// shortcuts dialog, the surface that paints the entry's
+    /// highlight, and leaves the current page alone.
     pub(crate) fn open_setting(&mut self, tab: &'static str, id: &'static str, now: f64) {
+        if tab == "Shortcuts" {
+            self.panels.settings_blocked_open = false;
+            self.panels.privacy_subpage = None;
+            self.shell.settings_dest_open = true;
+            self.shell.settings_page_open = true;
+            self.shell.shortcuts_open = true;
+            self.settings.settings_highlight =
+                Some(SettingHighlight { id, started: now, scroll: true });
+            self.settings.settings_search.clear();
+            return;
+        }
         self.settings.settings_tab = tab;
         self.panels.settings_blocked_open = false;
         // The jump lands on the surface that paints the row:

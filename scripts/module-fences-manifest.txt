@@ -92,7 +92,6 @@ implapp crates/app/src/rich_ui/mod.rs
 implapp crates/app/src/rich_ui/pickers.rs
 implapp crates/app/src/rich_ui/poll.rs
 implapp crates/app/src/settings/about.rs
-implapp crates/app/src/settings/account.rs
 implapp crates/app/src/settings/appearance.rs
 implapp crates/app/src/settings/blocked.rs
 implapp crates/app/src/settings/chats.rs
@@ -411,7 +410,6 @@ statefield SessionState code_error
 statefield SessionState code_prompt
 statefield SessionState connect_card_rect
 statefield SessionState contact_about
-statefield SessionState contact_about_bulk_requested
 statefield SessionState contact_about_requested
 statefield SessionState contact_info
 statefield SessionState contact_info_requested

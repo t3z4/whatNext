@@ -44,6 +44,16 @@ impl App {
             chats.iter().find(|c| c.id == 1).map_or(0, |c| c.unread),
             &conversation,
         );
+        // The --tab QA hook names the settings page a
+        // screenshot or test run lands on. Keyboard shortcuts
+        // is not a page: its hook opens the shortcuts dialog
+        // over the settings landing instead of naming a tab.
+        let tab_arg = std::env::args()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .find(|w| w[0] == "--tab")
+            .map(|w| w[1].clone());
+        let tab_opens_shortcuts = tab_arg.as_deref() == Some("shortcuts");
         let mut app = Self {
             settings: SettingsState {
                 settings_search: args.settings_search.clone().unwrap_or_default(),
@@ -58,17 +68,10 @@ impl App {
                 spell_names_chat: None,
                 replace_emoticons: true,
                 animated_autoplay: true,
-                settings_tab: match std::env::args()
-                    .collect::<Vec<_>>()
-                    .windows(2)
-                    .find(|w| w[0] == "--tab")
-                    .map(|w| w[1].as_str())
-                {
+                settings_tab: match tab_arg.as_deref() {
                     Some("chats") => "Chats",
                     Some("notifications") => "Notifications",
                     Some("privacy") => "Privacy & Security",
-                    Some("shortcuts") => "Shortcuts",
-                    Some("account") => "Account",
                     Some("help") => "Help",
                     Some("about") => "About",
                     // The Appearance page is gone; its tab
@@ -108,11 +111,11 @@ impl App {
                 portrait: false,
                 conversation_open: false,
                 settings_page_open: false,
-                settings_dest_open: std::env::args().any(|a| a == "--tab")
+                settings_dest_open: (std::env::args().any(|a| a == "--tab")
+                    && !tab_opens_shortcuts)
                     || args.settings_search.is_some(),
                 settings_painted_frame: None,
-                shortcuts_open: false,
-                shortcuts_page_seen: false,
+                shortcuts_open: tab_opens_shortcuts,
                 theme_dialog_open: false,
                 theme_dialog_pick: args.theme,
                 account_menu_open: args.account_menu,
@@ -513,7 +516,6 @@ impl App {
                 own_presence_sent: None,
                 contact_about: std::collections::HashMap::new(),
                 contact_about_requested: std::collections::HashSet::new(),
-                contact_about_bulk_requested: std::collections::HashSet::new(),
                 contact_info: std::collections::HashMap::new(),
                 contact_info_requested: std::collections::HashSet::new(),
                 username_lookup_in_flight: None,
@@ -739,6 +741,14 @@ impl App {
             // picker adopts it.
             if let Some(msg) = app.conversation.conversation.last() {
                 app.conversation.reaction_picker_id = Some(msg.id);
+            }
+        }
+        if args.message_menu {
+            // QA hook: stage the message context menu open
+            // on the open conversation's last message (the
+            // rig cannot right-click a bubble).
+            if let Some(msg) = app.conversation.conversation.last() {
+                app.conversation.bubble_menu = Some(msg.id);
             }
         }
         if args.message_info {
