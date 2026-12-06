@@ -759,6 +759,12 @@ impl App {
             .collect();
         let mut chosen: Option<u64> = None;
         let mut close = false;
+        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            close = true;
+        }
+        if crate::widgets::dialog_backdrop(ctx, "forward_picker", t, fwd_p) && !exiting {
+            close = true;
+        }
         egui::Area::new(egui::Id::unique("forward_picker"))
             .pivot(Align2::CENTER_CENTER)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -767,13 +773,11 @@ impl App {
                 if fwd_p < 0.999 {
                     ui.set_opacity(fwd_p);
                 }
-                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
-                    ui.set_width(260.0);
+                show_popup(self.dialog_frame(), self.shell.tokens, ui, |ui| {
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
-                        ui.label(
-                            RichText::new(crate::i18n::t("forward.title")).size(12.0).strong(),
-                        );
-                        ui.add_space(SP_1);
+                        crate::widgets::dialog_title(ui, &crate::i18n::t("forward.title"));
+                        ui.add_space(SP_2);
                         crate::widgets::show_scroll_area(
                             ui,
                             "forward_targets",
@@ -846,18 +850,6 @@ impl App {
                                 }
                             },
                         );
-                        crate::widgets::soft_separator(ui, t);
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::X),
-                            &crate::i18n::t("common.cancel"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            close = true;
-                        }
                     });
                 });
             });

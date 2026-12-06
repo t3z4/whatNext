@@ -470,7 +470,7 @@ impl App {
                 dial: CallDialState::default(),
                 active: None,
                 pending_incoming: None,
-                link_create_open: false,
+                link_create_open: args.call_link_create,
                 link_create_video: true,
                 link_created: None,
                 link_join_open: args.calls_join_link || args.calls_join_link_preview,
@@ -720,6 +720,81 @@ impl App {
                     "report" => UiConfirm::ReportSpam { chat_id, msg_id: 1, name },
                     _ => UiConfirm::DeleteChat { chat_id, name },
                 });
+            }
+        }
+        if args.poll_builder || args.event_builder || args.location_dialog {
+            // QA hooks: open the composer builders over the
+            // selected chat with seeded drafts, so the rig can
+            // capture the dialog shells without clicking
+            // through the attach menu.
+            if args.poll_builder {
+                app.conversation.composer.poll_draft = Some(crate::state::PollDraft {
+                    question: "Lunch?".to_owned(),
+                    options: vec!["Yes".to_owned(), "No".to_owned()],
+                    multiple: false,
+                    quiz: false,
+                    correct: None,
+                });
+            }
+            if args.event_builder {
+                app.conversation.composer.event_draft = Some(crate::state::EventDraft {
+                    name: "Team sync".to_owned(),
+                    description: String::new(),
+                    date: "2026-12-12".to_owned(),
+                    start_time: "10:00".to_owned(),
+                    end_time: String::new(),
+                    location: String::new(),
+                    link: String::new(),
+                    scheduled_call: false,
+                    extra_guests: false,
+                    error: None,
+                });
+            }
+            if args.location_dialog {
+                app.conversation.composer.location_draft = Some(crate::state::LocationDraft {
+                    name: "Office".to_owned(),
+                    latitude: "0".to_owned(),
+                    longitude: "0".to_owned(),
+                });
+            }
+        }
+        if args.forward_picker || args.menu_choice {
+            // QA hooks: open the forward picker / the
+            // delete-forms sheet over the open conversation's
+            // first message.
+            if let Some(msg) = app.conversation.conversation.first() {
+                let msg_id = msg.id;
+                if args.forward_picker {
+                    app.conversation.forward_from = Some(msg_id);
+                }
+                if args.menu_choice {
+                    app.conversation.menu_choice = Some(crate::state::MenuChoice::DeleteForms {
+                        msg_id,
+                        chat_id: app.chatlist.selected_chat,
+                    });
+                }
+            }
+        }
+        if args.join_group {
+            // QA hook: open the join-group-via-link dialog.
+            app.panels.groups.join_link_open = true;
+        }
+        if args.contact_picker {
+            // QA hook: open the contact-share picker.
+            app.panels.contact_picker_open = true;
+        }
+        if args.channel_info || args.channel_poll {
+            // QA hooks: open the channel dialogs on the first
+            // channel chat in the list.
+            if let Some(chat) =
+                app.chatlist.chats.iter().find(|c| c.kind == core::model::ChatKind::Channel)
+            {
+                if args.channel_info {
+                    app.panels.channel_info_for = Some(chat.id);
+                }
+                if args.channel_poll {
+                    app.panels.channel_poll_for = Some(chat.id);
+                }
             }
         }
         if let Some(query) = &args.search {

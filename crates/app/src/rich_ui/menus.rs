@@ -632,17 +632,9 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;
         }
-        egui::Area::new(egui::Id::unique("menu_choice_dim"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(egui::Pos2::ZERO)
-            .show(ctx, |ui| {
-                let screen = ui.ctx().content_rect();
-                let resp = ui.allocate_rect(screen, egui::Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(p));
-                if resp.clicked() && !exiting {
-                    cancel = true;
-                }
-            });
+        if crate::widgets::dialog_backdrop(ctx, "menu_choice", t, p) && !exiting {
+            cancel = true;
+        }
         egui::Area::new(egui::Id::unique("menu_choice"))
             .pivot(Align2::CENTER_CENTER)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -651,7 +643,7 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                let frame = self.popup_frame().fill(crate::theme::popup_fill(t));
+                let frame = self.dialog_frame();
                 show_popup(frame, t, ui, |ui| {
                     // The list sheet is wider than the menu's
                     // own choice dialogs: its rows carry a
@@ -659,14 +651,13 @@ impl App {
                     // one line each.
                     ui.set_width(match choice {
                         crate::state::MenuChoice::ListPick { .. } => 400.0,
-                        _ => 280.0,
+                        _ => crate::widgets::dialog_content_width(ctx),
                     });
                     ui.add_enabled_ui(!exiting, |ui| match choice {
                         crate::state::MenuChoice::DeleteForms { .. } => {
-                            ui.label(
-                                RichText::new(crate::i18n::t("menu.delete_title"))
-                                    .size(15.0)
-                                    .strong(),
+                            crate::widgets::dialog_title(
+                                ui,
+                                &crate::i18n::t("menu.delete_title"),
                             );
                             ui.add_space(SP_2);
                             if crate::widgets::menu_item_danger(
@@ -679,11 +670,12 @@ impl App {
                             {
                                 delete_pick = Some(true);
                             }
-                            if crate::widgets::menu_item_danger(
+                            if crate::widgets::menu_item_icon(
                                 ui,
                                 t,
-                                crate::icons::Icon::Delete,
+                                Some(crate::icons::Icon::Delete),
                                 &crate::i18n::t("menu.delete_for_me"),
+                                None,
                             )
                             .clicked()
                             {
@@ -1414,6 +1406,10 @@ MenuChoice::ListPick { .. } => {
         let t = self.shell.tokens;
         let mut join = false;
         let mut close = false;
+        let backdrop_hit = crate::widgets::dialog_backdrop(ctx, "join_group", t, grp_p);
+        if !exiting && (ctx.input(|i| i.key_pressed(egui::Key::Escape)) || backdrop_hit) {
+            close = true;
+        }
         egui::Area::new(egui::Id::unique("join_group"))
             .pivot(Align2::CENTER_CENTER)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1422,13 +1418,11 @@ MenuChoice::ListPick { .. } => {
                 if grp_p < 0.999 {
                     ui.set_opacity(grp_p);
                 }
-                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
-                    ui.set_width(300.0);
+                show_popup(self.dialog_frame(), self.shell.tokens, ui, |ui| {
+                    ui.set_width(352.0);
                     ui.add_enabled_ui(!exiting, |ui| {
-                        ui.label(
-                            RichText::new(crate::i18n::t("groups.join_title")).size(15.0).strong(),
-                        );
-                        ui.add_space(SP_1_5);
+                        crate::widgets::dialog_title(ui, &crate::i18n::t("groups.join_title"));
+                        ui.add_space(SP_2);
                         ui.label(
                             RichText::new(crate::i18n::t("groups.join_label"))
                                 .size(12.0)
@@ -1439,7 +1433,7 @@ MenuChoice::ListPick { .. } => {
                             t,
                             &mut self.panels.groups.join_link_input,
                             "https://chat.whatsapp.com/...",
-                            280.0,
+                            crate::widgets::dialog_content_width(ui.ctx()),
                         );
                         if !self.session.live_mode {
                             ui.label(
@@ -1453,28 +1447,31 @@ MenuChoice::ListPick { .. } => {
                             ui.add_space(SP_1);
                             ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
                         }
-                        ui.add_space(SP_2);
+                        ui.add_space(SP_6);
                         ui.horizontal(|ui| {
                             if crate::widgets::button(
                                 ui,
                                 t,
                                 &crate::i18n::t("common.cancel"),
-                                crate::widgets::Btn::Secondary,
+                                crate::widgets::Btn::Quiet,
                             )
                             .clicked()
                             {
                                 close = true;
                             }
-                            if self.session.live_mode
-                                && crate::widgets::button(
-                                    ui,
-                                    t,
-                                    &crate::i18n::t("groups.join"),
-                                    crate::widgets::Btn::Primary,
-                                )
-                                .clicked()
-                            {
-                                join = true;
+                            if self.session.live_mode {
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if crate::widgets::button(
+                                        ui,
+                                        t,
+                                        &crate::i18n::t("groups.join"),
+                                        crate::widgets::Btn::Primary,
+                                    )
+                                    .clicked()
+                                    {
+                                        join = true;
+                                    }
+                                });
                             }
                         });
                     });

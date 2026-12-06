@@ -34,7 +34,7 @@
 //! two never mix.
 
 use crate::state::App;
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3_5, SP_SECTION};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3_5, SP_6, SP_SECTION};
 use core::model::{CallDirection, CallEntry, CallKind, Chat, ChatKind};
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
@@ -1625,45 +1625,49 @@ impl App {
         }
     }
 
+/// The Create call link dialog's title row: the dialog
+/// title step, shared icon close at the right edge.
+/// Returns true when the close button clicked.
+fn link_create_title_row(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
+    let mut close = false;
+    ui.horizontal(|ui| {
+        crate::widgets::dialog_title(ui, &crate::i18n::t("call.create_link"));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if crate::widgets::icon_button(
+                ui,
+                t,
+                crate::icons::Icon::X,
+                28.0,
+                &crate::i18n::t("common.close"),
+                None,
+            )
+            .clicked()
+            {
+                close = true;
+            }
+        });
+    });
+    close
+}
+
     fn draw_link_create_dialog(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
         let mut close = false;
         let mut create = false;
         let mut copy: Option<String> = None;
         let mut join: Option<(String, bool)> = None;
+        close |= crate::widgets::dialog_dismissed(ctx, "call_link_create", t);
         egui::Window::new(crate::i18n::t("call.create_link"))
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-            .fixed_size(Vec2::new(340.0, 300.0))
-            .frame(crate::theme::popup_frame(t))
+            .frame(crate::widgets::dialog_frame(t))
             .show(ctx, |ui| {
-                // Title row in the converged modal anatomy, as
-                // in the join dialog beside it: title at the
-                // body step, shared icon close at the right
-                // edge, replacing the old text Close button.
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(crate::i18n::t("call.create_link"))
-                            .font(crate::theme::semibold(15.0))
-                            .color(rgb(t.text_primary)),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::X,
-                            28.0,
-                            &crate::i18n::t("common.close"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            close = true;
-                        }
-                    });
-                });
+                ui.set_width(crate::widgets::dialog_content_width(ctx));
+                if Self::link_create_title_row(ui, t) {
+                    close = true;
+                }
                 ui.add_space(SP_2);
                 match self.calls.link_created.clone() {
                     Some((url, video)) => {
@@ -1684,28 +1688,33 @@ impl App {
                                 .size(12.0)
                                 .color(rgb(t.text_secondary)),
                         );
-                        ui.add_space(SP_SECTION);
+                        ui.add_space(SP_6);
                         ui.horizontal(|ui| {
                             if crate::widgets::button(
                                 ui,
                                 t,
                                 &crate::i18n::t("call.copy_link"),
-                                crate::widgets::Btn::Secondary,
+                                crate::widgets::Btn::Quiet,
                             )
                             .clicked()
                             {
                                 copy = Some(url.clone());
                             }
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                &crate::i18n::t("call.join_this_call"),
-                                crate::widgets::Btn::Primary,
-                            )
-                            .clicked()
-                            {
-                                join = Some((url.clone(), video));
-                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if crate::widgets::button(
+                                        ui,
+                                        t,
+                                        &crate::i18n::t("call.join_this_call"),
+                                        crate::widgets::Btn::Primary,
+                                    )
+                                    .clicked()
+                                    {
+                                        join = Some((url.clone(), video));
+                                    }
+                                },
+                            );
                         });
                     }
                     None => {

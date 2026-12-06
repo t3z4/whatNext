@@ -36,6 +36,9 @@ flags = [
     "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
+    "--call-link-create", "--poll-builder", "--event-builder", "--location-dialog",
+    "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
+    "--channel-info", "--channel-poll",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--gallery", "--media-hub", "--media-hub-search",
     "--media-hub-select", "--picker", "--sticker-pack", "--stage", "--editor",
@@ -775,3 +778,73 @@ args = ["--screen", "chats", "--select-chat", "15142428271665955020"]
 settle_seconds = 3.0
 dismiss_call = true
 notes = "The fake backend's followed City News channel open: the channel conversation header (avatar, name, follower count) over its scripted updates. The select-chat value is the channel chat's ID (the FNV-1a hash of its JID, the rig's addressing)."
+
+[[scenario]]
+name = "modal-poll-builder"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--poll-builder"]
+notes = "The poll builder dialog on the shared dialog shell (RIF-76)."
+
+[[scenario]]
+name = "modal-event-builder"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--event-builder"]
+notes = "The event builder dialog on the shared dialog shell (RIF-76)."
+
+[[scenario]]
+name = "modal-location"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--location-dialog"]
+notes = "The location dialog on the shared dialog shell (RIF-76)."
+
+[[scenario]]
+name = "modal-forward-picker"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--forward-picker"]
+notes = "The forward picker on the shared dialog shell (RIF-76)."
+
+[[scenario]]
+name = "modal-menu-choice"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--menu-choice"]
+notes = "The delete-forms choice sheet on the shared dialog shell (RIF-76)."
+
+[[scenario]]
+name = "modal-contact-picker"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--contact-picker"]
+notes = "The contact-share picker on the shared dialog shell (RIF-76)."
+
+[[scenario]]
+name = "modal-join-group"
+group = "panels"
+mode = "demo"
+args = ["--screen", "groups", "--join-group"]
+notes = "The join-group-via-link dialog on the shared dialog shell (RIF-76)."
+
+[[scenario]]
+name = "modal-channel-info"
+group = "panels"
+mode = "demo"
+args = ["--screen", "channels", "--channel-info"]
+notes = "The channel info dialog on the shared dialog shell (RIF-76)."
+
+[[scenario]]
+name = "modal-channel-poll"
+group = "panels"
+mode = "demo"
+args = ["--screen", "channels", "--channel-poll"]
+notes = "The channel poll composer on the shared dialog shell (RIF-76)."
+
+[[scenario]]
+name = "modal-call-link-create"
+group = "calls"
+mode = "demo"
+args = ["--screen", "calls", "--call-link-create"]
+notes = "The Create call link dialog on the shared dialog shell (RIF-76)."
