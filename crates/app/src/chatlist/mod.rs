@@ -1554,7 +1554,7 @@ impl App {
                         rgb(t.text_secondary),
                         rect.right() - 14.0,
                     );
-                    if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    if row.response.clicked() {
                         open = Some((hit.chat_id, hit.msg_id));
                     }
                 }

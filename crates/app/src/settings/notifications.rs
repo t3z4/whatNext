@@ -11,7 +11,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "notifications.messages",
                 t,
                 &crate::i18n::t("notifications.messages"),
@@ -24,7 +23,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "notifications.groups",
                 t,
                 &crate::i18n::t("notifications.groups"),
@@ -39,7 +37,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "notifications.sound",
                 t,
                 &crate::i18n::t("notifications.sound"),
@@ -52,7 +49,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "notifications.preview",
                 t,
                 &crate::i18n::t("notifications.preview"),
@@ -61,30 +57,6 @@ impl App {
             );
             self.settings.notify_preview = v;
         });
-        // The row is rendered only where a tray backend exists
-        // (Linux ksni, Windows and macOS tray-icon), so the
-        // toggle can never look functional while doing nothing.
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-        ui.add_space(SP_4);
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-        settings_card(ui, t, |ui| {
-            let mut v = self.services.tray_residence;
-            switch_row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                self.settings.motion,
-                "notifications.tray",
-                t,
-                &crate::i18n::t("notifications.tray"),
-                &crate::i18n::t("notifications.tray_caption"),
-                &mut v,
-            );
-            if v != self.services.tray_residence {
-                self.services.tray_residence = v;
-                let _ = self.persist_settings();
-            }
-        });
-        autostart_card(self, ui, t);
         // (Persistence: toggles write through in the card above
         // via persist-on-change, see the snapshot below.)
         if self.settings.notify_snapshot
@@ -159,30 +131,6 @@ impl App {
     }
 }
 
-/// The start-at-login card, beside the tray card above. A flip
-/// goes through [`App::apply_autostart`]: the switch keeps
-/// showing the OS's actual state on failure, and the error
-/// surfaces as a notice. A free function, not a method, so the
-/// page function above stays inside its legacy size ceiling.
-fn autostart_card(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
-    ui.add_space(SP_4);
-    settings_card(ui, t, |ui| {
-        let mut v = app.services.autostart;
-        switch_row_hl(
-            ui,
-            &mut app.settings.settings_highlight,
-            app.settings.motion,
-            "notifications.autostart",
-            t,
-            &crate::i18n::t("notifications.autostart"),
-            &crate::i18n::t("notifications.autostart_caption"),
-            &mut v,
-        );
-        if v != app.services.autostart {
-            app.apply_autostart(v);
-        }
-    });
-}
 
 #[cfg(test)]
 mod tests {

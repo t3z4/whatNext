@@ -777,7 +777,7 @@ impl App {
     /// centered dialog.
     fn draw_location_dialog(&mut self, ctx: &egui::Context) {
         let open = self.conversation.composer.location_draft.is_some();
-        let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open, self.settings.motion)
+        let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open)
         else {
             return;
         };
@@ -866,7 +866,6 @@ impl App {
             ctx,
             "contact_picker",
             self.panels.contact_picker_open,
-            self.settings.motion,
         ) else {
             return;
         };
@@ -979,7 +978,6 @@ impl App {
             ctx,
             "ui_confirm",
             self.shell.ui_confirm.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };

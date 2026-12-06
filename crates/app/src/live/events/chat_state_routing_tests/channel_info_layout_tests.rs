@@ -207,7 +207,6 @@ pub(super) fn the_block_picker_row_fits_the_minimum_window() {
         app.chatlist.chats.iter().any(|c| c.title == CANDIDATE_NAME),
         "control: the candidate chat is on the roster"
     );
-    app.settings.motion = crate::motion::MotionSetting::Off;
     app.shell.single_pane = true;
     app.shell.settings_page_open = true;
     app.settings.settings_tab = "Privacy & Security";
@@ -264,7 +263,6 @@ pub(super) fn join_request_row_buttons_stay_on_screen_at_the_minimum_window() {
     app.panels.groups.join_requests =
         Some((chat_id, vec![(REQUESTER_JID.to_owned(), REQUESTER_NAME.to_owned())]));
     app.chatlist.selected_chat = chat_id;
-    app.settings.motion = crate::motion::MotionSetting::Off;
     let fill = crate::theme::rgb(app.tokens().bg_panel);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -359,7 +357,6 @@ pub(super) fn long_member_label_keeps_a_visible_member_name_in_the_profile_dock(
         );
     }
     app.chatlist.selected_chat = chat_id;
-    app.settings.motion = crate::motion::MotionSetting::Off;
     let fill = crate::theme::rgb(app.tokens().bg_panel);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -453,7 +450,6 @@ pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge
     // paints on the Find channels page (the only place a
     // lookup can start), so the pass opens that page.
     app.panels.channel_find_page_open = true;
-    app.settings.motion = crate::motion::MotionSetting::Off;
     app.shell.single_pane = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -544,7 +540,6 @@ pub(super) fn channel_info_dialog_keeps_a_long_name_fully_on_screen() {
         },
     );
     app.panels.channel_info_for = Some(chat_id);
-    app.settings.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {
@@ -634,7 +629,6 @@ pub(super) fn channel_info_dialog_keeps_the_invite_link_on_screen() {
         },
     );
     app.panels.channel_info_for = Some(chat_id);
-    app.settings.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {
@@ -737,7 +731,6 @@ pub(super) fn channel_info_invite_link_copies_on_click() {
         },
     );
     app.panels.channel_info_for = Some(chat_id);
-    app.settings.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {
@@ -842,7 +835,6 @@ pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row(
         3,
         "control: the author's three statuses are in the feed"
     );
-    app.settings.motion = crate::motion::MotionSetting::Off;
     // The feed row under test is the desktop panel's row.
     // Since the portrait Updates composition landed, the
     // single-pane surface paints the phone composition
@@ -938,7 +930,6 @@ pub(super) fn channel_info_dialog_keeps_the_follower_sample_on_screen() {
         },
     );
     app.panels.channel_info_for = Some(chat_id);
-    app.settings.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {
@@ -1062,7 +1053,6 @@ pub(super) fn channel_info_dialog_keeps_the_follower_sample_on_screen_for_a_gues
         },
     );
     app.panels.channel_info_for = Some(chat_id);
-    app.settings.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {
@@ -1174,7 +1164,6 @@ pub(super) fn channel_poll_composer_keeps_cancel_and_send_on_screen_at_twelve_op
     app.panels.channel_poll_for = Some(chat_id);
     app.panels.channel_poll_question = "Lunch?".to_owned();
     app.panels.channel_poll_options = (1..=12).map(|n| format!("Option {n:02}")).collect();
-    app.settings.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {

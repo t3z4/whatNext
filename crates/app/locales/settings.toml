@@ -117,11 +117,6 @@
 
 # ---- settings: appearance ----
 "appearance.theme" = "Theme"
-"appearance.motion" = "Motion"
-"appearance.motion_caption" = "Animations for panels, the picker and switching chats. Reduced keeps short fades and drops slides; Off is instant."
-"appearance.motion_full" = "Full"
-"appearance.motion_reduced" = "Reduced"
-"appearance.motion_off" = "Off"
 "appearance.font_size" = "Font size"
 "appearance.font_small" = "Small"
 "appearance.font_default" = "Default"

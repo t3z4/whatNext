@@ -62,11 +62,7 @@ impl App {
         // Visual openness: the entrance run drives it 0 to 1,
         // the exit run drives it 1 back to 0.
         let picker_p = if self.shell.anim.picker_closing { 1.0 - run_p } else { run_p };
-        let picker_slide = if self.settings.motion.slides() {
-            (1.0 - picker_p) * crate::motion::PICKER_RISE_PX
-        } else {
-            0.0
-        };
+        let picker_slide = (1.0 - picker_p) * crate::motion::PICKER_RISE_PX;
         // The pack list is refreshed when the picker
         // opens and after a pack changes (see
         // `refresh_sticker_packs`), never per frame: the
@@ -327,28 +323,21 @@ impl App {
                         // The pack tiles' skeleton language: the
                         // same WA glimmer as the sticker tiles
                         // (see the pulse there), staggered by the
-                        // tile's hash, frozen under Motion Off. It
+                        // tile's hash. It
                         // senses hover only: a click on a tile whose
                         // bytes have not landed has nothing to send,
                         // so the tile must not promise one.
                         let (rect, resp) =
                             ui.allocate_exact_size(Vec2::new(52.0, 52.0), egui::Sense::hover());
                         let now = ui.ctx().input(|i| i.time);
-                        let pulse = if !self.settings.motion.fades() {
-                            0.55
-                        } else {
-                            // The glimmer advances on input
-                            // time, and nothing else repaints
-                            // while a synced tile waits for its
-                            // texture, so the animated branch
-                            // asks for the next frame itself; the
-                            // frozen branch above never does.
-                            ui.ctx().request_repaint_after(
-                                std::time::Duration::from_millis(50),
-                            );
-                            let step = hash.bytes().map(u32::from).sum::<u32>() % 10;
-                            0.25 + 0.60 * crate::motion::glimmer_factor(now, -0.1 * f64::from(step))
-                        };
+                        // The glimmer advances on input time, and
+                        // nothing else repaints while a synced tile
+                        // waits for its texture, so it asks for the
+                        // next frame itself.
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+                        let step = hash.bytes().map(u32::from).sum::<u32>() % 10;
+                        let pulse =
+                            0.25 + 0.60 * crate::motion::glimmer_factor(now, -0.1 * f64::from(step));
                         let base = rgb(t.bg_panel_alt);
                         ui.painter().rect_filled(
                             rect,
@@ -485,15 +474,10 @@ impl App {
                                     // step here derives from the sticker
                                     // name so it is stable per tile). A
                                     // failed preview rests at full strength
-                                    // instead, and Motion Off freezes the
-                                    // glimmer at its midpoint, the same
-                                    // stillness WA's reduced-motion rule
-                                    // gives its own glimmer.
+                                    // instead.
                                     let now = ui.ctx().input(|i| i.time);
                                     let pulse = if failed {
                                         1.0
-                                    } else if !self.settings.motion.fades() {
-                                        0.55
                                     } else {
                                         let step = name.bytes().map(u32::from).sum::<u32>() % 10;
                                         let g = crate::motion::glimmer_factor(
@@ -667,7 +651,6 @@ impl App {
             ctx,
             "forward_picker",
             self.conversation.forward_from.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
@@ -1188,7 +1171,6 @@ mod tests {
         let mut app = App::new(Args::for_test(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        app.settings.motion = crate::motion::MotionSetting::Off;
         app.chatlist.chats = core::model::demo_chats();
         app.chatlist.selected_chat = 1;
         app

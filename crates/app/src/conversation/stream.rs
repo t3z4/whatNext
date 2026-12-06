@@ -573,9 +573,8 @@ impl App {
                             chat.id,
                             msg.id,
                             idx + 3 >= total,
-                            self.settings.motion.fades(),
+                            true,
                         );
-                        let rise = if self.settings.motion.slides() { rise } else { 0.0 };
                         iter_rise = rise;
                         if rise > 0.01 {
                             ui.add_space(rise);
@@ -1067,21 +1066,16 @@ impl App {
                             sender_colors.get(key).copied()
                         }),
                     };
-                    // Entrance: a genuinely new arrival near
-                    // the end of the stream fades in and
-                    // rises about 10 px; history opening or
-                    // syncing in never replays (the anim
-                    // helpers track what was already shown).
+                    // No entrance: a new arrival paints at
+                    // rest on the frame it lands (RIF-154);
+                    // message_entrance is the resting stub.
                     let (alpha, rise) = crate::anim::message_entrance(
                         ui,
                         chat.id,
                         msg.id,
                         idx + 3 >= total,
-                        self.settings.motion.fades(),
+                        true,
                     );
-                    // The Motion setting's contract: Reduced
-                    // keeps fades but drops slides.
-                    let rise = if self.settings.motion.slides() { rise } else { 0.0 };
                     iter_rise = rise;
                     if rise > 0.01 {
                         ui.add_space(rise);

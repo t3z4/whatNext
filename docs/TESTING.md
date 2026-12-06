@@ -108,16 +108,17 @@ forbidden; a new failure is investigated, not recorded away.
 
 This test reads the machine's ambient settings file, so its
 result depends on state outside the tree. On some boxes it fails
-identically on the unmodified base tree. The mechanism, measured
-on a worker box: `App::new` loads the ambient settings document,
-and when that document's motion setting is `full`, the theme
-apply starts a crossfade instead of snapping the token set, so
-the test's token assertion sees the old (dark) set; with motion
-`off` in the ambient document, or in a full-suite process where
-another test's state masks the load, the same name passes. The
-runner reports it as a suspected flake and fails the run (see
-Classification); clearing it takes a base control run, for
-example:
+identically on the unmodified base tree. The historical
+mechanism, measured on a worker box: `App::new` loads the
+ambient settings document, and when that document's motion
+setting was `full`, the theme apply started a crossfade instead
+of snapping the token set, so the test's token assertion saw
+the old (dark) set. Wave 0.6.0 removed both the motion setting
+and the theme crossfade (RIF-174), so theme applies snap now
+and that mechanism is gone; any remaining failure is the
+ambient-file dependence itself. The runner reports it as a
+suspected flake and fails the run (see Classification);
+clearing it takes a base control run, for example:
 
 ```bash
 git worktree add ../whatNext-base <base-ref>

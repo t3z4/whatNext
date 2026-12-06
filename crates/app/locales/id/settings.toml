@@ -119,11 +119,6 @@
 
 # ---- settings: appearance ----
 "appearance.theme" = "Tema"
-"appearance.motion" = "Animasi"
-"appearance.motion_caption" = "Animasi untuk panel, pemilih, dan peralihan chat. Dikurangi mempertahankan fade singkat dan menghilangkan geseran; Mati bersifat seketika."
-"appearance.motion_full" = "Penuh"
-"appearance.motion_reduced" = "Dikurangi"
-"appearance.motion_off" = "Mati"
 "appearance.font_size" = "Ukuran font"
 "appearance.font_small" = "Kecil"
 "appearance.font_default" = "Default"

@@ -76,12 +76,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "zoom interface size scale text",
     },
     SettingEntry {
-        id: "appearance.motion",
-        tab: "Appearance",
-        title_en: "Motion",
-        keywords: "animations reduced off",
-    },
-    SettingEntry {
         id: "appearance.doodle",
         tab: "Appearance",
         title_en: "Chat doodle background",
@@ -551,12 +545,11 @@ fn settings_search_results(query: &str) -> Vec<(&'static str, &'static str, Stri
 /// Paints the search-jump highlight over `rect` while the
 /// active highlight targets `id`: a faint accent wash plus a
 /// 3 px accent bar on the row's left edge, fading out over the
-/// motion-scaled 1.2 s. The first paint for the row also
+/// 1.2 s. The first paint for the row also
 /// scrolls it into view.
 pub(super) fn paint_highlight(
     ui: &mut egui::Ui,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     id: &str,
     rect: egui::Rect,
     t: core::theme::Tokens,
@@ -565,7 +558,7 @@ pub(super) fn paint_highlight(
     if h.id != id {
         return;
     }
-    let total = (motion.duration(1200.0) / 1000.0) as f32;
+    let total = (1200.0 / 1000.0) as f32;
     let now = ui.ctx().input(|i| i.time);
     let elapsed = (now - h.started) as f32;
     if total <= 0.0 || elapsed >= total {
@@ -607,7 +600,6 @@ pub(super) fn paint_highlight(
 pub(super) fn row_hl(
     ui: &mut egui::Ui,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     id: &str,
     t: core::theme::Tokens,
     title: &str,
@@ -615,7 +607,7 @@ pub(super) fn row_hl(
     control: impl FnOnce(&mut egui::Ui),
 ) {
     let rect = row_with(ui, t, title, desc, control);
-    paint_highlight(ui, hl, motion, id, rect, t);
+    paint_highlight(ui, hl, id, rect, t);
 }
 
 /// One native chevron row: the title and its current
@@ -628,7 +620,6 @@ pub(super) fn row_hl(
 pub(super) fn nav_row(
     ui: &mut egui::Ui,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     id: &str,
     t: core::theme::Tokens,
     title: &str,
@@ -667,7 +658,7 @@ pub(super) fn nav_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
-    paint_highlight(ui, hl, motion, id, rect, t);
+    paint_highlight(ui, hl, id, rect, t);
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -678,7 +669,6 @@ pub(super) fn nav_row(
 pub(super) fn row_hl_stacked(
     ui: &mut egui::Ui,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     id: &str,
     t: core::theme::Tokens,
     title: &str,
@@ -686,7 +676,7 @@ pub(super) fn row_hl_stacked(
     control: impl FnOnce(&mut egui::Ui),
 ) {
     let rect = row_with_stacked(ui, t, title, desc, control);
-    paint_highlight(ui, hl, motion, id, rect, t);
+    paint_highlight(ui, hl, id, rect, t);
 }
 
 /// One row of the native settings panel: its icon, its
@@ -1247,7 +1237,6 @@ fn row_with_wrapped_text(
 pub(super) fn row_hl_wrapped_text(
     ui: &mut egui::Ui,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     id: &str,
     t: core::theme::Tokens,
     title: &str,
@@ -1257,7 +1246,7 @@ pub(super) fn row_hl_wrapped_text(
     color: core::theme::Rgb,
 ) {
     let rect = row_with_wrapped_text(ui, t, title, desc, text, size, color);
-    paint_highlight(ui, hl, motion, id, rect, t);
+    paint_highlight(ui, hl, id, rect, t);
 }
 
 /// `row_with` for rows whose control is running text (the About
@@ -1324,7 +1313,6 @@ fn switch_label_rect(rect: egui::Rect, label_w: f32) -> egui::Rect {
 pub(super) fn switch_row_hl(
     ui: &mut egui::Ui,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     id: &str,
     t: core::theme::Tokens,
     title: &str,
@@ -1375,7 +1363,7 @@ pub(super) fn switch_row_hl(
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         *on = !*on;
     }
-    paint_highlight(ui, hl, motion, id, rect, t);
+    paint_highlight(ui, hl, id, rect, t);
 }
 
 /// Whether a choice row of this width must stack its

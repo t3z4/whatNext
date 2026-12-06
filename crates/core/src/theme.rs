@@ -153,30 +153,35 @@ pub enum Warmth {
     Warm,
 }
 
-/// The emboss strength steps. `Light` is the shipped default.
+/// The emboss strength steps, kept for stored documents and
+/// the QA override shape. Since wave 0.6.0 (RIF-227) every
+/// step resolves to the flat treatment; the variants remain
+/// so old values keep parsing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum EmbossStrength {
     /// The retired flat standard: no hairline, no resting shadow.
     Off,
     /// Hairline 0.06, shadow blur 4, shadow alpha 0.12 (dark).
     Subtle,
-    /// Hairline 0.09, shadow blur 6, shadow alpha 0.20 (dark).
+    /// The former shipped step; now resolves flat like every step.
     #[default]
     Light,
     /// Hairline 0.12, shadow blur 10, shadow alpha 0.28 (dark).
     Medium,
 }
 
-/// The surface-vitality treatment stamped over every token set:
-/// the emboss parameters (a top-edge hairline
-/// and a soft under-shadow for raised surfaces), the ladder
-/// separation the generated surfaces were widened by, and the
-/// neutral warmth the generated surfaces carry. Not a color and
-/// not part of the 18-token custom-theme format, on the
-/// [`Tokens::glow`] precedent: themes carry the treatment by
-/// construction because resolution stamps it. Alphas and mixes
-/// are stored as 0-255 steps so the type stays `Eq` like the
-/// token set it rides on.
+/// The surface treatment stamped over every token set. Since
+/// wave 0.6.0 (RIF-227) the treatment is FLAT in both schemes,
+/// like WA Web: no top-edge hairline, no under-shadow, ladder
+/// separation 1.0 (surfaces keep their native steps, never
+/// widened), and neutral warmth (no tint). The fields stay so
+/// stored theme documents and the QA override shape keep
+/// loading, but every stamped value is the flat one. Not a
+/// color and not part of the 18-token custom-theme format, on
+/// the [`Tokens::glow`] precedent: themes carry the treatment
+/// by construction because resolution stamps it. Alphas and
+/// mixes are stored as 0-255 steps so the type stays `Eq` like
+/// the token set it rides on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Treatment {
     /// Top-edge hairline strength: on dark schemes the mix
@@ -206,55 +211,37 @@ impl Default for Treatment {
 }
 
 impl Treatment {
-    /// The shipped treatment for a scheme: the Light emboss
-    /// step, ladder separation 2.0, and the scheme's warmth
-    /// (cool neutrals on dark, warm on light). The light
-    /// scheme scales its shadow alpha down (0.10) and keeps
-    /// the raised-edge derivation for its hairline.
+    /// The shipped treatment for a scheme: flat (RIF-227).
+    /// WA Web separates surfaces by the color ladder alone,
+    /// with no hairline, no resting shadow, no ladder widening
+    /// and no warmth tint, in dark and light alike.
     #[must_use]
-    pub fn for_scheme(dark: bool) -> Self {
-        Self::from_strength(EmbossStrength::Light, dark)
+    pub fn for_scheme(_dark: bool) -> Self {
+        Self {
+            highlight_alpha: 0,
+            shadow_offset_y: 0,
+            shadow_blur: 0,
+            shadow_alpha: 0,
+            ladder_separation_x100: 100,
+            warmth: Warmth::Neutral,
+        }
     }
 
-    /// A treatment at one emboss strength for a scheme, with
-    /// the default separation and warmth. Dark-scheme numbers
-    /// are fixed per step; the light scheme scales its
-    /// shadow alpha per the same ranges and expresses its
-    /// hairline as the raised-edge white mix.
+    /// A treatment at one emboss strength for a scheme: every
+    /// strength now resolves to the same flat treatment, so
+    /// the QA `--emboss` override and any stored strength keep
+    /// loading but can no longer raise a surface.
     #[must_use]
-    pub fn from_strength(strength: EmbossStrength, dark: bool) -> Self {
-        let (highlight_alpha, shadow_offset_y, shadow_blur, shadow_alpha) = match (strength, dark) {
-            (EmbossStrength::Off, _) => (0, 0, 0, 0),
-            (EmbossStrength::Subtle, true) => (15, 1, 4, 31),
-            (EmbossStrength::Light, true) => (23, 1, 6, 51),
-            (EmbossStrength::Medium, true) => (31, 2, 10, 71),
-            (EmbossStrength::Subtle, false) => (64, 1, 4, 15),
-            (EmbossStrength::Light, false) => (122, 1, 6, 26),
-            (EmbossStrength::Medium, false) => (166, 2, 10, 41),
-        };
-        Self {
-            highlight_alpha,
-            shadow_offset_y,
-            shadow_blur,
-            shadow_alpha,
-            ladder_separation_x100: 200,
-            warmth: if dark { Warmth::Cool } else { Warmth::Warm },
-        }
+    pub fn from_strength(_strength: EmbossStrength, dark: bool) -> Self {
+        Self::for_scheme(dark)
     }
 
     /// This treatment with its emboss fields replaced by one
-    /// strength step for the scheme (separation and warmth
-    /// kept): the QA `--emboss` override.
+    /// strength step for the scheme: a no-op under the flat
+    /// treatment (see [`Self::from_strength`]).
     #[must_use]
-    pub fn with_strength(self, strength: EmbossStrength, dark: bool) -> Self {
-        let s = Self::from_strength(strength, dark);
-        Self {
-            highlight_alpha: s.highlight_alpha,
-            shadow_offset_y: s.shadow_offset_y,
-            shadow_blur: s.shadow_blur,
-            shadow_alpha: s.shadow_alpha,
-            ..self
-        }
+    pub fn with_strength(self, _strength: EmbossStrength, dark: bool) -> Self {
+        Self::for_scheme(dark)
     }
 }
 
@@ -1355,31 +1342,32 @@ mod tests {
         assert!(!t.with_glow(false).adjust(1.2, 1.1).glow);
     }
 
-    /// Every resolved token set carries the
-    /// stamped treatment: the built-in native schemes in both
-    /// schemes. The Light emboss step is
-    /// the shipped default, with the scheme-scaled shadow
-    /// alphas.
+    /// Every resolved token set carries the flat treatment
+    /// (RIF-227): no hairline, no shadow, ladder separation
+    /// 1.0 and neutral warmth, in both schemes. WA Web is
+    /// purely flat; surfaces separate by the color ladder
+    /// alone.
     #[test]
-    fn emboss_treatment_is_stamped_on_shipped_tokens() {
+    fn flat_treatment_is_stamped_on_shipped_tokens() {
         for dark in [true, false] {
             let t = if dark { Tokens::dark() } else { Tokens::light() };
             assert_eq!(t.treatment, Treatment::for_scheme(dark));
-            assert_eq!(t.treatment.ladder_separation_x100, 200);
-            assert_eq!(t.treatment.warmth, if dark { Warmth::Cool } else { Warmth::Warm });
-            assert_eq!(t.treatment.shadow_blur, 6);
-            assert_eq!(t.treatment.shadow_offset_y, 1);
+            assert_eq!(t.treatment.highlight_alpha, 0, "no top-edge hairline");
+            assert_eq!(t.treatment.shadow_alpha, 0, "no under-shadow");
+            assert_eq!(t.treatment.shadow_blur, 0);
+            assert_eq!(t.treatment.shadow_offset_y, 0);
+            assert_eq!(t.treatment.ladder_separation_x100, 100, "ladder never widened");
+            assert_eq!(t.treatment.warmth, Warmth::Neutral, "no warmth tint");
         }
-        assert_eq!(Tokens::dark().treatment.highlight_alpha, 23);
-        assert_eq!(Tokens::dark().treatment.shadow_alpha, 51);
-        assert_eq!(Tokens::light().treatment.highlight_alpha, 122);
-        assert_eq!(Tokens::light().treatment.shadow_alpha, 26);
-        // Off is the retired flat standard: every emboss field zero.
-        let off = Treatment::from_strength(EmbossStrength::Off, true);
-        assert_eq!(off.highlight_alpha, 0);
-        assert_eq!(off.shadow_alpha, 0);
-        assert_eq!(off.shadow_blur, 0);
-        assert_eq!(off.shadow_offset_y, 0);
+        // Every strength step resolves flat, so the QA override
+        // cannot re-raise a surface.
+        for strength in
+            [EmbossStrength::Off, EmbossStrength::Subtle, EmbossStrength::Light, EmbossStrength::Medium]
+        {
+            for dark in [true, false] {
+                assert_eq!(Treatment::from_strength(strength, dark), Treatment::for_scheme(dark));
+            }
+        }
     }
 
     /// The built-in dark ladder stands on the native Windows

@@ -60,7 +60,6 @@ impl App {
                     super::row_hl_stacked(
                         ui,
                         &mut self.settings.settings_highlight,
-                        self.settings.motion,
                         "about.status",
                         t,
                         &crate::i18n::t("about_page.status"),
@@ -71,7 +70,6 @@ impl App {
                     row_hl(
                         ui,
                         &mut self.settings.settings_highlight,
-                        self.settings.motion,
                         "about.status",
                         t,
                         &crate::i18n::t("about_page.status"),
@@ -83,7 +81,6 @@ impl App {
                 row_hl_wrapped_text(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "about.status",
                     t,
                     &crate::i18n::t("about_page.status"),
@@ -129,7 +126,6 @@ impl App {
                 super::row_hl_stacked(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "about.check_updates",
                     t,
                     &crate::i18n::t("about_page.version_check"),
@@ -140,7 +136,6 @@ impl App {
                 row_hl(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "about.check_updates",
                     t,
                     &crate::i18n::t("about_page.version_check"),
@@ -153,7 +148,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.auto_check",
                 t,
                 &crate::i18n::t("about_page.auto_check"),
@@ -301,7 +295,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.version",
                 t,
                 &crate::i18n::t("about_page.version"),
@@ -314,7 +307,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.license",
                 t,
                 &crate::i18n::t("about_page.license"),
@@ -337,7 +329,6 @@ impl App {
                 super::row_hl_stacked(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "about.repository",
                     t,
                     &crate::i18n::t("about_page.repository"),
@@ -348,7 +339,6 @@ impl App {
                 row_hl(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "about.repository",
                     t,
                     &crate::i18n::t("about_page.repository"),
@@ -356,7 +346,45 @@ impl App {
                     control,
                 );
             }
-        });
+            divider(ui, t);
+            // The two desktop-behaviour switches live in
+            // this app-level group: they are this app's own
+            // behaviour, not WhatsApp settings, so they do
+            // not sit on a WhatsApp page (they used to sit
+            // on Notifications, which is a WhatsApp surface).
+            // They cannot live in the tray icon's own menu
+            // either: that menu exists only while tray
+            // residence is on and a tray host is present, so
+            // the residence switch's only home would vanish
+            // exactly when the switch is off, and the menu
+            // could never turn it back on.
+            let mut start_at_login = self.services.autostart;
+            switch_row_hl(
+                ui,
+                &mut self.settings.settings_highlight,
+                "about.autostart",
+                t,
+                &crate::i18n::t("about_page.autostart"),
+                &crate::i18n::t("about_page.autostart_caption"),
+                &mut start_at_login,
+            );
+            if start_at_login != self.services.autostart {
+                self.apply_autostart(start_at_login);
+            }
+            divider(ui, t);
+            let mut tray_residence = self.services.tray_residence;
+            switch_row_hl(
+                ui,
+                &mut self.settings.settings_highlight,
+                "about.tray",
+                t,
+                &crate::i18n::t("about_page.tray"),
+                &crate::i18n::t("about_page.tray_caption"),
+                &mut tray_residence,
+            );
+            if tray_residence != self.services.tray_residence {
+                self.apply_tray_residence(tray_residence);
+            }        });
         self.updates_section(ui, t);
         group_label(ui, t, &crate::i18n::t("about_page.people"));
         settings_card(ui, t, |ui| {
@@ -370,7 +398,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.created_by",
                 t,
                 &crate::i18n::t("about_page.created_by"),
@@ -383,7 +410,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.report_bug",
                 t,
                 &crate::i18n::t("about_page.report_bug"),

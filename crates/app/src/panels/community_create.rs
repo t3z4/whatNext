@@ -356,7 +356,6 @@ pub(crate) fn draw_create_community_dialog(app: &mut App, ctx: &egui::Context) {
         ctx,
         "create_community",
         app.panels.community_create_open,
-        app.settings.motion,
     ) else {
         return;
     };

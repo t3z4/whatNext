@@ -95,7 +95,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "chats.theme",
                 t,
                 &crate::i18n::t("appearance.theme"),
@@ -109,7 +108,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "chats.chat_background",
                 t,
                 &crate::i18n::t("chats_page.chat_background"),
@@ -119,8 +117,7 @@ impl App {
                 // row jumps to, not on this row.
                 "",
             ) {
-                jump = Some(("Appearance", "appearance.doodle"));
-            }
+                jump = Some(("Appearance", "appearance.doodle"));            }
         });
         ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("chats_page.chat_settings"));
@@ -131,7 +128,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "chats.replace_emoticons",
                 t,
                 &crate::i18n::t("chats_page.replace_emoticons"),
@@ -147,7 +143,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "chats.enter_sends",
                 t,
                 &crate::i18n::t("chats_page.enter_sends"),
@@ -163,7 +158,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "chats.animated_autoplay",
                 t,
                 &crate::i18n::t("chats_page.animated_autoplay"),
@@ -207,7 +201,6 @@ impl App {
                 row_hl(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "chats.resync_app_state",
                     t,
                     &crate::i18n::t("chats_page.resync_app_state"),
@@ -225,7 +218,6 @@ impl App {
                 row_hl(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "chats.resync_app_state",
                     t,
                     &crate::i18n::t("chats_page.resync_app_state"),
@@ -259,7 +251,6 @@ impl App {
         spell_row(
             ui,
             &mut self.settings.settings_highlight,
-            self.settings.motion,
             t,
             &crate::i18n::t("chats_page.spell_check"),
             &crate::i18n::t("chats_page.spell_check_caption"),
@@ -344,7 +335,6 @@ impl App {
 fn spell_row(
     ui: &mut egui::Ui,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     t: core::theme::Tokens,
     title: &str,
     desc: &str,

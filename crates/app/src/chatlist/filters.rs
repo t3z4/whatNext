@@ -198,7 +198,6 @@ pub(super) fn filter_labels_button(
         rgb(t.text_secondary),
         rgb(t.bg_panel_alt),
     );
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
     let mut labels: Vec<&backend::LiveLabel> = business.labels.iter().collect();
     labels.sort_by(|a, b| a.name.cmp(&b.name));
     let counts = label_chat_counts(&business.chat_labels);
@@ -438,7 +437,6 @@ impl App {
                                 egui::vec2(ui.available_width(), 56.0),
                                 egui::Sense::click(),
                             );
-                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                             let center = egui::Pos2::new(rect.left() + 24.0, rect.center().y);
                             crate::widgets::paint_avatar(
                                 ui.painter(),
@@ -498,7 +496,6 @@ impl App {
                         egui::vec2(ui.available_width(), 48.0),
                         egui::Sense::click(),
                     );
-                    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                     let c = egui::Pos2::new(rect.left() + 20.0, rect.center().y);
                     ui.painter().circle_filled(c, 20.0, rgb(t.accent));
                     crate::icons::draw(
@@ -551,8 +548,6 @@ impl App {
                                         egui::Vec2::splat(28.0),
                                         egui::Sense::click(),
                                     );
-                                    let xresp =
-                                        xresp.on_hover_cursor(egui::CursorIcon::PointingHand);
                                     crate::icons::draw(
                                         ui.painter(),
                                         crate::icons::Icon::X,

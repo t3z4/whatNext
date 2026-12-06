@@ -359,9 +359,7 @@ impl App {
                         "demo mode".to_owned()
                     };
                     ui.label(RichText::new(format!("Connection: {status}")).size(12.0));
-                    let animating = usize::from(self.shell.anim.picker.is_some())
-                        + usize::from(self.shell.anim.chat_fade.is_some())
-                        + usize::from(self.shell.anim.send_pulse.is_some());
+                    let animating = usize::from(self.shell.anim.picker.is_some());
                     ui.label(
                         RichText::new(format!(
                             "Motion: {} animations started this session, {animating} running now. \

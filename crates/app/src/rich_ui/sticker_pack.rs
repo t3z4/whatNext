@@ -131,7 +131,6 @@ impl App {
             ctx,
             "sticker_pack_view",
             self.conversation.picker.sticker_pack_view.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };

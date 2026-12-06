@@ -57,7 +57,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.last_seen",
                 t,
                 &crate::i18n::t("privacy.last_seen"),
@@ -69,7 +68,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.profile_photo",
                 t,
                 &crate::i18n::t("privacy.profile_photo"),
@@ -81,7 +79,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.about_row",
                 t,
                 &crate::i18n::t("privacy.about_row"),
@@ -93,7 +90,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.status_privacy",
                 t,
                 &crate::i18n::t("privacy.status_row"),
@@ -106,7 +102,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.read_receipts",
                 t,
                 &crate::i18n::t("privacy.read_receipts"),
@@ -124,7 +119,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.default_timer",
                 t,
                 &crate::i18n::t("privacy.default_timer"),
@@ -138,7 +132,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.groups",
                 t,
                 &crate::i18n::t("privacy.groups_row"),
@@ -150,7 +143,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.call_adds",
                 t,
                 &crate::i18n::t("privacy.calls_row"),
@@ -168,7 +160,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.blocked",
                 t,
                 &crate::i18n::t("privacy.blocked"),
@@ -180,7 +171,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.app_lock",
                 t,
                 &crate::i18n::t("privacy.app_lock"),
@@ -298,7 +288,6 @@ impl App {
         paint_highlight(
             ui,
             &mut self.settings.settings_highlight,
-            self.settings.motion,
             id,
             rect,
             t,
@@ -592,7 +581,6 @@ impl App {
         paint_highlight(
             ui,
             &mut self.settings.settings_highlight,
-            self.settings.motion,
             "privacy.lock_code",
             scoped.response.rect,
             t,
@@ -660,7 +648,6 @@ impl App {
         paint_highlight(
             ui,
             &mut self.settings.settings_highlight,
-            self.settings.motion,
             "privacy.status_privacy",
             scoped.response.rect,
             t,
@@ -748,7 +735,6 @@ impl App {
                 switch_row_hl(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "privacy.app_lock",
                     t,
                     &crate::i18n::t("privacy.app_lock"),
