@@ -1403,6 +1403,8 @@ mod tests {
             channel_history: HashMap::new(),
             pending_channel_votes: HashMap::new(),
             channels_list_requested: false,
+            channel_directory: Vec::new(),
+            channel_directory_requested: false,
             channel_info_requested: HashSet::new(),
             history_armed: HashSet::new(),
             paged_chats: HashSet::new(),

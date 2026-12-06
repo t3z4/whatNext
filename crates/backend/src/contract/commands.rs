@@ -226,6 +226,10 @@ pub enum BackendCommand {
     /// List the channels this account follows (and owns or admins), with their server-reported metadata. Answered
     /// with [`BackendEvent::ChannelsListed`] or [`BackendEvent::ChannelsListFailed`].
     FetchChannels,
+    /// Fetch the channel directory's recommended feed: channels this account does not follow, with the
+    /// server-reported name, follower count and verified flag the discovery surfaces show. Answered with
+    /// [`BackendEvent::ChannelDirectoryListed`] or [`BackendEvent::ChannelDirectoryFailed`].
+    FetchChannelDirectory,
     /// Look up a channel by its invite code (the part after `whatsapp.com/channel/`, or a full invite link; the
     /// backend extracts the code). Answered with [`BackendEvent::ChannelFound`] or
     /// [`BackendEvent::ChannelLookupFailed`].
@@ -846,13 +850,17 @@ pub enum BackendCommand {
         /// True to block, false to unblock.
         block: bool,
     },
-    /// Create a community with the given name. The result comes
-    /// back as a [`BackendEvent::CommunityCreated`] event carrying
-    /// the new community's JID; failures surface as an `Error`
-    /// event.
+    /// Create a community with the given name and, when one was
+    /// written, its description (whatsapp-rust validates it with
+    /// the same contract as a group description update). The
+    /// result comes back as a [`BackendEvent::CommunityCreated`]
+    /// event carrying the new community's JID; failures surface
+    /// as an `Error` event.
     CreateCommunity {
         /// Community name.
         name: String,
+        /// Community description, or None for none.
+        description: Option<String>,
     },
     /// Link existing groups into a community as subgroups. The
     /// answer is a [`BackendEvent::CommunityGroupsLinked`] event

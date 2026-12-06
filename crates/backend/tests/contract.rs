@@ -1047,7 +1047,7 @@ fn chat_action_commands_update_the_chat_row() {
 fn create_community_answers_with_the_created_event() {
     let (ch, log) = linked_backend();
     ch.commands
-        .send(BackendCommand::CreateCommunity { name: "Harbor Community".to_owned() })
+        .send(BackendCommand::CreateCommunity { name: "Harbor Community".to_owned(), description: Some("Boats and tides.".to_owned()) })
         .unwrap();
     let events = collect_until(
         &ch.events,
@@ -1064,8 +1064,8 @@ fn create_community_answers_with_the_created_event() {
     );
     let log = log.lock().unwrap();
     assert!(
-        log.iter().any(|entry| entry == "create_community:Harbor Community"),
-        "the command is logged"
+        log.iter().any(|entry| entry == "create_community:Harbor Community:Boats and tides."),
+        "the command is logged with its description"
     );
 }
 
