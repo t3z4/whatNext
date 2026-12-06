@@ -56,4 +56,7 @@ pub(crate) struct ChatListState {
     /// QA hook (--labels-menu): hold the filter row's
     /// labels dropdown open (screenshots).
     pub(crate) labels_menu_open: bool,
+    /// QA hook (--row-menu): stage the first chat's row
+    /// context menu open over the list (screenshots).
+    pub(crate) qa_row_menu: bool,
 }

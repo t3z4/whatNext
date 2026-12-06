@@ -200,6 +200,7 @@ impl App {
                 filter_memo: std::cell::RefCell::new(None),
                 header_menu_open: args.header_menu,
                 labels_menu_open: args.labels_menu,
+                qa_row_menu: args.row_menu,
             },
             conversation: ConversationState {
                 conversation,

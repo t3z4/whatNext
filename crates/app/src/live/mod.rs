@@ -97,10 +97,8 @@ pub(crate) use timefmt::{
     utc_offset_in_zone, MONTH_NAMES,
 };
 
-/// The mute duration choices (design standard section 24), matching the durations WhatsApp itself presents. The header overflow menu no longer offers them (the native menu carries no mute rows; mute lives in the info
-/// panels), so the timed-mute entry point has no UI caller today: it stays for the mute tests and the info-panel work that owns the duration choice.
+/// The mute duration choices (design standard section 24), matching the durations WhatsApp itself presents. The header overflow menu no longer offers them (the native menu carries no mute rows); the chat-row context menu carries the three durations natively (S7) and is the UI caller, alongside the mute tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(crate) enum MuteChoice {
     /// Mute for 8 hours.
     Hours8,

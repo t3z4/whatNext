@@ -31,7 +31,7 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--new-chat", "--new-contact", "--lock-prompt",
+    "--header-menu", "--labels-menu", "--row-menu", "--new-chat", "--new-contact", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm",
     "--locked-open", "--error-notice", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
@@ -63,6 +63,13 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats"]
 notes = "The chat list on the demo dataset. The reference scenario for pixel-stability checks."
+
+[[scenario]]
+name = "chat-row-menu"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--row-menu"]
+notes = "The first demo chat's row context menu staged open by the --row-menu QA hook (the rig cannot right-click): the native S7 set in order, text-only rows, Clear and Delete in red."
 
 [[scenario]]
 name = "chats-light"
