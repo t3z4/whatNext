@@ -586,6 +586,21 @@ impl crate::state::App {
                 }
                 self.media.voice_fetch.remove(&msg_id);
                 self.media.voice_player = Some(player);
+                // The played record is taken here as well as
+                // at the receipt dispatch: the mirror, not
+                // only the open conversation's copy, knows
+                // whether the note is incoming, and the record
+                // must land even when the conversation copy
+                // has not been rebuilt for this chat yet.
+                let mirror_incoming = self.session.live.as_ref().is_some_and(|s| {
+                    s.messages
+                        .values()
+                        .flatten()
+                        .any(|(_, m)| m.id == msg_id && !m.is_mine())
+                });
+                if mirror_incoming {
+                    self.mark_voice_played(msg_id);
+                }
                 // Playback actually starting is what a played
                 // receipt means, so it is dispatched here, at
                 // the one point every play gesture passes once
