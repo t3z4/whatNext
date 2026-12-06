@@ -38,7 +38,9 @@ pub(crate) fn has_backslash_before_fragment(url: &str) -> bool {
 /// IPv4 address (the mapped and compatible forms, and the 6to4
 /// and Teredo transition forms) are classified by the embedded
 /// address, so the v4 rules cannot be bypassed by spelling the
-/// same host as IPv6.
+/// same host as IPv6. The NAT64 forms (the well-known prefix and
+/// the local-use prefix) embed the IPv4 address in the last 32
+/// bits and are classified the same way.
 #[must_use]
 pub fn is_public_ip(ip: std::net::IpAddr) -> bool {
     match ip {
@@ -81,6 +83,24 @@ pub fn is_public_ip(ip: std::net::IpAddr) -> bool {
                 let obfuscated = (u32::from(segments[6]) << 16) | u32::from(segments[7]);
                 return is_public_v4(std::net::Ipv4Addr::from(!obfuscated));
             }
+            if segments[0] == 0x0064
+                && segments[1] == 0xff9b
+                && (segments[2] == 0x0001 || segments[2..6] == [0; 4])
+            {
+                // NAT64: the well-known prefix 64:ff9b::/96
+                // (RFC 6052) and the local-use prefix
+                // 64:ff9b:1::/48 (RFC 8215) both embed the IPv4
+                // address in the last 32 bits, and a NAT64 gateway
+                // routes a connection to exactly that host, so it
+                // decides by the same v4 rules.
+                let embedded = std::net::Ipv4Addr::new(
+                    (segments[6] >> 8) as u8,
+                    segments[6] as u8,
+                    (segments[7] >> 8) as u8,
+                    segments[7] as u8,
+                );
+                return is_public_v4(embedded);
+            }
             !v6.is_loopback()
                 && !v6.is_unspecified()
                 && !v6.is_multicast()
@@ -88,6 +108,12 @@ pub fn is_public_ip(ip: std::net::IpAddr) -> bool {
                 && !v6.is_unicast_link_local()
                 // 2001:db8::/32 is the documentation range.
                 && !(segments[0] == 0x2001 && segments[1] == 0x0db8)
+                // 2001:2::/48 is the benchmarking range (RFC 5180).
+                && !(segments[0] == 0x2001 && segments[1] == 0x0002 && segments[2] == 0)
+                // 2001:20::/28 is ORCHIDv2 (RFC 7343).
+                && !(segments[0] == 0x2001 && segments[1] & 0xfff0 == 0x0020)
+                // 3fff::/20 is the documentation range (RFC 9637).
+                && !(segments[0] == 0x3fff && segments[1] & 0xf000 == 0)
                 // fec0::/10 is the deprecated site-local range.
                 && segments[0] & 0xffc0 != 0xfec0
                 // 100::/64 is the discard-only prefix.
