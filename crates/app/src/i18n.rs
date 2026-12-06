@@ -376,6 +376,79 @@ mod tests {
         }
     }
 
+    /// The About page and the Help page's shared app-info block
+    /// draw every user-visible string from the locale map: each
+    /// `about_page.*` key exists in both catalogs, resolves in
+    /// Indonesian to the Indonesian string (not the English one),
+    /// and is actually referenced by one of the two pages, so a
+    /// hardcoded literal bypassing the map fails here.
+    #[test]
+    fn about_page_strings_come_from_the_locale_map() {
+        const ABOUT_KEYS: &[&str] = &[
+            "about_page.updates",
+            "about_page.status",
+            "about_page.status_not_checked",
+            "about_page.status_checking",
+            "about_page.status_up_to_date",
+            "about_page.status_available",
+            "about_page.status_available_generic",
+            "about_page.status_downloading",
+            "about_page.status_ready",
+            "about_page.version_check",
+            "about_page.check_updates",
+            "about_page.auto_check",
+            "about_page.release_page",
+            "about_page.system_package",
+            "about_page.system_package_body",
+            "about_page.update",
+            "about_page.update_now",
+            "about_page.finish",
+            "about_page.restart_now",
+            "about_page.app",
+            "about_page.live_mode",
+            "about_page.live_mode_test",
+            "about_page.demo_mode",
+            "about_page.version",
+            "about_page.license",
+            "about_page.repository",
+            "about_page.people",
+            "about_page.created_by",
+            "about_page.report_bug",
+            "about_page.built_with",
+            "about_page.built_egui",
+            "about_page.built_whatsapp_rust",
+            "about_page.built_rusqlite",
+            "about_page.built_tokio",
+            "about_page.built_keyring",
+            "about_page.built_image",
+            "about_page.built_ureq",
+            "about_page.built_with_summary",
+            "about_page.legal",
+            "about_page.unofficial",
+            "about_page.unofficial_body",
+        ];
+        // "Status" is spelled the same in Indonesian; every other
+        // string must actually change with the locale.
+        const SAME_IN_ID: &[&str] = &["about_page.status"];
+        let about = include_str!("settings/about.rs");
+        let help = include_str!("settings/help.rs");
+        for key in ABOUT_KEYS {
+            let en = en_map().get(*key).unwrap_or_else(|| panic!("{key} missing from en"));
+            let id = id_map().get(*key).unwrap_or_else(|| panic!("{key} missing from id"));
+            assert!(!en.is_empty() && !id.is_empty(), "{key} is empty");
+            assert_eq!(t_in(Locale::En, key), *en, "{key} does not resolve in English");
+            assert_eq!(t_in(Locale::Id, key), *id, "{key} does not resolve in Indonesian");
+            if !SAME_IN_ID.contains(key) {
+                assert_ne!(id, en, "{key} is not translated into Indonesian");
+            }
+            let needle = format!("\"{key}\"");
+            assert!(
+                about.contains(&needle) || help.contains(&needle),
+                "{key} is not referenced by the About or Help page"
+            );
+        }
+    }
+
     #[test]
     fn indonesian_lookup_falls_back_to_english_not_the_key() {
         // A translated primary string resolves in Indonesian;
