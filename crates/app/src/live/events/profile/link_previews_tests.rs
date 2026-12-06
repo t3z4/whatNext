@@ -25,6 +25,52 @@ fn link_previews_setting_round_trips_through_the_settings_document() {
     }
 }
 
+/// Regression, the owner's 0.3.0 report: on the pairing
+/// screen the per-frame handover handed the stored
+/// preference to a session that was neither linked nor
+/// synced. The backend's account write is an app-state
+/// patch, which cannot be built before bootstrap, so the
+/// write failed and the failure landed as an error banner
+/// over the QR code; the latched synced marker then meant
+/// the value was never re-sent after pairing. The handover
+/// must wait for a linked, once-synced session, and land
+/// on the first frame after sync completes.
+#[test]
+fn link_previews_handover_waits_for_a_linked_synced_session() {
+    let (mut app, _tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    app.settings.link_previews = false;
+    app.settings.link_previews_synced = None;
+    {
+        let session = app.session.live.as_mut().unwrap();
+        session.status = crate::live::LinkStatus::WaitingQr;
+        session.synced_once = false;
+    }
+    app.poll_workers(&ctx);
+    app.poll_workers(&ctx);
+    assert!(
+        cmd_rx.try_recv().is_err(),
+        "no handover may leave while the session is unpaired and unsynced"
+    );
+    assert_eq!(
+        app.settings.link_previews_synced, None,
+        "the marker stays unset while deferred, so a later frame retries"
+    );
+    // Pairing completes and the first sync lands: the very
+    // next frame hands the stored value over.
+    {
+        let session = app.session.live.as_mut().unwrap();
+        session.status = crate::live::LinkStatus::Linked;
+        session.synced_once = true;
+    }
+    app.poll_workers(&ctx);
+    let cmd = cmd_rx.try_recv().expect("the deferred handover leaves on the first ready frame");
+    assert!(
+        matches!(cmd, backend::BackendCommand::SetLinkPreviews { enabled: false }),
+        "the handover carries the stored value, got {cmd:?}"
+    );
+    assert_eq!(app.settings.link_previews_synced, Some(false));
+}
+
 /// A link-previews preference pushed by app-state sync is
 /// adopted into the local toggle and persisted, the same
 /// server-wins rule as the default timer, and adopting it

@@ -396,6 +396,11 @@ pub(super) fn a_read_receipts_toggle_on_a_dead_channel_keeps_the_known_value() {
 pub(super) fn a_link_previews_handover_on_a_dead_channel_stays_unsynced() {
     let (mut app, _tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     app.settings.link_previews = true;
+    // The handover only leaves for a linked, once-synced
+    // session (the readiness gate); the fixture's session is
+    // linked, so mark it synced, or the gate rather than the
+    // dead channel is what keeps the marker unset here.
+    app.session.live.as_mut().unwrap().synced_once = true;
     assert_eq!(app.settings.link_previews_synced, None, "control: the session is untold");
     drop(cmd_rx);
     app.poll_workers(&ctx);
