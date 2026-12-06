@@ -12,7 +12,7 @@ mod services;
 mod session;
 pub(crate) use new_chat::NewChatState;
 pub(crate) use services::Services;
-pub(crate) use session::{InteractiveAnswer, SessionState};
+pub(crate) use session::{InteractiveAnswer, ReceiptEntry, SessionState};
 
 mod chatlist;
 mod conversation;

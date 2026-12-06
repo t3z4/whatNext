@@ -203,8 +203,29 @@ pub(crate) struct ConversationState {
     pub(crate) picker: PickerState,
     /// Message whose info popover is open, if any.
     pub(crate) message_info_id: Option<u64>,
+    /// The message info dock's content latch: the info
+    /// target as the dock slot last held it, kept while the
+    /// slot glides shut after `message_info_id` clears, so
+    /// the closing frames still render the info surface
+    /// instead of whatever dock content stands behind it.
+    /// Released by the conversation draw once the slot has
+    /// fully closed.
+    pub(crate) message_info_latch: Option<u64>,
     /// Message whose reaction picker is open, if any.
     pub(crate) reaction_picker_id: Option<u64>,
+    /// The bubble rect the open reaction picker anchors to,
+    /// captured when the picker opens (the context menu's
+    /// anchor for the same message). The stream keeps
+    /// painting bubbles under the picker, so the rect is a
+    /// snapshot, not a live lookup: a message that scrolls
+    /// while the pill is open does not drag the pill along,
+    /// matching the native pill, which hangs where the tap
+    /// landed until it is dismissed.
+    pub(crate) reaction_picker_anchor: Option<egui::Rect>,
+    /// The reaction picker is expanded to the full emoji
+    /// grid (the pill's "+" affordance) instead of showing
+    /// only the quick reactions.
+    pub(crate) reaction_picker_expanded: bool,
     /// One-shot request from the Starred page: the message stream
     /// scrolls this message into view on the next draw, then
     /// clears the request.
