@@ -950,6 +950,42 @@ fn channel_list_lookup_follow_and_unfollow_flow() {
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
 
+/// The directory answers with the scripted recommendations:
+/// named Guest channels with real follower counts, and a
+/// directory channel can be followed like any other.
+#[test]
+fn channel_directory_answers_with_the_scripted_recommendations() {
+    let ch = start(FakeBackend::auto());
+    linked(&ch);
+    ch.commands.send(BackendCommand::FetchChannelDirectory).unwrap();
+    let listed = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelDirectoryListed { .. }));
+    let BackendEvent::ChannelDirectoryListed { channels } = &listed[listed.len() - 1] else {
+        panic!("expected the directory answer: {listed:?}");
+    };
+    assert_eq!(channels.len(), 3, "the three scripted recommendations: {channels:?}");
+    assert!(
+        channels.iter().all(|c| c.role == crate::LiveChannelRole::Guest),
+        "directory channels are not followed: {channels:?}"
+    );
+    assert!(
+        channels.iter().all(|c| !c.name.is_empty() && c.followers > 0),
+        "every directory channel carries its name and count: {channels:?}"
+    );
+    let trains = channels.iter().find(|c| c.name.starts_with("Night Trains")).expect("trains listed");
+    assert_eq!(trains.followers, 27_410);
+    let trains_jid = trains.jid.clone();
+
+    ch.commands.send(BackendCommand::FollowChannel { jid: trains_jid.clone() }).unwrap();
+    let followed = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelFollowed { .. }));
+    let BackendEvent::ChannelFollowed { channel } = &followed[followed.len() - 1] else {
+        panic!("expected the follow answer: {followed:?}");
+    };
+    assert_eq!(channel.jid, trains_jid);
+    assert_eq!(channel.role, crate::LiveChannelRole::Follower);
+    assert_eq!(channel.followers, 27_411);
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
 /// An unknown invite code fails with its typed event,
 /// and an injected follow failure changes no state: the
 /// retry follows for real.

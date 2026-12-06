@@ -72,6 +72,42 @@ pub fn scripted_discoverable_channel() -> LiveChannel {
     }
 }
 
+/// The scripted channel directory: what FetchChannelDirectory
+/// reports, the recommended channels the discovery surfaces
+/// offer. Every entry is a Guest (none is followed), each
+/// with its own name and follower count, the discoverable
+/// channel among them.
+#[must_use]
+pub fn scripted_directory_channels() -> Vec<LiveChannel> {
+    vec![
+        LiveChannel {
+            jid: "10000000009@newsletter".to_owned(),
+            name: "Night Trains (live demo)".to_owned(),
+            description: "Overnight rail journeys, timetables and platform changes.".to_owned(),
+            followers: 27_410,
+            verified: true,
+            role: crate::LiveChannelRole::Guest,
+            muted: false,
+            follower_muted: false,
+            invite_code: Some("NightTrainsDemo".to_owned()),
+            created_at: 1_692_000_000,
+        },
+        scripted_discoverable_channel(),
+        LiveChannel {
+            jid: "10000000010@newsletter".to_owned(),
+            name: "Weekend Markets (live demo)".to_owned(),
+            description: "Market days, stall maps and seasonal food.".to_owned(),
+            followers: 958,
+            verified: false,
+            role: crate::LiveChannelRole::Guest,
+            muted: false,
+            follower_muted: false,
+            invite_code: Some("WeekendMarketsDemo".to_owned()),
+            created_at: 1_695_000_000,
+        },
+    ]
+}
+
 /// The scripted channel history: the updates a history fetch
 /// serves, carrying the server IDs channel reactions and
 /// votes key on. City News gets a text/photo/poll run plus
@@ -198,6 +234,17 @@ pub(super) fn try_handle_channels(
                 ctx.events.emit(BackendEvent::ChannelsListed { channels });
             }
         }
+        BackendCommand::FetchChannelDirectory => {
+            if take_failure(&mut ctx.fail_next, "FetchChannelDirectory") {
+                ctx.events.emit(BackendEvent::ChannelDirectoryFailed {
+                    message: "Loading the channel directory failed: connection lost".to_owned(),
+                });
+            } else {
+                ctx.events.emit(BackendEvent::ChannelDirectoryListed {
+                    channels: scripted_directory_channels(),
+                });
+            }
+        }
         BackendCommand::LookupChannel { code } => {
             let tail = code.rsplit("channel/").next().unwrap_or(&code);
             let pasted: String = tail.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
@@ -208,7 +255,9 @@ pub(super) fn try_handle_channels(
             } else if pasted.eq_ignore_ascii_case(FAKE_OWN_INVITE) {
                 ctx.channel_state.iter().find(|c| c.jid == FAKE_OWN_CHANNEL_JID).cloned()
             } else {
-                None
+                scripted_directory_channels().into_iter().find(|c| {
+                    c.invite_code.as_deref().is_some_and(|known| pasted.eq_ignore_ascii_case(known))
+                })
             };
             if take_failure(&mut ctx.fail_next, "LookupChannel") {
                 ctx.events.emit(BackendEvent::ChannelLookupFailed {
@@ -235,8 +284,9 @@ pub(super) fn try_handle_channels(
                     jid: jid.clone(),
                     message: "Following the channel failed: connection lost".to_owned(),
                 });
-            } else if jid == FAKE_DISCOVERABLE_CHANNEL_JID {
-                let mut channel = scripted_discoverable_channel();
+            } else if let Some(mut channel) =
+                scripted_directory_channels().into_iter().find(|c| c.jid == jid)
+            {
                 channel.role = crate::LiveChannelRole::Follower;
                 channel.followers += 1;
                 ctx.channel_state.retain(|c| c.jid != jid);
@@ -571,11 +621,7 @@ pub(super) fn try_handle_channels(
         }
         BackendCommand::FetchChannelInfo { jid } => {
             let known = ctx.channel_state.iter().find(|c| c.jid == jid).cloned().or_else(|| {
-                if jid == FAKE_DISCOVERABLE_CHANNEL_JID {
-                    Some(scripted_discoverable_channel())
-                } else {
-                    None
-                }
+                scripted_directory_channels().into_iter().find(|c| c.jid == jid)
             });
             if take_failure(&mut ctx.fail_next, "FetchChannelInfo") {
                 ctx.events.emit(BackendEvent::ChannelInfoFailed {

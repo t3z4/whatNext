@@ -108,12 +108,36 @@ pub(super) fn try_apply(
         BackendEvent::ChannelsListFailed { message } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channels list failed: {message}");
-            // The Find page asked for this list and shows its
-            // skeleton while it is outstanding: a failure
-            // settles that wait the way the answer does, so
-            // the page states the error instead of drawing
-            // the skeleton until the timeout.
+            // The Find page's surfaces read the list too, so
+            // a list failure settles its skeleton wait the
+            // way an answer does; the directory answer is
+            // what the page itself asked for and settles it
+            // in its own handlers below.
             app.panels.channel_find_loading = false;
+            app.panels.channel_panel_notice = Some(human_error(&message));
+        }
+        BackendEvent::ChannelDirectoryListed { channels } => {
+            // The Find page shows its skeleton while the
+            // directory is outstanding: the answer settles
+            // that wait the way the list answer used to.
+            app.panels.channel_find_loading = false;
+            if let Some(session) = &mut app.session.live {
+                session.channel_directory = channels;
+                session.channel_directory_requested = false;
+            }
+        }
+        BackendEvent::ChannelDirectoryFailed { message } => {
+            let message = core::crash::scrub_for_display(&message);
+            tracing::warn!("channel directory failed: {message}");
+            // A failure settles the Find page's wait the way
+            // the answer does, so the page states the error
+            // instead of drawing the skeleton until the
+            // timeout. The latch clears with it, so the next
+            // show of a discovery surface asks again.
+            app.panels.channel_find_loading = false;
+            if let Some(session) = &mut app.session.live {
+                session.channel_directory_requested = false;
+            }
             app.panels.channel_panel_notice = Some(human_error(&message));
         }
         BackendEvent::ChannelFound { channel, code } => {
