@@ -80,7 +80,7 @@ impl App {
                         // Header: the lock badge beside the
                         // title, the secret-code pattern (name
                         // the gate, then say what it protects).
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.horizontal(|ui| {
                             let (rect, _) =
                                 ui.allocate_exact_size(Vec2::splat(34.0), egui::Sense::hover());
                             let tint = core::theme::mix(t.accent, t.bg_panel, 0.82);
