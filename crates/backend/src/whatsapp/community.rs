@@ -27,14 +27,34 @@ pub(super) async fn emit_community_structure(
     }
 }
 
+/// Builds the create options for a new community: the name,
+/// plus the description when one was written (validated by
+/// the library with the same contract as a group description
+/// update; an invalid one fails the create with the library's
+/// words, never a silent drop).
+fn create_options(
+    name: &str,
+    description: Option<&str>,
+) -> Result<whatsapp_rust::CreateCommunityOptions, whatsapp_rust::CommunityError> {
+    let options = whatsapp_rust::CreateCommunityOptions::new(name)?;
+    match description {
+        Some(text) if !text.trim().is_empty() => {
+            let desc = whatsapp_rust::GroupDescription::new(text)
+                .map_err(|e| whatsapp_rust::CommunityError::InvalidRequest(e.to_string()))?;
+            Ok(options.with_description(desc))
+        }
+        _ => Ok(options),
+    }
+}
+
 #[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_community(
     ctx: &mut super::session::SessionCtx<'_>,
     cmd: BackendCommand,
 ) -> Result<(), BackendCommand> {
     match cmd {
-        BackendCommand::CreateCommunity { name } => {
-            match whatsapp_rust::CreateCommunityOptions::new(name.clone()) {
+        BackendCommand::CreateCommunity { name, description } => {
+            match create_options(&name, description.as_deref()) {
                 Ok(options) => match ctx.client.community().create(options).await {
                     Ok(result) => {
                         ctx.events.emit(BackendEvent::CommunityCreated {

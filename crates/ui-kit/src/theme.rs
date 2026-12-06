@@ -538,6 +538,75 @@ fn insert_icon_font(fonts: &mut egui::FontDefinitions, name: &str, bytes: &'stat
     fonts.families.insert(egui::FontFamily::Name(name.into()), vec![name.to_owned()]);
 }
 
+/// The emoji fallback faces for one text family, in lookup
+/// order: the device's color emoji face when the lazy load
+/// delivered one, then egui's bundled monochrome emoji faces
+/// (registered by `FontDefinitions::default`). A family built
+/// without these has no glyph for any emoji and paints the
+/// replacement character instead. The proportional family
+/// keeps the tail from the defaults; the emphasis families
+/// are built by replacement (`families.insert`), so they
+/// must carry the tail explicitly. A bundled face is only
+/// named when its data is actually registered: naming a face
+/// with no data makes epaint panic at layout time, and the
+/// bundled faces exist only when epaint's default-fonts
+/// feature is on in the build graph (always on in the app,
+/// off in a bare ui-kit test graph).
+fn emoji_fallbacks(fonts: &egui::FontDefinitions, has_device_emoji: bool) -> Vec<String> {
+    let mut faces = Vec::new();
+    if has_device_emoji {
+        faces.push(crate::emoji_font::FONT_NAME.to_owned());
+    }
+    for bundled in ["NotoEmoji-Regular", "emoji-icon-font"] {
+        if fonts.font_data.contains_key(bundled) {
+            faces.push(bundled.to_owned());
+        }
+    }
+    faces
+}
+
+/// Registers the emphasis families (medium, semibold, bold,
+/// oblique). Each chain is its Latin faces, the emoji
+/// fallback tail, then the Arabic/Hebrew faces. Without the
+/// tail these families painted every emoji as the replacement
+/// glyph (a community name ending in a fire emoji showed a
+/// trailing replacement character while the same emoji in
+/// proportional preview text rendered fine).
+fn insert_emphasis_families(fonts: &mut egui::FontDefinitions, has_device_emoji: bool) {
+    let fallbacks = emoji_fallbacks(fonts, has_device_emoji);
+    let chain = |latin: &[&str], script: &[&str]| -> Vec<String> {
+        let mut faces: Vec<String> = latin.iter().map(|s| (*s).to_owned()).collect();
+        faces.extend(fallbacks.iter().cloned());
+        faces.extend(script.iter().map(|s| (*s).to_owned()));
+        faces
+    };
+    fonts.families.insert(
+        egui::FontFamily::Name("medium".into()),
+        chain(
+            &["roboto-medium", "roboto", "inter-medium", "inter"],
+            &["noto-arabic", "noto-hebrew"],
+        ),
+    );
+    fonts.families.insert(
+        egui::FontFamily::Name("semibold".into()),
+        chain(
+            &["roboto-medium", "roboto", "inter-semibold", "inter"],
+            &["noto-arabic-bold", "noto-hebrew-bold"],
+        ),
+    );
+    fonts.families.insert(
+        egui::FontFamily::Name("bold".into()),
+        chain(
+            &["roboto-bold", "inter-bold", "bold"],
+            &["noto-arabic-bold", "noto-hebrew-bold"],
+        ),
+    );
+    fonts.families.insert(
+        egui::FontFamily::Name("oblique".into()),
+        chain(&["oblique"], &[]),
+    );
+}
+
 /// Builds the app's font definitions. `device_emoji` carries
 /// the device's color emoji font bytes once the lazy load has
 /// produced them: the face is registered as the first fallback
@@ -608,28 +677,7 @@ pub fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefinitions 
     }
     prop.push("noto-arabic".to_owned());
     prop.push("noto-hebrew".to_owned());
-    fonts.families.insert(
-        egui::FontFamily::Name("medium".into()),
-        vec![
-            "roboto-medium".to_owned(),
-            "roboto".to_owned(),
-            "inter-medium".to_owned(),
-            "inter".to_owned(),
-            "noto-arabic".to_owned(),
-            "noto-hebrew".to_owned(),
-        ],
-    );
-    fonts.families.insert(
-        egui::FontFamily::Name("semibold".into()),
-        vec![
-            "roboto-medium".to_owned(),
-            "roboto".to_owned(),
-            "inter-semibold".to_owned(),
-            "inter".to_owned(),
-            "noto-arabic-bold".to_owned(),
-            "noto-hebrew-bold".to_owned(),
-        ],
-    );
+    let has_device_emoji = fonts.font_data.contains_key(crate::emoji_font::FONT_NAME);
     fonts.font_data.insert(
         "bold".to_owned(),
         std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
@@ -642,17 +690,7 @@ pub fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefinitions 
             "../assets/fonts/oblique.ttf"
         ))),
     );
-    fonts.families.insert(
-        egui::FontFamily::Name("bold".into()),
-        vec![
-            "roboto-bold".to_owned(),
-            "inter-bold".to_owned(),
-            "bold".to_owned(),
-            "noto-arabic-bold".to_owned(),
-            "noto-hebrew-bold".to_owned(),
-        ],
-    );
-    fonts.families.insert(egui::FontFamily::Name("oblique".into()), vec!["oblique".to_owned()]);
+    insert_emphasis_families(&mut fonts, has_device_emoji);
     // Material Symbols Rounded, subset to the app's icon set by
     // packaging/material-icons.py (about 5 KB): a real icon font,
     // not hand-drawn paths (see icons.rs). The FILL 1 instance
@@ -683,6 +721,71 @@ pub fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefinitions 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The emphasis families are built by replacement, so
+    /// their chains must name an emoji face explicitly: a
+    /// chain of Latin faces alone has no glyph for any emoji
+    /// and egui paints the replacement character (the bug
+    /// behind a community name rendering with a trailing
+    /// replacement character where the name ends in an emoji).
+    /// Every name a chain carries must also have registered
+    /// data: epaint panics at layout time on a dangling name.
+    /// Which emoji faces are registered depends on the build
+    /// graph (epaint's bundled faces need its default-fonts
+    /// feature), so the invariant is conditional: whatever
+    /// emoji data exists, every emphasis chain carries it.
+    #[test]
+    fn emphasis_families_carry_an_emoji_fallback() {
+        let defs = font_definitions(None);
+        let emoji_faces: Vec<&str> = ["NotoEmoji-Regular", "emoji-icon-font"]
+            .into_iter()
+            .filter(|name| defs.font_data.contains_key(*name))
+            .collect();
+        for name in ["medium", "semibold", "bold", "oblique"] {
+            let chain = &defs.families[&egui::FontFamily::Name(name.into())];
+            for face in chain {
+                assert!(
+                    defs.font_data.contains_key(face),
+                    "{name} chain names {face}, which has no registered font data"
+                );
+            }
+            for face in &emoji_faces {
+                assert!(
+                    chain.iter().any(|f| f == face),
+                    "{name} chain lacks the registered emoji fallback {face}: {chain:?}"
+                );
+            }
+        }
+    }
+
+    /// End to end through the installed font set: an emoji in
+    /// emphasis text (names and headings paint in medium and
+    /// semibold) resolves to a real glyph, not the
+    /// replacement. Only meaningful in a build graph where an
+    /// emoji face is registered (the app's graph; a bare ui-kit
+    /// graph has no emoji data at all, in any family).
+    #[test]
+    fn emoji_resolves_in_emphasis_families() {
+        let defs = font_definitions(None);
+        if !defs.font_data.contains_key("NotoEmoji-Regular")
+            && !defs.font_data.contains_key(crate::emoji_font::FONT_NAME)
+        {
+            return;
+        }
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        // Fonts only exist once the context has run a frame.
+        let mut warm = ctx.run_ui(egui::RawInput::default(), |_| {});
+        warm.textures_delta.clear();
+        ctx.fonts_mut(|fonts| {
+            for font_id in [semibold(15.0), medium(17.0)] {
+                assert!(
+                    fonts.has_glyph(&font_id, '\u{1f525}'),
+                    "fire emoji has no glyph in {font_id:?}"
+                );
+            }
+        });
+    }
 
     #[test]
     fn modal_backdrop_is_the_tinted_wds_family_per_scheme() {

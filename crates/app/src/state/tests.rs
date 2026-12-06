@@ -867,13 +867,13 @@ fn create_community_in_demo_registers_a_resolvable_community() {
     let mut app = demo_app();
     // An empty name is refused and the form keeps its error.
     app.panels.community_create_name = "   ".to_owned();
-    assert!(!app.do_create_community());
+    assert!(!crate::community::community_create::do_create_community(&mut app));
     assert!(app.panels.community_create_error.is_some());
     // A named community is created locally: it appears in the
     // overview list, and its announcement chat resolves from
     // the session store without joining the chat list.
     app.panels.community_create_name = "Harbor Community".to_owned();
-    assert!(app.do_create_community());
+    assert!(crate::community::community_create::do_create_community(&mut app));
     let created = app
         .communities()
         .into_iter()
