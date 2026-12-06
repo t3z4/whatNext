@@ -503,6 +503,35 @@ dismiss_call = true
 notes = "The fake backend's scripted DM open, before the demo script starts arriving."
 
 [[scenario]]
+name = "fake-link-conversation"
+group = "conversation"
+mode = "fake"
+args = ["--screen", "chats", "--select-chat", "1850788331805432543"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The fake DM open by its chat id (the FNV id of the scripted DM address): the incoming link message with its embed card and the outgoing link message with its own embed, tail and link styling."
+
+[[scenario]]
+name = "fake-stress-conversation"
+group = "conversation"
+mode = "fake"
+env = { WHATNEXT_FAKE_STRESS = "1" }
+args = ["--screen", "chats", "--select-chat", "7870160235937268405"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The fake stress conversation open by its chat id (the FNV id of the stress address): long names, rich cards, a forwarded text and an underlined link with its embed."
+
+[[scenario]]
+name = "fake-stress-doc"
+group = "conversation"
+mode = "fake"
+env = { WHATNEXT_FAKE_STRESS = "1" }
+args = ["--screen", "chats", "--select-chat", "7870160235937268405", "--scroll-to", "12"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The stress conversation scrolled to the forwarded document: the forwarded label rides inside the top of the document bubble."
+
+[[scenario]]
 name = "business-catalog"
 group = "profile"
 mode = "fake"
