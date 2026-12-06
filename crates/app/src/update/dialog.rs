@@ -23,12 +23,7 @@ use super::{current_version, install_location, progress_fraction, release_page_u
 /// state after the open flag drops (the confirm shell's
 /// pattern): the phase, the release on offer, the download
 /// progress counters, and how this copy is installed.
-type Snapshot = (
-    UpdatePhase,
-    Option<ReleaseInfo>,
-    Option<(u64, u64)>,
-    InstallKind,
-);
+type Snapshot = (UpdatePhase, Option<ReleaseInfo>, Option<(u64, u64)>, InstallKind);
 
 /// The action the dialog's primary button performs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,11 +56,7 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
         let snap: Snapshot = (
             app.services.update.phase.clone(),
             app.services.update.release.clone(),
-            app.services
-                .update
-                .progress
-                .as_ref()
-                .map(|progress| progress.snapshot()),
+            app.services.update.progress.as_ref().map(|progress| progress.snapshot()),
             install_location().1,
         );
         ctx.data_mut(|d| d.insert_temp(snap_id, snap));
@@ -91,24 +82,22 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
         .interactable(true);
     let inner = area.show(ctx, |ui| {
         ui.set_opacity(p);
-        crate::theme::dialog_frame(t)
-            .fill(crate::theme::popup_fill(t))
-            .show(ui, |ui| {
-                ui.set_width(352.0);
-                let (title, primary) = title_for(&phase);
-                ui.label(
-                    egui::RichText::new(title)
-                        .size(20.0)
-                        .strong()
-                        .color(crate::theme::rgb(t.text_primary)),
-                );
-                ui.add_space(crate::theme::SP_2);
-                if body(ui, t, &phase, &release, progress, install_kind, &current) {
-                    open_release_page = true;
-                }
-                ui.add_space(crate::theme::SP_6);
-                outcome = actions_row(ui, t, &phase, install_kind, &primary);
-            });
+        crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t)).show(ui, |ui| {
+            ui.set_width(352.0);
+            let (title, primary) = title_for(&phase);
+            ui.label(
+                egui::RichText::new(title)
+                    .size(20.0)
+                    .strong()
+                    .color(crate::theme::rgb(t.text_primary)),
+            );
+            ui.add_space(crate::theme::SP_2);
+            if body(ui, t, &phase, &release, progress, install_kind, &current) {
+                open_release_page = true;
+            }
+            ui.add_space(crate::theme::SP_6);
+            outcome = actions_row(ui, t, &phase, install_kind, &primary);
+        });
     });
     let center = inner.response.rect.center();
     crate::anim::modal_transform(ctx, egui::Id::new("update_dialog"), center, p);
@@ -141,17 +130,14 @@ fn draw_backdrop(ctx: &egui::Context, t: crate::theme::Tokens, p: f32) -> bool {
         .interactable(true);
     backdrop.show(ctx, |ui| {
         let rect = ui.ctx().content_rect();
-        ui.painter()
-            .rect_filled(rect, 0.0, crate::theme::modal_backdrop(t, p));
+        ui.painter().rect_filled(rect, 0.0, crate::theme::modal_backdrop(t, p));
         ui.allocate_rect(rect, egui::Sense::click());
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
         if ui.ctx().input(|i| i.pointer.any_click())
             && ui.ctx().input(|i| {
-                i.pointer
-                    .interact_pos()
-                    .is_some_and(|pos| !card_rect(ctx).contains(pos))
+                i.pointer.interact_pos().is_some_and(|pos| !card_rect(ctx).contains(pos))
             })
         {
             close = true;
@@ -262,12 +248,7 @@ fn offer_body(
     current: &str,
 ) -> bool {
     version_line(ui, t, &crate::i18n::t("update_dialog.current_version"), current);
-    version_line(
-        ui,
-        t,
-        &crate::i18n::t("update_dialog.new_version"),
-        &release.version.to_string(),
-    );
+    version_line(ui, t, &crate::i18n::t("update_dialog.new_version"), &release.version.to_string());
     if install_kind == InstallKind::SystemPackage {
         ui.add_space(crate::theme::SP_2);
         ui.label(
@@ -287,16 +268,13 @@ fn offer_body(
                 .color(crate::theme::rgb(t.text_primary)),
         );
         ui.add_space(crate::theme::SP_1);
-        egui::ScrollArea::vertical()
-            .max_height(150.0)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                ui.label(
-                    egui::RichText::new(release.notes.trim())
-                        .size(13.5)
-                        .color(crate::theme::rgb(t.text_secondary)),
-                );
-            });
+        egui::ScrollArea::vertical().max_height(150.0).auto_shrink([false, true]).show(ui, |ui| {
+            ui.label(
+                egui::RichText::new(release.notes.trim())
+                    .size(13.5)
+                    .color(crate::theme::rgb(t.text_secondary)),
+            );
+        });
     }
     false
 }
@@ -355,14 +333,20 @@ fn actions_row(
 ) -> Outcome {
     let mut outcome = Outcome::None;
     ui.horizontal(|ui| {
-        if crate::widgets::button(ui, t, &crate::i18n::t("update_dialog.later"), crate::widgets::Btn::Quiet) {
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("update_dialog.later"),
+            crate::widgets::Btn::Quiet,
+        ) {
             outcome = Outcome::Close;
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some((label, action)) = primary {
                 let suppressed = matches!(phase, UpdatePhase::Available)
                     && install_kind == InstallKind::SystemPackage;
-                if !suppressed && crate::widgets::button(ui, t, label, crate::widgets::Btn::Primary) {
+                if !suppressed && crate::widgets::button(ui, t, label, crate::widgets::Btn::Primary)
+                {
                     outcome = Outcome::Act(*action);
                 }
             }
@@ -374,11 +358,7 @@ fn actions_row(
 /// One "label: version" line of the dialog.
 fn version_line(ui: &mut egui::Ui, t: crate::theme::Tokens, label: &str, version: &str) {
     ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new(label)
-                .size(15.0)
-                .color(crate::theme::rgb(t.text_secondary)),
-        );
+        ui.label(egui::RichText::new(label).size(15.0).color(crate::theme::rgb(t.text_secondary)));
         ui.label(
             egui::RichText::new(version)
                 .size(15.0)

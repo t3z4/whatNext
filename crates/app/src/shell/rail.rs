@@ -163,15 +163,8 @@ impl App {
                         {
                             let dot = self.update_available();
                             let label = crate::i18n::t("nav.update");
-                            if rail_button(
-                                ui,
-                                crate::icons::Icon::Update,
-                                &label,
-                                false,
-                                0,
-                                dot,
-                                t,
-                            ) {
+                            if rail_button(ui, crate::icons::Icon::Update, &label, false, 0, dot, t)
+                            {
                                 let ctx = ui.ctx().clone();
                                 self.open_update_dialog(&ctx);
                             }
