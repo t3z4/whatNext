@@ -3,6 +3,27 @@
 use super::*;
 use crate::state::App;
 
+/// The healable-title report shared by Connected and the
+/// first SyncCompleted: the JIDs of every chat whose title
+/// is still a healable state (a raw or masked identifier,
+/// or the formatted phone a DM title advances to once its
+/// number is known). Both events collect through this one
+/// predicate, so the two reports can never diverge.
+fn healable_title_jids(app: &App) -> Vec<String> {
+    match &app.session.live {
+        Some(session) => app
+            .chatlist
+            .chats
+            .iter()
+            .filter(|chat| {
+                is_unresolved_identifier(&chat.title) || is_formatted_phone(&chat.title)
+            })
+            .filter_map(|chat| session.jids.get(&chat.id).cloned())
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
 /// Applies one event of this family to the app. Returns the
 /// event back when it belongs to another family; the sets are
 /// disjoint and together cover every `BackendEvent` variant
@@ -109,18 +130,7 @@ pub(super) fn try_apply(
             // re-asked, so a contact name the identity book
             // has since learned could never replace the
             // number on any later launch.
-            let healable_titles: Vec<String> = match &app.session.live {
-                Some(session) => app
-                    .chatlist
-                    .chats
-                    .iter()
-                    .filter(|chat| {
-                        is_unresolved_identifier(&chat.title) || is_formatted_phone(&chat.title)
-                    })
-                    .filter_map(|chat| session.jids.get(&chat.id).cloned())
-                    .collect(),
-                None => Vec::new(),
-            };
+            let healable_titles: Vec<String> = healable_title_jids(app);
             if let Some(session) = &mut app.session.live {
                 session.status = LinkStatus::Linked;
                 session.account = account;
@@ -306,19 +316,7 @@ pub(super) fn try_apply(
             // healable, not resolved); later syncs do not
             // repeat it.
             let healable_titles: Vec<String> = match &app.session.live {
-                Some(session) if !session.synced_once => app
-                    .chatlist
-                    .chats
-                    .iter()
-                    .filter(|chat| {
-                        is_unresolved_identifier(&chat.title)
-                            || is_formatted_phone(&chat.title)
-                            || chat.kind == core::model::ChatKind::Group
-                    })
-                    .filter_map(|chat| session.jids.get(&chat.id).cloned())
-                    .collect::<std::collections::HashSet<_>>()
-                    .into_iter()
-                    .collect(),
+                Some(session) if !session.synced_once => healable_title_jids(app),
                 _ => Vec::new(),
             };
             if let Some(session) = &mut app.session.live {
