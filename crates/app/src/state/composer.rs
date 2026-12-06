@@ -31,7 +31,7 @@ pub(crate) struct ParkedComposer {
 }
 
 impl ParkedComposer {
-    fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.staged.is_empty()
             && self.staged_caption.is_empty()
             && self.reply_to.is_none()
