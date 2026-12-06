@@ -3125,19 +3125,23 @@ fn quoted_media_message<'a>(
 }
 
 /// Whether `quoting` names a quote target the retained
-/// window cannot show: it carries a quote, and either its
-/// carried ID names a message outside the window or its
-/// excerpt fallback finds nothing inside it. The draw uses
-/// this to page the archive in before painting, so a media
-/// quote of an older photo or video still gets its
-/// thumbnail once the archive row lands.
+/// window cannot show: it carries a quote whose carried ID
+/// names a message outside the window. The draw uses this
+/// to page the archive in before painting, so a media quote
+/// of an older photo or video still gets its thumbnail once
+/// the archive row lands. Only a named target pages in: a
+/// self-refused quote names nothing, and an excerpt with no
+/// in-window match names no message the draw could
+/// thumbnail, so neither spends the archive page (an
+/// excerpt media quote outside the window stays text-only;
+/// the carried-ID path is the one that pages).
 fn quote_target_missing(messages: &[core::model::Message], quoting: &core::model::Message) -> bool {
     if quoting.quoted_body.is_none() {
         return false;
     }
     match crate::conversation::quote_jump::resolve_quote_target(messages, quoting) {
         Some(target) => !messages.iter().any(|m| m.id == target),
-        None => true,
+        None => false,
     }
 }
 
@@ -3345,6 +3349,27 @@ mod tests {
         let messages = vec![quote.clone()];
         assert!(quoted_media_message(&messages, &quote).is_none());
         assert!(quote_target_missing(&messages, &quote));
+    }
+
+    #[test]
+    fn a_self_refused_quote_does_not_page_the_archive() {
+        // A quote naming itself is refused outright: it names
+        // no target, so no thumbnail is at stake and the draw
+        // must not spend the archive page on it.
+        let quote = media_quoting(105, Some(105), "Sarah", "last christmas at the cabin");
+        let messages = vec![quote.clone()];
+        assert!(!quote_target_missing(&messages, &quote));
+    }
+
+    #[test]
+    fn an_unresolvable_text_quote_does_not_page_the_archive() {
+        // No message in the window matches the excerpt, and
+        // the quote carries no ID naming one outside it: a
+        // text quote with nothing to thumbnail must not page
+        // the archive in either.
+        let quote = media_quoting(105, None, "Sarah", "words no message carries");
+        let messages = vec![quote.clone()];
+        assert!(!quote_target_missing(&messages, &quote));
     }
 
     #[test]
