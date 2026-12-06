@@ -1,18 +1,110 @@
 //! Popup menu rows: the one row style for context menus and popup menus.
+//!
+//! Menu width rule (native content width, COVERAGE A1-18): a menu
+//! is as wide as its longest row's content plus the row padding,
+//! clamped to [`MENU_MIN_W`]..=[`MENU_MAX_W`] for standard rows
+//! ([`MENU_WIDE_MAX_W`] for the stacked rows, whose title and
+//! description are sender-controlled). No menu takes the width of
+//! its plumbing: egui offers an unsized popup or area
+//! `Spacing::default_area_size` (600 pt), and a row that allocates
+//! `available_width()` renders the whole menu at that width. The
+//! rows below therefore resolve their width through
+//! [`menu_row_width`]: on a sizing pass (egui runs one when a
+//! popup opens) a row claims only its measured content width, so
+//! the popup sizes to the widest row; on a normal pass a row
+//! fills the width the popup settled on, so every row stays
+//! clickable across the full menu width. Inside a fixed-width
+//! sheet (the caller set an explicit width) a row fills that
+//! width, exactly as before.
 
 use crate::theme::rgb;
 use core::theme::{Rgb, Tokens};
 use egui::{self, FontId};
 
+/// The narrowest a popup menu's inner width (inside the frame)
+/// may be: the floor family the menu call sites already used
+/// (their `set_min_width` minimums ran 150 to 200), settled at
+/// the top of that family so short menus keep the native
+/// minimum presence instead of hugging two short labels.
+pub const MENU_MIN_W: f32 = 200.0;
+
+/// The widest a standard popup menu's inner width may be. With
+/// the frame margins (16 pt stock popup frame, 24 pt for the
+/// shared `popup_frame`) a capped menu totals 272 to 280 pt,
+/// the top of the native menu family; a longer label truncates
+/// with an ellipsis instead of widening the menu past it.
+pub const MENU_MAX_W: f32 = 256.0;
+
+/// The cap for the stacked rows (a list message's pickable
+/// rows): their text is sender-controlled and wraps, so the
+/// sheet they live in may run wider than a standard menu, up
+/// to the 400 pt sheet width the choice dialog sets.
+pub const MENU_WIDE_MAX_W: f32 = 400.0;
+
+/// An offered width at or above this cannot be a real menu
+/// parent in this app (the widest menu sheet is 400 pt); it is
+/// egui's unsized default (600 pt) reaching a menu that no
+/// sizing pass ran for, so the row falls back to its content
+/// width and lets the area shrink around the rows.
+const UNSIZED_OFFER_W: f32 = 480.0;
+
+/// The width one menu row claims, resolved from the width its
+/// parent offers and the row's measured content width. Pure, so
+/// the rule is testable without a Ui; [`menu_row_width`] feeds
+/// it the live values.
+fn resolve_menu_width(offered: f32, content_w: f32, cap: f32, sizing_pass: bool) -> f32 {
+    let content = content_w.clamp(MENU_MIN_W, cap);
+    if sizing_pass || offered > UNSIZED_OFFER_W {
+        return content;
+    }
+    if offered >= content {
+        // The popup already settled on a width (its sizing
+        // pass, or a caller's explicit width): fill it, capped
+        // so a wide sheet's rows stay menu-like.
+        offered.min(MENU_WIDE_MAX_W)
+    } else {
+        // A parent narrower than the content: never overflow
+        // it; the label truncates at the row's edge instead.
+        offered
+    }
+}
+
+fn menu_row_width(ui: &egui::Ui, content_w: f32, cap: f32) -> f32 {
+    resolve_menu_width(ui.available_width(), content_w, cap, ui.is_sizing_pass())
+}
+
+/// The laid-out width of one line of text in the given font,
+/// measured through the painter's own layout so the menu width
+/// tracks the real glyphs, not a per-character estimate.
+fn text_w(ui: &egui::Ui, text: &str, font: FontId) -> f32 {
+    ui.painter().layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE).size().x
+}
+
+/// Paints a row label at `x`, vertically centred in the row,
+/// truncating with an ellipsis when the label is wider than
+/// `max_w` (the native behaviour past a menu's maximum width)
+/// instead of painting past the menu's edge.
+fn paint_row_label(ui: &egui::Ui, rect: egui::Rect, x: f32, max_w: f32, label: &str, color: Rgb) {
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat {
+            font_id: crate::theme::medium(12.0),
+            color: rgb(color),
+            ..Default::default()
+        },
+    );
+    job.wrap =
+        egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Truncate, max_w);
+    let galley = ui.painter().layout_job(job);
+    let y = rect.center().y - galley.size().y / 2.0;
+    ui.painter().galley(egui::pos2(x, y), galley, rgb(color));
+}
+
 /// The sense a menu row allocates with: click normally, hover
 /// only inside a disabled scope, so a menu playing its exit
 /// animation (drawn disabled) can never be clicked through.
 fn menu_sense(ui: &egui::Ui) -> egui::Sense {
-    if ui.is_enabled() {
-        egui::Sense::click()
-    } else {
-        egui::Sense::hover()
-    }
+    if ui.is_enabled() { egui::Sense::click() } else { egui::Sense::hover() }
 }
 
 /// Paints one menu row's hover and pressed wash through the
@@ -78,15 +170,18 @@ pub fn menu_item_text_danger(ui: &mut egui::Ui, t: Tokens, label: &str) -> egui:
 }
 
 fn menu_item_text_row(ui: &mut egui::Ui, t: Tokens, label: &str, danger: bool) -> egui::Response {
-    let width = ui.available_width().max(120.0);
+    // Text inset 16 on the left, the same again on the right.
+    let content_w = 32.0 + text_w(ui, label, crate::theme::medium(12.0));
+    let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 32.0), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
-    ui.painter().text(
-        egui::pos2(rect.left() + 16.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
+    paint_row_label(
+        ui,
+        rect,
+        rect.left() + 16.0,
+        (width - 32.0).max(0.0),
         label,
-        crate::theme::medium(12.0),
-        if danger { rgb(t.danger) } else { rgb(t.text_primary) },
+        if danger { t.danger } else { t.text_primary },
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -115,7 +210,16 @@ pub fn menu_item_stacked(
     title: &str,
     description: &str,
 ) -> egui::Response {
-    let width = ui.available_width().max(120.0);
+    // The content width is the wider of the two unwrapped
+    // lines plus the text insets; past the wide cap the lines
+    // wrap at the row's text width instead of widening it.
+    let content_w = 32.0
+        + text_w(ui, title, crate::theme::medium(13.0)).max(text_w(
+            ui,
+            description,
+            FontId::proportional(12.0),
+        ));
+    let width = menu_row_width(ui, content_w, MENU_WIDE_MAX_W);
     // Title and description wrap at the row's text width:
     // both are sender-controlled (a list message's row text),
     // and an unbounded single line would paint past the
@@ -128,10 +232,8 @@ pub fn menu_item_stacked(
             text.to_owned(),
             egui::TextFormat { font_id: font, color: rgb(color), ..Default::default() },
         );
-        job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-            egui::TextWrapMode::Wrap,
-            text_w,
-        );
+        job.wrap =
+            egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Wrap, text_w);
         job
     };
     let title_galley =
@@ -159,7 +261,11 @@ pub fn menu_item_stacked(
         }
         Some(galley) => {
             let desc_y = rect.top() + 13.0 + title_galley.size().y;
-            ui.painter().galley(egui::pos2(x, rect.top() + 10.0), title_galley, rgb(t.text_primary));
+            ui.painter().galley(
+                egui::pos2(x, rect.top() + 10.0),
+                title_galley,
+                rgb(t.text_primary),
+            );
             ui.painter().galley(egui::pos2(x, desc_y), galley.clone(), rgb(t.text_faint));
         }
     }
@@ -174,7 +280,15 @@ fn menu_item_row(
     hint: Option<&str>,
     danger: bool,
 ) -> egui::Response {
-    let width = ui.available_width().max(120.0);
+    // Label at the 38 pt text inset (past the icon gutter);
+    // a hint rides at the right edge with its own inset, so
+    // the content width reserves the gap between the two.
+    let label_w = text_w(ui, label, crate::theme::medium(12.0));
+    let content_w = match hint {
+        Some(hint) => 38.0 + label_w + 24.0 + text_w(ui, hint, FontId::proportional(12.0)) + 10.0,
+        None => 38.0 + label_w + 16.0,
+    };
+    let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 32.0), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
     if let Some((icon, color)) = icon {
@@ -187,12 +301,19 @@ fn menu_item_row(
             rgb(t.bg_panel),
         );
     }
-    ui.painter().text(
-        egui::pos2(rect.left() + 38.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
+    let label_max_w = match hint {
+        Some(hint) => {
+            (width - 38.0 - 24.0 - text_w(ui, hint, FontId::proportional(12.0)) - 10.0).max(0.0)
+        }
+        None => (width - 38.0 - 16.0).max(0.0),
+    };
+    paint_row_label(
+        ui,
+        rect,
+        rect.left() + 38.0,
+        label_max_w,
         label,
-        crate::theme::medium(12.0),
-        if danger { rgb(t.danger) } else { rgb(t.text_primary) },
+        if danger { t.danger } else { t.text_primary },
     );
     if let Some(hint) = hint {
         ui.painter().text(
@@ -204,4 +325,49 @@ fn menu_item_row(
         );
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MENU_MAX_W, MENU_MIN_W, MENU_WIDE_MAX_W, resolve_menu_width};
+
+    #[test]
+    fn sizing_pass_claims_the_measured_content_width() {
+        // egui's unsized offer (600) must not bind: the row
+        // claims its content, so the popup sizes to the widest
+        // row in the menu.
+        assert_eq!(resolve_menu_width(600.0, 150.0, MENU_MAX_W, true), MENU_MIN_W);
+        assert_eq!(resolve_menu_width(600.0, 230.0, MENU_MAX_W, true), 230.0);
+        assert_eq!(resolve_menu_width(220.0, 230.0, MENU_MAX_W, true), 230.0);
+    }
+
+    #[test]
+    fn long_labels_cap_at_the_native_maximum() {
+        assert_eq!(resolve_menu_width(600.0, 900.0, MENU_MAX_W, true), MENU_MAX_W);
+        assert_eq!(resolve_menu_width(600.0, 900.0, MENU_WIDE_MAX_W, true), MENU_WIDE_MAX_W);
+    }
+
+    #[test]
+    fn settled_menus_fill_their_width_in_full() {
+        // After the sizing pass the popup offers the settled
+        // width: rows fill it so they stay clickable edge to
+        // edge, even rows whose own content is short.
+        assert_eq!(resolve_menu_width(230.0, 120.0, MENU_MAX_W, false), 230.0);
+        // A caller's explicit sheet width is filled the same
+        // way (the stacked rows' 400 pt sheet).
+        assert_eq!(resolve_menu_width(376.0, 120.0, MENU_WIDE_MAX_W, false), 376.0);
+    }
+
+    #[test]
+    fn unsized_areas_fall_back_to_content() {
+        // A hand-rolled area with no sizing pass offers the
+        // 600 pt default on its first frame: content wins, so
+        // the area shrinks around the rows.
+        assert_eq!(resolve_menu_width(600.0, 210.0, MENU_MAX_W, false), 210.0);
+    }
+
+    #[test]
+    fn narrow_parents_are_never_overflowed() {
+        assert_eq!(resolve_menu_width(140.0, 230.0, MENU_MAX_W, false), 140.0);
+    }
 }

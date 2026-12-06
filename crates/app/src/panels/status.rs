@@ -745,7 +745,7 @@ impl App {
             } else {
                 "updates.mute"
             });
-            if ui.button(label).clicked() {
+            if crate::widgets::menu_item_text(ui, t, &label).clicked() {
                 action = FeedRowAction::ToggleMute;
                 ui.close();
             }
@@ -1106,7 +1106,7 @@ impl App {
         let mut action = FeedRowAction::None;
         lrow.response.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
-            if ui.button(label).clicked() {
+            if crate::widgets::menu_item_text(ui, t, &label).clicked() {
                 action = FeedRowAction::ToggleMute;
                 ui.close();
             }
