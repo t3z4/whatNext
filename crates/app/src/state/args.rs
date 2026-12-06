@@ -81,9 +81,6 @@ pub(crate) struct Args {
     /// QA hook (--gallery media|links|docs): open the profile
     /// dock on a gallery section (screenshots).
     pub(crate) gallery: Option<String>,
-    /// QA hooks (--media-hub, --media-hub-search, --media-hub-select):
-    /// open the global media hub overlay (0 closed, 1 open, 2 search, 3 select).
-    pub(crate) media_hub_state: u8,
     /// QA hook (--disappearing): open the profile dock on the
     /// disappearing-messages panel (screenshots).
     pub(crate) disappearing: bool,
@@ -275,7 +272,6 @@ impl Args {
             search: None,
             chat_search: None,
             gallery: None,
-            media_hub_state: 0,
             disappearing: false,
             catalog: false,
             own_business_editor: false,
@@ -574,9 +570,6 @@ impl Args {
                         i += 1;
                     }
                 }
-                "--media-hub" => args.media_hub_state = 1,
-                "--media-hub-search" => args.media_hub_state = 2,
-                "--media-hub-select" => args.media_hub_state = 3,
                 "--stage" => {
                     // Stage a file in the selected chat's
                     // composer (screenshots).
