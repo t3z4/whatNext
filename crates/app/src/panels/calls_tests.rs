@@ -1026,6 +1026,11 @@ fn join_dialog_preview_places_the_join_action_at_the_right() {
             }
             _ => None,
         })
+        // The dialog backdrop scrim spans the whole window, so
+        // it would win "largest rect" by area; skip any rect
+        // that touches a screen edge and keep the largest one
+        // fully inside the window, which is the dialog frame.
+        .filter(|rect| rect.left() > 0.0 && rect.right() < 1180.0)
         .max_by(|a, b| a.area().partial_cmp(&b.area()).unwrap_or(std::cmp::Ordering::Equal))
         .expect("the dialog frame paints around the action");
     assert!(
