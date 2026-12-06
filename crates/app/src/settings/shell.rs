@@ -389,10 +389,10 @@ impl App {
         }
         if self.session.live_mode {
             return self.session.live.as_ref().map_or_else(
-                || "Live account".to_owned(),
+                || crate::i18n::t("settings.live_account"),
                 |s| {
                     if s.account.is_empty() {
-                        "Live account".to_owned()
+                        crate::i18n::t("settings.live_account")
                     } else {
                         s.account.clone()
                     }
