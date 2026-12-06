@@ -219,9 +219,10 @@ pub(crate) struct NewChatContact {
     /// The person's About text, the picker row's second
     /// line (folded to one line; see
     /// `App::ensure_picker_abouts`), when the session's
-    /// About cache holds one (the bulk fetch the picker
-    /// runs on open). Empty when the cache holds none: the
-    /// contact set none, their privacy refuses the lookup,
-    /// or the answer has not landed yet.
+    /// About cache holds one (the per-contact fetch the
+    /// picker runs when a row is shown). Empty when the
+    /// cache holds none: the contact set none, their
+    /// privacy refuses the lookup, or the answer has not
+    /// landed yet.
     pub(crate) about: String,
 }
