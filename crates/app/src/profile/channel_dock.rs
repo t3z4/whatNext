@@ -38,11 +38,7 @@ pub(crate) fn channel_dock_head(
     if let Some(m) = meta {
         if !m.description.is_empty() {
             ui.add_space(SP_3);
-            ui.label(
-                RichText::new(&m.description)
-                    .size(13.0)
-                    .color(rgb(t.text_primary)),
-            );
+            ui.label(RichText::new(&m.description).size(13.0).color(rgb(t.text_primary)));
         }
         let role_note = match m.role {
             backend::LiveChannelRole::Owner => Some(crate::i18n::t("channels.role_owner")),
@@ -175,10 +171,8 @@ pub(crate) fn channel_dock_followers(
     );
     ui.add_space(SP_1);
     for name in &info.follower_names {
-        let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), 40.0),
-            egui::Sense::hover(),
-        );
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 40.0), egui::Sense::hover());
         if !ui.is_rect_visible(rect) {
             continue;
         }
@@ -186,11 +180,8 @@ pub(crate) fn channel_dock_followers(
         let disc = crate::widgets::avatar_color(seed);
         let center = egui::pos2(rect.left() + 20.0, rect.center().y);
         ui.painter().circle_filled(center, 16.0, disc);
-        let initial = name
-            .chars()
-            .next()
-            .map(|c| c.to_uppercase().collect::<String>())
-            .unwrap_or_default();
+        let initial =
+            name.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
         ui.painter().text(
             center,
             egui::Align2::CENTER_CENTER,
@@ -268,63 +259,46 @@ pub(crate) fn channel_dock_actions(
 /// `apply_channel_dock_out` applies after the draw.
 pub(crate) fn draw_channel_dock_body(
     app: &mut App,
-        ui: &mut egui::Ui,
-        t: core::theme::Tokens,
-        chat: &core::model::Chat,
-        media_count: usize,
-        link_count: usize,
-        doc_count: usize,
-        strip_tiles: &[Option<(egui::TextureId, f32)>],
-        intents: &mut ProfileIntents,
-        exiting: bool,
-    ) -> ChannelDockOut {
-        // The dock's channel arm reads the channel's real
-        // metadata (description, follower count, role,
-        // invite) and the info fetch's payload (admin count,
-        // follower sample). The edit form seeds from the
-        // metadata the first time the dock shows this chat;
-        // a later open keeps the draft.
-        let channel_meta = app.channel_meta_for(chat.id);
-        let channel_info = app.session.live.as_ref().and_then(|s| {
-            let jid = s.jids.get(&chat.id)?;
-            s.channel_infos.get(jid).cloned()
-        });
-        crate::channel_admin::seed_channel_edit_form(app, chat.id, channel_meta.as_ref());
-        let mut picks = crate::channel_admin::ChannelAdminPicks::default();
-        let mute_toggle = channel_dock_head(
-            ui,
-            t,
-            chat,
-            channel_meta.as_ref(),
-            exiting,
-        );
-        channel_dock_media(
-            ui,
-            t,
-            media_count + link_count + doc_count,
-            strip_tiles,
-            intents,
-        );
-        let copy_invite = channel_dock_facts(
-            ui,
-            t,
-            channel_meta.as_ref(),
-            channel_info.as_ref(),
-            exiting,
-        );
-        channel_dock_followers(ui, t, channel_info.as_ref());
-        let unfollow = channel_dock_actions(
-            ui,
-            t,
-            chat,
-            channel_meta.as_ref(),
-            &mut app.panels,
-            &mut picks,
-            intents,
-            exiting,
-        );
-        ChannelDockOut { mute_toggle, copy_invite, picks, unfollow }
-    }
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    chat: &core::model::Chat,
+    media_count: usize,
+    link_count: usize,
+    doc_count: usize,
+    strip_tiles: &[Option<(egui::TextureId, f32)>],
+    intents: &mut ProfileIntents,
+    exiting: bool,
+) -> ChannelDockOut {
+    // The dock's channel arm reads the channel's real
+    // metadata (description, follower count, role,
+    // invite) and the info fetch's payload (admin count,
+    // follower sample). The edit form seeds from the
+    // metadata the first time the dock shows this chat;
+    // a later open keeps the draft.
+    let channel_meta = app.channel_meta_for(chat.id);
+    let channel_info = app.session.live.as_ref().and_then(|s| {
+        let jid = s.jids.get(&chat.id)?;
+        s.channel_infos.get(jid).cloned()
+    });
+    crate::channel_admin::seed_channel_edit_form(app, chat.id, channel_meta.as_ref());
+    let mut picks = crate::channel_admin::ChannelAdminPicks::default();
+    let mute_toggle = channel_dock_head(ui, t, chat, channel_meta.as_ref(), exiting);
+    channel_dock_media(ui, t, media_count + link_count + doc_count, strip_tiles, intents);
+    let copy_invite =
+        channel_dock_facts(ui, t, channel_meta.as_ref(), channel_info.as_ref(), exiting);
+    channel_dock_followers(ui, t, channel_info.as_ref());
+    let unfollow = channel_dock_actions(
+        ui,
+        t,
+        chat,
+        channel_meta.as_ref(),
+        &mut app.panels,
+        &mut picks,
+        intents,
+        exiting,
+    );
+    ChannelDockOut { mute_toggle, copy_invite, picks, unfollow }
+}
 
 /// Applies what the channel dock body raised, after the
 /// draw: the mute flip, the copied invite link, the admin
@@ -333,48 +307,45 @@ pub(crate) fn draw_channel_dock_body(
 /// actions park in the confirm modal via the picks.
 pub(crate) fn apply_channel_dock_out(
     app: &mut App,
-        ctx: &egui::Context,
-        chat: &core::model::Chat,
-        out: ChannelDockOut,
-    ) {
-        let channel_meta = app.channel_meta_for(chat.id);
-        if out.mute_toggle {
-            // The channel dock's mute switch: a live channel
-            // mutes through the channel command against the
-            // metadata's state (the header menu's own path);
-            // without live metadata the generic chat action
-            // carries the flip, as the old dock row did.
-            match (&channel_meta, app.live_jid(chat.id)) {
-                (Some(m), Some(jid)) => {
-                    app.send_backend(backend::BackendCommand::SetChannelMuted {
-                        jid,
-                        muted: !m.muted,
-                    });
-                }
-                _ => app.apply_chat_action(chat.id, chat.archived, chat.pinned, !chat.muted),
+    ctx: &egui::Context,
+    chat: &core::model::Chat,
+    out: ChannelDockOut,
+) {
+    let channel_meta = app.channel_meta_for(chat.id);
+    if out.mute_toggle {
+        // The channel dock's mute switch: a live channel
+        // mutes through the channel command against the
+        // metadata's state (the header menu's own path);
+        // without live metadata the generic chat action
+        // carries the flip, as the old dock row did.
+        match (&channel_meta, app.live_jid(chat.id)) {
+            (Some(m), Some(jid)) => {
+                app.send_backend(backend::BackendCommand::SetChannelMuted { jid, muted: !m.muted });
             }
-        }
-        if let Some(url) = out.copy_invite {
-            ctx.copy_text(url);
-            app.shell.notice = Some(Notice::info(crate::i18n::t("profile.link_copied")));
-        }
-        if out.picks.follower_mute.is_some()
-            || out.picks.edit_save
-            || out.picks.picture_pick
-            || out.picks.picture_remove
-            || out.picks.transfer_pick
-            || out.picks.demote_pick
-        {
-            crate::channel_admin::apply_channel_admin_picks(
-                app,
-                chat.id,
-                channel_meta.as_ref(),
-                &out.picks,
-            );
-        }
-        if out.unfollow {
-            app.shell.ui_confirm =
-                Some(UiConfirm::UnfollowChannel { chat_id: chat.id, name: chat.title.clone() });
+            _ => app.apply_chat_action(chat.id, chat.archived, chat.pinned, !chat.muted),
         }
     }
+    if let Some(url) = out.copy_invite {
+        ctx.copy_text(url);
+        app.shell.notice = Some(Notice::info(crate::i18n::t("profile.link_copied")));
+    }
+    if out.picks.follower_mute.is_some()
+        || out.picks.edit_save
+        || out.picks.picture_pick
+        || out.picks.picture_remove
+        || out.picks.transfer_pick
+        || out.picks.demote_pick
+    {
+        crate::channel_admin::apply_channel_admin_picks(
+            app,
+            chat.id,
+            channel_meta.as_ref(),
+            &out.picks,
+        );
+    }
+    if out.unfollow {
+        app.shell.ui_confirm =
+            Some(UiConfirm::UnfollowChannel { chat_id: chat.id, name: chat.title.clone() });
+    }
+}
 
