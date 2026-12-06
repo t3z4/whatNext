@@ -887,6 +887,28 @@ impl App {
                 app.open_message_info(id);
             }
         }
+        if args.viewer_photo {
+            // QA hook: open the media viewer on the open
+            // conversation's first regular photo (the rig
+            // cannot click a bubble's media); a view-once
+            // photo is the fallback so the hook still opens
+            // the viewer in a chat that carries only one.
+            let photo = app
+                .conversation
+                .conversation
+                .iter()
+                .find(|m| {
+                    matches!(&m.kind, core::model::MessageKind::Image { view_once: false, .. })
+                })
+                .or_else(|| {
+                    app.conversation.conversation.iter().find(|m| {
+                        matches!(&m.kind, core::model::MessageKind::Image { .. })
+                    })
+                });
+            if let Some(msg) = photo {
+                app.media.viewing_photo = Some(msg.id);
+            }
+        }
         if args.catalog {
             // QA hook: stage the business catalog open in the
             // profile dock (performed on its first draw).

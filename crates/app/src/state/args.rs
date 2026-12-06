@@ -143,6 +143,9 @@ pub(crate) struct Args {
     /// menu on the open conversation's last message
     /// (screenshots; the rig cannot right-click).
     pub(crate) message_menu: bool,
+    /// QA hook (--viewer-photo): open the media viewer on the
+    /// open conversation's first regular photo (screenshots).
+    pub(crate) viewer_photo: bool,
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
     pub(crate) community: Option<u64>,
@@ -348,6 +351,7 @@ impl Args {
             reaction_picker: false,
             message_info: false,
             message_menu: false,
+            viewer_photo: false,
             community: None,
             create_community: false,
             calls_missed: false,
@@ -750,6 +754,9 @@ impl Args {
                 }
                 "--message-menu" => {
                     args.message_menu = true;
+                }
+                "--viewer-photo" => {
+                    args.viewer_photo = true;
                 }
                 "--disappearing" => {
                     args.disappearing = true;
