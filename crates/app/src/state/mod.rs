@@ -126,6 +126,11 @@ pub(crate) struct Args {
     /// QA hook (--catalog): open the profile dock on the
     /// selected business chat's catalog (screenshots).
     catalog: bool,
+    /// QA hook (--own-business-editor): open Settings on the
+    /// Edit profile panel with the own business profile
+    /// editor open (screenshots; pairs with --fake-backend
+    /// --fake-linked and the fake business fixture).
+    own_business_editor: bool,
     /// QA hook (--stage <path>): stage this file in the
     /// selected chat's composer (screenshots).
     stage: Option<String>,
@@ -230,6 +235,7 @@ impl Args {
             media_hub_state: 0,
             disappearing: false,
             catalog: false,
+            own_business_editor: false,
             stage: None,
             editor: false,
             // Live is the default: an installed copy opens as the
@@ -508,6 +514,9 @@ impl Args {
                 "--catalog" => {
                     args.catalog = true;
                     args.profile = true;
+                }
+                "--own-business-editor" => {
+                    args.own_business_editor = true;
                 }
                 "--header-menu" => {
                     args.header_menu = true;
@@ -1622,6 +1631,199 @@ pub(crate) enum LabelPickerTarget {
     Message(u64, u64),
 }
 
+/// One day's row in the own business profile editor: the
+/// wire day name and mode verbatim, and the open and close
+/// times as `HH:MM` text (used only by `specific_hours`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OwnBusinessDayForm {
+    pub(crate) day: String,
+    pub(crate) mode: String,
+    pub(crate) open: String,
+    pub(crate) close: String,
+}
+
+/// One category row in the own business profile editor:
+/// the profile's own category, kept or removed. New
+/// categories cannot be added: the protocol offers no
+/// category directory to a linked device (see the update
+/// type's docs), so the form only carries the ones the
+/// profile already has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OwnBusinessCategoryForm {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) keep: bool,
+}
+
+/// The own business profile editor's draft: every field
+/// the `UpdateOwnBusinessProfile` delta can carry, seeded
+/// from the fetched own profile. The contract profile has
+/// no business name field (the business's display name is
+/// the account name, edited in the profile form above);
+/// what it carries is description, email, address,
+/// websites, categories and opening hours, and those are
+/// exactly the fields here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OwnBusinessForm {
+    pub(crate) description: String,
+    pub(crate) email: String,
+    pub(crate) address: String,
+    /// Websites, one per line.
+    pub(crate) websites: String,
+    pub(crate) timezone: String,
+    /// Free-text note under the hours (update-only: the
+    /// profile read carries no note, so it starts empty).
+    pub(crate) hours_note: String,
+    pub(crate) categories: Vec<OwnBusinessCategoryForm>,
+    pub(crate) days: Vec<OwnBusinessDayForm>,
+}
+
+/// Formats minutes past midnight as `HH:MM`.
+fn minutes_to_hhmm(minutes: u32) -> String {
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// Parses an `HH:MM` field into minutes past midnight.
+fn hhmm_to_minutes(text: &str) -> Option<u32> {
+    let (h, m) = text.trim().split_once(':')?;
+    let h: u32 = h.trim().parse().ok()?;
+    let m: u32 = m.trim().parse().ok()?;
+    if h > 23 || m > 59 {
+        return None;
+    }
+    Some(h * 60 + m)
+}
+
+impl OwnBusinessForm {
+    /// Seeds the draft from one fetched own profile.
+    pub(crate) fn seed(profile: &backend::LiveBusinessProfile) -> Self {
+        Self {
+            description: profile.description.clone(),
+            email: profile.email.clone().unwrap_or_default(),
+            address: profile.address.clone().unwrap_or_default(),
+            websites: profile.websites.join("\n"),
+            timezone: profile.hours_timezone.clone().unwrap_or_default(),
+            hours_note: String::new(),
+            categories: profile
+                .categories
+                .iter()
+                .map(|c| OwnBusinessCategoryForm {
+                    id: c.id.clone(),
+                    name: c.name.clone(),
+                    keep: true,
+                })
+                .collect(),
+            days: if profile.hours.is_empty() {
+                // No stated hours: seed the week as closed
+                // rows so the user can state hours for the
+                // first time. `build_update` treats an
+                // all-closed seeded week against an empty
+                // profile as unchanged, so the rows alone
+                // never send an hours delta.
+                ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+                    .iter()
+                    .map(|day| OwnBusinessDayForm {
+                        day: (*day).to_owned(),
+                        mode: "closed".to_owned(),
+                        open: String::new(),
+                        close: String::new(),
+                    })
+                    .collect()
+            } else {
+                profile
+                    .hours
+                    .iter()
+                    .map(|d| OwnBusinessDayForm {
+                        day: d.day.clone(),
+                        mode: d.mode.clone(),
+                        open: d.open_minutes.map_or_else(String::new, minutes_to_hhmm),
+                        close: d.close_minutes.map_or_else(String::new, minutes_to_hhmm),
+                    })
+                    .collect()
+            },
+        }
+    }
+
+    /// Builds the save delta against the fetched profile:
+    /// only the fields the draft actually changed are set,
+    /// so a save can never clear a field the form did not
+    /// touch. `Ok(None)` means nothing changed. `Err(())`
+    /// means a `specific_hours` day carries a time that is
+    /// not `HH:MM`; the caller words that for the user.
+    pub(crate) fn build_update(
+        &self,
+        profile: &backend::LiveBusinessProfile,
+    ) -> Result<Option<backend::LiveBusinessProfileUpdate>, ()> {
+        let text_delta = |form: &str, current: Option<&str>| -> Option<Option<String>> {
+            let form = form.trim();
+            let form_opt = if form.is_empty() { None } else { Some(form.to_owned()) };
+            if form_opt.as_deref() == current {
+                None
+            } else {
+                Some(form_opt)
+            }
+        };
+        let description = text_delta(&self.description, Some(profile.description.as_str()));
+        let email = text_delta(&self.email, profile.email.as_deref());
+        let address = text_delta(&self.address, profile.address.as_deref());
+        let websites: Vec<String> =
+            self.websites.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect();
+        let websites = if websites == profile.websites { None } else { Some(websites) };
+        let kept: Vec<String> =
+            self.categories.iter().filter(|c| c.keep).map(|c| c.id.clone()).collect();
+        let current_ids: Vec<String> = profile.categories.iter().map(|c| c.id.clone()).collect();
+        let categories = if kept == current_ids { None } else { Some(kept) };
+        let mut days = Vec::with_capacity(self.days.len());
+        for day in &self.days {
+            let (open, close) = if day.mode == "specific_hours" {
+                (Some(hhmm_to_minutes(&day.open).ok_or(())?), Some(hhmm_to_minutes(&day.close).ok_or(())?))
+            } else {
+                (None, None)
+            };
+            days.push(backend::LiveBusinessDayHours {
+                day: day.day.clone(),
+                mode: day.mode.clone(),
+                open_minutes: open,
+                close_minutes: close,
+            });
+        }
+        let timezone = {
+            let tz = self.timezone.trim();
+            if tz.is_empty() { None } else { Some(tz.to_owned()) }
+        };
+        let days_changed = days != profile.hours
+            && !(profile.hours.is_empty() && days.iter().all(|d| d.mode == "closed"));
+        let hours = if days_changed
+            || timezone != profile.hours_timezone
+            || !self.hours_note.trim().is_empty()
+        {
+            Some(backend::LiveBusinessHoursUpdate {
+                timezone,
+                note: {
+                    let note = self.hours_note.trim();
+                    if note.is_empty() { None } else { Some(note.to_owned()) }
+                },
+                days,
+            })
+        } else {
+            None
+        };
+        let update = backend::LiveBusinessProfileUpdate {
+            description,
+            email,
+            address,
+            websites,
+            categories,
+            hours,
+        };
+        if update == backend::LiveBusinessProfileUpdate::default() {
+            Ok(None)
+        } else {
+            Ok(Some(update))
+        }
+    }
+}
+
 /// Business state (parity P10): synced labels and quick
 /// replies, business profiles and catalogs, and the editors
 /// over them. Live data arrives through the backend's sync
@@ -1710,6 +1912,17 @@ pub(crate) struct BusinessState {
     pub(crate) own_profile_failed: Option<String>,
     /// An own profile fetch is in flight.
     pub(crate) own_profile_fetching: bool,
+    /// The own business profile editor's draft, while the
+    /// editor is open in the Edit profile panel.
+    pub(crate) own_editor: Option<OwnBusinessForm>,
+    /// An own business profile save is in flight.
+    pub(crate) own_saving: bool,
+    /// The own business profile save's failure, in user
+    /// words, shown inside the editor.
+    pub(crate) own_save_failed: Option<String>,
+    /// QA hook (--own-business-editor): stage the editor
+    /// open once the own profile lands (screenshots only).
+    pub(crate) own_editor_qa_open: bool,
     /// Per-session counter for generated label and quick
     /// reply ids.
     pub(crate) id_counter: u64,
@@ -1746,6 +1959,10 @@ impl BusinessState {
             own_profile: None,
             own_profile_failed: None,
             own_profile_fetching: false,
+            own_editor: None,
+            own_saving: false,
+            own_save_failed: None,
+            own_editor_qa_open: false,
             id_counter: 0,
         }
     }
@@ -2746,7 +2963,7 @@ impl App {
                 profile_starred: args.dock_starred,
                 profile_chat_lock: args.chat_lock,
                 my_profile: crate::profile::MyProfileState::default(),
-                my_profile_open: false,
+                my_profile_open: args.own_business_editor,
                 joined_community_groups: std::collections::HashSet::new(),
                 community_desc_expanded: None,
                 communities_expanded: std::collections::HashSet::new(),
@@ -3042,6 +3259,12 @@ impl App {
             // QA hook: stage the business catalog open in the
             // profile dock (performed on its first draw).
             app.panels.business.catalog_qa_open = true;
+        }
+        if args.own_business_editor {
+            // QA hook: stage the own business profile editor
+            // open inside the Edit profile panel (performed
+            // once the own profile fetch lands).
+            app.panels.business.own_editor_qa_open = true;
         }
         if let Some(section) = &args.gallery {
             // QA hook: open the profile dock on a gallery section.
