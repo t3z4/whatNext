@@ -101,6 +101,165 @@ fn receipt_state_row(
     });
 }
 
+/// The message-info receipt sections (Read by / Played by /
+/// Delivered to, then the message-level status rows) for the
+/// centred message-info popup. Returns whether anything was
+/// painted, so the caller knows whether the delivery fallback
+/// is still owed.
+
+/// The message-info popup header: the title row with its
+/// close button, then the message itself as a mini bubble,
+/// the way the native popup heads the info with the message
+/// it describes. Sets `close` when the button is clicked.
+fn message_info_header(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    msg: &Message,
+    close: &mut bool,
+) {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(crate::i18n::t("menu.message_info"))
+                .font(crate::theme::semibold(15.0))
+                .color(rgb(t.text_primary)),
+        );
+        ui.with_layout(
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                if crate::widgets::icon_button(
+                    ui,
+                    t,
+                    crate::icons::Icon::X,
+                    24.0,
+                    &crate::i18n::t("common.close"),
+                    None,
+                )
+                .clicked()
+                {
+                    *close = true;
+                }
+            },
+        );
+    });
+    ui.add_space(SP_2);
+    // The message preview: the message
+    // itself as a mini bubble, the way the
+    // native popup heads the info with the
+    // message it describes.
+    egui::Frame::new()
+        .fill(rgb(t.bubble_out))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(msg.preview_text())
+                    .size(13.0)
+                    .color(rgb(t.text_primary)),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                ui.label(
+                    RichText::new(msg.time.clone())
+                        .size(11.0)
+                        .color(rgb(t.text_faint)),
+                );
+            });
+        });
+    ui.add_space(SP_2);
+}
+
+fn message_info_receipt_sections(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    sections: &MessageInfoSections,
+) -> bool {
+    let mut any_section = false;
+        for (key, rows, icon, color) in [
+            ("menu.read_by", &sections.read_by, crate::icons::Icon::DoneAll, t.tick_read),
+            ("menu.played_by", &sections.played_by, crate::icons::Icon::Play, t.text_faint),
+            ("menu.delivered_to", &sections.delivered_to, crate::icons::Icon::DoneAll, t.text_faint),
+        ] {
+            if rows.is_empty() {
+                continue;
+            }
+            any_section = true;
+            ui.label(
+                RichText::new(crate::i18n::t(key))
+                    .size(12.0)
+                    .strong()
+                    .color(rgb(t.text_secondary)),
+            );
+            ui.add_space(SP_1);
+            for row in rows {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(row.label.clone()).size(13.0).color(rgb(t.text_primary)));
+                        ui.label(RichText::new(row.at.clone()).size(11.0).color(rgb(t.text_faint)));
+                    });
+                    let _ = (icon, color);
+                });
+                ui.add_space(SP_1);
+            }
+            ui.add_space(SP_2);
+        }
+        if !sections.status.is_empty() {
+            any_section = true;
+            for (kind, at) in &sections.status {
+                let (icon, color, word) = match kind {
+                    backend::ReceiptKind::Sent => (crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")),
+                    backend::ReceiptKind::Delivered => (crate::icons::Icon::DoneAll, t.text_faint, crate::i18n::t("menu.status_delivered")),
+                    backend::ReceiptKind::Read | backend::ReceiptKind::ReadSelf => {
+                        (crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read"))
+                    }
+                    backend::ReceiptKind::Played | backend::ReceiptKind::PlayedSelf => {
+                        (crate::icons::Icon::Play, t.text_faint, crate::i18n::t("menu.status_played"))
+                    }
+                };
+                receipt_state_row(ui, t, icon, color, &format!("{word} \u{b7} {at}"));
+            }
+            ui.add_space(SP_1);
+        }
+    any_section
+}
+
+/// The message-info fallback: when no receipt sections exist,
+/// the delivery state of the message itself as a single row
+/// (or the live-only note when even that is unknown).
+fn message_info_delivery_fallback(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    msg: &Message,
+) {
+            let state = match msg.delivery {
+                Some(core::model::Delivery::Failed) => {
+                    Some((crate::icons::Icon::X, t.danger, crate::i18n::t("menu.status_failed")))
+                }
+                Some(core::model::Delivery::Sending) => {
+                    Some((crate::icons::Icon::Schedule, t.text_faint, crate::i18n::t("menu.status_sending")))
+                }
+                Some(core::model::Delivery::Sent) => {
+                    Some((crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")))
+                }
+                Some(core::model::Delivery::Delivered) => {
+                    Some((crate::icons::Icon::DoneAll, t.text_faint, crate::i18n::t("menu.status_delivered")))
+                }
+                Some(core::model::Delivery::Read) => {
+                    Some((crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read")))
+                }
+                None => None,
+            };
+            match state {
+                Some((icon, color, word)) => receipt_state_row(ui, t, icon, color, &word),
+                None => {
+                    ui.label(RichText::new("-").size(12.0).color(rgb(t.text_secondary)));
+                }
+            }
+            ui.label(
+                RichText::new(crate::i18n::t("menu.message_info_live_only"))
+                    .size(12.0)
+                    .color(rgb(t.text_faint)),
+            );
+}
+
 /// One per-person row of a message-info section: who, and
 /// the receipt's formatted time.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1254,136 +1413,18 @@ MenuChoice::ListPick { .. } => {
                 show_popup(frame, t, ui, |ui| {
                     ui.set_width(272.0);
                     ui.add_enabled_ui(!exiting, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(crate::i18n::t("menu.message_info"))
-                                    .font(crate::theme::semibold(15.0))
-                                    .color(rgb(t.text_primary)),
-                            );
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if crate::widgets::icon_button(
-                                        ui,
-                                        t,
-                                        crate::icons::Icon::X,
-                                        24.0,
-                                        &crate::i18n::t("common.close"),
-                                        None,
-                                    )
-                                    .clicked()
-                                    {
-                                        close = true;
-                                    }
-                                },
-                            );
-                        });
-                        ui.add_space(SP_2);
-                        // The message preview: the message
-                        // itself as a mini bubble, the way the
-                        // native popup heads the info with the
-                        // message it describes.
-                        egui::Frame::new()
-                            .fill(rgb(t.bubble_out))
-                            .corner_radius(CornerRadius::same(8))
-                            .inner_margin(Margin::symmetric(10, 8))
-                            .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new(msg.preview_text())
-                                        .size(13.0)
-                                        .color(rgb(t.text_primary)),
-                                );
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                                    ui.label(
-                                        RichText::new(msg.time.clone())
-                                            .size(11.0)
-                                            .color(rgb(t.text_faint)),
-                                    );
-                                });
-                            });
-                        ui.add_space(SP_2);
+                        message_info_header(ui, t, &msg, &mut close);
                         crate::widgets::show_scroll_area(
                             ui,
                             "message_info_scroll",
                             egui::ScrollArea::vertical().max_height(300.0),
                             |ui| {
                                 let mut any_section = false;
-                for (key, rows, icon, color) in [
-                    ("menu.read_by", &sections.read_by, crate::icons::Icon::DoneAll, t.tick_read),
-                    ("menu.played_by", &sections.played_by, crate::icons::Icon::Play, t.text_faint),
-                    ("menu.delivered_to", &sections.delivered_to, crate::icons::Icon::DoneAll, t.text_faint),
-                ] {
-                    if rows.is_empty() {
-                        continue;
-                    }
-                    any_section = true;
-                    ui.label(
-                        RichText::new(crate::i18n::t(key))
-                            .size(12.0)
-                            .strong()
-                            .color(rgb(t.text_secondary)),
-                    );
-                    ui.add_space(SP_1);
-                    for row in rows {
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(row.label.clone()).size(13.0).color(rgb(t.text_primary)));
-                                ui.label(RichText::new(row.at.clone()).size(11.0).color(rgb(t.text_faint)));
-                            });
-                            let _ = (icon, color);
-                        });
-                        ui.add_space(SP_1);
-                    }
-                    ui.add_space(SP_2);
-                }
-                if !sections.status.is_empty() {
-                    any_section = true;
-                    for (kind, at) in &sections.status {
-                        let (icon, color, word) = match kind {
-                            backend::ReceiptKind::Sent => (crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")),
-                            backend::ReceiptKind::Delivered => (crate::icons::Icon::DoneAll, t.text_faint, crate::i18n::t("menu.status_delivered")),
-                            backend::ReceiptKind::Read | backend::ReceiptKind::ReadSelf => {
-                                (crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read"))
-                            }
-                            backend::ReceiptKind::Played | backend::ReceiptKind::PlayedSelf => {
-                                (crate::icons::Icon::Play, t.text_faint, crate::i18n::t("menu.status_played"))
-                            }
-                        };
-                        receipt_state_row(ui, t, icon, color, &format!("{word} \u{b7} {at}"));
-                    }
-                    ui.add_space(SP_1);
-                }
-                if !any_section {
-                    let state = match msg.delivery {
-                        Some(core::model::Delivery::Failed) => {
-                            Some((crate::icons::Icon::X, t.danger, crate::i18n::t("menu.status_failed")))
-                        }
-                        Some(core::model::Delivery::Sending) => {
-                            Some((crate::icons::Icon::Schedule, t.text_faint, crate::i18n::t("menu.status_sending")))
-                        }
-                        Some(core::model::Delivery::Sent) => {
-                            Some((crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")))
-                        }
-                        Some(core::model::Delivery::Delivered) => {
-                            Some((crate::icons::Icon::DoneAll, t.text_faint, crate::i18n::t("menu.status_delivered")))
-                        }
-                        Some(core::model::Delivery::Read) => {
-                            Some((crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read")))
-                        }
-                        None => None,
-                    };
-                    match state {
-                        Some((icon, color, word)) => receipt_state_row(ui, t, icon, color, &word),
-                        None => {
-                            ui.label(RichText::new("-").size(12.0).color(rgb(t.text_secondary)));
-                        }
-                    }
-                    ui.label(
-                        RichText::new(crate::i18n::t("menu.message_info_live_only"))
-                            .size(12.0)
-                            .color(rgb(t.text_faint)),
-                    );
-                }
+                                let any_section =
+                                    message_info_receipt_sections(ui, t, &sections);
+                                if !any_section {
+                                    message_info_delivery_fallback(ui, t, &msg);
+                                }
                             },
                         );
                     });
