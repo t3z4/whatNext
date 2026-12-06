@@ -537,8 +537,6 @@ impl App {
                 lock_form_error: None,
                 synced_sticker_favorites: std::collections::HashSet::new(),
                 synced_recent_sticker_removals: std::collections::HashMap::new(),
-                zip_gather: None,
-                zip_export_rx: None,
                 session_communities: Vec::new(),
                 participating_communities: Vec::new(),
                 participating_loaded: false,
@@ -553,7 +551,6 @@ impl App {
                 pending_notifications: Vec::new(),
                 event_queue: std::collections::VecDeque::new(),
                 event_batch: crate::live::EventBatch::default(),
-                export_rx: None,
             },
             services: Services {
                 egui_ctx: Some(egui_ctx.clone()),

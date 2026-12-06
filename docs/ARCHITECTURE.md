@@ -30,8 +30,8 @@ Per-feature status lives in `docs/FEATURE-MATRIX.md`.
 │  │              backend.
 │  ├─ macos-url/  macOS delivery of clicked whatNext:// links
 │  │              to the running app (Apple Events).
-│  ├─ features/   One crate per native feature (export-chat,
-│  │              stickers). Compiled in, always present;
+│  ├─ features/   One crate per native feature (stickers).
+│  │              Compiled in, always present;
 │  │              there is no plugin system.
 │  └─ app/        The egui binary (bin name: whatNext). Screens,
 │                  live session wiring, demo data. Conversation,

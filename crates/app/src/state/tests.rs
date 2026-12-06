@@ -136,7 +136,7 @@ fn panicking_feature_callback_is_contained_not_fatal() {
     // launch defaults to live mode (see Args::parse).
     args.live = false;
     let mut app = App::new(args, &ctx);
-    let result: Option<()> = app.guard_feature("export-chat", |_| panic!("feature blew up"));
+    let result: Option<()> = app.guard_feature("stickers", |_| panic!("feature blew up"));
     assert!(result.is_none(), "no value crosses a caught panic");
     let notice = app.notice_str().unwrap_or_default().to_owned();
     assert!(notice.contains("crashed"), "notice explains: {notice}");

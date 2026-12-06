@@ -25,7 +25,7 @@ and the client crates never draw anything.
 | `crates/store` | The app's own chat archive on SQLite, with versioned migrations. |
 | `crates/camera` | Camera capture for video calls, one module per platform behind a single `Camera` API. |
 | `crates/macos-url` | macOS delivery of clicked `whatNext://` links to the running app (Apple Events; macOS does not pass them in argv). |
-| `crates/features/*` | One crate per native feature: `export-chat`, `stickers`. Every feature is compiled in and always present; there is no plugin system and there are no feature switches. Quick replies are not a feature crate: the synced set lives in the store (`crates/store/src/chats.rs`) and is applied by the live business sync and the composer. |
+| `crates/features/*` | One crate per native feature: `stickers`. Every feature is compiled in and always present; there is no plugin system and there are no feature switches. Quick replies are not a feature crate: the synced set lives in the store (`crates/store/src/chats.rs`) and is applied by the live business sync and the composer. |
 
 ### Frontend
 

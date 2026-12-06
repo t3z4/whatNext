@@ -43,8 +43,6 @@
 "conversation.mute_always" = "Senyapkan selalu"
 "conversation.mark_unread" = "Tandai sebagai belum dibaca"
 "conversation.mark_read" = "Tandai sebagai sudah dibaca"
-"chat.export_markdown" = "Ekspor sebagai Markdown"
-"chat.export_zip" = "Ekspor sebagai ZIP dengan media"
 "chat.clear_title" = "Bersihkan pesan di chat ini?"
 "chat.clear_confirm" = "Bersihkan chat"
 "chat.keep_starred" = "Pertahankan pesan berbintang"
