@@ -58,9 +58,16 @@ pub(crate) fn load_archive_snapshot(store: store::Store) -> ArchiveLoad {
         }
     }
     // The Calls panel's live history rides the same snapshot:
-    // it was read from the same archive at the same point as
-    // the chats, and its read has always failed silently, so
-    // an error here yields an empty list, not a problem entry.
-    let call_records = store.call_history().unwrap_or_default();
+    // it is read from the same archive at the same point as
+    // the chats, and a failed read records a problem like
+    // every other section above, so an empty Calls panel
+    // after a restart says why instead of failing silently.
+    let call_records = match store.call_history() {
+        Ok(records) => records,
+        Err(e) => {
+            problems.push(format!("the saved call history ({e})"));
+            Vec::new()
+        }
+    };
     ArchiveLoad { store, avatars, chats, messages, call_records, problems }
 }
