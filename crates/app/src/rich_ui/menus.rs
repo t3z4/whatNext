@@ -3724,7 +3724,16 @@ mod tests {
             crate::state::NewChatStep::GroupParticipants,
             "the click lands on the participant picker page"
         );
-        let settled = run_new_chat(&mut app, &ctx, 0.25);
+        // The drill into the participant page runs the
+        // panel slide at its stated span (300 ms), so the
+        // settled frame must come after it completes:
+        // with no motion setting left to make it instant,
+        // the frame right after the click is still
+        // mid-slide.
+        let mut settled = run_new_chat(&mut app, &ctx, 0.30);
+        for t in [0.40, 0.50, 0.55, 0.60] {
+            settled = run_new_chat(&mut app, &ctx, t);
+        }
         assert!(
             frame_has_text(&settled, "Add participants"),
             "the participant picker page paints its title"
