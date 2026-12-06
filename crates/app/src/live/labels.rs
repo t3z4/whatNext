@@ -55,10 +55,12 @@ pub(crate) fn masked_identifier(jid: &str) -> String {
 /// unless it is only the server-masked phone form, which is a
 /// placeholder and not a name; next, a name this session
 /// already knows for the JID (see `known_person_names`); last,
-/// for a phone-number JID the full formatted number (the
-/// label the official client gives an unsaved contact), and
-/// for a LID the masked identifier, since no number for it is
-/// known anywhere.
+/// for a phone-number JID with a plausible subscriber number
+/// the full formatted number (the label the official client
+/// gives an unsaved contact), and for a LID the masked
+/// identifier, since no number for it is known anywhere. A
+/// phone-server user part too short to be a number (a system
+/// address) takes the masked path too, never a fake `+0`.
 #[must_use]
 pub(crate) fn resolve_person_label(
     backend_name: &str,
@@ -72,7 +74,7 @@ pub(crate) fn resolve_person_label(
     if let Some(name) = known.get(jid).filter(|n| !is_server_masked_phone(n)) {
         return (name.clone(), true);
     }
-    if jid.ends_with("@s.whatsapp.net") {
+    if jid.ends_with("@s.whatsapp.net") && is_plausible_phone_user(jid_user_part(jid)) {
         return (format!("+{}", jid_user_part(jid)), false);
     }
     (masked_identifier(jid), false)
@@ -82,9 +84,13 @@ pub(crate) fn resolve_person_label(
 /// formatted number for a phone-number JID (the label the
 /// official client gives an unsaved contact), the masked
 /// identifier for a LID, whose number is not known anywhere.
+/// A phone-server user part too short to be a subscriber
+/// number (a system address) is never formatted as a number:
+/// it takes the masked path like any other non-number
+/// identifier.
 #[must_use]
 pub(crate) fn fallback_person_label(jid: &str) -> String {
-    if jid.ends_with("@s.whatsapp.net") {
+    if jid.ends_with("@s.whatsapp.net") && is_plausible_phone_user(jid_user_part(jid)) {
         format!("+{}", jid_user_part(jid))
     } else {
         masked_identifier(jid)
@@ -99,7 +105,7 @@ pub(crate) fn fallback_person_label(jid: &str) -> String {
 /// WhatsApp hides numbers in LID-mode groups.
 #[must_use]
 pub(crate) fn member_detail(jid: &str, named: bool) -> Option<String> {
-    if named && jid.ends_with("@s.whatsapp.net") {
+    if named && jid.ends_with("@s.whatsapp.net") && is_plausible_phone_user(jid_user_part(jid)) {
         Some(format!("+{}", jid_user_part(jid)))
     } else {
         None
@@ -193,5 +199,37 @@ pub(crate) fn privacy_value_label(value: &str) -> String {
         "off" => "Off".to_owned(),
         "on_standard" => "Standard".to_owned(),
         other => other.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    /// A system address on the phone-number server is never
+    /// labelled as a phone number: the label paths fall
+    /// through to the masked identifier instead of minting
+    /// `+0`, and a named system contact carries no number
+    /// detail line.
+    #[test]
+    fn system_address_never_labels_as_plus_zero() {
+        let known: HashMap<String, String> = HashMap::new();
+        let (label, named) = resolve_person_label("", "0@s.whatsapp.net", &known);
+        assert_ne!(label, "+0");
+        assert!(!named);
+        assert_eq!(fallback_person_label("0@s.whatsapp.net"), "0");
+        assert_eq!(member_detail("0@s.whatsapp.net", true), None);
+    }
+
+    /// The gate keeps the ordinary case: an unsaved contact
+    /// on a real number still labels as its full number.
+    #[test]
+    fn real_number_still_labels_as_its_number() {
+        assert_eq!(fallback_person_label("6281234567890@s.whatsapp.net"), "+6281234567890");
+        assert_eq!(
+            member_detail("6281234567890@s.whatsapp.net", true),
+            Some("+6281234567890".to_owned())
+        );
     }
 }

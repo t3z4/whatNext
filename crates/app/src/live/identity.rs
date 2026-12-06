@@ -98,11 +98,37 @@ pub(crate) fn is_server_masked_phone(text: &str) -> bool {
     digits >= 4 && masks >= 3
 }
 
+/// Whether a JID user part is a plausible phone number:
+/// digits only, in the E.164 length range. The floor every
+/// phone-formatting arm must share with the masking arms
+/// (which already refuse shorter digit strings): a shorter
+/// user part on a phone-number server is a system address,
+/// not a subscriber number, and formatting it as `+{user}`
+/// mints a fake number (`0` became the chat title `+0`).
+pub(crate) fn is_plausible_phone_user(user: &str) -> bool {
+    (7..=15).contains(&user.len()) && user.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Whether a display string is a formatted but implausible
+/// phone label: a `+` followed by one to six digits and
+/// nothing else. It is the poisoned state the unguarded
+/// formatting arms produced from system addresses (`+0`):
+/// not a name and not a number, and a healable placeholder
+/// exactly like the raw and masked forms. A real formatted
+/// number has at least seven digits after the `+` (see
+/// [`is_formatted_phone`]).
+pub(crate) fn is_bogus_phone_label(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('+') else {
+        return false;
+    };
+    !rest.is_empty() && rest.len() < 7 && rest.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// Whether a display string is an unresolved identifier in
-/// either form, raw or masked: not a name, and a state identity
-/// healing may replace.
+/// any form, raw, masked or bogus-formatted: not a name, and
+/// a state identity healing may replace.
 pub(crate) fn is_unresolved_identifier(text: &str) -> bool {
-    is_raw_identifier(text) || is_masked_identifier(text)
+    is_raw_identifier(text) || is_masked_identifier(text) || is_bogus_phone_label(text)
 }
 
 /// Whether a display string is a formatted phone number (a plus
@@ -155,5 +181,36 @@ pub(crate) fn human_error(message: &str) -> String {
         "That group could not be found. It may have been deleted or the link revoked.".to_owned()
     } else {
         message.trim().to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bogus formatted label a system address produced
+    /// (`+0`) is an unresolved placeholder like the raw and
+    /// masked forms, so app-side healing may replace it; a
+    /// real formatted number and a real name are resolved.
+    #[test]
+    fn bogus_phone_label_is_unresolved() {
+        assert!(is_unresolved_identifier("+0"));
+        assert!(is_unresolved_identifier("+12345"));
+        assert!(!is_unresolved_identifier("+6281234567890"));
+        assert!(!is_unresolved_identifier("WhatsApp"));
+    }
+
+    /// The plausibility floor is the masking floor: seven
+    /// digits minimum, the E.164 maximum of fifteen above,
+    /// digits only. A longer digit string is an opaque
+    /// identifier (a LID's shape), never a number.
+    #[test]
+    fn plausibility_floor_matches_the_masking_floor() {
+        assert!(!is_plausible_phone_user("0"));
+        assert!(!is_plausible_phone_user("123456"));
+        assert!(is_plausible_phone_user("1234567"));
+        assert!(is_plausible_phone_user("6281234567890"));
+        assert!(!is_plausible_phone_user("2717073486665412345"));
+        assert!(!is_plausible_phone_user("62 8123"));
     }
 }
