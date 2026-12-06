@@ -12,8 +12,12 @@ use eframe::egui::{self, RichText, Sense, Vec2};
 /// the resolved chat's title when the creator's JID belongs
 /// to a chat (a title that is itself a raw address does not
 /// count as a name), otherwise the creator's number alone
-/// when the JID's local part is one, otherwise the generic
-/// unknown label. A raw JID is never the displayed name.
+/// when the JID is a phone address whose local part is one,
+/// otherwise the generic unknown label. A raw JID is never
+/// the displayed name: the number fallback belongs to phone
+/// addresses only, so a numeric LID or group id (an opaque
+/// identifier, not a phone number) falls back to the unknown
+/// label instead of displaying verbatim.
 pub(crate) fn link_creator_name(chat: Option<&Chat>, creator_jid: &str) -> String {
     if let Some(chat) = chat {
         let title = chat.title.trim();
@@ -21,8 +25,11 @@ pub(crate) fn link_creator_name(chat: Option<&Chat>, creator_jid: &str) -> Strin
             return title.to_owned();
         }
     }
-    let local = creator_jid.split('@').next().unwrap_or_default();
-    if !local.is_empty() && local.bytes().all(|b| b.is_ascii_digit() || b == b'+') {
+    let (local, domain) = creator_jid.split_once('@').unwrap_or((creator_jid, ""));
+    if domain == "s.whatsapp.net"
+        && !local.is_empty()
+        && local.bytes().all(|b| b.is_ascii_digit() || b == b'+')
+    {
         return local.to_owned();
     }
     crate::i18n::t("call.unknown")
@@ -289,7 +296,13 @@ pub(super) fn draw_link_join_dialog(app: &mut crate::state::App, ctx: &egui::Con
                     app.calls.link_error = None;
                 }
             }
-            if pasted && has_input && !busy {
+            // The paste decision reads the field's
+            // post-paint text, not the pre-paint snapshot:
+            // a paste into the empty field only becomes
+            // visible once the field has painted, and the
+            // Paste event exists for this frame alone.
+            let has_input_now = !app.calls.link_input.trim().is_empty();
+            if pasted && has_input_now && !busy {
                 resolve = true;
             }
             if field.submit {

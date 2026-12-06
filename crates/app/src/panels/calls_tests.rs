@@ -909,6 +909,16 @@ fn link_creator_name_uses_the_resolved_name_or_the_number_never_the_jid() {
         crate::i18n::t("call.unknown"),
         "a non-number identifier falls back to the unknown label"
     );
+    assert_eq!(
+        super::link_creator_name(None, "123456789012345@lid"),
+        crate::i18n::t("call.unknown"),
+        "a numeric LID is an opaque identifier, not a phone number: the raw id must not surface"
+    );
+    assert_eq!(
+        super::link_creator_name(None, "120363000000000002@g.us"),
+        crate::i18n::t("call.unknown"),
+        "a numeric group id is not a phone number either: the raw id must not surface"
+    );
 }
 
 /// Drives the join dialog alone for a few frames and returns
@@ -957,6 +967,15 @@ fn join_dialog_preview_shows_the_creator_and_one_join_action() {
     let shapes = drive_join_dialog(&mut app, &ctx);
     assert!(frame_carries_text(&shapes, "Mike Johnson"), "the creator's resolved name paints");
     assert!(frame_carries_text(&shapes, "Join call"), "the single primary action paints");
+    assert!(frame_carries_text(&shapes, "Video call link"), "the call kind line paints");
+    let join_actions = shapes
+        .iter()
+        .filter(|clipped| match &clipped.shape {
+            eframe::egui::Shape::Text(text) => text.galley.job.text == "Join call",
+            _ => false,
+        })
+        .count();
+    assert_eq!(join_actions, 1, "exactly one Join action paints, not a second one beside it");
     assert!(
         frame_carries_text(&shapes, "The host will need to let you in."),
         "the waiting-room note paints"
@@ -985,6 +1004,78 @@ fn join_dialog_failed_resolution_shows_the_inline_error() {
         "the inline error paints in the dialog"
     );
     assert!(!frame_carries_text(&shapes, "Join call"), "no join is offered for a bad link");
+}
+
+/// Drives the join dialog for a single frame carrying the
+/// given raw events, and returns that frame's shapes.
+fn drive_join_dialog_frame(
+    app: &mut App,
+    ctx: &eframe::egui::Context,
+    events: Vec<eframe::egui::Event>,
+) -> Vec<eframe::egui::epaint::ClippedShape> {
+    let input = eframe::egui::RawInput {
+        screen_rect: Some(eframe::egui::Rect::from_min_size(
+            eframe::egui::Pos2::ZERO,
+            eframe::egui::Vec2::new(1180.0, 760.0),
+        )),
+        time: Some(1.0),
+        events,
+        ..Default::default()
+    };
+    let mut out = ctx.run_ui(input, |ctx| {
+        app.draw_link_dialogs(ctx);
+    });
+    out.textures_delta.clear();
+    out.shapes
+}
+
+/// Pasting a link into the empty entry field resolves it at
+/// once: the paste lands in the field and a PreviewCallLink
+/// command leaves in the same frame, with no Enter press in
+/// between. Regression: the paste decision once read the
+/// field's pre-paint text, so a paste into the empty field
+/// (the normal entry state) never dispatched at all.
+#[test]
+fn join_dialog_paste_into_the_empty_field_dispatches_a_resolution() {
+    let ctx = eframe::egui::Context::default();
+    let (mut app, cmd_rx) = fake_call_app(&ctx);
+    app.calls.link_join_open = true;
+    let shapes = drive_join_dialog(&mut app, &ctx);
+    let hint = shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            eframe::egui::Shape::Text(text) if text.galley.job.text == "Paste a call link" => {
+                Some(text.pos)
+            }
+            _ => None,
+        })
+        .expect("the entry field paints its paste hint");
+    let at = hint + eframe::egui::Vec2::new(24.0, 8.0);
+    let button = |pressed: bool| eframe::egui::Event::PointerButton {
+        pos: at,
+        button: eframe::egui::PointerButton::Primary,
+        pressed,
+        modifiers: eframe::egui::Modifiers::default(),
+    };
+    drive_join_dialog_frame(&mut app, &ctx, vec![eframe::egui::Event::PointerMoved(at)]);
+    drive_join_dialog_frame(&mut app, &ctx, vec![button(true)]);
+    drive_join_dialog_frame(&mut app, &ctx, vec![button(false)]);
+    let pasted = "https://call.whatsapp.com/video/fake-link-1622".to_owned();
+    drive_join_dialog_frame(&mut app, &ctx, vec![eframe::egui::Event::Paste(pasted)]);
+    assert_eq!(
+        app.calls.link_input, "https://call.whatsapp.com/video/fake-link-1622",
+        "the paste lands in the field"
+    );
+    let sent: Vec<backend::BackendCommand> = cmd_rx.try_iter().collect();
+    assert!(
+        sent.iter().any(|cmd| matches!(
+            cmd,
+            backend::BackendCommand::PreviewCallLink { link }
+                if link == "https://call.whatsapp.com/video/fake-link-1622"
+        )),
+        "the paste dispatches a resolution for the pasted link: {sent:?}"
+    );
+    assert!(app.calls.link_busy, "the dispatched resolution arms the busy flag");
 }
 
 /// The entry state paints the field alone: no Preview
