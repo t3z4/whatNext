@@ -50,7 +50,8 @@ pub(super) fn try_apply(
             // any other chat the resend gesture stays on the
             // message itself, and the banner carries no action.
             let mut notice = Notice::error(send_failure_message(failure));
-            if let Some(id) = failed_id.filter(|_| app.chatlist.selected_chat == jid_id(&chat_jid)) {
+            if let Some(id) = failed_id.filter(|_| app.chatlist.selected_chat == jid_id(&chat_jid))
+            {
                 notice = notice.with_action(crate::state::NoticeAction::ResendFailedMessage(id));
             }
             app.shell.notice = Some(notice);

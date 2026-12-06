@@ -540,8 +540,11 @@ impl App {
             .fixed_pos(Pos2::ZERO)
             .show(root.ctx(), |ui| {
                 let resp = ui.allocate_rect(area, egui::Sense::click());
-                ui.painter()
-                    .rect_filled(area, CornerRadius::ZERO, crate::theme::modal_backdrop(t, det_p));
+                ui.painter().rect_filled(
+                    area,
+                    CornerRadius::ZERO,
+                    crate::theme::modal_backdrop(t, det_p),
+                );
                 if resp.clicked() && !exiting {
                     close = true;
                 }
@@ -745,8 +748,8 @@ mod tests {
         let ctx = egui::Context::default();
         let mut app = demo_app(&ctx);
         let mut notice = Notice::info("Link copied.");
-        notice.created_at =
-            std::time::Instant::now() - (crate::state::NOTICE_INFO_TTL + std::time::Duration::from_secs(1));
+        notice.created_at = std::time::Instant::now()
+            - (crate::state::NOTICE_INFO_TTL + std::time::Duration::from_secs(1));
         app.shell.notice = Some(notice);
         draw_banners_frame(&mut app, &ctx);
         assert_eq!(app.shell.notice, None, "the expired notice cleared itself");
