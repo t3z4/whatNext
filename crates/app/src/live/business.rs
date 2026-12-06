@@ -708,6 +708,7 @@ impl crate::state::App {
                 loading: false,
                 failed: None,
                 collections: None,
+                collections_failed: None,
                 collections_loading: false,
                 landed: false,
             }
@@ -737,6 +738,7 @@ impl crate::state::App {
                 loading: false,
                 failed: None,
                 collections: None,
+                collections_failed: None,
                 collections_loading: false,
                 landed: false,
             }
@@ -758,16 +760,18 @@ impl crate::state::App {
                 loading: false,
                 failed: None,
                 collections: None,
+                collections_failed: None,
                 collections_loading: false,
                 landed: false,
             }
         });
         state.collections = Some(collections);
+        state.collections_failed = None;
         state.collections_loading = false;
     }
 
     /// Records one collections failure.
-    pub(super) fn apply_collections_fetch_failed(&mut self, chat_jid: String, _message: String) {
+    pub(super) fn apply_collections_fetch_failed(&mut self, chat_jid: String, message: String) {
         // Same rule as the catalog failure: the
         // entry is created here too, or a collections failure
         // landing before any success is dropped.
@@ -778,11 +782,13 @@ impl crate::state::App {
                 loading: false,
                 failed: None,
                 collections: None,
+                collections_failed: None,
                 collections_loading: false,
                 landed: false,
             }
         });
         state.collections_loading = false;
+        state.collections_failed = Some(message);
     }
 
     /// Ensures one product image is on its way, called by the

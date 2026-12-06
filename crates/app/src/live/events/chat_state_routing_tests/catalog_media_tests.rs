@@ -734,6 +734,7 @@ pub(super) fn catalog_and_product_image_loads_in_flight_at_session_end_are_relea
             loading: true,
             failed: None,
             collections: None,
+            collections_failed: None,
             collections_loading: false,
             landed: false,
         },
