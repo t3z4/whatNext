@@ -10,21 +10,28 @@ Per-feature status lives in `docs/FEATURE-MATRIX.md`.
 ## Workspace layout
 
 ```
-whatNext/
+.
 ├─ crates/
 │  ├─ core/       Pure logic, no GUI: model, theme tokens,
 │  │              credentials (key pools), crash reports,
 │  │              rich-message reducers, update logic,
 │  │              debug redaction.
-│  ├─ backend/    The Backend trait + event/command protocol,
-│  │              WhatsappBackend (whatsapp-rust, pinned), a
-│  │              deterministic FakeBackend, QR matrix encoding,
-│  │              audio, and the panic-containing supervisor.
+│  ├─ backend/    The Backend trait plus the event and command
+│  │              protocol, WhatsappBackend (whatsapp-rust,
+│  │              pinned), a deterministic FakeBackend, QR
+│  │              matrix encoding, audio, and the
+│  │              panic-containing supervisor.
 │  ├─ store/      The app's own chat archive: rusqlite (bundled
 │  │              SQLite), PRAGMA user_version migrations.
-│  ├─ features/   One crate per native feature (export,
-│  │              stickers).
-│  │              Compiled in, always present;
+│  ├─ camera/     Camera capture for video calls, one module
+│  │              per platform behind a single Camera API.
+│  ├─ ui-kit/     Pure drawing: widgets, icons, fonts, and
+│  │              theme helpers. Never sees app state or the
+│  │              backend.
+│  ├─ macos-url/  macOS delivery of clicked whatNext:// links
+│  │              to the running app (Apple Events).
+│  ├─ features/   One crate per native feature (export-chat,
+│  │              stickers). Compiled in, always present;
 │  │              there is no plugin system.
 │  └─ app/        The egui binary (bin name: whatNext). Screens,
 │                  live session wiring, demo data. Conversation,
@@ -34,7 +41,6 @@ whatNext/
 │                  into modules; Settings is a root category
 │                  list that opens one sub page per category
 │                  (settings/, one module per category).
-├─ themes/        Custom theme template (JSON, 18-token system)
 └─ docs/          This file, the feature matrix, the i18n guide
 ```
 
@@ -58,16 +64,17 @@ phone ⇄ whatsapp-rust ⇄ WhatsappBackend ──events──► app ──► 
 - **Features are native crates, not plugins.** A feature's logic
   lives in its own crate under `crates/features/`; the app crate
   wires it into the UI and the live session. The features are
-  built in and always available; Settings holds their
-  configuration (GIF preferences, API keys), not switches.
+  built in and always available, and there are no feature
+  switches in Settings.
   There is deliberately **no bulk-send capability** anywhere.
-- **Themes are named, not picked by color.** The built-in Dark
-  and Light schemes are fixed palettes generated from one
-  canonical seed constant plus the mode; named presets pin
-  their own token tables. There is no user-selectable seed or
-  accent: a theme's accent is part of that theme's palette. A
-  custom JSON theme can override any subset of the same 18
-  tokens.
+- **Themes are two fixed schemes, not picked by color.** The
+  Dark and Light schemes are fixed token tables
+  (`Tokens::native_dark` and `Tokens::native_light` in
+  `crates/core/src/theme.rs`); `ThemeId` is exactly Dark, Light,
+  or Auto (follow the OS). There are no named presets, no
+  user-selectable seed or accent, and no custom theme file: a
+  scheme's accent is part of its fixed palette. The retired
+  `--seed` flag is accepted and ignored.
 
 ## Backend & supervisor
 
@@ -260,10 +267,13 @@ are provably identical with debug on or off.
 
 ## Verification
 
-Gates: `cargo fmt --all` clean, `cargo clippy --workspace
---all-targets -- -D warnings`, the workspace tests, and a
-release build, on Linux locally; Windows/macOS are covered by the
-CI matrix (build + test). The test leg runs through
+Gates: the CONTRIBUTING.md section 4 sequence (`cargo fmt
+--all -- --check`, `cargo check --workspace --all-targets`,
+`cargo clippy --workspace --all-targets --all-features -- -D
+warnings`, the workspace tests, and the standalone backend and
+store checks), on Linux locally; Windows/macOS are covered by the
+CI matrix (build + test). Release builds are the Build
+workflow's job, not a PR gate leg. The test leg runs through
 `scripts/test-app.sh`, which chunks the app suite into
 fresh-process runs and classifies every failure against the
 recorded baseline; see docs/TESTING.md for the method. The workspace also cross-checks for
