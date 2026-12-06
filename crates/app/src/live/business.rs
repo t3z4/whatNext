@@ -927,10 +927,76 @@ impl crate::state::App {
         self.panels.business.own_profile_failed = Some(message);
     }
 
-    /// The own profile save landed (a save sent from
-    /// another device): the profile is re-read, so the
-    /// app shows what the server kept.
+    /// Opens the own business profile editor in the Edit
+    /// profile panel: the draft seeds from the fetched own
+    /// profile, and the fetch is asked for when it has not
+    /// landed yet (the panel then shows the loading state
+    /// until it does, and the editor opens on the answer's
+    /// next draw through the QA-free path below: the panel
+    /// seeds the draft as soon as the profile is present).
+    pub(crate) fn open_own_business_editor(&mut self) {
+        self.panels.business.own_save_failed = None;
+        if let Some(Some(profile)) = &self.panels.business.own_profile {
+            let profile = profile.clone();
+            self.panels.business.own_editor =
+                Some(crate::state::OwnBusinessForm::seed(&profile));
+        } else {
+            self.ensure_own_business_profile();
+        }
+    }
+
+    /// Closes the own business profile editor without
+    /// saving: the draft goes, the fetched profile stays.
+    pub(crate) fn close_own_business_editor(&mut self) {
+        self.panels.business.own_editor = None;
+        self.panels.business.own_save_failed = None;
+    }
+
+    /// Submits the own business profile editor: builds the
+    /// delta from the draft against the fetched profile and
+    /// sends `UpdateOwnBusinessProfile` with exactly the
+    /// changed fields. A draft with no changes closes the
+    /// editor without sending anything. The saving flag
+    /// arms only on a dispatched command; a failed dispatch
+    /// and an invalid hours field land in the editor's own
+    /// failure slot, and the backend's save failure event
+    /// lands there too (see `apply_own_business_save_failed`).
+    pub(crate) fn save_own_business_editor(&mut self) {
+        let (Some(form), Some(Some(profile))) = (
+            self.panels.business.own_editor.clone(),
+            self.panels.business.own_profile.clone(),
+        ) else {
+            return;
+        };
+        let update = match form.build_update(&profile) {
+            Ok(Some(update)) => update,
+            Ok(None) => {
+                self.close_own_business_editor();
+                return;
+            }
+            Err(()) => {
+                self.panels.business.own_save_failed =
+                    Some(crate::i18n::t("business.own_hours_invalid"));
+                return;
+            }
+        };
+        if self.send_backend_outcome(backend::BackendCommand::UpdateOwnBusinessProfile { update })
+        {
+            self.panels.business.own_saving = true;
+            self.panels.business.own_save_failed = None;
+        } else {
+            self.panels.business.own_save_failed =
+                Some(crate::i18n::t("notice.dispatch_failed"));
+        }
+    }
+
+    /// The own profile save landed: the editor closes, the
+    /// saving flag clears, and the profile is re-read, so
+    /// the app shows what the server kept.
     pub(super) fn apply_own_business_saved(&mut self) {
+        self.panels.business.own_saving = false;
+        self.panels.business.own_editor = None;
+        self.panels.business.own_save_failed = None;
         self.panels.business.own_profile = None;
         self.panels.business.own_profile_failed = None;
         self.shell.notice =
@@ -938,9 +1004,14 @@ impl crate::state::App {
         self.ensure_own_business_profile();
     }
 
-    /// The own profile save failed (a save sent from
-    /// another device): the failure is spoken as a notice.
+    /// The own profile save failed: the failure is spoken
+    /// as a notice, and when the editor is open it lands in
+    /// the editor too, with the draft kept for a retry.
     pub(super) fn apply_own_business_save_failed(&mut self, message: String) {
+        self.panels.business.own_saving = false;
+        if self.panels.business.own_editor.is_some() {
+            self.panels.business.own_save_failed = Some(message.clone());
+        }
         self.shell.notice = Some(crate::state::Notice::error(message));
     }
 }
@@ -1720,5 +1791,160 @@ mod tests {
         assert_eq!(label_color(0), label_color(20));
         assert_eq!(label_color(-1), label_color(19));
         assert_ne!(label_color(1), label_color(2));
+    }
+
+    /// One fetched own business profile for the editor
+    /// tests: every editable field carries a value.
+    fn an_own_profile() -> backend::LiveBusinessProfile {
+        backend::LiveBusinessProfile {
+            description: "The account's own shop.".to_owned(),
+            email: Some("shop@example.com".to_owned()),
+            websites: vec!["https://shop.example".to_owned()],
+            categories: vec![
+                backend::LiveBusinessCategory { id: "cat-cafe".into(), name: "Cafe".into() },
+                backend::LiveBusinessCategory { id: "cat-bakery".into(), name: "Bakery".into() },
+            ],
+            address: Some("Jl. Kopi No. 8".to_owned()),
+            hours_timezone: Some("Asia/Makassar".to_owned()),
+            hours: vec![backend::LiveBusinessDayHours {
+                day: "mon".to_owned(),
+                mode: "specific_hours".to_owned(),
+                open_minutes: Some(480),
+                close_minutes: Some(1020),
+            }],
+        }
+    }
+
+    /// Paints the own business section once and returns the
+    /// texts it painted, for the rendering tests.
+    fn own_business_texts(app: &mut crate::state::App) -> Vec<String> {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let t = core::theme::Tokens::dark();
+        let screen =
+            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(440.0, 900.0));
+        let mut out = ctx.run_pass(
+            egui::RawInput { screen_rect: Some(screen), ..Default::default() },
+            |ctx| {
+                let mut root = egui::Ui::new(
+                    ctx.clone(),
+                    egui::Id::unique("own_business_test_root"),
+                    egui::UiBuilder::new().max_rect(screen),
+                );
+                crate::profile::own_business::draw_own_business_section(
+                    &mut root,
+                    t,
+                    &mut app.panels.business,
+                );
+            },
+        );
+        out.textures_delta.clear();
+        out.shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(g) => Some(g.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The editor opens with the fetched profile's values:
+    /// opening it after the fetch landed seeds every draft
+    /// field from that profile, hours included.
+    #[test]
+    fn own_business_editor_opens_with_fetched_values() {
+        let mut app = bare_app();
+        app.apply_own_business_fetched(Some(an_own_profile()));
+        app.open_own_business_editor();
+        let form = app.panels.business.own_editor.as_ref().expect("the editor is open");
+        assert_eq!(form.description, "The account's own shop.");
+        assert_eq!(form.email, "shop@example.com");
+        assert_eq!(form.address, "Jl. Kopi No. 8");
+        assert_eq!(form.websites, "https://shop.example");
+        assert_eq!(form.timezone, "Asia/Makassar");
+        assert_eq!(form.categories.len(), 2);
+        assert!(form.categories.iter().all(|c| c.keep), "every category starts kept");
+        assert_eq!(form.days.len(), 1);
+        assert_eq!(form.days[0].open, "08:00");
+        assert_eq!(form.days[0].close, "17:00");
+    }
+
+    /// The save delta carries only the fields the draft
+    /// changed: an edited description, a cleared email, a
+    /// removed category and a moved closing time land;
+    /// the untouched address and websites stay out.
+    #[test]
+    fn own_business_form_builds_a_delta_with_only_changed_fields() {
+        let profile = an_own_profile();
+        let mut form = crate::state::OwnBusinessForm::seed(&profile);
+        assert_eq!(form.build_update(&profile), Ok(None), "a fresh draft changes nothing");
+        form.description = "A new description.".to_owned();
+        form.email = String::new();
+        form.categories[1].keep = false;
+        form.days[0].close = "18:30".to_owned();
+        let update = form.build_update(&profile).expect("valid hours").expect("a delta");
+        assert_eq!(update.description, Some(Some("A new description.".to_owned())));
+        assert_eq!(update.email, Some(None), "clearing the email is Some(None)");
+        assert_eq!(update.address, None, "the untouched address stays out");
+        assert_eq!(update.websites, None, "the untouched websites stay out");
+        assert_eq!(update.categories, Some(vec!["cat-cafe".to_owned()]));
+        let hours = update.hours.expect("the hours changed");
+        assert_eq!(hours.days[0].close_minutes, Some(18 * 60 + 30));
+        // A specific-hours day with a non HH:MM time is
+        // refused before anything is sent.
+        form.days[0].close = "soon".to_owned();
+        assert_eq!(form.build_update(&profile), Err(()));
+    }
+
+    /// A save failure lands in the editor and keeps it
+    /// open with the draft, and the section paints the
+    /// failure for the user.
+    #[test]
+    fn own_business_save_failure_renders_in_the_editor() {
+        let mut app = bare_app();
+        app.apply_own_business_fetched(Some(an_own_profile()));
+        app.open_own_business_editor();
+        app.panels.business.own_saving = true;
+        app.apply_own_business_save_failed("boom".to_owned());
+        assert!(!app.panels.business.own_saving, "the saving flag clears");
+        assert_eq!(app.panels.business.own_save_failed.as_deref(), Some("boom"));
+        assert!(app.panels.business.own_editor.is_some(), "the editor stays open for a retry");
+        let texts = own_business_texts(&mut app);
+        assert!(
+            texts.iter().any(|text| text.contains("boom")),
+            "the failure paints in the editor: {texts:?}"
+        );
+    }
+
+    /// A non-business account gets the honest note, not a
+    /// dead form: the section paints the not-a-business
+    /// line and no editor opens.
+    #[test]
+    fn own_business_non_business_state_renders() {
+        let mut app = bare_app();
+        app.apply_own_business_fetched(None);
+        let texts = own_business_texts(&mut app);
+        assert!(
+            texts.iter().any(|text| text.contains("This account has no business profile.")),
+            "the not-a-business note paints: {texts:?}"
+        );
+        assert!(app.panels.business.own_editor.is_none(), "no editor opens");
+    }
+
+    /// A failed own profile fetch paints the failure line
+    /// and its message instead of a form or a spinner.
+    #[test]
+    fn own_business_fetch_failure_renders() {
+        let mut app = bare_app();
+        app.apply_own_business_fetch_failed("connection lost".to_owned());
+        let texts = own_business_texts(&mut app);
+        assert!(
+            texts.iter().any(|text| text.contains("could not be loaded")),
+            "the fetch failure paints: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|text| text.contains("connection lost")),
+            "the failure message paints: {texts:?}"
+        );
     }
 }

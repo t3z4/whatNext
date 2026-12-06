@@ -38,6 +38,63 @@ pub(super) fn a_failed_business_profile_fetch_is_not_redispatched() {
     assert!(cmd_rx.try_recv().is_err(), "a failed own fetch is not re-dispatched per frame");
 }
 
+/// The own business editor's save, end to end on a live
+/// session: the fetched profile seeds the editor, the
+/// edited draft dispatches `UpdateOwnBusinessProfile`
+/// with exactly the edited fields, and the Saved answer
+/// closes the editor and re-reads the profile.
+#[test]
+pub(super) fn own_business_editor_save_dispatches_update_with_the_edited_payload() {
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    let profile = backend::LiveBusinessProfile {
+        description: "The account's own shop.".to_owned(),
+        email: None,
+        websites: Vec::new(),
+        categories: vec![backend::LiveBusinessCategory {
+            id: "cat-cafe".into(),
+            name: "Cafe".into(),
+        }],
+        address: None,
+        hours_timezone: None,
+        hours: Vec::new(),
+    };
+    tx.send(BackendEvent::OwnBusinessProfileFetched { profile: Some(profile) }).unwrap();
+    drain_all(&mut app, &ctx);
+    app.open_own_business_editor();
+    {
+        let form = app.panels.business.own_editor.as_mut().expect("the editor is open");
+        form.description = "A new description.".to_owned();
+        form.email = "shop@example.com".to_owned();
+        form.websites = "https://shop.example".to_owned();
+    }
+    app.save_own_business_editor();
+    assert!(app.panels.business.own_saving, "the save is in flight");
+    let mut saw_update = None;
+    while let Ok(command) = cmd_rx.try_recv() {
+        if let BackendCommand::UpdateOwnBusinessProfile { update } = command {
+            saw_update = Some(update);
+        }
+    }
+    let update = saw_update.expect("the save dispatched UpdateOwnBusinessProfile");
+    assert_eq!(update.description, Some(Some("A new description.".to_owned())));
+    assert_eq!(update.email, Some(Some("shop@example.com".to_owned())));
+    assert_eq!(update.websites, Some(vec!["https://shop.example".to_owned()]));
+    assert_eq!(update.address, None, "the untouched address stays out of the delta");
+    assert_eq!(update.categories, None, "the untouched categories stay out of the delta");
+    assert_eq!(update.hours, None, "the untouched hours stay out of the delta");
+    tx.send(BackendEvent::OwnBusinessProfileSaved).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(!app.panels.business.own_saving, "the saving flag clears on the answer");
+    assert!(app.panels.business.own_editor.is_none(), "the editor closes on the answer");
+    let mut saw_refetch = false;
+    while let Ok(command) = cmd_rx.try_recv() {
+        if matches!(command, BackendCommand::FetchOwnBusinessProfile) {
+            saw_refetch = true;
+        }
+    }
+    assert!(saw_refetch, "the saved answer re-reads the own profile");
+}
+
 /// A first catalog page answered twice does
 /// not duplicate its products.
 #[test]

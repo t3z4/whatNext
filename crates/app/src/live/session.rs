@@ -1435,6 +1435,9 @@ impl crate::state::App {
                                                                                // and suppress its fetch for good.
         self.panels.business.own_profile = None;
         self.panels.business.own_profile_failed = None;
+        self.panels.business.own_editor = None;
+        self.panels.business.own_saving = false;
+        self.panels.business.own_save_failed = None;
         self.session.app_locked_now = false;
         self.session.lock_logout_armed = false;
         self.shell.screen = crate::state::Screen::Connect;

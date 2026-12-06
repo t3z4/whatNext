@@ -123,7 +123,7 @@ pub(super) fn the_my_profile_panel_fits_the_minimum_window() {
                     tokens,
                     &mut app.panels.my_profile,
                     mode,
-                    crate::profile::MyProfileRows { username: None, phone: Some("+10000000000") },
+                    crate::profile::MyProfileRows { username: None, phone: Some("+10000000000") }, None,
                 );
             });
         });

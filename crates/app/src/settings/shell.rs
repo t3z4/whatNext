@@ -307,15 +307,31 @@ impl App {
         let mode = self.my_profile_mode();
         let phone = self.own_phone_number();
         let username = self.own_username();
+        // The own business profile section rides the same
+        // panel under the personal form (live mode only:
+        // the own-profile fetch needs a live session, and in
+        // demo mode there is no account business profile to
+        // load, so the section stays absent there rather
+        // than loading forever).
+        if mode == crate::profile::MyProfileMode::Live {
+            self.ensure_own_business_profile();
+        }
+        let panels = &mut self.panels;
+        let business = if mode == crate::profile::MyProfileMode::Live {
+            Some(&mut panels.business)
+        } else {
+            None
+        };
         crate::profile::draw_my_profile_body(
             ui,
             t,
-            &mut self.panels.my_profile,
+            &mut panels.my_profile,
             mode,
             crate::profile::MyProfileRows {
                 username: if username.is_empty() { None } else { Some(username.as_str()) },
                 phone: phone.as_deref(),
             },
+            business,
         )
     }
 
@@ -341,6 +357,15 @@ impl App {
         }
         if intents.save || intents.remove_photo {
             self.save_my_profile_in_place();
+        }
+        if intents.own_business_open {
+            self.open_own_business_editor();
+        }
+        if intents.own_business_save {
+            self.save_own_business_editor();
+        }
+        if intents.own_business_close {
+            self.close_own_business_editor();
         }
         if intents.close {
             self.panels.my_profile_open = false;
