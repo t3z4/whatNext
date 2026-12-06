@@ -17,6 +17,73 @@ pub(super) fn interrupted_sync_never_latches_synced_once() {
     assert!(session.synced_once);
 }
 
+/// C-6: Connected and the first SyncCompleted use the
+/// same healable-title predicate, so a group chat with a
+/// fully resolved title is reported by neither: on the
+/// base tree SyncCompleted adds every group chat, so the
+/// second half of this test emits a ResolveTitles naming
+/// the group and fails.
+#[test]
+pub(super) fn resolved_group_title_is_reported_by_neither_connect_nor_first_sync() {
+    const GROUP_JID: &str = "120363000000000042@g.us";
+    let group_upsert = || {
+        BackendEvent::ChatUpsert(LiveChat {
+            jid: GROUP_JID.to_owned(),
+            title: "Weekend Group".to_owned(),
+            kind: LiveChatKind::Group,
+            preview: "hello".to_owned(),
+            preview_sender: None,
+            timestamp: BASE_TS,
+            unread: 0,
+            unread_reported: false,
+            archived: false,
+            locked: false,
+            pinned: false,
+            ephemeral_secs: 0,
+            muted: false,
+            mute_until: 0,
+            parent_jid: None,
+            is_parent: false,
+            from_history: false,
+        })
+    };
+    let reported = |cmd_rx: &std::sync::mpsc::Receiver<BackendCommand>| -> Vec<String> {
+        cmd_rx
+            .try_iter()
+            .filter_map(|cmd| match cmd {
+                BackendCommand::ResolveTitles { jids } => Some(jids),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    // Connected path.
+    let (mut app, tx, ctx, cmd_rx) = live_app();
+    tx.send(group_upsert()).unwrap();
+    tx.send(dm_upsert(CHAT_JID)).unwrap();
+    drain_all(&mut app, &ctx);
+    let _ = reported(&cmd_rx);
+    tx.send(BackendEvent::Connected { account: "Test account".to_owned() }).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(
+        reported(&cmd_rx).is_empty(),
+        "Connected reports no resolved title"
+    );
+    // First SyncCompleted path, on a fresh session whose
+    // synced_once has not latched yet.
+    let (mut app, tx, ctx, cmd_rx) = live_app();
+    tx.send(group_upsert()).unwrap();
+    tx.send(dm_upsert(CHAT_JID)).unwrap();
+    drain_all(&mut app, &ctx);
+    let _ = reported(&cmd_rx);
+    tx.send(BackendEvent::SyncCompleted).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(
+        reported(&cmd_rx).is_empty(),
+        "the first SyncCompleted reports the same title set as Connected: no resolved titles"
+    );
+}
+
 /// The library can deliver the completion before the
 /// Connected event that nominally starts the episode
 /// (both were observed in the same millisecond on a

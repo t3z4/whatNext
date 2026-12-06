@@ -269,6 +269,41 @@ mod readmark_tests {
         );
     }
 
+    /// C-9: a live chat with no JID in the session map
+    /// cannot dispatch its MarkChatRead patch, so the
+    /// dispatch-first contract forbids the local-only
+    /// mark: the badge and the archive row stay unread
+    /// and no command is sent.
+    #[test]
+    fn mark_read_without_a_known_jid_does_not_mark_locally() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        let _mid = open_message(&mut app, &tx, &ctx, alice_group_message());
+        let chat_id = jid_id(GROUP_JID);
+        app.apply_chat_read_changed(chat_id, false, 3);
+        if let Some(session) = &mut app.session.live {
+            session.jids.remove(&chat_id);
+        }
+        let _ = sent_commands(&cmd_rx);
+        mark_chat_read(&mut app, chat_id);
+        assert_eq!(
+            app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
+            3,
+            "the badge stays unread when no patch can be dispatched"
+        );
+        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
+        let archived = store.chats().unwrap();
+        assert_eq!(
+            archived.iter().find(|c| c.jid == GROUP_JID).map_or(9, |c| c.unread),
+            3,
+            "the archive row stays unread too"
+        );
+        let sent = sent_commands(&cmd_rx);
+        assert!(
+            !sent.iter().any(|c| matches!(c, BackendCommand::MarkChatRead { .. })),
+            "no mark-read patch is sent for a chat with no JID: {sent:?}"
+        );
+    }
+
     /// Section 24: Mark all as read sweeps every unread
     /// chat through mark as read, but never reaches into
     /// the locked folder: a locked chat keeps its badge

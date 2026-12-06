@@ -1531,6 +1531,28 @@ mod tests {
         assert!(state.fetch_plan().1, "the unlanded collections are asked for again on reopen");
     }
 
+    /// C-7: a collections failure is recorded on the
+    /// catalog state, so the panel can tell "the fetch
+    /// failed" from "the merchant has no collections"
+    /// (a landed empty answer). A later landed answer
+    /// clears the recorded failure.
+    #[test]
+    fn a_collections_failure_is_recorded_and_cleared_by_a_landed_answer() {
+        let mut app = bare_app();
+        app.apply_collections_fetch_failed("123@s.whatsapp.net".into(), "bang".into());
+        let state = &app.panels.business.catalogs["123@s.whatsapp.net"];
+        assert_eq!(state.collections_failed.as_deref(), Some("bang"));
+        assert!(state.collections.is_none(), "a failure is not an answer");
+        assert!(!state.collections_loading);
+        app.apply_collections_fetched("123@s.whatsapp.net".into(), Vec::new());
+        let state = &app.panels.business.catalogs["123@s.whatsapp.net"];
+        assert_eq!(state.collections_failed, None, "a landed answer clears the failure");
+        assert!(
+            state.collections.as_ref().is_some_and(|c| c.is_empty()),
+            "a landed empty answer is an answer"
+        );
+    }
+
     /// two saves submitted from the still-open
     /// label editor, both failing, restore the value from
     /// before the first save: the second submit must not

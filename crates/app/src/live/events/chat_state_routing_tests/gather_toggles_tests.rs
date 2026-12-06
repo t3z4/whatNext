@@ -682,6 +682,26 @@ pub(super) fn favorite_survives_into_a_new_session_from_the_same_archive() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// C-5: a stored-favorites read error must not clear
+/// the mirror flags: the read says nothing about which
+/// chats are favorites, so the existing flags stand and
+/// the failure is surfaced. A successful empty read is
+/// the control: it does clear them.
+#[test]
+pub(super) fn stored_favorites_read_error_keeps_the_mirror_flags() {
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
+    seed_chat(&mut app, &tx, &ctx);
+    let chat_id = jid_id(CHAT_JID);
+    app.apply_favorite(chat_id, true);
+    assert!(chat_favorite(&app), "control: the favorite is set");
+    app.shell.notice = None;
+    app.apply_stored_favorites_read(Err(store::StoreError::BadSchemaVersion(999)));
+    assert!(chat_favorite(&app), "a read error must not clear the favorite flag");
+    assert!(app.shell.notice.is_some(), "the read error is surfaced, not swallowed");
+    app.apply_stored_favorites_read(Ok(Vec::new()));
+    assert!(!chat_favorite(&app), "a successful empty read still clears the flags");
+}
+
 /// Mode gating. A live session's archive starts
 /// with no favorites, whatever the demo fixtures carry
 /// (some demo chats are favorited); and in demo mode, with
