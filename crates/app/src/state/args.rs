@@ -158,6 +158,12 @@ pub(crate) struct Args {
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
     pub(crate) error_notice: bool,
+    /// QA hook (--confirm delete|clear|report): park that
+    /// confirmation dialog over the selected chat at startup
+    /// (screenshots of the shared confirmation chrome: delete
+    /// is the destructive variant, report the accent one,
+    /// clear carries the keep-starred checkbox).
+    pub(crate) confirm: Option<&'static str>,
     /// QA hook (--empty-communities): report no communities
     /// at all (screenshots of the Communities empty state).
     pub(crate) empty_communities: bool,
@@ -229,6 +235,7 @@ impl Args {
             new_chat_open: false,
             new_contact_form: false,
             error_notice: false,
+            confirm: None,
             empty_communities: false,
             deep_link: None,
             saturation: 1.0,
@@ -341,6 +348,17 @@ impl Args {
                 }
                 "--error-notice" => {
                     args.error_notice = true;
+                }
+                "--confirm" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.confirm = match v.as_str() {
+                            "delete" => Some("delete"),
+                            "clear" => Some("clear"),
+                            "report" => Some("report"),
+                            _ => None,
+                        };
+                        i += 1;
+                    }
                 }
                 "--empty-communities" => {
                     args.empty_communities = true;

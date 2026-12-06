@@ -32,6 +32,7 @@ flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
     "--header-menu", "--new-chat", "--new-contact", "--lock-prompt",
+    "--lock-create", "--lock-create-mismatch", "--confirm",
     "--locked-open", "--error-notice", "--empty-communities", "--community",
     "--community-scroll", "--calls-filter", "--calls-picker", "--profile",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
@@ -131,6 +132,27 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--header-menu"]
 notes = "The conversation header menu open."
+
+[[scenario]]
+name = "confirm-delete-chat"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--confirm", "delete"]
+notes = "The shared confirmation dialog in its destructive form: Delete chat for the first demo chat, danger confirm button over the tinted backdrop."
+
+[[scenario]]
+name = "confirm-report-spam"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--confirm", "report"]
+notes = "The shared confirmation dialog in its non-destructive form: Report spam for the first demo chat, accent confirm button over the tinted backdrop."
+
+[[scenario]]
+name = "confirm-clear-chat"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--confirm", "clear"]
+notes = "The shared confirmation dialog for Clear chat, with the keep-starred checkbox at its default OFF."
 
 [[scenario]]
 name = "new-chat"

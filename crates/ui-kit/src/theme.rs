@@ -8,6 +8,11 @@ use egui::{self, Color32, Stroke};
 /// pills and avatars fully round. The message bubble radius
 /// (BUBBLE_RADIUS) sits on the small step of this scale.
 pub const RADIUS_PANEL: u8 = 20;
+/// The WDS dialog corner radius (`--dialog-corner-radius:
+/// 32px`): centered dialogs (the confirmation modal family)
+/// round at this step, not at the panel radius the menus and
+/// popovers keep.
+pub const RADIUS_DIALOG: u8 = 32;
 pub const RADIUS_SMALL: u8 = 12;
 pub const RADIUS_MICRO: u8 = 8;
 
@@ -194,6 +199,22 @@ pub fn modal_dim(p: f32) -> Color32 {
     Color32::from_black_alpha((140.0 * p.clamp(0.0, 1.0)) as u8)
 }
 
+/// The confirmation dialog's backdrop: the tinted WDS
+/// `--modal-backdrop-solid` family instead of the flat black
+/// dim. Dark wears #111B21, light a pale #F0F2F5 wash, each at
+/// a modal opacity scaled by the surface's popup phase
+/// progress `p`, so the dim behind a dialog reads as the
+/// native tinted scrim in both schemes (the flat black 55
+/// percent dim was far heavier than native in light mode).
+pub fn modal_backdrop(t: Tokens, p: f32) -> Color32 {
+    let p = p.clamp(0.0, 1.0);
+    if t.is_light() {
+        Color32::from_rgba_unmultiplied(0xF0, 0xF2, 0xF5, (178.0 * p) as u8)
+    } else {
+        Color32::from_rgba_unmultiplied(0x11, 0x1B, 0x21, (217.0 * p) as u8)
+    }
+}
+
 /// Liquid Glass: a translucent panel fill tinted toward the
 /// active seed, a bright 1 px specular edge along the top, the
 /// hairline border, and a deeper soft shadow. egui cannot sample
@@ -313,6 +334,16 @@ pub fn glass_panel_frame(t: Tokens, radius: u8) -> egui::Frame {
 /// per-surface dialects again.
 pub fn popup_frame(t: Tokens) -> egui::Frame {
     glass_panel_frame(t, RADIUS_PANEL).inner_margin(egui::Margin::symmetric(12, 10))
+}
+
+/// The centered-dialog frame (the confirmation modal is the
+/// exemplar): the stacked-panel fill at the WDS dialog radius
+/// (32) with the shared overlay shadow and 24 pt inner
+/// padding on both axes, the native dialog's content inset.
+/// Menus and popovers keep [`popup_frame`]; only centered
+/// dialogs frame through here.
+pub fn dialog_frame(t: Tokens) -> egui::Frame {
+    glass_panel_frame(t, RADIUS_DIALOG).inner_margin(egui::Margin::symmetric(24, 24))
 }
 
 /// The underlay: a solid rect of the chat background laid under
@@ -647,4 +678,37 @@ pub fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefinitions 
         include_bytes!("../assets/fonts/wds-filled.ttf"),
     );
     fonts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modal_backdrop_is_the_tinted_wds_family_per_scheme() {
+        // Dark: #111B21 at the modal opacity. Light: the pale
+        // #F0F2F5 wash, never the old flat black dim. Color32
+        // stores premultiplied channels, so the assertions
+        // read the unmultiplied form back.
+        // (Channels are asserted within one step: the
+        // premultiplied storage rounds the smallest channel.)
+        let dark = modal_backdrop(Tokens::dark(), 1.0).to_srgba_unmultiplied();
+        for (got, want) in dark[..3].iter().zip([0x11, 0x1B, 0x21]) {
+            assert!((*got as i16 - want as i16).abs() <= 1, "dark channel {got} vs {want}");
+        }
+        assert!(dark[3] > 140, "the tinted dark scrim is deeper than the old dim");
+        let light = modal_backdrop(Tokens::light(), 1.0).to_srgba_unmultiplied();
+        for (got, want) in light[..3].iter().zip([0xF0, 0xF2, 0xF5]) {
+            assert!((*got as i16 - want as i16).abs() <= 1, "light channel {got} vs {want}");
+        }
+        // The phase scales the alpha, so the scrim fades with
+        // the modal it belongs to.
+        assert_eq!(modal_backdrop(Tokens::dark(), 0.0).a(), 0);
+    }
+
+    #[test]
+    fn dialog_radius_is_the_wds_dialog_step() {
+        assert_eq!(RADIUS_DIALOG, 32);
+        assert_eq!(RADIUS_PANEL, 20, "menus and popovers keep the panel radius");
+    }
 }
