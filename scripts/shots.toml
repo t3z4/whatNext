@@ -33,7 +33,7 @@ flags = [
     "--search", "--chat-search", "--settings-search", "--account-menu",
     "--header-menu", "--new-chat", "--new-contact", "--lock-prompt",
     "--locked-open", "--error-notice", "--empty-communities", "--community",
-    "--community-scroll", "--calls-filter", "--calls-picker", "--calls-join-link",
+    "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--gallery", "--media-hub", "--media-hub-search",
@@ -237,6 +237,20 @@ group = "panels"
 mode = "demo"
 args = ["--screen", "communities", "--community", "1", "--community-scroll", "600"]
 notes = "The community home scrolled to its lower sections."
+
+[[scenario]]
+name = "community-create"
+group = "panels"
+mode = "demo"
+args = ["--screen", "communities", "--create-community"]
+notes = "The New community form over the Communities panel."
+
+[[scenario]]
+name = "community-create-live"
+group = "panels"
+mode = "fake"
+args = ["--screen", "communities", "--create-community"]
+notes = "The New community form with a backend session: the photo step the create flow offers only when a picture can really be set."
 
 [[scenario]]
 name = "calls"

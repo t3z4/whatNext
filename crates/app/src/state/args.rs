@@ -130,6 +130,9 @@ pub(crate) struct Args {
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
     pub(crate) community: Option<u64>,
+    /// QA hook (--create-community): open the New community form
+    /// over the Communities panel (screenshots).
+    pub(crate) create_community: bool,
     /// QA hook (--calls-filter missed): open the Calls panel
     /// with its Missed chip active (screenshots).
     pub(crate) calls_missed: bool,
@@ -228,6 +231,7 @@ impl Args {
             chat_lock: false,
             header_menu: false,
             community: None,
+            create_community: false,
             calls_missed: false,
             calls_picker: false,
             calls_join_link: false,
@@ -354,9 +358,8 @@ impl Args {
                 "--error-notice" => {
                     args.error_notice = true;
                 }
-                "--empty-communities" => {
-                    args.empty_communities = true;
-                }
+                "--empty-communities" => args.empty_communities = true,
+                "--create-community" => args.create_community = true,
                 "--demo" => {
                     // Offline demo dataset, no network, no backend.
                     // The only way into demo mode; a plain launch is

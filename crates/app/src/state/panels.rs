@@ -7,6 +7,18 @@
 use super::CHAT_MIN_WIDTH;
 use super::{BusinessState, GlobalSearch, GroupsState, NewChatState};
 
+/// What a dispatched community creation still owes the new
+/// community once its CommunityCreated event lands: the
+/// description the form collected (filed on the registered
+/// community) and the picked picture's prepared JPEG (sent as
+/// a SetGroupPicture for the community, since creation itself
+/// carries no picture).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PendingCommunityCreate {
+    pub(crate) description: Option<String>,
+    pub(crate) picture: Option<Vec<u8>>,
+}
+
 /// Which gallery section the profile dock is showing
 /// (section 25).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -215,11 +227,12 @@ pub(crate) struct PanelState {
     /// if any.
     pub(crate) community_desc_expanded: Option<u64>,
     /// Communities shown fully expanded in the Communities
-    /// panel: the native list truncates each community to its
+    /// panel: the list truncates each community to its
     /// announcement chat and its first subgroups under a See
-    /// all link, and the link (or the header row) expands the
-    /// rest in place. Communities absent from the set render
-    /// truncated.
+    /// all link, and the link (or its See less counterpart)
+    /// expands the rest in place. Communities absent from the
+    /// set render truncated. The header row does not toggle
+    /// this: it opens the community's home.
     pub(crate) communities_expanded: std::collections::HashSet<u64>,
     /// Community home open in the content area: the community id
     /// (see community.rs for how ids resolve in demo/live mode).
@@ -333,8 +346,28 @@ pub(crate) struct PanelState {
     pub(crate) community_create_open: bool,
     /// The "New community" form's name field.
     pub(crate) community_create_name: String,
+    /// The "New community" form's description field.
+    pub(crate) community_create_description: String,
+    /// The "New community" form's picked picture: the prepared
+    /// square JPEG bytes plus the decoded preview texture.
+    /// Only collectable against a backend session: creation
+    /// itself carries no picture, so the bytes are sent as a
+    /// SetGroupPicture for the new community once its
+    /// CommunityCreated event lands (see
+    /// `pending_community_create`).
+    pub(crate) community_create_picture: Option<(Vec<u8>, egui::TextureHandle)>,
+    /// A create dispatched to the backend whose CommunityCreated
+    /// event has not landed yet: the description to file on the
+    /// registered community and the picture to set on it.
+    pub(crate) pending_community_create: Option<PendingCommunityCreate>,
     /// The "New community" form's inline validation error.
     pub(crate) community_create_error: Option<String>,
+    /// The community whose archived subgroups are revealed on
+    /// its home (the See archive expander), if any.
+    pub(crate) community_archive_open: Option<u64>,
+    /// The community whose Add group section (link picker and
+    /// create-subgroup form) is open on its home, if any.
+    pub(crate) community_add_group_open: Option<u64>,
     /// Community home management state: whether the link-a-group
     /// picker is expanded on the open community's home.
     pub(crate) community_link_picker_open: bool,

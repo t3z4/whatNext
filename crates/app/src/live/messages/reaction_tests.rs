@@ -1115,7 +1115,7 @@ fn a_community_creation_whose_dispatch_fails_keeps_its_form() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
     app.panels.community_create_name = "Study".to_owned();
     drop(cmd_rx);
-    assert!(!app.do_create_community(), "the dialog stays open on a dispatch failure");
+    assert!(!crate::community::community_create::do_create_community(&mut app), "the dialog stays open on a dispatch failure");
     assert_eq!(app.panels.community_create_name, "Study");
     let notice = app.shell.notice.as_ref().expect("a notice stands");
     assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));

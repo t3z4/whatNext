@@ -18,7 +18,7 @@ pub(super) fn try_apply(
         .and_then(|event| channel_admin::try_apply_mute(app, event))?;
     match event {
         BackendEvent::CommunityCreated { jid, name } => {
-            app.register_created_community(&jid, &name);
+            crate::community::community_create::register_created_community(app, &jid, &name);
         }
         BackendEvent::CommunityGroupsLinked { failed, .. } => {
             // The structure itself lands through the ChatCommunity events the backend emits per
