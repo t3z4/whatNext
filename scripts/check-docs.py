@@ -55,6 +55,7 @@ DOCS = [
     "docs/TESTING.md",
     "docs/BOX-WORKFLOW.md",
     "docs/FEATURE-DEV.md",
+    "docs/PLATFORM-FEATURES.md",
     "docs/STATE-FIELDS.md",
     "examples/README.md",
     "packaging/RELEASE-SIGNING.md",

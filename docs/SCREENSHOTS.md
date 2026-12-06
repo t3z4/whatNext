@@ -111,6 +111,12 @@ it adds no QA hooks to the app.
   by hand before this rig existed: fake backend, fake business
   fixture (`WHATNEXT_FAKE_BUSINESS=1`), `--screen settings
   --own-business-editor`.
+- `connect-passkey-gate` is the passkey gate's capture: fake
+  backend, fake passkey fixture (`WHATNEXT_FAKE_PASSKEY=1`),
+  `--screen connect`. Pairing halts at the assertion stage, so
+  the shot records the gate panel; the ceremony itself needs a
+  real authenticator and is not part of the capture (the
+  pattern is documented in `docs/PLATFORM-FEATURES.md`).
 - Fake scenarios carry `dismiss_call = true`: the fake script rings
   a voice call a few seconds after linking, and the rig declines it
   (a click on the Decline button's fixed spot in the fixed viewport)
