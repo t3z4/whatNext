@@ -328,3 +328,12 @@ After step 3c the root `App` struct holds exactly the nine
 domain fields: `session`, `services`, `chatlist`,
 `conversation`, `calls`, `panels`, `settings`, `media`,
 `shell`.
+
+## WP-24 state split (landed)
+
+The definitions this map tracks no longer live in
+`state/mod.rs`: that file is now only the module root. The
+root `App` struct lives in `state/root.rs`, its construction
+in `state/construct.rs`, and the remaining shared state types
+in the sibling files listed in MODULES.md (App feature
+modules). No field or access path changed.

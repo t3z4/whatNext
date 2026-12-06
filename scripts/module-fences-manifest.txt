@@ -31,7 +31,7 @@ file crates/app/src/rich_ui/menus.rs 2926
 file crates/app/src/rich_ui/mod.rs 1617
 file crates/app/src/rich_ui/pickers.rs 1446
 file crates/app/src/settings/mod.rs 1754
-file crates/app/src/state/mod.rs 5056
+file crates/app/src/state/construct.rs 1134
 file crates/app/src/video.rs 2483
 file crates/backend/src/contract/commands.rs 1613
 file crates/backend/src/contract/events.rs 2144
@@ -110,7 +110,9 @@ implapp crates/app/src/shell/titlebar.rs
 implapp crates/app/src/shell/viewer.rs
 implapp crates/app/src/shortcuts.rs
 implapp crates/app/src/spell.rs
-implapp crates/app/src/state/mod.rs
+implapp crates/app/src/state/composer.rs
+implapp crates/app/src/state/construct.rs
+implapp crates/app/src/state/root.rs
 implapp crates/app/src/tray/mod.rs
 implapp crates/app/src/update.rs
 
@@ -227,8 +229,8 @@ bigfn crates/app/src/shell/rail.rs draw_rail 138
 bigfn crates/app/src/shell/titlebar.rs draw_titlebar 155
 bigfn crates/app/src/shell/viewer.rs draw_photo_viewer 561
 bigfn crates/app/src/shortcuts.rs handle_shortcuts 184
-bigfn crates/app/src/state/mod.rs new 681
-bigfn crates/app/src/state/mod.rs parse 302
+bigfn crates/app/src/state/construct.rs new 725
+bigfn crates/app/src/state/args.rs parse 346
 bigfn crates/backend/examples/pair_harness.rs main 142
 bigfn crates/backend/examples/pair_harness.rs summarize 104
 bigfn crates/backend/src/whatsapp/calls/mod.rs handle_call_event 111

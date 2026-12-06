@@ -181,7 +181,7 @@ def struct_fields_in(path, struct_name):
 
 def app_struct_fields():
     """Field names of the root App struct (state.rs or state/mod.rs)."""
-    for cand in ("crates/app/src/state.rs", "crates/app/src/state/mod.rs"):
+    for cand in ("crates/app/src/state.rs", "crates/app/src/state/mod.rs", "crates/app/src/state/root.rs"):
         fields = struct_fields_in(ROOT / cand, "App")
         if fields is not None:
             return fields
