@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use core::model::{Message, MessageKind};
 
-use crate::state::{now_unix, App, Notice};
+use crate::state::{now_unix, App};
 
 /// The settings document's format stamp: every
 /// save from this build on writes it as `doc_version`, and its
