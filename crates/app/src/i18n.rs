@@ -377,6 +377,57 @@ mod tests {
     }
 
     #[test]
+    fn poll_builder_strings_resolve_in_both_locales() {
+        // The poll builder's strings: its title, the field
+        // placeholders, the buttons, the toggles, the hover text,
+        // the quiz caption and the notices on its send and vote
+        // paths. Every one must exist in English and carry an
+        // Indonesian entry, so the form never renders half in
+        // English on an Indonesian system.
+        const POLL_BUILDER_KEYS: &[&str] = &[
+            "poll.create_title",
+            "poll.question",
+            "poll.send",
+            "poll.option",
+            "poll.add_option",
+            "poll.mark_correct",
+            "poll.quiz",
+            "poll.quiz_hint",
+            "poll.allow_multiple",
+            "poll.error_needs_question_and_options",
+            "poll.error_mark_correct",
+            "poll.channel_loading",
+            "common.cancel",
+        ];
+        for key in POLL_BUILDER_KEYS {
+            let en = en_map().get(*key).unwrap_or_else(|| panic!("{key} missing from en"));
+            assert!(!en.is_empty(), "{key} is empty in en");
+            let id = id_map().get(*key).unwrap_or_else(|| panic!("{key} missing from id"));
+            assert_eq!(t_in(Locale::Id, key), *id, "{key} does not resolve through the id map");
+            assert_ne!(*id, *en, "{key} is untranslated in id");
+        }
+        // And the builder itself must not keep any of its old
+        // hardcoded English literals.
+        let source = include_str!("rich_ui/poll.rs");
+        for literal in [
+            "\"Cancel\"",
+            "\"Send poll\"",
+            "\"Question\"",
+            "\"Option\"",
+            "\"+ Add option\"",
+            "\"Mark as the correct answer\"",
+            "\"Quiz\"",
+            "\"Allow multiple answers\"",
+            "\"One correct answer. People see it once they vote.\"",
+            "\"A poll needs a question and at least two options.\"",
+            "\"Mark the correct answer before sending a quiz.\"",
+            "\"Loading this channel's updates. Try the vote again in a moment.\"",
+        ] {
+            assert!(!source.contains(literal), "poll builder still hardcodes {literal}");
+        }
+    }
+
+    #[test]
     fn indonesian_lookup_falls_back_to_english_not_the_key() {
         // A translated primary string resolves in Indonesian;
         // an untranslated secondary key (the calls domain has
