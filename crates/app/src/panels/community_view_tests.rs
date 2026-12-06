@@ -311,8 +311,6 @@ mod community_view_tests {
             channel_infos: HashMap::new(),
             server_ids: HashMap::new(),
             channel_history: HashMap::new(),
-            channel_directory: Vec::new(),
-            channel_directory_requested: false,
             pending_channel_votes: HashMap::new(),
             channels_list_requested: false,
             channel_info_requested: HashSet::new(),
