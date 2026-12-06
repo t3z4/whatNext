@@ -196,6 +196,7 @@
 "pickers.favorites" = "Favorites"
 "pickers.recents" = "Recents"
 "pickers.new_pack_name" = "New pack name"
+"pickers.manage_packs" = "Manage packs"
 "pickers.new_sticker_text" = "Text for a new sticker"
 "pickers.text_stickers_first_pack" = "Text stickers are added to the first pack."
 "attach.still_sending" = "Still sending the previous files…"
