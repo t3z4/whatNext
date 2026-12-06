@@ -377,6 +377,24 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "two step verification pin security",
     },
     SettingEntry {
+        id: "account.change_number",
+        tab: "Account",
+        title_en: "Change number",
+        keywords: "change number phone account",
+    },
+    SettingEntry {
+        id: "account.request_info",
+        tab: "Account",
+        title_en: "Request account info",
+        keywords: "request account info report download",
+    },
+    SettingEntry {
+        id: "account.delete_account",
+        tab: "Account",
+        title_en: "Delete account",
+        keywords: "delete account remove account",
+    },
+    SettingEntry {
         id: "help.help_center",
         tab: "Help",
         title_en: "Help Center",
@@ -1486,6 +1504,20 @@ mod tests {
                 "a removed desktop row surfaces for {query:?}"
             );
         }
+        assert!(result_ids("system tray").contains(&("About", "about.tray")));
+        assert!(result_ids("start at login").contains(&("About", "about.autostart")));
+        assert!(result_ids("autostart").contains(&("About", "about.autostart")));
+    }
+
+    #[test]
+    fn search_finds_the_new_account_rows() {
+        // The native Account page's remaining rows (change
+        // number, request account info, delete account)
+        // render on the Account page, so search finds them
+        // there under the ids the page paints.
+        assert!(result_ids("change number").contains(&("Account", "account.change_number")));
+        assert!(result_ids("request account info").contains(&("Account", "account.request_info")));
+        assert!(result_ids("delete account").contains(&("Account", "account.delete_account")));
     }
 
     #[test]

@@ -1,12 +1,9 @@
 //! The Account settings page: the native Account
-//! anatomy, a list of full rows. The rows this app can
-//! honestly carry are the two security rows (security
-//! notifications and two-step verification); neither has
-//! a backing control here, so each row states where the
-//! real control lives (the phone) in its second line
-//! instead of faking a toggle. The native request
-//! account info and delete account rows are phone-only
-//! and stay absent. The account's identity read-back
+//! anatomy, a list of full rows. None of the rows has a
+//! backing control in this app (the real controls live
+//! on the phone), so each row states where the real
+//! control lives in its second line instead of faking a
+//! toggle or a flow. The account's identity read-back
 //! (name, phone, About) is not this page's content: it
 //! lives on the Profile page, so it does not render here
 //! as value rows or prose notes.
@@ -18,18 +15,16 @@ impl App {
         page_header(ui, &crate::i18n::t("settings.panel_account"));
         // The native Account page is a list of full rows
         // (security notifications, two-step verification,
-        // request account info, delete account), not a
-        // read-back of identity values: the identity lives
-        // on the Profile page, so no Name / Phone / About
-        // value rows render here. Every row below is a
-        // full-width row in the shared settings grammar.
-        // The two security rows are backed by no control
-        // in this app (the real controls live on the
-        // phone), so each row states that plainly in its
-        // own second line instead of carrying a fake
-        // toggle; the request-info and delete-account rows
-        // are phone-only on native too and stay absent
-        // rather than being faked here.
+        // change number, request account info, delete
+        // account), not a read-back of identity values:
+        // the identity lives on the Profile page, so no
+        // Name / Phone / About value rows render here.
+        // Every row below is a full-width row in the
+        // shared settings grammar, and every row is
+        // backed by no control in this app (the real
+        // controls live on the phone), so each row states
+        // that plainly in its own second line instead of
+        // carrying a fake toggle or opening a fake flow.
         group_label(ui, t, &crate::i18n::t("account_page.security"));
         settings_card(ui, t, |ui| {
             row_hl(
@@ -51,6 +46,42 @@ impl App {
                 t,
                 &crate::i18n::t("account_page.two_step"),
                 &crate::i18n::t("privacy.two_step_note"),
+                |_| {},
+            );
+        });
+        ui.add_space(SP_4);
+        group_label(ui, t, &crate::i18n::t("account_page.account"));
+        settings_card(ui, t, |ui| {
+            row_hl(
+                ui,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
+                "account.change_number",
+                t,
+                &crate::i18n::t("account_page.change_number"),
+                &crate::i18n::t("account_page.change_number_note"),
+                |_| {},
+            );
+            divider(ui, t);
+            row_hl(
+                ui,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
+                "account.request_info",
+                t,
+                &crate::i18n::t("account_page.request_info"),
+                &crate::i18n::t("account_page.request_info_note"),
+                |_| {},
+            );
+            divider(ui, t);
+            row_hl(
+                ui,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
+                "account.delete_account",
+                t,
+                &crate::i18n::t("account_page.delete_account"),
+                &crate::i18n::t("account_page.delete_account_note"),
                 |_| {},
             );
         });
