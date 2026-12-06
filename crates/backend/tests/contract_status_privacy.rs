@@ -120,3 +120,44 @@ fn status_privacy_set_fetch_round_trip() {
     );
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
+
+/// Close friends rides the same command contract as the
+/// other list modes: a set lands as a PrivacyState carrying
+/// the close_friends spelling and its list, and a fetch
+/// reads the same audience back.
+#[test]
+fn status_privacy_close_friends_round_trip() {
+    let (ch, _log) = linked_backend();
+    let audience = |events: &[BackendEvent]| -> Option<(String, String)> {
+        events.iter().rev().find_map(|e| match e {
+            BackendEvent::PrivacyState(map) => Some((
+                map.get("statusprivacy").cloned().unwrap_or_default(),
+                map.get("statusprivacy_list").cloned().unwrap_or_default(),
+            )),
+            _ => None,
+        })
+    };
+    let until_state = |ch: &BackendChannels| {
+        collect_until(
+            &ch.events,
+            5,
+            |e| matches!(e, BackendEvent::PrivacyState(m) if m.contains_key("statusprivacy")),
+        )
+    };
+    ch.commands
+        .send(BackendCommand::SetStatusPrivacy {
+            mode: "close_friends".to_owned(),
+            jids: vec!["6281111111111@s.whatsapp.net".to_owned()],
+        })
+        .unwrap();
+    let set = until_state(&ch);
+    assert_eq!(
+        audience(&set),
+        Some(("close_friends".to_owned(), "6281111111111@s.whatsapp.net".to_owned())),
+        "the set answers with the close friends audience it wrote: {set:?}"
+    );
+    ch.commands.send(BackendCommand::FetchStatusPrivacy).unwrap();
+    let fetched = until_state(&ch);
+    assert_eq!(audience(&fetched), audience(&set), "the fetch reads back what the set wrote");
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
