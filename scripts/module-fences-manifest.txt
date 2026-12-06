@@ -340,7 +340,6 @@ statefield PanelState channel_find_query
 statefield PanelState channel_follow_pending
 statefield PanelState channel_found
 statefield PanelState channel_found_query
-statefield PanelState channel_info_for
 statefield PanelState channel_lookup_submitted
 statefield PanelState channel_panel_notice
 statefield PanelState channel_poll_for
