@@ -175,6 +175,28 @@ pub(crate) struct MediaCtx {
     /// The quoted sender's color from the same per-conversation
     /// assignment as `sender_color`.
     pub(crate) quoted_color: Option<Color32>,
+    /// The quoted message is a photo or video: the quote
+    /// block carries its thumbnail at its right edge, the
+    /// native media-quote anatomy. Decided by the stream,
+    /// which can see the quoted message; the bubble cannot.
+    pub(crate) quoted_media: bool,
+    /// The quoted photo or video's own texture, when one is
+    /// decoded for the stream (the photo's bytes or thumb,
+    /// the video's poster thumb, the demo photo for a demo
+    /// photo): painted cover-cropped into the quote block's
+    /// thumbnail square through `cover_uv` with
+    /// `quoted_thumb_size`, so a non-square photo is cropped,
+    /// never stretched. `None` while nothing is decoded, when
+    /// the thumbnail footprint paints as a plain inner-card
+    /// block instead.
+    pub(crate) quoted_thumb: Option<egui::TextureId>,
+    /// The real size of the `quoted_thumb` texture, in
+    /// pixels: the cover-crop window is computed from it.
+    /// `None` exactly when `quoted_thumb` is.
+    pub(crate) quoted_thumb_size: Option<Vec2>,
+    /// The quoted message is a video: its thumbnail wears
+    /// the small play glyph, like an album tile's.
+    pub(crate) quoted_video: bool,
     /// This view-once photo was already opened (receipt state).
     pub(crate) view_once_opened: bool,
     /// This view-once message arrived on the live path, where

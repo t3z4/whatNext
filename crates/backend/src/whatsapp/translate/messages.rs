@@ -636,7 +636,11 @@ pub(super) fn history_notice_message(
 /// the wording is the native client's own for each type
 /// (the texts WA Web composes for the same stub subtypes in
 /// its notification-template formatters), never a local
-/// paraphrase. A stub type outside the table carries no
+/// paraphrase. One exception, by the owner's order
+/// (7 Dec 2026): the two encryption rows carry his shortened
+/// form, a deliberate deviation from the native long text,
+/// the same class as the removed E2EE panel footer. A stub
+/// type outside the table carries no
 /// notice this client renders and returns `None`: the
 /// business transition matrix beyond the rows below (whose
 /// texts branch on the client's displayed-name state) and
@@ -650,17 +654,12 @@ pub(super) fn notice_for_stub(
 ) -> Option<(LiveNoticeKind, String)> {
     use whatsapp_rust::prelude::wa::web_message_info::StubType as Stub;
     let (kind, body) = match stub {
-        Stub::E2eEncrypted => (
-            LiveNoticeKind::Encryption,
-            "Messages and calls are end-to-end encrypted. Only people in this chat can read, \
-             listen to, or share them. Click to learn more"
-                .to_owned(),
-        ),
+        Stub::E2eEncrypted => {
+            (LiveNoticeKind::Encryption, "Messages and calls are end-to-end encrypted.".to_owned())
+        }
         Stub::E2eEncryptedNow => (
             LiveNoticeKind::Encryption,
-            "Messages and calls are now end-to-end encrypted. Only people in this chat can \
-             read, listen to, or share them. Click to learn more"
-                .to_owned(),
+            "Messages and calls are now end-to-end encrypted.".to_owned(),
         ),
         Stub::BizBot1pMessagingEnabled => (
             LiveNoticeKind::MetaAi,
@@ -1657,6 +1656,7 @@ pub(in super::super) fn translate_message(
     if let Some(quoted) = quoted_context(ctx) {
         msg.quoted_sender = quoted.0.map(|author_jid| book.author_label(&author_jid));
         msg.quoted_body = quoted.1;
+        msg.quoted_id = Some(quoted.2);
     }
     // A link preview the sender's client attached travels with
     // the message; surface it as carried, never fetch it here.
@@ -2744,21 +2744,20 @@ fn audio_format_label(mimetype: Option<&str>) -> String {
     }
 }
 
-/// Extracts (author JID, excerpt) when a message quotes another
-/// one: the context info of an extended-text message carries the
-/// stanza id + participant + quoted payload. The author crosses
-/// as its JID; the caller resolves it to a display name through
-/// the identity book, like any sender.
+/// Extracts (author JID, excerpt, quoted protocol ID) when a
+/// message quotes another one: the context info of the
+/// carrying sub-message (an extended text, a captioned media
+/// message, whichever slot the sender's client used) carries
+/// the stanza id + participant + quoted payload. The author
+/// crosses as its JID; the caller resolves it to a display
+/// name through the identity book, like any sender. The
+/// stanza ID crosses raw: it is the quoted message's own
+/// protocol ID, the jump target the app resolves into its
+/// message ID space.
 pub(in super::super) fn quoted_context(
     ctx: &MessageContext,
-) -> Option<(Option<String>, Option<String>)> {
-    let extended = ctx.message.get_base_message().extended_text_message.as_option()?;
-    let context = extended.context_info.as_option()?;
-    context.stanza_id.as_ref()?;
-    let excerpt =
-        context.quoted_message.as_option().and_then(|q| q.text_content().map(ToOwned::to_owned));
-    let sender = context.participant.clone();
-    Some((sender, excerpt))
+) -> Option<(Option<String>, Option<String>, String)> {
+    super::util::quoted_context_of(&ctx.message)
 }
 
 /// The effective mute state of a sync `MuteAction` at

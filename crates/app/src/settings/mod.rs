@@ -497,12 +497,11 @@ fn settings_search_results(query: &str) -> Vec<(&'static str, &'static str, Stri
 /// Paints the search-jump highlight over `rect` while the
 /// active highlight targets `id`: a faint accent wash plus a
 /// 3 px accent bar on the row's left edge, fading out over the
-/// motion-scaled 1.2 s. The first paint for the row also
+/// 1.2 s. The first paint for the row also
 /// scrolls it into view.
 pub(super) fn paint_highlight(
     ui: &mut egui::Ui,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     id: &str,
     rect: egui::Rect,
     t: core::theme::Tokens,
@@ -511,7 +510,7 @@ pub(super) fn paint_highlight(
     if h.id != id {
         return;
     }
-    let total = (motion.duration(1200.0) / 1000.0) as f32;
+    let total = (1200.0 / 1000.0) as f32;
     let now = ui.ctx().input(|i| i.time);
     let elapsed = (now - h.started) as f32;
     if total <= 0.0 || elapsed >= total {
@@ -553,7 +552,6 @@ pub(super) fn paint_highlight(
 pub(super) fn row_hl(
     ui: &mut egui::Ui,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     id: &str,
     t: core::theme::Tokens,
     title: &str,
@@ -561,7 +559,7 @@ pub(super) fn row_hl(
     control: impl FnOnce(&mut egui::Ui),
 ) {
     let rect = row_with(ui, t, title, desc, control);
-    paint_highlight(ui, hl, motion, id, rect, t);
+    paint_highlight(ui, hl, id, rect, t);
 }
 
 /// One native chevron row: the title and its current
@@ -574,7 +572,6 @@ pub(super) fn row_hl(
 pub(super) fn nav_row(
     ui: &mut egui::Ui,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     id: &str,
     t: core::theme::Tokens,
     title: &str,
@@ -615,7 +612,7 @@ pub(super) fn nav_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
-    paint_highlight(ui, hl, motion, id, rect, t);
+    paint_highlight(ui, hl, id, rect, t);
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -626,7 +623,6 @@ pub(super) fn nav_row(
 pub(super) fn row_hl_stacked(
     ui: &mut egui::Ui,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     id: &str,
     t: core::theme::Tokens,
     title: &str,
@@ -634,7 +630,7 @@ pub(super) fn row_hl_stacked(
     control: impl FnOnce(&mut egui::Ui),
 ) {
     let rect = row_with_stacked(ui, t, title, desc, control);
-    paint_highlight(ui, hl, motion, id, rect, t);
+    paint_highlight(ui, hl, id, rect, t);
 }
 
 /// One row of the native settings panel: its icon, its
@@ -866,27 +862,27 @@ fn page_header(ui: &mut egui::Ui, title: &str) {
     ui.add_space(SP_4);
 }
 
-/// Section header above a settings group: sentence case,
-/// secondary colour, at the 14 px step the reference client's
-/// settings pages use for their section lines (no all-caps
-/// labels, no eyebrows).
+/// Section header above a settings group: semibold at the
+/// 14 px step in the secondary tone, the native settings
+/// panel's section line. SP_2 of air under it binds the
+/// label to its group; the larger gap belongs above the
+/// label, where the previous group's close puts it.
 fn group_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: &str) {
-    ui.label(RichText::new(text).font(FontId::proportional(14.0)).color(rgb(t.text_secondary)));
+    ui.label(RichText::new(text).font(crate::theme::semibold(14.0)).color(rgb(t.text_secondary)));
     ui.add_space(SP_2);
 }
 
 /// One group of settings rows. The group is flat, the
-/// reference client's presentation: no card fill, no radius,
-/// no shadow; the rows sit on the page itself at the page
-/// inset, and the group closes with the section hairline
-/// (a full-width 1 px line in the border token) that
-/// separates it from the next section.
-fn settings_card(ui: &mut egui::Ui, t: core::theme::Tokens, body: impl FnOnce(&mut egui::Ui)) {
+/// reference client's presentation: no card fill, no
+/// radius, no shadow, and no hairline under it; the rows
+/// sit on the page itself at the page inset, and the
+/// group closes with air alone (SP_4 twice), so the next
+/// section label lands 32 px below the last row on every
+/// page. Call sites add no space of their own between
+/// groups: this close plus `group_label` own the rhythm.
+fn settings_card(ui: &mut egui::Ui, _t: core::theme::Tokens, body: impl FnOnce(&mut egui::Ui)) {
     body(ui);
     ui.add_space(SP_4);
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::ZERO, rgb(t.border));
     ui.add_space(SP_4);
 }
 
@@ -973,10 +969,10 @@ fn segmented(
 
 /// Break between rows inside one group: air alone, the
 /// reference client's settings rhythm (rows in a section
-/// carry no hairlines; the hairline belongs between
-/// sections, where settings_card closes the group). The
-/// compact pass (owner, 1 Dec 2026) halves the break from
-/// 16 px to 8 px.
+/// carry no hairlines, and neither do the sections
+/// themselves: settings_card closes a group with air
+/// too). The compact pass (owner, 1 Dec 2026) halves the
+/// break from 16 px to 8 px.
 fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
     divider_inset(ui, t, 0.0);
 }
@@ -1193,7 +1189,6 @@ fn row_with_wrapped_text(
 pub(super) fn row_hl_wrapped_text(
     ui: &mut egui::Ui,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     id: &str,
     t: core::theme::Tokens,
     title: &str,
@@ -1203,7 +1198,7 @@ pub(super) fn row_hl_wrapped_text(
     color: core::theme::Rgb,
 ) {
     let rect = row_with_wrapped_text(ui, t, title, desc, text, size, color);
-    paint_highlight(ui, hl, motion, id, rect, t);
+    paint_highlight(ui, hl, id, rect, t);
 }
 
 /// `row_with` for rows whose control is running text (the About
@@ -1317,7 +1312,6 @@ fn switch_label_rect(rect: egui::Rect, label_w: f32) -> egui::Rect {
 pub(super) fn switch_row_hl(
     ui: &mut egui::Ui,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     id: &str,
     t: core::theme::Tokens,
     title: &str,
@@ -1370,7 +1364,7 @@ pub(super) fn switch_row_hl(
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         *on = !*on;
     }
-    paint_highlight(ui, hl, motion, id, rect, t);
+    paint_highlight(ui, hl, id, rect, t);
 }
 
 /// Whether a choice row of this width must stack its
@@ -1722,9 +1716,7 @@ mod tests {
         // switches must not surface them. The GIF search
         // rows went with the feature itself, so its switch
         // query must not surface anything either.
-        for (query, id) in
-            [("markdown", "export-chat"), ("stickers", "stickers"), ("gif search", "giphy")]
-        {
+        for (query, id) in [("stickers", "stickers"), ("gif search", "giphy")] {
             assert!(
                 !result_ids(query).iter().any(|(_, found)| *found == id),
                 "the removed switch must not surface for {query:?}"

@@ -514,7 +514,6 @@ impl App {
                                                         ui,
                                                         "staged_view_once",
                                                         on,
-                                                        self.settings.motion,
                                                     );
                                                     if shown > 0.001 {
                                                         ui.painter().circle_filled(
@@ -786,7 +785,7 @@ impl App {
                                 // the draft does.
                                 let staged_active = !self.conversation.composer.staged.is_empty();
                                 let rec_secs =
-                                    (self.settings.motion.duration(crate::motion::dur::HOVER)
+                                    (crate::motion::dur::HOVER
                                         / 1000.0) as f32;
                                 let rec_p = crate::anim::scalar(
                                     ui,
@@ -1097,15 +1096,10 @@ impl App {
                                 ui.allocate_exact_size(Vec2::splat(disc_d), Sense::click());
                             let sresp = sresp.on_hover_cursor(egui::CursorIcon::PointingHand);
                             let sc = srect.center();
-                            // Motion: the send button pulses once per send.
-                            let pulse_p = crate::motion::Anim::drive(
-                                &mut self.shell.anim.send_pulse,
-                                ui.ctx(),
-                                now,
-                            );
-                            // sin(pi * p) is 0 at rest (p = 1),
-                            // so the button is steady when idle.
-                            let pulse_r = disc_r - 3.0 * (pulse_p * std::f32::consts::PI).sin();
+                            // No send pulse (RIF-159): the button
+                            // keeps its resting radius on send,
+                            // like native.
+                            let pulse_r = disc_r;
                             if recording {
                                 ui.painter().circle_filled(
                                     sc,
@@ -1147,7 +1141,6 @@ impl App {
                                     ui,
                                     "composer_send_swap",
                                     has_text,
-                                    self.settings.motion,
                                 );
                                 if swap < 0.999 {
                                     let mic_a = 1.0 - swap;
@@ -1278,10 +1271,6 @@ impl App {
                         // action the click performs.
                         self.start_recording();
                     }
-                    if has_text && (send_clicked || enter_send) && !recording {
-                        self.shell.anim.send_pulse =
-                            Some(self.fresh_anim(crate::motion::dur::PULSE, ui.ctx()));
-                    }
                     if !recording && (send_clicked || (enter_send && has_text)) {
                         // Set when the send below is stopped by an
                         // armed comment target whose post is gone:
@@ -1379,7 +1368,7 @@ impl App {
                                     // context to the local
                                     // echo; the backend's
                                     // own upsert replaces it.
-                                    if let Some((_, qs, qb)) =
+                                    if let Some((qid, qs, qb)) =
                                         self.conversation.composer.reply_to.take()
                                     {
                                         if reply_in_chat {
@@ -1388,6 +1377,7 @@ impl App {
                                             {
                                                 echo.quoted_sender = Some(qs);
                                                 echo.quoted_body = Some(wire_excerpt.unwrap_or(qb));
+                                                echo.quoted_id = Some(qid);
                                             }
                                         }
                                     }
@@ -1419,6 +1409,7 @@ impl App {
                                     {
                                         if reply_in_chat {
                                             msg.quoted_sender = Some(qs);
+                                            msg.quoted_id = Some(qid);
                                             // Resolved at send time
                                             // like the live quote, so
                                             // a target edited or
@@ -1533,15 +1524,11 @@ impl App {
         // above it), the clearance, the frost underlay and
         // the scroll-to-bottom button glide to the new
         // height instead of jumping a whole line in one
-        // frame. Motion Off stores the measurement as-is.
+        // frame.
         let measured_stack_h = composer_area.response.rect.height();
-        if self.settings.motion == crate::motion::MotionSetting::Off {
-            self.conversation.composer.stack_h = measured_stack_h;
-        } else {
-            let secs = (self.settings.motion.duration(crate::motion::dur::HOVER) / 1000.0) as f32;
-            self.conversation.composer.stack_h =
-                crate::anim::scalar(ui, "composer_stack_h", measured_stack_h, secs);
-        }
+        let secs = (crate::motion::dur::HOVER / 1000.0) as f32;
+        self.conversation.composer.stack_h =
+            crate::anim::scalar(ui, "composer_stack_h", measured_stack_h, secs);
 
         // The quick-reply popup (parity P10, row 132): while
         // the draft's caret sits inside a slash fragment and

@@ -97,13 +97,8 @@ pub(super) fn paint_tail(
                 ),
                 Vec2::new(*w, REACTION_PILL_H),
             );
-            // The native pill is elevated: the panel surface
-            // with the bubble shadow under it, not the flat
-            // panel-alt fill.
-            painter.add(egui::Shape::Rect(
-                crate::theme::bubble_shadow(t)
-                    .as_shape(pill, CornerRadius::same((pill.height() / 2.0).round() as u8)),
-            ));
+            // The pill is flat (RIF-227): the panel surface
+            // with no shadow under it.
             painter.rect_filled(
                 pill,
                 CornerRadius::same((pill.height() / 2.0).round() as u8),

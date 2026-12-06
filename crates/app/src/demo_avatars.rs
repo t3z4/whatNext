@@ -1,12 +1,15 @@
 //! Profile photos for the demo dataset's people.
 //!
-//! The demo ships with a small set of bundled avatar pictures:
-//! photo-style images (a few faces, mostly places and objects,
-//! the way real people mix portraits and snapshots) so the demo
-//! chats read as lived-in conversations instead of initial
-//! discs. The pictures are keyed by display name: full names for
-//! one-to-one chats, first names for group senders, matching how
-//! each surface refers to the person.
+//! The demo ships with a small set of bundled avatar pictures,
+//! mixed the way real people's choices mix: some are photo-style
+//! images (a few faces, mostly places and objects, portraits and
+//! snapshots), some are anime-style portraits, and some people
+//! have no picture at all and keep the painted default avatar.
+//! The mix is deliberately uneven. The pictures are keyed by
+//! display name: full names for one-to-one chats, first names
+//! for group senders, matching how each surface refers to the
+//! person. A name with no entry here is a person with no profile
+//! photo: every surface falls back to the default avatar.
 //!
 //! The table is a demo fixture, and the gate is enforced in
 //! [`App::demo_avatar`], the only way in: it resolves a portrait
@@ -36,9 +39,6 @@ pub(crate) fn png_for(name: &str) -> Option<&'static [u8]> {
             include_bytes!("../assets/demo-avatars/emma-wilson.png")
         }
         "David Kim" | "David" => include_bytes!("../assets/demo-avatars/david-kim.png"),
-        "Alex Carter" | "Alex" => {
-            include_bytes!("../assets/demo-avatars/alex-carter.png")
-        }
         "James Rodriguez" | "James" => {
             include_bytes!("../assets/demo-avatars/james-rodriguez.png")
         }
@@ -50,10 +50,9 @@ pub(crate) fn png_for(name: &str) -> Option<&'static [u8]> {
         }
         "Noah" => include_bytes!("../assets/demo-avatars/noah.png"),
         "Mom" => include_bytes!("../assets/demo-avatars/mom.png"),
-        "Dexter Morgan" | "Dexter" => {
-            include_bytes!("../assets/demo-avatars/dexter-morgan.png")
+        "Liam Walker" | "Liam" => {
+            include_bytes!("../assets/demo-avatars/liam-walker.png")
         }
-        "Lorne Malvo" | "Lorne" => include_bytes!("../assets/demo-avatars/lorne-malvo.png"),
         _ => return None,
     };
     Some(bytes)
@@ -241,8 +240,8 @@ mod tests {
         "Emma",
         "David Kim",
         "David",
-        "Alex Carter",
-        "Alex",
+        "Liam Walker",
+        "Liam",
         "James Rodriguez",
         "James",
         "Lily Parker",
@@ -252,6 +251,12 @@ mod tests {
         "Noah",
         "Mom",
     ];
+
+    /// Demo people with no profile photo at all: the lookup
+    /// answers `None` even in demo mode, so their surfaces
+    /// paint the default avatar, the way a real contact with
+    /// no picture does.
+    const NO_PHOTO: [&str; 4] = ["Alex Carter", "Alex", "Ethan Brooks", "Ethan"];
 
     #[test]
     fn live_session_never_resolves_a_demo_portrait() {
@@ -293,6 +298,12 @@ mod tests {
         let (mut app, ctx) = app();
         for name in PERSONAS {
             assert!(app.demo_avatar(&ctx, name).is_some(), "demo fixture for {name}");
+        }
+        for name in NO_PHOTO {
+            assert!(
+                app.demo_avatar(&ctx, name).is_none(),
+                "{name} has no profile photo, not even in demo mode"
+            );
         }
         assert!(app.demo_avatar(&ctx, "Not A Persona").is_none());
         app.chatlist.chats = core::model::demo_chats();

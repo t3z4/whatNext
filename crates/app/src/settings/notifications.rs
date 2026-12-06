@@ -24,7 +24,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "notifications.messages",
                 t,
                 &crate::i18n::t("notifications.messages"),
@@ -37,7 +36,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "notifications.groups",
                 t,
                 &crate::i18n::t("notifications.groups"),
@@ -46,14 +44,12 @@ impl App {
             );
             self.settings.notify_groups = v;
         });
-        ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("notifications.sound_preview"));
         settings_card(ui, t, |ui| {
             let mut v = self.settings.notify_sound;
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "notifications.sound",
                 t,
                 &crate::i18n::t("notifications.sound"),
@@ -66,7 +62,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "notifications.preview",
                 t,
                 &crate::i18n::t("notifications.preview"),

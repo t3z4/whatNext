@@ -2,11 +2,11 @@
 
 use super::*;
 
-/// The QA treatment overrides: hidden flags
-/// that restamp the surface-vitality treatment for one run so
-/// candidate captures can sweep emboss strength, ladder
-/// separation, and neutral warmth. All unset is the shipped
-/// treatment.
+/// The QA treatment overrides: hidden flags kept for
+/// capture-script compatibility. Since wave 0.6.0 (RIF-227)
+/// the shipped treatment is flat and every override resolves
+/// to it, so the flags parse as before but can no longer
+/// raise a surface, widen the ladder, or tint the neutrals.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct TreatmentOverride {
     /// QA hook (--emboss off|subtle|light|medium).
@@ -18,20 +18,12 @@ pub(crate) struct TreatmentOverride {
 }
 
 impl TreatmentOverride {
-    /// The effective treatment for a scheme: the shipped
-    /// treatment with this run's overrides applied.
+    /// The effective treatment for a scheme: always the flat
+    /// shipped treatment (RIF-227). The parsed overrides are
+    /// intentionally unused.
     fn effective(self, dark: bool) -> core::theme::Treatment {
-        let mut treatment = core::theme::Treatment::for_scheme(dark);
-        if let Some(strength) = self.emboss {
-            treatment = treatment.with_strength(strength, dark);
-        }
-        if let Some(ladder_x100) = self.ladder_x100 {
-            treatment.ladder_separation_x100 = ladder_x100;
-        }
-        if let Some(warmth) = self.warmth {
-            treatment.warmth = warmth;
-        }
-        treatment
+        let _ = (self.emboss, self.ladder_x100, self.warmth);
+        core::theme::Treatment::for_scheme(dark)
     }
 }
 
@@ -64,6 +56,10 @@ pub(crate) struct Args {
     /// QA hook (--community-scroll <px>): vertical scroll offset
     /// for the community home (screenshots of its lower sections).
     pub(crate) community_scroll: f32,
+    /// QA hook (--new-chat-scroll <px>): vertical scroll offset
+    /// for the new-chat picker's contact list (screenshots of the
+    /// list at a scrolled position).
+    pub(crate) new_chat_scroll: f32,
     pub(crate) pair_code: bool,
     /// QA hook (--country-picker): open the connect form's
     /// country picker (screenshots).
@@ -223,6 +219,12 @@ pub(crate) struct Args {
     /// QA hook (--help-page): open Settings with the Help
     /// and feedback page presented (screenshots).
     pub(crate) help_page: bool,
+    /// QA hook (--update-badge / --update-available /
+    /// --update-downloading / --update-ready): stage one of the
+    /// sidebar update states on the demo release (screenshots).
+    /// 0 = off, 1 = badge, 2 = offer dialog, 3 = downloading,
+    /// 4 = restart ready.
+    pub(crate) update_stage: u8,
     /// QA hook (--privacy-page <key>): open Settings >
     /// Privacy on one of its sub-pages (screenshots).
     pub(crate) privacy_page: Option<&'static str>,
@@ -296,6 +298,7 @@ impl Args {
             settings_search: None,
             scroll_top: false,
             community_scroll: 0.0,
+            new_chat_scroll: 0.0,
             pair_code: false,
             country_picker: false,
             pair_form: false,
@@ -354,6 +357,7 @@ impl Args {
             locked_open: false,
             blocked_page: false,
             help_page: false,
+            update_stage: 0,
             privacy_page: None,
             status_privacy_page: None,
             status_privacy_picker: None,
@@ -474,6 +478,10 @@ impl Args {
                 "--help-page" => {
                     args.help_page = true;
                 }
+                "--update-badge" => args.update_stage = 1,
+                "--update-available" => args.update_stage = 2,
+                "--update-downloading" => args.update_stage = 3,
+                "--update-ready" => args.update_stage = 4,
                 "--privacy-page" => {
                     // QA hook: open Settings > Privacy on the
                     // named sub-page (screenshots). Unknown
@@ -575,6 +583,15 @@ impl Args {
                     // (screenshots of its lower sections).
                     if let Some(v) = argv.get(i + 1) {
                         args.community_scroll = v.parse().unwrap_or(0.0);
+                        i += 1;
+                    }
+                }
+                "--new-chat-scroll" => {
+                    // QA hook: open the new-chat picker with its
+                    // list scrolled (screenshots of the list at a
+                    // scrolled position).
+                    if let Some(v) = argv.get(i + 1) {
+                        args.new_chat_scroll = v.parse().unwrap_or(0.0);
                         i += 1;
                     }
                 }

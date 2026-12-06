@@ -1458,9 +1458,10 @@ fn group_picture_set_and_remove_show_in_fetch_avatar() {
 fn meta_ai_bot_picture_flows_through_fetch_avatar() {
     // The bot is a server contact like any other: in the demo
     // world its JID answers the plain avatar fetch with the
-    // same fixture picture every other identity gets, so the
-    // app's avatar pipeline can carry the bot's picture to
-    // every surface exactly as it carries a contact's.
+    // same default-avatar picture every other identity gets,
+    // so the app's avatar pipeline can carry the bot's
+    // picture to every surface exactly as it carries a
+    // contact's.
     let ch = start(FakeBackend::demo());
     linked(&ch);
     ch.commands
@@ -1481,8 +1482,8 @@ fn meta_ai_bot_picture_flows_through_fetch_avatar() {
         BackendEvent::AvatarBytes { bytes, picture_id, .. } => {
             assert_eq!(
                 *bytes,
-                fixture_png(FAKE_META_AI_JID),
-                "the bot gets its own seeded picture"
+                default_avatar_png(FAKE_META_AI_JID),
+                "the bot gets its own seeded default avatar"
             );
             assert_eq!(picture_id.as_deref(), Some("fake-picture"));
         }
@@ -2480,6 +2481,43 @@ fn send_text_echo_carries_the_quoted_message() {
         "the echo carries the quoted sender: {echo:?}"
     );
     ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
+/// The scripted DM's media-quote fixtures carry their
+/// targets' protocol IDs, the way the send echo files a
+/// quote: the photo quote names the photo, the video quote
+/// names the video, and both targets are in the fixture.
+/// The older scripted quotes (stress fixtures, live-demo
+/// quote) carry sender and excerpt only, with no ID, so
+/// this pins the new fixtures without claiming the old ones
+/// changed. The photo quote is the 16th scripted message,
+/// so the rig's fake-media-quote scenario locates it with
+/// `--scroll-to 16`, the video quote directly after it.
+#[test]
+fn scripted_dm_media_quotes_carry_their_targets_ids() {
+    let msgs = scripted_messages();
+    assert!(msgs.iter().any(|m| m.id == "fake-photo-1"), "the quoted photo is scripted");
+    assert!(msgs.iter().any(|m| m.id == "fake-video-quote-src"), "the quoted video is scripted");
+    let photo_quote =
+        msgs.iter().find(|m| m.id == "fake-photo-quote-1").expect("the photo quote is scripted");
+    assert_eq!(photo_quote.quoted_id.as_deref(), Some("fake-photo-1"));
+    assert_eq!(photo_quote.quoted_sender.as_deref(), Some("Sarah Miller"));
+    assert_eq!(photo_quote.quoted_body.as_deref(), Some("The new living room setup"));
+    assert_eq!(
+        msgs.iter().position(|m| m.id == "fake-photo-quote-1"),
+        Some(15),
+        "the photo quote is the 16th scripted message"
+    );
+    let video_quote =
+        msgs.iter().find(|m| m.id == "fake-video-quote-1").expect("the video quote is scripted");
+    assert_eq!(video_quote.quoted_id.as_deref(), Some("fake-video-quote-src"));
+    assert_eq!(video_quote.quoted_sender.as_deref(), Some("Sarah Miller"));
+    assert_eq!(video_quote.quoted_body.as_deref(), Some("The harbor at sunset"));
+    assert_eq!(
+        msgs.iter().position(|m| m.id == "fake-video-quote-1"),
+        Some(16),
+        "the video quote is the 17th scripted message"
+    );
 }
 
 /// Audit B Minor 6: the fake dispatch fall-through is loud.

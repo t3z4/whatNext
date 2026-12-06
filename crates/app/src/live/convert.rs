@@ -416,6 +416,10 @@ pub(crate) fn to_message_with_flags(live: &LiveMessage, flags: i64) -> Message {
         },
         quoted_sender: live.quoted_sender.clone(),
         quoted_body: live.quoted_body.clone(),
+        quoted_id: live
+            .quoted_id
+            .as_deref()
+            .map(|quoted| message_id(&live.chat_jid, quoted)),
         reactions: live.reactions.clone(),
         edited: live.edited,
         deleted: flags & store::FLAG_DELETED != 0,

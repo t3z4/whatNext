@@ -37,7 +37,7 @@ mod text;
 mod voice;
 
 use media::{
-    carousel_block_h, carousel_card_h, doc_card_h, doc_dl_rect, doc_dl_w, paint_opened_receipt,
+    carousel_block_h, carousel_card_h, cover_uv, doc_card_h, doc_dl_rect, doc_dl_w, paint_opened_receipt,
     paint_tile_badge, paint_view_once_row, paint_view_once_special_row, photo_tile_h, sticker_dims,
     view_once_special_size, CAROUSEL_CARDS_PER_ROW, CAROUSEL_MAX_BUTTONS_PER_CARD,
     CAROUSEL_MAX_CARDS, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_DISC, DOC_DL, DOC_GAP, DOC_ROW_H,
@@ -134,6 +134,11 @@ pub(crate) enum BubbleAction {
     ContactAdd(String, String),
     /// Toggle this poll's voter list under its View votes row.
     TogglePollVotes(u64),
+    /// Jump to the message this message's quote block names
+    /// (the quote block was clicked): the stream resolves
+    /// the target from the conversation and lands on it with
+    /// the locate highlight.
+    JumpToQuote(u64),
 }
 
 /// Where this message sits in its sender group (consecutive
@@ -313,9 +318,11 @@ pub(crate) const INNER_CARD_RADIUS: u8 = crate::theme::RADIUS_SMALL;
 pub(crate) const INNER_TITLE_SIZE: f32 = 12.0;
 pub(crate) const INNER_BODY_SIZE: f32 = 12.0;
 
-/// Body-text line height as a multiple of the font size: the
-/// airier reading rhythm of the rounded-modern bubble.
-const BODY_LEADING: f32 = 1.5;
+/// Body-text line height as a multiple of the font size,
+/// derived from the WDS tokens (RIF-224): Body1 16 at leading
+/// 24, so the bubble body paints at exactly the native
+/// line-height.
+const BODY_LEADING: f32 = crate::theme::LEADING_BODY1 / crate::theme::TEXT_BODY;
 
 /// Height of the wide link-embed image band.
 const EMBED_WIDE_IMG_H: f32 = 118.0;
@@ -339,7 +346,20 @@ struct QuoteLayout {
     body: String,
     w: f32,
     h: f32,
+    /// The quoted message is a photo or video: a square
+    /// thumbnail as tall as the block rides at its right
+    /// edge, and the text gives up its width.
+    thumb: bool,
+    /// The width the thumbnail plus its gap reserve at the
+    /// block's right edge: the single reserve value both the
+    /// layout here and the paint pass in `head.rs` use, so
+    /// the two passes can never disagree about it.
+    thumb_reserve: f32,
 }
+
+/// The gap between the quote block's text and its media
+/// thumbnail, when the quoted message is a photo or video.
+const QUOTE_THUMB_GAP: f32 = 8.0;
 
 /// The measured link embed card.
 struct EmbedLayout {
@@ -734,35 +754,67 @@ pub(crate) fn message_bubble(
     // block's height follows the lines it actually shows.
     let quote = match (&msg.quoted_sender, &msg.quoted_body) {
         (Some(qs), Some(qb)) => {
-            let text_w = inner_max - QUOTE_INSET;
-            let name = core::bidi::display(&crate::widgets::ellipsize(
-                ui,
-                qs,
-                crate::theme::semibold(INNER_TITLE_SIZE),
-                text_w,
-            ));
-            let body = core::bidi::display(&ellipsize_lines(
-                ui,
-                qb,
-                FontId::proportional(INNER_BODY_SIZE),
-                text_w,
-                2,
-            ));
-            let name_g = layout_text(
-                ui,
-                &name,
-                crate::theme::semibold(INNER_TITLE_SIZE),
-                text_color,
-                text_w,
-            );
-            let body_g =
-                layout_text(ui, &body, FontId::proportional(INNER_BODY_SIZE), secondary, text_w);
-            Some(QuoteLayout {
-                w: name_g.size().x.max(body_g.size().x) + QUOTE_INSET,
-                h: name_g.size().y + body_g.size().y + 9.0,
-                name,
-                body,
-            })
+            // A media quote's thumbnail is a square as tall
+            // as the text block (name + body + its padding).
+            // The reserve depends on the block height and the
+            // block height depends on the width left beside
+            // the reserve, so the layout settles iteratively:
+            // start from the full-width text, then re-lay out
+            // at the reserved width until the reserve stops
+            // moving. The settled reserve is stored on the
+            // layout and the paint pass uses that same value,
+            // so a boundary-length caption whose re-laid body
+            // wraps to a second line cannot spill past the
+            // block the layout reserved for it.
+            let thumb = media.quoted_media;
+            let mut thumb_reserve = 0.0_f32;
+            let mut settled = None;
+            for _ in 0..3 {
+                let text_w = inner_max - QUOTE_INSET - thumb_reserve;
+                let name = core::bidi::display(&crate::widgets::ellipsize(
+                    ui,
+                    qs,
+                    crate::theme::semibold(INNER_TITLE_SIZE),
+                    text_w,
+                ));
+                let body = core::bidi::display(&ellipsize_lines(
+                    ui,
+                    qb,
+                    FontId::proportional(INNER_BODY_SIZE),
+                    text_w,
+                    2,
+                ));
+                let name_g = layout_text(
+                    ui,
+                    &name,
+                    crate::theme::semibold(INNER_TITLE_SIZE),
+                    text_color,
+                    text_w,
+                );
+                let body_g = layout_text(
+                    ui,
+                    &body,
+                    FontId::proportional(INNER_BODY_SIZE),
+                    secondary,
+                    text_w,
+                );
+                let h = name_g.size().y + body_g.size().y + 9.0;
+                let next_reserve = if thumb { h + QUOTE_THUMB_GAP } else { 0.0 };
+                let done = (next_reserve - thumb_reserve).abs() < 0.5;
+                settled = Some(QuoteLayout {
+                    w: name_g.size().x.max(body_g.size().x) + QUOTE_INSET + next_reserve,
+                    h,
+                    name,
+                    body,
+                    thumb,
+                    thumb_reserve: next_reserve,
+                });
+                thumb_reserve = next_reserve;
+                if done {
+                    break;
+                }
+            }
+            settled
         }
         _ => None,
     };
@@ -1005,13 +1057,9 @@ pub(crate) fn message_bubble(
         let painter = &painter;
         let bubble_fill = if mine { t.bubble_out } else { t.bubble_in };
         let bubble_color = rgb(bubble_fill);
-        // Depth is the fill step plus the theme's emboss
-        // treatment (design standard section 1): the stamped
-        // soft under-shadow and the hairline top edge, both
-        // derived from the treatment the token set carries.
-        painter.add(egui::Shape::Rect(
-            crate::theme::bubble_shadow(t).as_shape(rect, CornerRadius::same(BUBBLE_RADIUS)),
-        ));
+        // Flat, like native (RIF-227): the fill step alone
+        // separates the bubble from the chat background. No
+        // under-shadow, no top-edge hairline.
         painter.rect_filled(rect, CornerRadius::same(BUBBLE_RADIUS), bubble_color);
         // The first bubble of a sender run carries the tail at
         // its top speaker-side corner, in the bubble's own
@@ -1022,7 +1070,6 @@ pub(crate) fn message_bubble(
         if layout.group_first && msg.kind != MessageKind::Sticker {
             paint_bubble_tail(painter, rect, mine, bubble_color);
         }
-        crate::theme::paint_raised_edge(painter, rect, BUBBLE_RADIUS, t, bubble_fill);
 
         // Group sender avatar: the column is reserved for every
         // incoming bubble of the run, but the disc paints only

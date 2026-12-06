@@ -24,6 +24,20 @@ pub(super) fn click_action(
     let sender_h = frame.sender_h;
     let quote_h = frame.quote_h;
     let fwd_h = frame.fwd_h;
+    // The quote block is a navigation target before it is
+    // content: a click inside it jumps to the quoted message,
+    // whatever kind of bubble carries the quote (a photo
+    // bubble's own click still opens the photo, but only
+    // outside the block).
+    if frame.quote.is_some() {
+        if let Some(pos) = response.interact_pointer_pos() {
+            if quote_block_rect(rect, pad_x, pad_top, sender_h, fwd_h, inner_w, quote_h)
+                .contains(pos)
+            {
+                return Some(BubbleAction::JumpToQuote(msg.id));
+            }
+        }
+    }
     match msg.kind {
         MessageKind::Voice { .. }
             if media.view_once && media.view_once_unavailable && !media.view_once_opened =>
@@ -432,6 +446,27 @@ pub(super) fn click_action(
     }
 }
 
+/// The quote block's rect inside a bubble, in the head
+/// stack's own coordinates: below the pad, the sender name
+/// and the forwarded line, spanning the inner width, as
+/// tall as the block paints (the quote height less its
+/// trailing gap). Shared by the click dispatch and its
+/// tests so the hit area is exactly the painted card.
+pub(super) fn quote_block_rect(
+    rect: Rect,
+    pad_x: f32,
+    pad_top: f32,
+    sender_h: f32,
+    fwd_h: f32,
+    inner_w: f32,
+    quote_h: f32,
+) -> Rect {
+    Rect::from_min_size(
+        Pos2::new(rect.left() + pad_x, rect.top() + pad_top + sender_h + fwd_h),
+        Vec2::new(inner_w, (quote_h - 6.0).max(0.0)),
+    )
+}
+
 /// What a primary click on a sticker bubble asks for, decided
 /// from the tile state alone so the dispatch is testable
 /// without a window: a failed tile retries its fetch (the
@@ -473,6 +508,31 @@ pub(crate) fn open_external_target(target: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quote_block_rect_covers_the_painted_card_only() {
+        // A bubble at (100, 200) with the standard pad, a
+        // sender line and a forwarded line above the quote:
+        // the block starts under both and ends before its
+        // trailing gap, so a click on the card lands inside
+        // and a click in the gap below it does not.
+        let rect = Rect::from_min_size(Pos2::new(100.0, 200.0), Vec2::new(300.0, 120.0));
+        let block = quote_block_rect(rect, 8.0, 6.0, 20.0, 18.0, 284.0, 47.0);
+        assert_eq!(block.min, Pos2::new(108.0, 244.0));
+        assert_eq!(block.size(), Vec2::new(284.0, 41.0));
+        assert!(block.contains(Pos2::new(200.0, 260.0)), "the card's middle is a jump click");
+        assert!(!block.contains(Pos2::new(200.0, 243.0)), "the forwarded line above is not");
+        assert!(!block.contains(Pos2::new(200.0, 288.0)), "the gap below the card is not");
+        assert!(!block.contains(Pos2::new(104.0, 260.0)), "the bubble's pad is not");
+    }
+
+    #[test]
+    fn quote_block_rect_without_a_head_stack_starts_at_the_pad() {
+        let rect = Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(200.0, 80.0));
+        let block = quote_block_rect(rect, 8.0, 6.0, 0.0, 0.0, 184.0, 47.0);
+        assert_eq!(block.min, Pos2::new(8.0, 6.0));
+        assert_eq!(block.height(), 41.0);
+    }
 
     #[test]
     fn sticker_click_opens_the_pack_view_for_a_loaded_sticker() {

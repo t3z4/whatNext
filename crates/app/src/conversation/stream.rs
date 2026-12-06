@@ -115,6 +115,27 @@ impl App {
                 }
             }
         }
+        // A quoted photo or video outside the retained
+        // window (1b): the quote block's thumbnail resolves
+        // from the conversation like the quote jump does, so
+        // a target the window does not hold would paint
+        // text-only even though the archive holds it. Page
+        // the chat's whole archive in first, the same remedy
+        // the locate above uses; `page_chat_fully` latches
+        // once the archive is exhausted, so a target the
+        // archive does not hold either costs one latched
+        // check per frame and the block stays text-only for
+        // that quote alone (see the FEATURE-MATRIX row).
+        if self.session.live_mode {
+            let quote_target_missing = self
+                .conversation
+                .conversation
+                .iter()
+                .any(|m| quote_target_missing(&self.conversation.conversation, m));
+            if quote_target_missing {
+                self.page_chat_fully(chat.id);
+            }
+        }
         let locate_pending = self.conversation.scroll_to_message.is_some();
         // Whether the user's hand is on the stream this frame:
         // the window force and the anchor-fix
@@ -670,9 +691,8 @@ impl App {
                             chat.id,
                             msg.id,
                             idx + 3 >= total,
-                            self.settings.motion.fades(),
+                            true,
                         );
-                        let rise = if self.settings.motion.slides() { rise } else { 0.0 };
                         iter_rise = rise;
                         if rise > 0.01 {
                             ui.add_space(rise);
@@ -1006,6 +1026,72 @@ impl App {
                     } else {
                         None
                     };
+                    // The quote block's media thumbnail: the
+                    // quoted message, resolved from this
+                    // conversation like the quote jump resolves
+                    // it, when it is a photo or a video. Its
+                    // texture is the one its own tile paints
+                    // (the decoded bytes, the wire thumb, the
+                    // video poster, the demo photo), read
+                    // through the same helpers.
+                    let quoted_target = if msg.quoted_body.is_some() {
+                        quoted_media_message(&self.conversation.conversation, msg)
+                            .map(|target| (target.id, target.kind.clone()))
+                    } else {
+                        None
+                    };
+                    let quoted_media = quoted_target.is_some();
+                    let quoted_video = matches!(
+                        quoted_target.as_ref().map(|(_, kind)| kind),
+                        Some(core::model::MessageKind::Video { .. })
+                    );
+                    let mut quoted_thumb = None;
+                    let mut quoted_thumb_size = None;
+                    if let Some((target_id, kind)) = &quoted_target {
+                        match kind {
+                            core::model::MessageKind::Image { .. } => {
+                                if let Some(handle) = self.media.textures.get(target_id) {
+                                    quoted_thumb = Some(handle.id());
+                                    quoted_thumb_size = Some(handle.size_vec2());
+                                }
+                                if quoted_thumb.is_none()
+                                    && self.photo_tile(*target_id) == crate::media::PhotoTile::Demo
+                                {
+                                    if let Some(handle) = &self.media.photo_texture {
+                                        quoted_thumb = Some(handle.id());
+                                        quoted_thumb_size = Some(handle.size_vec2());
+                                    }
+                                }
+                                if quoted_thumb.is_none() {
+                                    if let Some((id, aspect)) = Self::photo_thumb_texture(
+                                        &mut self.media,
+                                        self.session.live.as_ref(),
+                                        ui.ctx(),
+                                        *target_id,
+                                    ) {
+                                        quoted_thumb = Some(id);
+                                        // Only the ratio reaches
+                                        // the cover-crop window, so
+                                        // the aspect stands in for
+                                        // the size here.
+                                        quoted_thumb_size = Some(Vec2::new(aspect, 1.0));
+                                    }
+                                }
+                            }
+                            core::model::MessageKind::Video { .. } => {
+                                if let Some((id, aspect)) = Self::video_thumb_texture(
+                                    &mut self.media,
+                                    self.session.live.as_ref(),
+                                    ui.ctx(),
+                                    *target_id,
+                                ) {
+                                    quoted_thumb = Some(id);
+                                    quoted_thumb_size = Some(Vec2::new(aspect, 1.0));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                     // The media extras for this message: the
                     // sticker's animation state, the embedded
                     // thumbnails of a location, a document and a
@@ -1232,22 +1318,21 @@ impl App {
                             let key = key_by_name.get(name).map(String::as_str).unwrap_or(name);
                             sender_colors.get(key).copied()
                         }),
+                        quoted_media,
+                        quoted_thumb,
+                        quoted_thumb_size,
+                        quoted_video,
                     };
-                    // Entrance: a genuinely new arrival near
-                    // the end of the stream fades in and
-                    // rises about 10 px; history opening or
-                    // syncing in never replays (the anim
-                    // helpers track what was already shown).
+                    // No entrance: a new arrival paints at
+                    // rest on the frame it lands (RIF-154);
+                    // message_entrance is the resting stub.
                     let (alpha, rise) = crate::anim::message_entrance(
                         ui,
                         chat.id,
                         msg.id,
                         idx + 3 >= total,
-                        self.settings.motion.fades(),
+                        true,
                     );
-                    // The Motion setting's contract: Reduced
-                    // keeps fades but drops slides.
-                    let rise = if self.settings.motion.slides() { rise } else { 0.0 };
                     iter_rise = rise;
                     if rise > 0.01 {
                         ui.add_space(rise);
@@ -1635,6 +1720,9 @@ impl App {
                     if !self.conversation.poll_votes_open.remove(&id) {
                         self.conversation.poll_votes_open.insert(id);
                     }
+                }
+                BubbleAction::JumpToQuote(id) => {
+                    self.jump_to_quoted(id);
                 }
             }
         }
@@ -2691,6 +2779,7 @@ pub(crate) fn presentation_engages(at_bottom: bool, window_focused: bool) -> boo
 /// encryption notice, so the two are indistinguishable; when
 /// the loaded window carries the stored one, this synthetic
 /// card stands down (see the stream's `stored_e2e_notice`).
+/// The body is the owner's shortened form (7 Dec 2026).
 fn encryption_notice(ui: &mut egui::Ui, t: Tokens) {
     let label = crate::i18n::t("conversation.encryption_notice");
     notice_card(ui, t, core::model::NoticeKind::Encryption, &label);
@@ -2706,6 +2795,9 @@ fn encryption_notice(ui: &mut egui::Ui, t: Tokens) {
 /// replied to or forwarded like a participant's message;
 /// its one action is the learn-more span's, which opens
 /// the service's help page through the external opener.
+/// The encryption body carries no span at all since the
+/// owner's short form (see `encryption_notice`), so its
+/// card stays inert.
 pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::NoticeKind, body: &str) {
     use core::model::NoticeKind;
     let (fill, ink, icon) = match kind {
@@ -2778,11 +2870,11 @@ pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::Notic
 /// The notice card's text job: the kind's glyph leads (in
 /// the icon font, at the family size), the body follows in
 /// the proportional face, and the trailing learn-more span
-/// rides in the bold face. Every notice body the backend
-/// composes ends with that span ("Click to learn more",
+/// rides in the bold face. The business and Meta AI bodies
+/// the backend composes end with that span ("Click to learn more",
 /// "Tap to learn more", "Click for more info.", or a longer
 /// "Click to learn ..." sentence); a body without one (the
-/// no-longer-a-business notice) renders plain.
+/// encryption and no-longer-a-business notices) renders plain.
 fn notice_job(
     body: &str,
     ink: Color32,
@@ -3013,11 +3105,54 @@ fn unread_divider_row(ui: &mut egui::Ui, t: Tokens, count: u32) {
     painter.galley(text_pos, galley, color);
 }
 
+/// The quoted message a quote block's media thumbnail
+/// paints, resolved from the retained conversation exactly
+/// the way the quote jump resolves its target (see
+/// `quote_jump::resolve_quote_target`): the target message
+/// when it is a photo or a video, and `None` for a text
+/// target, an unresolvable quote, or a target the retained
+/// window does not hold (the draw pages the archive in for
+/// that last case before it paints; see `quote_target_missing`).
+fn quoted_media_message<'a>(
+    messages: &'a [core::model::Message],
+    quoting: &core::model::Message,
+) -> Option<&'a core::model::Message> {
+    let target = crate::conversation::quote_jump::resolve_quote_target(messages, quoting)?;
+    messages.iter().find(|m| m.id == target).filter(|m| {
+        matches!(
+            m.kind,
+            core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
+        )
+    })
+}
+
+/// Whether `quoting` names a quote target the retained
+/// window cannot show: it carries a quote whose carried ID
+/// names a message outside the window. The draw uses this
+/// to page the archive in before painting, so a media quote
+/// of an older photo or video still gets its thumbnail once
+/// the archive row lands. Only a named target pages in: a
+/// self-refused quote names nothing, and an excerpt with no
+/// in-window match names no message the draw could
+/// thumbnail, so neither spends the archive page (an
+/// excerpt media quote outside the window stays text-only;
+/// the carried-ID path is the one that pages).
+fn quote_target_missing(messages: &[core::model::Message], quoting: &core::model::Message) -> bool {
+    if quoting.quoted_body.is_none() {
+        return false;
+    }
+    match crate::conversation::quote_jump::resolve_quote_target(messages, quoting) {
+        Some(target) => !messages.iter().any(|m| m.id == target),
+        None => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         assign_sender_colors, clock_minutes, mention_display_spans, prepass_fold,
-        presentation_engages, scroll_gesture_active, substitute_mentions, time_chip_between,
+        presentation_engages, quote_target_missing, quoted_media_message, scroll_gesture_active,
+        substitute_mentions, time_chip_between,
     };
     use core::model::Message;
     use core::theme::Tokens;
@@ -3159,6 +3294,84 @@ mod tests {
         // Left open in a background window: nothing is read.
         assert!(!presentation_engages(true, false));
         assert!(!presentation_engages(false, false));
+    }
+
+    fn media_quoting(id: u64, quoted_id: Option<u64>, sender: &str, excerpt: &str) -> Message {
+        let mut msg = Message::theirs(id, "David", "the reply itself", "17:44");
+        msg.quoted_sender = Some(sender.to_owned());
+        msg.quoted_body = Some(excerpt.to_owned());
+        msg.quoted_id = quoted_id;
+        msg
+    }
+
+    #[test]
+    fn quoted_media_resolution_finds_a_photo_target() {
+        let mut photo = Message::theirs(101, "Sarah", "", "17:32");
+        photo.kind = core::model::MessageKind::Image {
+            caption: "last christmas at the cabin".to_owned(),
+            view_once: false,
+        };
+        let quote = media_quoting(105, Some(101), "Sarah", "last christmas at the cabin");
+        let messages = vec![photo, quote.clone()];
+        let found = quoted_media_message(&messages, &quote).expect("the photo is the target");
+        assert_eq!(found.id, 101);
+        assert!(!quote_target_missing(&messages, &quote));
+    }
+
+    #[test]
+    fn quoted_media_resolution_finds_a_video_target_by_excerpt() {
+        let mut video = Message::theirs(101, "Sarah", "", "17:32");
+        video.kind = core::model::MessageKind::Video {
+            caption: "the dock at golden hour".to_owned(),
+            view_once: false,
+            secs: 34,
+        };
+        let quote = media_quoting(105, None, "Sarah", "the dock at golden hour");
+        let messages = vec![video, quote.clone()];
+        let found = quoted_media_message(&messages, &quote).expect("the video is the target");
+        assert_eq!(found.id, 101);
+    }
+
+    #[test]
+    fn quoted_media_resolution_ignores_a_text_target() {
+        let text = Message::theirs(101, "Sarah", "plain words", "17:32");
+        let quote = media_quoting(105, Some(101), "Sarah", "plain words");
+        let messages = vec![text, quote.clone()];
+        assert!(quoted_media_message(&messages, &quote).is_none());
+        assert!(!quote_target_missing(&messages, &quote), "the text target is in the window");
+    }
+
+    #[test]
+    fn quoted_media_resolution_reports_a_target_outside_the_window() {
+        // The carried ID names a photo that the retained
+        // window does not hold: no thumbnail can resolve
+        // yet, and the missing check is what makes the draw
+        // page the archive in for it.
+        let quote = media_quoting(105, Some(101), "Sarah", "last christmas at the cabin");
+        let messages = vec![quote.clone()];
+        assert!(quoted_media_message(&messages, &quote).is_none());
+        assert!(quote_target_missing(&messages, &quote));
+    }
+
+    #[test]
+    fn a_self_refused_quote_does_not_page_the_archive() {
+        // A quote naming itself is refused outright: it names
+        // no target, so no thumbnail is at stake and the draw
+        // must not spend the archive page on it.
+        let quote = media_quoting(105, Some(105), "Sarah", "last christmas at the cabin");
+        let messages = vec![quote.clone()];
+        assert!(!quote_target_missing(&messages, &quote));
+    }
+
+    #[test]
+    fn an_unresolvable_text_quote_does_not_page_the_archive() {
+        // No message in the window matches the excerpt, and
+        // the quote carries no ID naming one outside it: a
+        // text quote with nothing to thumbnail must not page
+        // the archive in either.
+        let quote = media_quoting(105, None, "Sarah", "words no message carries");
+        let messages = vec![quote.clone()];
+        assert!(!quote_target_missing(&messages, &quote));
     }
 
     #[test]

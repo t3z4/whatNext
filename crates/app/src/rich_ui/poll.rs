@@ -280,7 +280,6 @@ impl App {
             ctx,
             "poll_builder",
             self.conversation.composer.poll_draft.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
