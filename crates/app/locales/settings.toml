@@ -4,7 +4,6 @@
 # like {name} or {count}. See docs/I18N.md.
 
 # ---- settings shell ----
-"settings.title" = "Settings"
 "settings.appearance" = "Appearance"
 "settings.chats" = "Chats"
 "settings.notifications" = "Notifications"
@@ -12,7 +11,6 @@
 "settings.shortcuts" = "Keyboard shortcuts"
 "settings.about" = "About"
 "settings.back_chats" = "Back to chats"
-"settings.search" = "Search settings"
 "settings.panel_search" = "Search"
 "settings.panel_profile" = "Profile"
 "settings.panel_profile_sub" = "Name, profile photo, username"
@@ -91,15 +89,6 @@
 
 # ---- settings: plugins ----
 # ---- settings: storage ----
-"storage.linked_data" = "Linked account data"
-"storage.archive" = "Chat archive"
-"storage.clear_caches" = "Clear in-memory caches"
-"storage.caches" = "Caches"
-"storage.used" = "Storage used, {total}"
-"storage.legend_archive" = "Archive database & messages"
-"storage.legend_other" = "Feature data, settings & logs"
-"storage.posture" = "Your chat archive and linked-account data are encrypted on this device, with the key kept in an owner-only key file in the app data folder and mirrored to your operating system keyring. Backups you export are not encrypted."
-"storage.caches_cleared" = "In-memory caches cleared, images and thumbnails will be refetched on demand."
 "appearance.interface" = "Interface"
 "privacy.default_timer" = "Default message timer"
 "privacy.default_timer_caption" = "New chats start with this disappearing-messages timer. Chats you already have keep their own setting."

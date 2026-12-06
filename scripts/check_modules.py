@@ -232,7 +232,7 @@ UIKIT_FORBIDDEN = (
 LOCALE_DOMAINS = {
     "common": {"common", "time", "error", "e2ee", "notice", "presence"},
     "shell": {"nav", "connect", "crash", "lockscreen", "shortcuts", "account", "sync"},
-    "chatlist": {"chats", "chats_page", "labels", "search"},
+    "chatlist": {"chats", "chats_page", "labels", "search", "lists"},
     "conversation": {
         "conversation", "chat", "composer", "attach", "emoji", "viewer",
         "photo", "video", "voice", "poll", "view_once", "stickers",
