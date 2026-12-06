@@ -424,7 +424,12 @@ mod confirm_tests {
             UiConfirm::RemoveChannelPicture { chat_id: 1, name: s("n") },
             UiConfirm::CancelEvent { chat_id: 1, msg_id: 1, name: s("n") },
             UiConfirm::UnlinkCommunityGroup { parent_id: 1, group_id: 2, name: s("n") },
-            UiConfirm::RemoveCommunityMember { parent_id: 1, address: s("a"), name: s("n"), group: s("g") },
+            UiConfirm::RemoveCommunityMember {
+                parent_id: 1,
+                address: s("a"),
+                name: s("n"),
+                group: s("g"),
+            },
             UiConfirm::DeactivateCommunity { parent_id: 1, name: s("n") },
             UiConfirm::ReportSpam { chat_id: 1, msg_id: 1, name: s("n") },
             UiConfirm::ReportToAdmins { chat_id: 1, msg_id: 1, name: s("n") },

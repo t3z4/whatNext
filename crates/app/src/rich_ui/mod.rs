@@ -1107,9 +1107,7 @@ impl App {
                             // empty label would leave a phantom
                             // gap under it.
                             ui.add_space(SP_2);
-                            ui.label(
-                                RichText::new(&body).size(15.0).color(rgb(t.text_secondary)),
-                            );
+                            ui.label(RichText::new(&body).size(15.0).color(rgb(t.text_secondary)));
                         }
                         if matches!(confirm, UiConfirm::ClearChat { .. }) {
                             // The keep-starred choice the wire

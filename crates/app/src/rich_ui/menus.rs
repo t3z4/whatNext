@@ -625,12 +625,8 @@ impl App {
             return;
         }
         if everyone {
-            let eligible = self
-                .conversation
-                .conversation
-                .iter()
-                .find(|m| m.id == msg_id)
-                .is_some_and(|m| {
+            let eligible =
+                self.conversation.conversation.iter().find(|m| m.id == msg_id).is_some_and(|m| {
                     let mine = m.sender.is_none();
                     mine || (!mine
                         && self.live_jid(chat_id).is_some_and(|j| j.ends_with("@g.us"))
