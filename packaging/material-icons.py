@@ -27,12 +27,18 @@ Symbols, so the classic route fails that check and the build
 stops instead of shipping a font whose glyphs the app cannot
 draw.
 
-Usage: python3 packaging/material-icons.py
-Requires: fonttools (pip install fonttools) and network access.
+Usage: python3 packaging/material-icons.py [--check]
+  --check  offline drift check: the renderer's glyph() table,
+           this script's WANTED table and the committed fonts
+           against each other (scripts/check-icons.py --only
+           material); no network or fonttools needed.
+Requires: fonttools (pip install fonttools) and network access
+for an actual font build.
 """
 
 import io
 import re
+import subprocess
 import sys
 import tempfile
 import urllib.request
@@ -306,6 +312,12 @@ def verify(path, resolved):
 
 
 def main():
+    if "--check" in sys.argv:
+        res = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "scripts" / "check-icons.py"),
+             "--only", "material"]
+        )
+        sys.exit(res.returncode)
     try:
         from fontTools import ttLib  # noqa: F401
     except ImportError:
