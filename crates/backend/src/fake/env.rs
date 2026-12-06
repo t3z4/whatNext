@@ -16,6 +16,27 @@ pub(super) fn meta_ai_fixture_enabled() -> bool {
     std::env::var_os("WHATNEXT_FAKE_META_AI").is_some()
 }
 
+/// Whether the classic Meta AI fixture is scripted: the same
+/// assistant reached under its legacy phone-number address
+/// (`13135550002@s.whatsapp.net`), the form an older phone-side
+/// conversation keeps. The fixture stages the conversation
+/// shell only; what the real backend resolves for that address
+/// (its name, its reply payloads) is proven by the translate
+/// tests, never by this fixture. Gated like the Meta AI fixture
+/// so the standard fixtures are unchanged unless a capture
+/// asks for it.
+pub(super) fn meta_ai_classic_fixture_enabled() -> bool {
+    std::env::var_os("WHATNEXT_FAKE_META_AI_CLASSIC").is_some()
+}
+
+/// Whether the classic Meta AI fixture's chat carries the
+/// resolved name instead of the raw number: the two states of
+/// the real backend's title resolution for that address,
+/// staged for the before and after captures of the fix.
+pub(super) fn meta_ai_classic_named() -> bool {
+    std::env::var_os("WHATNEXT_FAKE_META_AI_CLASSIC_NAMED").is_some()
+}
+
 /// Whether the lock-fixture chats are scripted: a locked DM
 /// and a blocked promo DM, for the chat-lock and
 /// blocked-contacts surfaces. Gated like the marathon chat

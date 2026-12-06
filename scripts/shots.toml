@@ -522,6 +522,26 @@ dismiss_call = true
 notes = "The fake backend's scripted DM open, before the demo script starts arriving."
 
 [[scenario]]
+name = "meta-ai-classic"
+group = "conversation"
+mode = "fake"
+env = { WHATNEXT_FAKE_META_AI_CLASSIC = "1" }
+args = ["--screen", "chats", "--select-chat", "10440916492939461862"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The classic Meta AI conversation (the assistant under its legacy phone-number address) as the unresolved backend titles it: the raw number, no AI treatment. The select-chat id is the chat id the app derives from the address 13135550002@s.whatsapp.net. The fixture stages the shell only; the real backend's resolution of this address is proven by the translate tests."
+
+[[scenario]]
+name = "meta-ai-classic-named"
+group = "conversation"
+mode = "fake"
+env = { WHATNEXT_FAKE_META_AI_CLASSIC = "1", WHATNEXT_FAKE_META_AI_CLASSIC_NAMED = "1" }
+args = ["--screen", "chats", "--select-chat", "10440916492939461862"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The classic Meta AI conversation with the resolved name staged (WHATNEXT_FAKE_META_AI_CLASSIC_NAMED): the state the fixed backend's title resolution produces for the same address, with the app's address-keyed AI treatment (chip, verified badge, AI avatar fallback) live. The fixture stages the shell only; the resolution itself is proven by the translate tests."
+
+[[scenario]]
 name = "business-catalog"
 group = "profile"
 mode = "fake"
