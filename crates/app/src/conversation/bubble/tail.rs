@@ -31,12 +31,13 @@ pub(super) fn paint_tail(
     let pad_bottom = frame.pad_bottom;
     let sender_h = frame.sender_h;
     let quote_h = frame.quote_h;
+    let fwd_h = frame.fwd_h;
     let mut reaction_rows = 1usize;
     // The label strip: the message's tags as chips on
     // their own line under the content (the measure pass
     // reserved the height whenever tags exist).
     if !msg_tags.is_empty() {
-        let strip_y = rect.top() + pad_top + sender_h + quote_h + kind_h + 15.0;
+        let strip_y = rect.top() + pad_top + sender_h + fwd_h + quote_h + kind_h + 15.0;
         let mut tx = rect.left() + pad_x;
         for tag in &msg_tags {
             tx = crate::labels::paint_label_tag(painter, ui, tx, strip_y, tag, t) + 6.0;

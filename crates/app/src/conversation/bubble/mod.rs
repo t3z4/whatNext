@@ -13,7 +13,7 @@ use crate::widgets::sender_color;
 use core::model::{Chat, ChatKind, Delivery, Message, MessageKind};
 use core::theme::Tokens;
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, FontId, Layout, Pos2, Rect, Sense, Stroke, Vec2,
+    self, Align, Color32, CornerRadius, FontFamily, FontId, Layout, Pos2, Rect, Sense, Stroke, Vec2,
 };
 
 mod avatar;
@@ -181,6 +181,11 @@ pub(super) struct BubbleFrame<'a> {
     embed: Option<EmbedLayout>,
     sender_h: f32,
     quote_h: f32,
+    /// Height of the forwarded line inside the bubble head
+    /// (zero when the message was not forwarded): the label
+    /// rides at the top of the bubble, above the quote and
+    /// the content, never in a strip outside it.
+    fwd_h: f32,
     /// Whether the chat is the Meta AI chat: its bodies route
     /// through the math layout (see `crate::latex`) when they
     /// carry formulas.
@@ -199,31 +204,73 @@ const AVATAR_SLOT: f32 = 36.0;
 /// bubble in conversation.rs uses the same constant.
 pub(crate) const BUBBLE_RADIUS: u8 = 12;
 
-/// Half the diagonal of the bubble tail. The tail is a small
-/// square rotated 45 degrees, centered on the bubble's top
-/// corner on the sender's side, so one half overlaps the
-/// rounded corner and the other half points outward, the
-/// treatment rendered in the qc1637 K2 parity candidate.
-/// The size has a floor from the corner radius: the diamond
-/// must reach the rounded fill along the corner diagonal,
-/// whose inset is BUBBLE_RADIUS * (1 - 1/sqrt(2)) per axis,
-/// so the half diagonal must exceed twice that inset (about
-/// 7.03 at radius 12) or a notch of background shows between
-/// the tail and the bubble. WhatsApp does not publish its
-/// exact tail dimensions, so beyond that floor the size is
-/// UNVERIFIED against the official client.
-const TAIL_HALF_DIAGONAL: f32 = 7.5;
+/// The vertical gap under the forwarded line inside the
+/// bubble head.
+const FORWARDED_GAP: f32 = 4.0;
 
-/// The four points of the tail diamond for a bubble rect,
-/// centered on the top-right corner for an outgoing bubble
-/// and the top-left corner for an incoming one, ordered top,
-/// right, bottom, left around the corner. Pure geometry so
-/// the placement is unit-testable without a painter.
-pub(crate) fn tail_points(rect: Rect, outgoing: bool) -> [Pos2; 4] {
-    let cx = if outgoing { rect.right() } else { rect.left() };
-    let cy = rect.top();
-    let d = TAIL_HALF_DIAGONAL;
-    [Pos2::new(cx, cy - d), Pos2::new(cx + d, cy), Pos2::new(cx, cy + d), Pos2::new(cx - d, cy)]
+/// The forwarded line's font: 12 px oblique, the small italic
+/// label of the native head stack.
+pub(crate) fn forwarded_font() -> FontId {
+    FontId::new(12.0, FontFamily::Name("oblique".into()))
+}
+
+/// The forwarded line a message carries at the top of its
+/// bubble, and whether it is the many-times variant: driven
+/// by the message's own forward metadata, the plain label
+/// for a forwarded message and the many-times label once
+/// the forwarding score reaches the backend threshold, the
+/// same rule the protocol applies. `None` when the message
+/// was not forwarded.
+pub(crate) fn forwarded_label(msg: &Message) -> Option<(&'static str, bool)> {
+    if !msg.forwarded {
+        return None;
+    }
+    if msg.forwarding_score >= backend::FORWARDED_MANY_TIMES_THRESHOLD {
+        Some(("Forwarded many times", true))
+    } else {
+        Some(("Forwarded", false))
+    }
+}
+
+/// How far along the top edge the tail's base reaches in
+/// from the corner: the base point sits on the top edge this
+/// far inside the corner, so the triangle straddles the
+/// rounded corner (radius 12: the arc begins 12 px in) and no
+/// notch of background opens between the tail and the bubble.
+const TAIL_BASE_INSET: f32 = 10.0;
+
+/// How far the tail's tip reaches past the bubble's side
+/// edge: the single outward point of the triangle, level with
+/// the top edge (1 px below it), the small fused ear of the
+/// native shape.
+const TAIL_REACH: f32 = 7.0;
+const TAIL_TIP_DROP: f32 = 1.0;
+
+/// How far down the side edge the tail's third point sits:
+/// the triangle's outer edge runs from the tip back to this
+/// point, so the tail reads as a thin fin hugging the corner,
+/// never a free-standing blob.
+const TAIL_SIDE_DROP: f32 = 9.0;
+
+/// The three points of the bubble tail for a bubble rect: a
+/// single triangle fused to the top corner on the sender's
+/// side (top-right for outgoing, top-left for incoming),
+/// ordered base (on the top edge), tip (past the side edge),
+/// side (on the side edge below the top). Nothing rises above
+/// the top edge: the earlier shape was a square rotated 45
+/// degrees centered on the corner, whose top vertex poked
+/// half a diagonal above the bubble and read as a detached
+/// diamond floating on the corner (owner report, 6 Dec 2026).
+/// Pure geometry so the placement is unit-testable without a
+/// painter.
+pub(crate) fn tail_points(rect: Rect, outgoing: bool) -> [Pos2; 3] {
+    let (cx, inward) = if outgoing { (rect.right(), -1.0) } else { (rect.left(), 1.0) };
+    let top = rect.top();
+    [
+        Pos2::new(cx + inward * TAIL_BASE_INSET, top),
+        Pos2::new(cx - inward * TAIL_REACH, top + TAIL_TIP_DROP),
+        Pos2::new(cx, top + TAIL_SIDE_DROP),
+    ]
 }
 
 /// Paints the run-first tail in the bubble's own fill. The
@@ -808,6 +855,9 @@ pub(crate) fn message_bubble(
         + meta_glyph_reserve(sending, ticks);
 
     let sender_h = if show_sender { 20.0 } else { 0.0 };
+    let fwd_h = forwarded_label(msg).map_or(0.0, |(label, _)| {
+        layout_text(ui, label, forwarded_font(), secondary, inner_max).size().y + FORWARDED_GAP
+    });
     let frame = BubbleFrame {
         msg,
         layout: &layout,
@@ -829,6 +879,7 @@ pub(crate) fn message_bubble(
         embed,
         sender_h,
         quote_h,
+        fwd_h,
         meta_ai: chat.meta_ai,
     };
     let measured = measure::measure_kind(ui, &frame, &media, sender_w.max(quote_w));
@@ -892,7 +943,7 @@ pub(crate) fn message_bubble(
     // meta row: 30 px when the message carries tags (the
     // 24 px chip-height tag plus its breathing room).
     let strip_h = if media.tags.is_empty() { 0.0 } else { 30.0 };
-    let bubble_h = pad_top + sender_h + quote_h + kind_h + strip_h + meta_h + pad_bottom;
+    let bubble_h = pad_top + sender_h + fwd_h + quote_h + kind_h + strip_h + meta_h + pad_bottom;
 
     let align_layout =
         if mine { Layout::right_to_left(Align::Min) } else { Layout::left_to_right(Align::Min) };
@@ -1021,11 +1072,12 @@ pub(crate) fn message_bubble(
 mod tests {
     use super::{
         album_grid, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, doc_card_h,
-        doc_dl_rect, human_size, is_placeholder_time, meta_display_text, meta_glyph_reserve,
+        doc_dl_rect, forwarded_label, human_size, is_placeholder_time, meta_display_text,
+        meta_glyph_reserve,
         poll_option_row_h, preview_site, reaction_strip_layout, tail_points, tick_span,
         view_once_special_size, voice_dl_rect, voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H,
         ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE, CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X,
-        DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, MAX_BUBBLE_W, META_GLYPH_SIZE, TAIL_HALF_DIAGONAL,
+        DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, MAX_BUBBLE_W, META_GLYPH_SIZE, TAIL_REACH,
     };
     use eframe::egui::{Pos2, Rect, Vec2};
 
@@ -1109,40 +1161,42 @@ mod tests {
     }
 
     #[test]
-    fn tail_diamond_centers_on_the_speaker_side_top_corner() {
+    fn tail_triangle_fuses_the_speaker_side_top_corner() {
+        // Outgoing: the base sits on the top edge 10 px in
+        // from the right corner, the tip reaches 7 px past
+        // the right edge 1 px below the top, and the third
+        // point sits 9 px down the right edge. Incoming is
+        // the same shape on the left corner.
         let rect = Rect::from_min_max(Pos2::new(100.0, 50.0), Pos2::new(300.0, 110.0));
-        for (outgoing, corner) in [(true, Pos2::new(300.0, 50.0)), (false, Pos2::new(100.0, 50.0))]
-        {
-            let pts = tail_points(rect, outgoing);
-            // The diamond's centroid is the corner itself, and
-            // every vertex sits exactly one half-diagonal away.
-            let cx = pts.iter().map(|p| p.x).sum::<f32>() / 4.0;
-            let cy = pts.iter().map(|p| p.y).sum::<f32>() / 4.0;
-            assert_eq!(Pos2::new(cx, cy), corner);
-            for p in pts {
-                assert!((p.distance(corner) - TAIL_HALF_DIAGONAL).abs() < 0.001);
-            }
-            // Tip to tip the diamond spans the full diagonal on
-            // both axes, and half of it overlaps the bubble: the
-            // lowest vertex reaches half a diagonal below the
-            // top edge, the highest the same above it.
-            let top = pts.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
-            let bottom = pts.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
-            assert_eq!(bottom - top, TAIL_HALF_DIAGONAL * 2.0);
-            assert_eq!(top, rect.top() - TAIL_HALF_DIAGONAL);
-            assert_eq!(bottom, rect.top() + TAIL_HALF_DIAGONAL);
-        }
+        assert_eq!(
+            tail_points(rect, true),
+            [Pos2::new(290.0, 50.0), Pos2::new(307.0, 51.0), Pos2::new(300.0, 59.0)]
+        );
+        assert_eq!(
+            tail_points(rect, false),
+            [Pos2::new(110.0, 50.0), Pos2::new(93.0, 51.0), Pos2::new(100.0, 59.0)]
+        );
     }
 
     #[test]
-    fn tail_diamond_overlaps_the_rounded_corner() {
-        // The diamond must stay attached to the bubble: the
-        // rounded corner's own diagonal point (where the fill
-        // begins along the corner diagonal) has to lie inside
-        // the diamond, or a notch of background opens between
-        // the tail and the bubble along the diagonal.
+    fn tail_triangle_covers_the_rounded_corner() {
+        // The triangle must stay attached to the bubble: the
+        // rounded corner's arc midpoint (where the fill
+        // passes along the corner diagonal) has to lie inside
+        // the triangle, or a notch of background opens
+        // between the tail and the bubble along the diagonal.
         let rect = Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(220.0, 60.0));
-        let inset = BUBBLE_RADIUS as f32 * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
+        let inset = BUBBLE_RADIUS * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
+        let inside = |p: Pos2, tri: [Pos2; 3]| {
+            let sign =
+                |a: Pos2, b: Pos2, c: Pos2| (a.x - c.x) * (b.y - c.y) - (b.x - c.x) * (a.y - c.y);
+            let d1 = sign(p, tri[0], tri[1]);
+            let d2 = sign(p, tri[1], tri[2]);
+            let d3 = sign(p, tri[2], tri[0]);
+            let neg = d1 < 0.0 || d2 < 0.0 || d3 < 0.0;
+            let pos = d1 > 0.0 || d2 > 0.0 || d3 > 0.0;
+            !(neg && pos)
+        };
         for outgoing in [true, false] {
             let corner = if outgoing {
                 Pos2::new(rect.right(), rect.top())
@@ -1151,35 +1205,46 @@ mod tests {
             };
             let inward = if outgoing { -1.0 } else { 1.0 };
             let arc_point = Pos2::new(corner.x + inward * inset, corner.y + inset);
-            let manhattan = (arc_point.x - corner.x).abs() + (arc_point.y - corner.y).abs();
-            assert!(
-                manhattan <= TAIL_HALF_DIAGONAL,
-                "the corner arc point sits inside the tail diamond: {manhattan} <= {TAIL_HALF_DIAGONAL}"
-            );
+            assert!(inside(arc_point, tail_points(rect, outgoing)), "arc point inside the tail");
         }
     }
 
     #[test]
-    fn tail_diamond_mirrors_between_directions() {
+    fn tail_triangle_mirrors_between_directions() {
         let rect = Rect::from_min_max(Pos2::new(100.0, 50.0), Pos2::new(300.0, 110.0));
         let out = tail_points(rect, true);
         let inc = tail_points(rect, false);
-        // Mirrored about the rect's vertical centerline: the
-        // outgoing top vertex lands on the incoming top vertex,
-        // and the side vertices swap.
+        // Mirrored about the rect's vertical centerline,
+        // point for point in the same order: base to base,
+        // tip to tip, side to side.
         let mid_x = (rect.left() + rect.right()) / 2.0;
         let mirror = |p: Pos2| Pos2::new(2.0 * mid_x - p.x, p.y);
-        assert_eq!(mirror(out[0]), inc[0]);
-        assert_eq!(mirror(out[1]), inc[3]);
-        assert_eq!(mirror(out[2]), inc[2]);
-        assert_eq!(mirror(out[3]), inc[1]);
-        // The tail never reaches past the corner's neighborhood:
-        // every vertex stays within one half-diagonal of the
-        // rect's horizontal span extended by that same amount.
-        for p in inc.iter().chain(out.iter()) {
-            assert!(p.x >= rect.left() - TAIL_HALF_DIAGONAL);
-            assert!(p.x <= rect.right() + TAIL_HALF_DIAGONAL);
+        for (o, i) in out.iter().zip(inc.iter()) {
+            assert_eq!(mirror(*o), *i);
         }
+        // The tail never reaches past the corner's
+        // neighborhood: every point stays within the tip's
+        // reach of the rect's horizontal span.
+        for p in inc.iter().chain(out.iter()) {
+            assert!(p.x >= rect.left() - TAIL_REACH);
+            assert!(p.x <= rect.right() + TAIL_REACH);
+        }
+    }
+
+    #[test]
+    fn forwarded_label_follows_the_forward_metadata() {
+        // No forward metadata, no line. A forwarded message
+        // gets the plain label; at the backend's many-times
+        // threshold the label and the doubled glyph switch on.
+        let mut msg = core::model::Message::theirs(7, "Ana", "read the docs", "10:00");
+        assert_eq!(forwarded_label(&msg), None);
+        msg.forwarded = true;
+        msg.forwarding_score = 1;
+        assert_eq!(forwarded_label(&msg), Some(("Forwarded", false)));
+        msg.forwarding_score = backend::FORWARDED_MANY_TIMES_THRESHOLD - 1;
+        assert_eq!(forwarded_label(&msg), Some(("Forwarded", false)));
+        msg.forwarding_score = backend::FORWARDED_MANY_TIMES_THRESHOLD;
+        assert_eq!(forwarded_label(&msg), Some(("Forwarded many times", true)));
     }
 
     #[test]

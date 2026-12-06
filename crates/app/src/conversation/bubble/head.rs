@@ -29,6 +29,32 @@ pub(super) fn paint_head(
         painter.galley(Pos2::new(x, y), g, name_color);
         y += sender_h;
     }
+    if let Some((label, many)) = forwarded_label(msg) {
+        // The forwarded line: the forward glyph (doubled,
+        // overlapping, for the many-times variant) in the
+        // faintest tone, then the label in 12 px oblique in
+        // the secondary tone, all inside the bubble at the
+        // top of the head stack, the native placement.
+        let glyph = crate::icons::SIZE_BADGE;
+        let faint = rgb(t.text_faint);
+        let cy = y + frame.fwd_h / 2.0 - FORWARDED_GAP / 2.0;
+        let mut gx = x;
+        crate::icons::paint_icon(painter, crate::icons::Icon::Forward, Pos2::new(gx + glyph / 2.0, cy), glyph, faint);
+        if many {
+            gx += 5.0;
+            crate::icons::paint_icon(
+                painter,
+                crate::icons::Icon::Forward,
+                Pos2::new(gx + glyph / 2.0, cy),
+                glyph,
+                faint,
+            );
+        }
+        let g = layout_text(ui, label, forwarded_font(), secondary, inner_w);
+        let text_y = y + (frame.fwd_h - FORWARDED_GAP - g.size().y) / 2.0;
+        painter.galley(Pos2::new(gx + glyph + 4.0, text_y), g, secondary);
+        y += frame.fwd_h;
+    }
     if let Some(q) = &quote {
         // The quote block in the shared inner-card grammar:
         // the stepped fill, a 3 px bar in the quoted sender's

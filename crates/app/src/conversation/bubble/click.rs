@@ -23,6 +23,7 @@ pub(super) fn click_action(
     let pad_top = frame.pad_top;
     let sender_h = frame.sender_h;
     let quote_h = frame.quote_h;
+    let fwd_h = frame.fwd_h;
     match msg.kind {
         MessageKind::Voice { .. }
             if media.view_once && media.view_once_unavailable && !media.view_once_opened =>
@@ -39,7 +40,7 @@ pub(super) fn click_action(
             // session) saves the audio; a click anywhere
             // else toggles playback.
             let vx = rect.left() + pad_x;
-            let vy = rect.top() + pad_top + sender_h + quote_h;
+            let vy = rect.top() + pad_top + sender_h + fwd_h + quote_h;
             let pos = response.interact_pointer_pos();
             let on_pill = media.voice.is_some()
                 && pos.is_some_and(|p| voice_pill_rect(vx, vy, inner_w).contains(p));
@@ -83,7 +84,7 @@ pub(super) fn click_action(
         MessageKind::Audio { .. } if !mine && !media.view_once => {
             response.interact_pointer_pos().and_then(|pos| {
                 let dx = rect.left() + pad_x + DOC_CARD_PAD_X;
-                let dy = rect.top() + pad_top + sender_h + quote_h + DOC_CARD_PAD_Y;
+                let dy = rect.top() + pad_top + sender_h + fwd_h + quote_h + DOC_CARD_PAD_Y;
                 doc_dl_rect(dx, dy, inner_w - 2.0 * DOC_CARD_PAD_X)
                     .contains(pos)
                     .then_some(BubbleAction::Download(msg.id))
@@ -111,7 +112,7 @@ pub(super) fn click_action(
             // the option it visually hit.
             response.interact_pointer_pos().and_then(|pos| {
                 let mut row_top =
-                    rect.top() + pad_top + sender_h + quote_h + body_galley.size().y + 8.0;
+                    rect.top() + pad_top + sender_h + fwd_h + quote_h + body_galley.size().y + 8.0;
                 let mut hit = None;
                 if pos.y >= row_top {
                     for (idx, (label, _)) in options.iter().enumerate() {
@@ -273,7 +274,7 @@ pub(super) fn click_action(
             // buttons answer, and the guest stepper
             // adjusts my extra guests.
             response.interact_pointer_pos().and_then(|pos| {
-                let content_top = rect.top() + pad_top + sender_h + quote_h;
+                let content_top = rect.top() + pad_top + sender_h + fwd_h + quote_h;
                 let content_x = rect.left() + pad_x;
                 let desc_h = event_desc_h(ui, description, inner_w, text_color);
                 let show_guests = event_show_guests(extra_guests, my_rsvp, canceled);
@@ -347,7 +348,7 @@ pub(super) fn click_action(
             let preview = msg.link_preview.as_ref()?;
             let pos = response.interact_pointer_pos()?;
             let card = Rect::from_min_size(
-                Pos2::new(rect.left() + pad_x, rect.top() + pad_top + sender_h + quote_h),
+                Pos2::new(rect.left() + pad_x, rect.top() + pad_top + sender_h + fwd_h + quote_h),
                 Vec2::new(inner_w, embed.card_h),
             );
             card.contains(pos).then(|| BubbleAction::OpenExternal(preview.url.clone()))
