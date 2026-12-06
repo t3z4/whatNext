@@ -10,7 +10,7 @@
 //! stored form and the full honesty bounds.
 
 use crate::state::{App, CodeError, CodePrompt};
-use crate::theme::{rgb, SP_1, SP_2, SP_2_5};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5};
 use eframe::egui::{self, Align2, Margin, RichText, Vec2};
 
 impl App {
@@ -77,20 +77,79 @@ impl App {
                         } else {
                             (crate::i18n::t("nav.locked"), crate::i18n::t("locked.prompt_body"))
                         };
-                        ui.label(RichText::new(title).size(15.0).strong());
-                        ui.add_space(SP_1);
-                        ui.label(RichText::new(body).size(12.0).color(rgb(t.text_secondary)));
+                        // Header: the lock badge beside the
+                        // title, the secret-code pattern (name
+                        // the gate, then say what it protects).
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(34.0), egui::Sense::hover());
+                            let tint = core::theme::mix(t.accent, t.bg_panel, 0.82);
+                            ui.painter().rect_filled(rect, 10.0, rgb(tint));
+                            crate::icons::draw(
+                                ui.painter(),
+                                crate::icons::Icon::Lock,
+                                rect.center(),
+                                19.0,
+                                rgb(t.accent),
+                                rgb(tint),
+                            );
+                            ui.add_space(SP_1_5);
+                            ui.label(RichText::new(title).size(15.0).strong());
+                        });
                         ui.add_space(SP_2);
-                        let field = crate::widgets::text_field_password(
+                        ui.label(RichText::new(body).size(12.0).color(rgb(t.text_secondary)));
+                        ui.add_space(SP_2_5);
+                        // The create form's live error: the
+                        // same checks the submit runs, spoken
+                        // only about what has been typed, plus
+                        // the last submit's error while both
+                        // fields are still empty (an empty
+                        // submit is the one failure live
+                        // validation stays silent on).
+                        let live_error = if create {
+                            crate::state::live_create_error(
+                                &self.session.code_entry,
+                                &self.session.code_entry_repeat,
+                            )
+                            .or(if self.session.code_entry.is_empty()
+                                && self.session.code_entry_repeat.is_empty()
+                            {
+                                self.session.code_error
+                            } else {
+                                None
+                            })
+                        } else {
+                            None
+                        };
+                        let field_label = |ui: &mut egui::Ui, text: String| {
+                            ui.label(
+                                RichText::new(text)
+                                    .font(crate::theme::semibold(12.5))
+                                    .color(rgb(t.text_primary)),
+                            );
+                            ui.add_space(SP_1);
+                        };
+                        field_label(
                             ui,
-                            t,
-                            &mut self.session.code_entry,
-                            &crate::i18n::t(if create {
+                            crate::i18n::t(if create {
                                 "locked.new_code_hint"
                             } else {
                                 "locked.code_hint"
                             }),
+                        );
+                        let revealed = self.session.code_reveal;
+                        let field = crate::widgets::text_field_password_reveal(
+                            ui,
+                            t,
+                            &mut self.session.code_entry,
+                            "",
                             280.0,
+                            &mut self.session.code_reveal,
+                            &crate::i18n::t(if revealed {
+                                "locked.hide_code"
+                            } else {
+                                "locked.show_code"
+                            }),
                         );
                         if !field.has_focus() && self.session.code_error.is_none() {
                             // Focus the code field on open so
@@ -101,20 +160,50 @@ impl App {
                             submit = true;
                         }
                         if create {
+                            // The requirement line: faint
+                            // while it is guidance, the danger
+                            // tone once the typed code actually
+                            // violates it.
                             ui.add_space(SP_1);
-                            let repeat = crate::widgets::text_field_password(
+                            ui.label(
+                                RichText::new(crate::i18n::t("locked.too_short"))
+                                    .size(12.0)
+                                    .color(rgb(if live_error == Some(CodeError::TooShort) {
+                                        t.danger
+                                    } else {
+                                        t.text_faint
+                                    })),
+                            );
+                            ui.add_space(SP_2);
+                            field_label(ui, crate::i18n::t("locked.repeat_hint"));
+                            let revealed_repeat = self.session.code_reveal_repeat;
+                            let repeat = crate::widgets::text_field_password_reveal(
                                 ui,
                                 t,
                                 &mut self.session.code_entry_repeat,
-                                &crate::i18n::t("locked.repeat_hint"),
+                                "",
                                 280.0,
+                                &mut self.session.code_reveal_repeat,
+                                &crate::i18n::t(if revealed_repeat {
+                                    "locked.hide_code"
+                                } else {
+                                    "locked.show_code"
+                                }),
                             );
-                            if repeat.lost_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter))
+                            if repeat.lost_focus()
+                                && ctx.input(|i| i.key_pressed(egui::Key::Enter))
                             {
                                 submit = true;
                             }
-                        }
-                        if let Some(error) = self.session.code_error {
+                            if live_error == Some(CodeError::Mismatch) {
+                                ui.add_space(SP_1);
+                                ui.label(
+                                    RichText::new(crate::i18n::t("locked.mismatch"))
+                                        .size(12.0)
+                                        .color(rgb(t.danger)),
+                                );
+                            }
+                        } else if let Some(error) = self.session.code_error {
                             ui.add_space(SP_1);
                             ui.label(
                                 RichText::new(crate::i18n::t(match error {
@@ -141,7 +230,18 @@ impl App {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if crate::widgets::button(
+                                    // The create button arms only
+                                    // when the form validates; the
+                                    // unlock button always submits
+                                    // (its failure is the inline
+                                    // Wrong error, as before).
+                                    let enabled = !create
+                                        || crate::state::validate_new_code(
+                                            &self.session.code_entry,
+                                            &self.session.code_entry_repeat,
+                                        )
+                                        .is_ok();
+                                    if crate::widgets::button_enabled(
                                         ui,
                                         t,
                                         &crate::i18n::t(if create {
@@ -150,6 +250,7 @@ impl App {
                                             "locked.unlock"
                                         }),
                                         crate::widgets::Btn::Primary,
+                                        enabled,
                                     )
                                     .clicked()
                                     {

@@ -509,9 +509,25 @@ impl App {
                 app_locked_now: false,
                 lock_logout_armed: false,
                 folder_unlocked: args.locked_open,
-                code_prompt: if args.lock_prompt { Some(CodePrompt::OpenFolder) } else { None },
-                code_entry: String::new(),
-                code_entry_repeat: String::new(),
+                code_prompt: if args.lock_prompt {
+                    Some(CodePrompt::OpenFolder)
+                } else if args.lock_create || args.lock_create_mismatch {
+                    Some(CodePrompt::CreateThenFolder)
+                } else {
+                    None
+                },
+                code_entry: if args.lock_create_mismatch {
+                    "2468".to_owned()
+                } else {
+                    String::new()
+                },
+                code_entry_repeat: if args.lock_create_mismatch {
+                    "2469".to_owned()
+                } else {
+                    String::new()
+                },
+                code_reveal: false,
+                code_reveal_repeat: false,
                 code_error: None,
                 lock_current_entry: String::new(),
                 lock_new_entry: String::new(),

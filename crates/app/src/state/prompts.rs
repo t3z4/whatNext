@@ -46,7 +46,12 @@ pub(crate) enum CodeError {
 /// [`core::lockcode::MIN_CODE_LEN`]; an empty code is a
 /// short code.
 pub(crate) fn validate_new_code(code: &str, repeat: &str) -> Result<(), CodeError> {
-    let _ = (code, repeat);
+    if code.chars().count() < core::lockcode::MIN_CODE_LEN {
+        return Err(CodeError::TooShort);
+    }
+    if code != repeat {
+        return Err(CodeError::Mismatch);
+    }
     Ok(())
 }
 
@@ -57,7 +62,12 @@ pub(crate) fn validate_new_code(code: &str, repeat: &str) -> Result<(), CodeErro
 /// "mismatch"), so the form only speaks about what has
 /// actually been typed.
 pub(crate) fn live_create_error(code: &str, repeat: &str) -> Option<CodeError> {
-    let _ = (code, repeat);
+    if !code.is_empty() && code.chars().count() < core::lockcode::MIN_CODE_LEN {
+        return Some(CodeError::TooShort);
+    }
+    if !repeat.is_empty() && code != repeat {
+        return Some(CodeError::Mismatch);
+    }
     None
 }
 
