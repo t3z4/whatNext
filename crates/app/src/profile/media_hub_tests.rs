@@ -290,3 +290,134 @@ fn hub_star_selection_applies_the_majority_rule() {
     app.media_hub_star_selection();
     assert!(items[..2].iter().all(|&k| starred(&app, k)), "a tie stars all");
 }
+
+// ---------------------------------------------------------------------------
+// Input routing: the overlay must actually receive pointer
+// input. These drive `draw_media_hub` with synthetic egui
+// events at the rig viewport (1440x900), where the panel is
+// 1180x760 centred, so its header spans y 70..134 and the
+// panel spans x 130..1310.
+// ---------------------------------------------------------------------------
+
+fn hub_run(app: &mut App, ctx: &egui::Context, frame: &mut u32, events: Vec<egui::Event>) {
+    *frame += 1;
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1440.0, 900.0));
+    let input = egui::RawInput {
+        screen_rect: Some(screen),
+        time: Some(f64::from(*frame) * 0.05),
+        events,
+        ..Default::default()
+    };
+    let out = ctx.run_ui(input, |ctx| {
+        let mut root = egui::Ui::new(
+            ctx.clone(),
+            egui::Id::unique("media_hub_test_root"),
+            egui::UiBuilder::new().max_rect(screen),
+        );
+        app.draw_media_hub(&mut root);
+    });
+    let _ = out;
+}
+
+fn hub_settle(app: &mut App, ctx: &egui::Context, frame: &mut u32, n: usize) {
+    for _ in 0..n {
+        hub_run(app, ctx, frame, Vec::new());
+    }
+}
+
+fn hub_click(app: &mut App, ctx: &egui::Context, frame: &mut u32, pos: egui::Pos2) {
+    hub_run(app, ctx, frame, vec![egui::Event::PointerMoved(pos)]);
+    let button = |pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    hub_run(app, ctx, frame, vec![button(true)]);
+    hub_run(app, ctx, frame, vec![button(false)]);
+    hub_run(app, ctx, frame, Vec::new());
+}
+
+fn hub_app() -> (App, egui::Context, u32) {
+    let ctx = egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = App::new(Args::for_test(), &ctx);
+    app.open_media_hub();
+    (app, ctx, 0)
+}
+
+#[test]
+fn hub_input_close_button_closes() {
+    let (mut app, ctx, mut frame) = hub_app();
+    hub_settle(&mut app, &ctx, &mut frame, 3);
+    assert!(app.panels.media_hub.open, "the hub starts open");
+    // The header's close (X) button: the rightmost header
+    // action, a 32px button ending 12px before the panel's
+    // right edge (1310), centred in the header band.
+    hub_click(&mut app, &ctx, &mut frame, egui::Pos2::new(1282.0, 102.0));
+    assert!(!app.panels.media_hub.open, "clicking the X closes the hub");
+}
+
+#[test]
+fn hub_input_dim_click_closes() {
+    let (mut app, ctx, mut frame) = hub_app();
+    hub_settle(&mut app, &ctx, &mut frame, 3);
+    // A click on the dim, outside the panel.
+    hub_click(&mut app, &ctx, &mut frame, egui::Pos2::new(30.0, 30.0));
+    assert!(!app.panels.media_hub.open, "clicking the dim closes the hub");
+}
+
+#[test]
+fn hub_input_tab_switches_section() {
+    let (mut app, ctx, mut frame) = hub_app();
+    hub_settle(&mut app, &ctx, &mut frame, 3);
+    assert_eq!(app.panels.media_hub.section, GallerySection::Media);
+    // The Docs tab: the centred tab strip is 3 x 120px
+    // around the header centre (720); Docs is the middle
+    // cell, 660..780.
+    hub_click(&mut app, &ctx, &mut frame, egui::Pos2::new(720.0, 102.0));
+    assert_eq!(
+        app.panels.media_hub.section,
+        GallerySection::Docs,
+        "clicking the Docs tab switches the section"
+    );
+    assert!(app.panels.media_hub.open, "the hub stays open after a tab switch");
+}
+
+#[test]
+fn hub_input_search_and_select_buttons_respond() {
+    let (mut app, ctx, mut frame) = hub_app();
+    hub_settle(&mut app, &ctx, &mut frame, 3);
+    // Header actions right-to-left: X, select toggle,
+    // search. The search button sits two 32px buttons and
+    // two small gaps left of the panel's right edge.
+    hub_click(&mut app, &ctx, &mut frame, egui::Pos2::new(1206.0, 102.0));
+    assert!(app.panels.media_hub.searching, "clicking search enters search mode");
+    hub_click(&mut app, &ctx, &mut frame, egui::Pos2::new(30.0, 30.0));
+    // Clicking the dim in search mode still closes.
+    assert!(!app.panels.media_hub.open, "the dim click closes from search mode");
+
+    let (mut app, ctx, mut frame) = hub_app();
+    hub_settle(&mut app, &ctx, &mut frame, 3);
+    // The select toggle: one 32px button left of the X.
+    hub_click(&mut app, &ctx, &mut frame, egui::Pos2::new(1244.0, 102.0));
+    assert!(app.panels.media_hub.selecting, "clicking the toggle enters select mode");
+}
+
+#[test]
+fn hub_input_grid_cell_opens_item() {
+    let (mut app, ctx, mut frame) = hub_app();
+    hub_settle(&mut app, &ctx, &mut frame, 3);
+    assert!(
+        !app.media_hub_section_items(GallerySection::Media).is_empty(),
+        "demo data carries media for the grid"
+    );
+    // The first grid cell: the body starts at panel left
+    // + 20 (150) and header + 12 below the panel top
+    // (146); cells are 118px squares.
+    hub_click(&mut app, &ctx, &mut frame, egui::Pos2::new(209.0, 205.0));
+    assert!(
+        !app.panels.media_hub.open || app.media.viewing_photo.is_some(),
+        "clicking a grid cell opens the item (hub closes or the photo viewer opens)"
+    );
+}
