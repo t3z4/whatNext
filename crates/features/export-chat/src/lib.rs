@@ -31,29 +31,40 @@ use core::model::{Chat, Message, MessageKind, NoticeKind};
 /// export formats: the sender marked them to be viewed once,
 /// in place, so an export does not carry them, not even as a
 /// placeholder. The header count counts only exported messages.
+///
+/// Chat and message text is remote-controlled, so every field
+/// is neutralized before it is interpolated (see [`flat`],
+/// [`md_inline`] and [`md_body`]): a field can never break out
+/// of its own line or start a line that parses as transcript
+/// structure (a heading, a message header, a quote block or a
+/// service row). An export is an artifact users forward as
+/// evidence of a conversation; a forged message block inside
+/// it must not be indistinguishable from a genuine one.
+/// Ordinary text without newlines or leading Markdown
+/// punctuation renders byte-identically to an unescaped export.
 #[must_use]
 pub fn export_markdown(chat: &Chat, messages: &[Message], exported_at: &str) -> String {
     let messages: Vec<&Message> = messages.iter().filter(|m| !m.is_view_once()).collect();
     let mut out = String::new();
-    out.push_str(&format!("# {}\n\n", chat.title));
+    out.push_str(&format!("# {}\n\n", md_inline(&chat.title)));
     if !chat.subtitle.is_empty() {
-        out.push_str(&format!("_{}_\n\n", chat.subtitle));
+        out.push_str(&format!("_{}_\n\n", md_inline(&chat.subtitle)));
     }
-    out.push_str(&format!("{exported_at} · {} messages\n\n---\n\n", messages.len()));
+    out.push_str(&format!("{} · {} messages\n\n---\n\n", flat(exported_at), messages.len()));
     for msg in messages {
         if is_service_row(msg) {
-            out.push_str(&format!("> _{}_\n\n", body_text(msg)));
+            out.push_str(&format!("> _{}_\n\n", md_inline(&body_text(msg))));
         } else {
             let who = msg.sender.as_deref().unwrap_or("Me");
-            out.push_str(&format!("**{who}** ({}):\n\n", msg.time));
+            out.push_str(&format!("**{}** ({}):\n\n", md_inline(who), flat(&msg.time)));
             if let (Some(qs), Some(qb)) = (&msg.quoted_sender, &msg.quoted_body) {
-                out.push_str(&format!("> **{qs}:** {qb}\n\n"));
+                out.push_str(&format!("> **{}:** {}\n\n", md_inline(qs), md_inline(qb)));
             }
-            out.push_str(&body_text(msg));
+            out.push_str(&md_body(&body_text(msg)));
             out.push_str("\n\n");
             if !msg.reactions.is_empty() {
                 let rs: Vec<String> =
-                    msg.reactions.iter().map(|(e, n)| format!("{e} ×{n}")).collect();
+                    msg.reactions.iter().map(|(e, n)| format!("{} ×{n}", flat(e))).collect();
                 out.push_str(&format!("Reactions: {}\n\n", rs.join(" · ")));
             }
         }
@@ -62,21 +73,123 @@ pub fn export_markdown(chat: &Chat, messages: &[Message], exported_at: &str) -> 
 }
 
 /// Renders a conversation as plain text (same content rules as
-/// [`export_markdown`], no Markdown formatting).
+/// [`export_markdown`], no Markdown formatting, and the same
+/// neutralization: fields are flattened with [`flat`] and body
+/// lines that would parse as a message row or service row are
+/// indented with [`text_body`]).
 #[must_use]
 pub fn export_text(chat: &Chat, messages: &[Message], exported_at: &str) -> String {
     let messages: Vec<&Message> = messages.iter().filter(|m| !m.is_view_once()).collect();
     let mut out = String::new();
-    out.push_str(&format!("{} · {exported_at} · {} messages\n\n", chat.title, messages.len()));
+    out.push_str(&format!(
+        "{} · {} · {} messages\n\n",
+        flat(&chat.title),
+        flat(exported_at),
+        messages.len()
+    ));
     for msg in messages {
         if is_service_row(msg) {
-            out.push_str(&format!("--- {} ---\n", body_text(msg)));
+            out.push_str(&format!("--- {} ---\n", flat(&body_text(msg))));
         } else {
             let who = msg.sender.as_deref().unwrap_or("Me");
-            out.push_str(&format!("[{}] {who}: {}\n", msg.time, body_text(msg)));
+            out.push_str(&format!("[{}] {}: {}\n", flat(&msg.time), flat(who), text_body(&body_text(msg))));
         }
     }
     out
+}
+
+/// Flattens a field that belongs on a single output line: every
+/// CR/LF becomes a space, so the value can never break out of
+/// its own line and start a new structural line of its own.
+fn flat(text: &str) -> String {
+    text.replace("\r\n", " ").replace(['\r', '\n'], " ")
+}
+
+/// [`flat`] plus Markdown escaping for a value interpolated
+/// inside a single-line Markdown construct (the `# ` title, the
+/// `_subtitle_`, a `**sender**` header, a quote line): `*`, `_`
+/// and `` ` `` are backslash-escaped so the value cannot close
+/// or open emphasis early and re-shape the line it sits on. The
+/// escapes render as the literal characters, so the visible
+/// text is unchanged.
+fn md_inline(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in flat(text).chars() {
+        if matches!(c, '\\' | '*' | '_' | '`') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Neutralizes a Markdown message body. Line breaks inside a
+/// body are kept (multi-paragraph messages stay readable), but
+/// any line whose first non-space character would make the
+/// line parse as transcript structure gets that character
+/// backslash-escaped, which renders as the literal character:
+/// `#` (heading), `>` (quote block, including the service-row
+/// shape), `*`, `_`, `` ` `` and `~` (message headers, emphasis
+/// and fences), `-`/`+` list and rule lines, ordered-list
+/// markers (`1.` / `1)`), and the export's own `Reactions:`
+/// line. Ordinary lines pass through unchanged.
+fn md_body(text: &str) -> String {
+    text.split('\n').map(md_body_line).collect::<Vec<_>>().join("\n")
+}
+
+fn md_body_line(line: &str) -> String {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
+    let rest = &line[indent..];
+    let mut chars = rest.char_indices();
+    let Some((_, first)) = chars.next() else { return line.to_owned() };
+    // Byte index (relative to `rest`) of the character to escape.
+    let escape_at = match first {
+        '#' | '>' | '*' | '_' | '`' | '~' => Some(0),
+        '-' | '+' => match rest[1..].chars().next() {
+            None => Some(0),
+            Some(c) if c == ' ' || c == '\t' || c == first => Some(0),
+            _ => None,
+        },
+        '0'..='9' => {
+            let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+            match rest[digits..].chars().next() {
+                Some('.' | ')') if matches!(rest[digits + 1..].chars().next(), None | Some(' ' | '\t')) => {
+                    Some(digits)
+                }
+                _ => None,
+            }
+        }
+        'R' if rest.starts_with("Reactions:") => Some("Reactions".len()),
+        _ => None,
+    };
+    match escape_at {
+        Some(at) => format!("{}\\{}", &line[..indent + at], &line[indent + at..]),
+        None => line.to_owned(),
+    }
+}
+
+/// Neutralizes a plain-text message body. Line breaks are
+/// kept, but any line that would parse as transcript
+/// structure at column 0 (a `[time] sender: body` message row
+/// or a `--- service ---` row) is indented by two spaces, so
+/// it reads as a continuation of the message above it instead
+/// of a new row. Ordinary lines pass through unchanged.
+fn text_body(text: &str) -> String {
+    text.split('\n').map(text_body_line).collect::<Vec<_>>().join("\n")
+}
+
+fn text_body_line(line: &str) -> String {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let rest = line.trim_start_matches([' ', '\t']);
+    let forged_row = rest.starts_with("---")
+        || (rest.starts_with('[')
+            && rest.find("] ").is_some_and(|end| rest[end + 2..].contains(": ")));
+    if forged_row {
+        format!("  {line}")
+    } else {
+        line.to_owned()
+    }
 }
 
 /// Whether a message exports as a service row, with no
