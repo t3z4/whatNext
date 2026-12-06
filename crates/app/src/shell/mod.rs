@@ -195,20 +195,17 @@ impl eframe::App for App {
             // overview); the conversation on the right stays in
             // place either way (the owner's left-panel rule).
             // In single-pane mode only one of the two is drawn:
-            // the list, or the open conversation (or community
-            // home) over it, never both squeezed side by side.
-            let show_list = !self.shell.single_pane || !self.content_visible();
-            let show_content = !self.shell.single_pane || self.content_visible();
+            // the panel, or the open conversation over it, never
+            // both squeezed side by side. An open community home
+            // wins the panel slot even over an open conversation
+            // (it is a panel page, so the phone shows it full
+            // width), while the content area keeps the
+            // conversation in two-pane mode.
+            let home_open = self.panels.open_community.is_some();
+            let show_list = !self.shell.single_pane || !self.content_visible() || home_open;
+            let show_content = !self.shell.single_pane || (self.content_visible() && !home_open);
             if show_list {
-                match self.shell.screen {
-                    Screen::Starred => self.draw_starred_panel(ui),
-                    Screen::Labels => self.draw_labels_panel(ui),
-                    Screen::Calls => self.draw_calls_panel(ui),
-                    Screen::Channels => self.draw_channels_panel(ui),
-                    Screen::Communities => self.draw_communities_panel(ui),
-                    _ if self.panels.new_chat.open => self.draw_new_chat_panel(ui),
-                    _ => self.draw_chat_list(ui),
-                }
+                self.draw_left_panel(ui, home_open);
             }
             if show_content {
                 self.draw_content(ui);
