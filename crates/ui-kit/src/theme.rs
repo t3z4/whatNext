@@ -94,6 +94,36 @@ pub fn popup_fill(t: Tokens) -> Color32 {
     }
 }
 
+/// The chat-row context menu's fill, measured from the owner's
+/// native frame S7: in the dark scheme the menu surface is
+/// #303B41, a rung above every panel tone (it floats over the
+/// chat ground and must separate at a glance); the light scheme's
+/// menu is plain white, the WDS light dropdown surface.
+pub fn context_menu_fill(t: Tokens) -> Color32 {
+    rgb(context_menu_fill_rgb(t))
+}
+
+/// [`context_menu_fill`] as a raw triple, for mixing the menu
+/// rows' hover and pressed washes off the fill itself.
+pub fn context_menu_fill_rgb(t: Tokens) -> Rgb {
+    if t.is_light() {
+        Rgb(0xFF, 0xFF, 0xFF)
+    } else {
+        Rgb(0x30, 0x3B, 0x41)
+    }
+}
+
+/// The context menu's danger ink, measured from S7: #EA5A5A in
+/// the dark scheme (a softer red than the WDS danger token the
+/// dialogs use). The light scheme keeps the theme danger.
+pub fn context_menu_danger(t: Tokens) -> Color32 {
+    if t.is_light() {
+        rgb(t.danger)
+    } else {
+        rgb(Rgb(0xEA, 0x5A, 0x5A))
+    }
+}
+
 /// The floating-surface shadow: menus, popovers, modals,
 /// banners, the call card, the portrait bar. Resting surfaces
 /// carry the lighter emboss shadow instead (see

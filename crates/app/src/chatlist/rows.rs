@@ -25,29 +25,24 @@ pub(crate) fn window_visible(ctx: &egui::Context) -> bool {
 /// drawn from has been released.
 #[derive(Clone, Copy)]
 pub(super) enum RowPick {
-    /// Set the chat's archived state.
-    SetArchived(bool),
-    /// Set the chat's locked state.
-    SetLocked(bool),
-    /// Set the chat's favorite state.
-    SetFavorite(bool),
+    /// Open the chat's profile dock (the native row menu's
+    /// first item, S7).
+    ViewProfile,
     /// Set the chat's pinned state.
     SetPinned(bool),
-    /// Set the chat's muted state (an indefinite mute, the
-    /// row menu's one-step form of the header menu's choice).
-    SetMuted(bool),
+    /// Set the chat's locked state.
+    SetLocked(bool),
+    /// Open the label checklist for the chat.
+    LabelPicker,
+    /// Mute the chat for the chosen duration, through the
+    /// real mute path (`apply_mute_for`).
+    Mute(crate::live::MuteChoice),
     /// Mark the chat as unread (section 24).
     MarkUnread,
-    /// Mark the chat as read (section 24): the state inverse
-    /// of [`RowPick::MarkUnread`], offered while the chat
-    /// stands unread.
-    MarkRead,
     /// Open the clear-chat confirmation for the chat.
     ClearChat,
     /// Open the delete-chat confirmation for the chat.
     DeleteChat,
-    /// Open the label checklist for the chat.
-    LabelPicker,
 }
 
 pub(crate) fn chat_preview_line(chat: &Chat) -> String {
@@ -121,9 +116,6 @@ pub(crate) fn preview_sender_for_label(
         _ => Some(label),
     }
 }
-
-/// Minimum width of a chat row's context menu.
-pub(super) const ROW_MENU_MIN_W: f32 = 170.0;
 
 /// A transient state that takes over a chat row's snippet
 /// slot: someone typing in the chat, or a saved composer
