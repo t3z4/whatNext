@@ -248,12 +248,9 @@ pub(super) fn load_call_history(app: &mut App) {
         // `record_call` gave it while no row backed it. Both
         // name the archived call, so neither survives as a
         // second entry beside the archived one.
-        let archived_entry_ids: std::collections::HashSet<u64> = records
-            .iter()
-            .flat_map(|record| [record.id, jid_id(&record.call_id)])
-            .collect();
-        let mut entries: Vec<core::model::CallEntry> =
-            records.iter().map(to_call_entry).collect();
+        let archived_entry_ids: std::collections::HashSet<u64> =
+            records.iter().flat_map(|record| [record.id, jid_id(&record.call_id)]).collect();
+        let mut entries: Vec<core::model::CallEntry> = records.iter().map(to_call_entry).collect();
         entries.extend(
             app.calls
                 .live_entries
