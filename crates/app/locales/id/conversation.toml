@@ -14,7 +14,7 @@
 "conversation.blocked_note" = "Anda memblokir kontak ini"
 "conversation.unread_one" = "1 pesan belum dibaca"
 "conversation.unread_messages" = "{count} pesan belum dibaca"
-"conversation.encryption_notice" = "Pesan terenkripsi secara end-to-end."
+"conversation.encryption_notice" = "Pesan dan panggilan terenkripsi secara end-to-end."
 "conversation.disappearing_set" = "Pesan sementara diatur ke {duration}. Pesan baru akan hilang setelah waktu tersebut."
 "conversation.disappearing_off_notice" = "Pesan sementara dimatikan."
 "conversation.more_options" = "Opsi lainnya"
