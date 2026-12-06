@@ -5,7 +5,7 @@
 //! metadata.
 
 use super::{forwarded_label, tail_points, BUBBLE_RADIUS, TAIL_REACH};
-use eframe::egui::{Pos2, Rect};
+use eframe::egui::{Pos2, Rect, Vec2};
 
 #[test]
 fn tail_triangle_fuses_the_speaker_side_top_corner() {
