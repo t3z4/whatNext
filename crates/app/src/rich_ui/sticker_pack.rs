@@ -148,7 +148,8 @@ impl App {
         let grid_h = ctx
             .data(|d| d.get_temp::<f32>(egui::Id::unique("sticker_pack_grid_h")))
             .unwrap_or(320.0);
-        let mut close = false;        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        let mut close = false;
+        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
         // The modal backdrop: WA Web's tinted scrim owns the
@@ -317,34 +318,36 @@ impl App {
                                             // fold.
                                             ui.set_width(ui.available_width());
                                             ui.horizontal_wrapped(|ui| {
-                                        for path in &view.stickers {
-                                            let name = path
-                                                .file_stem()
-                                                .map(|s| s.to_string_lossy().into_owned())
-                                                .unwrap_or_default();
-                                            let texture_id = self
-                                                .conversation
-                                                .picker
-                                                .sticker_textures
-                                                .get(path)
-                                                .map(|h| h.id());
-                                            if texture_id.is_none()
-                                                && !self
-                                                    .conversation
-                                                    .picker
-                                                    .sticker_pending
-                                                    .contains(path)
-                                                && !self
-                                                    .conversation
-                                                    .picker
-                                                    .sticker_failures
-                                                    .still_failed(path)
-                                            {
-                                                missing.push(path.clone());
-                                            }
-                                            let highlighted = view.highlight.as_ref() == Some(path);
-                                            let clicked = tile_add(ui, t, |ui| {
-                                                let resp = match texture_id {
+                                                for path in &view.stickers {
+                                                    let name = path
+                                                        .file_stem()
+                                                        .map(|s| s.to_string_lossy().into_owned())
+                                                        .unwrap_or_default();
+                                                    let texture_id = self
+                                                        .conversation
+                                                        .picker
+                                                        .sticker_textures
+                                                        .get(path)
+                                                        .map(|h| h.id());
+                                                    if texture_id.is_none()
+                                                        && !self
+                                                            .conversation
+                                                            .picker
+                                                            .sticker_pending
+                                                            .contains(path)
+                                                        && !self
+                                                            .conversation
+                                                            .picker
+                                                            .sticker_failures
+                                                            .still_failed(path)
+                                                    {
+                                                        missing.push(path.clone());
+                                                    }
+                                                    let highlighted =
+                                                        view.highlight.as_ref() == Some(path);
+                                                    let clicked =
+                                                        tile_add(ui, t, |ui| {
+                                                            let resp = match texture_id {
                                                     Some(id) => ui.add(egui::Button::image(
                                                         egui::load::SizedTexture::new(
                                                             id,
@@ -371,24 +374,27 @@ impl App {
                                                         resp
                                                     }
                                                 };
-                                                if highlighted {
-                                                    ui.painter().rect_stroke(
-                                                        resp.rect.expand(2.0),
-                                                        CornerRadius::same(10),
-                                                        egui::Stroke::new(2.0, rgb(t.accent)),
-                                                        egui::StrokeKind::Outside,
-                                                    );
+                                                            if highlighted {
+                                                                ui.painter().rect_stroke(
+                                                                    resp.rect.expand(2.0),
+                                                                    CornerRadius::same(10),
+                                                                    egui::Stroke::new(
+                                                                        2.0,
+                                                                        rgb(t.accent),
+                                                                    ),
+                                                                    egui::StrokeKind::Outside,
+                                                                );
+                                                            }
+                                                            resp.on_hover_text(&name).clicked()
+                                                        });
+                                                    if clicked {
+                                                        send = Some(path.clone());
+                                                    }
                                                 }
-                                                resp.on_hover_text(&name).clicked()
                                             });
-                                            if clicked {
-                                                send = Some(path.clone());
-                                            }
-                                        }
-                                    });
+                                        })
                                 })
-                            })
-                            .inner;
+                                .inner;
                             ctx.data_mut(|d| {
                                 d.insert_temp(
                                     egui::Id::unique("sticker_pack_grid_h"),
