@@ -35,7 +35,7 @@ impl crate::state::App {
     /// runs on a worker behind the first paint and
     /// lands through [`App::poll_archive_load`]; the first paint
     /// and the link flow never wait for it. Called from
-    /// `App::new` for `--live`, and from the account modal's
+    /// `App::new` for `--live`, and from the account popup's
     /// "Add account" for the in-app path.
     pub(crate) fn start_live(&mut self, ctx: &egui::Context, fake: bool, fake_auto: bool) {
         if self.session.live.is_some() {
@@ -666,6 +666,13 @@ impl crate::state::App {
         // flag.
         if flags & store::FLAG_VIEW_ONCE_OPENED != 0 {
             self.media.opened_view_once.insert(message_id(&m.chat_jid, &m.id));
+        }
+        // A played voice note stays played across
+        // restarts: seed the played set from the
+        // stored flag, the same way as the opened
+        // set above.
+        if flags & store::FLAG_PLAYED != 0 {
+            self.media.played_voice.insert(message_id(&m.chat_jid, &m.id));
         }
         // Archived messages must stay actionable
         // after a restart: per-message live actions

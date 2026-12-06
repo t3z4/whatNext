@@ -118,6 +118,11 @@ pub(super) fn measure_kind(
                     &layout.mention_spans,
                 );
                 content_w = content_w.max(body_galley.size().x.min(est.max(body_galley.size().x)));
+                if msg.deleted && !msg.deleted_by_sender {
+                    // The tombstone's no-entry glyph rides
+                    // ahead of the placeholder text.
+                    content_w += 24.0;
+                }
                 if let Some(e) = &embed {
                     content_w = content_w.max(e.natural_w);
                 }
@@ -276,7 +281,7 @@ pub(super) fn measure_kind(
             body_galley = layout_text(
                 ui,
                 &core::bidi::display(question),
-                body_font.clone(),
+                crate::theme::semibold(15.0),
                 text_color,
                 inner_max,
             );
@@ -310,7 +315,11 @@ pub(super) fn measure_kind(
                 rows_h += poll_option_row_h(lg.size().y);
             }
             content_w = content_w.max(w.max(250.0).min(inner_max));
-            kind_h = body_galley.size().y + 8.0 + rows_h;
+            let total_votes: u64 = options.iter().map(|o| u64::from(o.1)).sum();
+            kind_h = body_galley.size().y
+                + 8.0
+                + rows_h
+                + poll_votes_block_h(total_votes, media.poll_voters.len(), media.poll_votes_open);
         }
         MessageKind::Event {
             name,
@@ -328,7 +337,7 @@ pub(super) fn measure_kind(
                 &core::bidi::display(name),
                 body_font.clone(),
                 text_color,
-                inner_max,
+                (inner_max - EVENT_TILE - 8.0).max(40.0),
             );
             let desc_h = event_desc_h(ui, description, inner_max, text_color);
             let show_guests = event_show_guests(*extra_guests, *my_rsvp, *canceled);
@@ -343,7 +352,7 @@ pub(super) fn measure_kind(
             // slack, the location card's trick) so the measure
             // pass's wrap is the paint pass's wrap.
             let row_font = FontId::proportional(INNER_BODY_SIZE);
-            content_w = content_w.max(measure_text(ui, when, row_font.clone()) + 26.0);
+            content_w = content_w.max(measure_text(ui, when, row_font.clone()) + EVENT_TILE + 14.0);
             if !location.is_empty() {
                 content_w = content_w.max(measure_text(ui, location, row_font.clone()) + 26.0);
             }
@@ -355,7 +364,7 @@ pub(super) fn measure_kind(
                 };
                 content_w = content_w.max(measure_text(ui, &label, row_font) + 26.0);
             }
-            let when_h = event_row_h(ui, when, inner_max - 20.0, text_color);
+            let when_h = event_row_h(ui, when, (inner_max - EVENT_TILE - 8.0).max(40.0), text_color);
             let location_h = if location.is_empty() {
                 0.0
             } else {
@@ -408,7 +417,9 @@ pub(super) fn measure_kind(
                 layout_text(ui, name, body_font.clone(), text_color, (inner_max - 40.0).max(40.0));
             let pw = measure_text(ui, phone, FontId::proportional(12.0));
             content_w = content_w.max((body_galley.size().x + 52.0).max(pw + 52.0));
-            kind_h = body_galley.size().y + 22.0;
+            // The head plus the two native action rows
+            // (Message / Add to contacts) under a hairline.
+            kind_h = body_galley.size().y + 22.0 + 2.0 * CONTACT_ACTION_H;
         }
         MessageKind::Order { .. } => {
             // The order card: a receipt disc, the title, and

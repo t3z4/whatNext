@@ -94,7 +94,7 @@ pub(crate) use live_session_ops::ConnectQr;
 pub(crate) use stranded::{key_decision, move_stranded_data_aside, stranded_files, KeyDecision};
 pub(crate) use timefmt::{
     civil_from_days, day_label_display, fmt_day, fmt_day_canonical, fmt_day_in_zone,
-    fmt_event_form_fields, fmt_event_when, fmt_time, fmt_time_in_zone, last_seen_label, local_day,
+    event_tile_parts, fmt_event_form_fields, fmt_event_when, fmt_time, fmt_time_in_zone, last_seen_label, local_day,
     local_day_in_zone, local_zone, unix_from_local_wall, unix_from_wall_in_zone,
     utc_offset_in_zone, MONTH_NAMES,
 };
@@ -120,7 +120,7 @@ pub(crate) fn unix_now_secs() -> u64 {
 }
 
 /// Where the link flow currently stands (drives the connect screen's
-/// status line and the account modal).
+/// status line and the account popup).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum LinkStatus {
     /// Backend started, nothing heard yet.

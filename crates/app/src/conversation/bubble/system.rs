@@ -12,6 +12,9 @@ use eframe::egui::{self, Color32, FontId};
 /// official client draws it; a footer takes an 18 px line, a
 /// floor that a wrapped line grows past.
 pub(super) const BUTTON_ROW_PITCH: f32 = 41.0;
+/// One action row under a contact card (Message / Add to
+/// contacts): a flat text row the card's hairlines divide.
+pub(super) const CONTACT_ACTION_H: f32 = 36.0;
 pub(super) const INTERACTIVE_LINE_H: f32 = 18.0;
 
 /// A single-line element of an interactive block (a
@@ -46,7 +49,9 @@ pub(super) fn list_block_h(footer_h: f32) -> f32 {
 /// link, tallies): 12 px text on an 18 px row.
 pub(crate) const EVENT_LINE_H: f32 = 18.0;
 /// The event card's RSVP button row height.
-pub(crate) const EVENT_RSVP_H: f32 = 32.0;
+pub(crate) const EVENT_RSVP_H: f32 = 36.0;
+/// The event card's calendar tile side at its head.
+pub(crate) const EVENT_TILE: f32 = 44.0;
 /// The event card's guest stepper row height.
 pub(crate) const EVENT_GUESTS_H: f32 = 24.0;
 
@@ -116,9 +121,11 @@ pub(crate) fn event_card_h(
     canceled: bool,
     show_guests: bool,
 ) -> f32 {
-    let mut h = name_h + 6.0 + when_h;
+    // Head: the calendar tile beside the name-over-when
+    // column; the taller of the tile and the column.
+    let mut h = EVENT_TILE.max(name_h + 2.0 + when_h);
     if location_h > 0.0 {
-        h += 2.0 + location_h;
+        h += 6.0 + location_h;
     }
     if desc_h > 0.0 {
         h += 6.0 + desc_h;
@@ -134,6 +141,12 @@ pub(crate) fn event_card_h(
         h += 6.0 + EVENT_GUESTS_H;
     }
     h
+}
+
+/// The event head's height from its parts, shared by the
+/// measure, paint and click passes.
+pub(crate) fn event_head_h(name_h: f32, when_h: f32) -> f32 {
+    EVENT_TILE.max(name_h + 2.0 + when_h)
 }
 
 /// The event card's tally line: the nonzero counts in Going /

@@ -71,7 +71,11 @@ impl App {
                     Some("account") => "Account",
                     Some("help") => "Help",
                     Some("about") => "About",
-                    _ => "Appearance",
+                    // The Appearance page is gone; its tab
+                    // name (and the no-flag default, which
+                    // used to land there) now lands on the
+                    // Chats page, where the theme row lives.
+                    _ => "Chats",
                 },
                 notify_messages: true,
                 notify_groups: true,
@@ -244,6 +248,7 @@ impl App {
                 pending_event_edits: std::collections::HashMap::new(),
                 event_edit_draft: None,
                 event_guests: std::collections::HashMap::new(),
+                poll_votes_open: std::collections::HashSet::new(),
                 pending_chat_actions: std::collections::HashMap::new(),
                 pending_lock_actions: std::collections::HashMap::new(),
                 pending_favorites: std::collections::HashMap::new(),
@@ -323,8 +328,16 @@ impl App {
                     muted_expanded: false,
                     portrait_search_open: false,
                     portrait_search: String::new(),
-                    status_privacy_mode: "contacts".to_owned(),
+                    status_privacy_mode: args
+                        .status_privacy_picker
+                        .or(args.status_privacy_page)
+                        .unwrap_or("contacts")
+                        .to_owned(),
                     status_privacy_list: Vec::new(),
+                    privacy_open: args.status_privacy_page.is_some()
+                        || args.status_privacy_picker.is_some(),
+                    privacy_picker: args.status_privacy_picker.map(str::to_owned),
+                    privacy_picker_draft: Vec::new(),
                     status_privacy_synced: false,
                     viewer: None,
                     composer_open: false,
@@ -585,6 +598,7 @@ impl App {
                     crate::extras::MAX_MEDIA_TEXTURES,
                 ),
                 opened_view_once: std::collections::HashSet::new(),
+                played_voice: std::collections::HashSet::new(),
                 viewing_photo: if args.open_viewonce { Some(112) } else { None },
                 photo_fetch: std::collections::HashMap::new(),
                 downloads: std::collections::HashSet::new(),
