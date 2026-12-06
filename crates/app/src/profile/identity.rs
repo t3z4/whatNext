@@ -84,7 +84,7 @@ pub(super) fn username_line(ui: &mut egui::Ui, t: Tokens, username: &str) {
 
 /// The display form of a contact's phone number: the user
 /// part of their live JID with the international prefix.
-pub(super) fn format_phone_number(jid: &str) -> String {
+pub(crate) fn format_phone_number(jid: &str) -> String {
     let number = jid.split(['@', ':']).next().unwrap_or(jid);
     if number.starts_with('+') || !number.chars().all(|c| c.is_ascii_digit()) {
         number.to_owned()

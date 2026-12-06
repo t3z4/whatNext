@@ -144,14 +144,24 @@ impl App {
                                 t,
                             );
                             if resp.clicked() {
-                                // The avatar is the Settings door:
-                                // the account modal opens from the
-                                // Settings home's profile header.
-                                self.shell.screen = Screen::Settings;
-                                self.shell.conversation_open = false;
+                                // The avatar is the account popup's
+                                // door (owner's ruling, 6 Dec 2026:
+                                // the switcher lives in the sidebar,
+                                // not riding through Settings). The
+                                // click toggles the popup; the
+                                // opening frame is recorded because
+                                // the popup is drawn later in this
+                                // same frame and its outside-click
+                                // check must not read this click as
+                                // a dismissal.
+                                self.shell.account_menu_open = !self.shell.account_menu_open;
+                                if self.shell.account_menu_open {
+                                    self.shell.account_menu_open_frame =
+                                        Some(ui.ctx().cumulative_frame_nr());
+                                }
                             }
                             resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text(crate::i18n::t("nav.settings"));
+                                .on_hover_text(crate::i18n::t("nav.account"));
                         }
                         ui.add_space(SP_1);
                         // The gallery entry: the media hub.
