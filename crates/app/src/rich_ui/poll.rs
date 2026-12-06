@@ -119,9 +119,7 @@ impl App {
         });
         let Some(server_id) = server_id else {
             self.fetch_channel_page(&jid, None);
-            self.shell.notice = Some(Notice::info(
-                "Loading this channel's updates. Try the vote again in a moment.".to_owned(),
-            ));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("poll.channel_loading")));
             return;
         };
         let previous_votes =
@@ -203,7 +201,7 @@ impl App {
         let options: Vec<(String, u32)> = kept.iter().map(|(_, o)| (o.clone(), 0)).collect();
         if draft.question.trim().is_empty() || options.len() < 2 {
             self.shell.notice =
-                Some(Notice::info("A poll needs a question and at least two options.".to_owned()));
+                Some(Notice::info(crate::i18n::t("poll.error_needs_question_and_options")));
             self.conversation.composer.poll_draft = Some(draft);
             return;
         }
@@ -211,9 +209,8 @@ impl App {
             match draft.correct.and_then(|c| kept.iter().position(|(orig, _)| *orig == c)) {
                 Some(pos) => Some(pos),
                 None => {
-                    self.shell.notice = Some(Notice::info(
-                        "Mark the correct answer before sending a quiz.".to_owned(),
-                    ));
+                    self.shell.notice =
+                        Some(Notice::info(crate::i18n::t("poll.error_mark_correct")));
                     self.conversation.composer.poll_draft = Some(draft);
                     return;
                 }
@@ -317,13 +314,23 @@ impl App {
                         poll_builder_fields(ui, t, draft);
                     }
                     ui.horizontal(|ui| {
-                        if crate::widgets::button(ui, t, "Cancel", crate::widgets::Btn::Secondary)
-                            .clicked()
+                        if crate::widgets::button(
+                            ui,
+                            t,
+                            &crate::i18n::t("common.cancel"),
+                            crate::widgets::Btn::Secondary,
+                        )
+                        .clicked()
                         {
                             cancel = true;
                         }
-                        if crate::widgets::button(ui, t, "Send poll", crate::widgets::Btn::Primary)
-                            .clicked()
+                        if crate::widgets::button(
+                            ui,
+                            t,
+                            &crate::i18n::t("poll.send"),
+                            crate::widgets::Btn::Primary,
+                        )
+                        .clicked()
                         {
                             send = true;
                         }
@@ -358,8 +365,14 @@ fn poll_builder_fields(
     draft: &mut crate::state::PollDraft,
 ) {
     let field_w = ui.available_width().max(120.0);
-    crate::widgets::text_field(ui, t, &mut draft.question, "Question", field_w)
-        .on_hover_text(crate::i18n::t("poll.question"));
+    crate::widgets::text_field(
+        ui,
+        t,
+        &mut draft.question,
+        &crate::i18n::t("poll.question"),
+        field_w,
+    )
+    .on_hover_text(crate::i18n::t("poll.question"));
     let quiz = draft.quiz;
     let correct_now = draft.correct;
     let mut mark_correct: Option<usize> = None;
@@ -373,7 +386,7 @@ fn poll_builder_fields(
                 let marked = correct_now == Some(i);
                 if ui
                     .small_button(if marked { "\u{2713}".to_owned() } else { format!("{}", i + 1) })
-                    .on_hover_text("Mark as the correct answer")
+                    .on_hover_text(crate::i18n::t("poll.mark_correct"))
                     .clicked()
                 {
                     mark_correct = Some(i);
@@ -381,22 +394,34 @@ fn poll_builder_fields(
             } else {
                 ui.label(format!("{}.", i + 1));
             }
-            crate::widgets::text_field(ui, t, opt, "Option", (field_w - 24.0).max(80.0));
+            crate::widgets::text_field(
+                ui,
+                t,
+                opt,
+                &crate::i18n::t("poll.option"),
+                (field_w - 24.0).max(80.0),
+            );
         });
     }
     if let Some(i) = mark_correct {
         draft.correct = Some(i);
     }
     if draft.options.len() < 12
-        && crate::widgets::button(ui, t, "+ Add option", crate::widgets::Btn::Secondary).clicked()
+        && crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("poll.add_option"),
+            crate::widgets::Btn::Secondary,
+        )
+        .clicked()
     {
         draft.options.push(String::new());
     }
-    ui.checkbox(&mut draft.quiz, "Quiz");
+    ui.checkbox(&mut draft.quiz, crate::i18n::t("poll.quiz"));
     if draft.quiz {
-        ui.label(RichText::new("One correct answer. People see it once they vote.").size(12.0));
+        ui.label(RichText::new(crate::i18n::t("poll.quiz_hint")).size(12.0));
     } else {
-        ui.checkbox(&mut draft.multiple, "Allow multiple answers");
+        ui.checkbox(&mut draft.multiple, crate::i18n::t("poll.allow_multiple"));
     }
 }
 
