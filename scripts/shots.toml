@@ -73,6 +73,13 @@ args = ["--screen", "chats", "--row-menu"]
 notes = "The first demo chat's row context menu staged open by the --row-menu QA hook (the rig cannot right-click): the native S7 set in order, text-only rows, Clear and Delete in red."
 
 [[scenario]]
+name = "chats-list-menu"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--list-menu"]
+notes = "The chat list's kebab menu staged open by the --list-menu QA hook (the rig cannot click the kebab): the native list menu rows in order."
+
+[[scenario]]
 name = "chats-light"
 group = "chatlist"
 mode = "demo"

@@ -991,6 +991,30 @@ impl App {
                     });
             }
         }
+        if self.chatlist.qa_list_menu {
+            // QA hook (--list-menu): stage the chat-list
+            // kebab menu open in an area, so the screenshot
+            // rig can capture the surface the kebab opens
+            // (the rig cannot click it). The body is the
+            // kebab menu's own, drawn through the same
+            // helper the popup uses; a pick here goes
+            // nowhere, the staging is for capture only.
+            egui::Area::new(egui::Id::unique("qa_list_menu"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(Pos2::new(272.0, 92.0))
+                .show(ui.ctx(), |ui| {
+                    crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL)
+                        .show(ui, |ui| {
+                            ui.set_width(220.0);
+                            let _ = kebab::list_kebab_menu(
+                                ui,
+                                t,
+                                self.session.lock_code.is_some(),
+                                matches!(self.panels.business.own_profile, Some(Some(_))),
+                            );
+                        });
+                });
+        }
         if let Some((id, pick)) = row_action.get() {
             match pick {
                 RowPick::ViewProfile => {
