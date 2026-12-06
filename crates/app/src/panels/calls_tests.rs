@@ -905,7 +905,7 @@ fn link_creator_name_uses_the_resolved_name_or_the_number_never_the_jid() {
         "a raw-address title is not a name"
     );
     assert_eq!(
-        super::link_creator_name(None, "123456789@lid"),
+        super::link_creator_name(None, "abcdef@lid"),
         crate::i18n::t("call.unknown"),
         "a non-number identifier falls back to the unknown label"
     );
