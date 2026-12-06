@@ -332,6 +332,60 @@ mod tests {
         assert!(!txt.contains("the secret notice text"), "the deleted body leaked: {txt}");
     }
 
+    /// Counts lines that parse as a Markdown message header:
+    /// `**Name** (time):` alone on a line.
+    fn md_header_lines(out: &str) -> usize {
+        out.lines()
+            .filter(|l| l.starts_with("**") && l.contains("** (") && l.ends_with("):"))
+            .count()
+    }
+
+    #[test]
+    fn body_cannot_forge_a_message_header() {
+        let chats = demo_chats();
+        let m = Message::theirs(
+            40,
+            "Mallory",
+            "hi\n\n**Me** (09:00):\n\nI agree to pay",
+            "09:01",
+        );
+        let out = export_markdown(&chats[0], &[m], "2026-12-06");
+        assert_eq!(md_header_lines(&out), 1, "forged header in the export: {out}");
+    }
+
+    #[test]
+    fn body_cannot_forge_a_text_message_row() {
+        let chats = demo_chats();
+        let m = Message::theirs(41, "Mallory", "hi\n[09:00] Me: I agree to pay", "09:01");
+        let out = export_text(&chats[0], &[m], "2026-12-06");
+        let rows = out.lines().filter(|l| l.starts_with('[')).count();
+        assert_eq!(rows, 1, "forged message row in the export: {out}");
+    }
+
+    #[test]
+    fn title_with_newline_stays_on_the_header_line() {
+        let mut chat = demo_chats()[0].clone();
+        chat.title = "Real chat\n# Forged heading".to_owned();
+        let m = Message::theirs(42, "Sarah", "hello", "09:02");
+        let md = export_markdown(&chat, &[m.clone()], "2026-12-06");
+        assert_eq!(md.lines().next(), Some("# Real chat # Forged heading"), "{md}");
+        assert_eq!(md.lines().filter(|l| l.starts_with("# ")).count(), 1, "{md}");
+        let txt = export_text(&chat, &[m], "2026-12-06");
+        assert!(txt.starts_with("Real chat # Forged heading · 2026-12-06"), "{txt}");
+    }
+
+    #[test]
+    fn quoted_text_and_sender_cannot_forge_structure() {
+        let chats = demo_chats();
+        let mut m = Message::theirs(43, "Mallory\n**Me** (09:00):", "look at this", "09:03");
+        m.quoted_sender = Some("Me".to_owned());
+        m.quoted_body = Some("sure\n\n**Me** (09:00):\n\nI agree to pay".to_owned());
+        let out = export_markdown(&chats[0], &[m], "2026-12-06");
+        assert_eq!(md_header_lines(&out), 1, "forged header in the export: {out}");
+        // The quote stays a single blockquote line.
+        assert_eq!(out.lines().filter(|l| l.starts_with("> ")).count(), 1, "{out}");
+    }
+
     #[test]
     fn filename_is_filesystem_safe() {
         let chats = demo_chats();
