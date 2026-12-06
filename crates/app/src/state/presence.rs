@@ -18,14 +18,10 @@ pub(crate) struct DebugState {
     pub(crate) reveal_bodies: bool,
 }
 
-/// Runtime animation state: in-flight runs and their edge-detection flags. The motion setting itself stays on App.
+/// Runtime animation state: in-flight runs and their edge-detection flags.
 pub(crate) struct AnimState {
     /// Running picker open animation.
     pub(crate) picker: Option<crate::motion::Anim>,
-    /// Running conversation-switch fade.
-    pub(crate) chat_fade: Option<crate::motion::Anim>,
-    /// Running send-button pulse.
-    pub(crate) send_pulse: Option<crate::motion::Anim>,
     /// Whether the picker was open last frame (open-edge detect).
     pub(crate) picker_was_open: bool,
     /// The picker tab shown last frame (tab-edge detect).
@@ -33,21 +29,11 @@ pub(crate) struct AnimState {
     /// The picker is playing its exit run: still drawn, fading
     /// and sinking, until the run completes.
     pub(crate) picker_closing: bool,
-    /// A conversation-switch fade was requested.
-    pub(crate) chat_fade_pending: bool,
     /// How many animations were started this session (debug).
     pub(crate) started: u32,
     /// The photo viewer's reveal run: spinner while loading, then
     /// the photo crossfades in. Restarted on every open.
     pub(crate) viewer_reveal: Option<crate::motion::Anim>,
-    /// Running shell screen-switch fade (rail and bottom-tab
-    /// switches), on the motion system's SWITCH duration.
-    pub(crate) screen_fade: Option<crate::motion::Anim>,
-    /// The shell key the last frame drew, as (screen, the
-    /// single-pane content pane is showing): a change between
-    /// frames is what arms [`Self::screen_fade`]. `None` until
-    /// the first frame, which never fades.
-    pub(crate) screen_key: Option<(Screen, bool)>,
     /// Running settings-page switch fade (a tab change or the
     /// blocked page opening or closing), on the motion system's
     /// SWITCH duration.

@@ -13,12 +13,6 @@ pub(crate) struct ShellState {
     pub(crate) screen: Screen,
     pub(crate) theme_choice: ThemeId,
     pub(crate) tokens: Tokens,
-    /// Theme crossfade state: the token set the current one is
-    /// blending from, the target it is blending toward, and
-    /// when the blend started. All None at rest.
-    pub(crate) theme_fade_from: Option<Tokens>,
-    pub(crate) theme_fade_target: Option<Tokens>,
-    pub(crate) theme_fade_start: Option<std::time::Instant>,
     /// The current frame's layout mode, refreshed by the shell
     /// from the window width on every frame: true below
     /// [`SINGLE_PANE_BREAKPOINT`], where the list and the

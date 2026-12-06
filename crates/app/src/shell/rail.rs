@@ -214,8 +214,7 @@ impl App {
                     Some(ui.ctx().cumulative_frame_nr());
             }
         }
-        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(crate::i18n::t("nav.account"));
+        resp.on_hover_text(crate::i18n::t("nav.account"));
     }
 
     /// The Meta AI chat's ID when the entry may show: the bot

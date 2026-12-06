@@ -268,8 +268,8 @@ impl App {
     ) -> Option<f32> {
         let t = self.tokens();
         let banner_p =
-            crate::anim::popup_phase(root.ctx(), "notice_banner", true, self.settings.motion)?;
-        let slide = if self.settings.motion.slides() { (1.0 - banner_p) * 10.0 } else { 0.0 };
+            crate::anim::popup_phase(root.ctx(), "notice_banner", true)?;
+        let slide = (1.0 - banner_p) * 10.0;
         let mut flags = (false, false, false, false);
         let mut strip_h = 0.0;
         egui::Area::new(egui::Id::unique("notice_strip"))
@@ -511,7 +511,6 @@ impl App {
             root.ctx(),
             "crash_details",
             self.shell.crash_details_open,
-            self.settings.motion,
         ) else {
             return;
         };

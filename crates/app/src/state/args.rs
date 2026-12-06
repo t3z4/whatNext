@@ -2,11 +2,11 @@
 
 use super::*;
 
-/// The QA treatment overrides: hidden flags
-/// that restamp the surface-vitality treatment for one run so
-/// candidate captures can sweep emboss strength, ladder
-/// separation, and neutral warmth. All unset is the shipped
-/// treatment.
+/// The QA treatment overrides: hidden flags kept for
+/// capture-script compatibility. Since wave 0.6.0 (RIF-227)
+/// the shipped treatment is flat and every override resolves
+/// to it, so the flags parse as before but can no longer
+/// raise a surface, widen the ladder, or tint the neutrals.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct TreatmentOverride {
     /// QA hook (--emboss off|subtle|light|medium).
@@ -18,20 +18,12 @@ pub(crate) struct TreatmentOverride {
 }
 
 impl TreatmentOverride {
-    /// The effective treatment for a scheme: the shipped
-    /// treatment with this run's overrides applied.
+    /// The effective treatment for a scheme: always the flat
+    /// shipped treatment (RIF-227). The parsed overrides are
+    /// intentionally unused.
     fn effective(self, dark: bool) -> core::theme::Treatment {
-        let mut treatment = core::theme::Treatment::for_scheme(dark);
-        if let Some(strength) = self.emboss {
-            treatment = treatment.with_strength(strength, dark);
-        }
-        if let Some(ladder_x100) = self.ladder_x100 {
-            treatment.ladder_separation_x100 = ladder_x100;
-        }
-        if let Some(warmth) = self.warmth {
-            treatment.warmth = warmth;
-        }
-        treatment
+        let _ = (self.emboss, self.ladder_x100, self.warmth);
+        core::theme::Treatment::for_scheme(dark)
     }
 }
 

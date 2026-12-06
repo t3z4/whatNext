@@ -3,11 +3,13 @@
 use core::theme::{Rgb, Tokens};
 use egui::{self, Color32, Stroke};
 
-/// Canonical corner radii (design standard, Rifan's system):
-/// panels and cards 20, small surfaces 12, micro surfaces 8,
-/// pills and avatars fully round. The message bubble radius
-/// (BUBBLE_RADIUS) sits on the small step of this scale.
-pub const RADIUS_PANEL: u8 = 20;
+/// Canonical corner radii: panels, cards, menus and popovers
+/// at the WDS card step 16 (`--card-corner-radius`), small
+/// surfaces 12, micro surfaces 8, pills and avatars fully
+/// round. The message bubble radius (BUBBLE_RADIUS) sits on
+/// the small step of this scale. (Panel was 20, an off-ladder
+/// step, until wave 0.6.0 aligned it to WA: RIF-235.)
+pub const RADIUS_PANEL: u8 = 16;
 /// The WDS dialog corner radius (`--dialog-corner-radius:
 /// 32px`): centered dialogs (the confirmation modal family)
 /// round at this step, not at the panel radius the menus and
@@ -50,14 +52,26 @@ pub const SP_3_5: f32 = 14.0;
 /// Half step between SP_4 and SP_SECTION (18 px).
 pub const SP_4_5: f32 = 18.0;
 
-/// Canonical type scale (design standard): 10 caption, 12
-/// label, 15 body, 19 heading, 23 title. Hand-rolled
-/// text snaps to these steps.
-pub const TEXT_CAPTION: f32 = 10.0;
+/// Canonical type scale, the WDS ladder (RIF-214): Body3 12,
+/// Body2 14, Body1 16, Headline2 22, Headline1 24, LargeTitle
+/// 28. The off-ladder steps (10, 15, 19, 23) are gone.
+/// Hand-rolled text snaps to these steps.
+pub const TEXT_CAPTION: f32 = 12.0;
 pub const TEXT_LABEL: f32 = 12.0;
-pub const TEXT_BODY: f32 = 15.0;
-pub const TEXT_HEADING: f32 = 19.0;
-pub const TEXT_TITLE: f32 = 23.0;
+pub const TEXT_BODY2: f32 = 14.0;
+pub const TEXT_BODY: f32 = 16.0;
+pub const TEXT_HEADING: f32 = 22.0;
+pub const TEXT_HEADLINE1: f32 = 24.0;
+pub const TEXT_TITLE: f32 = 28.0;
+
+/// WDS line-heights for the ladder (RIF-224): 24 for Body1
+/// (16), 20 for Body2 (14), 16 for Body3 (12), and 32 for
+/// LargeTitle (28). Surfaces that set an explicit leading use
+/// these, never a local multiple.
+pub const LEADING_BODY1: f32 = 24.0;
+pub const LEADING_BODY2: f32 = 20.0;
+pub const LEADING_BODY3: f32 = 16.0;
+pub const LEADING_TITLE: f32 = 32.0;
 
 /// The shell fill (level 1): side panels and page shells sit on
 /// the panel tone over the app background.
@@ -126,9 +140,9 @@ pub fn context_menu_danger(t: Tokens) -> Color32 {
 
 /// The floating-surface shadow: menus, popovers, modals,
 /// banners, the call card, the portrait bar. Resting surfaces
-/// carry the lighter emboss shadow instead (see
-/// [`card_shadow`]); this tier stays the deepest soft shadow
-/// in the system.
+/// carry no shadow at all (see [`card_shadow`]); floating
+/// surfaces keep this soft shadow because they sit over live
+/// content, which is also WA's split.
 pub fn overlay_shadow(t: Tokens) -> egui::Shadow {
     // The canonical overlay shadow: thin and neutral, offset
     // [0, 2], blur 8, alpha at most 32 light / 64 dark.
@@ -144,69 +158,18 @@ pub fn overlay_shadow(t: Tokens) -> egui::Shadow {
     }
 }
 
-/// The emboss under-shadow for a raised surface, from the
-/// token set's stamped treatment: black at the
-/// stamped alpha on dark schemes, a neutral dark at its scaled
-/// alpha on light schemes, with the stamped offset and blur.
-/// An Off treatment stamps alpha 0, which paints nothing.
-fn emboss_shadow(t: Tokens) -> egui::Shadow {
-    let treatment = t.treatment;
-    if treatment.shadow_alpha == 0 {
-        return egui::Shadow::default();
-    }
-    let color = if t.is_light() {
-        Color32::from_rgba_unmultiplied(17, 27, 33, treatment.shadow_alpha)
-    } else {
-        Color32::from_black_alpha(treatment.shadow_alpha)
-    };
-    egui::Shadow {
-        offset: [0, treatment.shadow_offset_y],
-        blur: treatment.shadow_blur,
-        spread: 0,
-        color,
-    }
+/// The card shadow: none. WA Web is flat (RIF-227): resting
+/// cards separate by the color ladder alone, with no
+/// under-shadow and no top-edge hairline.
+pub fn card_shadow(_t: Tokens) -> egui::Shadow {
+    egui::Shadow::default()
 }
 
-/// The card shadow: the emboss treatment's soft under-shadow,
-/// so resting cards lift off the panel instead of reading as
-/// flat rectangles. Fills stay flat; only the shadow and the
-/// top-edge hairline ([`paint_raised_edge`]) add depth.
-pub fn card_shadow(t: Tokens) -> egui::Shadow {
-    emboss_shadow(t)
-}
-
-/// The depth under a message bubble: the emboss treatment's
-/// soft under-shadow, so bubbles sit on the chat background
-/// instead of being pasted onto it. The bubble fill itself
-/// stays flat.
-pub fn bubble_shadow(t: Tokens) -> egui::Shadow {
-    emboss_shadow(t)
-}
-
-/// Paints the emboss top edge: a 1 px hairline along a raised
-/// surface's top inner edge, inset by the corner radius so it
-/// follows the surface's shape, in the stamped treatment's
-/// highlight strength (the [`core::theme::raised_edge_mix`]
-/// derivation at the stamped mix). An Off treatment stamps
-/// strength 0 and paints nothing.
-pub fn paint_raised_edge(
-    painter: &egui::Painter,
-    rect: egui::Rect,
-    radius: u8,
-    t: Tokens,
-    fill: Rgb,
-) {
-    let strength = t.treatment.highlight_alpha;
-    if strength == 0 {
-        return;
-    }
-    let edge = core::theme::raised_edge_mix(fill, t.text_primary, f32::from(strength) / 255.0);
-    let inset = f32::from(radius);
-    let y = rect.top() + 0.5;
-    painter.line_segment(
-        [egui::Pos2::new(rect.left() + inset, y), egui::Pos2::new(rect.right() - inset, y)],
-        Stroke::new(1.0_f32, rgb(edge)),
-    );
+/// The depth under a message bubble: none, for the same flat
+/// treatment as [`card_shadow`]. The bubble fill was always
+/// flat; now its shadow is gone too.
+pub fn bubble_shadow(_t: Tokens) -> egui::Shadow {
+    egui::Shadow::default()
 }
 
 /// The modal shadow tier: the deepest of the three shadow tiers
@@ -438,9 +401,10 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
         egui::Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 110);
     visuals.selection.stroke = Stroke::new(1.0_f32, accent);
     visuals.hyperlink_color = accent;
-    // Every egui widget that can be clicked shows the pointing hand;
-    // hand-drawn surfaces opt in per response (widgets.rs).
-    visuals.interact_cursor = Some(egui::CursorIcon::PointingHand);
+    // No global pointing hand (RIF-187): the cursor stays the
+    // default arrow unless a surface has a native reason to
+    // change it; WA does not turn every clickable widget into
+    // a hand.
     visuals.window_corner_radius = egui::CornerRadius::same(RADIUS_PANEL);
     visuals.menu_corner_radius = egui::CornerRadius::same(RADIUS_SMALL);
     visuals.window_stroke = Stroke::NONE;
@@ -521,9 +485,10 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
         style.spacing.window_margin = egui::Margin::same(SP_2 as i8);
         style.spacing.menu_margin = egui::Margin::same(SP_1_5 as i8);
         // One type scale for stock widgets instead of the egui defaults
-        // (Body 13 regular everywhere): body 15 (TEXT_BODY), buttons in
-        // Medium 12 (TEXT_LABEL), headings in SemiBold 19
-        // (TEXT_HEADING), small 12 (TEXT_LABEL).
+        // (Body 13 regular everywhere): body 16 (TEXT_BODY, WDS
+        // Body1), buttons in Medium 12 (TEXT_LABEL), headings in
+        // SemiBold 22 (TEXT_HEADING, WDS Headline2), small 12
+        // (TEXT_LABEL).
         style.text_styles.insert(egui::TextStyle::Body, egui::FontId::proportional(TEXT_BODY));
         style.text_styles.insert(egui::TextStyle::Button, medium(TEXT_LABEL));
         style.text_styles.insert(egui::TextStyle::Heading, semibold(TEXT_HEADING));
@@ -533,11 +498,14 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
 }
 
 /// The semibold UI family for names and headings: egui has no
-/// weight axis, so weights are separate families. The mined
-/// WhatsApp Web spec sets emphasis at weight 600 (variable
-/// `wght` 545); this family instead lands on Roboto Medium
-/// (500, Inter SemiBold behind it) because no 600 face is
-/// bundled yet, a known delta kept by decision.
+/// weight axis, so weights are separate families. The native
+/// emphasis weight is the Roboto variable `wght` 545
+/// (RIF-219). No variable Roboto face is bundled and egui's
+/// rasterizer cannot instance one, so this family lands on
+/// the closest bundled Roboto face, Medium (500), with Inter
+/// SemiBold (600) behind it per glyph: the rendered emphasis
+/// brackets 545 from both sides, and the typeface stays
+/// Roboto first, like native.
 pub fn semibold(size: f32) -> egui::FontId {
     egui::FontId::new(size, egui::FontFamily::Name("semibold".into()))
 }
@@ -649,8 +617,10 @@ pub fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefinitions 
     let mut fonts = egui::FontDefinitions::default();
     // Roboto is the UI typeface (the family WhatsApp ships on
     // Android): Regular carries the proportional family, Medium
-    // carries both emphasis families (Roboto has no 600 weight;
-    // see the helpers above), Bold backs the markdown family.
+    // carries both emphasis families (native emphasis is the
+    // variable weight 545, which no bundled static face hits
+    // exactly; see the helpers above), Bold backs the markdown
+    // family.
     // Inter stays registered behind it in every family: its
     // subset carries symbols the Roboto Latin subset does not,
     // and egui falls back per glyph.
@@ -842,6 +812,22 @@ mod tests {
     #[test]
     fn dialog_radius_is_the_wds_dialog_step() {
         assert_eq!(RADIUS_DIALOG, 32);
-        assert_eq!(RADIUS_PANEL, 20, "menus and popovers keep the panel radius");
+        assert_eq!(RADIUS_PANEL, 16, "menus and popovers keep the WDS card radius (RIF-235)");
+    }
+
+    #[test]
+    fn type_scale_is_the_wds_ladder() {
+        // RIF-214 + RIF-224: sizes and line-heights on the WDS
+        // ladder only; the off-ladder steps are gone.
+        assert_eq!(TEXT_CAPTION, 12.0);
+        assert_eq!(TEXT_BODY2, 14.0);
+        assert_eq!(TEXT_BODY, 16.0);
+        assert_eq!(TEXT_HEADING, 22.0);
+        assert_eq!(TEXT_HEADLINE1, 24.0);
+        assert_eq!(TEXT_TITLE, 28.0);
+        assert_eq!(LEADING_BODY1, 24.0);
+        assert_eq!(LEADING_BODY2, 20.0);
+        assert_eq!(LEADING_BODY3, 16.0);
+        assert_eq!(LEADING_TITLE, 32.0);
     }
 }
