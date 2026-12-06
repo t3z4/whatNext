@@ -232,7 +232,7 @@ bigfn crates/backend/src/whatsapp/calls/mod.rs handle_call_event 111
 bigfn crates/backend/src/whatsapp/translate/messages.rs structured_text 1575
 bigfn crates/backend/src/whatsapp/translate/tests/live_pairing_fix_tests.rs history_sync_resolves_identities_from_every_payload_source 113
 bigfn crates/backend/tests/contract.rs invite_link_approval_and_join_requests_flow_through_the_fake 158
-bigfn crates/camera/src/lib.rs negotiate 110
+bigfn crates/camera/src/v4l2.rs negotiate 110
 bigfn crates/core/src/model.rs demo_chats 119
 bigfn crates/core/src/model.rs demo_conversation 131
 bigfn crates/core/src/model.rs demo_messages_for 238
