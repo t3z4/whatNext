@@ -462,6 +462,15 @@ args = ["--screen", "connect", "--pair-code"]
 notes = "The connect screen showing a pairing code."
 
 [[scenario]]
+name = "connect-passkey-gate"
+group = "connect"
+mode = "fake"
+env = { WHATNEXT_FAKE_PASSKEY = "1" }
+args = ["--screen", "connect"]
+settle_seconds = 3.0
+notes = "The connect screen stopped at the passkey gate: the fake demo arms its passkey fixture from WHATNEXT_FAKE_PASSKEY, so pairing halts at the assertion stage and the card shows the passkey panel (security key or phone chooser). The ceremony itself needs a real authenticator, so the capture records the gate surface, not a completed check."
+
+[[scenario]]
 name = "connect-country-picker"
 group = "connect"
 mode = "demo"

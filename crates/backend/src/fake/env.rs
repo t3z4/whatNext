@@ -57,6 +57,18 @@ pub(super) fn business_fixture_enabled() -> bool {
     std::env::var_os("WHATNEXT_FAKE_BUSINESS").is_some()
 }
 
+/// Whether the demo's pairing is gated behind a passkey
+/// check (SHORTCAKE_PASSKEY): the demo fake arms its
+/// `passkey_required` fixture, so the connect flow stops at
+/// the passkey gate instead of linking. From
+/// `WHATNEXT_FAKE_PASSKEY`, gated like the other fixture
+/// families so the standard fixtures (and every screenshot
+/// pair built on them) are unchanged unless a capture asks
+/// for the gate.
+pub(super) fn passkey_fixture_enabled() -> bool {
+    std::env::var_os("WHATNEXT_FAKE_PASSKEY").is_some()
+}
+
 /// Which scripted incoming call the linked script rings with,
 /// from `WHATNEXT_FAKE_CALL`: "video" rings a 1:1 video call
 /// from the DM contact, "group" a group voice call, and

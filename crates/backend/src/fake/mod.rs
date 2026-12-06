@@ -252,7 +252,9 @@ pub struct FakeBackend {
     /// the verification code, and `ConfirmPasskeyLink` runs the
     /// linked script. Off by default, so the standard fixtures
     /// (and every screenshot pair built on them) are unchanged
-    /// unless a test arms the gate.
+    /// unless a test arms the gate. The app demo seeds it from
+    /// `WHATNEXT_FAKE_PASSKEY` so the gate surface is reachable
+    /// in QA captures (see `docs/PLATFORM-FEATURES.md`).
     pub passkey_required: bool,
     /// Simulated round-trip delay before a fetched history
     /// page lands, so the app's loading state is a real state
@@ -331,7 +333,7 @@ impl FakeBackend {
             fail_next: env_failures(),
             business_account: false,
             restriction: env_restriction(),
-            passkey_required: false,
+            passkey_required: passkey_fixture_enabled(),
             history_page_delay: Duration::from_millis(900),
             script_rate: 1,
         }
