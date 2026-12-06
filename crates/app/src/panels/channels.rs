@@ -231,8 +231,7 @@ impl App {
     /// first show never asks twice.
     pub(crate) fn channels_request_directory(&mut self) {
         if self.session.live_mode {
-            let ask =
-                self.session.live.as_ref().is_some_and(|s| !s.channel_directory_requested);
+            let ask = self.session.live.as_ref().is_some_and(|s| !s.channel_directory_requested);
             if ask && self.send_backend_outcome(BackendCommand::FetchChannelDirectory) {
                 if let Some(session) = &mut self.session.live {
                     session.channel_directory_requested = true;
@@ -340,7 +339,6 @@ impl App {
         }
         (clicked, row_pick)
     }
-
 }
 
 /// A followed channel row's context menu (Open, Channel
@@ -381,19 +379,12 @@ fn channel_row_menu(
     }
     if live {
         let muted = meta.is_some_and(|m| m.muted);
-        let mute_label = if muted {
-            crate::i18n::t("channels.unmute")
-        } else {
-            crate::i18n::t("channels.mute")
-        };
+        let mute_label =
+            if muted { crate::i18n::t("channels.unmute") } else { crate::i18n::t("channels.mute") };
         if crate::widgets::menu_item_icon(
             ui,
             t,
-            Some(if muted {
-                crate::icons::Icon::Bell
-            } else {
-                crate::icons::Icon::BellOff
-            }),
+            Some(if muted { crate::icons::Icon::Bell } else { crate::icons::Icon::BellOff }),
             &mute_label,
             None,
         )
@@ -929,9 +920,7 @@ impl App {
                         // sorts last). The remaining native
                         // filters are not selectable (see
                         // ChannelFindFilter::supported).
-                        if self.panels.channel_find_filter
-                            == crate::state::ChannelFindFilter::New
-                        {
+                        if self.panels.channel_find_filter == crate::state::ChannelFindFilter::New {
                             results.sort_by_key(|c| std::cmp::Reverse(c.created_at));
                         }
                         for channel in &results {

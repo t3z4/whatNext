@@ -74,7 +74,8 @@ fn channel_directory_answers_with_the_scripted_recommendations() {
         channels.iter().all(|c| !c.name.is_empty() && c.followers > 0),
         "every directory channel carries its name and count: {channels:?}"
     );
-    let trains = channels.iter().find(|c| c.name.starts_with("Night Trains")).expect("trains listed");
+    let trains =
+        channels.iter().find(|c| c.name.starts_with("Night Trains")).expect("trains listed");
     assert_eq!(trains.followers, 27_410);
     let trains_jid = trains.jid.clone();
 

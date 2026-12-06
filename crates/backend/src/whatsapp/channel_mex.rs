@@ -20,18 +20,12 @@ use super::util::error_words;
 /// parses to zero there; every channel read in this module
 /// goes through these helpers instead.
 fn json_count(value: &serde_json::Value) -> u64 {
-    value
-        .as_u64()
-        .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
-        .unwrap_or(0)
+    value.as_u64().or_else(|| value.as_str().and_then(|text| text.trim().parse().ok())).unwrap_or(0)
 }
 
 /// The signed twin of [`json_count`], for creation times.
 fn json_time(value: &serde_json::Value) -> i64 {
-    value
-        .as_i64()
-        .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
-        .unwrap_or(0)
+    value.as_i64().or_else(|| value.as_str().and_then(|text| text.trim().parse().ok())).unwrap_or(0)
 }
 
 /// Converts one raw MEX channel node into the backend's
@@ -50,7 +44,10 @@ pub(super) fn channel_from_node(value: &serde_json::Value) -> Option<LiveChannel
     if thread.is_null() {
         return None;
     }
-    if value["state"]["type"].as_str().is_some_and(|state| state.eq_ignore_ascii_case("NON_EXISTING")) {
+    if value["state"]["type"]
+        .as_str()
+        .is_some_and(|state| state.eq_ignore_ascii_case("NON_EXISTING"))
+    {
         return None;
     }
     let viewer = &value["viewer_metadata"];
@@ -164,7 +161,9 @@ pub(super) async fn fetch_channel_directory(client: &whatsapp_rust::Client, even
     };
     match response.data {
         Some(data) => {
-            events.emit(BackendEvent::ChannelDirectoryListed { channels: channels_from_directory(&data) });
+            events.emit(BackendEvent::ChannelDirectoryListed {
+                channels: channels_from_directory(&data),
+            });
         }
         None => fail(format!(
             "Loading the channel directory failed: {}",
@@ -293,4 +292,3 @@ mod tests {
         assert!(channels_from_directory(&serde_json::json!({})).is_empty());
     }
 }
-

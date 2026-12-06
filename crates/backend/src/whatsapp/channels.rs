@@ -92,7 +92,8 @@ pub(super) async fn lookup_channel(client: &whatsapp_rust::Client, events: &Even
                 events.emit(BackendEvent::ChannelFound { channel, code: submitted });
             }
             None => events.emit(BackendEvent::ChannelLookupFailed {
-                message: "No channel was found for that link: the channel does not exist.".to_owned(),
+                message: "No channel was found for that link: the channel does not exist."
+                    .to_owned(),
                 code: submitted,
             }),
         },

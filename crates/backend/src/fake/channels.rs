@@ -634,9 +634,12 @@ pub(super) fn try_handle_channels(
             }
         }
         BackendCommand::FetchChannelInfo { jid } => {
-            let known = ctx.channel_state.iter().find(|c| c.jid == jid).cloned().or_else(|| {
-                scripted_directory_channels().into_iter().find(|c| c.jid == jid)
-            });
+            let known = ctx
+                .channel_state
+                .iter()
+                .find(|c| c.jid == jid)
+                .cloned()
+                .or_else(|| scripted_directory_channels().into_iter().find(|c| c.jid == jid));
             if take_failure(&mut ctx.fail_next, "FetchChannelInfo") {
                 ctx.events.emit(BackendEvent::ChannelInfoFailed {
                     jid: jid.clone(),
