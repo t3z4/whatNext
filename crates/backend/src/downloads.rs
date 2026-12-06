@@ -250,6 +250,45 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// Audit B Minor 7: the stem is joined straight onto a
+    /// directory at every download sink, so a chat JID whose
+    /// user part carried path separators or parent references
+    /// must not be able to put a separator into the stem: the
+    /// joined path has to stay a single file directly inside
+    /// the target directory.
+    #[test]
+    fn downloaded_media_stem_keeps_a_separator_bearing_jid_inside_the_dir() {
+        for jid in
+            ["../../tmp/x@s.whatsapp.net", "..\\..\\win@s.whatsapp.net", "/abs/path@s.whatsapp.net"]
+        {
+            let stem = downloaded_media_stem(jid, "m1");
+            assert!(
+                !stem.contains('/') && !stem.contains('\\'),
+                "stem {stem:?} from {jid:?} carries a path separator"
+            );
+            let dir = std::path::Path::new("/data/downloads");
+            let joined = dir.join(format!("{stem}.jpg"));
+            assert_eq!(
+                joined.parent(),
+                Some(dir),
+                "joined path {joined:?} escapes the downloads directory"
+            );
+            assert_eq!(joined.components().count(), 4, "joined path {joined:?} nests deeper");
+        }
+        // A bare parent reference as the whole user part folds
+        // away too, and the stem never starts with a dot.
+        let stem = downloaded_media_stem("..@s.whatsapp.net", "m1");
+        assert!(!stem.starts_with('.'), "stem {stem:?} starts with a dot");
+        // Ordinary JIDs keep their established stems: digits,
+        // the broadcast name, and dash-containing group parts.
+        assert_eq!(downloaded_media_stem("6281234567890@s.whatsapp.net", "ABC"), "6281234567890-ABC");
+        assert_eq!(downloaded_media_stem("status@broadcast", "M1"), "status-M1");
+        assert_eq!(
+            downloaded_media_stem("12025550123-998877@g.us", "GRP1"),
+            "12025550123-998877-GRP1"
+        );
+    }
+
     /// A file saved before the dash rule changed carries
     /// the legacy stem; deleting its message still removes
     /// it, because the per-message removal knows both stems
