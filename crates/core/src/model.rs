@@ -1067,27 +1067,27 @@ pub fn demo_account() -> DemoAccount {
 /// Builds the deterministic demo dataset.
 ///
 /// Same input, same output, every run: screenshot reviews and tests rely
-/// on this. Names are generic on purpose, with two easter-egg
-/// exceptions at the head of the list: Dexter Morgan and
-/// Lorne Malvo, a Miami blood spatter analyst and a drifter
-/// who solves problems, whose threads carry the dataset's
-/// Christmas and World Cup references.
+/// on this. The people are ordinary on purpose: friends, family and
+/// neighbours chatting through December about holiday plans, trips
+/// home, the year-end sales and the weather. Two threads are a little
+/// meta: in one DM and one group, people talk about whatNext itself,
+/// the client they are chatting from.
 #[must_use]
 pub fn demo_chats() -> Vec<Chat> {
     let mut chats = vec![
         dm(
             13,
-            "Dexter Morgan",
+            "Liam Walker",
             "online",
-            "If your Christmas plans fall through, there is a seat on the boat on the 26th. Sunrise, no tinsel.",
+            "If your Christmas plans fall through, there is always a seat at our table on the 25th",
             "18:24",
             1,
         ),
         dm(
             17,
-            "Lorne Malvo",
+            "Ethan Brooks",
             "last seen today at 18:20",
-            "That is a promise, by the way. I always keep the small ones.",
+            "Also, caved and bought the headphones in the holiday sale. Zero regrets so far",
             "18:20",
             2,
         ),
@@ -1136,13 +1136,13 @@ pub fn demo_chats() -> Vec<Chat> {
             "Maple Street Neighbors",
             "Ava, David, Emma, Mike",
             "Ava",
-            "The fence repair is done, just needs painting",
+            "Made a little poll in whatNext for the food list, so we don't end up with five potato salads again",
             "14:15",
             0,
             0,
             false,
         ),
-        dm(7, "Emma Wilson", "online", "yesterday's hike", "12:51", 1),
+        dm(7, "Emma Wilson", "online", "the christmas market last night", "12:51", 1),
         group(
             8,
             "Downtown Book Club",
@@ -1608,7 +1608,7 @@ pub fn demo_messages_for(chat_id: u64) -> Vec<Message> {
             ),
         ],
         3 => vec![
-            Message::theirs(3001, "Alex", "Are we still on for the park session tomorrow?", "16:58"),
+            Message::theirs(3001, "Alex", "Are we still on for tomorrow? Last session before the holiday break, right?", "16:58"),
             Message::mine(3002, "Yes, at 9", "17:02"),
             // A link embed in the small (thumbnail) variant;
             // chat 1 carries the wide variant. Demo data for
@@ -1639,7 +1639,7 @@ pub fn demo_messages_for(chat_id: u64) -> Vec<Message> {
             ),
         ],
         4 => vec![
-            Message::mine(4001, "Mike, how's the landing page design going?", "16:02"),
+            Message::mine(4001, "Mike, how's the year-end report design going?", "16:02"),
             Message::theirs(4002, "Mike Johnson", "Pushing it to the repo now, one moment", "16:15"),
             Message::theirs(4003, "Mike Johnson", "I've pushed the design file", "16:21"),
         ],
@@ -1667,16 +1667,21 @@ pub fn demo_messages_for(chat_id: u64) -> Vec<Message> {
             Message::theirs(
                 6001,
                 "David",
-                "I've been working on the community garden beds since yesterday",
+                "Street barbecue on the 31st is on, my place again. I will run the grill",
                 "13:58",
             ),
-            Message::mine(6002, "I'm on the tool shed, done tonight", "14:03"),
-            Message::theirs(6003, "Ava", "The fence repair is done, just needs painting", "14:15"),
+            Message::mine(6002, "I'm bringing drinks and the speaker", "14:03"),
+            Message::theirs(
+                6003,
+                "Ava",
+                "Made a little poll in whatNext for the food list, so we don't end up with five potato salads again",
+                "14:15",
+            ),
         ],
         7 => vec![
-            Message::mine(7001, "Emma, do you have yesterday's hike photo?", "12:40"),
+            Message::mine(7001, "Emma, do you have the christmas market photos from last night?", "12:40"),
             Message {
-                kind: MessageKind::Image { caption: "yesterday's hike".to_owned(), view_once: false },
+                kind: MessageKind::Image { caption: "the christmas market last night".to_owned(), view_once: false },
                 ..Message::theirs(7002, "Emma Wilson", "", "12:51")
             },
         ],
@@ -1704,10 +1709,16 @@ pub fn demo_messages_for(chat_id: u64) -> Vec<Message> {
             Message::theirs(
                 10001,
                 "David Kim",
-                "hey, did you finish the slides? ngl the deadline is stressing me out",
+                "ok so I finally tried whatNext, that WhatsApp client everyone in the group keeps mentioning",
                 "09:41",
             ),
-            Message::mine(10002, "Done, just needs a final pass", "09:58"),
+            Message::mine(10002, "and? verdict?", "09:50"),
+            Message::theirs(
+                10003,
+                "David Kim",
+                "it's just my chats, on my laptop, properly fast. it even kept the doodle background lol. sent mum the christmas list from it this morning",
+                "09:58",
+            ),
         ],
         11 => vec![
             Message::theirs(11001, "Mom", "Have you had breakfast yet?", "08:57"),
@@ -1760,72 +1771,64 @@ pub fn demo_messages_for(chat_id: u64) -> Vec<Message> {
         13 => vec![
             Message::theirs(
                 13001,
-                "Dexter Morgan",
-                "The lab is quiet today. Three reports done before lunch, which never happens.",
+                "Liam Walker",
+                "Last shift of the year done. The shop is dead quiet, half the team is already on leave.",
                 "17:52",
             ),
-            Message::mine(13002, "Enjoy it while it lasts. Boat this weekend?", "17:55"),
+            Message::mine(13002, "Nice. When are you driving home for Christmas?", "17:55"),
             Message::theirs(
                 13003,
-                "Dexter Morgan",
-                "Saturday, if the weather holds. Early start, back before the heat. \
-                 The bay is empty at dawn, it is the best part of the week.",
+                "Liam Walker",
+                "Tomorrow morning, early. Roads should be empty, and it finally stopped raining.",
                 "18:02",
             ),
             Message::theirs(
                 13004,
-                "Dexter Morgan",
-                "Debra has decided we are doing a tree this year. A real one. \
-                 She has already bought lights.",
+                "Liam Walker",
+                "Mum has already asked three times if I am bringing the dog. Of course I am bringing the dog.",
                 "18:15",
             ),
             Message::mine(
                 13005,
-                "Miami survived the World Cup summer, it can survive Debra's Christmas operation.",
+                "Give the dog my regards. And drive safe, half the country is on that road tomorrow.",
                 "18:19",
             ),
             Message::theirs(
                 13006,
-                "Dexter Morgan",
-                "If your Christmas plans fall through, there is a seat on the boat \
-                 on the 26th. Sunrise, no tinsel.",
+                "Liam Walker",
+                "If your Christmas plans fall through, there is always a seat at our table on the 25th",
                 "18:24",
             ),
         ],
         17 => vec![
             Message::theirs(
                 17001,
-                "Lorne Malvo",
-                "We met at the rental counter last month. You said to reach out if I \
-                 was ever back in town. I am back in town.",
+                "Ethan Brooks",
+                "Hey stranger. Back in town for the holidays, crashing at my sister's till January.",
                 "16:47",
             ),
-            Message::mine(17002, "That was fast. How long are you staying?", "16:50"),
+            Message::mine(17002, "No way, since when? Thought you were staying up north.", "16:50"),
             Message::theirs(
                 17003,
-                "Lorne Malvo",
-                "Depends on the work. A man here has a problem with his brother-in-law \
-                 and a boat they co-own. People sign papers when things are good and \
-                 read them when things are bad.",
+                "Ethan Brooks",
+                "Landed yesterday. The airport was chaos, everyone's Christmas luggage got mixed up, took an hour to find my bag.",
                 "17:26",
             ),
             Message::mine(
                 17004,
-                "Are you around for Christmas, or does the work move you on?",
+                "Then you are coming to the street barbecue on New Year's Eve, no excuses.",
                 "18:08",
             ),
             Message::theirs(
                 17005,
-                "Lorne Malvo",
-                "I will be wherever the next problem is. But I like Christmas. Lights \
-                 on houses, people being kind on a schedule. If I am still here on \
-                 the 25th, I will bring the pie.",
+                "Ethan Brooks",
+                "Would not miss it. Still owe you a cards rematch from last summer.",
                 "18:17",
             ),
             Message::theirs(
                 17006,
-                "Lorne Malvo",
-                "That is a promise, by the way. I always keep the small ones.",
+                "Ethan Brooks",
+                "Also, caved and bought the headphones in the holiday sale. Zero regrets so far",
                 "18:20",
             ),
         ],

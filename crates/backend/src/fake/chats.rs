@@ -9,14 +9,14 @@ use super::*;
 pub fn scripted_chats() -> Vec<LiveChat> {
     let mut chats = vec![
         LiveChat {
-            jid: FAKE_DEXTER_JID.to_owned(),
-            title: "Dexter Morgan (live demo)".to_owned(),
+            jid: FAKE_LIAM_JID.to_owned(),
+            title: "Liam Walker (live demo)".to_owned(),
             kind: LiveChatKind::Dm,
-            preview: "If your Christmas plans fall through, there is a seat on the boat \
-                      on the 26th. Sunrise, no tinsel."
+            preview: "If your Christmas plans fall through, there is always a seat \
+                      at our table on the 25th"
                 .to_owned(),
             preview_sender: None,
-            timestamp: 1_796_007_000,
+            timestamp: 1_796_266_200,
             unread: 1,
             unread_reported: false,
             archived: false,
@@ -30,12 +30,14 @@ pub fn scripted_chats() -> Vec<LiveChat> {
             from_history: false,
         },
         LiveChat {
-            jid: FAKE_MALVO_JID.to_owned(),
-            title: "Lorne Malvo (live demo)".to_owned(),
+            jid: FAKE_ETHAN_JID.to_owned(),
+            title: "Ethan Brooks (live demo)".to_owned(),
             kind: LiveChatKind::Dm,
-            preview: "That is a promise, by the way. I always keep the small ones.".to_owned(),
+            preview: "Also, caved and bought the headphones in the holiday sale. \
+                      Zero regrets so far"
+                .to_owned(),
             preview_sender: None,
-            timestamp: 1_796_006_700,
+            timestamp: 1_796_265_900,
             unread: 2,
             unread_reported: false,
             archived: false,
@@ -71,7 +73,7 @@ pub fn scripted_chats() -> Vec<LiveChat> {
             jid: FAKE_GROUP_JID.to_owned(),
             title: "Weekend Plans (live demo)".to_owned(),
             kind: LiveChatKind::Group,
-            preview: "Mike: Don't forget Sunday".to_owned(),
+            preview: "Mike: Don't forget the BBQ list for the 31st".to_owned(),
             preview_sender: Some("Mike".to_owned()),
             timestamp: 1_700_000_200,
             unread: 0,

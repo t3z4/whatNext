@@ -2146,7 +2146,7 @@ mod tests {
         assert!(store.chats().unwrap().iter().all(|c| c.jid != gone.jid), "the chat row is gone");
         assert!(store.messages(&gone.jid).unwrap().is_empty(), "its messages go with it");
         // The other chats and their messages are untouched
-        // (eight scripted chats since the two easter-egg
+        // (eight scripted chats since the two friend-DM
         // profiles joined the roster, minus the deleted one).
         assert_eq!(store.chats().unwrap().len(), 7);
         assert_eq!(store.messages(&kept.jid).unwrap().len(), 1);
