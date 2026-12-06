@@ -38,6 +38,48 @@ lives only in the repository's secret store, the workflow checks
 it against the pinned pubkey before it signs, and the app checks
 every downloaded release against the same pinned pubkey.
 
+## Before tagging: the release rehearsal
+
+The stable flow above is rehearsable end to end, locally,
+with a throwaway key and no tag, no release, and no dispatch:
+
+```sh
+scripts/release-rehearsal.sh --dry-run   # plan and prerequisites only
+scripts/release-rehearsal.sh             # full rehearsal, host platform
+```
+
+The rehearsal builds the release binary for the host
+platform, stages the asset set in the canonical order
+(`scripts/ci/release-assets.txt`, the order the release job
+publishes in), generates `SHA256SUMS`, signs it with a
+throwaway Ed25519 key generated for the run and deleted when
+the script exits, and runs the same verifications the
+workflow and the updater apply: the signature verifies
+against the rehearsal-pinned public key, `SHA256SUMS.sig`
+is exactly 88 base64 characters decoding to exactly 64 raw
+bytes, every staged checksum matches, and the verification
+path `install.sh` runs passes against the staged set. Two
+negative controls (a tampered `SHA256SUMS`, a signature from
+a different key) must both be refused or the rehearsal
+fails. The script proves the throwaway public key is not
+the pinned release pubkey before it signs anything. The
+platform scope and the full parity map are in
+`docs/CI-PARITY.md`.
+
+Pre-tag checklist. Do not tag a stable release until every
+box is ticked:
+
+- [ ] `scripts/release-rehearsal.sh` finished green on a
+  current checkout of the branch that will be tagged, and
+  its rehearsal report is kept with the release
+  evidence.
+- [ ] `scripts/check-ci-parity.sh` is green, so the workflow
+  that will run is the gate that was rehearsed.
+- [ ] The release notes file for the tag exists (the
+  workflow uses it when present).
+- [ ] The tag is a well-formed version tag matching the
+  workspace version.
+
 ## Nightly prereleases: unsigned, then signed by hand
 
 The Nightly workflow (`.github/workflows/nightly.yml`) has no

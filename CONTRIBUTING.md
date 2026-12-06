@@ -142,16 +142,33 @@ Crate names in this repo are short on purpose:
 
 ## 4. The checks
 
-Every PR must pass this gate locally before it is opened:
+Every PR must pass this gate locally before it is opened. The
+gate is a set of scripts, and CI runs the same scripts: the
+parity map is docs/CI-PARITY.md, and
+`scripts/check-ci-parity.sh` proves the map mechanically.
+
+```bash
+scripts/check-modules.sh              # module fences
+scripts/ci/gate.sh                    # format, clippy, tests, release build
+scripts/ci/feature-matrix.sh          # standalone feature resolves
+scripts/check-ci-parity.sh            # workflows and local gate still agree
+```
+
+`scripts/ci/gate.sh` runs, in order:
 
 ```bash
 cargo fmt --all -- --check
-cargo check --workspace --all-targets
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
-cargo check -p backend
-cargo check -p backend --features calls
+cargo build --release -p app
 ```
+
+One local-only leg is available as `scripts/ci/gate.sh
+--with-check`, which adds `cargo check --workspace
+--all-targets` after the format leg. It is not a CI leg
+(clippy with all targets type checks the same targets); it is
+kept, labelled, and recorded by the parity checker instead of
+drifting silently.
 
 For the test leg, prefer the repo runner over a bare
 `cargo test --workspace`:
@@ -169,13 +186,12 @@ about the tree. The method, the recorded baseline failures, and
 the one known environmental flake are documented in
 docs/TESTING.md.
 
-The two standalone `backend` checks matter: the workspace build unifies
-features through the `app` crate, so a broken standalone feature
-combination (default features without `calls`, or no default features)
-would otherwise slip through. CI runs the same gate plus a
-feature-combination job that also checks `backend` with no default
-features and `store` as its own resolve, and release builds per
-platform.
+The standalone checks in `scripts/ci/feature-matrix.sh`
+matter: the workspace build unifies features through the `app`
+crate, so a broken standalone feature combination (default
+features without `calls`, or no default features) would
+otherwise slip through, and the store crate is never resolved
+on its own by the workspace build.
 
 Heavy gates run on a worker box, not on the maintainer machine:
 `scripts/box-gate.sh` resumes a box, syncs the branch, runs this
@@ -227,8 +243,8 @@ is opt-in and never installed silently: copy it to
 the copy to stop.
 
 A PR with a red check is not reviewed until it is green. Run the gate
-locally before pushing; it is the full check, clippy, and test
-sequence above, so a cold run takes a while, and it still saves a
+locally before pushing; it is the full gate sequence above,
+so a cold run takes a while, and it still saves a
 round-trip. For iteration while you work, use the fast loop in
 docs/DEVELOPMENT.md (`scripts/dev.sh`), but the gate itself is
 always these commands in the default target dir.
