@@ -354,10 +354,16 @@ mod tests {
                 .expect("runtime");
             let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let _ = super::run_session(runtime, async {
-                    // A leftover task that never finishes: the
-                    // shape of the library's long-lived tasks
-                    // the teardown bound exists for.
+                    // Leftover work that never finishes: a
+                    // parked async task (the shape of the
+                    // library's long-lived loops) and a wedged
+                    // blocking task (the shape of the camera
+                    // construction build_video runs). Neither
+                    // ever completes on its own.
                     tokio::spawn(std::future::pending::<()>());
+                    tokio::task::spawn_blocking(|| loop {
+                        std::thread::sleep(std::time::Duration::from_secs(60));
+                    });
                     panic!("session boom");
                 });
             }))
