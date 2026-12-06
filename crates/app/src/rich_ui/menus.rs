@@ -629,7 +629,6 @@ impl App {
                         .clicked()
                     {
                         self.conversation.forward_from = Some(msg.id);
-                        self.conversation.forward_source_chat = None;
                         close = true;
                     }
                     if !in_channel && msg.starred {

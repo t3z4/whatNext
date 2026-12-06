@@ -252,7 +252,6 @@ impl eframe::App for App {
         self.draw_status_viewer(&ctx);
         self.draw_photo_viewer(ui);
         self.draw_photo_editor(&ctx);
-        self.draw_media_hub(ui);
         self.draw_call_overlay(&ctx);
         self.draw_invite_picker(&ctx);
         self.draw_link_dialogs(&ctx);
@@ -699,28 +698,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(crate::deep_link::inbox_dir(&home));
     }
 
-    /// The media hub overlay, driven through the FULL shell
-    /// frame: at 1180x760 the panel is 1084x688 centred, so
-    /// its header spans y 36..100, the close button centres
-    /// at (1104, 68) and the Docs tab at (590, 68). The hub
-    /// in isolation answers clicks (media_hub_tests); this
-    /// pins the same behaviour with every other shell
-    /// surface drawn around it.
-    #[test]
-    fn media_hub_responds_through_the_full_shell() {
-        let ctx = egui::Context::default();
-        let (mut app, _data_dir_guard) = shell_app(&ctx);
-        let mut time = 0.0;
-        app.open_media_hub();
-        run_empty(&mut app, &ctx, 3, &mut time);
-        assert!(app.panels.media_hub.open, "precondition: the hub is open");
-        click_at(&mut app, &ctx, egui::pos2(590.0, 68.0), &mut time);
-        assert_eq!(
-            app.panels.media_hub.section,
-            crate::state::GallerySection::Docs,
-            "the Docs tab answers through the full shell"
-        );
-        click_at(&mut app, &ctx, egui::pos2(1104.0, 68.0), &mut time);
-        assert!(!app.panels.media_hub.open, "the close button answers through the full shell");
-    }
 }
