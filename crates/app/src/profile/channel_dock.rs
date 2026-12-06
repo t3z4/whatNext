@@ -8,7 +8,7 @@
 use super::dock::{dock_info_row, dock_separator, dock_toggle_row, media_thumb_strip};
 use super::ProfileIntents;
 use crate::icons::Icon;
-use crate::state::App;
+use crate::state::{App, Notice, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_3};
 use eframe::egui::{self, RichText};
 
