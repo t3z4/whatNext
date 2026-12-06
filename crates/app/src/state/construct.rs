@@ -741,6 +741,14 @@ impl App {
                 app.conversation.reaction_picker_id = Some(msg.id);
             }
         }
+        if args.message_menu {
+            // QA hook: stage the message context menu open
+            // on the open conversation's last message (the
+            // rig cannot right-click a bubble).
+            if let Some(msg) = app.conversation.conversation.last() {
+                app.conversation.bubble_menu = Some(msg.id);
+            }
+        }
         if args.message_info {
             // QA hook: open the message-info dock on the open
             // conversation's last own message (the only kind
