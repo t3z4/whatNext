@@ -221,8 +221,7 @@ impl Args {
             verify: false,
             dock_starred: false,
             chat_lock: false,
-            header_menu: false,
-            row_menu: false,
+            header_menu: false, row_menu: false,
             community: None,
             calls_missed: false,
             calls_picker: false,
@@ -487,11 +486,8 @@ impl Args {
                 "--own-business-editor" => {
                     args.own_business_editor = true;
                 }
-                "--header-menu" => {
-                    args.header_menu = true;
-                }
-                "--row-menu" => {
-                    args.row_menu = true;
+                "--header-menu" | "--row-menu" => {
+                    args.header_menu |= argv[i] == "--header-menu"; args.row_menu |= argv[i] == "--row-menu";
                 }
                 "--disappearing" => {
                     args.disappearing = true;
