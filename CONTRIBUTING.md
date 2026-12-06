@@ -209,6 +209,15 @@ leg is the fast loop:
 scripts/check-change.sh --fences-only
 ```
 
+For a change that touches a platform seam (MODULES.md,
+"Platform seam": the tray modules or the camera crate),
+add `--platform`: it runs the camera cross-checks for
+the Windows GNU and macOS targets as gating legs, plus
+the workspace Windows GNU cross-check as a report-only
+leg while the full-app Windows compile gap stands. The
+cross targets must be installed first (`rustup target
+add x86_64-pc-windows-gnu aarch64-apple-darwin`).
+
 Measured on the reference box (large aarch64, stable rustc) at
 the time this landed: the fences-only run takes 0.5 seconds; the
 full run takes about 7.5 minutes, dominated by running the cargo

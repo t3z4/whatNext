@@ -4,7 +4,7 @@
 # scripts/check_change.py for the modes and CONTRIBUTING.md
 # section 4 for the workflow.
 # Usage: scripts/check-change.sh [--base <git-ref>] [--full]
-#        [--fences-only] [--headroom]
+#        [--fences-only] [--headroom] [--platform]
 set -eu
 cd "$(dirname "$0")/.."
 exec python3 scripts/check_change.py "$@"
