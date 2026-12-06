@@ -45,6 +45,7 @@
 "help_page.group_whatsapp" = "WhatsApp help"
 "help_page.whatsapp_note" = "WhatsApp's and Meta's own pages. They cover the WhatsApp service and your WhatsApp account, not this app."
 "help_page.releases" = "Releases"
+"help_page.about_row" = "About"
 
 # ---- settings: about (also the Help page's app-info block) ----
 "about_page.updates" = "Updates"
