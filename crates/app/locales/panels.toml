@@ -348,7 +348,6 @@
 "locked.unlock" = "Unlock"
 
 # ---- business (P10) ----
-"business.title" = "Business"
 "business.view_catalog" = "View catalog"
 "business.catalog_title" = "Catalog"
 "business.catalog_empty" = "This business shows no catalog items."
@@ -366,6 +365,15 @@
 "business.order_status_accepted" = "Accepted"
 "business.order_status_declined" = "Declined"
 "business.quick_deleted" = "Quick reply deleted"
+"business.description" = "Description"
+"business.email" = "Email"
+"business.address" = "Address"
+"business.websites" = "Websites"
+"business.categories" = "Categories"
+"business.categories_bound" = "Categories can be kept or removed, but not added here."
+"business.hours" = "Opening hours"
+"business.timezone" = "Time zone"
+"business.day_specific" = "Specific hours"
 "business.own_title" = "Your business profile"
 "business.own_not_business" = "This account has no business profile."
 "business.own_edit" = "Edit business profile"
