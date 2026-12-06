@@ -772,6 +772,7 @@ impl App {
         self.draw_menu_choice(ctx);
         self.draw_forward_picker(ctx);
         self.draw_reaction_picker(ctx);
+        self.draw_message_info(ctx);
         self.draw_sticker_pack_view(ctx);
         self.draw_rich_menu(ctx);
         self.draw_poll_builder(ctx);
