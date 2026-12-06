@@ -1,0 +1,16 @@
+# whatNext interface strings, Indonesian: calls domain.
+# Partial for now: the Join with a link dialog's strings, so
+# that flow renders fully in Indonesian; the rest of the
+# calls domain still falls back to English at lookup. See
+# docs/I18N.md.
+
+"call.unknown" = "Tidak dikenal"
+"call.join_link" = "Gabung dengan tautan"
+"call.link_kind_video" = "Tautan panggilan video"
+"call.link_kind_audio" = "Tautan panggilan suara"
+"call.link_paste_hint" = "Tempel tautan panggilan"
+"call.link_resolving" = "Memeriksa tautan…"
+"call.link_error_empty" = "Tempel tautan panggilan terlebih dahulu."
+"call.link_error_failed" = "Tautan panggilan ini tidak dapat dibuka. Periksa tautannya dan coba lagi."
+"call.link_waiting_note" = "Penyelenggara perlu mengizinkan Anda masuk."
+"call.join_call" = "Gabung panggilan"
