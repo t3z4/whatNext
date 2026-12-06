@@ -354,12 +354,11 @@ impl crate::state::App {
             }
             crate::state::CodePrompt::CreateThenFolder
             | crate::state::CodePrompt::CreateThenLock(_) => {
-                if self.session.code_entry.chars().count() < core::lockcode::MIN_CODE_LEN {
-                    self.session.code_error = Some(crate::state::CodeError::TooShort);
-                    return;
-                }
-                if self.session.code_entry != self.session.code_entry_repeat {
-                    self.session.code_error = Some(crate::state::CodeError::Mismatch);
+                if let Err(error) = crate::state::validate_new_code(
+                    &self.session.code_entry,
+                    &self.session.code_entry_repeat,
+                ) {
+                    self.session.code_error = Some(error);
                     return;
                 }
                 self.session.lock_code =
