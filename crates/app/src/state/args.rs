@@ -127,6 +127,9 @@ pub(crate) struct Args {
     /// chat lock page (screenshots).
     pub(crate) chat_lock: bool,
     pub(crate) header_menu: bool,
+    /// QA hook (--row-menu): open the first chat's row
+    /// context menu over the chat list (screenshots).
+    pub(crate) row_menu: bool,
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
     pub(crate) community: Option<u64>,
@@ -219,6 +222,7 @@ impl Args {
             dock_starred: false,
             chat_lock: false,
             header_menu: false,
+            row_menu: false,
             community: None,
             calls_missed: false,
             calls_picker: false,
@@ -485,6 +489,9 @@ impl Args {
                 }
                 "--header-menu" => {
                     args.header_menu = true;
+                }
+                "--row-menu" => {
+                    args.row_menu = true;
                 }
                 "--disappearing" => {
                     args.disappearing = true;
