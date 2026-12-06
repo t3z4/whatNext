@@ -550,6 +550,10 @@ pub(super) fn translate_event(
                 name: if deleted { None } else { update.action.name.clone() },
                 color: if deleted { None } else { update.action.color },
                 predefined_id: update.action.predefined_id,
+                list_type: update.action.r#type.map(|kind| {
+                    use whatsapp_rust::protobuf::Enumeration as _;
+                    kind.to_i32()
+                }),
                 deleted,
             });
         }

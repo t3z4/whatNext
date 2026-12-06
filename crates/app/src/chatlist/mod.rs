@@ -506,7 +506,12 @@ impl App {
                     // The labels button at the row's
                     // fixed right end (filters module);
                     // its pick is applied below.
-                    label_pick = filters::filter_labels_button(ui, t, &self.panels.business);
+                    label_pick = filters::filter_labels_button(
+                        ui,
+                        t,
+                        &self.panels.business,
+                        self.chatlist.labels_menu_open,
+                    );
                     strip.inner
                 })
                 .inner;

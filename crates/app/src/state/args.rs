@@ -73,6 +73,9 @@ pub(crate) struct Args {
     /// (screenshots).
     pub(crate) pair_form: bool,
     pub(crate) account_menu: bool,
+    /// QA hook (--labels-menu): hold the chat list filter
+    /// row's labels dropdown open (screenshots).
+    pub(crate) labels_menu: bool,
     /// QA hook (--search <text>): seed the chat list's search
     /// field (screenshots of the global search results).
     pub(crate) search: Option<String>,
@@ -210,6 +213,7 @@ impl Args {
             country_picker: false,
             pair_form: false,
             account_menu: false,
+            labels_menu: false,
             search: None,
             chat_search: None,
             gallery: None,
@@ -446,6 +450,9 @@ impl Args {
                 }
                 "--account-menu" => {
                     args.account_menu = true;
+                }
+                "--labels-menu" => {
+                    args.labels_menu = true;
                 }
                 "--live" => {
                     args.live = true;

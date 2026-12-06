@@ -1947,6 +1947,7 @@ pub(super) fn emit_linked_script(
             name: Some("Urgent".to_owned()),
             color: Some(5),
             predefined_id: None,
+            list_type: None,
             deleted: false,
         });
         events.emit(BackendEvent::LabelEdited {
@@ -1954,6 +1955,7 @@ pub(super) fn emit_linked_script(
             name: Some("VIP".to_owned()),
             color: Some(12),
             predefined_id: None,
+            list_type: None,
             deleted: false,
         });
         events.emit(BackendEvent::ChatLabelChanged {
