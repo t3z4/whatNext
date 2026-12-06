@@ -537,6 +537,8 @@ fn logout_clears_the_unlinked_accounts_mirrors() {
         deleting: false,
         dispatched: None,
         show_viewers: false,
+        started_at: None,
+        held_since: None,
     });
     app.panels
         .updates
