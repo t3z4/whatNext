@@ -54,6 +54,24 @@ sees `App`, session state, or the backend.
 | `live/` | session lifecycle, event handlers per domain in `live/events/`, actions, message model | `SessionState` | `cargo test -p app live::` |
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray/`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
 
+WP-24 landed the final state split: `state/mod.rs` is now a
+thin module root (module declarations and re-exports only), and
+its former contents live in sibling files under `state/`:
+`args.rs` (CLI arguments, treatment overrides), `layout.rs`
+(screens, layout modes, geometry), `prompts.rs` (pairing and
+modal prompt choices), `presence.rs` (debug, animation,
+presence fetch state), `groups.rs` (group membership and
+permissions), `catalog.rs` (catalog, product images, order
+dialog), `business.rs` (own business profile form),
+`pickers.rs` (update and media pickers), `composer.rs`
+(composer drafts and the standing notice), `search.rs` (search
+state and the photo editor), `drafts.rs` (poll, event, staged
+media and location drafts), `root.rs` (the root `App` struct
+and time helpers), `construct.rs` (`App` construction) and
+`tests.rs` (the `state::tests` module, path unchanged). Every
+item is re-exported from `state/mod.rs`, so `crate::state::*`
+paths are unchanged.
+
 The split steps through step 9 have landed: `chatlist/` and
 `shell/` (step 6, without `chatlist/archived.rs`: archived is a
 filter mode of the one list, drawn by the same row loop; and

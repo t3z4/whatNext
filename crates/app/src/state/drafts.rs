@@ -1,0 +1,98 @@
+//! Composer attachment drafts: polls, events, staged media and locations.
+
+use super::*;
+
+/// A poll under construction in the composer menu.
+#[derive(Debug, Clone)]
+pub(crate) struct PollDraft {
+    /// Poll question.
+    pub(crate) question: String,
+    /// Option drafts (2–12 used).
+    pub(crate) options: Vec<String>,
+    /// Multiple-choice toggle.
+    pub(crate) multiple: bool,
+    /// Quiz mode toggle: one option is the correct answer.
+    pub(crate) quiz: bool,
+    /// Index into `options` of the correct answer, in quiz mode.
+    pub(crate) correct: Option<usize>,
+}
+
+/// The event builder's draft: the create form's fields, and the
+/// edit form's (the same shape; an edit pre-fills it from the
+/// event). Date and times are strict text (`YYYY-MM-DD`,
+/// `HH:MM`, on the app's UTC display grid) because the app has
+/// no date-picker widget; they are parsed and validated whole
+/// at send, with the error kept in the form.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct EventDraft {
+    /// Event name (required).
+    pub(crate) name: String,
+    /// Description (optional).
+    pub(crate) description: String,
+    /// Start date, `YYYY-MM-DD`.
+    pub(crate) date: String,
+    /// Start time, `HH:MM`.
+    pub(crate) start_time: String,
+    /// End time, `HH:MM` (optional; same day as the start).
+    pub(crate) end_time: String,
+    /// Location label (optional).
+    pub(crate) location: String,
+    /// Join link (optional).
+    pub(crate) link: String,
+    /// The event is a scheduled call.
+    pub(crate) scheduled_call: bool,
+    /// Guests may bring extra guests.
+    pub(crate) extra_guests: bool,
+    /// The last validation error, shown inside the form.
+    pub(crate) error: Option<String>,
+}
+
+/// Which attach-menu flow staged a file: the kind decides the
+/// backend media kind, the mime sniffing and the preview shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StagedKind {
+    Photo,
+    Video,
+    Document,
+}
+
+/// A file staged in the composer, waiting to be sent: picked from
+/// disk through the attach menu. Bytes are read at send time so a
+/// staged file never goes stale in memory.
+pub(crate) struct StagedMedia {
+    pub(crate) kind: StagedKind,
+    /// File name as picked (display and document file name).
+    pub(crate) name: String,
+    /// Absolute path on disk.
+    pub(crate) path: std::path::PathBuf,
+    /// MIME type derived from the extension.
+    pub(crate) mime: String,
+    /// View-once toggle (single photo or video only).
+    pub(crate) view_once: bool,
+    /// Decoded preview texture (photos only, lazy on first paint).
+    pub(crate) thumb: Option<egui::TextureHandle>,
+}
+
+/// One staged album in flight (see attach.rs): the worker
+/// thread streams one read result per staged file through
+/// `rx`, and `pending` holds the matching send descriptors in
+/// the same order, so each result pairs with the file it
+/// belongs to. `sent` and `failed` accumulate the outcome for
+/// the summary notice shown when the worker finishes; a file
+/// whose result never arrives is counted as failed, never
+/// silently dropped.
+pub(crate) struct StagedSendState {
+    pub(crate) rx: std::sync::mpsc::Receiver<Result<Vec<u8>, String>>,
+    pub(crate) pending: std::collections::VecDeque<crate::attach::PendingStagedSend>,
+    pub(crate) sent: usize,
+    pub(crate) failed: Vec<(String, String)>,
+}
+
+/// The attach-menu location form: a place name plus coordinates,
+/// prefilled with a sample point the user can edit.
+#[derive(Debug, Clone)]
+pub(crate) struct LocationDraft {
+    pub(crate) name: String,
+    pub(crate) latitude: String,
+    pub(crate) longitude: String,
+}
