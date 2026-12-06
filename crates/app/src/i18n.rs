@@ -537,6 +537,34 @@ mod tests {
         );
     }
 
+    /// The connect flow's account modal header: when a live
+    /// session has no account name, the header falls back to
+    /// the same generic live account label as the settings
+    /// shell. That label must be referenced by an actual `t`
+    /// lookup in connect.rs, so the hardcoded English literal
+    /// fails here.
+    #[test]
+    fn connect_title_string_comes_from_the_locale_map() {
+        const KEY: &str = "settings.live_account";
+        let en = en_map().get(KEY).unwrap_or_else(|| panic!("{KEY} missing from en"));
+        let id = id_map().get(KEY).unwrap_or_else(|| panic!("{KEY} missing from id"));
+        assert!(!en.is_empty() && !id.is_empty(), "{KEY} is empty");
+        assert_eq!(t_in(Locale::En, KEY), *en, "{KEY} does not resolve in English");
+        assert_eq!(t_in(Locale::Id, KEY), *id, "{KEY} does not resolve in Indonesian");
+        assert_ne!(id, en, "{KEY} is not translated into Indonesian");
+        let connect = include_str!("connect.rs");
+        let stripped: String = connect.chars().filter(|c| !c.is_whitespace()).collect();
+        let plain = format!("i18n::t(\"{KEY}\")");
+        assert!(
+            stripped.contains(&plain),
+            "{KEY} is not referenced by a t lookup in the connect flow"
+        );
+        assert!(
+            !connect.contains("\"Live account\""),
+            "connect flow still hardcodes the Live account literal"
+        );
+    }
+
     #[test]
     fn poll_builder_strings_resolve_in_both_locales() {
         // The poll builder's strings: its title, the field
