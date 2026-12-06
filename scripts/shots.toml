@@ -31,14 +31,15 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--new-chat", "--new-contact", "--lock-prompt",
+    "--header-menu", "--labels-menu", "--new-chat", "--new-contact", "--lock-prompt",
+    "--lock-create", "--lock-create-mismatch", "--confirm",
     "--locked-open", "--error-notice", "--empty-communities", "--community",
     "--community-scroll", "--calls-filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--gallery", "--media-hub", "--media-hub-search",
     "--media-hub-select", "--picker", "--stage", "--editor",
-    "--open-viewonce", "--demo-draft", "--blocked", "--privacy-page",
+    "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--privacy-page",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
 ]
 
@@ -134,6 +135,37 @@ args = ["--screen", "chats", "--select-chat", "1", "--header-menu"]
 notes = "The conversation header menu open."
 
 [[scenario]]
+name = "confirm-delete-chat"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--confirm", "delete"]
+notes = "The shared confirmation dialog in its destructive form: Delete chat for the first demo chat, danger confirm button over the tinted backdrop."
+
+[[scenario]]
+name = "confirm-report-spam"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--confirm", "report"]
+notes = "The shared confirmation dialog in its non-destructive form: Report spam for the first demo chat, accent confirm button over the tinted backdrop."
+
+[[scenario]]
+name = "confirm-clear-chat"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--confirm", "clear"]
+notes = "The shared confirmation dialog for Clear chat, with the keep-starred checkbox at its default OFF."
+
+[[scenario]]
+name = "labels-menu"
+group = "chatlist"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "chats", "--labels-menu"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The filter row's labels dropdown held open over the chat list, its rows carrying the fake fixture's synced labels (Urgent, VIP)."
+
+[[scenario]]
 name = "new-chat"
 group = "chatlist"
 mode = "demo"
@@ -153,6 +185,20 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--lock-prompt"]
 notes = "The locked-folder code prompt over the chat list."
+
+[[scenario]]
+name = "lock-create"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--lock-create"]
+notes = "The create-a-lock-code prompt (no code set) over the chat list: labeled fields, show/hide toggles, the requirement line, the disabled-until-valid Create button."
+
+[[scenario]]
+name = "lock-create-mismatch"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--lock-create-mismatch"]
+notes = "The create form's mismatch state: two different codes typed, the mismatch stated under the repeat field."
 
 [[scenario]]
 name = "locked-open"
@@ -404,6 +450,13 @@ args = ["--screen", "settings", "--blocked"]
 notes = "Settings on the blocked-contacts page."
 
 [[scenario]]
+name = "settings-help"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page"]
+notes = "Settings with the Help and feedback page presented in the content area."
+
+[[scenario]]
 name = "privacy-last-seen"
 group = "settings"
 mode = "demo"
@@ -560,3 +613,21 @@ args = ["--screen", "settings", "--own-business-editor"]
 settle_seconds = 8.0
 dismiss_call = true
 notes = "The Edit profile panel with the own business profile editor open, seeded by the fake business fixture. This is the capture the business-editor lane originally ran by hand. dismiss_call declines the fake script's incoming call before the capture, the cleanup that lane did with xdotool by hand."
+
+[[scenario]]
+name = "channels-panel-fake"
+group = "channels"
+mode = "fake"
+args = ["--screen", "channels"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The Channels panel against the fake backend: the followed rows, then the discovery block fed by the scripted directory (named channels with their follower counts and Follow pills)."
+
+[[scenario]]
+name = "channel-view-fake"
+group = "conversation"
+mode = "fake"
+args = ["--screen", "chats", "--select-chat", "15142428271665955020"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The fake backend's followed City News channel open: the channel conversation header (avatar, name, follower count) over its scripted updates. The select-chat value is the channel chat's ID (the FNV-1a hash of its JID, the rig's addressing)."

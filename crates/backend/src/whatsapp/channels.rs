@@ -86,15 +86,19 @@ pub(super) async fn lookup_channel(client: &whatsapp_rust::Client, events: &Even
         });
         return;
     };
-    match client.newsletter().get_metadata_by_invite(&code).await {
-        Ok(meta) => {
-            events.emit(BackendEvent::ChannelFound {
-                channel: channel_from_metadata(&meta),
+    match super::channel_mex::fetch_channel_node(client, &code, "INVITE").await {
+        Ok(node) => match super::channel_mex::channel_from_node(&node) {
+            Some(channel) => {
+                events.emit(BackendEvent::ChannelFound { channel, code: submitted });
+            }
+            None => events.emit(BackendEvent::ChannelLookupFailed {
+                message: "No channel was found for that link: the channel does not exist."
+                    .to_owned(),
                 code: submitted,
-            });
-        }
-        Err(e) => events.emit(BackendEvent::ChannelLookupFailed {
-            message: format!("No channel was found for that link: {}", error_words(&e)),
+            }),
+        },
+        Err(words) => events.emit(BackendEvent::ChannelLookupFailed {
+            message: format!("No channel was found for that link: {words}"),
             code: submitted,
         }),
     }
@@ -402,14 +406,19 @@ pub(super) async fn fetch_channel_info(
             return;
         }
     };
-    let meta = match client.newsletter().get_metadata(&parsed).await {
-        Ok(meta) => meta,
-        Err(e) => {
-            fail(format!("Loading the channel info failed: {}", error_words(&e)));
+    let channel = match super::channel_mex::fetch_channel_node(client, jid, "JID").await {
+        Ok(node) => match super::channel_mex::channel_from_node(&node) {
+            Some(channel) => channel,
+            None => {
+                fail("Loading the channel info failed: the channel does not exist.".to_owned());
+                return;
+            }
+        },
+        Err(words) => {
+            fail(format!("Loading the channel info failed: {words}"));
             return;
         }
     };
-    let channel = channel_from_metadata(&meta);
     let (admin_count, follower_names) = if channel.role.can_post() {
         let admin_count = client
             .newsletter()
@@ -485,11 +494,14 @@ pub(super) async fn update_channel_info(
     // or mute state, so the confirmed record the app caches
     // comes from a fresh metadata read, never from the
     // update response itself.
-    match client.newsletter().get_metadata(&parsed).await {
-        Ok(meta) => {
-            events.emit(BackendEvent::ChannelInfoUpdated { channel: channel_from_metadata(&meta) });
-        }
-        Err(e) => fail(format!("Editing the channel failed: {}", error_words(&e))),
+    match super::channel_mex::fetch_channel_node(client, jid, "JID").await {
+        Ok(node) => match super::channel_mex::channel_from_node(&node) {
+            Some(channel) => {
+                events.emit(BackendEvent::ChannelInfoUpdated { channel });
+            }
+            None => fail("Editing the channel failed: the channel does not exist.".to_owned()),
+        },
+        Err(words) => fail(format!("Editing the channel failed: {words}")),
     }
 }
 
@@ -622,6 +634,9 @@ pub(super) async fn try_handle_channels(
     match cmd {
         BackendCommand::FetchChannels => {
             super::channels::fetch_channels(&ctx.client, &ctx.events).await;
+        }
+        BackendCommand::FetchChannelDirectory => {
+            super::channel_mex::fetch_channel_directory(&ctx.client, &ctx.events).await;
         }
         BackendCommand::LookupChannel { code } => {
             super::channels::lookup_channel(&ctx.client, &ctx.events, &code).await;

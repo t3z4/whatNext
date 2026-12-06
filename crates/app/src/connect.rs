@@ -1141,7 +1141,7 @@ impl App {
                                             .as_ref()
                                             .map(|a| a.jid.as_str())
                                             .filter(|j| !j.trim().is_empty())
-                                            .map(crate::profile::identity::format_phone_number);
+                                            .and_then(|j| crate::profile::identity::contact_number_line(self, j));
                                         let sub = number.unwrap_or_else(|| {
                                             session
                                                 .map(|s| {

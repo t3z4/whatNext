@@ -490,6 +490,7 @@ pub(super) fn try_handle_business(
                     name: Some(name),
                     color: Some(color),
                     predefined_id: None,
+                    list_type: None,
                     deleted: false,
                 });
             }

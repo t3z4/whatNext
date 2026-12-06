@@ -53,4 +53,7 @@ pub(crate) struct ChatListState {
     /// result Vec.
     pub(crate) filter_memo: std::cell::RefCell<Option<crate::chat_list::FilterMemo>>,
     pub(crate) header_menu_open: bool,
+    /// QA hook (--labels-menu): hold the filter row's
+    /// labels dropdown open (screenshots).
+    pub(crate) labels_menu_open: bool,
 }

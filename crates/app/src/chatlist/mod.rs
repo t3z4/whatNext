@@ -2,7 +2,7 @@
 //! context menu (archiving lives here, on the left).
 
 use crate::state::App;
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_HALF};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_6, SP_HALF};
 use crate::widgets::chip;
 use core::filter::ChatFilter;
 use core::model::ChatKind;
@@ -90,18 +90,10 @@ impl App {
                 });
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
-        // The encryption note at the foot of the list panel,
-        // the native panel's own footer (NUI-9). Two-pane only:
-        // in single-pane the bottom navigation bar owns the
-        // panel's foot.
-        if !self.shell.single_pane {
-            crate::empty_states::paint_panel_e2ee_footer(
-                root,
-                panel.response.rect,
-                t,
-                &crate::i18n::t("e2ee.messages_prefix"),
-            );
-        }
+        // No encryption note at the foot of this panel:
+        // the pinned line that used to paint here is gone
+        // on the owner's order (its filled strip painted
+        // over the last row's tail at full scroll).
     }
 
     /// The chat list panel's body: the header, the search,
@@ -506,7 +498,12 @@ impl App {
                     // The labels button at the row's
                     // fixed right end (filters module);
                     // its pick is applied below.
-                    label_pick = filters::filter_labels_button(ui, t, &self.panels.business);
+                    label_pick = filters::filter_labels_button(
+                        ui,
+                        t,
+                        &self.panels.business,
+                        self.chatlist.labels_menu_open,
+                    );
                     strip.inner
                 })
                 .inner;
@@ -763,9 +760,17 @@ impl App {
         // entry row above the rows is the way back into
         // the archived list.
         let row_action = std::cell::Cell::new(None::<(u64, RowPick)>);
+        // The bottom content margin is the portrait nav
+        // inset plus an end runway (SP_6, 24pt): empty
+        // scroll extent after the last row, so at full
+        // scroll the last row rests above the panel's
+        // bottom edge with air under it instead of sitting
+        // flush on the edge (and, before the pinned footer
+        // was removed, under its filled strip, which
+        // clipped the last row's tail).
         let mut scroll =
             egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(egui::Margin {
-                bottom: self.nav_scroll_inset() as i8,
+                bottom: (self.nav_scroll_inset() + SP_6) as i8,
                 ..Default::default()
             });
         if searching {
@@ -1154,7 +1159,6 @@ impl App {
                     crate::live::readmarks::mark_chat_read(self, id);
                 }
                 RowPick::ClearChat => {
-                    self.shell.clear_keep_starred = true;
                     if let Some(c) = self.chatlist.chats.iter().find(|c| c.id == id) {
                         self.shell.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
                             chat_id: id,
