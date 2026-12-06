@@ -625,16 +625,7 @@ pub(super) fn nav_row(
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
         ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
     }
-    let label_rect =
-        centered_label_rect(rect, label_w, label_block_height(ui, title, value, label_w));
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(label_rect)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-        |ui| {
-            label_column(ui, t, title, value);
-        },
-    );
+    paint_label_column(ui, t, rect, label_w, title, value);
     crate::icons::draw(
         ui.painter(),
         crate::icons::Icon::ChevronRight,
@@ -1298,6 +1289,54 @@ fn label_column(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str, desc: &s
     });
 }
 
+/// Paints a row's label column with the painter, the block
+/// centred on the row (or, for a stacked choice row, on the
+/// label band the caller passes as `rect`): the title's
+/// galley at the block's top, the description's under it
+/// with the grammar's 3 px gap, both wrapped at the
+/// column's floored width, the same layout label_block_height
+/// budgets. The rows whose control is centred on the row
+/// (chevron, switch, the choice track) paint their labels
+/// this way instead of laying them out in a scoped child
+/// Ui: a scoped column's extent feeds back into the page's
+/// cursor and stretches every following row's pitch by the
+/// centring offset (measured on the rig: 57 px against the
+/// grammar's 51 px), while a painted column leaves each
+/// row's advance exactly what row_height budgeted.
+fn paint_label_column(
+    ui: &egui::Ui,
+    t: core::theme::Tokens,
+    rect: egui::Rect,
+    label_w: f32,
+    title: &str,
+    desc: &str,
+) {
+    let block_h = label_block_height(ui, title, desc, label_w);
+    let top = rect.center().y - block_h / 2.0;
+    let painter = ui.painter();
+    let title_galley = painter.layout(
+        title.to_owned(),
+        FontId::proportional(16.0),
+        rgb(t.text_primary),
+        label_w,
+    );
+    let title_h = title_galley.size().y;
+    painter.galley(Pos2::new(rect.left(), top), title_galley, rgb(t.text_primary));
+    if !desc.is_empty() {
+        let desc_galley = painter.layout(
+            desc.to_owned(),
+            FontId::proportional(14.0),
+            rgb(t.text_secondary),
+            label_w,
+        );
+        painter.galley(
+            Pos2::new(rect.left(), top + title_h + 3.0),
+            desc_galley,
+            rgb(t.text_secondary),
+        );
+    }
+}
+
 /// The label column of a switch row: the row's height is
 /// budgeted for the floored label width, so the painted
 /// column is built from that same width. Building it from
@@ -1349,15 +1388,7 @@ pub(super) fn switch_row_hl(
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
         ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
     }
-    let label_rect = switch_label_rect(ui, rect, title, desc, label_w);
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(label_rect)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-        |ui| {
-            label_column(ui, t, title, desc);
-        },
-    );
+    paint_label_column(ui, t, rect, label_w, title, desc);
     let srect = egui::Rect::from_min_size(
         Pos2::new(
             rect.right() - crate::widgets::SWITCH_W,
@@ -1417,35 +1448,23 @@ pub(super) fn choice_row(
             + 14.0;
     let height = if stacked { label_h + SP_2 + track_h } else { label_h.max(48.0) };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    // The label block and, side by side, the track are
-    // centred on the row's centre (see centered_label_rect):
-    // scoped into the full-height rects they would ride at
-    // the row's top while the row's height centres nothing.
-    let block_h = label_block_height(ui, title, desc, if stacked { width } else { label_w });
-    let (label_rect, seg_rect) = if stacked {
-        let band =
-            egui::Rect::from_min_max(rect.min, Pos2::new(rect.right(), rect.top() + label_h));
+    // The label block paints centred on its band (the label
+    // band when stacked, the row when side by side; see
+    // paint_label_column). The track scopes into the row's
+    // right portion at full height and centres itself in
+    // its own right-to-left layout, as it always has.
+    let (label_band, seg_rect) = if stacked {
         (
-            centered_label_rect(band, width, block_h),
+            egui::Rect::from_min_max(rect.min, Pos2::new(rect.right(), rect.top() + label_h)),
             egui::Rect::from_min_max(Pos2::new(rect.left(), rect.top() + label_h + SP_2), rect.max),
         )
     } else {
         (
-            centered_label_rect(rect, label_w, block_h),
-            egui::Rect::from_min_size(
-                Pos2::new(rect.right() - 216.0, rect.center().y - track_h / 2.0),
-                Vec2::new(216.0, track_h),
-            ),
+            rect,
+            egui::Rect::from_min_max(Pos2::new(rect.right() - 216.0, rect.top()), rect.max),
         )
     };
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(label_rect)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-        |ui| {
-            label_column(ui, t, title, desc);
-        },
-    );
+    paint_label_column(ui, t, label_band, if stacked { width } else { label_w }, title, desc);
     let clicked = ui
         .scope_builder(
             egui::UiBuilder::new()

@@ -378,16 +378,7 @@ fn spell_row(
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
         ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
     }
-    let label_rect =
-        centered_label_rect(rect, label_w, label_block_height(ui, title, desc, label_w));
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(label_rect)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-        |ui| {
-            label_column(ui, t, title, desc);
-        },
-    );
+    paint_label_column(ui, t, rect, label_w, title, desc);
     let expand_rect = egui::Rect::from_min_size(
         Pos2::new(rect.right() - crate::widgets::SWITCH_W - 8.0 - 32.0, rect.center().y - 16.0),
         Vec2::new(32.0, 32.0),
