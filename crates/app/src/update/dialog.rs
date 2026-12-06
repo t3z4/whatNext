@@ -47,10 +47,10 @@ enum Outcome {
 pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
     let t = app.shell.tokens;
     let open = app.services.update.dialog_open;
-    let p = crate::anim::modal_phase(ctx, "update_dialog", open, app.shell.motion);
-    if p <= 0.0 {
+    let Some(p) = crate::anim::modal_phase(ctx, "update_dialog", open, app.settings.motion)
+    else {
         return;
-    }
+    };
     let snap_id = egui::Id::new("update_dialog_state");
     if open {
         let snap: Snapshot = (
@@ -122,7 +122,7 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
 /// Closing never cancels the work: a download in flight keeps
 /// running behind the dialog, and the About page and the rail
 /// dot keep speaking for it.
-fn draw_backdrop(ctx: &egui::Context, t: crate::theme::Tokens, p: f32) -> bool {
+fn draw_backdrop(ctx: &egui::Context, t: core::theme::Tokens, p: f32) -> bool {
     let mut close = false;
     let backdrop = egui::Area::new(egui::Id::new("update_dialog_dim"))
         .order(egui::Order::Foreground)
@@ -182,7 +182,7 @@ fn title_for(phase: &UpdatePhase) -> (String, Option<(String, Action)>) {
 /// was clicked (a system-package install's update path).
 fn body(
     ui: &mut egui::Ui,
-    t: crate::theme::Tokens,
+    t: core::theme::Tokens,
     phase: &UpdatePhase,
     release: &Option<ReleaseInfo>,
     progress: Option<(u64, u64)>,
@@ -242,7 +242,7 @@ fn body(
 /// install never downloads in app) or the release's own notes.
 fn offer_body(
     ui: &mut egui::Ui,
-    t: crate::theme::Tokens,
+    t: core::theme::Tokens,
     release: &ReleaseInfo,
     install_kind: InstallKind,
     current: &str,
@@ -283,7 +283,7 @@ fn offer_body(
 /// worker's progress counters, or a spinner while the total is
 /// not known yet. The worker only repaints when it finishes, so
 /// the body keeps the bar live itself.
-fn download_body(ui: &mut egui::Ui, t: crate::theme::Tokens, progress: Option<(u64, u64)>) {
+fn download_body(ui: &mut egui::Ui, t: core::theme::Tokens, progress: Option<(u64, u64)>) {
     let fraction = progress.and_then(|(received, total)| progress_fraction(received, total));
     match fraction {
         Some(frac) => {
@@ -326,7 +326,7 @@ fn download_body(ui: &mut egui::Ui, t: crate::theme::Tokens, progress: Option<(u
 /// from the dialog, so its offer shows no primary action.
 fn actions_row(
     ui: &mut egui::Ui,
-    t: crate::theme::Tokens,
+    t: core::theme::Tokens,
     phase: &UpdatePhase,
     install_kind: InstallKind,
     primary: &Option<(String, Action)>,
@@ -356,7 +356,7 @@ fn actions_row(
 }
 
 /// One "label: version" line of the dialog.
-fn version_line(ui: &mut egui::Ui, t: crate::theme::Tokens, label: &str, version: &str) {
+fn version_line(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, version: &str) {
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(label).size(15.0).color(crate::theme::rgb(t.text_secondary)));
         ui.label(
