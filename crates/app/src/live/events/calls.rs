@@ -172,24 +172,10 @@ pub(super) fn try_apply(
             app.calls.link_created = Some((url, video));
         }
         BackendEvent::CallLinkPreview { url, creator_jid, video, waiting_room } => {
-            app.calls.link_busy = false;
-            app.calls.link_error = None;
-            app.calls.link_preview =
-                Some(crate::call_ui::LinkPreviewUi { url, creator_jid, video, waiting_room });
+            apply_call_link_preview(app, url, creator_jid, video, waiting_room);
         }
         BackendEvent::CallLinkFailed { message } => {
-            app.calls.link_busy = false;
-            let message = core::crash::scrub_for_display(&message);
-            if app.calls.link_join_open {
-                // A failed join resolution belongs to the
-                // dialog that asked for it: the error stands
-                // inline under its field, not as a toast the
-                // user must connect to the field themselves.
-                app.calls.link_preview = None;
-                app.calls.link_error = Some(human_error(&message));
-            } else {
-                app.shell.notice = Some(Notice::error(human_error(&message)));
-            }
+            apply_call_link_failed(app, message);
         }
         BackendEvent::CallControlFailed { control, message } => {
             // Same discipline as CallAudioFailed: the
@@ -227,6 +213,78 @@ pub(super) fn try_apply(
         event => return Some(event),
     }
     None
+}
+
+/// Settles a resolved call-link preview: the preview
+/// stands, the error clears, and the busy flag releases.
+/// That release is also the queued attempt's moment: a
+/// link pasted over this attempt while it was in flight
+/// was blocked by the busy guard, so its resolution goes
+/// out now (see [`redispatch_queued_link_attempt`]).
+fn apply_call_link_preview(
+    app: &mut App,
+    url: String,
+    creator_jid: String,
+    video: bool,
+    waiting_room: bool,
+) {
+    app.calls.link_busy = false;
+    app.calls.link_error = None;
+    app.calls.link_preview =
+        Some(crate::call_ui::LinkPreviewUi { url, creator_jid, video, waiting_room });
+    redispatch_queued_link_attempt(app);
+}
+
+/// Settles a failed call-link command. A failure that
+/// belongs to the join dialog stands inline under its
+/// field, not as a toast the user must connect to the field
+/// themselves, but only while the field still holds the
+/// attempt that failed: the failure event carries no link
+/// of its own, so the attempt guard is the field/attempt
+/// match, the same one the preview paints by. A failure
+/// whose attempt the field has moved past (a newer link
+/// pasted over it, or the field emptied) is stale and
+/// paints nothing; instead the newer link, whose own
+/// resolution was blocked by the busy flag, is dispatched
+/// now that busy has cleared. With the join dialog closed
+/// the failure is the create dialog's, and the old toast
+/// path stands.
+fn apply_call_link_failed(app: &mut App, message: String) {
+    app.calls.link_busy = false;
+    let message = core::crash::scrub_for_display(&message);
+    if !app.calls.link_join_open {
+        app.shell.notice = Some(Notice::error(human_error(&message)));
+        return;
+    }
+    let current = app.calls.link_input.trim().to_owned();
+    if !app.calls.link_attempt.is_empty() && current == app.calls.link_attempt {
+        app.calls.link_preview = None;
+        app.calls.link_error = Some(human_error(&message));
+        return;
+    }
+    redispatch_queued_link_attempt(app);
+}
+
+/// Dispatches the join field's current link when it is not
+/// the attempt already settled: pasting or submitting a
+/// second link while a resolution is in flight is blocked
+/// by the busy guard in the dialog, so without this the
+/// newer link would sit unresolved until a manual Enter.
+/// Runs only with the dialog open, busy clear, and the
+/// field holding a non-empty link that is neither the last
+/// attempt nor the preview already on screen.
+fn redispatch_queued_link_attempt(app: &mut App) {
+    if !app.calls.link_join_open || app.calls.link_busy {
+        return;
+    }
+    let current = app.calls.link_input.trim().to_owned();
+    if current.is_empty() || current == app.calls.link_attempt {
+        return;
+    }
+    if app.calls.link_preview.as_ref().is_some_and(|facts| facts.url == current) {
+        return;
+    }
+    app.start_call_link_preview();
 }
 
 /// Loads the archive's persisted call history into the Calls
