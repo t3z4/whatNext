@@ -20,6 +20,7 @@ pub(super) use download::{
     app_state_error_words, check_declared_length, download_error_message, download_limits,
     download_proto, error_words, media_part, proto_is_view_once, send_failure,
     send_failure_from_text, unwrap_media_proto, PartialFileGuard, MAX_DOWNLOAD_BYTES,
+    STILL_SYNCING_WORDS,
 };
 #[allow(unused_imports)]
 pub(super) use fields::{

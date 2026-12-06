@@ -88,8 +88,9 @@ pub(crate) struct SettingsState {
     /// The `link_previews` value last handed to the running
     /// backend, so the per-frame sync in `extras` sends the
     /// `SetLinkPreviews` command once per change (and once per
-    /// session start) instead of on every frame. `None` while
-    /// no session has been told yet.
+    /// session, on the first frame the session is linked and
+    /// synced) instead of on every frame. `None` while no
+    /// session has been told yet.
     pub(crate) link_previews_synced: Option<bool>,
     /// Motion preference (Settings > Appearance).
     pub(crate) motion: crate::motion::MotionSetting,
