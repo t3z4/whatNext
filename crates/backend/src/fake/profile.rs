@@ -169,11 +169,16 @@ pub(super) fn try_handle_profile(
                 }
                 return Ok(ArmFlow::Continue);
             }
-            // The demo world has pictures for everyone;
-            // the deterministic test world has none, so
-            // tests see the honest negative path.
+            // The demo world has a picture for everyone, and
+            // that picture is the native default avatar: the
+            // deterministic disc carrying the person
+            // silhouette, never the bare disc the fixture
+            // used to serve (a bare colored circle reads as
+            // a broken placeholder). The deterministic test
+            // world has none, so tests see the honest
+            // negative path.
             if ctx.demo_script {
-                let bytes = fixture_png(&jid);
+                let bytes = default_avatar_png(&jid);
                 ctx.events.emit(BackendEvent::AvatarBytes {
                     jid,
                     picture_id: Some("fake-picture".to_owned()),

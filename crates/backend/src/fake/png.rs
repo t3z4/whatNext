@@ -1,15 +1,25 @@
 //! The fake's generated PNG fixture: a deterministic
 //! per-seed picture the app's decoder accepts, served as
-//! avatar and sticker bytes.
+//! sticker and thumbnail bytes; avatars in the demo world
+//! come from [`default_avatar_png`] instead, the same disc
+//! carrying the person silhouette, so no demo identity ever
+//! shows a bare colored disc.
 
-pub(super) fn fixture_png(seed: &str) -> Vec<u8> {
-    const SIZE: usize = 96;
+/// One seed's hue, so the fixture and the default avatar
+/// agree: an identity keeps its color wherever its
+/// generated picture appears.
+fn seed_hue(seed: &str) -> f32 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in seed.bytes() {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    let hue = (hash % 360) as f32;
+    (hash % 360) as f32
+}
+
+pub(super) fn fixture_png(seed: &str) -> Vec<u8> {
+    const SIZE: usize = 96;
+    let hue = seed_hue(seed);
     let (br, bg, bb) = hsv_to_rgb(hue, 0.45, 0.55);
     let (fr, fg, fb) = hsv_to_rgb(hue, 0.30, 0.85);
     // Raw scanlines, one filter byte per row.
@@ -28,6 +38,57 @@ pub(super) fn fixture_png(seed: &str) -> Vec<u8> {
             raw.push((b * 255.0) as u8);
         }
     }
+    encode_png(raw)
+}
+
+/// The default avatar for a demo identity with no photo:
+/// the fixture's deterministic disc, but carrying the
+/// person silhouette inside it, WhatsApp's native no-photo
+/// avatar (a disc with the person glyph, never a bare
+/// solid-color disc). The silhouette is the field color on
+/// the light disc: a head circle over shoulders that read
+/// as a bust, clipped to the disc.
+pub(super) fn default_avatar_png(seed: &str) -> Vec<u8> {
+    const SIZE: usize = 96;
+    let hue = seed_hue(seed);
+    let (br, bg, bb) = hsv_to_rgb(hue, 0.45, 0.55);
+    let (fr, fg, fb) = hsv_to_rgb(hue, 0.30, 0.85);
+    // Raw scanlines, one filter byte per row.
+    let mut raw = Vec::with_capacity(SIZE * (1 + SIZE * 3));
+    for y in 0..SIZE {
+        raw.push(0u8);
+        for x in 0..SIZE {
+            let dx = x as i32 - 48;
+            let dy = y as i32 - 42;
+            let in_disc = dx * dx + dy * dy <= 26 * 26;
+            let shade = 1.0 - (y as f32 / SIZE as f32) * 0.25;
+            let hx = x as i32 - 48;
+            let hy = y as i32 - 35;
+            let head = hx * hx + hy * hy <= 9 * 9;
+            let sx = (x as i32 - 48) as f32 / 16.0;
+            let sy = (y as i32 - 60) as f32 / 12.0;
+            let shoulders = y >= 50 && sx * sx + sy * sy <= 1.0;
+            let (r, g, b) = if in_disc && (head || shoulders) {
+                (br, bg, bb)
+            } else if in_disc {
+                (fr, fg, fb)
+            } else {
+                (br * shade, bg * shade, bb * shade)
+            };
+            raw.push((r * 255.0) as u8);
+            raw.push((g * 255.0) as u8);
+            raw.push((b * 255.0) as u8);
+        }
+    }
+    encode_png(raw)
+}
+
+/// Raw RGB scanlines (one filter byte per row) as a PNG:
+/// the stored-block zlib stream the fixture has always
+/// used, unchanged, so every picture the fake served
+/// before keeps its exact bytes.
+fn encode_png(raw: Vec<u8>) -> Vec<u8> {
+    const SIZE: usize = 96;
     // zlib stream of stored (uncompressed) blocks.
     let mut idat = vec![0x78, 0x01];
     let chunks = raw.chunks(65_535);
