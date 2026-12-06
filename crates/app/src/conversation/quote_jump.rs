@@ -181,12 +181,8 @@ mod tests {
         // excerpt is too common to name a message on its own,
         // so the length floor refuses it like any other
         // partial match.
-        let original = Message::theirs(
-            101,
-            "Sarah",
-            "the plan so far is in the pinned post",
-            "17:32",
-        );
+        let original =
+            Message::theirs(101, "Sarah", "the plan so far is in the pinned post", "17:32");
         let quote = quoting(105, "Sarah", "in");
         let messages = vec![original, quote.clone()];
         assert_eq!(resolve_quote_target(&messages, &quote), None);

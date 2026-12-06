@@ -2496,10 +2496,7 @@ fn send_text_echo_carries_the_quoted_message() {
 fn scripted_dm_media_quotes_carry_their_targets_ids() {
     let msgs = scripted_messages();
     assert!(msgs.iter().any(|m| m.id == "fake-photo-1"), "the quoted photo is scripted");
-    assert!(
-        msgs.iter().any(|m| m.id == "fake-video-quote-src"),
-        "the quoted video is scripted"
-    );
+    assert!(msgs.iter().any(|m| m.id == "fake-video-quote-src"), "the quoted video is scripted");
     let photo_quote =
         msgs.iter().find(|m| m.id == "fake-photo-quote-1").expect("the photo quote is scripted");
     assert_eq!(photo_quote.quoted_id.as_deref(), Some("fake-photo-1"));
