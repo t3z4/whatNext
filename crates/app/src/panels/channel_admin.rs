@@ -1,9 +1,9 @@
-//! Channel admin operations for the channel info dialog:
+//! Channel admin operations for the channel info dock:
 //! the edit / picture / transfer / demote senders, the
-//! dialog's admin section and the application of its picks,
-//! and the dialog's read-only facts block. Split out of
-//! panels/channels.rs as free functions (the dialog calls
-//! in); behavior is the ported feature's, unchanged.
+//! dock's admin section and the application of its picks.
+//! Split out of panels/channels.rs as free functions (the
+//! profile dock calls in); behavior is the ported feature's,
+//! unchanged.
 
 use crate::state::{App, Notice, PanelState, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
@@ -11,10 +11,10 @@ use backend::BackendCommand;
 use core::theme::Tokens;
 use eframe::egui::{self, RichText};
 
-/// What the channel info dialog's admin section recorded
-/// during a frame's painting: the dialog applies the picks
-/// after the window closes, like it always did with the
-/// loose flag variables.
+/// What the channel info dock's admin section recorded
+/// during a frame's painting: the dock applies the picks
+/// after the draw, like it always did with the loose flag
+/// variables.
 #[derive(Default)]
 pub(crate) struct ChannelAdminPicks {
     /// A follower-activity mute change to send.
@@ -104,8 +104,8 @@ pub(crate) fn demote_channel_admin(app: &mut App, chat_id: u64, user_jid: String
     }
 }
 
-/// Seeds the channel info dialog's edit form from the
-/// chat's metadata the first time the dialog opens for
+/// Seeds the channel info dock's edit form from the
+/// chat's metadata the first time the dock opens for
 /// it; a later open for the same chat keeps the draft.
 pub(crate) fn seed_channel_edit_form(
     app: &mut App,
@@ -123,85 +123,7 @@ pub(crate) fn seed_channel_edit_form(
     }
 }
 
-/// The channel info dialog's read-only facts: the
-/// follower count, description, role note, invite link
-/// and creation day from the metadata, then the admin
-/// count and follower sample from the info fetch. Moved
-/// out of the dialog; the invite row copies its link
-/// and the copied URL is returned to the caller.
-pub(crate) fn draw_channel_info_facts(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    meta: Option<&backend::LiveChannel>,
-    info: Option<&backend::LiveChannelInfo>,
-) -> Option<String> {
-    let mut copied: Option<String> = None;
-    if let Some(m) = meta {
-        ui.label(
-            RichText::new(crate::channels::followers_text(m.followers))
-                .size(12.0)
-                .color(rgb(t.text_secondary)),
-        );
-        if !m.description.is_empty() {
-            ui.add_space(SP_1);
-            ui.label(RichText::new(&m.description).size(12.0).color(rgb(t.text_secondary)));
-        }
-        let role_note = match m.role {
-            backend::LiveChannelRole::Owner => Some(crate::i18n::t("channels.role_owner")),
-            backend::LiveChannelRole::Admin => Some(crate::i18n::t("channels.role_admin")),
-            _ => None,
-        };
-        if let Some(note) = role_note {
-            ui.add_space(SP_1);
-            ui.label(RichText::new(note).size(12.0).color(rgb(t.accent)));
-        }
-        if let Some(code) = &m.invite_code {
-            ui.add_space(SP_2);
-            let url = format!("https://whatsapp.com/channel/{code}");
-            if crate::channels::info_row_copyable(
-                ui,
-                t,
-                &crate::i18n::t("channels.info_invite"),
-                &url,
-            ) {
-                copied = Some(url);
-            }
-        }
-        if m.created_at > 0 {
-            crate::channels::info_row(
-                ui,
-                t,
-                &crate::i18n::t("channels.info_created"),
-                &crate::live::fmt_day(m.created_at),
-            );
-        }
-    }
-    if let Some(info) = info {
-        if let Some(admins) = info.admin_count {
-            ui.add_space(SP_2);
-            crate::channels::info_row(
-                ui,
-                t,
-                &crate::i18n::t("channels.info_admins"),
-                &admins.to_string(),
-            );
-        }
-        if !info.follower_names.is_empty() {
-            ui.add_space(SP_2);
-            ui.label(
-                RichText::new(crate::i18n::t("channels.info_followers_sample"))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
-            );
-            for name in &info.follower_names {
-                ui.label(RichText::new(name).size(12.0).color(rgb(t.text_primary)));
-            }
-        }
-    }
-    copied
-}
-
-/// The channel info dialog's admin surface, for the
+/// The channel info dock's admin surface, for the
 /// roles the official client gives it to: edit the
 /// channel's info and picture, mute follower activity,
 /// and (owner only, in the companion section below)
@@ -221,9 +143,41 @@ pub(crate) fn draw_channel_admin_section(
     ui.add_space(SP_3);
     crate::widgets::soft_separator(ui, t);
     ui.add_space(SP_2);
-    let mut follower_muted = meta.follower_muted;
-    if ui.checkbox(&mut follower_muted, crate::i18n::t("channels.follower_mute")).changed() {
-        picks.follower_mute = Some(follower_muted);
+    // The follower-activity mute is a switch row, the
+    // shared switch hosted at the row's right edge (the
+    // native dock pattern, the settings pages' own
+    // construction), not a stock checkbox.
+    let row_w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(row_w, 28.0),
+        egui::Sense::click(),
+    );
+    ui.painter().text(
+        rect.left_top() + egui::vec2(0.0, 14.0),
+        egui::Align2::LEFT_CENTER,
+        crate::i18n::t("channels.follower_mute"),
+        egui::FontId::proportional(13.0),
+        rgb(t.text_primary),
+    );
+    let switch_rect = egui::Rect::from_min_size(
+        egui::pos2(
+            rect.right() - crate::widgets::SWITCH_W,
+            rect.center().y - crate::widgets::SWITCH_H / 2.0,
+        ),
+        egui::vec2(crate::widgets::SWITCH_W, crate::widgets::SWITCH_H),
+    );
+    crate::widgets::switch_hosted(
+        ui,
+        switch_rect,
+        t,
+        meta.follower_muted,
+        resp.id,
+        resp.hovered(),
+        resp.is_pointer_button_down_on(),
+        resp.has_focus(),
+    );
+    if resp.clicked() {
+        picks.follower_mute = Some(!meta.follower_muted);
     }
     ui.add_space(SP_2);
     ui.label(

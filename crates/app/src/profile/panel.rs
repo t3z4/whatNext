@@ -5,7 +5,7 @@
 
 use super::dock::{
     dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator, ephemeral_value,
-    info_bottom_rows, on_off, profile_ai_body, profile_counts_section, profile_header,
+    info_bottom_rows, on_off, profile_ai_body, profile_header,
     profile_user_body, InfoDanger, DOCK_LABEL_X,
 };
 use super::{
@@ -234,6 +234,32 @@ impl App {
             // The member-label draft reseeds for the new chat.
             self.panels.groups.member_label_draft_chat = None;
         }
+        // Live channel: the dock's channel arm reads the
+        // channel's real metadata (description, follower
+        // count, role, invite) and the info fetch's payload
+        // (admin count, follower sample). The edit form seeds
+        // from the metadata the first time the dock shows
+        // this chat; a later open keeps the draft.
+        let channel_meta = if kind == ProfileKind::Channel {
+            self.channel_meta_for(chat.id)
+        } else {
+            None
+        };
+        let channel_info = if kind == ProfileKind::Channel {
+            self.session.live.as_ref().and_then(|s| {
+                let jid = s.jids.get(&chat.id)?;
+                s.channel_infos.get(jid).cloned()
+            })
+        } else {
+            None
+        };
+        if kind == ProfileKind::Channel {
+            crate::channel_admin::seed_channel_edit_form(self, chat.id, channel_meta.as_ref());
+        }
+        let mut channel_picks = crate::channel_admin::ChannelAdminPicks::default();
+        let mut channel_copy_invite: Option<String> = None;
+        let mut channel_mute_toggle = false;
+        let mut channel_unfollow = false;
         let live_members = self.panels.groups.live_members.get(&chat.id).cloned();
         let mut close = false;
         // The docked header's edit pencil was clicked: applied
@@ -346,11 +372,16 @@ impl App {
                 }
             }
             ProfileKind::Channel => {
-                // Live channels carry no subtitle (the backend
-                // surfaces no subscriber count), so the line is
-                // the bare kind word rather than a dangling
-                // separator after nothing.
-                if chat.subtitle.is_empty() {
+                // The header line is the real follower count
+                // from the channel metadata when it is on hand
+                // (the directory and info paths carry it, the
+                // MEX parser reads subscribers_count). Without
+                // metadata the line falls back to the chat's
+                // own subtitle, then the bare kind word rather
+                // than a dangling separator after nothing.
+                if let Some(m) = &channel_meta {
+                    crate::channels::followers_text(m.followers)
+                } else if chat.subtitle.is_empty() {
                     crate::i18n::t("profile.channel_plain")
                 } else {
                     crate::i18n::tf("profile.channel_line", "subtitle", &chat.subtitle)
@@ -719,14 +750,15 @@ impl App {
                     header_photo,
                     self.is_own_chat(&chat),
                 );
-                // Mute as a body row for the channel and AI
-                // variants only: the native contact panel has no
-                // mute row (its settings rows carry the state),
-                // and the native group panel carries it as its
-                // Notification settings row, composed in the
-                // group arm below. The click routes through the
+                // Mute as a body row for the AI variant only:
+                // the native contact panel has no mute row (its
+                // settings rows carry the state), the native
+                // group panel carries it as its Notification
+                // settings row, and the channel arm below
+                // carries its own switch row in the native
+                // channel order. The click routes through the
                 // same apply_chat_action path as the header menu.
-                if matches!(kind, ProfileKind::Channel | ProfileKind::Ai) {
+                if matches!(kind, ProfileKind::Ai) {
                     ui.add_space(SP_3);
                     let (mute_icon, mute_key) = if chat.muted {
                         (Icon::Bell, "conversation.unmute_notifications")
@@ -805,7 +837,7 @@ impl App {
                             &mut intents,
                         );
                     }
-                    ProfileKind::Group | ProfileKind::Channel => {
+                    ProfileKind::Group => {
                         // The native group info structure, top to
                         // bottom: description with its edit pencil,
                         // the single Media row with its thumbnail
@@ -983,30 +1015,17 @@ impl App {
                             close = true;
                         }
 
-                        // Channels keep the counts section (their
-                        // info surface is out of this program's
-                        // scope); groups close with the native
-                        // bottom action group instead.
-                        if chat.kind == ChatKind::Group {
-                            dock_separator(ui, t);
-                            info_bottom_rows(
-                                ui,
-                                t,
-                                chat.favorite,
-                                InfoDanger::ExitGroup,
-                                None,
-                                &mut intents,
-                            );
-                        } else {
-                            profile_counts_section(
-                                ui,
-                                t,
-                                media_count,
-                                link_count,
-                                doc_count,
-                                &mut intents,
-                            );
-                        }
+                        // Groups close with the native bottom
+                        // action group.
+                        dock_separator(ui, t);
+                        info_bottom_rows(
+                            ui,
+                            t,
+                            chat.favorite,
+                            InfoDanger::ExitGroup,
+                            None,
+                            &mut intents,
+                        );
                         // Community + sibling groups.
                         if let Some(name) = &chat.community {
                             let name = name.clone();
@@ -1683,6 +1702,214 @@ impl App {
                             }
                         }
                     }
+                    ProfileKind::Channel => {
+                        // The native channel info structure, top
+                        // to bottom: the description under the
+                        // identity (the header above carries the
+                        // name and the real follower count), the
+                        // mute switch row, the single Media row,
+                        // the facts the info fetch carries
+                        // (invite link, creation day, admin
+                        // count), the follower sample as avatar
+                        // rows, the admin surface for the roles
+                        // that hold it, and the bottom action
+                        // group. Everything here reads the real
+                        // channel metadata and info payload; a
+                        // channel whose metadata has not landed
+                        // shows the rows its chat data supports
+                        // and nothing invented.
+                        if let Some(m) = &channel_meta {
+                            if !m.description.is_empty() {
+                                ui.add_space(SP_3);
+                                ui.label(
+                                    RichText::new(&m.description)
+                                        .size(13.0)
+                                        .color(rgb(t.text_primary)),
+                                );
+                            }
+                            let role_note = match m.role {
+                                backend::LiveChannelRole::Owner => {
+                                    Some(crate::i18n::t("channels.role_owner"))
+                                }
+                                backend::LiveChannelRole::Admin => {
+                                    Some(crate::i18n::t("channels.role_admin"))
+                                }
+                                _ => None,
+                            };
+                            if let Some(note) = role_note {
+                                ui.add_space(SP_1);
+                                ui.label(
+                                    RichText::new(note).size(12.0).color(rgb(t.accent)),
+                                );
+                            }
+                        }
+                        ui.add_space(SP_3);
+                        let channel_muted =
+                            channel_meta.as_ref().map_or(chat.muted, |m| m.muted);
+                        let bell_icon = if channel_muted { Icon::BellOff } else { Icon::Bell };
+                        if super::dock::dock_toggle_row(
+                            ui,
+                            t,
+                            Some((bell_icon, t.text_secondary)),
+                            &crate::i18n::t("profile.mute_notifications"),
+                            channel_muted,
+                        ) && !exiting
+                        {
+                            channel_mute_toggle = true;
+                        }
+                        dock_separator(ui, t);
+                        let total = media_count + link_count + doc_count;
+                        if dock_info_row(
+                            ui,
+                            t,
+                            Some((Icon::Image, t.text_secondary)),
+                            &crate::i18n::t("profile.media"),
+                            None,
+                            Some(&total.to_string()),
+                            t.text_primary,
+                        )
+                        .clicked()
+                        {
+                            intents.gallery = Some(crate::state::GallerySection::Media);
+                        }
+                        super::dock::media_thumb_strip(ui, t, &strip_tiles, &mut intents);
+                        if let Some(m) = &channel_meta {
+                            dock_separator(ui, t);
+                            if let Some(code) = &m.invite_code {
+                                let url = format!("https://whatsapp.com/channel/{code}");
+                                if dock_info_row(
+                                    ui,
+                                    t,
+                                    Some((Icon::Link, t.text_secondary)),
+                                    &crate::i18n::t("channels.info_invite"),
+                                    Some(&url),
+                                    None,
+                                    t.text_primary,
+                                )
+                                .clicked()
+                                    && !exiting
+                                {
+                                    channel_copy_invite = Some(url);
+                                }
+                            }
+                            if m.created_at > 0 {
+                                dock_info_row(
+                                    ui,
+                                    t,
+                                    Some((Icon::Schedule, t.text_secondary)),
+                                    &crate::i18n::t("channels.info_created"),
+                                    Some(&crate::live::fmt_day(m.created_at)),
+                                    None,
+                                    t.text_primary,
+                                );
+                            }
+                        }
+                        if let Some(info) = &channel_info {
+                            if let Some(admins) = info.admin_count {
+                                dock_info_row(
+                                    ui,
+                                    t,
+                                    Some((Icon::Shield, t.text_secondary)),
+                                    &crate::i18n::t("channels.info_admins"),
+                                    Some(&admins.to_string()),
+                                    None,
+                                    t.text_primary,
+                                );
+                            }
+                            if !info.follower_names.is_empty() {
+                                ui.add_space(SP_3);
+                                ui.label(
+                                    RichText::new(crate::i18n::t(
+                                        "channels.info_followers_sample",
+                                    ))
+                                    .size(12.0)
+                                    .color(rgb(t.text_secondary)),
+                                );
+                                ui.add_space(SP_1);
+                                for name in &info.follower_names {
+                                    // One follower row: a seed
+                                    // disc with the name's initial
+                                    // (the sample carries names
+                                    // only, no photos to show)
+                                    // and the name beside it, the
+                                    // member rows' anatomy.
+                                    let (rect, _) = ui.allocate_exact_size(
+                                        egui::vec2(ui.available_width(), 40.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    let seed = name
+                                        .bytes()
+                                        .fold(0u8, |acc, b| acc.wrapping_add(b));
+                                    let disc = crate::widgets::avatar_color(seed);
+                                    let center =
+                                        egui::pos2(rect.left() + 20.0, rect.center().y);
+                                    ui.painter().circle_filled(center, 16.0, disc);
+                                    let initial = name
+                                        .chars()
+                                        .next()
+                                        .map(|c| c.to_uppercase().collect::<String>())
+                                        .unwrap_or_default();
+                                    ui.painter().text(
+                                        center,
+                                        egui::Align2::CENTER_CENTER,
+                                        initial,
+                                        crate::theme::medium(13.0),
+                                        egui::Color32::WHITE,
+                                    );
+                                    ui.painter().text(
+                                        egui::pos2(rect.left() + 48.0, rect.center().y),
+                                        egui::Align2::LEFT_CENTER,
+                                        name,
+                                        crate::theme::medium(13.0),
+                                        rgb(t.text_primary),
+                                    );
+                                }
+                            }
+                        }
+                        if let Some(m) = &channel_meta {
+                            crate::channel_admin::draw_channel_admin_section(
+                                ui,
+                                t,
+                                &mut self.panels,
+                                m,
+                                &mut channel_picks,
+                            );
+                        }
+                        dock_separator(ui, t);
+                        let fav_label = crate::i18n::t(if chat.favorite {
+                            "profile.remove_favorite"
+                        } else {
+                            "profile.add_favorite"
+                        });
+                        if dock_info_row(
+                            ui,
+                            t,
+                            Some((Icon::Heart, t.text_secondary)),
+                            &fav_label,
+                            None,
+                            None,
+                            t.text_primary,
+                        )
+                        .clicked()
+                            && !exiting
+                        {
+                            intents.toggle_favorite = true;
+                        }
+                        if dock_info_row(
+                            ui,
+                            t,
+                            Some((Icon::RemoveCircleOutline, t.danger)),
+                            &crate::i18n::t("channels.unfollow"),
+                            None,
+                            None,
+                            t.danger,
+                        )
+                        .clicked()
+                            && !exiting
+                        {
+                            channel_unfollow = true;
+                        }
+                    }
                 }
             },
         );
@@ -1820,6 +2047,46 @@ impl App {
             // flips locally at once and sends the backend command
             // in live mode.
             self.apply_chat_action(chat.id, chat.archived, chat.pinned, !chat.muted);
+        }
+        if channel_mute_toggle {
+            // The channel dock's mute switch: a live channel
+            // mutes through the channel command against the
+            // metadata's state (the header menu's own path);
+            // without live metadata the generic chat action
+            // carries the flip, as the old dock row did.
+            match (&channel_meta, self.live_jid(chat.id)) {
+                (Some(m), Some(jid)) => {
+                    self.send_backend(backend::BackendCommand::SetChannelMuted {
+                        jid,
+                        muted: !m.muted,
+                    });
+                }
+                _ => self.apply_chat_action(chat.id, chat.archived, chat.pinned, !chat.muted),
+            }
+        }
+        if let Some(url) = channel_copy_invite {
+            ctx.copy_text(url);
+            self.shell.notice = Some(Notice::info(crate::i18n::t("profile.link_copied")));
+        }
+        if channel_picks.follower_mute.is_some()
+            || channel_picks.edit_save
+            || channel_picks.picture_pick
+            || channel_picks.picture_remove
+            || channel_picks.transfer_pick
+            || channel_picks.demote_pick
+        {
+            crate::channel_admin::apply_channel_admin_picks(
+                self,
+                chat.id,
+                channel_meta.as_ref(),
+                &channel_picks,
+            );
+        }
+        if channel_unfollow {
+            self.shell.ui_confirm = Some(UiConfirm::UnfollowChannel {
+                chat_id: chat.id,
+                name: chat.title.clone(),
+            });
         }
         if let Some(id) = open_sibling {
             self.select_chat_now(id);

@@ -432,7 +432,6 @@ impl App {
                 channel_edit_seed_name: String::new(),
                 channel_edit_seed_desc: String::new(),
                 channel_admin_target: String::new(),
-                channel_info_for: None,
                 channel_poll_for: None,
                 channel_poll_question: String::new(),
                 channel_poll_options: vec![String::new(), String::new()],

@@ -1,6 +1,6 @@
 //! Channels surface: the dedicated left panel
 //! behind the rail's Channels entry, the channel
-//! conversation's follower bar, the channel info dialog, and
+//! conversation's follower bar, the channel info dock, and
 //! the channel poll composer.
 //!
 //! The panel follows the owner's left-panel rule: channels
@@ -102,12 +102,19 @@ impl App {
         }
     }
 
-    /// Opens the channel info surface for a chat: the dialog
-    /// opens at once with what is on hand, and the backend's
-    /// info fetch fills the rest (admin count, follower
-    /// sample) when it lands.
+    /// Opens the channel info surface for a chat: the right
+    /// dock, the same info surface family as the contact and
+    /// group docks (the native construction; the old centered
+    /// dialog is gone). The dock follows the selected chat, so
+    /// a channel that is not open yet is selected first. The
+    /// dock opens at once with what is on hand, and the
+    /// backend's info fetch fills the rest (admin count,
+    /// follower sample) when it lands.
     pub(crate) fn open_channel_info(&mut self, chat_id: u64) {
-        self.panels.channel_info_for = Some(chat_id);
+        if self.chatlist.selected_chat != chat_id {
+            self.select_chat_now(chat_id);
+        }
+        self.open_profile_dock();
         if let Some(jid) = self.live_jid(chat_id) {
             self.send_backend(BackendCommand::FetchChannelInfo { jid });
         }
@@ -1517,140 +1524,6 @@ impl crate::state::App {
         }
     }
 
-    /// The channel info dialog: identity and description,
-    /// the follower count, the admin count and a follower
-    /// sample when the info fetch has landed, the invite
-    /// link when the metadata carries one, and the role the
-    /// user holds.
-    pub(crate) fn draw_channel_info_dialog(&mut self, ctx: &egui::Context) {
-        let Some(chat_id) = self.panels.channel_info_for else {
-            return;
-        };
-        let t = self.tokens();
-        let chat = self.chatlist.chats.iter().find(|c| c.id == chat_id).cloned();
-        let meta = self.channel_meta_for(chat_id);
-        let info = self.session.live.as_ref().and_then(|s| {
-            let jid = s.jids.get(&chat_id)?;
-            s.channel_infos.get(jid).cloned()
-        });
-        crate::channel_admin::seed_channel_edit_form(self, chat_id, meta.as_ref());
-        let mut close = crate::widgets::dialog_dismissed(ctx, "channel_info", t);
-        let mut copy_invite: Option<String> = None;
-        let mut admin_picks = crate::channel_admin::ChannelAdminPicks::default();
-        egui::Window::new(crate::i18n::t("channels.info_title"))
-            .title_bar(false)
-            .collapsible(false)
-            .resizable(false)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .frame(crate::widgets::dialog_frame(t))
-            .show(ctx, |ui| {
-                ui.set_width(crate::widgets::dialog_content_width(ctx));
-                let name = meta
-                    .as_ref()
-                    .map(|m| m.name.clone())
-                    .or_else(|| chat.as_ref().map(|c| c.title.clone()))
-                    .unwrap_or_default();
-                ui.horizontal(|ui| {
-                    // The name is a truncating galley bounded
-                    // by the dialog row's width minus the
-                    // verified badge's and the close button's
-                    // reserves: a raw unbounded label lets a
-                    // long server name size the dialog's window
-                    // past the screen and centre it offscreen.
-                    let spacing = ui.spacing().item_spacing.x;
-                    let badge_w = if meta.as_ref().is_some_and(|m| m.verified) {
-                        spacing + 16.0
-                    } else {
-                        0.0
-                    };
-                    let name_max = (ui.available_width() - badge_w - spacing - 28.0).max(0.0);
-                    let mut job = egui::text::LayoutJob::single_section(
-                        name.clone(),
-                        egui::TextFormat {
-                            font_id: crate::theme::semibold(15.0),
-                            color: rgb(t.text_primary),
-                            ..Default::default()
-                        },
-                    );
-                    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-                        egui::TextWrapMode::Truncate,
-                        name_max,
-                    );
-                    let galley = ui.painter().layout_job(job);
-                    let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-                    ui.painter().galley(rect.min, galley, rgb(t.text_primary));
-                    if meta.as_ref().is_some_and(|m| m.verified) {
-                        let (r, _) =
-                            ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
-                        crate::widgets::verified_badge(ui.painter(), r.center(), 7.5, t);
-                    }
-                    // The shared icon close at the row's right
-                    // edge, replacing the old text Close button
-                    // at the dialog's foot.
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::X,
-                            28.0,
-                            &crate::i18n::t("common.close"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            close = true;
-                        }
-                    });
-                });
-                // The body below the header scrolls when
-                // the window is too short for it: a normal
-                // 50-name follower sample totals about 1000 px
-                // centred on the 480 height, which pushed the
-                // header above the top edge and the tail names
-                // below the bottom one. The header
-                // stays outside the scroll region, and the cap
-                // follows the same derivation: the screen
-                // height minus the frame, the header row and a
-                // breathing margin.
-                let body_max = (ui.ctx().content_rect().height() - 76.0).max(140.0);
-                // The body fills the dialog width: with the
-                // default shrink-to-content the area is only
-                // as wide as the widest fact row, so a wheel
-                // over the rest of the dialog misses it and
-                // the follower sample cannot be scrolled.
-                egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(body_max).show(
-                    ui,
-                    |ui| {
-                        if let Some(url) = crate::channel_admin::draw_channel_info_facts(
-                            ui,
-                            t,
-                            meta.as_ref(),
-                            info.as_ref(),
-                        ) {
-                            copy_invite = Some(url);
-                        }
-                        if let Some(m) = &meta {
-                            crate::channel_admin::draw_channel_admin_section(
-                                ui,
-                                t,
-                                &mut self.panels,
-                                m,
-                                &mut admin_picks,
-                            );
-                        }
-                    },
-                );
-            });
-        if close {
-            self.panels.channel_info_for = None;
-        }
-        if let Some(url) = copy_invite {
-            ctx.copy_text(url);
-            self.shell.notice = Some(Notice::info(crate::i18n::t("profile.link_copied")));
-        }
-        crate::channel_admin::apply_channel_admin_picks(self, chat_id, meta.as_ref(), &admin_picks);
-    }
-
     /// The channel poll composer: question, options, the
     /// multiple-answers toggle, and the post action. Posting
     /// goes through CreateChannelPoll; the poll itself lands
@@ -1771,64 +1644,6 @@ impl crate::state::App {
             }
         }
     }
-}
-
-/// One label/value row in the channel info dialog.
-pub(crate) fn info_row(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str) {
-    info_row_impl(ui, t, label, value, false);
-}
-
-/// The invite link's row: the value is a real control that
-/// copies the link, the way the communities dock copies its
-/// invite link. Returns true on the click.
-pub(crate) fn info_row_copyable(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str) -> bool {
-    info_row_impl(ui, t, label, value, true)
-}
-
-fn info_row_impl(ui: &mut egui::Ui, t: Tokens, label: &str, value: &str, copyable: bool) -> bool {
-    let mut clicked = false;
-    ui.horizontal(|ui| {
-        // The value is a truncating galley bounded by
-        // the row's width minus the label's painted
-        // width and the inter-item spacing,
-        // a raw unbounded label
-        // lets a long server invite code paint the URL
-        // past the dialog and the screen.
-        let spacing = ui.spacing().item_spacing.x;
-        let label_job = egui::text::LayoutJob::single_section(
-            label.to_owned(),
-            egui::TextFormat {
-                font_id: egui::FontId::proportional(12.0),
-                color: rgb(t.text_secondary),
-                ..Default::default()
-            },
-        );
-        let label_galley = ui.painter().layout_job(label_job);
-        let label_w = label_galley.size().x;
-        let value_max = (ui.available_width() - label_w - spacing).max(0.0);
-        let (rect, _) = ui.allocate_exact_size(label_galley.size(), egui::Sense::hover());
-        ui.painter().galley(rect.min, label_galley, rgb(t.text_secondary));
-        let mut job = egui::text::LayoutJob::single_section(
-            value.to_owned(),
-            egui::TextFormat {
-                font_id: egui::FontId::proportional(12.0),
-                color: rgb(t.text_primary),
-                ..Default::default()
-            },
-        );
-        job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-            egui::TextWrapMode::Truncate,
-            value_max,
-        );
-        let galley = ui.painter().layout_job(job);
-        let sense = if copyable { egui::Sense::click() } else { egui::Sense::hover() };
-        let (rect, response) = ui.allocate_exact_size(galley.size(), sense);
-        ui.painter().galley(rect.min, galley, rgb(t.text_primary));
-        if copyable {
-            clicked = response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
-        }
-    });
-    clicked
 }
 
 /// A Channels row context-menu pick, applied after the

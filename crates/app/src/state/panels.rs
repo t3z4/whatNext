@@ -239,11 +239,11 @@ pub(crate) struct PanelState {
     /// The "New channel" form's inline error: local
     /// validation or a backend failure.
     pub(crate) channel_create_error: Option<String>,
-    /// The channel info dialog's edit form name field,
+    /// The channel info dock's edit form name field,
     /// seeded from the channel's metadata when the dialog
     /// opens for a chat (see `channel_edit_seeded_for`).
     pub(crate) channel_edit_name: String,
-    /// The channel info dialog's edit form description field.
+    /// The channel info dock's edit form description field.
     pub(crate) channel_edit_desc: String,
     /// The chat the edit form was last seeded for: a
     /// different chat re-seeds the form from its metadata.
@@ -254,7 +254,7 @@ pub(crate) struct PanelState {
     pub(crate) channel_edit_seed_name: String,
     /// The description the edit form was seeded with.
     pub(crate) channel_edit_seed_desc: String,
-    /// The channel info dialog's admin target field: the
+    /// The channel info dock's admin target field: the
     /// phone number or address the ownership transfer and
     /// admin demotion act on.
     pub(crate) channel_admin_target: String,
@@ -262,8 +262,6 @@ pub(crate) struct PanelState {
     /// backend (true) rather than local validation (false);
     /// only backend failures offer the error report actions.
     pub(crate) channel_create_error_reportable: bool,
-    /// The channel info panel is open for this chat id.
-    pub(crate) channel_info_for: Option<u64>,
     /// The channel poll composer's target chat id, while the
     /// composer is open (admins post polls from the channel
     /// conversation's attach menu).
