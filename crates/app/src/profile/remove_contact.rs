@@ -6,6 +6,7 @@
 //! the ported PR's, unchanged.
 
 use super::ProfileIntents;
+use crate::icons::Icon;
 use crate::state::{App, Notice};
 use core::theme::Tokens;
 use eframe::egui;
@@ -24,7 +25,7 @@ pub(super) fn remove_contact_row(
         && super::dock::dock_info_row(
             ui,
             t,
-            None,
+            Some((Icon::PersonRemove, t.danger)),
             &crate::i18n::t("profile.remove_contact"),
             None,
             None,

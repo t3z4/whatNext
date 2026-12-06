@@ -128,6 +128,7 @@ pub enum Icon {
     VideoCall,
     Mail,
     PersonAdd,
+    PersonRemove,
     Heart,
     Share,
     Cancel,
@@ -269,6 +270,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::VideoCall => '\u{e070}',           // video_call
         Icon::Mail => '\u{e159}',                // mail
         Icon::PersonAdd => '\u{ea4d}',           // person_add
+        Icon::PersonRemove => '\u{ef66}',        // person_remove
         Icon::Heart => '\u{e87e}',               // favorite_border
         Icon::Share => '\u{e80d}',               // share
         Icon::Cancel => '\u{e888}',              // cancel

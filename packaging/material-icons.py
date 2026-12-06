@@ -153,6 +153,7 @@ WANTED = [
     ("GroupAdd", ["group_add"]),
     ("Eye", ["visibility"]),
     ("PersonAdd", ["person_add"]),
+    ("PersonRemove", ["person_remove"]),
     ("Heart", ["favorite_border"]),
     ("Share", ["share"]),
     ("Cancel", ["cancel"]),

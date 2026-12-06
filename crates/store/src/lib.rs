@@ -43,6 +43,10 @@ mod settings_kv;
 #[path = "step3_tests.rs"]
 mod step3_tests;
 
+#[cfg(test)]
+#[path = "chats_tests.rs"]
+mod chats_tests;
+
 pub use search::SearchHit;
 
 use backend::{LiveChat, LiveChatKind, LiveMessage};
