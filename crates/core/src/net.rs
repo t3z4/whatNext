@@ -353,6 +353,61 @@ mod tests {
     }
 
     #[test]
+    fn nat64_embedded_private_is_not_public() {
+        for bad in [
+            // Well-known NAT64, 64:ff9b::/96 (RFC 6052): the
+            // IPv4 address sits in the last 32 bits.
+            "64:ff9b::a9fe:a9fe", // 169.254.169.254
+            "64:ff9b::7f00:1",    // 127.0.0.1
+            "64:ff9b::a00:5",     // 10.0.0.5
+            "64:ff9b::c0a8:101",  // 192.168.1.1
+            "64:ff9b::6440:1",    // 100.64.0.1
+            // Local-use NAT64, 64:ff9b:1::/48 (RFC 8215), same
+            // embedding in the last 32 bits.
+            "64:ff9b:1::a9fe:a9fe", // 169.254.169.254
+            "64:ff9b:1::7f00:1",    // 127.0.0.1
+            "64:ff9b:1::a00:5",     // 10.0.0.5
+        ] {
+            assert!(!is_public_ip(ip(bad)), "{bad} must not be public");
+        }
+        assert!(!public_https_url_allowed("https://[64:ff9b::a9fe:a9fe]/x.gif"));
+        // A NAT64 spelling of a public address stays public: it
+        // names that same public host.
+        assert!(is_public_ip(ip("64:ff9b::808:808"))); // 8.8.8.8
+        assert!(is_public_ip(ip("64:ff9b:1::808:808"))); // 8.8.8.8
+        assert!(public_https_url_allowed("https://[64:ff9b::808:808]/x.gif"));
+    }
+
+    #[test]
+    fn ipv6_additional_special_purpose_ranges_are_not_public() {
+        for bad in [
+            // 2001:2::/48, benchmarking (RFC 5180).
+            "2001:2::1",
+            "2001:2:0:ffff::1",
+            // 2001:20::/28, ORCHIDv2 (RFC 7343).
+            "2001:20::1",
+            "2001:2f:ffff::1",
+            // 3fff::/20, documentation (RFC 9637).
+            "3fff::1",
+            "3fff:fff:ffff::1",
+        ] {
+            assert!(!is_public_ip(ip(bad)), "{bad} must not be public");
+        }
+        for good in [
+            // Just outside the benchmarking /48.
+            "2001:2:1::1",
+            // Just outside ORCHIDv2 /28 on both sides.
+            "2001:1f::1",
+            "2001:30::1",
+            // Just outside the documentation /20.
+            "3ffe:ffff::1",
+            "4000::1",
+        ] {
+            assert!(is_public_ip(ip(good)), "{good} must be public");
+        }
+    }
+
+    #[test]
     fn ipv6_special_purpose_ranges_are_not_public() {
         for bad in [
             // 2001:db8::/32, documentation.
