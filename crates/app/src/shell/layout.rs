@@ -2,11 +2,12 @@ use crate::state::App;
 use eframe::egui::{self, Sense};
 
 impl App {
-    /// Whether the content pane (the conversation, or the open
-    /// community's home) is the pane on screen in single-pane
-    /// mode: a chat was opened, or a community home is up.
+    /// Whether the content pane (the conversation) is the pane
+    /// on screen in single-pane mode: a chat was opened. The
+    /// community home is a left-panel page, not content, so an
+    /// open home keeps the panel on screen instead.
     pub(crate) fn content_visible(&self) -> bool {
-        self.shell.conversation_open || self.panels.open_community.is_some()
+        self.shell.conversation_open
     }
 }
 
