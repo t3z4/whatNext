@@ -366,6 +366,7 @@ statefield PanelState group_desc_edit
 statefield PanelState group_desc_edit_open
 statefield PanelState group_subject_edit
 statefield PanelState groups
+statefield PanelState help_subpage
 statefield PanelState joined_community_groups
 statefield PanelState media_hub
 statefield PanelState my_profile

@@ -184,6 +184,9 @@ pub(crate) struct Args {
     /// QA hook (--help-page): open Settings with the Help
     /// and feedback page presented (screenshots).
     pub(crate) help_page: bool,
+    /// QA hook (--help-sub <key>): open the Help page on
+    /// one of its sub-pages (screenshots).
+    pub(crate) help_sub: Option<&'static str>,
     /// QA hook (--privacy-page <key>): open Settings >
     /// Privacy on one of its sub-pages (screenshots).
     pub(crate) privacy_page: Option<&'static str>,
@@ -218,6 +221,17 @@ pub(crate) struct Args {
     /// URL), captured raw; the link parser validates it at the
     /// point of use.
     pub(crate) deep_link: Option<String>,
+}
+
+/// The Help page's sub-page keys the `--help-sub` QA hook
+/// accepts; anything else is ignored, like every QA hook.
+fn help_sub_key(v: &str) -> Option<&'static str> {
+    match v {
+        "about" => Some("about"),
+        "github" => Some("github"),
+        "whatsapp" => Some("whatsapp"),
+        _ => None,
+    }
 }
 
 impl Args {
@@ -288,6 +302,7 @@ impl Args {
             locked_open: false,
             blocked_page: false,
             help_page: false,
+            help_sub: None,
             privacy_page: None,
             status_privacy_page: None,
             status_privacy_picker: None,
@@ -393,6 +408,14 @@ impl Args {
                 }
                 "--help-page" => {
                     args.help_page = true;
+                }
+                "--help-sub" => {
+                    // QA hook: open the Help page on the
+                    // named sub-page (screenshots). Unknown
+                    // keys are ignored, like every QA hook.
+                    if let Some(v) = argv.get(i + 1) {
+                        args.help_sub = help_sub_key(v);
+                    }
                 }
                 "--privacy-page" => {
                     // QA hook: open Settings > Privacy on the
