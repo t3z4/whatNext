@@ -975,7 +975,7 @@ impl App {
                 egui::Area::new(egui::Id::unique("qa_row_menu"))
                     .order(egui::Order::Foreground)
                     .fixed_pos(Pos2::new(84.0, 236.0))
-                    .show(root.ctx(), |ui| {
+                    .show(ui.ctx(), |ui| {
                         crate::theme::popup_frame(t).show(ui, |ui| {
                             ui.set_width(220.0);
                             row_context_menu(ui, &chat, &row_action, t);
@@ -1156,8 +1156,7 @@ fn row_context_menu(
     t: Tokens,
 ) {
     ui.set_min_width(ROW_MENU_MIN_W);
-    if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("conversation.view_profile"))
-        .clicked()
+    if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("conversation.view_profile")).clicked()
     {
         row_action.set(Some((chat.id, RowPick::ViewProfile)));
         ui.close();
