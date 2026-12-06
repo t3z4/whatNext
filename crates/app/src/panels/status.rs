@@ -2770,7 +2770,17 @@ impl App {
                 advance = true;
             }
         }
-        if !paused && !advance {
+        // The advance frame still wakes the loop: without a
+        // repaint request here the next item never paints and
+        // its timer never starts, so a run that reaches its
+        // first advance freezes on the finished item instead
+        // of walking on (the timer stalled live at its first
+        // advance for exactly this reason). The clamp floors
+        // the wake at 50 ms, so an advance wakes almost at
+        // once while a mid-item frame wakes at the item end.
+        // A pause asks for nothing: the pause lift itself
+        // schedules the next frame.
+        if !paused {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(
                 (seconds - elapsed).clamp(0.05, seconds),
             ));
@@ -4032,6 +4042,55 @@ mod tests {
         drive(&mut app, 12.0);
         drive(&mut app, 12.05);
         assert!(app.panels.updates.viewer.is_none(), "past the last item, the viewer closed");
+    }
+
+    /// The timer advances on repaint requests alone, the
+    /// way a real event loop wakes: frames run only when the
+    /// context asked for one, and the run still closes on its
+    /// own. This catches a timer that advances only when the
+    /// harness drives frames by hand: without a repaint
+    /// request on the advance frame, the loop stalls with
+    /// the run still open.
+    #[test]
+    fn viewer_timer_advances_on_repaint_requests_alone() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.apply_status_received(status("s1", SARAH, "Sarah", "one", 1_700_000_000, false));
+        app.apply_status_received(status("s2", SARAH, "Sarah", "two", 1_700_000_100, false));
+        app.open_status_viewer(Some(SARAH.to_owned()), false, 0);
+        let mut time = 0.05f64;
+        let mut frames = 0;
+        while time < 30.0 && frames < 10_000 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1180.0, 760.0))),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ctx| {
+                app.draw_status_viewer(ctx);
+            });
+            out.textures_delta.clear();
+            frames += 1;
+            if app.panels.updates.viewer.is_none() {
+                break;
+            }
+            let delay = out
+                .viewport_output
+                .values()
+                .map(|viewport| viewport.repaint_delay)
+                .min()
+                .unwrap_or(std::time::Duration::MAX);
+            assert_ne!(
+                delay,
+                std::time::Duration::MAX,
+                "frame {frames} at {time:.2}s asked for no repaint, the live loop stalls here"
+            );
+            time += delay.as_secs_f64().max(0.016);
+        }
+        assert!(
+            app.panels.updates.viewer.is_none(),
+            "the run did not close on repaint requests alone after {frames} frames"
+        );
     }
 
     /// Every text a frame painted, recursively: the
