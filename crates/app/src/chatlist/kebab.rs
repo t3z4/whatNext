@@ -14,7 +14,6 @@ pub(crate) enum KebabPick {
     NewGroup,
     Starred,
     Labels,
-    MarkAllRead,
     LockApp,
     LogOut,
 }
@@ -34,11 +33,10 @@ pub(crate) enum KebabPick {
 /// app today, so none is drawn: a row that opens
 /// nothing is worse than its absence. The one business
 /// row with a real destination is Labels, drawn in its
-/// native slot (after Starred, before Mark all as read)
-/// only while the account is known to be a business
-/// account; until the own-profile answer lands the menu
-/// is the personal one, so a business row never shows
-/// on a guess.
+/// native slot (after Starred) only while the account
+/// is known to be a business account; until the
+/// own-profile answer lands the menu is the personal
+/// one, so a business row never shows on a guess.
 pub(crate) fn list_kebab(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -86,18 +84,6 @@ pub(crate) fn list_kebab(
                 .clicked()
             {
                 pick = KebabPick::Labels;
-                ui.close();
-            }
-            if crate::widgets::menu_item_icon(
-                ui,
-                t,
-                Some(crate::icons::Icon::DoneAll),
-                &crate::i18n::t("chats.mark_all_read"),
-                None,
-            )
-            .clicked()
-            {
-                pick = KebabPick::MarkAllRead;
                 ui.close();
             }
             // The separator above the account group, where

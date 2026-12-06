@@ -109,10 +109,10 @@ impl App {
         // (kebab, new chat), the reference client's
         // construction. The kebab carries the native
         // chat-list menu (New group, Starred messages,
-        // Select chats, Mark all as read, App lock,
-        // Log out); Select chats is the one member not
-        // drawn, because this client has no chat-list
-        // multi-select mode for it to enter. No profile
+        // Select chats, App lock, Log out); Select chats
+        // is the one member not drawn, because this
+        // client has no chat-list multi-select mode for
+        // it to enter. No profile
         // avatar here: the rail's bottom avatar is the
         // single profile entry (owner's ruling: a second
         // one above the search was redundant).
@@ -210,9 +210,6 @@ impl App {
                     // The labels entry row's own
                     // destination: the labels panel.
                     self.shell.screen = crate::state::Screen::Labels;
-                }
-                kebab::KebabPick::MarkAllRead => {
-                    crate::live::readmarks::mark_all_chats_read(self);
                 }
                 kebab::KebabPick::LockApp => {
                     if self.session.lock_code.is_some() {
