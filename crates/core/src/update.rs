@@ -690,6 +690,40 @@ mod tests {
     }
 
     #[test]
+    fn version_eq_agrees_with_cmp() {
+        let a = Version::parse("1.0.0-01").unwrap();
+        let b = Version::parse("1.0.0-1").unwrap();
+        assert_eq!(a.cmp(&b), Ordering::Equal);
+        assert_eq!(a, b, "Eq and Ord disagree");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn swap_binary_keeps_a_0600_staged_file_from_becoming_world_readable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!(
+            "whatNext-update-mode-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let current = dir.join("whatNext");
+        let staged = dir.join("download").join("whatNext-linux-x86_64");
+        std::fs::create_dir_all(staged.parent().unwrap()).unwrap();
+        std::fs::write(&current, b"old binary").unwrap();
+        std::fs::write(&staged, b"new binary").unwrap();
+        std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+        swap_binary(&current, &staged).unwrap();
+
+        let mode = std::fs::metadata(&current).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600 | 0o111, "staged 0600 file must gain only execute bits");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn sums_parser_skips_lines_that_would_split_mid_character() {
         // 63 ASCII bytes followed by a 2-byte character: byte 64
         // falls inside the character, where `split_at` panicked.
