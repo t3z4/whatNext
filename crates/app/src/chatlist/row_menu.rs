@@ -213,7 +213,7 @@ fn row_context_menu(
         ui,
         t,
         Icon::Delete,
-        &crate::i18n::t("chat.clear_title"),
+        &crate::i18n::t("chat.clear_menu"),
         true,
     )
     .clicked()
@@ -224,7 +224,7 @@ fn row_context_menu(
         ui,
         t,
         Icon::Delete,
-        &crate::i18n::t("chat.delete_title"),
+        &crate::i18n::t("chat.delete_menu"),
         true,
     )
     .clicked()
