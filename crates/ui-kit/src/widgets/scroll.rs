@@ -248,8 +248,7 @@ fn show_at_right_edge<R>(
     let avail = ui.available_rect_before_wrap();
     let mut wide = avail;
     wide.max.x += right_inset;
-    let mut child =
-        ui.new_child(egui::UiBuilder::new().max_rect(wide).layout(*ui.layout()));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(wide).layout(*ui.layout()));
     let out = show(&mut child);
     let mut placed = child.min_rect();
     placed.max.x = avail.max.x;
@@ -265,11 +264,7 @@ fn inset_right<R>(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui) -> R) 
 }
 
 /// [`inset_right`] with the margin named by the caller.
-fn inset_right_by<R>(
-    ui: &mut egui::Ui,
-    right: i8,
-    contents: impl FnOnce(&mut egui::Ui) -> R,
-) -> R {
+fn inset_right_by<R>(ui: &mut egui::Ui, right: i8, contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::new()
         .inner_margin(egui::Margin { right, ..Default::default() })
         .show(ui, contents)
@@ -290,8 +285,7 @@ fn inset_right_f32<R>(
     let avail = ui.available_rect_before_wrap();
     let mut inner = avail;
     inner.max.x -= inset;
-    let mut child =
-        ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(*ui.layout()));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(*ui.layout()));
     let out = contents(&mut child);
     let mut placed = child.min_rect();
     placed.max.x = avail.max.x;
