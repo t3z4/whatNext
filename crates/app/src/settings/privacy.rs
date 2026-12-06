@@ -263,8 +263,7 @@ impl App {
                 // block. The row closes the page, so the
                 // air lands in the page's bottom padding.
                 ui.add_space(
-                    (height
-                        - label_block_height(ui, &title, &format!("{desc} {learn}"), label_w))
+                    (height - label_block_height(ui, &title, &format!("{desc} {learn}"), label_w))
                         / 2.0,
                 );
                 ui.vertical(|ui| {

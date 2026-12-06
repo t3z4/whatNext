@@ -1312,12 +1312,8 @@ fn paint_label_column(
     let block_h = label_block_height(ui, title, desc, label_w);
     let top = rect.center().y - block_h / 2.0;
     let painter = ui.painter();
-    let title_galley = painter.layout(
-        title.to_owned(),
-        FontId::proportional(16.0),
-        rgb(t.text_primary),
-        label_w,
-    );
+    let title_galley =
+        painter.layout(title.to_owned(), FontId::proportional(16.0), rgb(t.text_primary), label_w);
     let title_h = title_galley.size().y;
     painter.galley(Pos2::new(rect.left(), top), title_galley, rgb(t.text_primary));
     if !desc.is_empty() {
@@ -1501,14 +1497,9 @@ pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
         // shortcut entries are not a page: their tab names
         // the dialog a search jump opens, so it is not
         // listed here.
-        "Settings" => vec![
-            "Appearance",
-            "Chats",
-            "Notifications",
-            "Privacy & Security",
-            "Help",
-            "About",
-        ],
+        "Settings" => {
+            vec!["Appearance", "Chats", "Notifications", "Privacy & Security", "Help", "About"]
+        }
         _ => vec![],
     }
 }
@@ -1825,10 +1816,7 @@ mod tests {
         // No two rows share a tab, so a selected state names
         // exactly one row.
         let ids: Vec<&str> = SETTINGS_PANEL_ROWS.iter().map(|r| r.id).collect();
-        assert_eq!(
-            ids,
-            ["profile", "privacy", "chats", "notifications", "shortcuts", "help"]
-        );
+        assert_eq!(ids, ["profile", "privacy", "chats", "notifications", "shortcuts", "help"]);
         let tabs: Vec<Option<&str>> = SETTINGS_PANEL_ROWS.iter().map(|r| r.tab).collect();
         assert_eq!(
             tabs,
