@@ -491,7 +491,12 @@ mod tests {
         let notifications = include_str!("settings/notifications.rs");
         let account = include_str!("settings/account.rs");
         let update = include_str!("update.rs");
-        let pages = [notifications, account, update];
+        // Whitespace is stripped before the reference check, so
+        // a lookup rustfmt wraps across lines still counts.
+        let pages: Vec<String> = [notifications, account, update]
+            .iter()
+            .map(|page| page.chars().filter(|c| !c.is_whitespace()).collect())
+            .collect();
         for key in NEW_KEYS.split_whitespace().chain(WIRED_KEYS.iter().copied()) {
             let en = en_map().get(key).unwrap_or_else(|| panic!("{key} missing from en"));
             let id = id_map().get(key).unwrap_or_else(|| panic!("{key} missing from id"));

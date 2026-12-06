@@ -195,10 +195,9 @@ impl From<UpdateError> for UpdateFailure {
                 UpdateErrorKind::SizeMismatch,
                 crate::i18n::t("about_page.failure_size_mismatch"),
             ),
-            UpdateError::Io(_) => Self::new(
-                UpdateErrorKind::Io,
-                crate::i18n::t("about_page.failure_file_operation"),
-            ),
+            UpdateError::Io(_) => {
+                Self::new(UpdateErrorKind::Io, crate::i18n::t("about_page.failure_file_operation"))
+            }
         }
     }
 }
@@ -460,9 +459,8 @@ impl App {
         match std::process::Command::new(&target).spawn() {
             Ok(_) => std::process::exit(0),
             Err(_) => {
-                self.shell.notice = Some(Notice::error(crate::i18n::t(
-                    "about_page.failure_restart_failed",
-                )));
+                self.shell.notice =
+                    Some(Notice::error(crate::i18n::t("about_page.failure_restart_failed")));
             }
         }
     }
