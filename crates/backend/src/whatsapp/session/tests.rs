@@ -1,4 +1,4 @@
-use super::super::send_queue::run_send_isolated;
+use super::super::send_queue::{empty_media_failure, run_send_isolated};
 use super::super::session_helpers::logout_problem;
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -330,6 +330,24 @@ fn fail_queued_sends_emits_nothing_for_id_less_send_alone() {
     };
     fail_queued_sends(&sink, vec![without_id]);
     assert!(rx.try_recv().is_err(), "no failure event for an id-less send");
+}
+
+/// An empty media file fails its own send by name: the
+/// event is the typed `MessageSendFailed` carrying the
+/// send's ID and a Rejected failure, never the generic
+/// `Error` event (which the app cannot attribute to this
+/// send and which disturbs unrelated pending echoes).
+#[test]
+fn empty_media_failure_names_the_send() {
+    match empty_media_failure("a@x", "id-1") {
+        BackendEvent::MessageSendFailed { chat_jid, message_id, failure } => {
+            assert_eq!(chat_jid, "a@x");
+            assert_eq!(message_id, "id-1");
+            assert_eq!(failure.kind, crate::SendFailureKind::Rejected);
+            assert_eq!(failure.stage, crate::SendFailureStage::Other);
+        }
+        other => panic!("expected MessageSendFailed, got {other:?}"),
+    }
 }
 
 /// The drain's panic isolation: a panicking send future is

@@ -2216,8 +2216,22 @@ pub(super) fn try_handle_messages(
                     .push(format!("send_media:{chat_jid}:{kind:?}:{}", data.len()));
             }
             if data.is_empty() {
-                ctx.events.emit(BackendEvent::Error {
-                    message: "That media file is empty, nothing was sent.".to_owned(),
+                // The real backend answers a refused send
+                // with the structured event naming the send,
+                // never a worded Error, so the fake does the
+                // same; an id-less send is failed under the
+                // ID the fake would have sent it with.
+                let id = send_id.unwrap_or_else(|| {
+                    ctx.sent_counter += 1;
+                    format!("fake-media-{}", ctx.sent_counter)
+                });
+                ctx.events.emit(BackendEvent::MessageSendFailed {
+                    chat_jid: chat_jid.clone(),
+                    message_id: id,
+                    failure: crate::SendFailure {
+                        kind: crate::SendFailureKind::Rejected,
+                        stage: crate::SendFailureStage::Other,
+                    },
                 });
                 return Ok(ArmFlow::Continue);
             }
