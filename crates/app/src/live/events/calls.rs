@@ -224,7 +224,12 @@ pub(super) fn try_apply(
 /// same point the archived chats load; the loaded call IDs
 /// seed the recorded set, so a call the archive already holds
 /// (a missed call replayed again on a later reconnect) is
-/// never entered twice.
+/// never entered twice. The load merges with the live list
+/// instead of replacing it, the same discipline the archive
+/// apply finish uses: an entry recorded in memory that no
+/// archive row backs would otherwise vanish here while its
+/// call ID stays in the recorded set, unrecoverable for the
+/// rest of the session.
 pub(super) fn load_call_history(app: &mut App) {
     let records = app
         .session
@@ -236,7 +241,27 @@ pub(super) fn load_call_history(app: &mut App) {
         for record in &records {
             app.calls.recorded_ids.insert(record.call_id.clone());
         }
-        app.calls.live_entries = records.iter().map(to_call_entry).collect();
+        // A live entry is the archived record of its call
+        // under either of the call's two entry IDs: the
+        // archive row ID once the record landed, or the
+        // synthetic ID derived from the call ID that
+        // `record_call` gave it while no row backed it. Both
+        // name the archived call, so neither survives as a
+        // second entry beside the archived one.
+        let archived_entry_ids: std::collections::HashSet<u64> = records
+            .iter()
+            .flat_map(|record| [record.id, jid_id(&record.call_id)])
+            .collect();
+        let mut entries: Vec<core::model::CallEntry> =
+            records.iter().map(to_call_entry).collect();
+        entries.extend(
+            app.calls
+                .live_entries
+                .iter()
+                .filter(|entry| !archived_entry_ids.contains(&entry.id))
+                .cloned(),
+        );
+        app.calls.live_entries = entries;
     }
 }
 
