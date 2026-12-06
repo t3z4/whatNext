@@ -11,7 +11,7 @@
 
 use crate::state::{App, CodeError, CodePrompt};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5};
-use eframe::egui::{self, Align2, Margin, RichText, Vec2};
+use eframe::egui::{self, Align2, RichText, Vec2};
 
 impl App {
     /// The code prompt modal: a centered glass card over the
@@ -53,17 +53,9 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;
         }
-        egui::Area::new(egui::Id::unique("code_prompt_dim"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(egui::Pos2::ZERO)
-            .show(ctx, |ui| {
-                let screen = ui.ctx().content_rect();
-                let resp = ui.allocate_rect(screen, egui::Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(p));
-                if resp.clicked() && !exiting {
-                    cancel = true;
-                }
-            });
+        if crate::widgets::dialog_backdrop(ctx, "code_prompt", t, p) && !exiting {
+            cancel = true;
+        }
         egui::Area::new(egui::Id::unique("code_prompt"))
             .pivot(Align2::CENTER_CENTER)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -72,11 +64,9 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                let frame = crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL)
-                    .inner_margin(Margin::symmetric(12, 10))
-                    .fill(crate::theme::popup_fill(t));
+                let frame = crate::widgets::dialog_frame(t);
                 frame.show(ui, |ui| {
-                    ui.set_width(320.0);
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
                         let (title, body) = if create {
                             (
@@ -111,7 +101,7 @@ impl App {
                                 ui,
                                 t,
                                 &crate::i18n::t("common.cancel"),
-                                crate::widgets::Btn::Secondary,
+                                crate::widgets::Btn::Quiet,
                             )
                             .clicked()
                             {

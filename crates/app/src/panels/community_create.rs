@@ -15,7 +15,7 @@
 //! whatsapp-rust); demo mode creates locally and honestly.
 
 use crate::state::{App, Notice};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_6};
 use core::model::{Chat, ChatKind, Community};
 use core::theme::Tokens;
 use eframe::egui::{self, Pos2, RichText, Sense, Vec2};
@@ -277,12 +277,7 @@ fn create_community_form(
     let mut create = false;
     let mut closed = false;
     let mut pick = false;
-    ui.label(
-        RichText::new(crate::i18n::t("community.new"))
-            .size(15.0)
-            .strong()
-            .color(rgb(t.text_primary)),
-    );
+    crate::widgets::dialog_title(ui, &crate::i18n::t("community.new"));
     ui.add_space(SP_2);
     if with_backend {
         if create_community_photo_step(app, ui, t) {
@@ -295,7 +290,7 @@ fn create_community_form(
             .size(12.0)
             .color(rgb(t.text_secondary)),
     );
-    crate::widgets::text_field(ui, t, &mut app.panels.community_create_name, "", 360.0);
+    crate::widgets::text_field(ui, t, &mut app.panels.community_create_name, "", crate::widgets::dialog_content_width(ui.ctx()));
     ui.add_space(SP_1_5);
     ui.label(
         RichText::new(crate::i18n::t("community.description_label"))
@@ -307,7 +302,7 @@ fn create_community_form(
         t,
         &mut app.panels.community_create_description,
         "",
-        360.0,
+        crate::widgets::dialog_content_width(ui.ctx()),
         3,
     );
     ui.add_space(SP_2);
@@ -323,28 +318,25 @@ fn create_community_form(
         ui.add_space(SP_1);
         ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
     }
-    ui.add_space(SP_2);
+    ui.add_space(SP_6);
     ui.horizontal(|ui| {
-        if crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("common.cancel"),
-            crate::widgets::Btn::Secondary,
-        )
-        .clicked()
+        if crate::widgets::button(ui, t, &crate::i18n::t("common.cancel"), crate::widgets::Btn::Quiet)
+            .clicked()
         {
             closed = true;
         }
-        if crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("community.create"),
-            crate::widgets::Btn::Primary,
-        )
-        .clicked()
-        {
-            create = true;
-        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("community.create"),
+                crate::widgets::Btn::Primary,
+            )
+            .clicked()
+            {
+                create = true;
+            }
+        });
     });
     (create, closed, pick)
 }
@@ -374,6 +366,12 @@ pub(crate) fn draw_create_community_dialog(app: &mut App, ctx: &egui::Context) {
     let mut create = false;
     let mut close = false;
     let mut pick_photo = false;
+    if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        close = true;
+    }
+    if crate::widgets::dialog_backdrop(ctx, "create_community", t, p) && !exiting {
+        close = true;
+    }
     egui::Area::new(egui::Id::unique("create_community"))
         .pivot(egui::Align2::CENTER_CENTER)
         .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
@@ -382,14 +380,13 @@ pub(crate) fn draw_create_community_dialog(app: &mut App, ctx: &egui::Context) {
             if p < 0.999 {
                 ui.set_opacity(p);
             }
-            let frame = crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL)
-                .inner_margin(egui::Margin::symmetric(16, 14));
+            let frame = crate::widgets::dialog_frame(t);
             let _inner = frame.show(ui, |ui| {
-                ui.set_width(360.0);
+                ui.set_width(crate::widgets::dialog_content_width(ctx));
                 ui.add_enabled_ui(!exiting, |ui| {
                     let (c, cl, pp) = create_community_form(app, ui, t, with_backend);
                     create = c;
-                    close = cl;
+                    close |= cl;
                     pick_photo = pp;
                 });
             });

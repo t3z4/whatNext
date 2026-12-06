@@ -292,6 +292,12 @@ impl App {
         };
         let mut send = false;
         let mut cancel = false;
+        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            cancel = true;
+        }
+        if crate::widgets::dialog_backdrop(ctx, "poll_builder", t, menu_p) && !exiting {
+            cancel = true;
+        }
         egui::Area::new(egui::Id::unique("poll_builder"))
             .pivot(Align2::CENTER_CENTER)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -300,11 +306,10 @@ impl App {
                 if menu_p < 0.999 {
                     ui.set_opacity(menu_p);
                 }
-                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
-                    ui.set_width(300.0);
-                    ui.label(
-                        RichText::new(crate::i18n::t("poll.create_title")).size(15.0).strong(),
-                    );
+                show_popup(self.dialog_frame(), self.shell.tokens, ui, |ui| {
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
+                    crate::widgets::dialog_title(ui, &crate::i18n::t("poll.create_title"));
+                    ui.add_space(SP_2);
                     let draft = if exiting {
                         exit_draft.as_mut()
                     } else {
@@ -313,28 +318,15 @@ impl App {
                     if let Some(draft) = draft {
                         poll_builder_fields(ui, t, draft);
                     }
-                    ui.horizontal(|ui| {
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("common.cancel"),
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            cancel = true;
-                        }
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("poll.send"),
-                            crate::widgets::Btn::Primary,
-                        )
-                        .clicked()
-                        {
-                            send = true;
-                        }
-                    });
+                    let (c, s) = crate::widgets::dialog_actions(
+                        ui,
+                        t,
+                        &crate::i18n::t("common.cancel"),
+                        &crate::i18n::t("poll.send"),
+                        crate::widgets::Btn::Primary,
+                    );
+                    cancel |= c;
+                    send |= s;
                 });
             });
         crate::anim::popup_transform(

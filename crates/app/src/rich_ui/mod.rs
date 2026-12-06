@@ -772,7 +772,9 @@ impl App {
     }
 
     /// The attach-menu location form: place name plus editable
-    /// coordinates, centered like the poll builder it sits next to.
+    /// coordinates, on the shared dialog shell (tinted scrim,
+    /// dialog frame, dialog title and action row) like every
+    /// centered dialog.
     fn draw_location_dialog(&mut self, ctx: &egui::Context) {
         let open = self.conversation.composer.location_draft.is_some();
         let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open, self.settings.motion)
@@ -780,23 +782,29 @@ impl App {
             return;
         };
         let t = self.shell.tokens;
+        if open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.conversation.composer.location_draft = None;
+        }
+        if crate::widgets::dialog_backdrop(ctx, "location_dialog", t, p) && open {
+            self.conversation.composer.location_draft = None;
+        }
+        let mut cancel = false;
+        let mut send = false;
         egui::Area::new(egui::Id::unique("location_dialog"))
-            .anchor(Align2::CENTER_CENTER, Vec2::new(0.0, -40.0))
+            .pivot(Align2::CENTER_CENTER)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                show_popup(self.popup_frame(), t, ui, |ui| {
-                    ui.set_width(280.0);
+                show_popup(self.dialog_frame(), t, ui, |ui| {
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
                     let Some(draft) = self.conversation.composer.location_draft.as_mut() else {
                         return;
                     };
-                    ui.label(
-                        RichText::new(crate::i18n::t("attach.location"))
-                            .font(crate::theme::semibold(15.0)),
-                    );
-                    ui.add_space(SP_1_5);
+                    crate::widgets::dialog_title(ui, &crate::i18n::t("attach.location"));
+                    ui.add_space(SP_2);
                     ui.label(
                         RichText::new(crate::i18n::t("attach.location_name"))
                             .font(crate::theme::medium(12.0)),
@@ -826,31 +834,23 @@ impl App {
                             crate::widgets::text_field(ui, t, &mut draft.longitude, "106.8", half);
                         });
                     });
-                    ui.add_space(SP_2);
-                    ui.horizontal(|ui| {
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("common.cancel"),
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            self.conversation.composer.location_draft = None;
-                        }
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("attach.location_send"),
-                            crate::widgets::Btn::Primary,
-                        )
-                        .clicked()
-                        {
-                            self.send_location_draft();
-                        }
-                    });
+                    let (c, s) = crate::widgets::dialog_actions(
+                        ui,
+                        t,
+                        &crate::i18n::t("common.cancel"),
+                        &crate::i18n::t("attach.location_send"),
+                        crate::widgets::Btn::Primary,
+                    );
+                    cancel |= c;
+                    send |= s;
                 });
             });
+        if cancel {
+            self.conversation.composer.location_draft = None;
+        }
+        if send {
+            self.send_location_draft();
+        }
     }
 
     /// The attach menu's contact picker (design standard
@@ -893,21 +893,22 @@ impl App {
             })
             .collect();
         let mut picked: Option<(String, String)> = None;
+        if crate::widgets::dialog_backdrop(ctx, "contact_picker", t, p) && !exiting {
+            self.panels.contact_picker_open = false;
+        }
         egui::Area::new(egui::Id::unique("contact_picker"))
-            .anchor(Align2::CENTER_CENTER, Vec2::new(0.0, -40.0))
+            .pivot(Align2::CENTER_CENTER)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                show_popup(self.popup_frame(), t, ui, |ui| {
-                    ui.set_width(280.0);
+                show_popup(self.dialog_frame(), t, ui, |ui| {
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
-                        ui.label(
-                            RichText::new(crate::i18n::t("attach.contact"))
-                                .font(crate::theme::semibold(15.0)),
-                        );
-                        ui.add_space(SP_1_5);
+                        crate::widgets::dialog_title(ui, &crate::i18n::t("attach.contact"));
+                        ui.add_space(SP_2);
                         if contacts.is_empty() {
                             ui.label(
                                 RichText::new(crate::i18n::t("attach.contact_empty"))
@@ -927,17 +928,6 @@ impl App {
                             {
                                 picked = Some((name.clone(), phone.clone()));
                             }
-                        }
-                        ui.add_space(SP_1_5);
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("common.cancel"),
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            self.panels.contact_picker_open = false;
                         }
                     });
                 });
@@ -1122,7 +1112,7 @@ impl App {
                 // whole dialog 400 pt, the native dialog class.
                 let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
                 show_popup(frame, t, ui, |ui| {
-                    ui.set_width(352.0);
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
                         ui.label(RichText::new(&title).size(20.0).strong());
                         if !body.is_empty() {
@@ -1302,6 +1292,13 @@ impl App {
         // The one shared frame lives in theme.rs so dialogs
         // outside this module frame identically.
         crate::theme::popup_frame(self.shell.tokens)
+    }
+
+    fn dialog_frame(&self) -> egui::Frame {
+        // The centered-dialog frame (ui-kit widgets::dialog):
+        // the WDS dialog radius and padding, for the centered
+        // modals that are dialogs, not menus or popovers.
+        crate::widgets::dialog_frame(self.shell.tokens)
     }
 }
 
