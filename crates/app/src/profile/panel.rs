@@ -359,12 +359,12 @@ impl App {
             }
             ProfileKind::Ai => crate::i18n::t("profile.meta_ai_line"),
             // Native prints the contact's number centered
-            // under the name; presence stays in the
-            // conversation header, where it belongs. Demo
-            // chats carry no address, so their line stays the
-            // header line (the fixture's status text).
+            // under the name: the real number, resolved via
+            // the LID-to-phone mapping for LID chats; a raw
+            // LID never prints as a number.
             ProfileKind::User => match &user_id_line {
-                Some(jid) => super::identity::format_phone_number(jid),
+                Some(jid) => super::identity::contact_number_line(self, jid)
+                    .unwrap_or_else(|| self.header_subtitle(&chat)),
                 None => self.header_subtitle(&chat),
             },
         };

@@ -82,13 +82,94 @@ pub(super) fn username_line(ui: &mut egui::Ui, t: Tokens, username: &str) {
     });
 }
 
-/// The display form of a contact's phone number: the user
-/// part of their live JID with the international prefix.
-pub(super) fn format_phone_number(jid: &str) -> String {
-    let number = jid.split(['@', ':']).next().unwrap_or(jid);
-    if number.starts_with('+') || !number.chars().all(|c| c.is_ascii_digit()) {
-        number.to_owned()
-    } else {
-        format!("+{number}")
+/// The number line the contact info header prints under
+/// the name: the contact's real phone number, resolved, or
+/// no line at all. A phone-addressed chat shows its own
+/// number (when the user part is a plausible subscriber
+/// number; a system address has no number to show). A
+/// LID-addressed chat resolves through the identities the
+/// app already holds: the fetched public identity's
+/// phone-number form first (the backend's user-info answer
+/// discloses it), then the saved-contact phone form. A LID's
+/// own digits are never printed as a number: an unresolved
+/// LID shows no line rather than a fake one.
+pub(super) fn contact_number_line(app: &App, jid: &str) -> Option<String> {
+    fn user_of(j: &str) -> &str {
+        j.split(['@', ':']).next().unwrap_or(j)
+    }
+    if jid.ends_with("@s.whatsapp.net") {
+        let user = user_of(jid);
+        return crate::live::is_plausible_phone_user(user).then(|| format!("+{user}"));
+    }
+    if jid.ends_with("@lid") {
+        if let Some(pn) =
+            app.session.contact_info.get(jid).and_then(|info| info.pn_jid.as_deref())
+        {
+            let user = user_of(pn);
+            if crate::live::is_plausible_phone_user(user) {
+                return Some(format!("+{user}"));
+            }
+        }
+        let digits = app.contact_phone_form(jid);
+        if crate::live::is_plausible_phone_user(&digits) {
+            return Some(format!("+{digits}"));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_app() -> App {
+        let ctx = egui::Context::default();
+        App::new(crate::state::Args::for_test(), &ctx)
+    }
+
+    /// A phone-addressed contact's number line is its own
+    /// number; a system address has no number line at all.
+    #[test]
+    fn number_line_for_phone_and_system_chats() {
+        let app = test_app();
+        assert_eq!(
+            contact_number_line(&app, "6281234567890@s.whatsapp.net"),
+            Some("+6281234567890".to_owned())
+        );
+        assert_eq!(contact_number_line(&app, "0@s.whatsapp.net"), None);
+    }
+
+    /// The owner's filed defect: the contact info header
+    /// printed his own LID (`+27170734866654`) as if it were
+    /// his number. A LID's digits are never the number line.
+    #[test]
+    fn lid_digits_are_never_the_number_line() {
+        let app = test_app();
+        assert_eq!(contact_number_line(&app, "27170734866654@lid"), None);
+    }
+
+    /// When the fetched public identity discloses the
+    /// person's phone-number form, the LID-addressed chat's
+    /// number line is that real number.
+    #[test]
+    fn lid_resolves_through_the_fetched_identity() {
+        let mut app = test_app();
+        app.session.contact_info.insert(
+            "27170734866654@lid".to_owned(),
+            backend::ContactUserInfo {
+                jid: "27170734866654@lid".to_owned(),
+                pn_jid: Some("6281234567890@s.whatsapp.net".to_owned()),
+                lid: None,
+                about: None,
+                picture_id: None,
+                is_business: false,
+                verified_name: None,
+                username: None,
+            },
+        );
+        assert_eq!(
+            contact_number_line(&app, "27170734866654@lid"),
+            Some("+6281234567890".to_owned())
+        );
     }
 }
