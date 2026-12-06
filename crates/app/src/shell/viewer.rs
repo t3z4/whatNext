@@ -522,7 +522,6 @@ impl App {
             // exactly once per chosen target).
             self.close_photo_viewer(id, view_once);
             self.conversation.forward_from = Some(id);
-            self.conversation.forward_source_chat = None;
         }
         if info_clicked && !exiting {
             self.close_photo_viewer(id, view_once);
