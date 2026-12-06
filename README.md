@@ -41,12 +41,12 @@ sudo dnf install ./whatNext-linux-x86_64.rpm
 ### Linux (Debian and Ubuntu)
 
 Download the `.deb` for the release, for example
-`whatnext_0.3.0_amd64.deb`, from
+`whatnext_0.4.0_amd64.deb`, from
 [Releases](https://github.com/t3z4/whatNext/releases) and
 install it yourself:
 
 ```sh
-sudo apt install ./whatnext_0.3.0_amd64.deb
+sudo apt install ./whatnext_0.4.0_amd64.deb
 ```
 
 ### Windows

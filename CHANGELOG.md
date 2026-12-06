@@ -4,6 +4,14 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [0.4.0] - 2026-12-07
+
+### Fixed
+
+- Link preview settings no longer show a syncing error before pairing
+- Media gallery overlay no longer freezes the window on large archives
+- Rail and portrait bottom bar icons keep their outline style on hover
+
 ## [0.3.0] - 2026-12-06
 
 The first release of whatNext, an unofficial WhatsApp client
