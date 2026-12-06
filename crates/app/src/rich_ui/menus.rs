@@ -1164,93 +1164,150 @@ MenuChoice::ListPick { .. } => {
         }
     }
 
-    /// Draws the message-info surface into the conversation's
-    /// right dock slot (the slot `draw_conversation` reserves;
-    /// `draw_dock_content` routes here while an info target
-    /// stands). The anatomy is the native one: the message
-    /// preview at the top, then the per-person receipt
-    /// sections the receipt log supports. Sections derive
-    /// from `derive_info_sections`: a person row exists only
-    /// for a receipt entry that named its actor (or, in a
-    /// direct chat, the chat's one other person); actor-less
-    /// group receipts stay aggregate status lines, never
-    /// invented people.
-    /// Opens the message-info dock for a message: the dock
-    /// slot is taken over (the profile dock and the in-chat
-    /// search yield it, the same handover the search panel
-    /// performs) and the content latch is armed so the
-    /// closing glide keeps rendering this surface.
+    /// Opens the message-info popup for a message. The
+    /// popup is its own surface: it never takes the dock
+    /// slot (owner ruling, 7 Dec 2026: the info is minimal
+    /// and does not belong in the profile drawer), so the
+    /// profile dock and the in-chat search keep whatever
+    /// state they hold.
     pub(crate) fn open_message_info(&mut self, msg_id: u64) {
         self.conversation.message_info_id = Some(msg_id);
-        self.conversation.message_info_latch = Some(msg_id);
-        self.panels.profile_open = false;
-        self.close_chat_search();
     }
 
-    pub(crate) fn draw_message_info_dock(&mut self, ui: &mut egui::Ui, exiting: bool) {
+    /// Draws the message-info popup: a centred dialog over
+    /// the modal backdrop, the surface WA Web presents
+    /// Message info on. The anatomy is the native one: the
+    /// message itself at the top (a mini bubble carrying its
+    /// text and time), then the per-person receipt sections
+    /// the receipt log supports. Sections derive from
+    /// `derive_info_sections`: a person row exists only for
+    /// a receipt entry that named its actor (or, in a direct
+    /// chat, the chat's one other person); actor-less group
+    /// receipts stay aggregate status lines, never invented
+    /// people. Escape, the header X, or a click on the
+    /// backdrop closes it.
+    pub(crate) fn draw_message_info(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
-        let Some(msg_id) =
-            self.conversation.message_info_id.or(self.conversation.message_info_latch)
+        // Snapshot the message while the popup is open: the
+        // phase machine keeps drawing through the exit after
+        // the id clears, and by then the id alone no longer
+        // says which message the info was for.
+        if let Some(msg_id) = self.conversation.message_info_id {
+            if let Some(msg) =
+                self.conversation.conversation.iter().find(|m| m.id == msg_id).cloned()
+            {
+                ctx.data_mut(|d| d.insert_temp(egui::Id::unique("message_info_snap"), msg));
+            } else {
+                self.conversation.message_info_id = None;
+            }
+        }
+        let Some(p) = crate::anim::modal_phase(
+            ctx,
+            "message_info",
+            self.conversation.message_info_id.is_some(),
+            self.settings.motion,
+        ) else {
+            return;
+        };
+        let exiting = self.conversation.message_info_id.is_none();
+        let Some(msg) = ctx.data(|d| d.get_temp::<Message>(egui::Id::unique("message_info_snap")))
         else {
             return;
         };
-        let Some(msg) =
-            self.conversation.conversation.iter().find(|m| m.id == msg_id).cloned()
-        else {
-            self.conversation.message_info_id = None;
-            return;
-        };
+        let msg_id = msg.id;
         let mut close = false;
-        if !exiting && ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
-        ui.horizontal(|ui| {
-            if crate::widgets::icon_button(
-                ui,
-                t,
-                crate::icons::Icon::X,
-                28.0,
-                &crate::i18n::t("common.close"),
-                None,
-            )
-            .clicked()
-                && !exiting
-            {
-                close = true;
-            }
-            ui.add_space(SP_2);
-            ui.label(
-                RichText::new(crate::i18n::t("menu.message_info"))
-                    .font(crate::theme::semibold(15.0))
-                    .color(rgb(t.text_primary)),
-            );
+        egui::Area::new(egui::Id::unique("message_info_dim"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::Pos2::ZERO)
+            .show(ctx, |ui| {
+                let screen = ui.ctx().content_rect();
+                let resp = ui.allocate_rect(screen, egui::Sense::click());
+                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_backdrop(t, p));
+                if resp.clicked() && !exiting {
+                    close = true;
+                }
+            });
+        let entries = self.session.receipt_log.get(&msg_id).cloned().unwrap_or_default();
+        let chat = self.chatlist.chats.iter().find(|c| c.id == self.chatlist.selected_chat);
+        let kind = chat.map_or(core::model::ChatKind::Dm, |c| c.kind);
+        let peer_label = chat.map(|c| c.title.clone());
+        let known = if self.session.live.is_some() {
+            self.known_person_names()
+        } else {
+            std::collections::HashMap::new()
+        };
+        let sections = derive_info_sections(&entries, kind, peer_label.as_deref(), |actor| {
+            crate::live::resolve_person_label("", actor, &known).0
         });
-        ui.add_space(SP_2);
-        // The message preview: the bubble's own summary line
-        // for the message, with its time, the way the native
-        // panel heads the info with the message itself.
-        ui.add_enabled_ui(!exiting, |ui| {
-            crate::widgets::show_scroll_area(ui, "message_info_scroll", egui::ScrollArea::vertical(), |ui| {
-                let preview = msg.preview_text();
-                ui.label(RichText::new(preview).size(13.0).color(rgb(t.text_primary)));
-                ui.label(RichText::new(msg.time.clone()).size(11.0).color(rgb(t.text_faint)));
-                ui.add_space(SP_2);
-                let entries = self.session.receipt_log.get(&msg_id).cloned().unwrap_or_default();
-                let chat = self.chatlist.chats.iter().find(|c| c.id == self.chatlist.selected_chat);
-                let kind = chat.map_or(core::model::ChatKind::Dm, |c| c.kind);
-                let peer_label = chat.map(|c| c.title.clone());
-                let known = if self.session.live.is_some() {
-                    self.known_person_names()
-                } else {
-                    std::collections::HashMap::new()
-                };
-                let sections = derive_info_sections(
-                    &entries,
-                    kind,
-                    peer_label.as_deref(),
-                    |actor| crate::live::resolve_person_label("", actor, &known).0,
-                );
-                let mut any_section = false;
+        egui::Area::new(egui::Id::unique("message_info"))
+            .pivot(Align2::CENTER_CENTER)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                if p < 0.999 {
+                    ui.set_opacity(p);
+                }
+                let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
+                show_popup(frame, t, ui, |ui| {
+                    ui.set_width(272.0);
+                    ui.add_enabled_ui(!exiting, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(crate::i18n::t("menu.message_info"))
+                                    .font(crate::theme::semibold(15.0))
+                                    .color(rgb(t.text_primary)),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if crate::widgets::icon_button(
+                                        ui,
+                                        t,
+                                        crate::icons::Icon::X,
+                                        24.0,
+                                        &crate::i18n::t("common.close"),
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        close = true;
+                                    }
+                                },
+                            );
+                        });
+                        ui.add_space(SP_2);
+                        // The message preview: the message
+                        // itself as a mini bubble, the way the
+                        // native popup heads the info with the
+                        // message it describes.
+                        egui::Frame::new()
+                            .fill(rgb(t.bubble_out))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(msg.preview_text())
+                                        .size(13.0)
+                                        .color(rgb(t.text_primary)),
+                                );
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                                    ui.label(
+                                        RichText::new(msg.time.clone())
+                                            .size(11.0)
+                                            .color(rgb(t.text_faint)),
+                                    );
+                                });
+                            });
+                        ui.add_space(SP_2);
+                        crate::widgets::show_scroll_area(
+                            ui,
+                            "message_info_scroll",
+                            egui::ScrollArea::vertical().max_height(300.0),
+                            |ui| {
+                                let mut any_section = false;
                 for (key, rows, icon, color) in [
                     ("menu.read_by", &sections.read_by, crate::icons::Icon::DoneAll, t.tick_read),
                     ("menu.played_by", &sections.played_by, crate::icons::Icon::Play, t.text_faint),
@@ -1327,8 +1384,11 @@ MenuChoice::ListPick { .. } => {
                             .color(rgb(t.text_faint)),
                     );
                 }
+                            },
+                        );
+                    });
+                });
             });
-        });
         if close {
             self.conversation.message_info_id = None;
         }
@@ -3136,27 +3196,38 @@ mod tests {
         );
     }
 
-    /// Opening search or the profile dock while message
-    /// info holds the dock slot clears the info id and its
-    /// latch, so the slot cannot stay trapped on message
-    /// info behind the new surface.
+    /// Opening search or the profile dock while the
+    /// message-info popup stands closes the popup, so it
+    /// cannot stay floating over the surface that took the
+    /// screen over.
     #[test]
-    fn search_and_profile_open_clear_the_message_info_latch() {
+    fn search_and_profile_open_clear_the_message_info_popup() {
         let ctx = egui::Context::default();
         let mut app = menu_app(&ctx);
         app.open_message_info(4242);
         assert_eq!(app.conversation.message_info_id, Some(4242));
-        assert_eq!(app.conversation.message_info_latch, Some(4242));
         app.open_chat_search();
         assert_eq!(app.conversation.message_info_id, None, "search clears the info id");
-        assert_eq!(app.conversation.message_info_latch, None, "search clears the info latch");
         assert!(app.conversation.chat_search.open, "the search panel is open");
 
         app.open_message_info(4242);
         app.open_profile_dock();
         assert_eq!(app.conversation.message_info_id, None, "profile clears the info id");
-        assert_eq!(app.conversation.message_info_latch, None, "profile clears the info latch");
         assert!(app.panels.profile_open, "the profile dock is open");
+    }
+
+    /// Opening message info is the popup's own act: it does
+    /// not take the dock slot over, so a profile dock that
+    /// stands open keeps standing (the popup floats over
+    /// the window and closes on its own chrome).
+    #[test]
+    fn opening_message_info_leaves_the_dock_alone() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.panels.profile_open = true;
+        app.open_message_info(4242);
+        assert_eq!(app.conversation.message_info_id, Some(4242));
+        assert!(app.panels.profile_open, "the profile dock is untouched");
     }
 
     /// The info sections derive only from identity the
@@ -3239,10 +3310,11 @@ mod tests {
         assert_eq!(sections.status.len(), 2, "channel receipts stay aggregate");
     }
 
-    /// The info dock paints the derived per-person section
-    /// for a receipt whose actor the log recorded.
+    /// The info popup paints the derived per-person section
+    /// for a receipt whose actor the log recorded, headed by
+    /// the message preview.
     #[test]
-    fn message_info_dock_paints_read_by_for_a_named_actor() {
+    fn message_info_popup_paints_read_by_for_a_named_actor() {
         let ctx = egui::Context::default();
         let mut app = menu_app(&ctx);
         let mut msg = Message::mine(4242, "see you at nine", "09:41");
@@ -3264,7 +3336,7 @@ mod tests {
             }],
         );
         app.open_message_info(4242);
-        let run_dock = |app: &mut App, time: f64| {
+        let run_popup = |app: &mut App, time: f64| {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -3273,19 +3345,12 @@ mod tests {
                 time: Some(time),
                 ..Default::default()
             };
-            let mut out = ctx.run_pass(input, |ctx| {
-                egui::Area::new(egui::Id::new("info_dock_test"))
-                    .fixed_pos(egui::Pos2::ZERO)
-                    .show(ctx, |ui| {
-                        ui.set_width(360.0);
-                        app.draw_message_info_dock(ui, false);
-                    });
-            });
+            let mut out = ctx.run_pass(input, |ctx| app.draw_message_info(ctx));
             out.textures_delta.clear();
             out
         };
-        let _ = run_dock(&mut app, 0.0);
-        let out = run_dock(&mut app, 0.05);
+        let _ = run_popup(&mut app, 0.0);
+        let out = run_popup(&mut app, 0.05);
         assert!(
             label_centre(&out, "Read by").is_some(),
             "the Read by section painted; painted texts: {:?}",
@@ -3301,7 +3366,7 @@ mod tests {
             label_centre(&out, "+6281234567890").is_some(),
             "the actor's row painted under it"
         );
-        assert!(label_centre(&out, "see you at nine").is_some(), "the message preview heads the dock");
+        assert!(label_centre(&out, "see you at nine").is_some(), "the message preview heads the popup");
     }
 
     /// Copy text is a text-message action: a media message's

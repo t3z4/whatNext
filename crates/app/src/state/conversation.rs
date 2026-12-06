@@ -204,16 +204,10 @@ pub(crate) struct ConversationState {
     pub(crate) pending_chat_deletes: std::collections::HashSet<u64>,
     /// Media picker state: the emoji, GIF and sticker panel, its drafts and results, decoded textures and in-flight workers.
     pub(crate) picker: PickerState,
-    /// Message whose info popover is open, if any.
+    /// Message whose info popup is open, if any. The popup
+    /// is a centred dialog over the conversation, never the
+    /// dock slot (owner ruling, 7 Dec 2026).
     pub(crate) message_info_id: Option<u64>,
-    /// The message info dock's content latch: the info
-    /// target as the dock slot last held it, kept while the
-    /// slot glides shut after `message_info_id` clears, so
-    /// the closing frames still render the info surface
-    /// instead of whatever dock content stands behind it.
-    /// Released by the conversation draw once the slot has
-    /// fully closed.
-    pub(crate) message_info_latch: Option<u64>,
     /// Message whose reaction picker is open, if any.
     pub(crate) reaction_picker_id: Option<u64>,
     /// The bubble rect the open reaction picker anchors to,
