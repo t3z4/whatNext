@@ -115,9 +115,16 @@ pub(super) fn paint_head(
                 // texture's real size, the same `cover_uv`
                 // window the tile paths use: a non-square
                 // photo fills the square by cropping its
-                // overflow, never by stretching. Without a
-                // carried size the full frame paints, which
-                // only a square texture can reach honestly.
+                // overflow, never by stretching. A decoded
+                // thumbnail always carries its size (see
+                // `MediaCtx::quoted_thumb_size`: `None`
+                // exactly when `quoted_thumb` is), so the
+                // full-frame fallback below is unreachable;
+                // it stays only as the release safety net.
+                debug_assert!(
+                    media.quoted_thumb_size.is_some(),
+                    "a decoded quoted thumbnail always carries its size"
+                );
                 let uv = media
                     .quoted_thumb_size
                     .map(|size| cover_uv(thumb_rect.size(), size))
