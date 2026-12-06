@@ -597,8 +597,7 @@ impl App {
                                     // buttons, and the reserved
                                     // width widens the whole
                                     // conversation column with it.
-                                    let badge_w = if chat.verified { 20.0 } else { 0.0 }
-                                        + if chat.meta_ai { 26.0 } else { 0.0 };
+                                    let badge_w = if chat.verified { 20.0 } else { 0.0 };
                                     let title_budget =
                                         (ui.available_width() - 112.0 - badge_w).max(48.0);
                                     // The header title is the
@@ -654,17 +653,6 @@ impl App {
                                                 t,
                                             );
                                         }
-                                    }
-                                    if chat.meta_ai {
-                                        let (r, _) = ui.allocate_exact_size(
-                                            Vec2::new(22.0, 14.0),
-                                            Sense::hover(),
-                                        );
-                                        crate::widgets::ai_chip(
-                                            ui.painter(),
-                                            Pos2::new(r.left(), r.center().y),
-                                            t,
-                                        );
                                     }
                                 });
                                 let typing_now = self
