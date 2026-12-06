@@ -545,7 +545,22 @@ fn see_all_pill_opens_the_full_favorites_list() {
     app.session.live = None;
     app.session.live_mode = false;
     app.shell.portrait = false;
-    app.chatlist.chats = core::model::demo_chats();
+    // The pill is offered only when favorites overflow the
+    // collapsed cap, so the roster is arranged past it.
+    let mut chats = core::model::demo_chats();
+    let mut marked = 0;
+    for chat in &mut chats {
+        if marked > super::calls_favorites::FAVORITES_COLLAPSED {
+            break;
+        }
+        if chat.kind != core::model::ChatKind::Channel && !chat.locked {
+            if !chat.favorite {
+                chat.favorite = true;
+            }
+            marked += 1;
+        }
+    }
+    app.chatlist.chats = chats;
     app.calls.entries = super::demo_call_log(crate::state::now_unix() as i64);
     let shapes = drive_calls_panel(&mut app, &ctx);
     let center = shapes
@@ -727,7 +742,9 @@ fn portrait_favorites_render_when_the_call_log_is_empty() {
         frame_carries_text(&shapes, "Favorites"),
         "the section header paints over an empty log"
     );
-    assert!(frame_carries_text(&shapes, "See all"), "the See all pill paints over an empty log");
+    // No See all assertion here: the demo roster sits at
+    // the collapsed cap, so the pill is not offered (the
+    // overflow rule has its own test).
     assert!(
         frame_carries_text_prefix(&shapes, "Lake House"),
         "the favorite row paints over an empty log"
@@ -753,10 +770,9 @@ fn portrait_favorites_render_when_search_matches_no_recent_row() {
         frame_carries_text(&shapes, "Favorites"),
         "the section header paints when search matches no log row"
     );
-    assert!(
-        frame_carries_text(&shapes, "See all"),
-        "the See all pill paints when search matches no log row"
-    );
+    // No See all assertion here: the query leaves a single
+    // favorite, under the collapsed cap, so the pill is not
+    // offered (the overflow rule has its own test).
 }
 
 /// The Missed filter still hides the section: it filters
