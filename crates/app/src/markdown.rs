@@ -648,6 +648,40 @@ mod tests {
         assert_eq!(plain, expected);
     }
 
+    #[test]
+    fn url_in_plain_text_is_its_own_styled_segment() {
+        // A URL in a message body is a link, not plain text:
+        // it parses to its own segment in a non-default style,
+        // and trailing sentence punctuation stays outside it
+        // (owner report, 6 Dec 2026: links rendered as dead
+        // strings).
+        let body = "Read this: https://example.com/city-guide, the guide is complete.";
+        let parts = parse(body);
+        let (text, style) = parts
+            .iter()
+            .find(|(t, _)| t.contains("example.com"))
+            .expect("the URL parses as its own segment");
+        assert_eq!(text, "https://example.com/city-guide");
+        assert_ne!(*style, Style::default(), "the URL segment carries the link style");
+        // The segments still tile the input exactly.
+        let plain: String = parts.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(plain, body);
+    }
+
+    #[test]
+    fn url_needs_a_boundary_and_a_scheme() {
+        // No scheme, no link: a bare host stays plain text,
+        // and a scheme in the middle of a word is not a link
+        // either (the scan only starts at a boundary).
+        for body in ["visit example.com today", "abchttps://example.com"] {
+            let parts = parse(body);
+            assert!(
+                parts.iter().all(|(_, s)| *s == Style::default()),
+                "no styled segment in {body:?}: {parts:?}"
+            );
+        }
+    }
+
     /// The union of the solid triangles of one colour in a row
     /// mesh. Backgrounds and strike/underline lines tessellate
     /// as solid (single-uv) triangles, unlike textured glyph

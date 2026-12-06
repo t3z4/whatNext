@@ -1183,6 +1183,46 @@ mod tests {
     }
 
     #[test]
+    fn tail_never_rises_above_the_bubble_top() {
+        // The native tail is fused to the corner: no part of
+        // it pokes above the bubble's top edge. A shape that
+        // rises above the edge reads as a detached diamond
+        // floating on the corner (owner report, 6 Dec 2026).
+        let rect = Rect::from_min_max(Pos2::new(100.0, 50.0), Pos2::new(300.0, 110.0));
+        for outgoing in [true, false] {
+            for p in tail_points(rect, outgoing) {
+                assert!(
+                    p.y >= rect.top() - 0.001,
+                    "tail point {p:?} rises above the bubble top {}",
+                    rect.top()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn tail_is_a_single_triangle_fused_to_the_corner() {
+        // Three points: one on the top edge inside the
+        // corner's span, one on the speaker-side edge below
+        // the top, and the single tip beyond that edge. The
+        // base straddles the rounded corner, so the tail and
+        // the bubble read as one silhouette.
+        let rect = Rect::from_min_max(Pos2::new(100.0, 50.0), Pos2::new(300.0, 110.0));
+        for (outgoing, corner_x, inward) in [(true, 300.0_f32, -1.0_f32), (false, 100.0, 1.0)] {
+            let pts = tail_points(rect, outgoing);
+            assert_eq!(pts.len(), 3, "the tail is one triangle");
+            let on_top = pts
+                .iter()
+                .filter(|p| (p.y - rect.top()).abs() < 0.001 && (p.x - corner_x) * inward > 0.0)
+                .count();
+            let on_side =
+                pts.iter().filter(|p| (p.x - corner_x).abs() < 0.001 && p.y > rect.top()).count();
+            let tips = pts.iter().filter(|p| (p.x - corner_x) * inward < 0.0).count();
+            assert_eq!((on_top, on_side, tips), (1, 1, 1));
+        }
+    }
+
+    #[test]
     fn file_card_insets_its_row_on_every_side() {
         // The plain card is the row plus the card's vertical
         // padding above and below; the preview card adds the
