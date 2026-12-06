@@ -607,7 +607,15 @@ mod tests {
         };
         let err = write_bundle(&inputs, FailingSink)
             .expect_err("a failing zip sink must surface as an error");
-        let text = err.to_string();
+        // The zip error's own Display is terse ("i/o error"), so
+        // walk the source chain for the injected failure.
+        let mut text = err.to_string();
+        let mut source: Option<&(dyn std::error::Error + 'static)> =
+            std::error::Error::source(&err);
+        while let Some(e) = source {
+            text.push_str(&e.to_string());
+            source = e.source();
+        }
         assert!(text.contains("injected bundle write failure"), "{text}");
     }
 
