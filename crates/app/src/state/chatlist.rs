@@ -62,4 +62,19 @@ pub(crate) struct ChatListState {
     /// QA hook (--list-menu): stage the chat list's kebab
     /// menu open over the list (screenshots).
     pub(crate) qa_list_menu: bool,
+    /// The chat-row context menu's open state: which chat it
+    /// belongs to, where the right-click anchored it, and the
+    /// frame it opened on (the opening frame's own click is
+    /// exempt from the click-outside dismissal).
+    pub(crate) row_menu: Option<RowMenuState>,
+}
+
+/// The open chat-row context menu (see
+/// [`ChatListState::row_menu`]).
+#[derive(Clone, Copy)]
+pub(crate) struct RowMenuState {
+    pub(crate) chat_id: u64,
+    pub(crate) anchor: egui::Pos2,
+    pub(crate) opened_frame: u64,
+}
 }

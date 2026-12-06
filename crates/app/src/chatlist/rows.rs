@@ -117,9 +117,6 @@ pub(crate) fn preview_sender_for_label(
     }
 }
 
-/// Minimum width of a chat row's context menu.
-pub(super) const ROW_MENU_MIN_W: f32 = 170.0;
-
 /// A transient state that takes over a chat row's snippet
 /// slot: someone typing in the chat, or a saved composer
 /// draft. The state REPLACES the snippet in the same slot (the
