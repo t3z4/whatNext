@@ -248,14 +248,25 @@ impl App {
             let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
             ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
         }
-        let label_rect =
-            switch_label_rect(ui, rect, &title, &format!("{desc} {learn}"), label_w);
+        let label_rect = switch_label_rect(rect, label_w);
         let mut learn_more = false;
         ui.scope_builder(
             egui::UiBuilder::new()
                 .max_rect(label_rect)
                 .layout(egui::Layout::top_down(egui::Align::Min)),
             |ui| {
+                // The column centres on the row like the
+                // switch rows' painted labels (see
+                // paint_label_column in the parent module);
+                // this column carries a live link, so it
+                // centres with air instead of a painted
+                // block. The row closes the page, so the
+                // air lands in the page's bottom padding.
+                ui.add_space(
+                    (height
+                        - label_block_height(ui, &title, &format!("{desc} {learn}"), label_w))
+                        / 2.0,
+                );
                 ui.vertical(|ui| {
                     ui.label(RichText::new(&title).size(16.0));
                     ui.horizontal_wrapped(|ui| {

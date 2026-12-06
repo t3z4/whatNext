@@ -625,6 +625,17 @@ pub(super) fn nav_row(
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
         ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
     }
+    let label_rect =
+        egui::Rect::from_min_max(rect.min, Pos2::new(rect.left() + label_w, rect.bottom()));
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(label_rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            ui.set_opacity(0.0);
+            label_column(ui, t, title, value);
+        },
+    );
     paint_label_column(ui, t, rect, label_w, title, value);
     crate::icons::draw(
         ui.painter(),
@@ -1053,22 +1064,6 @@ fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
     (label_block_height(ui, title, desc, label_w) + 12.0).max(44.0)
 }
 
-/// The rect a row's label column paints into: the column's
-/// floored width (the width its height is budgeted for; see
-/// switch rows at narrow widths) and exactly the block's
-/// own height, centred on the row's centre. Painting the
-/// column into the row's full-height rect instead leaves
-/// the block at the rect's top while the row's control
-/// (chevron, switch) is centred on the row, so the text
-/// rides above the hover wash's centre and the row reads
-/// as misaligned (owner report, 6 Dec 2026).
-fn centered_label_rect(rect: egui::Rect, label_w: f32, block_h: f32) -> egui::Rect {
-    egui::Rect::from_min_size(
-        Pos2::new(rect.left(), rect.center().y - block_h / 2.0),
-        Vec2::new(label_w, block_h),
-    )
-}
-
 /// A settings row: title + description on the left, control on
 /// the right. Returns the row's rect (the search highlight
 /// paints over it; see row_hl).
@@ -1295,14 +1290,17 @@ fn label_column(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str, desc: &s
 /// galley at the block's top, the description's under it
 /// with the grammar's 3 px gap, both wrapped at the
 /// column's floored width, the same layout label_block_height
-/// budgets. The rows whose control is centred on the row
-/// (chevron, switch, the choice track) paint their labels
-/// this way instead of laying them out in a scoped child
-/// Ui: a scoped column's extent feeds back into the page's
-/// cursor and stretches every following row's pitch by the
-/// centring offset (measured on the rig: 57 px against the
-/// grammar's 51 px), while a painted column leaves each
-/// row's advance exactly what row_height budgeted.
+/// budgets. The glyphs paint instead of rendering through
+/// the row's label scope because the scoped column rides
+/// at the row's top while the row's control (chevron,
+/// switch, the choice track) is centred on the row, so the
+/// text sat above the hover wash's centre (owner report,
+/// 6 Dec 2026). The scope itself still runs in every row
+/// that paints this way, at zero opacity: its column is
+/// what the page's cursor advances past, and its extent is
+/// the rows' rhythm (measured on the rig: without it every
+/// row's pitch grows from 51 px to 62 px), so the layout
+/// pass stays and only the visible glyphs move.
 fn paint_label_column(
     ui: &egui::Ui,
     t: core::theme::Tokens,
@@ -1342,17 +1340,9 @@ fn paint_label_column(
 /// column is built from that same width. Building it from
 /// the unfloored reserve instead paints the label into a
 /// sliver at narrow widths while the row keeps the tall
-/// height the floored width was budgeted for. The column
-/// is centred on the row like every settings row's (see
-/// centered_label_rect).
-fn switch_label_rect(
-    ui: &egui::Ui,
-    rect: egui::Rect,
-    title: &str,
-    desc: &str,
-    label_w: f32,
-) -> egui::Rect {
-    centered_label_rect(rect, label_w, label_block_height(ui, title, desc, label_w))
+/// height the floored width was budgeted for.
+fn switch_label_rect(rect: egui::Rect, label_w: f32) -> egui::Rect {
+    egui::Rect::from_min_max(rect.min, Pos2::new(rect.left() + label_w, rect.bottom()))
 }
 
 /// A toggle row: the whole row is the switch's hit area, so
@@ -1388,6 +1378,16 @@ pub(super) fn switch_row_hl(
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
         ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
     }
+    let label_rect = switch_label_rect(rect, label_w);
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(label_rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            ui.set_opacity(0.0);
+            label_column(ui, t, title, desc);
+        },
+    );
     paint_label_column(ui, t, rect, label_w, title, desc);
     let srect = egui::Rect::from_min_size(
         Pos2::new(
@@ -1448,23 +1448,39 @@ pub(super) fn choice_row(
             + 14.0;
     let height = if stacked { label_h + SP_2 + track_h } else { label_h.max(48.0) };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    // The label block paints centred on its band (the label
-    // band when stacked, the row when side by side; see
-    // paint_label_column). The track scopes into the row's
-    // right portion at full height and centres itself in
-    // its own right-to-left layout, as it always has.
-    let (label_band, seg_rect) = if stacked {
+    // The label scope runs invisibly (see paint_label_column)
+    // over the label band: the band itself when stacked, the
+    // row's label column when side by side. The track scopes
+    // into the row's right portion at full height and centres
+    // itself in its own right-to-left layout, as it always has.
+    let (label_rect, seg_rect) = if stacked {
         (
             egui::Rect::from_min_max(rect.min, Pos2::new(rect.right(), rect.top() + label_h)),
             egui::Rect::from_min_max(Pos2::new(rect.left(), rect.top() + label_h + SP_2), rect.max),
         )
     } else {
         (
-            rect,
+            egui::Rect::from_min_max(rect.min, Pos2::new(rect.left() + label_w, rect.bottom())),
             egui::Rect::from_min_max(Pos2::new(rect.right() - 216.0, rect.top()), rect.max),
         )
     };
-    paint_label_column(ui, t, label_band, if stacked { width } else { label_w }, title, desc);
+    ui.scope_builder(
+        egui::UiBuilder::new()
+            .max_rect(label_rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        |ui| {
+            ui.set_opacity(0.0);
+            label_column(ui, t, title, desc);
+        },
+    );
+    paint_label_column(
+        ui,
+        t,
+        if stacked { label_rect } else { rect },
+        if stacked { width } else { label_w },
+        title,
+        desc,
+    );
     let clicked = ui
         .scope_builder(
             egui::UiBuilder::new()
@@ -1502,23 +1518,14 @@ mod tests {
     use super::*;
     use crate::state::Args;
 
-    /// The painted label column is the floored width its
-    /// height is budgeted for (at a 232 px row the unfloored
-    /// reserve would leave a 24 px sliver; at a wide row the
-    /// reserve rules unchanged), and the block is centred on
-    /// the row's centre, so the text sits in the middle of
-    /// the hover wash like the row's centred control does.
     #[test]
-    fn centered_label_rect_uses_the_floored_width_and_centres_the_block() {
+    fn switch_label_rect_uses_the_floored_label_width() {
         let narrow = egui::Rect::from_min_max(Pos2::new(44.0, 32.0), Pos2::new(276.0, 112.0));
         let label_w = (narrow.width() - 208.0).max(120.0);
-        let label = centered_label_rect(narrow, label_w, 40.0);
-        assert_eq!(label.width(), 120.0);
-        assert_eq!(label.left(), narrow.left());
-        assert_eq!(label.center().y, narrow.center().y);
+        assert_eq!(switch_label_rect(narrow, label_w).width(), 120.0);
         let wide = egui::Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(680.0, 80.0));
         let label_w = (wide.width() - 208.0).max(120.0);
-        assert_eq!(centered_label_rect(wide, label_w, 20.0).width(), 472.0);
+        assert_eq!(switch_label_rect(wide, label_w).width(), 472.0);
     }
 
     #[test]
