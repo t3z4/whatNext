@@ -1,0 +1,514 @@
+# Screenshot scenario catalog for scripts/shots.py (DX-04).
+#
+# Every flag the app's Args parser accepts (crates/app/src/state/args.rs)
+# is declared exactly once in the [flags] tables below, grouped by role.
+# `scripts/shots.py --check-catalog` compares this declaration against
+# the parser source and fails when a flag lands in the parser without a
+# catalog entry, or when a catalog entry names a flag the parser no
+# longer accepts. Scenario [[scenario]] entries may only use declared
+# flags. See docs/SCREENSHOTS.md for the rig rules.
+
+[rig]
+# The project standard capture viewport (the slicing program's size).
+width = 1440
+height = 900
+# Seconds between the window appearing and the capture. Fake-backend
+# scenarios keep this below the first scripted typing step where the
+# surface allows it; see the per-scenario notes.
+settle_seconds = 6.0
+# Default output directory, relative to the repo root. The path is
+# git-ignored (see .gitignore: screenshots/local/).
+output_dir = "screenshots/local"
+
+# Mode and run-shaping flags. These select how the app runs, not what
+# surface it opens; the rig itself supplies the mode flags per scenario.
+[flags.mode]
+flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--seed"]
+
+# Surface flags: each one opens or seeds a surface. Every flag here is
+# exercised by at least one scenario below.
+[flags.surface]
+flags = [
+    "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
+    "--search", "--chat-search", "--settings-search", "--account-menu",
+    "--header-menu", "--new-chat", "--new-contact", "--lock-prompt",
+    "--locked-open", "--error-notice", "--empty-communities", "--community",
+    "--community-scroll", "--calls-filter", "--calls-picker", "--profile",
+    "--verify", "--dock-starred", "--chat-lock", "--disappearing",
+    "--catalog", "--gallery", "--media-hub", "--media-hub-search",
+    "--media-hub-select", "--picker", "--stage", "--editor",
+    "--open-viewonce", "--demo-draft", "--blocked", "--privacy-page",
+    "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
+]
+
+# Treatment sweep flags: restamp the surface treatment for one run.
+# They are modifiers, not surfaces; the treatment-sweep scenario below
+# exercises all three together.
+[flags.treatment]
+flags = ["--emboss", "--ladder", "--warmth", "--saturation", "--contrast"]
+
+# ---------------------------------------------------------------------------
+# Scenarios. mode is one of:
+#   demo  - offline demo dataset (--demo); never touches the network.
+#   fake  - scripted live mode (--fake-backend --fake-linked) against
+#           the deterministic fake backend; still no network.
+# env names WHATNEXT_FAKE_* fixture toggles for the fake backend.
+# ---------------------------------------------------------------------------
+
+[[scenario]]
+name = "chats"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats"]
+notes = "The chat list on the demo dataset. The reference scenario for pixel-stability checks."
+
+[[scenario]]
+name = "chats-light"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--theme", "light"]
+notes = "The chat list in the light scheme."
+
+[[scenario]]
+name = "conversation"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1"]
+notes = "The first demo chat open in the conversation pane."
+
+[[scenario]]
+name = "conversation-top"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--scroll-top"]
+notes = "The open conversation scrolled to its first message instead of the newest."
+
+[[scenario]]
+name = "conversation-locate"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "3"]
+notes = "The open conversation located at its third message (the search-jump locate)."
+
+[[scenario]]
+name = "conversation-draft"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--demo-draft"]
+notes = "The open conversation with the demo draft seeded in the composer."
+
+[[scenario]]
+name = "conversation-viewonce"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--open-viewonce"]
+notes = "The view-once viewer open over the conversation, if the selected demo chat carries one."
+
+[[scenario]]
+name = "global-search"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--search", "emma"]
+notes = "The chat list search field seeded, showing global search results."
+
+[[scenario]]
+name = "chat-search"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--chat-search", "the"]
+notes = "The in-chat search strip open with a query."
+
+[[scenario]]
+name = "account-menu"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--account-menu"]
+notes = "The account menu open over the chat list."
+
+[[scenario]]
+name = "header-menu"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--header-menu"]
+notes = "The conversation header menu open."
+
+[[scenario]]
+name = "new-chat"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-chat"]
+notes = "The new-chat popup on its contact picker step."
+
+[[scenario]]
+name = "new-contact"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-contact"]
+notes = "The new-chat popup on its new-contact form step."
+
+[[scenario]]
+name = "lock-prompt"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--lock-prompt"]
+notes = "The locked-folder code prompt over the chat list."
+
+[[scenario]]
+name = "locked-open"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "locked", "--locked-open"]
+notes = "The locked folder with its gate passed. Needs a lock code in the data home; on a fresh rig HOME the folder is empty."
+
+[[scenario]]
+name = "error-notice"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--error-notice"]
+notes = "A standing Error notice banner over the chat list."
+
+[[scenario]]
+name = "channels"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "channels"]
+notes = "The chat list narrowed to channels."
+
+[[scenario]]
+name = "groups"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "groups"]
+notes = "The chat list narrowed to groups."
+
+[[scenario]]
+name = "starred"
+group = "panels"
+mode = "demo"
+args = ["--screen", "starred"]
+notes = "The starred messages screen."
+
+[[scenario]]
+name = "archived"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "archived"]
+notes = "The chat list narrowed to archived chats."
+
+[[scenario]]
+name = "labels"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "labels"]
+notes = "The labels screen."
+
+[[scenario]]
+name = "updates"
+group = "panels"
+mode = "demo"
+args = ["--screen", "updates"]
+notes = "The Updates (status) screen."
+
+[[scenario]]
+name = "communities"
+group = "panels"
+mode = "demo"
+args = ["--screen", "communities"]
+notes = "The Communities home."
+
+[[scenario]]
+name = "communities-empty"
+group = "panels"
+mode = "demo"
+args = ["--screen", "communities", "--empty-communities"]
+notes = "The Communities empty state (the hook reports no communities at all)."
+
+[[scenario]]
+name = "community-home"
+group = "panels"
+mode = "demo"
+args = ["--screen", "communities", "--community", "1"]
+notes = "One community's home, opened directly."
+
+[[scenario]]
+name = "community-home-scrolled"
+group = "panels"
+mode = "demo"
+args = ["--screen", "communities", "--community", "1", "--community-scroll", "600"]
+notes = "The community home scrolled to its lower sections."
+
+[[scenario]]
+name = "calls"
+group = "calls"
+mode = "demo"
+args = ["--screen", "calls"]
+notes = "The Calls panel."
+
+[[scenario]]
+name = "calls-missed"
+group = "calls"
+mode = "demo"
+args = ["--screen", "calls", "--calls-filter", "missed"]
+notes = "The Calls panel with the Missed chip active."
+
+[[scenario]]
+name = "calls-picker"
+group = "calls"
+mode = "demo"
+args = ["--screen", "calls", "--calls-picker"]
+notes = "The Calls panel's new-call contact picker."
+
+[[scenario]]
+name = "profile-dock"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--profile"]
+notes = "The profile dock open for the selected chat."
+
+[[scenario]]
+name = "profile-verify"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--verify"]
+notes = "The profile dock on the verify-security-code panel."
+
+[[scenario]]
+name = "profile-starred"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--dock-starred"]
+notes = "The profile dock on its starred-messages page."
+
+[[scenario]]
+name = "profile-chat-lock"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--chat-lock"]
+notes = "The profile dock on its chat lock page."
+
+[[scenario]]
+name = "profile-disappearing"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--disappearing"]
+notes = "The profile dock on the disappearing-messages panel."
+
+[[scenario]]
+name = "gallery-media"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--gallery", "media"]
+notes = "The profile dock gallery on the media section."
+
+[[scenario]]
+name = "gallery-links"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--gallery", "links"]
+notes = "The profile dock gallery on the links section."
+
+[[scenario]]
+name = "gallery-docs"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--gallery", "docs"]
+notes = "The profile dock gallery on the docs section."
+
+[[scenario]]
+name = "media-hub"
+group = "panels"
+mode = "demo"
+args = ["--screen", "chats", "--media-hub"]
+notes = "The global media hub overlay."
+
+[[scenario]]
+name = "media-hub-search"
+group = "panels"
+mode = "demo"
+args = ["--screen", "chats", "--media-hub-search"]
+notes = "The media hub in its search state."
+
+[[scenario]]
+name = "media-hub-select"
+group = "panels"
+mode = "demo"
+args = ["--screen", "chats", "--media-hub-select"]
+notes = "The media hub in its multi-select state."
+
+[[scenario]]
+name = "picker-emoji"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--picker", "emoji"]
+notes = "The composer's emoji picker open."
+
+[[scenario]]
+name = "picker-stickers"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--picker", "stickers"]
+notes = "The composer's sticker picker open."
+
+[[scenario]]
+name = "stage-photo"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}"]
+notes = "A photo staged in the composer. The rig generates the PNG (a flat two-tone card) into the shot's temp dir."
+
+[[scenario]]
+name = "photo-editor"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--editor"]
+notes = "The photo editor open on the staged photo."
+
+[[scenario]]
+name = "settings"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings"]
+notes = "The Settings panel."
+
+[[scenario]]
+name = "settings-search"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--settings-search", "privacy"]
+notes = "Settings with the search field seeded."
+
+[[scenario]]
+name = "settings-blocked"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--blocked"]
+notes = "Settings on the blocked-contacts page."
+
+[[scenario]]
+name = "privacy-last-seen"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "last_seen"]
+notes = "Settings > Privacy on the last-seen sub-page."
+
+[[scenario]]
+name = "privacy-profile"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "profile"]
+notes = "Settings > Privacy on the profile-photo sub-page."
+
+[[scenario]]
+name = "privacy-about"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "about"]
+notes = "Settings > Privacy on the about sub-page."
+
+[[scenario]]
+name = "privacy-groups"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "groups"]
+notes = "Settings > Privacy on the groups sub-page."
+
+[[scenario]]
+name = "privacy-calls"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "calls"]
+notes = "Settings > Privacy on the calls sub-page."
+
+[[scenario]]
+name = "privacy-status"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "status"]
+notes = "Settings > Privacy on the status sub-page."
+
+[[scenario]]
+name = "privacy-timer"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "timer"]
+notes = "Settings > Privacy on the default message timer sub-page."
+
+[[scenario]]
+name = "privacy-app-lock"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--privacy-page", "app_lock"]
+notes = "Settings > Privacy on the app lock sub-page."
+
+[[scenario]]
+name = "connect"
+group = "connect"
+mode = "demo"
+args = ["--screen", "connect"]
+notes = "The connect (link a device) screen in demo mode. Demo mode never links; the surface is the pre-link form."
+
+[[scenario]]
+name = "connect-pair-form"
+group = "connect"
+mode = "demo"
+args = ["--screen", "connect", "--pair-form"]
+notes = "The connect screen on the phone-number pairing form."
+
+[[scenario]]
+name = "connect-pair-code"
+group = "connect"
+mode = "demo"
+args = ["--screen", "connect", "--pair-code"]
+notes = "The connect screen showing a pairing code."
+
+[[scenario]]
+name = "connect-country-picker"
+group = "connect"
+mode = "demo"
+args = ["--screen", "connect", "--pair-form", "--country-picker"]
+notes = "The connect form's country picker open."
+
+[[scenario]]
+name = "treatment-sweep"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--emboss", "light", "--ladder", "1.5", "--warmth", "warm", "--saturation", "1.1", "--contrast", "1.05"]
+notes = "Candidate-capture treatment sweep: emboss, ladder, warmth, saturation and contrast restamped for this run only."
+
+[[scenario]]
+name = "fake-chats"
+group = "chatlist"
+mode = "fake"
+args = ["--screen", "chats"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The chat list against the fake backend, captured before the scripted typing step at 4s."
+
+[[scenario]]
+name = "fake-conversation"
+group = "conversation"
+mode = "fake"
+args = ["--screen", "chats", "--select-chat", "1"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The fake backend's scripted DM open, before the demo script starts arriving."
+
+[[scenario]]
+name = "business-catalog"
+group = "profile"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "chats", "--select-chat", "1", "--catalog"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The business catalog dock against the fake business fixture. The scripted chat order decides which chat --select-chat lands on; if the catalog is empty the shot still records the surface honestly."
+
+[[scenario]]
+name = "own-business-editor"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The Edit profile panel with the own business profile editor open, seeded by the fake business fixture. This is the capture the business-editor lane originally ran by hand. dismiss_call declines the fake script's incoming call before the capture, the cleanup that lane did with xdotool by hand."
