@@ -95,8 +95,13 @@ per fixture family (scripted chats, stress, easter eggs) if it
 grows. `whatsapp/translate/messages.rs` (2,311) splits the
 history-sync payload path from the live-message path if it
 grows. `whatsapp/util.rs` (2,909) and `whatsapp/calls.rs`
-(1,768) predate step 8 and are owned by step 9's remainder
-pass.
+(1,768) predate step 8; WP-24 split them along their own
+seams (below).
+
+| Area | Layout | Owns |
+|---|---|---|
+| `whatsapp/util/` | `mod.rs` (cache locking, latest-task slot, message targets, JID parsing), `secrets.rs`, `download.rs`, `refs.rs`, `meta.rs`, `fields.rs`, `tests.rs` | the shared whatsapp helpers per subject; `mod.rs` re-exports every item, so `super::util::*` paths are unchanged |
+| `whatsapp/calls/` | `mod.rs` (call slots, incoming-offer translation, call adoption), `setup.rs`, `video.rs`, `pump.rs`, `tests.rs` | voice call signalling per subject; `mod.rs` re-exports every item, so `super::calls::*` paths are unchanged |
 
 ## Store modules (layer 1, step 9)
 

@@ -43,14 +43,12 @@ file crates/backend/src/contract/commands.rs 1613
 file crates/backend/src/contract/events.rs 2144
 file crates/backend/src/contract/types.rs 1747
 file crates/backend/src/lib.rs 1256
-file crates/backend/src/whatsapp/calls.rs 1768
 file crates/backend/src/whatsapp/send.rs 1189
 file crates/backend/src/whatsapp/groups.rs 1042
 file crates/backend/src/whatsapp/session/dispatch_messages.rs 1009
 file crates/backend/src/whatsapp/session/mod.rs 1230
 file crates/backend/src/whatsapp/translate/messages.rs 2311
 file crates/backend/src/whatsapp/translate/mod.rs 1152
-file crates/backend/src/whatsapp/util.rs 2909
 file crates/core/src/credentials.rs 1095
 file crates/core/src/model.rs 2218
 file crates/core/src/theme.rs 1289
@@ -250,7 +248,7 @@ bigfn crates/app/src/state/mod.rs new 681
 bigfn crates/app/src/state/mod.rs parse 302
 bigfn crates/backend/examples/pair_harness.rs main 142
 bigfn crates/backend/examples/pair_harness.rs summarize 104
-bigfn crates/backend/src/whatsapp/calls.rs handle_call_event 111
+bigfn crates/backend/src/whatsapp/calls/mod.rs handle_call_event 111
 bigfn crates/backend/src/whatsapp/translate/messages.rs structured_text 1575
 bigfn crates/backend/src/whatsapp/translate/messages.rs translate_special 172
 bigfn crates/backend/src/whatsapp/translate/tests/live_pairing_fix_tests.rs history_sync_resolves_identities_from_every_payload_source 113
