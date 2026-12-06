@@ -583,6 +583,8 @@ impl App {
                     manual: false,
                     startup_done: false,
                     target: None,
+                    dialog_open: false,
+                    progress: None,
                 },
             },
             media: MediaState {
@@ -805,6 +807,12 @@ impl App {
             app.settings.settings_tab = "Help";
             app.shell.settings_dest_open = true;
             app.shell.settings_page_open = true;
+        }
+        if args.update_stage > 0 {
+            // QA hook: stage one of the sidebar update states
+            // (badge, offer dialog, download progress, restart
+            // ready) on the demo release.
+            app.seed_qa_update(args.update_stage);
         }
         if args.disappearing {
             // QA hook: open the profile dock on the

@@ -195,6 +195,12 @@ pub(crate) struct Args {
     /// QA hook (--help-page): open Settings with the Help
     /// and feedback page presented (screenshots).
     pub(crate) help_page: bool,
+    /// QA hook (--update-badge / --update-available /
+    /// --update-downloading / --update-ready): stage one of the
+    /// sidebar update states on the demo release (screenshots).
+    /// 0 = off, 1 = badge, 2 = offer dialog, 3 = downloading,
+    /// 4 = restart ready.
+    pub(crate) update_stage: u8,
     /// QA hook (--privacy-page <key>): open Settings >
     /// Privacy on one of its sub-pages (screenshots).
     pub(crate) privacy_page: Option<&'static str>,
@@ -317,6 +323,7 @@ impl Args {
             locked_open: false,
             blocked_page: false,
             help_page: false,
+            update_stage: 0,
             privacy_page: None,
             status_privacy_page: None,
             status_privacy_picker: None,
@@ -427,6 +434,10 @@ impl Args {
                 "--help-page" => {
                     args.help_page = true;
                 }
+                "--update-badge" => args.update_stage = 1,
+                "--update-available" => args.update_stage = 2,
+                "--update-downloading" => args.update_stage = 3,
+                "--update-ready" => args.update_stage = 4,
                 "--privacy-page" => {
                     // QA hook: open Settings > Privacy on the
                     // named sub-page (screenshots). Unknown

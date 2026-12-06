@@ -27,6 +27,8 @@ use core::update::{InstallKind, ReleaseInfo, UpdateError, Version};
 
 use crate::state::{now_unix, App, Notice};
 
+mod dialog;
+
 /// GitHub API endpoint for the newest stable release.
 fn latest_release_url() -> String {
     format!("https://api.github.com/repos/{}/releases/latest", core::crash::GITHUB_REPO)
@@ -222,6 +224,92 @@ pub(crate) enum UpdatePhase {
     Failed(UpdateFailure),
 }
 
+/// What a click on the rail update button does, decided from
+/// the phase alone so the rule is testable without a UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UpdateClick {
+    /// Open the dialog on the state that already stands: an
+    /// offer, a download in flight, a staged restart, or a
+    /// check already running.
+    ShowDialog,
+    /// Open the dialog and start a manual check: nothing
+    /// stands, the last word was "up to date", or the last
+    /// attempt failed and the click is the retry.
+    CheckAndShow,
+}
+
+/// The rail click rule: a standing state speaks for itself,
+/// anything else is a fresh manual check.
+pub(crate) fn update_click(phase: &UpdatePhase) -> UpdateClick {
+    match phase {
+        UpdatePhase::Idle | UpdatePhase::UpToDate | UpdatePhase::Failed(_) => {
+            UpdateClick::CheckAndShow
+        }
+        UpdatePhase::Checking
+        | UpdatePhase::Available
+        | UpdatePhase::Downloading
+        | UpdatePhase::Ready => UpdateClick::ShowDialog,
+    }
+}
+
+/// Live download progress, shared between the download worker
+/// (which records each chunk) and the UI (which reads it every
+/// frame). Byte counters only; the fraction rule lives in
+/// [`progress_fraction`] so it is testable without the atomics.
+#[derive(Debug)]
+pub(crate) struct UpdateProgress {
+    received: std::sync::atomic::AtomicU64,
+    total: std::sync::atomic::AtomicU64,
+}
+
+impl UpdateProgress {
+    /// A fresh counter for a download of `total` bytes.
+    pub(crate) fn new(total: u64) -> Self {
+        Self::with(0, total)
+    }
+
+    /// A counter pre-set to `received` of `total` bytes (the
+    /// QA rig's staged download state).
+    pub(crate) fn with(received: u64, total: u64) -> Self {
+        Self {
+            received: std::sync::atomic::AtomicU64::new(received),
+            total: std::sync::atomic::AtomicU64::new(total),
+        }
+    }
+
+    /// Records the bytes received so far (the worker's running
+    /// total, stored after each written chunk).
+    pub(crate) fn record(&self, received: u64) {
+        self.received.store(received, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The current (received, total) pair.
+    pub(crate) fn snapshot(&self) -> (u64, u64) {
+        (
+            self.received.load(std::sync::atomic::Ordering::Relaxed),
+            self.total.load(std::sync::atomic::Ordering::Relaxed),
+        )
+    }
+
+    /// The current progress as a fraction, per
+    /// [`progress_fraction`].
+    pub(crate) fn fraction(&self) -> Option<f32> {
+        let (received, total) = self.snapshot();
+        progress_fraction(received, total)
+    }
+}
+
+/// Download progress as a 0.0..=1.0 fraction, or `None` when
+/// the total is unknown (the spinner speaks instead of a bar
+/// that would sit at zero). An overrun clamps to full: the
+/// counters are advisory UI state, never a verdict.
+pub(crate) fn progress_fraction(received: u64, total: u64) -> Option<f32> {
+    if total == 0 {
+        return None;
+    }
+    Some(((received as f64 / total as f64).min(1.0)) as f32)
+}
+
 /// Messages from the update worker threads.
 pub(crate) enum UpdateMsg {
     /// A version check finished.
@@ -344,12 +432,14 @@ impl App {
             return;
         };
         self.services.update.phase = UpdatePhase::Downloading;
+        let progress = std::sync::Arc::new(UpdateProgress::new(asset.size));
+        self.services.update.progress = Some(progress.clone());
         let (tx, rx) = std::sync::mpsc::channel::<UpdateMsg>();
         let ctx = ctx.clone();
         std::thread::Builder::new()
             .name("whatNext-update-download".to_owned())
             .spawn(move || {
-                let result = download_verify_swap(&asset, &sums_asset, &sig_asset);
+                let result = download_verify_swap(&asset, &sums_asset, &sig_asset, &progress);
                 let _ = tx.send(UpdateMsg::Downloaded(result));
                 ctx.request_repaint();
             })
@@ -397,6 +487,7 @@ impl App {
                         }
                     }
                     UpdatePhase::Downloading => {
+                        self.services.update.progress = None;
                         self.services.update.phase = UpdatePhase::Failed(UpdateFailure::new(
                             UpdateErrorKind::WorkerStopped,
                             crate::i18n::t("about_page.failure_download_stopped"),
@@ -439,10 +530,12 @@ impl App {
                 }
             }
             UpdateMsg::Downloaded(Ok(path)) => {
+                self.services.update.progress = None;
                 self.services.update.target = Some(path);
                 self.services.update.phase = UpdatePhase::Ready;
             }
             UpdateMsg::Downloaded(Err(e)) => {
+                self.services.update.progress = None;
                 self.services.update.phase = UpdatePhase::Failed(e);
             }
         }
@@ -463,6 +556,74 @@ impl App {
                     Some(Notice::error(crate::i18n::t("about_page.failure_restart_failed")));
             }
         }
+    }
+
+    /// Opens the update dialog (the rail update button's click, and
+    /// the QA rig's staged states). The phase decides the rest via
+    /// [`update_click`]: a standing offer, download or restart is
+    /// simply shown; anything else starts a manual check so the
+    /// dialog always answers the click with fresh news.
+    pub(crate) fn open_update_dialog(&mut self, ctx: &egui::Context) {
+        self.services.update.dialog_open = true;
+        if update_click(&self.services.update.phase) == UpdateClick::CheckAndShow {
+            self.start_update_check(ctx, true);
+        }
+    }
+
+    /// Draws the update dialog (see update/dialog.rs). Called
+    /// from the shell's popup pass.
+    pub(crate) fn draw_update_dialog(&mut self, ctx: &egui::Context) {
+        dialog::draw(self, ctx);
+    }
+
+    /// Stages one of the QA rig's update states (--update-badge,
+    /// --update-available, --update-downloading, --update-ready).
+    /// The staged release is [`demo_release`]: clearly labelled
+    /// demo data that carries no checksum assets, so even a stray
+    /// click on its Update button refuses the way a real
+    /// unverifiable release does. The startup check is marked
+    /// done so the silent launch check can never clobber the
+    /// staged state.
+    pub(crate) fn seed_qa_update(&mut self, stage: u8) {
+        let update = &mut self.services.update;
+        update.startup_done = true;
+        update.release = Some(demo_release());
+        match stage {
+            1 => {
+                update.phase = UpdatePhase::Available;
+            }
+            2 => {
+                update.phase = UpdatePhase::Available;
+                update.dialog_open = true;
+            }
+            3 => {
+                update.phase = UpdatePhase::Downloading;
+                update.progress = Some(std::sync::Arc::new(UpdateProgress::with(45, 100)));
+                update.dialog_open = true;
+            }
+            _ => {
+                update.phase = UpdatePhase::Ready;
+                update.target = std::env::current_exe().ok();
+                update.dialog_open = true;
+            }
+        }
+    }
+}
+
+/// The QA rig's staged release: a version that always reads as
+/// newer than the running build, notes that say plainly it is a
+/// demo, and no assets at all, so the download path refuses it
+/// on the missing checksum file instead of staging anything.
+pub(crate) fn demo_release() -> ReleaseInfo {
+    ReleaseInfo {
+        tag: "v9.9.9-demo".to_owned(),
+        version: Version::parse("9.9.9-demo").expect("the demo version parses"),
+        name: "whatNext 9.9.9 (demo)".to_owned(),
+        notes: "Demo release staged by the QA rig. Nothing here is real: this build \
+                carries no downloadable assets, so the update cannot proceed past \
+                verification."
+            .to_owned(),
+        assets: Vec::new(),
     }
 }
 
@@ -531,11 +692,13 @@ fn fetch_small_text(
 /// Streams the binary asset to `part_path`, enforcing the size the
 /// release declared for it: the copy aborts the moment
 /// more bytes arrive than declared, and afterwards the total must
-/// match the declared size exactly.
+/// match the declared size exactly. Each written chunk is recorded
+/// on `progress`, the counter the update dialog's bar reads.
 fn download_asset(
     agent: &ureq::Agent,
     asset: &core::update::ReleaseAsset,
     part_path: &std::path::Path,
+    progress: &UpdateProgress,
 ) -> Result<(), UpdateFailure> {
     if asset.size == 0 {
         return Err(UpdateFailure::new(
@@ -581,6 +744,7 @@ fn download_asset(
                 crate::i18n::t("about_page.failure_download_save"),
             )
         })?;
+        progress.record(received);
     }
     if received != asset.size {
         return Err(UpdateFailure::from(UpdateError::SizeMismatch {
@@ -598,6 +762,7 @@ fn download_verify_swap(
     asset: &core::update::ReleaseAsset,
     sums_asset: &core::update::ReleaseAsset,
     sig_asset: &core::update::ReleaseAsset,
+    progress: &UpdateProgress,
 ) -> Result<PathBuf, UpdateFailure> {
     let (target, kind) = install_location();
     if kind == InstallKind::SystemPackage {
@@ -636,7 +801,7 @@ fn download_verify_swap(
     })?;
     let part_path = dir.join(format!("{}.part", asset.name));
     let staged_path = dir.join(&asset.name);
-    if let Err(e) = download_asset(&agent, asset, &part_path) {
+    if let Err(e) = download_asset(&agent, asset, &part_path, progress) {
         let _ = std::fs::remove_file(&part_path);
         return Err(e);
     }
@@ -737,5 +902,59 @@ mod tests {
         let f = UpdateFailure::new(UpdateErrorKind::WorkerStopped, "try again");
         assert_eq!(f.to_string(), "try again");
         assert_eq!(f.user_message(), "try again");
+    }
+
+    #[test]
+    fn rail_click_checks_only_when_nothing_needs_showing() {
+        // Nothing standing: the click is a manual check.
+        assert_eq!(update_click(&UpdatePhase::Idle), UpdateClick::CheckAndShow);
+        assert_eq!(update_click(&UpdatePhase::UpToDate), UpdateClick::CheckAndShow);
+        let failed = UpdatePhase::Failed(UpdateFailure::new(UpdateErrorKind::Network, "x"));
+        assert_eq!(update_click(&failed), UpdateClick::CheckAndShow);
+        // A standing state speaks for itself: the dialog opens
+        // on it and no second check is started.
+        assert_eq!(update_click(&UpdatePhase::Checking), UpdateClick::ShowDialog);
+        assert_eq!(update_click(&UpdatePhase::Available), UpdateClick::ShowDialog);
+        assert_eq!(update_click(&UpdatePhase::Downloading), UpdateClick::ShowDialog);
+        assert_eq!(update_click(&UpdatePhase::Ready), UpdateClick::ShowDialog);
+    }
+
+    #[test]
+    fn progress_fraction_needs_a_total_and_clamps() {
+        assert_eq!(progress_fraction(0, 0), None);
+        assert_eq!(progress_fraction(10, 0), None);
+        assert_eq!(progress_fraction(0, 100), Some(0.0));
+        assert_eq!(progress_fraction(50, 100), Some(0.5));
+        assert_eq!(progress_fraction(100, 100), Some(1.0));
+        // A counter that overruns its declared total (a worker
+        // racing its own reset) never paints past full.
+        assert_eq!(progress_fraction(140, 100), Some(1.0));
+    }
+
+    #[test]
+    fn progress_counter_round_trips_and_snapshots() {
+        let progress = UpdateProgress::new(200);
+        assert_eq!(progress.snapshot(), (0, 200));
+        progress.record(75);
+        assert_eq!(progress.snapshot(), (75, 200));
+        assert_eq!(progress.fraction(), Some(0.375));
+        let seeded = UpdateProgress::with(45, 100);
+        assert_eq!(seeded.snapshot(), (45, 100));
+        assert_eq!(seeded.fraction(), Some(0.45));
+    }
+
+    #[test]
+    fn demo_release_is_newer_and_fails_closed() {
+        // The QA rig's staged release must always read as an
+        // update over the running build, and must carry no
+        // checksum assets: a stray Update click on the staged
+        // offer refuses on the missing checksum file, exactly
+        // like a real release the updater cannot verify.
+        let demo = demo_release();
+        let current = current_version().expect("the build version parses");
+        assert!(demo.version.is_newer_than(&current));
+        assert!(demo.asset(core::update::SHA256SUMS_ASSET).is_none());
+        assert!(demo.asset(core::update::SHA256SUMS_SIG_ASSET).is_none());
+        assert!(demo.notes.contains("Demo"));
     }
 }

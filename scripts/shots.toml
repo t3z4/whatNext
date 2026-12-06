@@ -40,6 +40,7 @@ flags = [
     "--catalog", "--gallery", "--media-hub", "--media-hub-search",
     "--media-hub-select", "--picker", "--sticker-pack", "--stage", "--editor",
     "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--privacy-page",
+    "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
     "--status-privacy-page", "--status-privacy-picker", "--tab",
 ]
@@ -607,6 +608,34 @@ group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--help-page"]
 notes = "Settings with the Help and feedback page presented in the content area."
+
+[[scenario]]
+name = "update-badge"
+group = "update"
+mode = "demo"
+args = ["--screen", "chats", "--update-badge"]
+notes = "The rail update button with its dot: a staged demo update stands (QA seed, no dialog)."
+
+[[scenario]]
+name = "update-dialog"
+group = "update"
+mode = "demo"
+args = ["--screen", "chats", "--update-available"]
+notes = "The update dialog on the staged demo offer: current and new versions, the release notes, Update now and Later."
+
+[[scenario]]
+name = "update-downloading"
+group = "update"
+mode = "demo"
+args = ["--screen", "chats", "--update-downloading"]
+notes = "The update dialog mid-download on the staged demo state: percent line and progress bar at 45 percent."
+
+[[scenario]]
+name = "update-ready"
+group = "update"
+mode = "demo"
+args = ["--screen", "chats", "--update-ready"]
+notes = "The update dialog with the staged demo update installed: Restart now and Later."
 
 [[scenario]]
 name = "privacy-last-seen"
