@@ -45,7 +45,7 @@ pub(super) fn paint_head(
             Pos2::new(gx + glyph / 2.0, cy),
             glyph,
             faint,
-            rgb(t.bg_bubble_in),
+            rgb(t.bubble_in),
         );
         if many {
             gx += 5.0;
@@ -55,7 +55,7 @@ pub(super) fn paint_head(
                 Pos2::new(gx + glyph / 2.0, cy),
                 glyph,
                 faint,
-                rgb(t.bg_bubble_in),
+                rgb(t.bubble_in),
             );
         }
         let g = layout_text(ui, label, forwarded_font(), secondary, inner_w);
