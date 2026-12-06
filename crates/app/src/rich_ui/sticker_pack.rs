@@ -138,6 +138,8 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
+        let backdrop_hit = crate::widgets::dialog_backdrop(ctx, "sticker_pack_view", t, p);
+        close |= !exiting && backdrop_hit;
         // The tapped sticker's own texture, when the view came
         // from a bubble and its bytes are decoded.
         let preview = view.message_id.and_then(|id| self.media.textures.get(&id).map(|h| h.id()));
@@ -153,8 +155,8 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                show_popup(self.popup_frame(), t, ui, |ui| {
-                    ui.set_width(300.0);
+                show_popup(self.dialog_frame(), t, ui, |ui| {
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
                         // Header: the pack's first decoded
                         // sticker as its icon beside the name,

@@ -1,0 +1,126 @@
+//! The one centered-dialog shell: the native WA dialog anatomy
+//! every centered modal in the app wears, so the family cannot
+//! drift back into per-surface dialects (flat black dims, the
+//! panel-radius card, filled grey Cancel pills, missing Esc).
+//!
+//! The anatomy is the one the confirmation modal established
+//! (the F1 confirm-chrome fix, from the WDS dialog tokens):
+//! the tinted `--modal-backdrop-solid` scrim behind the card,
+//! the dialog frame (radius 32, 24 pt padding), a 20 pt title,
+//! a 15 pt body, and the action row with the safe action first
+//! as the quiet outline and the confirming action last,
+//! right-aligned, in the accent (or the danger treatment only
+//! when the action itself is destructive).
+
+use core::theme::Tokens;
+
+use crate::theme::{dialog_frame as theme_dialog_frame, modal_backdrop, popup_fill, rgb, SP_6};
+use crate::widgets::buttons::{button, Btn};
+
+/// The centered-dialog card frame: the WDS dialog radius and
+/// padding over the shared popup fill. Centered dialogs frame
+/// through here; menus and popovers keep `popup_frame`.
+pub fn dialog_frame(t: Tokens) -> egui::Frame {
+    theme_dialog_frame(t).fill(popup_fill(t))
+}
+
+/// Paints the dialog backdrop: a full-window foreground area
+/// wearing the tinted WDS scrim at phase progress `p`, so the
+/// dim fades with the dialog it belongs to. Returns true when
+/// the backdrop itself was clicked (the dialog's cancel). The
+/// caller owns the phase and the open state; this helper only
+/// paints and reports.
+pub fn dialog_backdrop(ctx: &egui::Context, id: &str, t: Tokens, p: f32) -> bool {
+    dialog_backdrop_at(ctx, id, t, p, egui::Order::Foreground)
+}
+
+/// The dialog backdrop for dialogs hosted in an `egui::Window`:
+/// the same scrim one layer down, so the window (which lives
+/// in the foreground layer) stays above it for painting and
+/// hit-testing. A foreground scrim would sit over the window
+/// and eat its clicks.
+pub fn dialog_backdrop_below(ctx: &egui::Context, id: &str, t: Tokens) -> bool {
+    dialog_backdrop_at(ctx, id, t, 1.0, egui::Order::Middle)
+}
+
+/// The window-hosted dialog's dismiss check: Escape pressed
+/// or the (below-layer) backdrop clicked. Paints the backdrop
+/// as a side effect, like `dialog_backdrop`.
+pub fn dialog_dismissed(ctx: &egui::Context, id: &str, t: Tokens) -> bool {
+    let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+    let hit = dialog_backdrop_below(ctx, id, t);
+    esc || hit
+}
+
+fn dialog_backdrop_at(
+    ctx: &egui::Context,
+    id: &str,
+    t: Tokens,
+    p: f32,
+    order: egui::Order,
+) -> bool {
+    let mut clicked = false;
+    egui::Area::new(egui::Id::unique(("dialog_backdrop", id)))
+        .order(order)
+        .fixed_pos(egui::Pos2::ZERO)
+        .show(ctx, |ui| {
+            let screen = ui.ctx().content_rect();
+            let resp = ui.allocate_rect(screen, egui::Sense::click());
+            ui.painter().rect_filled(screen, 0.0, modal_backdrop(t, p));
+            if resp.clicked() {
+                clicked = true;
+            }
+        });
+    clicked
+}
+
+/// The dialog content width: the 400 pt dialog class (352 of
+/// content inside the frame's 24 pt padding), clamped so the
+/// whole dialog still fits the app's minimum window instead
+/// of centring off-screen.
+pub fn dialog_content_width(ctx: &egui::Context) -> f32 {
+    (ctx.content_rect().width() - 48.0).clamp(200.0, 352.0)
+}
+
+/// The dialog title: the WDS dialog headline step (20 pt
+/// strong, primary text), the same step the confirmation
+/// modal's title wears.
+pub fn dialog_title(ui: &mut egui::Ui, text: &str) {
+    ui.label(egui::RichText::new(text).size(20.0).strong());
+}
+
+/// The dialog body: 15 pt in the secondary text color, the
+/// confirmation modal's body step.
+pub fn dialog_body(ui: &mut egui::Ui, t: Tokens, text: &str) {
+    ui.label(egui::RichText::new(text).size(15.0).color(rgb(t.text_secondary)));
+}
+
+/// The plain two-action dialog row: Cancel first (left) as
+/// the quiet outline, the confirming action last,
+/// right-aligned, in the caller's treatment (`Btn::Primary`
+/// for a normal confirm, `Btn::Danger` only for a destructive
+/// one). Returns (cancel_clicked, confirm_clicked). A spacer
+/// matching the confirmation modal's body-to-actions gap is
+/// painted above the row.
+pub fn dialog_actions(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    cancel_label: &str,
+    confirm_label: &str,
+    confirm_kind: Btn,
+) -> (bool, bool) {
+    let mut cancel = false;
+    let mut confirm = false;
+    ui.add_space(SP_6);
+    ui.horizontal(|ui| {
+        if button(ui, t, cancel_label, Btn::Quiet).clicked() {
+            cancel = true;
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if button(ui, t, confirm_label, confirm_kind).clicked() {
+                confirm = true;
+            }
+        });
+    });
+    (cancel, confirm)
+}
