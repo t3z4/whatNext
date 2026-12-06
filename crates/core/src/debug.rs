@@ -578,6 +578,7 @@ mod tests {
     /// A zip sink that fails every write, standing in for a
     /// failing archive finish or member write. `Seek` reports
     /// success so the failure under test is the write itself.
+    #[derive(Debug)]
     struct FailingSink;
 
     impl std::io::Write for FailingSink {
