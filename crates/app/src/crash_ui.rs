@@ -1,6 +1,17 @@
 //! Crash-safety UI: the "whatNext crashed last time" banner, the
 //! full-report viewer, and the shared open-a-URL helper (cross-platform
 //! via the `open` crate; falls back to copying the URL + a note).
+//!
+//! This module also draws the one notice system: every notice
+//! (Busy, Error, Info) and the crash banner share a single
+//! geometry, a popup-frame card spanning the full window width
+//! (minus the usual 12 pt side margins) stacked from the top,
+//! the native snackbar/banners anatomy. A transient notice
+//! dismisses itself when its TTL elapses (see
+//! [`crate::state::Notice::ttl`]); an Error notice shows its
+//! actual message in the banner itself, with Copy details /
+//! Report as secondary actions and a Retry action when the
+//! failed operation carries one.
 
 use crate::state::{App, Notice, NoticeKind};
 use crate::theme::{rgb, SP_1_5, SP_2_5, SP_HALF};
@@ -115,22 +126,21 @@ impl App {
     }
 
     /// Banners on the main screens, drawn as overlays above the
-    /// screen: a Busy or Error notice and the crash banner stack
-    /// as cards inside the banner column (see
-    /// [`App::banner_column`]), and an Info notice floats as a
-    /// toast at the bottom-right.
+    /// screen: the standing notice (any kind) and the crash
+    /// banner stack as cards in the one banner geometry, a card
+    /// spanning the full window width minus the side margins,
+    /// across the rail, the list and the conversation alike.
     pub(crate) fn draw_banners(&mut self, root: &mut egui::Ui) {
         self.draw_banners_impl(root, false);
     }
 
-    /// The column the top banners are contained in, so a banner
-    /// never stretches across the conversation: on the main
-    /// screens it is the left column (rail + list panel, the
-    /// fixed native widths); in single-pane mode the list is
-    /// the whole window, so the column is too. On the connect
-    /// screen it is the screen's own centered column, the one
-    /// its content flows in. Every top banner shares this one
-    /// column and one card geometry inside it.
+    /// The column the top banners are contained in: on the main
+    /// screens it is the whole window, so a banner spans the
+    /// conversation area like the native banner does (the old
+    /// rail-plus-list cap is gone). On the connect screen it is
+    /// the screen's own centered column, the one its content
+    /// flows in. Every top banner shares this one column and
+    /// one card geometry inside it.
     fn banner_column(&self, area: egui::Rect, on_connect: bool) -> egui::Rect {
         if on_connect {
             let col_w = if crate::connect::connect_wide(area.width()) {
@@ -142,16 +152,8 @@ impl App {
                 Pos2::new(area.center().x - col_w / 2.0, area.top()),
                 Vec2::new(col_w, area.height()),
             )
-        } else if self.shell.single_pane {
-            area
         } else {
-            egui::Rect::from_min_size(
-                area.min,
-                Vec2::new(
-                    crate::state::RAIL_WIDTH + crate::state::list_panel_width(area.width()),
-                    area.height(),
-                ),
-            )
+            area
         }
     }
 
@@ -169,16 +171,31 @@ impl App {
     }
 
     fn draw_banners_impl(&mut self, root: &mut egui::Ui, on_connect: bool) {
-        let t = self.tokens();
         let area = root.max_rect();
-        // One geometry for the whole top stack: a popup-frame
-        // card, capped at the crash banner's long-standing
-        // width, centered inside the banner column with the
-        // usual 12.0 margins, stacked from the top with an 8.0
-        // gap. No banner spans the window any more.
+        // Transient notices dismiss themselves: an Info or
+        // Error notice whose TTL has elapsed is cleared here
+        // instead of being painted again, and while one is
+        // standing the frame schedules its own repaint for the
+        // moment the TTL runs out, so the dismissal lands even
+        // when nothing else is animating.
+        if let Some(notice) = &self.shell.notice {
+            let now = std::time::Instant::now();
+            if notice.is_expired_at(now) {
+                self.shell.notice = None;
+            } else if let Some(ttl) = notice.ttl() {
+                let remaining = ttl.saturating_sub(now.duration_since(notice.created_at));
+                root.ctx().request_repaint_after(remaining);
+            }
+        }
+        // One geometry for the whole notice system: a
+        // popup-frame card spanning the banner column (the full
+        // window on the main screens) with the usual 12.0
+        // margins, stacked from the top with an 8.0 gap. Busy,
+        // Error and Info notices and the crash banner all wear
+        // this same card; there is no second toast geometry.
         let column = self.banner_column(area, on_connect);
-        let card_w = (column.width() - 24.0).min(560.0);
-        let card_x = column.left() + (column.width() - card_w) / 2.0;
+        let card_w = column.width() - 24.0;
+        let card_x = column.left() + 12.0;
         let mut y = area.top() + 12.0;
 
         // A notice never paints while the crash details modal is
@@ -187,12 +204,9 @@ impl App {
             !self.shell.crash_details_open
                 && !(on_connect && self.session.live_start_error.as_deref() == self.notice_str())
         });
-        // Placement by kind: a Busy or Error notice is a
-        // standing banner card at the top of the banner column;
-        // an Info notice is a result toast and floats at the
-        // window's bottom-right. The strip is drawn first so the
-        // crash banner below stacks under it instead of over it.
-        let strip_notice = notice.clone().filter(|n| n.kind != NoticeKind::Info);
+        // The strip is drawn first so the crash banner below
+        // stacks under it instead of over it.
+        let strip_notice = notice.clone();
         // An Error strip carries the auditable error report,
         // composed once here so the strip's two actions share
         // the exact text Copy and Report both use.
@@ -213,68 +227,16 @@ impl App {
 
         if !on_connect && self.shell.crash_report.is_some() {
             // The crash banner shares the strip's geometry
-            // exactly: the same card width, centered in the same
-            // banner column, stacked under the strip.
-            let size = Vec2::new(card_w, 86.0);
-            let rect = egui::Rect::from_min_size(Pos2::new(card_x, y), size);
+            // exactly: the same card width in the same banner
+            // column, stacked under the strip, its height its
+            // own content's.
+            let rect = egui::Rect::from_min_size(Pos2::new(card_x, y), Vec2::new(card_w, 0.0));
             egui::Area::new(egui::Id::unique("crash_banner"))
                 .fixed_pos(rect.min)
                 .order(egui::Order::Foreground)
                 .show(root.ctx(), |ui| {
-                    self.draw_crash_banner(ui, size.x);
+                    self.draw_crash_banner(ui, card_w);
                 });
-        }
-
-        if let Some(notice) = notice.filter(|n| n.kind == NoticeKind::Info) {
-            // The toast fades and slides like every popup
-            // (popup_phase), anchored to the window's
-            // bottom-right corner with the same 12.0 margin the
-            // top banners keep from the window edges. It frames
-            // through the shared popup frame and dismisses
-            // through an icon button.
-            let phase =
-                crate::anim::popup_phase(root.ctx(), "notice_banner", true, self.settings.motion);
-            if let Some(banner_p) = phase {
-                let width = (area.width() - 24.0).min(420.0);
-                let slide =
-                    if self.settings.motion.slides() { (1.0 - banner_p) * 10.0 } else { 0.0 };
-                let mut dismiss = false;
-                egui::Area::new(egui::Id::unique("notice_toast"))
-                    .pivot(egui::Align2::RIGHT_BOTTOM)
-                    .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-12.0, -12.0 + slide))
-                    .order(egui::Order::Foreground)
-                    .show(root.ctx(), |ui| {
-                        if banner_p < 0.999 {
-                            ui.set_opacity(banner_p);
-                        }
-                        crate::theme::popup_frame(t).show(ui, |ui| {
-                            ui.set_width(width - 24.0);
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(&notice.text).size(12.0));
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if crate::widgets::icon_button(
-                                            ui,
-                                            t,
-                                            crate::icons::Icon::X,
-                                            28.0,
-                                            &crate::i18n::t("common.close"),
-                                            None,
-                                        )
-                                        .clicked()
-                                        {
-                                            dismiss = true;
-                                        }
-                                    },
-                                );
-                            });
-                        });
-                    });
-                if dismiss {
-                    self.shell.notice = None;
-                }
-            }
         }
 
         // Called unconditionally (while a report exists): the
@@ -286,15 +248,15 @@ impl App {
         }
     }
 
-    /// The standing Busy / Error banner, drawn as a card at the
-    /// top of the banner column (its width and left edge are the
+    /// The standing notice banner, drawn as a card at the top
+    /// of the banner column (its width and left edge are the
     /// caller's card geometry) through the shared popup frame,
-    /// like the crash banner and the toast. Applies its own
-    /// actions when the frame closes: Copy puts the composed
-    /// report on the clipboard, Report opens the prefilled
-    /// issue, the close button dismisses the notice. Returns the
-    /// height it painted at, or None while its popup phase is
-    /// fully closed.
+    /// like the crash banner. Applies its own actions when the
+    /// frame closes: Copy puts the composed report on the
+    /// clipboard, Report opens the prefilled issue, Retry runs
+    /// the notice's action, the close button dismisses the
+    /// notice. Returns the height it painted at, or None while
+    /// its popup phase is fully closed.
     fn draw_notice_strip(
         &mut self,
         root: &mut egui::Ui,
@@ -308,7 +270,7 @@ impl App {
         let banner_p =
             crate::anim::popup_phase(root.ctx(), "notice_banner", true, self.settings.motion)?;
         let slide = if self.settings.motion.slides() { (1.0 - banner_p) * 10.0 } else { 0.0 };
-        let mut flags = (false, false, false);
+        let mut flags = (false, false, false, false);
         let mut strip_h = 0.0;
         egui::Area::new(egui::Id::unique("notice_strip"))
             .fixed_pos(Pos2::new(card_x, y - slide))
@@ -323,7 +285,7 @@ impl App {
                 });
                 strip_h = frame.response.rect.height();
             });
-        let (dismiss, copy_report, send_report) = flags;
+        let (dismiss, copy_report, send_report, retry) = flags;
         if let Some(report) = strip_report {
             if copy_report {
                 root.ctx().copy_text(report.to_text());
@@ -333,31 +295,51 @@ impl App {
                 open_or_copy(self, root, &url);
             }
         }
+        if retry {
+            // The notice's one action, applied here where the
+            // whole app is reachable: a resend re-dispatches the
+            // failed echo's send, and the notice clears only
+            // when the resend actually went out (a refused
+            // resend keeps the failure, and its Retry, on
+            // screen).
+            if let Some(crate::state::NoticeAction::ResendFailedMessage(id)) = notice.action {
+                if self.resend_failed_message(id) {
+                    self.shell.notice = None;
+                }
+            }
+        }
         if dismiss {
             self.shell.notice = None;
         }
         Some(strip_h)
     }
 
-    /// The strip card's content: the headline row (spinner for a
-    /// Busy notice, the summary line, the close button) and, for
-    /// an Error, the Copy / Report action row under it. Returns
-    /// `(dismiss, copy, report)` for the caller to apply.
-    /// The headline is a short summary, never the raw sentence:
-    /// an Error headlines with the localized summary line and
-    /// its own text stays behind the two actions, in the report
-    /// they compose; a Busy notice's text is a live status line
-    /// and headlines as itself.
+    /// The strip card's content, the one notice anatomy for
+    /// every kind: a headline row, the message itself, and one
+    /// action row. An Error headlines with the localized
+    /// summary line in the danger token and then shows its
+    /// actual message as the banner's own body text (never
+    /// hidden behind its actions); a Busy or Info notice's text
+    /// is its message and headlines as itself, with the shared
+    /// spinner in front of a Busy one. The action row carries
+    /// the notice's one action first (Retry, when the failed
+    /// operation supports one) and, for an Error, Copy details
+    /// / Report as secondary actions after it. Dismissal: an
+    /// Error or Busy notice keeps the close button; an Info
+    /// notice carries none, it dismisses itself when its TTL
+    /// elapses, like the native snackbar. Returns
+    /// `(dismiss, copy, report, retry)` for the caller to apply.
     fn notice_strip_content(
         &self,
         ui: &mut egui::Ui,
         notice: &Notice,
         has_report: bool,
-    ) -> (bool, bool, bool) {
+    ) -> (bool, bool, bool, bool) {
         let t = self.tokens();
         let mut dismiss = false;
         let mut copy_report = false;
         let mut send_report = false;
+        let mut retry = false;
         ui.horizontal(|ui| {
             if notice.kind == NoticeKind::Busy {
                 crate::widgets::spinner(ui, 14.0);
@@ -369,49 +351,70 @@ impl App {
                 RichText::new(&notice.text).size(12.0)
             };
             ui.label(label);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if crate::widgets::icon_button(
-                    ui,
-                    t,
-                    crate::icons::Icon::X,
-                    28.0,
-                    &crate::i18n::t("common.close"),
-                    None,
-                )
-                .clicked()
-                {
-                    dismiss = true;
-                }
-            });
+            if notice.kind != NoticeKind::Info {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::widgets::icon_button(
+                        ui,
+                        t,
+                        crate::icons::Icon::X,
+                        28.0,
+                        &crate::i18n::t("common.close"),
+                        None,
+                    )
+                    .clicked()
+                    {
+                        dismiss = true;
+                    }
+                });
+            }
         });
-        if has_report {
+        if notice.kind == NoticeKind::Error {
+            // The actual error message, in the banner itself:
+            // the reader learns what failed without opening
+            // anything. (The report the actions compose still
+            // uses the report-safe form; see report_message.)
+            ui.label(RichText::new(&notice.text).size(12.0));
+        }
+        if notice.action.is_some() || has_report {
             ui.add_space(SP_HALF);
             ui.horizontal(|ui| {
-                if error_text_action(ui, &crate::i18n::t("error.copy_details"), rgb(t.accent)) {
-                    copy_report = true;
-                }
-                ui.add_space(SP_2_5);
-                if error_text_action(ui, &crate::i18n::t("error.report"), rgb(t.accent)) {
-                    send_report = true;
-                }
-                if self.error_copied_fresh() {
+                if notice.action.is_some() {
+                    if error_text_action(ui, &crate::i18n::t("notice.retry"), rgb(t.accent)) {
+                        retry = true;
+                    }
                     ui.add_space(SP_2_5);
-                    ui.label(
-                        RichText::new(crate::i18n::t("error.copied"))
-                            .size(12.0)
-                            .color(rgb(t.text_secondary)),
-                    );
+                }
+                if has_report {
+                    if error_text_action(ui, &crate::i18n::t("error.copy_details"), rgb(t.accent)) {
+                        copy_report = true;
+                    }
+                    ui.add_space(SP_2_5);
+                    if error_text_action(ui, &crate::i18n::t("error.report"), rgb(t.accent)) {
+                        send_report = true;
+                    }
+                    if self.error_copied_fresh() {
+                        ui.add_space(SP_2_5);
+                        ui.label(
+                            RichText::new(crate::i18n::t("error.copied"))
+                                .size(12.0)
+                                .color(rgb(t.text_secondary)),
+                        );
+                    }
                 }
             });
         }
-        (dismiss, copy_report, send_report)
+        (dismiss, copy_report, send_report, retry)
     }
 
     /// The crash banner's content, shared by the overlay on the
     /// main screens and the in-flow slot in the connect column:
-    /// a title, ONE human sentence, and the three actions. The
-    /// raw panic text is never the banner's body; it stays inside
-    /// the report, behind View details, Report, and Copy.
+    /// a title, ONE human sentence, and its actions in the
+    /// unified notice anatomy: the close icon dismisses (the
+    /// notice strip's dismissal), Report is the one primary
+    /// button, and View details is a quiet accent text action
+    /// like the notice strip's secondary actions. The raw panic
+    /// text is never the banner's body; it stays inside the
+    /// report, behind View details, Report, and Copy.
     /// Returns the height the banner painted at.
     pub(crate) fn draw_crash_banner(&mut self, ui: &mut egui::Ui, width: f32) -> f32 {
         let t = self.tokens();
@@ -421,7 +424,23 @@ impl App {
         // a frame stroke (design standard, hairline discipline).
         let banner = crate::theme::popup_frame(t).show(ui, |ui| {
             ui.set_width(width - 24.0);
-            ui.label(RichText::new(crate::i18n::t("crash.title")).strong());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(crate::i18n::t("crash.title")).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if crate::widgets::icon_button(
+                        ui,
+                        t,
+                        crate::icons::Icon::X,
+                        28.0,
+                        &crate::i18n::t("crash.dismiss"),
+                        None,
+                    )
+                    .clicked()
+                    {
+                        action = Some("dismiss");
+                    }
+                });
+            });
             ui.label(
                 RichText::new(crate::i18n::t("crash.body")).size(12.0).color(rgb(t.text_secondary)),
             );
@@ -437,25 +456,9 @@ impl App {
                 {
                     action = Some("report");
                 }
-                if crate::widgets::button(
-                    ui,
-                    t,
-                    &crate::i18n::t("crash.details"),
-                    crate::widgets::Btn::Secondary,
-                )
-                .clicked()
-                {
+                ui.add_space(SP_2_5);
+                if error_text_action(ui, &crate::i18n::t("crash.details"), rgb(t.accent)) {
                     action = Some("details");
-                }
-                if crate::widgets::button(
-                    ui,
-                    t,
-                    &crate::i18n::t("crash.dismiss"),
-                    crate::widgets::Btn::Secondary,
-                )
-                .clicked()
-                {
-                    action = Some("dismiss");
                 }
             });
         });
@@ -514,92 +517,109 @@ impl App {
         };
         let exiting = !self.shell.crash_details_open;
         let area = root.max_rect();
-        root.painter().rect_filled(area, CornerRadius::ZERO, crate::theme::modal_dim(det_p));
-        // The modal sizes to the window like the banners do:
-        // the fixed width on wide windows, and never wider than
-        // the window minus the same 12.0 side margins, so a
-        // portrait window never clips it.
-        let size = Vec2::new((area.width() - 24.0).min(460.0), 208.0);
-        let rect = egui::Rect::from_center_size(area.center(), size);
+        // The shared dialog chrome, the same values the
+        // confirmation modal uses: the tinted modal backdrop
+        // (a click on it closes, like every other dialog), the
+        // dialog frame at radius 32 with 24 pt padding, the
+        // dialog type scale (title 20, body 15), and the quiet
+        // outline button for the safe action. There is no X
+        // button: Esc, a backdrop click, or Close dismisses,
+        // the one dismissal dialect every dialog in the app
+        // speaks. (These helpers are the confirm-chrome lane's
+        // dialog_frame / modal_backdrop, implemented here to
+        // the same values; merge reconciliation keeps one copy.)
         let mut close = false;
         let mut copy = false;
         let mut report_it = false;
+        if !exiting && root.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+            close = true;
+        }
+        egui::Area::new(egui::Id::unique("crash_details_dim"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(Pos2::ZERO)
+            .show(root.ctx(), |ui| {
+                let resp = ui.allocate_rect(area, egui::Sense::click());
+                ui.painter().rect_filled(
+                    area,
+                    CornerRadius::ZERO,
+                    crate::theme::modal_backdrop(t, det_p),
+                );
+                if resp.clicked() && !exiting {
+                    close = true;
+                }
+            });
+        // The dialog is the native 400 pt class on wide
+        // windows, and never wider than the window minus the
+        // same 12.0 side margins, so a portrait window never
+        // clips it. Its height is its content's: no fixed
+        // height, the frame sizes to what it carries.
+        let width = (area.width() - 24.0).min(400.0);
         egui::Area::new(egui::Id::unique("crash_details"))
-            .fixed_pos(rect.min)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .order(egui::Order::Foreground)
             .show(root.ctx(), |ui| {
                 if det_p < 0.999 {
                     ui.set_opacity(det_p);
                 }
-                let _modal = crate::theme::popup_frame(t).show(ui, |ui| {
-                    ui.set_width(size.x - 24.0);
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(crate::i18n::t("crash.details_title"))
-                                .size(15.0)
-                                .strong(),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if crate::widgets::icon_button(
-                                ui,
-                                t,
-                                crate::icons::Icon::X,
-                                28.0,
-                                &crate::i18n::t("common.close"),
-                                None,
-                            )
-                            .clicked()
-                            {
-                                close = true;
-                            }
-                        });
-                    });
-                    ui.add_space(SP_1_5);
+                let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
+                let _modal = frame.show(ui, |ui| {
+                    ui.set_width(width - 48.0);
+                    ui.label(
+                        RichText::new(crate::i18n::t("crash.details_title")).size(20.0).strong(),
+                    );
+                    ui.add_space(crate::theme::SP_2);
                     ui.label(
                         RichText::new(crate::i18n::tf(
                             "crash.details_body",
                             "version",
                             &report.app_version,
                         ))
-                        .size(12.0)
+                        .size(15.0)
                         .color(rgb(t.text_secondary)),
                     );
-                    ui.add_space(SP_2_5);
+                    ui.add_space(crate::theme::SP_6);
                     ui.horizontal(|ui| {
                         if crate::widgets::button(
                             ui,
                             t,
-                            &crate::i18n::t("crash.report"),
-                            crate::widgets::Btn::Primary,
+                            &crate::i18n::t("common.close"),
+                            crate::widgets::Btn::Quiet,
                         )
                         .clicked()
                         {
-                            report_it = true;
+                            close = true;
                         }
-                        let copy_label = crate::i18n::t(if self.shell.crash_copied {
-                            "crash.copied"
-                        } else {
-                            "crash.copy"
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if crate::widgets::button(
+                                ui,
+                                t,
+                                &crate::i18n::t("crash.report"),
+                                crate::widgets::Btn::Primary,
+                            )
+                            .clicked()
+                            {
+                                report_it = true;
+                            }
+                            let copy_label = crate::i18n::t(if self.shell.crash_copied {
+                                "crash.copied"
+                            } else {
+                                "crash.copy"
+                            });
+                            if crate::widgets::button(
+                                ui,
+                                t,
+                                &copy_label,
+                                crate::widgets::Btn::Secondary,
+                            )
+                            .clicked()
+                            {
+                                copy = true;
+                            }
                         });
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &copy_label,
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            copy = true;
-                        }
                     });
                 });
             });
-        crate::anim::popup_transform(
-            root.ctx(),
-            egui::Id::unique("crash_details"),
-            area.center(),
-            det_p,
-        );
         if copy && !exiting {
             root.ctx().copy_text(report.full_text());
             self.shell.crash_copied = true;
@@ -705,6 +725,51 @@ mod tests {
         assert!(text.contains("Session: mode=demo, connected=no, sync=not applicable"), "{text}");
         let url = report.issue_url();
         assert!(url.starts_with("https://github.com/t3z4/whatNext/issues/new?title="), "{url}");
+    }
+
+    fn draw_banners_frame(app: &mut App, ctx: &egui::Context) {
+        let screen = egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("notice_banner_test_root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.draw_banners(&mut root);
+        });
+        out.textures_delta.clear();
+    }
+
+    /// A transient Info notice whose TTL has elapsed is gone
+    /// after the banner pass: the auto-dismiss the native
+    /// snackbar has, without any click.
+    #[test]
+    fn an_expired_info_notice_dismisses_itself_in_the_banner_pass() {
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        let mut notice = Notice::info("Link copied.");
+        notice.created_at = std::time::Instant::now()
+            - (crate::state::NOTICE_INFO_TTL + std::time::Duration::from_secs(1));
+        app.shell.notice = Some(notice);
+        draw_banners_frame(&mut app, &ctx);
+        assert_eq!(app.shell.notice, None, "the expired notice cleared itself");
+    }
+
+    /// A fresh Info notice survives the banner pass, and a
+    /// Busy notice survives however old it is.
+    #[test]
+    fn fresh_and_busy_notices_survive_the_banner_pass() {
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        app.shell.notice = Some(Notice::info("Link copied."));
+        draw_banners_frame(&mut app, &ctx);
+        assert_eq!(app.notice_str(), Some("Link copied."));
+        let mut busy = Notice::busy("Sending...");
+        busy.created_at = std::time::Instant::now() - std::time::Duration::from_secs(3600);
+        app.shell.notice = Some(busy);
+        draw_banners_frame(&mut app, &ctx);
+        assert_eq!(app.notice_str(), Some("Sending..."));
     }
 
     /// When the opener succeeds, nothing is copied and no

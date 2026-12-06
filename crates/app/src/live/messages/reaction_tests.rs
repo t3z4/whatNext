@@ -973,9 +973,10 @@ fn a_send_whose_dispatch_fails_files_no_sending_echo() {
     );
 }
 
-/// a resend whose own dispatch fails leaves the
-/// echo Failed in the mirror and in the archive, so it
-/// stays resendable instead of stranding at Sending.
+/// a resend whose own dispatch fails reports
+/// failure and leaves the echo Failed in the mirror and
+/// in the archive, so it stays resendable instead of
+/// stranding at Sending.
 #[test]
 fn a_resend_whose_dispatch_fails_keeps_the_echo_failed() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
@@ -988,7 +989,10 @@ fn a_resend_whose_dispatch_fails_keeps_the_echo_failed() {
         .last()
         .map(|(_, m)| m.id)
         .expect("the failed send filed its echo");
-    assert!(app.resend_failed_message(echo_id), "the failed echo is resendable");
+    assert!(
+        !app.resend_failed_message(echo_id),
+        "a resend whose dispatch fails reports failure, it does not claim success"
+    );
     let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
     assert!(
         mirror.iter().all(|(_, m)| m.delivery == Some(Delivery::Failed)),
