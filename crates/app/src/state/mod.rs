@@ -61,7 +61,7 @@ pub(crate) use catalog::{
     ProductImageState, MAX_PRODUCT_IMAGES,
 };
 pub(crate) use composer::{
-    ComposerState, Notice, NoticeAction, NoticeKind, ParkedComposer, TextSelection,
+    ComposerState, MentionPick, Notice, NoticeAction, NoticeKind, ParkedComposer, TextSelection,
     NOTICE_ERROR_TTL, NOTICE_INFO_TTL,
 };
 pub(crate) use drafts::{
