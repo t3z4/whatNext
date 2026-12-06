@@ -278,6 +278,12 @@ struct MessageData {
     quoted_sender: Option<String>,
     #[serde(default)]
     quoted_body: Option<String>,
+    /// The quoted message's protocol ID, archived so the
+    /// quote block's jump target survives a restart like the
+    /// excerpt does. Rows written before this field existed
+    /// read back as None.
+    #[serde(default)]
+    quoted_id: Option<String>,
     #[serde(default)]
     link_preview: Option<backend::LivePreview>,
     #[serde(default)]
@@ -1494,6 +1500,26 @@ mod tests {
         let msgs = store.messages(&msg.chat_jid).unwrap();
         assert_eq!(msgs.len(), 1);
         assert_eq!(msgs[0].0.body, "edited");
+    }
+
+    /// The quoted message's protocol ID archives with the
+    /// message, so the quote block's jump target survives a
+    /// restart; a message that quotes nothing archives none.
+    #[test]
+    fn quoted_id_round_trips() {
+        let store = Store::open_in_memory().unwrap();
+        let mut quoted = scripted_messages()[0].clone();
+        quoted.quoted_sender = Some("Sarah Miller".to_owned());
+        quoted.quoted_body = Some("original context".to_owned());
+        quoted.quoted_id = Some("wamid-original".to_owned());
+        store.upsert_message(&quoted, 0).unwrap();
+        let plain = scripted_messages()[1].clone();
+        store.upsert_message(&plain, 0).unwrap();
+        let rows = store.messages(&quoted.chat_jid).unwrap();
+        let loaded = &rows.iter().find(|(m, _)| m.id == quoted.id).unwrap().0;
+        assert_eq!(loaded.quoted_id.as_deref(), Some("wamid-original"));
+        let loaded_plain = &rows.iter().find(|(m, _)| m.id == plain.id).unwrap().0;
+        assert_eq!(loaded_plain.quoted_id, None);
     }
 
     #[test]

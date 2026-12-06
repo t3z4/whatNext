@@ -436,6 +436,16 @@ pub struct Message {
     pub quoted_sender: Option<String>,
     /// Short quoted excerpt, if any.
     pub quoted_body: Option<String>,
+    /// ID of the message this one quotes, when the source
+    /// carried the quote's identity (the wire's stanza ID,
+    /// resolved to this chat's message ID space): the quote
+    /// block's jump target. `None` for quotes filed before
+    /// the identity was carried and for quotes whose source
+    /// stated none; the jump then falls back to matching the
+    /// excerpt against the chat's messages. Older archives
+    /// carry no field and default to `None`.
+    #[serde(default)]
+    pub quoted_id: Option<u64>,
     /// (emoji, count) reaction summary.
     pub reactions: Vec<(String, u32)>,
     /// Whether this message was edited.
@@ -498,6 +508,7 @@ impl Message {
             delivery: Some(Delivery::Read),
             quoted_sender: None,
             quoted_body: None,
+            quoted_id: None,
             reactions: Vec::new(),
             edited: false,
             deleted: false,
@@ -531,6 +542,7 @@ impl Message {
             delivery: None,
             quoted_sender: None,
             quoted_body: None,
+            quoted_id: None,
             reactions: Vec::new(),
             edited: false,
             deleted: false,
@@ -1343,6 +1355,7 @@ pub fn demo_conversation() -> Vec<Message> {
             delivery: None,
             quoted_sender: None,
             quoted_body: None,
+            quoted_id: None,
             reactions: Vec::new(),
             edited: false,
             deleted: false,
@@ -1373,6 +1386,7 @@ pub fn demo_conversation() -> Vec<Message> {
         Message {
             quoted_sender: Some("Sarah".to_owned()),
             quoted_body: Some("the plan so far is in the pinned post".to_owned()),
+            quoted_id: Some(101),
             ..Message::theirs(
                 105,
                 "David",
@@ -1514,6 +1528,34 @@ pub fn demo_conversation() -> Vec<Message> {
                 ],
             },
             ..Message::theirs(126, "Sarah", "", "18:08")
+        },
+        Message {
+            // A reply quoting Ava's album photo: the quote
+            // block carries the photo's thumbnail, the media
+            // quote fixture the rig pairs capture.
+            quoted_sender: Some("Ava".to_owned()),
+            quoted_body: Some("Last Christmas at grandma's".to_owned()),
+            quoted_id: Some(108),
+            ..Message::theirs(
+                127,
+                "David",
+                "That photo is the one for the card, it has everyone in it",
+                "18:09",
+            )
+        },
+        Message {
+            // A reply quoting Sarah's video: its quote block
+            // carries the video's thumbnail with the play
+            // glyph, beside the photo quote above.
+            quoted_sender: Some("Sarah".to_owned()),
+            quoted_body: Some("The dock at golden hour, same spot next week".to_owned()),
+            quoted_id: Some(121),
+            ..Message::theirs(
+                128,
+                "Emma",
+                "And that dock clip is the exact light we want next week",
+                "18:09",
+            )
         },
         Message::mine(113, "bet, *I've booked* the van, we're so ready", "18:09"),
         Message::mine(115, "I'll bring the printed gift tags too", "18:10"),
@@ -2329,6 +2371,20 @@ mod tests {
         assert!(msgs.iter().any(super::Message::is_mine));
         assert!(msgs.iter().any(|m| !m.reactions.is_empty()));
         assert!(msgs.iter().any(|m| m.quoted_sender.is_some()));
+    }
+
+    #[test]
+    fn media_quote_fixtures_sit_at_the_rig_locate() {
+        // The rig's conversation-media-quote scenario locates
+        // the 24th message (1-based, the same N `--scroll-to N`
+        // names): the photo quote, id 127, quoting the album
+        // photo 108, with the video quote, id 128, quoting the
+        // video 121, directly after it.
+        let msgs = demo_conversation();
+        assert_eq!(msgs[23].id, 127, "the 24th message is the photo quote");
+        assert_eq!(msgs[23].quoted_id, Some(108));
+        assert_eq!(msgs[24].id, 128, "the 25th message is the video quote");
+        assert_eq!(msgs[24].quoted_id, Some(121));
     }
 
     #[test]

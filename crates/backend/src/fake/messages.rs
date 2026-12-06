@@ -451,6 +451,50 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
         false,
     );
     undecryptable.kind = crate::LiveMessageKind::Unavailable;
+    // A standalone video for the media-quote fixture below:
+    // a captioned clip a later scripted reply quotes, so the
+    // quote block's video thumbnail has a scripted carrier.
+    let mut video_quote_src = LiveMessage::text(
+        "fake-video-quote-src",
+        FAKE_DM_JID,
+        Some("Sarah Miller".to_owned()),
+        "The harbor at sunset",
+        1_700_000_296,
+        false,
+    );
+    video_quote_src.kind = crate::LiveMessageKind::Media {
+        media: crate::MediaKind::Video,
+        caption: "The harbor at sunset".to_owned(),
+        seconds: 18,
+        size_bytes: 3_100_000,
+    };
+    // A reply quoting Sarah's photo: the media-quote fixture
+    // for the fake DM, carrying the quoted message's own ID
+    // the way the fake's send echo files a quote.
+    let mut photo_quote = LiveMessage::text(
+        "fake-photo-quote-1",
+        FAKE_DM_JID,
+        None,
+        "This one is the keeper for the album cover",
+        1_700_000_297,
+        true,
+    );
+    photo_quote.quoted_sender = Some("Sarah Miller".to_owned());
+    photo_quote.quoted_body = Some("The new living room setup".to_owned());
+    photo_quote.quoted_id = Some("fake-photo-1".to_owned());
+    // A reply quoting the harbor video above, the video half
+    // of the same fixture.
+    let mut video_quote = LiveMessage::text(
+        "fake-video-quote-1",
+        FAKE_DM_JID,
+        None,
+        "Saving that harbor clip for the recap",
+        1_700_000_298,
+        true,
+    );
+    video_quote.quoted_sender = Some("Sarah Miller".to_owned());
+    video_quote.quoted_body = Some("The harbor at sunset".to_owned());
+    video_quote.quoted_id = Some("fake-video-quote-src".to_owned());
     vec![
         LiveMessage::text(
             "fake-1",
@@ -487,6 +531,9 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
             false,
         ),
         link_mine,
+        video_quote_src,
+        photo_quote,
+        video_quote,
         LiveMessage::text(
             "fake-3",
             FAKE_DM_JID,
@@ -2169,6 +2216,7 @@ pub(super) fn try_handle_messages(
                 } else {
                     quoted.excerpt.clone()
                 });
+                echo.quoted_id = Some(quoted.message_id.clone());
             }
             ctx.message_state.insert((chat_jid.clone(), id.clone()), echo.clone());
             ctx.events.emit(BackendEvent::MessageSent {
@@ -2295,6 +2343,7 @@ pub(super) fn try_handle_messages(
                         scripted_chats().into_iter().find(|c| c.jid == chat_jid).map(|c| c.title)
                     });
                     echo.quoted_body = Some(original.body.clone());
+                    echo.quoted_id = Some(original.id.clone());
                 }
                 ctx.events.emit(BackendEvent::MessageSent {
                     chat_jid: chat_jid.clone(),

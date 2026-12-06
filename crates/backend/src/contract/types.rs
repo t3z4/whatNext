@@ -1267,6 +1267,12 @@ pub struct LiveMessage {
     pub quoted_sender: Option<String>,
     /// Quoted message excerpt.
     pub quoted_body: Option<String>,
+    /// Protocol ID of the quoted message, when this message
+    /// quotes another: the wire quote context's stanza ID.
+    /// The app resolves it into its own message ID space so
+    /// the quote block can jump to the original; `None` when
+    /// the payload stated no stanza ID.
+    pub quoted_id: Option<String>,
     /// Link preview the sender's client attached to the message,
     /// when the wire carried one. Never fetched by this client.
     pub link_preview: Option<LivePreview>,
@@ -1530,6 +1536,7 @@ impl LiveMessage {
             my_reaction: None,
             quoted_sender: None,
             quoted_body: None,
+            quoted_id: None,
             link_preview: None,
             edited: false,
             forwarded: false,

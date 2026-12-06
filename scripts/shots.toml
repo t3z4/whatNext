@@ -108,6 +108,22 @@ args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "3"]
 notes = "The open conversation located at its third message (the search-jump locate)."
 
 [[scenario]]
+name = "conversation-media-quote"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "24"]
+notes = "The open conversation located at its 24th message (id 127, David's reply quoting Ava's photo), with the video quote (id 128) just below it: the media-quote thumbnails in frame."
+
+[[scenario]]
+name = "fake-media-quote"
+group = "conversation"
+mode = "fake"
+args = ["--screen", "chats", "--select-chat", "1850788331805432543", "--scroll-to", "16"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The fake backend's Sarah DM located at its 16th message (fake-photo-quote-1, the reply quoting the fake-photo-1 photo), with the video quote (fake-video-quote-1) just below it: the fake media-quote thumbnails in frame."
+
+[[scenario]]
 name = "conversation-draft"
 group = "conversation"
 mode = "demo"
