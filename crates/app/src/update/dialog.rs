@@ -338,14 +338,17 @@ fn actions_row(
             t,
             &crate::i18n::t("about_page.dialog_later"),
             crate::widgets::Btn::Quiet,
-        ) {
+        )
+        .clicked()
+        {
             outcome = Outcome::Close;
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some((label, action)) = primary {
                 let suppressed = matches!(phase, UpdatePhase::Available)
                     && install_kind == InstallKind::SystemPackage;
-                if !suppressed && crate::widgets::button(ui, t, label, crate::widgets::Btn::Primary)
+                if !suppressed
+                    && crate::widgets::button(ui, t, label, crate::widgets::Btn::Primary).clicked()
                 {
                     outcome = Outcome::Act(*action);
                 }
