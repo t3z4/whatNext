@@ -4,6 +4,13 @@
 //! full sticker grid under it with the tapped sticker
 //! highlighted, and a grid tap sending that sticker.
 //!
+//! The surface itself follows WA Web's modal protocol, the
+//! Sticker Store family the sticker click opens into: a
+//! centered dialog over the tinted modal backdrop, framed as a
+//! dialog (not a floating popover), dismissed by the backdrop,
+//! the header's close button, or Escape, on the modal motion
+//! (fade and rise), never the popover scale.
+//!
 //! The view is fed only by data the app already holds. Local
 //! packs are the `stickers::Pack` set the picker lists (name
 //! plus its sticker files on disk); that is the only pack
@@ -96,11 +103,12 @@ impl App {
     }
 
     /// Draws the sticker pack view, when open (or while its
-    /// exit run plays): a centered popup in the message-info
-    /// family's shape, with the pack header, the tapped
-    /// sticker's large preview when the view came from a
-    /// bubble, the favorite state when the sync data carries
-    /// one, and the pack grid whose tiles send.
+    /// exit run plays): WA Web's modal for the pack, a centered
+    /// dialog over the tinted modal backdrop, with the pack
+    /// header and its close button, the tapped sticker's large
+    /// preview when the view came from a bubble, the favorite
+    /// state when the sync data carries one, and the pack grid
+    /// whose tiles send, scrolling inside the dialog.
     pub(crate) fn draw_sticker_pack_view(&mut self, ctx: &egui::Context) {
         // The QA hook opens the view on the first local pack
         // once the packs are read; consuming it here keeps the
@@ -119,7 +127,7 @@ impl App {
                 d.insert_temp(egui::Id::unique("sticker_pack_snap"), view.clone());
             });
         }
-        let Some(p) = crate::anim::popup_phase(
+        let Some(p) = crate::anim::modal_phase(
             ctx,
             "sticker_pack_view",
             self.conversation.picker.sticker_pack_view.is_some(),
@@ -138,6 +146,21 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
+        // The modal backdrop: WA Web's tinted scrim owns the
+        // pointer while the dialog is up, and a click on it
+        // dismisses, the modal family's dismissal protocol
+        // (the same shape the confirmation modal draws).
+        egui::Area::new(egui::Id::unique("sticker_pack_view_dim"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::Pos2::ZERO)
+            .show(ctx, |ui| {
+                let screen = ui.ctx().content_rect();
+                let resp = ui.allocate_rect(screen, egui::Sense::click());
+                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_backdrop(t, p));
+                if resp.clicked() && !exiting {
+                    close = true;
+                }
+            });
         // The tapped sticker's own texture, when the view came
         // from a bubble and its bytes are decoded.
         let preview = view.message_id.and_then(|id| self.media.textures.get(&id).map(|h| h.id()));
@@ -153,8 +176,9 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                show_popup(self.popup_frame(), t, ui, |ui| {
-                    ui.set_width(300.0);
+                let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
+                show_popup(frame, t, ui, |ui| {
+                    ui.set_width(400.0);
                     ui.add_enabled_ui(!exiting, |ui| {
                         // Header: the pack's first decoded
                         // sticker as its icon beside the name,
@@ -197,6 +221,26 @@ impl App {
                                     );
                                 }
                             });
+                            // The dialog's close button rides
+                            // the header's right end; the modal
+                            // is not dismissed from a menu row.
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::TOP),
+                                |ui| {
+                                    if crate::widgets::icon_button(
+                                        ui,
+                                        t,
+                                        crate::icons::Icon::X,
+                                        26.0,
+                                        &crate::i18n::t("common.close"),
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        close = true;
+                                    }
+                                },
+                            );
                         });
                         // The tapped sticker, large, when the
                         // view came from a bubble: the sticker
@@ -243,8 +287,12 @@ impl App {
                         // through the picker's own send path.
                         if !view.stickers.is_empty() {
                             ui.add_space(SP_2);
-                            ui.horizontal_wrapped(|ui| {
-                                for path in &view.stickers {
+                            egui::ScrollArea::vertical()
+                                .id_salt("sticker_pack_grid")
+                                .max_height(320.0)
+                                .show(ui, |ui| {
+                                    ui.horizontal_wrapped(|ui| {
+                                        for path in &view.stickers {
                                     let name = path
                                         .file_stem()
                                         .map(|s| s.to_string_lossy().into_owned())
@@ -307,25 +355,14 @@ impl App {
                                     if clicked {
                                         send = Some(path.clone());
                                     }
-                                }
-                            });
-                        }
-                        ui.add_space(SP_2);
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::X),
-                            &crate::i18n::t("common.close"),
-                            Some("Esc"),
-                        )
-                        .clicked()
-                        {
-                            close = true;
+                                        }
+                                    });
+                                });
                         }
                     });
                 });
             });
-        crate::anim::popup_transform(
+        crate::anim::modal_transform(
             ctx,
             egui::Id::unique("sticker_pack_view"),
             ctx.content_rect().center(),
