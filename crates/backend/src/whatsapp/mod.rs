@@ -56,6 +56,21 @@ mod util;
 /// process exit would leave.
 const RUNTIME_TEARDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Runs the session future on `runtime` to completion, then
+/// bounds the runtime teardown itself (see
+/// RUNTIME_TEARDOWN_TIMEOUT) instead of letting the runtime's
+/// drop wait on leftover tasks without a limit. Split out of
+/// [`WhatsappBackend::run`] so the teardown contract is
+/// testable without a live session.
+fn run_session(
+    runtime: tokio::runtime::Runtime,
+    session: impl std::future::Future<Output = Result<(), String>>,
+) -> Result<(), String> {
+    let result = runtime.block_on(session);
+    runtime.shutdown_timeout(RUNTIME_TEARDOWN_TIMEOUT);
+    result
+}
+
 /// The real WhatsApp backend. See the module docs.
 #[derive(Debug, Default)]
 pub struct WhatsappBackend;
@@ -83,11 +98,8 @@ impl Backend for WhatsappBackend {
         // device was unlinked): the account's session directory
         // must not outlive the link.
         let logged_out = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let result = runtime.block_on(run_async(config, commands, events, logged_out.clone()));
-        // The session is over; bound the runtime teardown itself
-        // (see RUNTIME_TEARDOWN_TIMEOUT) instead of letting the
-        // runtime's drop wait on leftover tasks without a limit.
-        runtime.shutdown_timeout(RUNTIME_TEARDOWN_TIMEOUT);
+        let result =
+            run_session(runtime, run_async(config, commands, events, logged_out.clone()));
         if logged_out.load(std::sync::atomic::Ordering::SeqCst) {
             // Only now, with the runtime down and every session
             // connection closed, is the removal safe from being
@@ -322,5 +334,39 @@ mod tests {
         assert_eq!(params["id"], "promo-1");
         let context = response.context_info.as_option().expect("context");
         assert_eq!(context.stanza_id.as_deref(), Some("m4"));
+    }
+
+    /// Audit B Major 2: a session that panics after leaving a
+    /// never-ending task behind must still tear its runtime
+    /// down within the teardown bound, and the panic must
+    /// still propagate, so the supervisor's catch_unwind can
+    /// answer with Crashed and restart. The session runs on
+    /// its own thread because a teardown that hangs must fail
+    /// this test by timeout, not hang the whole test binary.
+    #[test]
+    fn a_panicking_session_still_tears_the_runtime_down_within_its_bound() {
+        let (tx, rx) = std::sync::mpsc::channel::<bool>();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .expect("runtime");
+            let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = super::run_session(runtime, async {
+                    // A leftover task that never finishes: the
+                    // shape of the library's long-lived tasks
+                    // the teardown bound exists for.
+                    tokio::spawn(std::future::pending::<()>());
+                    panic!("session boom");
+                });
+            }))
+            .is_err();
+            let _ = tx.send(panicked);
+        });
+        let panicked = rx
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the runtime teardown after a session panic completes within its bound");
+        assert!(panicked, "the session panic still propagates to the caller");
     }
 }
