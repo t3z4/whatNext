@@ -2457,9 +2457,10 @@ fn send_text_echo_carries_the_quoted_message() {
             ephemeral_secs: 0,
         })
         .unwrap();
-    let events = collect_until(&ch, &|e| {
-        matches!(e, BackendEvent::MessageUpsert(m) if m.id == "fake-bfake-quote-1")
-    });
+    let events = collect_until(
+        &ch,
+        &|e| matches!(e, BackendEvent::MessageUpsert(m) if m.id == "fake-bfake-quote-1"),
+    );
     let echo = events
         .iter()
         .find_map(|e| match e {
@@ -2479,7 +2480,6 @@ fn send_text_echo_carries_the_quoted_message() {
     );
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
-
 
 /// Audit B Minor 6: the fake dispatch fall-through is loud.
 /// All current variants are claimed, so the tail itself is

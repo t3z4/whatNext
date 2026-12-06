@@ -2089,14 +2089,9 @@ pub(super) fn try_handle_messages(
                 // target is one of its scripted or sent
                 // messages (a message of mine quotes as
                 // "You", like the scripted quote replies).
-                let original = ctx
-                    .message_state
-                    .values()
-                    .find(|m| m.id == quoted.message_id);
+                let original = ctx.message_state.values().find(|m| m.id == quoted.message_id);
                 echo.quoted_sender = original
-                    .and_then(|m| {
-                        m.sender.clone().or_else(|| m.from_me.then(|| "You".to_owned()))
-                    })
+                    .and_then(|m| m.sender.clone().or_else(|| m.from_me.then(|| "You".to_owned())))
                     .or_else(|| {
                         // A direct chat's title is its author's
                         // name, so it names the quoted sender
@@ -2127,7 +2122,13 @@ pub(super) fn try_handle_messages(
                 at: ts,
                 actor: None,
             });
-            defer_read_receipt(ctx.events.clone(), ctx.call_alive.clone(), chat_jid.clone(), id, ts);
+            defer_read_receipt(
+                ctx.events.clone(),
+                ctx.call_alive.clone(),
+                chat_jid.clone(),
+                id,
+                ts,
+            );
             if chat_jid == FAKE_META_AI_JID {
                 // The assistant's streamed answer, the way the
                 // real backend files it: one message ID, one
@@ -2326,7 +2327,13 @@ pub(super) fn try_handle_messages(
                 at: ts,
                 actor: None,
             });
-            defer_read_receipt(ctx.events.clone(), ctx.call_alive.clone(), chat_jid.clone(), id, ts);
+            defer_read_receipt(
+                ctx.events.clone(),
+                ctx.call_alive.clone(),
+                chat_jid.clone(),
+                id,
+                ts,
+            );
         }
         BackendCommand::SendLocation {
             chat_jid,
@@ -2363,7 +2370,13 @@ pub(super) fn try_handle_messages(
                 at: ts,
                 actor: None,
             });
-            defer_read_receipt(ctx.events.clone(), ctx.call_alive.clone(), chat_jid.clone(), id, ts);
+            defer_read_receipt(
+                ctx.events.clone(),
+                ctx.call_alive.clone(),
+                chat_jid.clone(),
+                id,
+                ts,
+            );
         }
         BackendCommand::CreateEvent {
             chat_jid,
