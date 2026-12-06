@@ -323,7 +323,7 @@ impl App {
                 if is_channel {
                     self.open_channel_info(chat.id);
                 } else {
-                    self.panels.profile_open = true;
+                    self.open_profile_dock();
                 }
                 close = true;
             }
@@ -353,7 +353,7 @@ impl App {
                 close = true;
             }
             Some("disappearing") => {
-                self.panels.profile_open = true;
+                self.open_profile_dock();
                 self.shell.disappearing_open = true;
                 close = true;
             }
@@ -582,7 +582,7 @@ impl App {
                                 if chat.kind == core::model::ChatKind::Channel {
                                     self.open_channel_info(chat.id);
                                 } else {
-                                    self.panels.profile_open = true;
+                                    self.open_profile_dock();
                                 }
                             }
                             ui.vertical(|ui| {
@@ -626,7 +626,7 @@ impl App {
                                         if chat.kind == core::model::ChatKind::Channel {
                                             self.open_channel_info(chat.id);
                                         } else {
-                                            self.panels.profile_open = true;
+                                            self.open_profile_dock();
                                         }
                                     }
                                     if chat.verified {

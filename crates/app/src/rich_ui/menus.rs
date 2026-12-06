@@ -43,10 +43,17 @@ fn reaction_pill_placement(
     size: egui::Vec2,
 ) -> (Align2, egui::Pos2) {
     let half = size.x / 2.0;
-    let x = anchor
-        .center()
-        .x
-        .clamp(content.left() + 8.0 + half, content.right() - 8.0 - half);
+    let lo = content.left() + 8.0 + half;
+    let hi = content.right() - 8.0 - half;
+    // On a window narrower than the pill (the expanded grid
+    // on a very small window) the clamp range inverts and
+    // clamp would panic: centre the pill on the window
+    // instead, it overflows both margins equally.
+    let x = if lo <= hi {
+        anchor.center().x.clamp(lo, hi)
+    } else {
+        content.center().x
+    };
     if anchor.top() - 6.0 - size.y >= content.top() + 8.0 {
         (Align2::CENTER_BOTTOM, egui::pos2(x, anchor.top() - 6.0))
     } else {
@@ -136,15 +143,20 @@ fn info_push(rows: &mut Vec<InfoPersonRow>, label: String, at: &str) {
 
 pub(crate) fn derive_info_sections(
     entries: &[crate::state::ReceiptEntry],
-    in_group: bool,
+    kind: core::model::ChatKind,
     peer_label: Option<&str>,
     resolve: impl Fn(&str) -> String,
 ) -> MessageInfoSections {
     let mut out = MessageInfoSections::default();
     for entry in entries {
+        // The peer fallback names the chat's one other
+        // person, which only a direct chat has: requiring
+        // Dm explicitly (not merely not-Group) keeps a
+        // channel's actor-less receipts from ever being
+        // labelled with the channel's own title.
         let person: Option<String> = match &entry.actor {
             Some(actor) => Some(resolve(actor)),
-            None if !in_group => peer_label.map(str::to_owned),
+            None if kind == core::model::ChatKind::Dm => peer_label.map(str::to_owned),
             None => None,
         };
         match (entry.kind, person) {
@@ -976,8 +988,22 @@ MenuChoice::ListPick { .. } => {
     pub(crate) fn draw_reaction_picker(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
         // Snapshot the target while open, like the context
-        // menu: the exit animation outlives the state.
+        // menu: the exit animation outlives the state. While
+        // the picker is open the stream keeps refreshing the
+        // live anchor for its message as the bubble moves
+        // (scroll), so adopt that rect into the stored anchor
+        // first: the pill tracks its bubble instead of
+        // hanging from the rect captured at open time.
         if let Some(id) = self.conversation.reaction_picker_id {
+            let live_anchor = ctx
+                .data(|d| {
+                    d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor"))
+                })
+                .filter(|(anchor_id, _)| *anchor_id == id)
+                .map(|(_, rect)| rect);
+            if let Some(rect) = live_anchor {
+                self.conversation.reaction_picker_anchor = Some(rect);
+            }
             ctx.data_mut(|d| {
                 d.insert_temp(egui::Id::unique("reaction_snap"), id);
                 d.insert_temp(
@@ -1217,7 +1243,7 @@ MenuChoice::ListPick { .. } => {
                 ui.add_space(SP_2);
                 let entries = self.session.receipt_log.get(&msg_id).cloned().unwrap_or_default();
                 let chat = self.chatlist.chats.iter().find(|c| c.id == self.chatlist.selected_chat);
-                let in_group = chat.is_some_and(|c| c.kind == core::model::ChatKind::Group);
+                let kind = chat.map_or(core::model::ChatKind::Dm, |c| c.kind);
                 let peer_label = chat.map(|c| c.title.clone());
                 let known = if self.session.live.is_some() {
                     self.known_person_names()
@@ -1226,7 +1252,7 @@ MenuChoice::ListPick { .. } => {
                 };
                 let sections = derive_info_sections(
                     &entries,
-                    in_group,
+                    kind,
                     peer_label.as_deref(),
                     |actor| crate::live::resolve_person_label("", actor, &known).0,
                 );
@@ -1263,13 +1289,13 @@ MenuChoice::ListPick { .. } => {
                     any_section = true;
                     for (kind, at) in &sections.status {
                         let (icon, color, word) = match kind {
-                            backend::ReceiptKind::Sent => (crate::icons::Icon::Done, t.text_faint, "Sent"),
-                            backend::ReceiptKind::Delivered => (crate::icons::Icon::DoneAll, t.text_faint, "Delivered"),
+                            backend::ReceiptKind::Sent => (crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")),
+                            backend::ReceiptKind::Delivered => (crate::icons::Icon::DoneAll, t.text_faint, crate::i18n::t("menu.status_delivered")),
                             backend::ReceiptKind::Read | backend::ReceiptKind::ReadSelf => {
-                                (crate::icons::Icon::DoneAll, t.tick_read, "Read")
+                                (crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read"))
                             }
                             backend::ReceiptKind::Played | backend::ReceiptKind::PlayedSelf => {
-                                (crate::icons::Icon::Play, t.text_faint, "Played")
+                                (crate::icons::Icon::Play, t.text_faint, crate::i18n::t("menu.status_played"))
                             }
                         };
                         receipt_state_row(ui, t, icon, color, &format!("{word} \u{b7} {at}"));
@@ -1279,24 +1305,24 @@ MenuChoice::ListPick { .. } => {
                 if !any_section {
                     let state = match msg.delivery {
                         Some(core::model::Delivery::Failed) => {
-                            Some((crate::icons::Icon::X, t.danger, "Failed to send"))
+                            Some((crate::icons::Icon::X, t.danger, crate::i18n::t("menu.status_failed")))
                         }
                         Some(core::model::Delivery::Sending) => {
-                            Some((crate::icons::Icon::Schedule, t.text_faint, "Sending\u{2026}"))
+                            Some((crate::icons::Icon::Schedule, t.text_faint, crate::i18n::t("menu.status_sending")))
                         }
                         Some(core::model::Delivery::Sent) => {
-                            Some((crate::icons::Icon::Done, t.text_faint, "Sent"))
+                            Some((crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")))
                         }
                         Some(core::model::Delivery::Delivered) => {
-                            Some((crate::icons::Icon::DoneAll, t.text_faint, "Delivered"))
+                            Some((crate::icons::Icon::DoneAll, t.text_faint, crate::i18n::t("menu.status_delivered")))
                         }
                         Some(core::model::Delivery::Read) => {
-                            Some((crate::icons::Icon::DoneAll, t.tick_read, "Read"))
+                            Some((crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read")))
                         }
                         None => None,
                     };
                     match state {
-                        Some((icon, color, word)) => receipt_state_row(ui, t, icon, color, word),
+                        Some((icon, color, word)) => receipt_state_row(ui, t, icon, color, &word),
                         None => {
                             ui.label(RichText::new("-").size(12.0).color(rgb(t.text_secondary)));
                         }
@@ -3010,6 +3036,21 @@ mod tests {
         assert_eq!(pt.x, 154.0, "the pill's left edge clamps to the 8 px margin");
     }
 
+    /// On a window narrower than the expanded pill the
+    /// clamp range inverts: placement must centre the pill
+    /// on the window instead of panicking in clamp.
+    #[test]
+    fn reaction_pill_placement_centres_when_the_clamp_range_inverts() {
+        let content = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200.0, 700.0));
+        let size = egui::vec2(336.0, 380.0);
+        let (_, pt) = reaction_pill_placement(
+            egui::Rect::from_min_max(egui::pos2(60.0, 300.0), egui::pos2(140.0, 360.0)),
+            content,
+            size,
+        );
+        assert_eq!(pt.x, 100.0, "the pill centres on the narrow window");
+    }
+
     fn run_picker(
         app: &mut App,
         ctx: &egui::Context,
@@ -3065,6 +3106,65 @@ mod tests {
         );
     }
 
+    /// While the picker is open the stream refreshes the
+    /// live anchor as the bubble scrolls: the stored anchor
+    /// (and so the pill) must follow the moved bubble, not
+    /// stay on the rect captured at open time.
+    #[test]
+    fn reaction_picker_anchor_tracks_the_bubble_on_scroll() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation.conversation =
+            vec![Message::theirs(4242, "Alice", "hello there", "09:41")];
+        let anchor = egui::Rect::from_min_max(egui::pos2(600.0, 300.0), egui::pos2(760.0, 360.0));
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::unique("bubble_menu_anchor"), (4242u64, anchor));
+        });
+        app.open_reaction_picker(&ctx, 4242);
+        let _ = run_picker(&mut app, &ctx, Vec::new(), 0.0);
+
+        // The bubble scrolled up: the stream's refreshed
+        // live anchor names the new rect.
+        let moved = egui::Rect::from_min_max(egui::pos2(600.0, 140.0), egui::pos2(760.0, 200.0));
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::unique("bubble_menu_anchor"), (4242u64, moved));
+        });
+        let painted = run_picker(&mut app, &ctx, Vec::new(), 0.05);
+        assert_eq!(
+            app.conversation.reaction_picker_anchor,
+            Some(moved),
+            "the stored anchor follows the live bubble rect while the picker is open"
+        );
+        let at = label_centre(&painted, "\u{1f44d}").expect("the quick reactions painted");
+        assert!(
+            at.y < 140.0,
+            "the pill hangs above the moved bubble, got {at:?}"
+        );
+    }
+
+    /// Opening search or the profile dock while message
+    /// info holds the dock slot clears the info id and its
+    /// latch, so the slot cannot stay trapped on message
+    /// info behind the new surface.
+    #[test]
+    fn search_and_profile_open_clear_the_message_info_latch() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.open_message_info(4242);
+        assert_eq!(app.conversation.message_info_id, Some(4242));
+        assert_eq!(app.conversation.message_info_latch, Some(4242));
+        app.open_chat_search();
+        assert_eq!(app.conversation.message_info_id, None, "search clears the info id");
+        assert_eq!(app.conversation.message_info_latch, None, "search clears the info latch");
+        assert!(app.conversation.chat_search.open, "the search panel is open");
+
+        app.open_message_info(4242);
+        app.open_profile_dock();
+        assert_eq!(app.conversation.message_info_id, None, "profile clears the info id");
+        assert_eq!(app.conversation.message_info_latch, None, "profile clears the info latch");
+        assert!(app.panels.profile_open, "the profile dock is open");
+    }
+
     /// The info sections derive only from identity the
     /// receipt entries actually carry: named actors in a
     /// group become per-person rows, a reader is not also
@@ -3089,7 +3189,7 @@ mod tests {
             entry(backend::ReceiptKind::Read, "09:05", Some("111@s.whatsapp.net")),
             entry(backend::ReceiptKind::Read, "09:06", None),
         ];
-        let sections = derive_info_sections(&entries, true, Some("Group"), resolve);
+        let sections = derive_info_sections(&entries, core::model::ChatKind::Group, Some("Group"), resolve);
         assert_eq!(sections.read_by.len(), 1, "only the named reader is a person row");
         assert_eq!(sections.read_by[0].label, "Alice");
         assert_eq!(sections.read_by[0].at, "09:05");
@@ -3112,11 +3212,37 @@ mod tests {
             entry(backend::ReceiptKind::Delivered, "09:01"),
             entry(backend::ReceiptKind::Played, "09:03"),
         ];
-        let sections = derive_info_sections(&entries, false, Some("Alice"), |a| a.to_owned());
+        let sections = derive_info_sections(&entries, core::model::ChatKind::Dm, Some("Alice"), |a| a.to_owned());
         assert_eq!(sections.played_by.len(), 1);
         assert_eq!(sections.played_by[0].label, "Alice");
         assert!(sections.delivered_to.is_empty(), "the player is not also delivered-to");
         assert!(sections.status.is_empty(), "nothing is left unattributed in a DM");
+    }
+
+    /// In a channel an actor-less receipt must never take
+    /// the peer fallback: the fallback label would be the
+    /// channel's own title, not a person. Channel receipts
+    /// stay aggregate status lines.
+    #[test]
+    fn info_sections_never_label_channel_receipts_with_the_channel_title() {
+        let entry = |kind, at: &str| crate::state::ReceiptEntry {
+            kind,
+            at: at.to_owned(),
+            actor: None,
+        };
+        let entries = vec![
+            entry(backend::ReceiptKind::Delivered, "09:01"),
+            entry(backend::ReceiptKind::Read, "09:03"),
+        ];
+        let sections = derive_info_sections(
+            &entries,
+            core::model::ChatKind::Channel,
+            Some("Some Channel"),
+            |a| a.to_owned(),
+        );
+        assert!(sections.read_by.is_empty(), "no person row is invented for a channel");
+        assert!(sections.delivered_to.is_empty(), "no person row is invented for a channel");
+        assert_eq!(sections.status.len(), 2, "channel receipts stay aggregate");
     }
 
     /// The info dock paints the derived per-person section

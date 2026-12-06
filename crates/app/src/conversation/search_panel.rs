@@ -36,6 +36,26 @@ impl App {
         self.conversation.chat_search.in_dock = true;
         self.conversation.chat_search.focus_armed = true;
         self.panels.profile_open = false;
+        // Search takes the dock slot over from message info
+        // too: the info id and its closing-glide latch must
+        // clear here, or opening search during the info
+        // dock's closing glide leaves the latch armed with
+        // no dock open to release it, and draw_dock_content
+        // keeps routing the slot to message info with the
+        // search unreachable behind it.
+        self.conversation.message_info_id = None;
+        self.conversation.message_info_latch = None;
+    }
+
+    /// Takes the dock slot for the profile dock: the same
+    /// handover in the other direction. Message info yields
+    /// the slot outright (its id and latch clear, they do
+    /// not revive when the profile dock later closes), and
+    /// the in-chat search yields through draw_dock_content.
+    pub(crate) fn open_profile_dock(&mut self) {
+        self.conversation.message_info_id = None;
+        self.conversation.message_info_latch = None;
+        self.panels.profile_open = true;
     }
 
     /// Closes the in-chat search panel (the dock slot glides
@@ -60,6 +80,16 @@ impl App {
             // instead of only after the search is closed by
             // hand (and the conversation restored instead).
             self.close_chat_search();
+        }
+        if self.panels.profile_open {
+            // The profile dock holds the slot: any message
+            // info target still standing (a direct
+            // profile_open setter that bypassed
+            // open_profile_dock) yields outright, so its
+            // latch cannot orphan and revive the info dock
+            // when the profile dock closes.
+            self.conversation.message_info_id = None;
+            self.conversation.message_info_latch = None;
         }
         if self.conversation.message_info_id.is_some()
             || (self.conversation.message_info_latch.is_some() && !self.panels.profile_open)
