@@ -71,7 +71,7 @@ pub(crate) use layout::{
     LayoutMode, Screen, CHAT_FLOOR_WIDTH, CHAT_MIN_WIDTH, LIST_PANEL_MIN_WIDTH, LIST_PANEL_SHARE,
     LIST_PANEL_WIDTH, PORTRAIT_MIN_ASPECT, RAIL_WIDTH, SINGLE_PANE_BREAKPOINT,
 };
-pub(crate) use pickers::{PickerState, UpdateState};
+pub(crate) use pickers::{PickerState, StickerPackView, UpdateState};
 pub(crate) use presence::{
     AnimState, ContactPresence, DebugState, PhotoFetchState, VoiceFetchState,
 };

@@ -101,3 +101,8 @@
 "poll.error_needs_question_and_options" = "Polling memerlukan pertanyaan dan setidaknya dua opsi."
 "poll.error_mark_correct" = "Tandai jawaban yang benar sebelum mengirim kuis."
 "poll.channel_loading" = "Memuat pembaruan saluran ini. Coba pilih lagi sebentar lagi."
+
+# ---- sticker pack view ----
+"stickers.sticker" = "Stiker"
+"stickers.pack_count" = "{count} stiker"
+"stickers.in_favorites" = "Di favorit"

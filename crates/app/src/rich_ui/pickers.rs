@@ -423,7 +423,18 @@ impl App {
                 // on the worker (see extras::request_sticker_previews).
                 let mut missing: Vec<std::path::PathBuf> = Vec::new();
                 for pack in &packs {
-                    ui.label(RichText::new(&pack.name).size(12.0).strong());
+                    // The pack header opens the pack view, the
+                    // same surface a sticker bubble click opens:
+                    // the pack's name, icon and full grid.
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new(&pack.name).size(12.0).strong())
+                                .frame(false),
+                        )
+                        .clicked()
+                    {
+                        self.open_sticker_pack(pack);
+                    }
                     ui.horizontal_wrapped(|ui| {
                         for sticker in &pack.stickers {
                             let name = sticker
