@@ -449,6 +449,65 @@ mod tests {
         }
     }
 
+    /// The settings gaps the About fix left behind: the
+    /// Notifications page's first rows, the Account page's
+    /// Security group label, the update failure sentences, and
+    /// the autostart notices. Every string below must exist in
+    /// both catalogs, resolve via `t_in` in both locales, and
+    /// be referenced by an actual `t`/`tf` lookup in its page,
+    /// so a hardcoded literal (or a catalog key the page never
+    /// looks up, like the notification rows were) fails here.
+    #[test]
+    fn settings_gap_strings_come_from_the_locale_map() {
+        // Keys that did not exist at all before this fix.
+        const NEW_KEYS: &str = "notifications.groups_caption \
+            notifications.preview_caption notifications.autostart_change_failed \
+            notifications.autostart_save_failed \
+            notifications.autostart_save_failed_unrestored account_page.security \
+            about_page.failure_bad_release_data about_page.failure_untrusted_asset \
+            about_page.failure_checksum_mismatch about_page.failure_checksum_unreadable \
+            about_page.failure_no_asset about_page.failure_size_mismatch \
+            about_page.failure_file_operation about_page.failure_net_timeout \
+            about_page.failure_net_status about_page.failure_net_unreachable \
+            about_page.failure_no_checksum_file about_page.failure_unsigned_release \
+            about_page.failure_check_stopped about_page.failure_download_stopped \
+            about_page.failure_signature_unreadable \
+            about_page.failure_signature_too_large about_page.failure_checksum_too_large \
+            about_page.failure_size_unknown about_page.failure_download_save \
+            about_page.failure_download_interrupted \
+            about_page.failure_system_package_update \
+            about_page.failure_signature_mismatch \
+            about_page.failure_checksum_missing_entry \
+            about_page.failure_updates_folder about_page.failure_swap_failed \
+            about_page.failure_restart_failed";
+        // Keys that already existed but the Notifications page
+        // never looked up (it passed the English text instead).
+        const WIRED_KEYS: &[&str] = &[
+            "notifications.messages",
+            "notifications.groups",
+            "notifications.sound",
+            "notifications.preview",
+        ];
+        let notifications = include_str!("settings/notifications.rs");
+        let account = include_str!("settings/account.rs");
+        let update = include_str!("update.rs");
+        let pages = [notifications, account, update];
+        for key in NEW_KEYS.split_whitespace().chain(WIRED_KEYS.iter().copied()) {
+            let en = en_map().get(key).unwrap_or_else(|| panic!("{key} missing from en"));
+            let id = id_map().get(key).unwrap_or_else(|| panic!("{key} missing from id"));
+            assert!(!en.is_empty() && !id.is_empty(), "{key} is empty");
+            assert_eq!(t_in(Locale::En, key), *en, "{key} does not resolve in English");
+            assert_eq!(t_in(Locale::Id, key), *id, "{key} does not resolve in Indonesian");
+            assert_ne!(id, en, "{key} is not translated into Indonesian");
+            let plain = format!("i18n::t(\"{key}\")");
+            let filled = format!("i18n::tf(\"{key}\"");
+            assert!(
+                pages.iter().any(|page| page.contains(&plain) || page.contains(&filled)),
+                "{key} is not referenced by a t/tf lookup in its page"
+            );
+        }
+    }
+
     #[test]
     fn indonesian_lookup_falls_back_to_english_not_the_key() {
         // A translated primary string resolves in Indonesian;
