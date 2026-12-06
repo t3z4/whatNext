@@ -288,6 +288,16 @@ impl App {
                                 .id_salt("sticker_pack_grid")
                                 .max_height(320.0)
                                 .show(ui, |ui| {
+                                    // Pin the wrapped grid to the
+                                    // viewport width: inside a
+                                    // scroll area egui measures the
+                                    // wrapped content before the
+                                    // viewport is fixed, so an
+                                    // unpinned wrap reads as one
+                                    // row and the dialog hides the
+                                    // rest of the pack below the
+                                    // fold.
+                                    ui.set_width(ui.available_width());
                                     ui.horizontal_wrapped(|ui| {
                                         for path in &view.stickers {
                                             let name = path
