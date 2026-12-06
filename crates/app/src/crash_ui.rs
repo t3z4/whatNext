@@ -171,7 +171,6 @@ impl App {
     }
 
     fn draw_banners_impl(&mut self, root: &mut egui::Ui, on_connect: bool) {
-        let t = self.tokens();
         let area = root.max_rect();
         // Transient notices dismiss themselves: an Info or
         // Error notice whose TTL has elapsed is cleared here
@@ -729,14 +728,16 @@ mod tests {
     }
 
     fn draw_banners_frame(app: &mut App, ctx: &egui::Context) {
-        ctx.begin_pass(egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
-            ..Default::default()
+        let screen = egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("notice_banner_test_root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.draw_banners(&mut root);
         });
-        egui::CentralPanel::default().show(ctx, |ui| {
-            app.draw_banners(ui);
-        });
-        let mut out = ctx.end_pass();
         out.textures_delta.clear();
     }
 
