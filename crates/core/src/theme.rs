@@ -23,52 +23,12 @@ use serde::{Deserialize, Serialize};
 pub struct Rgb(pub u8, pub u8, pub u8);
 
 impl Rgb {
-    /// Parses `#RRGGBB`.
-    ///
-    /// # Errors
-    /// Returns [`ThemeError`] when the string is not `#` + 6 hex digits.
-    pub fn from_hex(s: &str) -> Result<Self, ThemeError> {
-        let hex = s.strip_prefix('#').ok_or_else(|| ThemeError::BadHex(s.to_owned()))?;
-        if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Err(ThemeError::BadHex(s.to_owned()));
-        }
-        let v = u32::from_str_radix(hex, 16).map_err(|_| ThemeError::BadHex(s.to_owned()))?;
-        Ok(Self(((v >> 16) & 0xFF) as u8, ((v >> 8) & 0xFF) as u8, (v & 0xFF) as u8))
-    }
-
     /// Formats as `#RRGGBB`.
     #[must_use]
     pub fn to_hex(self) -> String {
         format!("#{:02X}{:02X}{:02X}", self.0, self.1, self.2)
     }
 }
-
-/// Errors a theme file can produce.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ThemeError {
-    /// A color was not in `#RRGGBB` form.
-    BadHex(String),
-    /// The theme JSON could not be parsed.
-    Json(String),
-    /// A required token is missing.
-    MissingToken(String),
-    /// The token set fails the surface-ladder or contrast
-    /// floors the built-in themes are generated under.
-    InvalidLadder(String),
-}
-
-impl fmt::Display for ThemeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::BadHex(s) => write!(f, "invalid color {s:?}, expected #RRGGBB"),
-            Self::Json(s) => write!(f, "invalid theme JSON: {s}"),
-            Self::MissingToken(s) => write!(f, "theme is missing required token {s}"),
-            Self::InvalidLadder(s) => write!(f, "theme fails the design floors: {s}"),
-        }
-    }
-}
-
-impl std::error::Error for ThemeError {}
 
 /// Which color scheme (or rule) is active. The concrete colors are
 /// the fixed native tables, see [`Tokens::native_dark`] and
@@ -1055,20 +1015,6 @@ impl Tokens {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn hex_round_trip() {
-        for hex in ["#00A884", "#2E3440", "#FFFFFF", "#000000"] {
-            assert_eq!(Rgb::from_hex(hex).unwrap().to_hex(), hex);
-        }
-    }
-
-    #[test]
-    fn hex_rejects_garbage() {
-        assert!(Rgb::from_hex("00A884").is_err());
-        assert!(Rgb::from_hex("#12345").is_err());
-        assert!(Rgb::from_hex("#GGGGGG").is_err());
-    }
 
     #[test]
     fn auto_resolves_by_os_preference() {

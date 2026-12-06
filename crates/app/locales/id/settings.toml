@@ -6,7 +6,6 @@
 # sementara; Lanjutan).
 
 # ---- settings shell ----
-"settings.title" = "Pengaturan"
 "settings.appearance" = "Tampilan"
 "settings.chats" = "Chat"
 "settings.notifications" = "Notifikasi"
@@ -14,7 +13,6 @@
 "settings.shortcuts" = "Pintasan keyboard"
 "settings.about" = "Tentang"
 "settings.back_chats" = "Kembali ke chat"
-"settings.search" = "Cari pengaturan"
 "settings.panel_search" = "Cari"
 "settings.panel_profile" = "Profil"
 "settings.panel_profile_sub" = "Nama, foto profil, nama pengguna"
@@ -91,15 +89,6 @@
 "privacy.exceptions_confirm" = "Ganti"
 
 # ---- settings: storage ----
-"storage.linked_data" = "Data akun tertaut"
-"storage.archive" = "Arsip chat"
-"storage.clear_caches" = "Hapus cache dalam memori"
-"storage.caches" = "Cache"
-"storage.used" = "Penyimpanan terpakai, {total}"
-"storage.legend_archive" = "Database arsip & pesan"
-"storage.legend_other" = "Data fitur, pengaturan & log"
-"storage.posture" = "Arsip chat dan data akun tertaut Anda terenkripsi di perangkat ini, dengan kunci disimpan dalam file kunci khusus pemilik di folder data aplikasi dan dicerminkan ke keyring sistem operasi Anda. Cadangan yang Anda ekspor tidak terenkripsi."
-"storage.caches_cleared" = "Cache dalam memori dihapus, gambar dan thumbnail akan diambil lagi saat diperlukan."
 "appearance.interface" = "Antarmuka"
 "privacy.default_timer" = "Timer pesan default"
 "privacy.default_timer_caption" = "Chat baru dimulai dengan timer pesan sementara ini. Chat yang sudah Anda miliki mempertahankan pengaturannya sendiri."

@@ -48,7 +48,7 @@ sees `App`, session state, or the backend.
 | `panels/communities.rs` | Communities panel (module `community`) | `PanelState` | `cargo test -p app community::` |
 | `panels/calls.rs` | Calls panel (module `calls`) | `PanelState` (view), `CallState` (live call) | `cargo test -p app calls::` |
 | `panels/starred.rs` | Starred panel (module `starred`) | `PanelState` | `cargo test -p app starred::` |
-| `panels/gallery.rs` | Media gallery overlay | `PanelState`, `MediaState` | `cargo test -p app panels::` |
+| `profile/gallery.rs` | Media gallery overlay | `PanelState`, `MediaState` | `cargo test -p app panels::` |
 | `settings/` | `mod.rs` is the registry, `shell.rs` the panel shell, one file per settings section | `SettingsState` | `cargo test -p app settings::` |
 | `profile/` | profile panel, contact dock, disappearing messages, business card | `PanelState` | `cargo test -p app profile::` |
 | `live/` | session lifecycle, event handlers per domain in `live/events/`, actions, message model | `SessionState` | `cargo test -p app live::` |
