@@ -510,8 +510,17 @@ fn dispatch(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Option<ArmFlow> {
         Ok(f) => return Some(f),
         Err(c) => c,
     };
-    let _ = cmd;
-    None
+    unclaimed_command(cmd)
+}
+
+/// The fake dispatch tail: a command no handler claimed is
+/// a contract bug, never a silent drop. It panics exactly
+/// the way the real dispatch ends in `unreachable!` for the
+/// same case, so a future variant handled by one backend
+/// but not the other fails loudly in tests (the supervisor
+/// contains the panic) instead of vanishing.
+pub(super) fn unclaimed_command(cmd: BackendCommand) -> ! {
+    panic!("a command reached the end of fake dispatch unclaimed: {cmd:?}")
 }
 
 impl Backend for FakeBackend {
