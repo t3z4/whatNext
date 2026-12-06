@@ -393,7 +393,7 @@ pub(super) fn click_action(
                 Some(crate::theme::TEXT_BODY * BODY_LEADING),
                 &frame.layout.mention_spans,
             );
-            let idx = galley.cursor_from_pos(pos - origin).ccursor.index;
+            let idx = galley.cursor_from_pos(pos - origin).index;
             spans
                 .iter()
                 .find(|(start, end, _)| idx >= *start && idx <= *end)

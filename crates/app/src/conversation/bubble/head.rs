@@ -39,15 +39,23 @@ pub(super) fn paint_head(
         let faint = rgb(t.text_faint);
         let cy = y + frame.fwd_h / 2.0 - FORWARDED_GAP / 2.0;
         let mut gx = x;
-        crate::icons::paint_icon(painter, crate::icons::Icon::Forward, Pos2::new(gx + glyph / 2.0, cy), glyph, faint);
+        crate::icons::draw(
+            painter,
+            crate::icons::Icon::Forward,
+            Pos2::new(gx + glyph / 2.0, cy),
+            glyph,
+            faint,
+            rgb(t.bg_bubble_in),
+        );
         if many {
             gx += 5.0;
-            crate::icons::paint_icon(
+            crate::icons::draw(
                 painter,
                 crate::icons::Icon::Forward,
                 Pos2::new(gx + glyph / 2.0, cy),
                 glyph,
                 faint,
+                rgb(t.bg_bubble_in),
             );
         }
         let g = layout_text(ui, label, forwarded_font(), secondary, inner_w);

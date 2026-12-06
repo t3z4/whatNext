@@ -115,7 +115,7 @@ pub(super) fn paint_media(
                         let spans =
                             crate::markdown::link_segments(body_text, &layout.mention_spans);
                         if !spans.is_empty() {
-                            let idx = g.cursor_from_pos(pos - Pos2::new(x, y)).ccursor.index;
+                            let idx = g.cursor_from_pos(pos - Pos2::new(x, y)).index;
                             if spans.iter().any(|(s, e, _)| idx >= *s && idx <= *e) {
                                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                             }
