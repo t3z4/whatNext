@@ -111,6 +111,12 @@ it adds no QA hooks to the app.
   by hand before this rig existed: fake backend, fake business
   fixture (`WHATNEXT_FAKE_BUSINESS=1`), `--screen settings
   --own-business-editor`.
+- Fake scenarios carry `dismiss_call = true`: the fake script rings
+  a voice call a few seconds after linking, and the rig declines it
+  (a click on the Decline button's fixed spot in the fixed viewport)
+  before capturing, the cleanup the hand-run capture did with
+  xdotool. On a surface with no call ringing, that spot is empty
+  background and the click is harmless.
 - `business-catalog` depends on the fake roster's chat order for
   `--select-chat`; if the selected chat is not the business chat the
   shot records the catalog surface as it opens for that chat.

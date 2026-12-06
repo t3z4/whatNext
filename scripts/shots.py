@@ -247,6 +247,8 @@ class Rig:
             self._wait_for_window(display, env)
             self._size_window(display, env, width, height)
             time.sleep(settle)
+            if scenario.get("dismiss_call"):
+                self._dismiss_call(display, env, width, height)
             capture(display, out_path)
         finally:
             if app is not None:
@@ -278,6 +280,28 @@ class Rig:
                 return
             time.sleep(0.5)
         raise RuntimeError(f"app window did not appear on {display}")
+
+    @staticmethod
+    def _dismiss_call(display, env, width, height):
+        """Decline the fake backend's scripted incoming call.
+
+        The fake script rings a 1:1 voice call a few seconds after
+        linking; its card overlays the conversation pane. The Decline
+        button sits at a fixed spot in the fixed viewport (measured
+        on the reference capture: x 0.4396, y 0.5856 of the window).
+        When no call is ringing, that spot is empty conversation
+        background, so the click is harmless. This is the same
+        cleanup the business-editor capture originally did by hand.
+        """
+        if not shutil.which("xdotool"):
+            return
+        x = int(width * 0.4396)
+        y = int(height * 0.5856)
+        subprocess.run(
+            ["xdotool", "mousemove", str(x), str(y), "click", "1"],
+            env=env, capture_output=True,
+        )
+        time.sleep(1.5)
 
     @staticmethod
     def _size_window(display, env, width, height):

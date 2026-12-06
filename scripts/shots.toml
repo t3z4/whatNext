@@ -481,6 +481,7 @@ group = "chatlist"
 mode = "fake"
 args = ["--screen", "chats"]
 settle_seconds = 3.0
+dismiss_call = true
 notes = "The chat list against the fake backend, captured before the scripted typing step at 4s."
 
 [[scenario]]
@@ -489,6 +490,7 @@ group = "conversation"
 mode = "fake"
 args = ["--screen", "chats", "--select-chat", "1"]
 settle_seconds = 3.0
+dismiss_call = true
 notes = "The fake backend's scripted DM open, before the demo script starts arriving."
 
 [[scenario]]
@@ -498,6 +500,7 @@ mode = "fake"
 env = { WHATNEXT_FAKE_BUSINESS = "1" }
 args = ["--screen", "chats", "--select-chat", "1", "--catalog"]
 settle_seconds = 3.0
+dismiss_call = true
 notes = "The business catalog dock against the fake business fixture. The scripted chat order decides which chat --select-chat lands on; if the catalog is empty the shot still records the surface honestly."
 
 [[scenario]]
@@ -507,4 +510,5 @@ mode = "fake"
 env = { WHATNEXT_FAKE_BUSINESS = "1" }
 args = ["--screen", "settings", "--own-business-editor"]
 settle_seconds = 8.0
-notes = "The Edit profile panel with the own business profile editor open, seeded by the fake business fixture. This is the capture the business-editor lane originally ran by hand."
+dismiss_call = true
+notes = "The Edit profile panel with the own business profile editor open, seeded by the fake business fixture. This is the capture the business-editor lane originally ran by hand. dismiss_call declines the fake script's incoming call before the capture, the cleanup that lane did with xdotool by hand."
