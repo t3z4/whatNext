@@ -490,6 +490,7 @@ impl Args {
                 }
                 "--info-notice" => {
                     args.info_notice = true;
+                }
                 "--delete-forms" => {
                     args.delete_forms = true;
                 }
