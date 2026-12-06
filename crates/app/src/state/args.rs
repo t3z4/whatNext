@@ -143,6 +143,10 @@ pub(crate) struct Args {
     /// on the open conversation's last own message
     /// (screenshots).
     pub(crate) message_info: bool,
+    /// QA hook (--message-menu): open the message context
+    /// menu on the open conversation's last message
+    /// (screenshots; the rig cannot right-click).
+    pub(crate) message_menu: bool,
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
     pub(crate) community: Option<u64>,
@@ -287,6 +291,7 @@ impl Args {
             row_menu: false,
             reaction_picker: false,
             message_info: false,
+            message_menu: false,
             community: None,
             create_community: false,
             calls_missed: false,
@@ -637,6 +642,9 @@ impl Args {
                 }
                 "--message-info" => {
                     args.message_info = true;
+                }
+                "--message-menu" => {
+                    args.message_menu = true;
                 }
                 "--disappearing" => {
                     args.disappearing = true;
