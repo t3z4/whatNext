@@ -9,7 +9,9 @@
 #   whatNext-linux-x86_64            the raw binary
 #   whatNext-linux-x86_64.rpm        the RPM package
 #   whatnext_<version>_amd64.deb     the Debian package
-#   dict-licenses/                   the dictionary license texts
+# The dictionary license texts are not staged in dist/:
+# they ship inside the RPM and .deb (see the staging tree
+# below), never as loose files next to the raw binary.
 set -eu
 cd "$(dirname "$0")/../.."
 
@@ -19,15 +21,11 @@ version="$(grep -m1 '^version = ' Cargo.toml | sed 's/.*\"\(.*\)\".*/\1/')"
 rpm_version="$(printf '%s' "$version" | tr '-' '~')"
 mkdir -p dist
 install -m 0755 target/release/whatNext dist/whatNext-linux-x86_64
-# The bundled spell-check dictionaries carry license terms that
-# must ship with the binary (see
-# crates/app/assets/dicts/NOTICE.md): stage the notice and both
-# license texts next to the raw binary and inside the RPM
-# staging tree.
-mkdir -p dist/dict-licenses
-for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
-    install -m 0644 "crates/app/assets/dicts/$f" "dist/dict-licenses/$f"
-done
+# The bundled spell-check dictionaries carry license terms
+# that must ship with the binary (see
+# crates/app/assets/dicts/NOTICE.md): the notice and both
+# license texts go inside the RPM staging tree (and the
+# .deb, via build-deb.sh), not next to the raw binary.
 stage="$PWD/pkgstage"
 mkdir -p "$stage/usr/bin" "$stage/usr/share/applications" \
     "$stage/usr/share/icons/hicolor/512x512/apps" \
