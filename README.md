@@ -5,22 +5,18 @@
 
 <h1 align="center">WhatsHeaven</h1>
 
-<p align="center">A modern WhatsApp client, crafted in Rust.</p>
+<p align="center">An unofficial WhatsApp client for desktop, written in Rust.</p>
 
-![Chats](docs/assets/whatshaven-chats.jpg)
+![Chats](docs/assets/whatsheaven-chats.jpg)
 
 ## Features
 
 - Chats, groups, communities, and channels
-- Voice notes with playback speed and seek
-- Voice and video calls, group calls, call links, and in-call reactions
-- Polls, reactions, replies, forwards
-- Quick replies
-- Dark and light themes in WhatsHeaven's own dusk palette, plus generated themes from a single seed color
+- Voice notes
+- Voice and video calls
+- Polls, reactions, replies, and forwards
+- Dark and light themes
 - Desktop notifications
-- Deep links: whatsheaven://chat/<jid> opens a conversation, whatsheaven://join/<code> opens the join dialog
-- Chat lock and app lock, a blocked contacts page, system tray residence, start at login, and keyboard shortcuts
-- Arabic and Hebrew text with proper shaping and reading order
 
 ## Install
 
