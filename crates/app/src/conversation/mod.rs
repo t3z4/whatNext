@@ -1037,5 +1037,4 @@ mod tests {
             assert_eq!(composer_top - button_bottom, SCROLL_BUTTON_GAP);
         }
     }
-
 }
