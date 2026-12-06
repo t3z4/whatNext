@@ -738,4 +738,58 @@ mod tests {
         assert_eq!(f.to_string(), "try again");
         assert_eq!(f.user_message(), "try again");
     }
+
+    #[test]
+    fn rail_click_checks_only_when_nothing_needs_showing() {
+        // Nothing standing: the click is a manual check.
+        assert_eq!(update_click(&UpdatePhase::Idle), UpdateClick::CheckAndShow);
+        assert_eq!(update_click(&UpdatePhase::UpToDate), UpdateClick::CheckAndShow);
+        let failed = UpdatePhase::Failed(UpdateFailure::new(UpdateErrorKind::Network, "x"));
+        assert_eq!(update_click(&failed), UpdateClick::CheckAndShow);
+        // A standing state speaks for itself: the dialog opens
+        // on it and no second check is started.
+        assert_eq!(update_click(&UpdatePhase::Checking), UpdateClick::ShowDialog);
+        assert_eq!(update_click(&UpdatePhase::Available), UpdateClick::ShowDialog);
+        assert_eq!(update_click(&UpdatePhase::Downloading), UpdateClick::ShowDialog);
+        assert_eq!(update_click(&UpdatePhase::Ready), UpdateClick::ShowDialog);
+    }
+
+    #[test]
+    fn progress_fraction_needs_a_total_and_clamps() {
+        assert_eq!(progress_fraction(0, 0), None);
+        assert_eq!(progress_fraction(10, 0), None);
+        assert_eq!(progress_fraction(0, 100), Some(0.0));
+        assert_eq!(progress_fraction(50, 100), Some(0.5));
+        assert_eq!(progress_fraction(100, 100), Some(1.0));
+        // A counter that overruns its declared total (a worker
+        // racing its own reset) never paints past full.
+        assert_eq!(progress_fraction(140, 100), Some(1.0));
+    }
+
+    #[test]
+    fn progress_counter_round_trips_and_snapshots() {
+        let progress = UpdateProgress::new(200);
+        assert_eq!(progress.snapshot(), (0, 200));
+        progress.record(75);
+        assert_eq!(progress.snapshot(), (75, 200));
+        assert_eq!(progress.fraction(), Some(0.375));
+        let seeded = UpdateProgress::with(45, 100);
+        assert_eq!(seeded.snapshot(), (45, 100));
+        assert_eq!(seeded.fraction(), Some(0.45));
+    }
+
+    #[test]
+    fn demo_release_is_newer_and_fails_closed() {
+        // The QA rig's staged release must always read as an
+        // update over the running build, and must carry no
+        // checksum assets: a stray Update click on the staged
+        // offer refuses on the missing checksum file, exactly
+        // like a real release the updater cannot verify.
+        let demo = demo_release();
+        let current = current_version().expect("the build version parses");
+        assert!(demo.version.is_newer_than(&current));
+        assert!(demo.asset(core::update::SHA256SUMS_ASSET).is_none());
+        assert!(demo.asset(core::update::SHA256SUMS_SIG_ASSET).is_none());
+        assert!(demo.notes.contains("Demo"));
+    }
 }
