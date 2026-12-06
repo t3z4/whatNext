@@ -104,7 +104,24 @@ pub(super) fn paint_media(
                     );
                 }
                 crate::conversation::selection::register(ui, msg.id, &g, Pos2::new(x, y), body_text);
-                painter.galley(Pos2::new(x, y), g, text_color);
+                painter.galley(Pos2::new(x, y), g.clone(), text_color);
+                // Links take the pointing hand: hovering a
+                // URL span shows the click affordance the
+                // native client gives its links. The span
+                // test mirrors the click dispatch exactly
+                // (same guards, same span walk).
+                if !frame.meta_ai && !crate::markdown::has_block_structure(body_text) {
+                    if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
+                        let spans =
+                            crate::markdown::link_segments(body_text, &layout.mention_spans);
+                        if !spans.is_empty() {
+                            let idx = g.cursor_from_pos(pos - Pos2::new(x, y)).index.0;
+                            if spans.iter().any(|(s, e, _)| idx >= *s && idx <= *e) {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                        }
+                    }
+                }
             }
         }
         MessageKind::Image { caption: _, view_once: true }

@@ -148,6 +148,7 @@ pub(super) async fn execute_send_comment(
                             chat_jid: chat_jid.clone(),
                             message_id: sent.message_id.to_string(),
                             echo_id: Some(send_id.clone()),
+                            link_preview: None,
                         }),
                         Err(e) => fail(send_failure(&e, true)),
                     },

@@ -66,6 +66,7 @@ pub(super) fn send_comment(ctx: &mut FakeCtx<'_>, cmd: CommentCommand) {
             chat_jid: chat_jid.clone(),
             message_id: id.clone(),
             echo_id: Some(echo_id),
+            link_preview: None,
         });
         ctx.events.emit(BackendEvent::MessageUpsert(echo));
         ctx.events.emit(BackendEvent::Receipt {

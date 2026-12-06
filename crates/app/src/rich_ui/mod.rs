@@ -693,7 +693,7 @@ impl App {
         });
     }
 
-    /// The under-bubble strip: the flag lines (forwarded, pinned)
+    /// The under-bubble strip: the flag lines (pinned, kept)
     /// and the small flag chip (retained after delete).
     /// Rendered by the conversation under each
     /// bubble; returns nothing but draws into `ui`. Starred state
@@ -701,6 +701,9 @@ impl App {
     /// own meta row (the small star beside the time) and in the
     /// message menu, so a permanent pill under every starred
     /// message would read as a debug annotation, not product UI.
+    /// The forwarded label is not a strip line either: it lives
+    /// inside the bubble's head, where the native client puts
+    /// it (see `bubble::forwarded_label`).
     pub(crate) fn draw_message_strip(&self, ui: &mut egui::Ui, msg: &Message) {
         let t = self.shell.tokens;
         let mine = msg.sender.is_none();
@@ -708,17 +711,6 @@ impl App {
         // never an emoji: the strip is permanent chrome, and
         // chrome speaks the one icon language.
         let mut texts: Vec<(crate::icons::Icon, &'static str)> = Vec::new();
-        if msg.forwarded {
-            // WhatsApp swaps the plain label for the stronger
-            // one once a message has travelled a chain of five
-            // or more chats.
-            let label = if msg.forwarding_score >= backend::FORWARDED_MANY_TIMES_THRESHOLD {
-                "Forwarded many times"
-            } else {
-                "Forwarded"
-            };
-            texts.push((crate::icons::Icon::Forward, label));
-        }
         if msg.pinned {
             texts.push((crate::icons::Icon::Pin, "Pinned"));
         }

@@ -291,6 +291,24 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
         thumbnail: None,
     });
     link.reactions = vec![("👍".to_owned(), 1)];
+    // My own link message, sent from another device: the body
+    // carries a bare URL and the preview my client attached to
+    // it, so the outgoing rendering (tail, embed card, link
+    // styling) has a scripted carrier in the DM.
+    let mut link_mine = LiveMessage::text(
+        "fake-link-mine",
+        FAKE_DM_JID,
+        None,
+        "I posted the harbor photos here: https://example.com/harbor-album",
+        1_700_000_295,
+        true,
+    );
+    link_mine.link_preview = Some(crate::LivePreview {
+        title: "Harbor Album (sample)".to_owned(),
+        description: "Scripted link preview from test mode, not a real fetch result.".to_owned(),
+        url: "https://example.com/harbor-album".to_owned(),
+        thumbnail: None,
+    });
     // Sarah's event: she is going (her ballot is scripted with
     // it, so the card's tally and the archived ballots agree),
     // I have not answered yet. The creation secret is a
@@ -468,6 +486,7 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
             1_700_000_290,
             false,
         ),
+        link_mine,
         LiveMessage::text(
             "fake-3",
             FAKE_DM_JID,
@@ -815,6 +834,10 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
         seconds: 0,
         size_bytes: 4_800_000,
     };
+    // The stress document arrived forwarded, so the forwarded
+    // label's placement has a scripted carrier on a document
+    // bubble, the shape the owner reported.
+    document.forwarded = true;
     let long_caption = "The whole crew at the summit marker after the last climb of the \
         season, with the valley, the lake, the old lighthouse, and three very tired \
         dogs in the back row, taken minutes before the weather turned.";
@@ -2152,6 +2175,7 @@ pub(super) fn try_handle_messages(
                 chat_jid: chat_jid.clone(),
                 message_id: id.clone(),
                 echo_id: None,
+                link_preview: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(echo));
             // Receipt stages are separate:
@@ -2276,6 +2300,7 @@ pub(super) fn try_handle_messages(
                     chat_jid: chat_jid.clone(),
                     message_id: id.clone(),
                     echo_id: None,
+                    link_preview: None,
                 });
                 ctx.events.emit(BackendEvent::MessageUpsert(echo));
                 ctx.events.emit(BackendEvent::Receipt {
@@ -2373,6 +2398,7 @@ pub(super) fn try_handle_messages(
                 chat_jid: chat_jid.clone(),
                 message_id: id.clone(),
                 echo_id: None,
+                link_preview: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(msg));
             ctx.events.emit(BackendEvent::Receipt {
@@ -2416,6 +2442,7 @@ pub(super) fn try_handle_messages(
                 chat_jid: chat_jid.clone(),
                 message_id: id.clone(),
                 echo_id: None,
+                link_preview: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(msg));
             ctx.events.emit(BackendEvent::Receipt {
@@ -2833,6 +2860,7 @@ pub(super) fn try_handle_messages(
                 chat_jid: chat_jid.clone(),
                 message_id: id,
                 echo_id: None,
+                link_preview: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(echo));
         }

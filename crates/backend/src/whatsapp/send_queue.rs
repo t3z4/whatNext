@@ -270,7 +270,7 @@ pub(super) async fn execute_chat_send(
                     // (see `PREVIEW_TOTAL_BUDGET` in the send
                     // module), and other chats are unaffected
                     // because each chat has its own queue.
-                    let mut message =
+                    let (mut message, sent_preview) =
                         with_link_preview(message, &body, link_previews_enabled).await;
                     // A send to a bot the directory offered
                     // carries the bot's persona (see
@@ -285,6 +285,7 @@ pub(super) async fn execute_chat_send(
                             chat_jid: chat_jid.clone(),
                             message_id: sent.message_id.to_string(),
                             echo_id: None,
+                            link_preview: sent_preview,
                         }),
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
@@ -352,6 +353,7 @@ pub(super) async fn execute_chat_send(
                                     chat_jid: chat_jid.clone(),
                                     message_id: sent.message_id.to_string(),
                                     echo_id: None,
+                                    link_preview: None,
                                 });
                             }
                             Ok(Err(failure)) => {
@@ -416,6 +418,7 @@ pub(super) async fn execute_chat_send(
                             chat_jid: chat_jid.clone(),
                             message_id: sent.message_id.to_string(),
                             echo_id: None,
+                            link_preview: None,
                         }),
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
@@ -450,6 +453,7 @@ pub(super) async fn execute_chat_send(
                             chat_jid: chat_jid.clone(),
                             message_id: sent.message_id.to_string(),
                             echo_id: None,
+                            link_preview: None,
                         }),
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
@@ -503,6 +507,7 @@ pub(super) async fn execute_chat_send(
                             chat_jid: chat_jid.clone(),
                             message_id: sent.message_id.to_string(),
                             echo_id: None,
+                            link_preview: None,
                         }),
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),

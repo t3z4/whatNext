@@ -925,20 +925,41 @@ pub(super) fn attach_link_preview(
 /// can never fail the send itself; it can delay the send (and,
 /// through the per-chat queue, that chat's later sends) by at
 /// most the total preview budget, [`PREVIEW_TOTAL_BUDGET`].
+/// On success the preview also comes back in the live shape,
+/// so the caller can report it on the sent confirmation and
+/// the sender's own echo renders the same embed the wire
+/// carries.
 pub(super) async fn with_link_preview(
     message: wa::Message,
     body: &str,
     enabled: bool,
-) -> wa::Message {
+) -> (wa::Message, Option<crate::LivePreview>) {
     if !enabled || first_url(body).is_none() {
-        return message;
+        return (message, None);
     }
     let body = body.to_owned();
     let preview =
         tokio::task::spawn_blocking(move || fetch_link_preview(&body)).await.ok().flatten();
     match preview {
-        Some(preview) => attach_link_preview(message, &preview),
-        None => message,
+        Some(preview) => {
+            let live = live_link_preview(&preview);
+            (attach_link_preview(message, &preview), Some(live))
+        }
+        None => (message, None),
+    }
+}
+
+/// The live-shape twin of an outgoing preview: the same
+/// title, description, matched URL and thumbnail bytes the
+/// wire attachment carries, in the shape the receive path
+/// produces for other people's previews, so an own message
+/// and a received one render through one conversion.
+pub(super) fn live_link_preview(preview: &OutgoingLinkPreview) -> crate::LivePreview {
+    crate::LivePreview {
+        title: preview.title.clone(),
+        description: preview.description.clone(),
+        url: preview.matched_text.clone(),
+        thumbnail: preview.thumbnail.as_ref().map(|t| t.jpeg.clone()),
     }
 }
 
@@ -1252,6 +1273,21 @@ mod link_preview_tests {
         assert_eq!(preview.description, "A page about examples");
         assert_eq!(preview.url, "https://example.com/page");
         assert_eq!(preview.thumbnail.as_deref(), Some(&[0xFF, 0xD8, 0xFF, 0xD9][..]));
+    }
+
+    #[test]
+    fn live_preview_matches_what_the_receive_side_reads_back() {
+        // The preview reported on the sent confirmation is
+        // the same preview a recipient's client extracts
+        // from the wire message: one mapping, no drift
+        // between the sender's own embed and everyone
+        // else's.
+        let outgoing = sample_preview();
+        let live = super::live_link_preview(&outgoing);
+        let msg = attach_link_preview(wa::Message::text("look https://example.com/page"), &outgoing);
+        let read_back = super::super::translate::embedded_link_preview(&msg)
+            .expect("the receive side reads the attached preview");
+        assert_eq!(live, read_back);
     }
 
     #[test]
