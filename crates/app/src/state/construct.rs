@@ -516,7 +516,6 @@ impl App {
                 own_presence_sent: None,
                 contact_about: std::collections::HashMap::new(),
                 contact_about_requested: std::collections::HashSet::new(),
-                contact_about_bulk_requested: std::collections::HashSet::new(),
                 contact_info: std::collections::HashMap::new(),
                 contact_info_requested: std::collections::HashSet::new(),
                 username_lookup_in_flight: None,

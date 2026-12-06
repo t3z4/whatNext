@@ -400,7 +400,6 @@ impl crate::state::App {
         // fetched texts are a mirror and go at logout
         // (see end_live_session).
         self.session.contact_about_requested.clear();
-        self.session.contact_about_bulk_requested.clear();
         self.session.contact_info_requested.clear();
         // A number lookup in flight belonged to the
         // ended run: its outcome events carry the number
