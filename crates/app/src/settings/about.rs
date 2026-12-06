@@ -15,24 +15,22 @@ impl App {
         let busy =
             matches!(self.services.update.phase, UpdatePhase::Checking | UpdatePhase::Downloading);
         let mut check_now = false;
-        let mut update_now = false;
-        let mut restart_now = false;
-        group_label(ui, t, "Updates");
+        group_label(ui, t, &crate::i18n::t("about_page.updates"));
         settings_card(ui, t, |ui| {
             let status: String = match &self.services.update.phase {
                 // The status row states the phase, nothing
                 // more.
-                UpdatePhase::Idle => "Not checked yet.".to_owned(),
-                UpdatePhase::Checking => "Checking for updates...".to_owned(),
-                UpdatePhase::UpToDate => "You are on the latest version.".to_owned(),
+                UpdatePhase::Idle => crate::i18n::t("about_page.status_not_checked"),
+                UpdatePhase::Checking => crate::i18n::t("about_page.status_checking"),
+                UpdatePhase::UpToDate => crate::i18n::t("about_page.status_up_to_date"),
                 UpdatePhase::Available => match &self.services.update.release {
-                    Some(r) => format!("Version {} is available.", r.version),
-                    None => "A new version is available.".to_owned(),
+                    Some(r) => {
+                        crate::i18n::tf("about_page.status_available", "version", &r.version)
+                    }
+                    None => crate::i18n::t("about_page.status_available_generic"),
                 },
-                UpdatePhase::Downloading => "Downloading the update...".to_owned(),
-                UpdatePhase::Ready => {
-                    "The update is installed. Restart whatNext to finish.".to_owned()
-                }
+                UpdatePhase::Downloading => crate::i18n::t("about_page.status_downloading"),
+                UpdatePhase::Ready => crate::i18n::t("about_page.status_ready"),
                 UpdatePhase::Failed(e) => e.user_message(),
             };
             // The busy phases render through the shared loading
@@ -52,7 +50,7 @@ impl App {
                 // natural width: with the downloading text it
                 // reaches the title at the minimum window, so
                 // there it stacks under the label.
-                let title_w = text_w(ui, "Status", 15.0);
+                let title_w = text_w(ui, &crate::i18n::t("about_page.status"), 15.0);
                 let control_w = 14.0 + ui.spacing().item_spacing.x + text_w(ui, &status, 14.0);
                 let control = |ui: &mut egui::Ui| {
                     crate::widgets::loading_row(ui, &status, 14.0, t.text_secondary);
@@ -64,7 +62,7 @@ impl App {
                         self.settings.motion,
                         "about.status",
                         t,
-                        "Status",
+                        &crate::i18n::t("about_page.status"),
                         "",
                         control,
                     );
@@ -75,7 +73,7 @@ impl App {
                         self.settings.motion,
                         "about.status",
                         t,
-                        "Status",
+                        &crate::i18n::t("about_page.status"),
                         "",
                         control,
                     );
@@ -87,7 +85,7 @@ impl App {
                     self.settings.motion,
                     "about.status",
                     t,
-                    "Status",
+                    &crate::i18n::t("about_page.status"),
                     "",
                     &status,
                     15.0,
@@ -104,19 +102,20 @@ impl App {
             // the label like the privacy rows do.
             let title_w = ui.fonts_mut(|f| {
                 f.layout_no_wrap(
-                    "Version check".into(),
+                    crate::i18n::t("about_page.version_check").into(),
                     egui::FontId::proportional(15.0),
                     egui::Color32::WHITE,
                 )
                 .size()
                 .x
             });
-            let button_w = crate::widgets::button_width(ui, "Check for updates");
+            let button_w =
+                crate::widgets::button_width(ui, &crate::i18n::t("about_page.check_updates"));
             let control = |ui: &mut egui::Ui| {
                 if crate::widgets::button_enabled(
                     ui,
                     t,
-                    "Check for updates",
+                    &crate::i18n::t("about_page.check_updates"),
                     crate::widgets::Btn::Secondary,
                     !busy,
                 )
@@ -132,7 +131,7 @@ impl App {
                     self.settings.motion,
                     "about.check_updates",
                     t,
-                    "Version check",
+                    &crate::i18n::t("about_page.version_check"),
                     "",
                     control,
                 );
@@ -143,7 +142,7 @@ impl App {
                     self.settings.motion,
                     "about.check_updates",
                     t,
-                    "Version check",
+                    &crate::i18n::t("about_page.version_check"),
                     "",
                     control,
                 );
@@ -156,7 +155,7 @@ impl App {
                 self.settings.motion,
                 "about.auto_check",
                 t,
-                "Automatic checks",
+                &crate::i18n::t("about_page.auto_check"),
                 "",
                 &mut auto,
             );
@@ -164,6 +163,29 @@ impl App {
                 self.services.update.auto_check = auto;
                 let _ = self.persist_settings();
             }
+            self.update_offer_rows(ui, t, install_kind, &ctx);
+        });
+        if check_now {
+            self.start_update_check(&ctx, true);
+        }
+    }
+
+    /// The offer rows under the Updates card: when a release is
+    /// available, the one-click update (or, for system package
+    /// installs, the release page link), and when the swap is
+    /// staged, the restart that finishes it. A method of its
+    /// own so `updates_section` stays inside its size ceiling.
+    fn update_offer_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        install_kind: core::update::InstallKind,
+        ctx: &egui::Context,
+    ) {
+        use crate::update::UpdatePhase;
+        let mut update_now = false;
+        let mut restart_now = false;
+        {
             if self.services.update.phase == UpdatePhase::Available {
                 divider(ui, t);
                 if install_kind == core::update::InstallKind::SystemPackage {
@@ -175,35 +197,39 @@ impl App {
                     // text extent the predicate wants is the
                     // label column's cap, the widest a wrapped
                     // line can be.
-                    let link_w = text_w(ui, "Open the release page", 15.0);
+                    let link_w = text_w(ui, &crate::i18n::t("about_page.release_page"), 15.0);
                     let control = |ui: &mut egui::Ui| {
-                        ui.hyperlink_to("Open the release page", crate::update::release_page_url());
+                        ui.hyperlink_to(
+                            crate::i18n::t("about_page.release_page"),
+                            crate::update::release_page_url(),
+                        );
                     };
                     if super::single_control_row_stacks(ui.available_width(), 120.0, link_w) {
                         row_with_stacked(
                             ui,
                             t,
-                            "Installed by your system",
-                            "This copy came from a system package, so whatNext \
-                             cannot replace it by itself. Get the new version \
-                             from the release page instead.",
+                            &crate::i18n::t("about_page.system_package"),
+                            &crate::i18n::t("about_page.system_package_body"),
                             control,
                         );
                     } else {
                         row_with(
                             ui,
                             t,
-                            "Installed by your system",
-                            "This copy came from a system package, so whatNext \
-                             cannot replace it by itself. Get the new version \
-                             from the release page instead.",
+                            &crate::i18n::t("about_page.system_package"),
+                            &crate::i18n::t("about_page.system_package_body"),
                             control,
                         );
                     }
                 } else {
-                    row_with(ui, t, "Update", "", |ui| {
-                        if crate::widgets::button(ui, t, "Update now", crate::widgets::Btn::Primary)
-                            .clicked()
+                    row_with(ui, t, &crate::i18n::t("about_page.update"), "", |ui| {
+                        if crate::widgets::button(
+                            ui,
+                            t,
+                            &crate::i18n::t("about_page.update_now"),
+                            crate::widgets::Btn::Primary,
+                        )
+                        .clicked()
                         {
                             update_now = true;
                         }
@@ -212,20 +238,22 @@ impl App {
             }
             if self.services.update.phase == UpdatePhase::Ready {
                 divider(ui, t);
-                row_with(ui, t, "Finish", "", |ui| {
-                    if crate::widgets::button(ui, t, "Restart now", crate::widgets::Btn::Primary)
-                        .clicked()
+                row_with(ui, t, &crate::i18n::t("about_page.finish"), "", |ui| {
+                    if crate::widgets::button(
+                        ui,
+                        t,
+                        &crate::i18n::t("about_page.restart_now"),
+                        crate::widgets::Btn::Primary,
+                    )
+                    .clicked()
                     {
                         restart_now = true;
                     }
                 });
             }
-        });
-        if check_now {
-            self.start_update_check(&ctx, true);
         }
         if update_now {
-            self.start_update_download(&ctx);
+            self.start_update_download(ctx);
         }
         if restart_now {
             self.restart_into_update();
@@ -233,11 +261,11 @@ impl App {
     }
 
     pub(crate) fn page_about(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        page_header(ui, "About");
+        page_header(ui, &crate::i18n::t("settings.about"));
         let repo = core::crash::GITHUB_REPO;
         let repo_url = format!("https://github.com/{repo}");
         let mut report_bug = false;
-        group_label(ui, t, "App");
+        group_label(ui, t, &crate::i18n::t("about_page.app"));
         settings_card(ui, t, |ui| {
             // The mode label paints at natural width from
             // the right edge: the test-mode string is long
@@ -246,16 +274,17 @@ impl App {
             // label instead.
             let mode_label = if self.session.live_mode {
                 if self.session.live.as_ref().is_some_and(|s| s.fake) {
-                    "Live mode (test mode)"
+                    crate::i18n::t("about_page.live_mode_test")
                 } else {
-                    "Live mode"
+                    crate::i18n::t("about_page.live_mode")
                 }
             } else {
-                "Demo mode"
+                crate::i18n::t("about_page.demo_mode")
             };
             let title_w = text_w(ui, "whatNext", 15.0);
-            let control_w =
-                crate::icons::SIZE_ROW + ui.spacing().item_spacing.x + text_w(ui, mode_label, 15.0);
+            let control_w = crate::icons::SIZE_ROW
+                + ui.spacing().item_spacing.x
+                + text_w(ui, &mode_label, 15.0);
             let control = |ui: &mut egui::Ui| {
                 if let Some(tex) = crate::widgets::brand_texture(ui.ctx(), t) {
                     ui.image((tex, egui::Vec2::splat(crate::icons::SIZE_ROW)));
@@ -274,7 +303,7 @@ impl App {
                 self.settings.motion,
                 "about.version",
                 t,
-                "Version",
+                &crate::i18n::t("about_page.version"),
                 "",
                 |ui| {
                     ui.label(RichText::new(version_label()).color(rgb(t.text_secondary)));
@@ -287,7 +316,7 @@ impl App {
                 self.settings.motion,
                 "about.license",
                 t,
-                "License",
+                &crate::i18n::t("about_page.license"),
                 "",
                 |ui| {
                     ui.label(RichText::new("MIT").color(rgb(t.text_secondary)));
@@ -298,7 +327,7 @@ impl App {
             // minimum window, so there it stacks under the
             // label instead of painting over it.
             let link_text = format!("github.com/{repo}");
-            let title_w = text_w(ui, "Repository", 15.0);
+            let title_w = text_w(ui, &crate::i18n::t("about_page.repository"), 15.0);
             let link_w = text_w(ui, &link_text, 15.0);
             let control = |ui: &mut egui::Ui| {
                 ui.hyperlink_to(link_text.clone(), &repo_url);
@@ -310,7 +339,7 @@ impl App {
                     self.settings.motion,
                     "about.repository",
                     t,
-                    "Repository",
+                    &crate::i18n::t("about_page.repository"),
                     "",
                     control,
                 );
@@ -321,7 +350,7 @@ impl App {
                     self.settings.motion,
                     "about.repository",
                     t,
-                    "Repository",
+                    &crate::i18n::t("about_page.repository"),
                     "",
                     control,
                 );
@@ -330,7 +359,7 @@ impl App {
         ui.add_space(SP_4);
         self.updates_section(ui, t);
         ui.add_space(SP_4);
-        group_label(ui, t, "People");
+        group_label(ui, t, &crate::i18n::t("about_page.people"));
         settings_card(ui, t, |ui| {
             // The creator is a fact, not a link farm: the
             // name stands as plain text (the Repository row
@@ -345,7 +374,7 @@ impl App {
                 self.settings.motion,
                 "about.created_by",
                 t,
-                "Created by",
+                &crate::i18n::t("about_page.created_by"),
                 "",
                 |ui| {
                     ui.label(RichText::new("t3z4").color(rgb(t.text_secondary)));
@@ -358,11 +387,16 @@ impl App {
                 self.settings.motion,
                 "about.report_bug",
                 t,
-                "Report a bug",
+                &crate::i18n::t("about_page.report_bug"),
                 "",
                 |ui| {
-                    if crate::widgets::button(ui, t, "Report a bug", crate::widgets::Btn::Secondary)
-                        .clicked()
+                    if crate::widgets::button(
+                        ui,
+                        t,
+                        &crate::i18n::t("about_page.report_bug"),
+                        crate::widgets::Btn::Secondary,
+                    )
+                    .clicked()
                     {
                         report_bug = true;
                     }
@@ -370,19 +404,33 @@ impl App {
             );
         });
         ui.add_space(SP_4);
-        group_label(ui, t, "Built with");
+        built_with_and_legal(ui, t);
+        if report_bug {
+            let url = core::crash::bug_issue_url();
+            crate::crash_ui::open_or_copy(self, ui, &url);
+        }
+    }
+}
+
+/// The Built with and Legal groups at the foot of the About
+/// page. A free function so `page_about` stays inside its
+/// size ceiling; neither group touches app state.
+fn built_with_and_legal(ui: &mut egui::Ui, t: core::theme::Tokens) {
+        group_label(ui, t, &crate::i18n::t("about_page.built_with"));
         settings_card(ui, t, |ui| {
             // The main libraries whatNext stands on, named
             // plainly: the protocol library does the WhatsApp
             // wire work, everything on screen is the app's own.
-            let built_with: [(&str, &str); 7] = [
-                ("egui and eframe", "The immediate-mode UI toolkit every screen is drawn with."),
-                ("whatsapp-rust", "The WhatsApp protocol library the backend speaks through."),
-                ("rusqlite and SQLCipher", "The encrypted local archive for chats and messages."),
-                ("tokio", "The async runtime under the backend's network work."),
-                ("keyring", "OS credential storage for saved keys."),
-                ("image", "Photo, video poster and sticker decoding."),
-                ("ureq", "The small HTTPS client behind update checks and downloads."),
+            // The library names are proper nouns and stay as
+            // they are; their roles come from the locale files.
+            let built_with: [(&str, String); 7] = [
+                ("egui and eframe", crate::i18n::t("about_page.built_egui")),
+                ("whatsapp-rust", crate::i18n::t("about_page.built_whatsapp_rust")),
+                ("rusqlite and SQLCipher", crate::i18n::t("about_page.built_rusqlite")),
+                ("tokio", crate::i18n::t("about_page.built_tokio")),
+                ("keyring", crate::i18n::t("about_page.built_keyring")),
+                ("image", crate::i18n::t("about_page.built_image")),
+                ("ureq", crate::i18n::t("about_page.built_ureq")),
             ];
             let last = built_with.len() - 1;
             for (i, (name, role)) in built_with.iter().enumerate() {
@@ -393,23 +441,16 @@ impl App {
             }
         });
         ui.add_space(SP_4);
-        group_label(ui, t, "Legal");
+        group_label(ui, t, &crate::i18n::t("about_page.legal"));
         settings_card(ui, t, |ui| {
             row_with(
                 ui,
                 t,
-                "Unofficial client",
-                "whatNext is an unofficial client. It is not affiliated with, \
-                 endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. \
-                 \"WhatsApp\" is a trademark of its respective owner.",
+                &crate::i18n::t("about_page.unofficial"),
+                &crate::i18n::t("about_page.unofficial_body"),
                 |_| {},
             );
         });
-        if report_bug {
-            let url = core::crash::bug_issue_url();
-            crate::crash_ui::open_or_copy(self, ui, &url);
-        }
-    }
 }
 
 /// The natural single-line width of `text` at `size`, for
