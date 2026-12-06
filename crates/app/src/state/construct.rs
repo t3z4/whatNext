@@ -699,6 +699,24 @@ impl App {
                 });
             }
         }
+        if args.delete_forms {
+            // QA hook: park the DeleteForms choice dialog over
+            // the selected chat's first own message, so the rig
+            // can capture the delete choice sheet (both forms,
+            // only the everyone form danger-styled) without
+            // clicking through the bubble menu.
+            let chat_id = app.chatlist.selected_chat;
+            if let Some(msg) =
+                app.conversation.conversation.iter().find(|m| m.sender.is_none()).map(|m| m.id)
+            {
+                app.conversation.menu_choice = Some(crate::state::MenuChoice::DeleteForms {
+                    msg_id: msg,
+                    chat_id,
+                    everyone: true,
+                    for_me: true,
+                });
+            }
+        }
         if let Some(query) = &args.search {
             // QA hook: seed the chat list's search field.
             app.chatlist.search = query.clone();

@@ -192,6 +192,10 @@ pub(crate) struct Args {
     /// is the destructive variant, report the accent one,
     /// clear carries the keep-starred checkbox).
     pub(crate) confirm: Option<&'static str>,
+    /// QA hook (--delete-forms): park the DeleteForms choice
+    /// dialog over the selected chat's first own message at
+    /// startup (screenshots of the delete choice sheet).
+    pub(crate) delete_forms: bool,
     /// QA hook (--empty-communities): report no communities
     /// at all (screenshots of the Communities empty state).
     pub(crate) empty_communities: bool,
@@ -271,6 +275,7 @@ impl Args {
             new_chat_open: false,
             new_contact_form: false,
             error_notice: false,
+            delete_forms: false,
             confirm: None,
             empty_communities: false,
             deep_link: None,
@@ -387,6 +392,9 @@ impl Args {
                 }
                 "--error-notice" => {
                     args.error_notice = true;
+                }
+                "--delete-forms" => {
+                    args.delete_forms = true;
                 }
                 "--confirm" => {
                     if let Some(v) = argv.get(i + 1) {

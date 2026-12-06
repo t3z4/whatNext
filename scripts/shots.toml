@@ -32,7 +32,7 @@ flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
     "--header-menu", "--labels-menu", "--row-menu", "--new-chat", "--new-contact", "--lock-prompt",
-    "--lock-create", "--lock-create-mismatch", "--confirm",
+    "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
@@ -161,6 +161,13 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--confirm", "clear"]
 notes = "The shared confirmation dialog for Clear messages in this chat?, with the keep-starred checkbox at its default OFF."
+
+[[scenario]]
+name = "delete-message-forms"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--delete-forms"]
+notes = "The Delete message? choice sheet over the first demo chat: Delete for everyone danger-styled, Delete for me plain, and the Cancel row; picking a form is the deletion's only confirmation step."
 
 [[scenario]]
 name = "labels-menu"
