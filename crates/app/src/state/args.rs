@@ -342,6 +342,16 @@ impl Args {
                         i += 1;
                     }
                 }
+                "--tab" => {
+                    // The settings tab seed is read from the
+                    // raw argv by the shell state constructor
+                    // (it also arms the settings drill). The
+                    // arm exists so the flag is a declared
+                    // parser flag; it only consumes the value.
+                    if argv.get(i + 1).is_some() {
+                        i += 1;
+                    }
+                }
                 "--calls-filter" => {
                     if let Some(v) = argv.get(i + 1) {
                         args.calls_missed = v == "missed";
