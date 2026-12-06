@@ -71,7 +71,7 @@ name = "chat-row-menu"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--row-menu"]
-notes = "The first demo chat's row context menu staged open by the --row-menu QA hook (the rig cannot right-click): the native S7 set in order, text-only rows, Clear and Delete in red."
+notes = "The first demo chat's row context menu staged open by the --row-menu QA hook (the rig cannot right-click): the native S7 set in order, an icon on every row, Clear and Delete in red."
 
 [[scenario]]
 name = "chats-list-menu"
