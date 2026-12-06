@@ -38,7 +38,9 @@ pub(crate) fn has_backslash_before_fragment(url: &str) -> bool {
 /// IPv4 address (the mapped and compatible forms, and the 6to4
 /// and Teredo transition forms) are classified by the embedded
 /// address, so the v4 rules cannot be bypassed by spelling the
-/// same host as IPv6.
+/// same host as IPv6. The NAT64 forms (the well-known prefix and
+/// the local-use prefix) embed the IPv4 address in the last 32
+/// bits and are classified the same way.
 #[must_use]
 pub fn is_public_ip(ip: std::net::IpAddr) -> bool {
     match ip {
@@ -81,6 +83,24 @@ pub fn is_public_ip(ip: std::net::IpAddr) -> bool {
                 let obfuscated = (u32::from(segments[6]) << 16) | u32::from(segments[7]);
                 return is_public_v4(std::net::Ipv4Addr::from(!obfuscated));
             }
+            if segments[0] == 0x0064
+                && segments[1] == 0xff9b
+                && (segments[2] == 0x0001 || segments[2..6] == [0; 4])
+            {
+                // NAT64: the well-known prefix 64:ff9b::/96
+                // (RFC 6052) and the local-use prefix
+                // 64:ff9b:1::/48 (RFC 8215) both embed the IPv4
+                // address in the last 32 bits, and a NAT64 gateway
+                // routes a connection to exactly that host, so it
+                // decides by the same v4 rules.
+                let embedded = std::net::Ipv4Addr::new(
+                    (segments[6] >> 8) as u8,
+                    segments[6] as u8,
+                    (segments[7] >> 8) as u8,
+                    segments[7] as u8,
+                );
+                return is_public_v4(embedded);
+            }
             !v6.is_loopback()
                 && !v6.is_unspecified()
                 && !v6.is_multicast()
@@ -88,6 +108,12 @@ pub fn is_public_ip(ip: std::net::IpAddr) -> bool {
                 && !v6.is_unicast_link_local()
                 // 2001:db8::/32 is the documentation range.
                 && !(segments[0] == 0x2001 && segments[1] == 0x0db8)
+                // 2001:2::/48 is the benchmarking range (RFC 5180).
+                && !(segments[0] == 0x2001 && segments[1] == 0x0002 && segments[2] == 0)
+                // 2001:20::/28 is ORCHIDv2 (RFC 7343).
+                && !(segments[0] == 0x2001 && segments[1] & 0xfff0 == 0x0020)
+                // 3fff::/20 is the documentation range (RFC 9637).
+                && !(segments[0] == 0x3fff && segments[1] & 0xf000 == 0)
                 // fec0::/10 is the deprecated site-local range.
                 && segments[0] & 0xffc0 != 0xfec0
                 // 100::/64 is the discard-only prefix.
@@ -350,6 +376,61 @@ mod tests {
         assert!(!public_https_url_allowed("https://[2002:7f00:0001::]/x"));
         assert!(!public_https_url_allowed("https://[2001:0000::80ff:fffe]/x"));
         assert!(public_https_url_allowed("https://[2002:0808:0808::]/x"));
+    }
+
+    #[test]
+    fn nat64_embedded_private_is_not_public() {
+        for bad in [
+            // Well-known NAT64, 64:ff9b::/96 (RFC 6052): the
+            // IPv4 address sits in the last 32 bits.
+            "64:ff9b::a9fe:a9fe", // 169.254.169.254
+            "64:ff9b::7f00:1",    // 127.0.0.1
+            "64:ff9b::a00:5",     // 10.0.0.5
+            "64:ff9b::c0a8:101",  // 192.168.1.1
+            "64:ff9b::6440:1",    // 100.64.0.1
+            // Local-use NAT64, 64:ff9b:1::/48 (RFC 8215), same
+            // embedding in the last 32 bits.
+            "64:ff9b:1::a9fe:a9fe", // 169.254.169.254
+            "64:ff9b:1::7f00:1",    // 127.0.0.1
+            "64:ff9b:1::a00:5",     // 10.0.0.5
+        ] {
+            assert!(!is_public_ip(ip(bad)), "{bad} must not be public");
+        }
+        assert!(!public_https_url_allowed("https://[64:ff9b::a9fe:a9fe]/x.gif"));
+        // A NAT64 spelling of a public address stays public: it
+        // names that same public host.
+        assert!(is_public_ip(ip("64:ff9b::808:808"))); // 8.8.8.8
+        assert!(is_public_ip(ip("64:ff9b:1::808:808"))); // 8.8.8.8
+        assert!(public_https_url_allowed("https://[64:ff9b::808:808]/x.gif"));
+    }
+
+    #[test]
+    fn ipv6_additional_special_purpose_ranges_are_not_public() {
+        for bad in [
+            // 2001:2::/48, benchmarking (RFC 5180).
+            "2001:2::1",
+            "2001:2:0:ffff::1",
+            // 2001:20::/28, ORCHIDv2 (RFC 7343).
+            "2001:20::1",
+            "2001:2f:ffff::1",
+            // 3fff::/20, documentation (RFC 9637).
+            "3fff::1",
+            "3fff:fff:ffff::1",
+        ] {
+            assert!(!is_public_ip(ip(bad)), "{bad} must not be public");
+        }
+        for good in [
+            // Just outside the benchmarking /48.
+            "2001:2:1::1",
+            // Just outside ORCHIDv2 /28 on both sides.
+            "2001:1f::1",
+            "2001:30::1",
+            // Just outside the documentation /20.
+            "3ffe:ffff::1",
+            "4000::1",
+        ] {
+            assert!(is_public_ip(ip(good)), "{good} must be public");
+        }
     }
 
     #[test]

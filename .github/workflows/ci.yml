@@ -36,12 +36,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: System dependencies (egui / winit / whatsapp-rust on Linux)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake perl clang \
-            libclang-dev libasound2-dev libpipewire-0.3-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libgl1-mesa-dev libgtk-3-dev libopus-dev
+        run: scripts/ci/linux-deps.sh
 
       - name: Rust toolchain (stable + rustfmt + clippy)
         uses: dtolnay/rust-toolchain@stable
@@ -51,17 +46,11 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Format
-        run: cargo fmt --all -- --check
-
-      - name: Clippy (warnings denied)
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-
-      - name: Tests
-        run: cargo test --workspace
-
-      - name: Release build
-        run: cargo build --release -p app
+      # The gate script is the gate: the same commands a
+      # developer runs locally (CONTRIBUTING.md section 4).
+      # scripts/check-ci-parity.sh proves the two stay equal.
+      - name: Gate (format, clippy, tests, release build)
+        run: scripts/ci/gate.sh
 
   # Feature combinations the workspace build cannot see: the app crate
   # enables backend's `calls` feature, so feature unification hides a
@@ -75,12 +64,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: System dependencies (egui / winit / whatsapp-rust on Linux)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake perl clang \
-            libclang-dev libasound2-dev libpipewire-0.3-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libgl1-mesa-dev libgtk-3-dev libopus-dev
+        run: scripts/ci/linux-deps.sh
 
       - name: Rust toolchain (stable + clippy)
         uses: dtolnay/rust-toolchain@stable
@@ -90,20 +74,8 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Backend, default features (standalone resolve)
-        run: cargo check -p backend
-
-      - name: Backend, calls feature
-        run: cargo check -p backend --features calls
-
-      - name: Backend, no default features (fake backend only)
-        run: cargo check -p backend --no-default-features
-
-      - name: Store (standalone resolve)
-        run: cargo check -p store
-
-      - name: Clippy on the standalone resolves (warnings denied)
-        run: cargo clippy -p backend -p store --all-targets -- -D warnings
+      - name: Feature matrix (standalone resolves and their clippy)
+        run: scripts/ci/feature-matrix.sh
 
   # Windows: build + test, with the same OpenSSL setup the
   # release workflow uses, plus fmt and clippy. Clippy runs
@@ -196,12 +168,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: System dependencies (egui / winit / whatsapp-rust on Linux)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake perl clang \
-            libclang-dev libasound2-dev libpipewire-0.3-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libgl1-mesa-dev libgtk-3-dev libopus-dev
+        run: scripts/ci/linux-deps.sh
 
       - name: Rust toolchain (stable)
         uses: dtolnay/rust-toolchain@stable
@@ -209,11 +176,10 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      - name: Tests
-        run: cargo test --workspace
-
-      - name: Release build
-        run: cargo build --release -p app
+      # Tests and the release build only: the x86_64 linux job
+      # owns the format and clippy legs.
+      - name: Gate (tests and release build)
+        run: scripts/ci/gate.sh --skip-fmt --skip-clippy
 
   windows-arm:
     runs-on: windows-11-arm

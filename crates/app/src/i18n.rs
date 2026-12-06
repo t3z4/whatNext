@@ -183,7 +183,7 @@ fn id_map() -> &'static HashMap<String, String> {
 /// Looks up a UI string in one locale, falling back to
 /// English and finally to the key itself (visible in
 /// development, never a panic).
-fn t_in(locale: Locale, key: &str) -> String {
+pub(crate) fn t_in(locale: Locale, key: &str) -> String {
     if locale == Locale::Id {
         if let Some(value) = id_map().get(key) {
             return value.clone();
@@ -373,6 +373,246 @@ mod tests {
                     assert!(id.contains_key(key), "id/{domain}.toml misses primary key {key}");
                 }
             }
+        }
+    }
+
+    /// The About page and the Help page's shared app-info block
+    /// draw every user-visible string from the locale map: each
+    /// `about_page.*` key exists in both catalogs, resolves in
+    /// Indonesian to the Indonesian string (not the English one),
+    /// and is actually referenced by one of the two pages, so a
+    /// hardcoded literal bypassing the map fails here.
+    #[test]
+    fn about_page_strings_come_from_the_locale_map() {
+        const ABOUT_KEYS: &[&str] = &[
+            "about_page.updates",
+            "about_page.status",
+            "about_page.status_not_checked",
+            "about_page.status_checking",
+            "about_page.status_up_to_date",
+            "about_page.status_available",
+            "about_page.status_available_generic",
+            "about_page.status_downloading",
+            "about_page.status_ready",
+            "about_page.version_check",
+            "about_page.check_updates",
+            "about_page.auto_check",
+            "about_page.release_page",
+            "about_page.system_package",
+            "about_page.system_package_body",
+            "about_page.update",
+            "about_page.update_now",
+            "about_page.finish",
+            "about_page.restart_now",
+            "about_page.app",
+            "about_page.live_mode",
+            "about_page.live_mode_test",
+            "about_page.demo_mode",
+            "about_page.version",
+            "about_page.license",
+            "about_page.repository",
+            "about_page.people",
+            "about_page.created_by",
+            "about_page.report_bug",
+            "about_page.built_with",
+            "about_page.built_egui",
+            "about_page.built_whatsapp_rust",
+            "about_page.built_rusqlite",
+            "about_page.built_tokio",
+            "about_page.built_keyring",
+            "about_page.built_image",
+            "about_page.built_ureq",
+            "about_page.built_with_summary",
+            "about_page.legal",
+            "about_page.unofficial",
+            "about_page.unofficial_body",
+        ];
+        // "Status" is spelled the same in Indonesian; every other
+        // string must actually change with the locale.
+        const SAME_IN_ID: &[&str] = &["about_page.status"];
+        let about = include_str!("settings/about.rs");
+        let help = include_str!("settings/help.rs");
+        for key in ABOUT_KEYS {
+            let en = en_map().get(*key).unwrap_or_else(|| panic!("{key} missing from en"));
+            let id = id_map().get(*key).unwrap_or_else(|| panic!("{key} missing from id"));
+            assert!(!en.is_empty() && !id.is_empty(), "{key} is empty");
+            assert_eq!(t_in(Locale::En, key), *en, "{key} does not resolve in English");
+            assert_eq!(t_in(Locale::Id, key), *id, "{key} does not resolve in Indonesian");
+            if !SAME_IN_ID.contains(key) {
+                assert_ne!(id, en, "{key} is not translated into Indonesian");
+            }
+            let needle = format!("\"{key}\"");
+            assert!(
+                about.contains(&needle) || help.contains(&needle),
+                "{key} is not referenced by the About or Help page"
+            );
+        }
+    }
+
+    /// The settings gaps the About fix left behind: the
+    /// Notifications page's first rows, the Account page's
+    /// Security group label, the update failure sentences, and
+    /// the autostart notices. Every string below must exist in
+    /// both catalogs, resolve via `t_in` in both locales, and
+    /// be referenced by an actual `t`/`tf` lookup in its page,
+    /// so a hardcoded literal (or a catalog key the page never
+    /// looks up, like the notification rows were) fails here.
+    #[test]
+    fn settings_gap_strings_come_from_the_locale_map() {
+        // Keys that did not exist at all before this fix.
+        const NEW_KEYS: &str = "notifications.groups_caption \
+            notifications.preview_caption notifications.autostart_change_failed \
+            notifications.autostart_save_failed \
+            notifications.autostart_save_failed_unrestored account_page.security \
+            about_page.failure_bad_release_data about_page.failure_untrusted_asset \
+            about_page.failure_checksum_mismatch about_page.failure_checksum_unreadable \
+            about_page.failure_no_asset about_page.failure_size_mismatch \
+            about_page.failure_file_operation about_page.failure_net_timeout \
+            about_page.failure_net_status about_page.failure_net_unreachable \
+            about_page.failure_no_checksum_file about_page.failure_unsigned_release \
+            about_page.failure_check_stopped about_page.failure_download_stopped \
+            about_page.failure_signature_unreadable \
+            about_page.failure_signature_too_large about_page.failure_checksum_too_large \
+            about_page.failure_size_unknown about_page.failure_download_save \
+            about_page.failure_download_interrupted \
+            about_page.failure_system_package_update \
+            about_page.failure_signature_mismatch \
+            about_page.failure_checksum_missing_entry \
+            about_page.failure_updates_folder about_page.failure_swap_failed \
+            about_page.failure_restart_failed";
+        // Keys that already existed but the Notifications page
+        // never looked up (it passed the English text instead).
+        const WIRED_KEYS: &[&str] = &[
+            "notifications.messages",
+            "notifications.groups",
+            "notifications.sound",
+            "notifications.preview",
+        ];
+        let notifications = include_str!("settings/notifications.rs");
+        let account = include_str!("settings/account.rs");
+        let update = include_str!("update.rs");
+        // Whitespace is stripped before the reference check, so
+        // a lookup rustfmt wraps across lines still counts.
+        let pages: Vec<String> = [notifications, account, update]
+            .iter()
+            .map(|page| page.chars().filter(|c| !c.is_whitespace()).collect())
+            .collect();
+        for key in NEW_KEYS.split_whitespace().chain(WIRED_KEYS.iter().copied()) {
+            let en = en_map().get(key).unwrap_or_else(|| panic!("{key} missing from en"));
+            let id = id_map().get(key).unwrap_or_else(|| panic!("{key} missing from id"));
+            assert!(!en.is_empty() && !id.is_empty(), "{key} is empty");
+            assert_eq!(t_in(Locale::En, key), *en, "{key} does not resolve in English");
+            assert_eq!(t_in(Locale::Id, key), *id, "{key} does not resolve in Indonesian");
+            assert_ne!(id, en, "{key} is not translated into Indonesian");
+            let plain = format!("i18n::t(\"{key}\")");
+            let filled = format!("i18n::tf(\"{key}\"");
+            assert!(
+                pages.iter().any(|page| page.contains(&plain) || page.contains(&filled)),
+                "{key} is not referenced by a t/tf lookup in its page"
+            );
+        }
+    }
+
+    /// The settings shell's fallback panel title: when a live
+    /// session has no account name, the panel header falls back
+    /// to a generic live account label. That label must exist
+    /// in both catalogs, resolve via `t_in` in both locales,
+    /// and be referenced by an actual `t` lookup in the shell,
+    /// so the hardcoded English literal fails here.
+    #[test]
+    fn shell_title_string_comes_from_the_locale_map() {
+        const KEY: &str = "settings.live_account";
+        let en = en_map().get(KEY).unwrap_or_else(|| panic!("{KEY} missing from en"));
+        let id = id_map().get(KEY).unwrap_or_else(|| panic!("{KEY} missing from id"));
+        assert!(!en.is_empty() && !id.is_empty(), "{KEY} is empty");
+        assert_eq!(t_in(Locale::En, KEY), *en, "{KEY} does not resolve in English");
+        assert_eq!(t_in(Locale::Id, KEY), *id, "{KEY} does not resolve in Indonesian");
+        assert_ne!(id, en, "{KEY} is not translated into Indonesian");
+        let shell = include_str!("settings/shell.rs");
+        let shell: String = shell.chars().filter(|c| !c.is_whitespace()).collect();
+        let plain = format!("i18n::t(\"{KEY}\")");
+        assert!(
+            shell.contains(&plain),
+            "{KEY} is not referenced by a t lookup in the settings shell"
+        );
+    }
+
+    /// The connect flow's account modal header: when a live
+    /// session has no account name, the header falls back to
+    /// the same generic live account label as the settings
+    /// shell. That label must be referenced by an actual `t`
+    /// lookup in connect.rs, so the hardcoded English literal
+    /// fails here.
+    #[test]
+    fn connect_title_string_comes_from_the_locale_map() {
+        const KEY: &str = "settings.live_account";
+        let en = en_map().get(KEY).unwrap_or_else(|| panic!("{KEY} missing from en"));
+        let id = id_map().get(KEY).unwrap_or_else(|| panic!("{KEY} missing from id"));
+        assert!(!en.is_empty() && !id.is_empty(), "{KEY} is empty");
+        assert_eq!(t_in(Locale::En, KEY), *en, "{KEY} does not resolve in English");
+        assert_eq!(t_in(Locale::Id, KEY), *id, "{KEY} does not resolve in Indonesian");
+        assert_ne!(id, en, "{KEY} is not translated into Indonesian");
+        let connect = include_str!("connect.rs");
+        let stripped: String = connect.chars().filter(|c| !c.is_whitespace()).collect();
+        let plain = format!("i18n::t(\"{KEY}\")");
+        assert!(
+            stripped.contains(&plain),
+            "{KEY} is not referenced by a t lookup in the connect flow"
+        );
+        assert!(
+            !connect.contains("\"Live account\""),
+            "connect flow still hardcodes the Live account literal"
+        );
+    }
+
+    #[test]
+    fn poll_builder_strings_resolve_in_both_locales() {
+        // The poll builder's strings: its title, the field
+        // placeholders, the buttons, the toggles, the hover text,
+        // the quiz caption and the notices on its send and vote
+        // paths. Every one must exist in English and carry an
+        // Indonesian entry, so the form never renders half in
+        // English on an Indonesian system.
+        const POLL_BUILDER_KEYS: &[&str] = &[
+            "poll.create_title",
+            "poll.question",
+            "poll.send",
+            "poll.option",
+            "poll.add_option",
+            "poll.mark_correct",
+            "poll.quiz",
+            "poll.quiz_hint",
+            "poll.allow_multiple",
+            "poll.error_needs_question_and_options",
+            "poll.error_mark_correct",
+            "poll.channel_loading",
+            "common.cancel",
+        ];
+        for key in POLL_BUILDER_KEYS {
+            let en = en_map().get(*key).unwrap_or_else(|| panic!("{key} missing from en"));
+            assert!(!en.is_empty(), "{key} is empty in en");
+            let id = id_map().get(*key).unwrap_or_else(|| panic!("{key} missing from id"));
+            assert_eq!(t_in(Locale::Id, key), *id, "{key} does not resolve through the id map");
+            assert_ne!(*id, *en, "{key} is untranslated in id");
+        }
+        // And the builder itself must not keep any of its old
+        // hardcoded English literals.
+        let source = include_str!("rich_ui/poll.rs");
+        for literal in [
+            "\"Cancel\"",
+            "\"Send poll\"",
+            "\"Question\"",
+            "\"Option\"",
+            "\"+ Add option\"",
+            "\"Mark as the correct answer\"",
+            "\"Quiz\"",
+            "\"Allow multiple answers\"",
+            "\"One correct answer. People see it once they vote.\"",
+            "\"A poll needs a question and at least two options.\"",
+            "\"Mark the correct answer before sending a quiz.\"",
+            "\"Loading this channel's updates. Try the vote again in a moment.\"",
+        ] {
+            assert!(!source.contains(literal), "poll builder still hardcodes {literal}");
         }
     }
 

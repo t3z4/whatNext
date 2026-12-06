@@ -61,7 +61,7 @@ impl App {
             }
         });
         ui.add_space(SP_4);
-        group_label(ui, t, "Security");
+        group_label(ui, t, &crate::i18n::t("account_page.security"));
         // The security rows are notes, not controls: neither
         // security notifications nor two-step verification
         // has a backing toggle in this app, so each states

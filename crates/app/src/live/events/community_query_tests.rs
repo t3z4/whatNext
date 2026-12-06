@@ -1,3 +1,5 @@
+//! Community query tests: query answers replacing the tag-derived community sets.
+
 use super::*;
 
 /// The community query side: a ParticipatingCommunities

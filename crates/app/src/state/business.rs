@@ -1,0 +1,379 @@
+//! Own business profile form state.
+
+use super::*;
+
+/// What the label checklist popup is tagging: a whole chat
+/// or one message in a chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LabelPickerTarget {
+    /// A chat, by app chat id.
+    Chat(u64),
+    /// One message: (chat id, message id).
+    Message(u64, u64),
+}
+
+/// One day's row in the own business profile editor: the
+/// wire day name and mode verbatim, and the open and close
+/// times as `HH:MM` text (used only by `specific_hours`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OwnBusinessDayForm {
+    pub(crate) day: String,
+    pub(crate) mode: String,
+    pub(crate) open: String,
+    pub(crate) close: String,
+}
+
+/// One category row in the own business profile editor:
+/// the profile's own category, kept or removed. New
+/// categories cannot be added: the protocol offers no
+/// category directory to a linked device (see the update
+/// type's docs), so the form only carries the ones the
+/// profile already has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OwnBusinessCategoryForm {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) keep: bool,
+}
+
+/// The own business profile editor's draft: every field
+/// the `UpdateOwnBusinessProfile` delta can carry, seeded
+/// from the fetched own profile. The contract profile has
+/// no business name field (the business's display name is
+/// the account name, edited in the profile form above);
+/// what it carries is description, email, address,
+/// websites, categories and opening hours, and those are
+/// exactly the fields here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OwnBusinessForm {
+    pub(crate) description: String,
+    pub(crate) email: String,
+    pub(crate) address: String,
+    /// Websites, one per line.
+    pub(crate) websites: String,
+    pub(crate) timezone: String,
+    /// Free-text note under the hours (update-only: the
+    /// profile read carries no note, so it starts empty).
+    pub(crate) hours_note: String,
+    pub(crate) categories: Vec<OwnBusinessCategoryForm>,
+    pub(crate) days: Vec<OwnBusinessDayForm>,
+}
+
+/// Formats minutes past midnight as `HH:MM`.
+fn minutes_to_hhmm(minutes: u32) -> String {
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// Parses an `HH:MM` field into minutes past midnight.
+fn hhmm_to_minutes(text: &str) -> Option<u32> {
+    let (h, m) = text.trim().split_once(':')?;
+    let h: u32 = h.trim().parse().ok()?;
+    let m: u32 = m.trim().parse().ok()?;
+    if h > 23 || m > 59 {
+        return None;
+    }
+    Some(h * 60 + m)
+}
+
+impl OwnBusinessForm {
+    /// Seeds the draft from one fetched own profile.
+    pub(crate) fn seed(profile: &backend::LiveBusinessProfile) -> Self {
+        Self {
+            description: profile.description.clone(),
+            email: profile.email.clone().unwrap_or_default(),
+            address: profile.address.clone().unwrap_or_default(),
+            websites: profile.websites.join("\n"),
+            timezone: profile.hours_timezone.clone().unwrap_or_default(),
+            hours_note: String::new(),
+            categories: profile
+                .categories
+                .iter()
+                .map(|c| OwnBusinessCategoryForm {
+                    id: c.id.clone(),
+                    name: c.name.clone(),
+                    keep: true,
+                })
+                .collect(),
+            days: if profile.hours.is_empty() {
+                // No stated hours: seed the week as closed
+                // rows so the user can state hours for the
+                // first time. `build_update` treats an
+                // all-closed seeded week against an empty
+                // profile as unchanged, so the rows alone
+                // never send an hours delta.
+                ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+                    .iter()
+                    .map(|day| OwnBusinessDayForm {
+                        day: (*day).to_owned(),
+                        mode: "closed".to_owned(),
+                        open: String::new(),
+                        close: String::new(),
+                    })
+                    .collect()
+            } else {
+                profile
+                    .hours
+                    .iter()
+                    .map(|d| OwnBusinessDayForm {
+                        day: d.day.clone(),
+                        mode: d.mode.clone(),
+                        open: d.open_minutes.map_or_else(String::new, minutes_to_hhmm),
+                        close: d.close_minutes.map_or_else(String::new, minutes_to_hhmm),
+                    })
+                    .collect()
+            },
+        }
+    }
+
+    /// Builds the save delta against the fetched profile:
+    /// only the fields the draft actually changed are set,
+    /// so a save can never clear a field the form did not
+    /// touch. `Ok(None)` means nothing changed. `Err(())`
+    /// means a `specific_hours` day carries a time that is
+    /// not `HH:MM`; the caller words that for the user.
+    pub(crate) fn build_update(
+        &self,
+        profile: &backend::LiveBusinessProfile,
+    ) -> Result<Option<backend::LiveBusinessProfileUpdate>, ()> {
+        let text_delta = |form: &str, current: Option<&str>| -> Option<Option<String>> {
+            let form = form.trim();
+            let form_opt = if form.is_empty() { None } else { Some(form.to_owned()) };
+            if form_opt.as_deref() == current {
+                None
+            } else {
+                Some(form_opt)
+            }
+        };
+        let description = text_delta(&self.description, Some(profile.description.as_str()));
+        let email = text_delta(&self.email, profile.email.as_deref());
+        let address = text_delta(&self.address, profile.address.as_deref());
+        let websites: Vec<String> = self
+            .websites
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let websites = if websites == profile.websites { None } else { Some(websites) };
+        let kept: Vec<String> =
+            self.categories.iter().filter(|c| c.keep).map(|c| c.id.clone()).collect();
+        let current_ids: Vec<String> = profile.categories.iter().map(|c| c.id.clone()).collect();
+        let categories = if kept == current_ids { None } else { Some(kept) };
+        let mut days = Vec::with_capacity(self.days.len());
+        for day in &self.days {
+            let (open, close) = if day.mode == "specific_hours" {
+                (
+                    Some(hhmm_to_minutes(&day.open).ok_or(())?),
+                    Some(hhmm_to_minutes(&day.close).ok_or(())?),
+                )
+            } else {
+                (None, None)
+            };
+            days.push(backend::LiveBusinessDayHours {
+                day: day.day.clone(),
+                mode: day.mode.clone(),
+                open_minutes: open,
+                close_minutes: close,
+            });
+        }
+        let timezone = {
+            let tz = self.timezone.trim();
+            if tz.is_empty() {
+                None
+            } else {
+                Some(tz.to_owned())
+            }
+        };
+        let days_changed = days != profile.hours
+            && !(profile.hours.is_empty() && days.iter().all(|d| d.mode == "closed"));
+        let hours = if days_changed
+            || timezone != profile.hours_timezone
+            || !self.hours_note.trim().is_empty()
+        {
+            Some(backend::LiveBusinessHoursUpdate {
+                timezone,
+                note: {
+                    let note = self.hours_note.trim();
+                    if note.is_empty() {
+                        None
+                    } else {
+                        Some(note.to_owned())
+                    }
+                },
+                days,
+            })
+        } else {
+            None
+        };
+        let update = backend::LiveBusinessProfileUpdate {
+            description,
+            email,
+            address,
+            websites,
+            categories,
+            hours,
+        };
+        if update == backend::LiveBusinessProfileUpdate::default() {
+            Ok(None)
+        } else {
+            Ok(Some(update))
+        }
+    }
+}
+
+/// Business state (parity P10): synced labels and quick
+/// replies, business profiles and catalogs, and the editors
+/// over them. Live data arrives through the backend's sync
+/// events and typed fetch answers; the archive tables are
+/// the launch seed and the write-through target.
+pub(crate) struct BusinessState {
+    /// QA hook (--catalog): stage the catalog sub-view open
+    /// for the selected chat's business (screenshots only).
+    pub(crate) catalog_qa_open: bool,
+    /// Synced label definitions, in arrival order (the
+    /// surfaces sort by name).
+    pub(crate) labels: Vec<backend::LiveLabel>,
+    /// Label ids deleted this session whose definition
+    /// has not returned: an association report naming one
+    /// is a stale echo from before the deletion, and
+    /// re-applying it would leave an association no
+    /// surface can remove.
+    pub(crate) deleted_label_ids: std::collections::HashSet<String>,
+    /// Chat JID -> label ids on that chat.
+    pub(crate) chat_labels: std::collections::HashMap<String, std::collections::HashSet<String>>,
+    /// (chat JID, protocol message id) -> label ids on that
+    /// message.
+    pub(crate) message_labels:
+        std::collections::HashMap<(String, String), std::collections::HashSet<String>>,
+    /// Synced quick replies, in arrival order.
+    pub(crate) quick_replies: Vec<backend::LiveQuickReply>,
+    /// The chat list's active label filter (a label id).
+    pub(crate) label_filter: Option<String>,
+    /// The lists intro dialog (native WA Lists onboarding)
+    /// is open: shown by the filter dropdown's new-list
+    /// door while no lists exist yet.
+    pub(crate) lists_intro_open: bool,
+    /// The lists create draft while its page (or the
+    /// member picker over it) replaces the chat list.
+    pub(crate) lists_create: Option<ListsCreateDraft>,
+    /// Label saves in flight: label id -> the definition
+    /// before the save (rollback snapshot).
+    pub(crate) pending_label_saves: std::collections::HashMap<String, Option<backend::LiveLabel>>,
+    /// Chat-label toggles in flight: (label id, chat JID)
+    /// -> whether the chat carried the label before.
+    pub(crate) pending_chat_labels: std::collections::HashMap<(String, String), bool>,
+    /// Message-label toggles in flight: (label id, chat JID,
+    /// message id) -> whether the message carried it before.
+    pub(crate) pending_message_labels: std::collections::HashMap<(String, String, String), bool>,
+    /// Quick reply saves in flight: id -> the reply before
+    /// the save (rollback snapshot).
+    pub(crate) pending_quick_saves:
+        std::collections::HashMap<String, Option<backend::LiveQuickReply>>,
+    /// The label checklist popup's target, when open.
+    pub(crate) label_picker: Option<LabelPickerTarget>,
+    /// The label editor's draft, when open.
+    pub(crate) label_editor: Option<LabelForm>,
+    /// The label editor's inline failure.
+    pub(crate) label_editor_error: Option<String>,
+    /// Whether the label editor's inline failure came from
+    /// the backend (true) rather than local validation
+    /// (false); only backend failures offer the error
+    /// report actions.
+    pub(crate) label_editor_error_reportable: bool,
+    /// Business profiles by chat JID, once fetched (`Some`
+    /// key with a `None` value is a fetched non-business).
+    pub(crate) profiles: std::collections::HashMap<String, Option<backend::LiveBusinessProfile>>,
+    /// Profile fetch failures by chat JID, in user words.
+    pub(crate) profiles_failed: std::collections::HashMap<String, String>,
+    /// Profile fetches in flight, by chat JID.
+    pub(crate) profile_fetching: std::collections::HashSet<String>,
+    /// Chats whose unknown-business safety card the user
+    /// dismissed with its keep action this session, by chat
+    /// id. Session-only: the card's other exits (a reply, a
+    /// saved contact, a block) are data and need no latch.
+    pub(crate) safety_card_dismissed: std::collections::HashSet<u64>,
+    /// Catalogs by business JID.
+    pub(crate) catalogs: std::collections::HashMap<String, CatalogState>,
+    /// Product images by URL.
+    pub(crate) product_images: ProductImageMap,
+    /// The JID whose catalog the profile dock is showing
+    /// instead of the profile sections.
+    pub(crate) catalog_open_for: Option<String>,
+    /// The open order details dialog.
+    pub(crate) order_dialog: Option<OrderDialog>,
+    /// The account's own business profile: outer `None`
+    /// until fetched, inner `None` for a non-business
+    /// account.
+    pub(crate) own_profile: Option<Option<backend::LiveBusinessProfile>>,
+    /// The own profile fetch's failure, in user words.
+    pub(crate) own_profile_failed: Option<String>,
+    /// An own profile fetch is in flight.
+    pub(crate) own_profile_fetching: bool,
+    /// The own business profile editor's draft, while the
+    /// editor is open in the Edit profile panel.
+    pub(crate) own_editor: Option<OwnBusinessForm>,
+    /// An own business profile save is in flight.
+    pub(crate) own_saving: bool,
+    /// The own business profile save's failure, in user
+    /// words, shown inside the editor.
+    pub(crate) own_save_failed: Option<String>,
+    /// The business category directory, once fetched
+    /// (`None` until a fetch lands): the pickable id and
+    /// name pairs a category picker will offer. The fetch
+    /// is backend-only for now (no surface sends it yet),
+    /// but its answers are stored here so the directory is
+    /// ready when a picker opens.
+    pub(crate) business_categories: Option<Vec<backend::LiveBusinessCategory>>,
+    /// The category directory fetch's failure, in user
+    /// words (`None` when the last fetch landed or none
+    /// has run).
+    pub(crate) business_categories_failed: Option<String>,
+    /// QA hook (--own-business-editor): stage the editor
+    /// open once the own profile lands (screenshots only).
+    pub(crate) own_editor_qa_open: bool,
+    /// Per-session counter for generated label and quick
+    /// reply ids.
+    pub(crate) id_counter: u64,
+}
+
+impl BusinessState {
+    pub(crate) fn new() -> Self {
+        Self {
+            catalog_qa_open: false,
+            labels: Vec::new(),
+            deleted_label_ids: std::collections::HashSet::new(),
+            chat_labels: std::collections::HashMap::new(),
+            message_labels: std::collections::HashMap::new(),
+            quick_replies: Vec::new(),
+            label_filter: None,
+            lists_intro_open: false,
+            lists_create: None,
+            pending_label_saves: std::collections::HashMap::new(),
+            pending_chat_labels: std::collections::HashMap::new(),
+            pending_message_labels: std::collections::HashMap::new(),
+            pending_quick_saves: std::collections::HashMap::new(),
+            label_picker: None,
+            label_editor: None,
+            label_editor_error: None,
+            label_editor_error_reportable: false,
+            profiles: std::collections::HashMap::new(),
+            profiles_failed: std::collections::HashMap::new(),
+            profile_fetching: std::collections::HashSet::new(),
+            safety_card_dismissed: std::collections::HashSet::new(),
+            catalogs: std::collections::HashMap::new(),
+            product_images: ProductImageMap::new(),
+            catalog_open_for: None,
+            order_dialog: None,
+            own_profile: None,
+            own_profile_failed: None,
+            own_profile_fetching: false,
+            own_editor: None,
+            own_saving: false,
+            own_save_failed: None,
+            business_categories: None,
+            business_categories_failed: None,
+            own_editor_qa_open: false,
+            id_counter: 0,
+        }
+    }
+}

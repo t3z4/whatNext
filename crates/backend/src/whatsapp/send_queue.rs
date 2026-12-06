@@ -79,6 +79,25 @@ pub(super) fn queued_send_identity(cmd: &BackendCommand) -> Option<(String, Opti
     }
 }
 
+/// The failure event for a media send whose file is empty:
+/// the send's own arguments refused it before anything was
+/// transmitted, so it is a `Rejected` failure at no named
+/// stage, and it names the send's own ID like every other
+/// send failure in this module. The generic `Error` event
+/// must not stand in for it: that path also fails unrelated
+/// pending echoes, so the app could not attribute this
+/// failure to the one message that actually failed.
+pub(super) fn empty_media_failure(chat_jid: &str, message_id: &str) -> BackendEvent {
+    BackendEvent::MessageSendFailed {
+        chat_jid: chat_jid.to_owned(),
+        message_id: message_id.to_owned(),
+        failure: crate::SendFailure {
+            kind: crate::SendFailureKind::Rejected,
+            stage: crate::SendFailureStage::Other,
+        },
+    }
+}
+
 /// Fails sends that will never execute, one
 /// `MessageSendFailed` each, so their echoes settle as failed
 /// instead of restoring as Sending forever. The kind is
@@ -287,9 +306,7 @@ pub(super) async fn execute_chat_send(
         } => {
             let send_id = send_id.unwrap_or_else(crate::mint_message_id);
             if data.is_empty() {
-                events.emit(BackendEvent::Error {
-                    message: "That media file is empty, nothing was sent.".to_owned(),
-                });
+                events.emit(empty_media_failure(&chat_jid, &send_id));
             } else {
                 match chat_jid.parse::<Jid>() {
                     Ok(jid) => {

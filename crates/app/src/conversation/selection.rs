@@ -257,6 +257,60 @@ mod tests {
     }
 
     #[test]
+    fn glyph_walk_matches_char_indices_through_zwj_and_combining() {
+        // paint_highlight assigns each glyph the next
+        // character index and compares it against character
+        // ranges taken from the source string. That is sound
+        // exactly when egui lays the body out as one glyph
+        // per character, in source order: if a multi-char
+        // grapheme (a ZWJ emoji sequence, a flag, a keycap, a
+        // skin tone, a combining stack) ever became fewer
+        // glyphs than chars, every range after it would paint
+        // shifted by the merge. (The glyphs inside a ZWJ
+        // cluster all report the cluster's first char in
+        // `chr`; paint_highlight never reads `chr` except for
+        // the newline skip, so what matters is the count and
+        // the order, both pinned here.)
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        // Fonts only exist after the context's first run.
+        let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+        out.textures_delta.clear();
+        let cases = [
+            "a\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}e\u{301}b",
+            "x\u{1f1ee}\u{1f1e9}y",
+            "x1\u{fe0f}\u{20e3}y",
+            "x\u{1f44b}\u{1f3fd}y",
+            "xfiy",
+            "xe\u{301}\u{302}y",
+        ];
+        for text in cases {
+            let job = egui::text::LayoutJob::simple(
+                text.to_owned(),
+                egui::FontId::proportional(14.0),
+                egui::Color32::WHITE,
+                400.0,
+            );
+            let galley = ctx.fonts_mut(|fonts| fonts.layout_job(job));
+            let glyphs: Vec<&epaint::text::Glyph> =
+                galley.rows.iter().flat_map(|row| row.glyphs.iter()).collect();
+            assert_eq!(glyphs.len(), text.chars().count(), "one glyph per char for {text:?}");
+            // The walk's last index lands on a glyph that
+            // starts no earlier than the first glyph: the
+            // sequence runs left to right in char order.
+            // (Zero-width members of a cluster can carry a
+            // nominal x past their successor, so the pin is
+            // the count above plus this end-to-end check,
+            // not per-glyph monotonicity.)
+            let last = glyphs.len() - 1;
+            assert!(
+                glyphs[last].pos.x >= glyphs[0].pos.x,
+                "glyph order follows char order for {text:?}"
+            );
+        }
+    }
+
+    #[test]
     fn extraction_spans_messages_in_order() {
         let reg = registry();
         let sel = TextSelection { anchor: (1, 6), focus: (2, 6) };

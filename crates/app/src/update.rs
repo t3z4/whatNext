@@ -173,33 +173,30 @@ impl From<UpdateError> for UpdateFailure {
         match e {
             UpdateError::BadReleaseData => Self::new(
                 UpdateErrorKind::BadReleaseData,
-                "The update answer could not be read. Please try again.",
+                crate::i18n::t("about_page.failure_bad_release_data"),
             ),
             UpdateError::UntrustedAssetUrl => Self::new(
                 UpdateErrorKind::UntrustedAssetUrl,
-                "That release points at a download address whatNext does not trust, \
-                 so nothing was downloaded.",
+                crate::i18n::t("about_page.failure_untrusted_asset"),
             ),
             UpdateError::ChecksumMismatch { .. } => Self::new(
                 UpdateErrorKind::ChecksumMismatch,
-                "The downloaded file did not match the published checksum, so it was \
-                 deleted and nothing was changed.",
+                crate::i18n::t("about_page.failure_checksum_mismatch"),
             ),
             UpdateError::BadChecksumFile => Self::new(
                 UpdateErrorKind::BadChecksumFile,
-                "The checksum file could not be read, so nothing was changed.",
+                crate::i18n::t("about_page.failure_checksum_unreadable"),
             ),
             UpdateError::NoAssetForPlatform => Self::new(
                 UpdateErrorKind::NoAssetForPlatform,
-                "There is no download for this kind of computer on the release page.",
+                crate::i18n::t("about_page.failure_no_asset"),
             ),
             UpdateError::SizeMismatch { .. } => Self::new(
                 UpdateErrorKind::SizeMismatch,
-                "The download did not match the size published for it, so nothing \
-                 was changed.",
+                crate::i18n::t("about_page.failure_size_mismatch"),
             ),
             UpdateError::Io(_) => {
-                Self::new(UpdateErrorKind::Io, "A file operation failed, so nothing was changed.")
+                Self::new(UpdateErrorKind::Io, crate::i18n::t("about_page.failure_file_operation"))
             }
         }
     }
@@ -237,16 +234,11 @@ pub(crate) enum UpdateMsg {
 /// Turns a transport failure into a sentence a person can act on.
 fn friendly_net_error(e: &ureq::Error) -> String {
     match e {
-        ureq::Error::Timeout(_) => {
-            "The update server took too long to answer. Check your connection and try again."
-                .to_owned()
-        }
+        ureq::Error::Timeout(_) => crate::i18n::t("about_page.failure_net_timeout"),
         ureq::Error::StatusCode(code) => {
-            format!(
-                "GitHub could not complete that request (error {code}). Please try again later."
-            )
+            crate::i18n::tf("about_page.failure_net_status", "code", &code.to_string())
         }
-        _ => "Could not reach GitHub. Check your internet connection and try again.".to_owned(),
+        _ => crate::i18n::t("about_page.failure_net_unreachable"),
     }
 }
 
@@ -340,14 +332,14 @@ impl App {
         let Some(sums_asset) = release.asset(core::update::SHA256SUMS_ASSET).cloned() else {
             self.services.update.phase = UpdatePhase::Failed(UpdateFailure::new(
                 UpdateErrorKind::BadChecksumFile,
-                "That release has no checksum file, so the download cannot be verified.",
+                crate::i18n::t("about_page.failure_no_checksum_file"),
             ));
             return;
         };
         let Some(sig_asset) = release.asset(core::update::SHA256SUMS_SIG_ASSET).cloned() else {
             self.services.update.phase = UpdatePhase::Failed(UpdateFailure::new(
                 UpdateErrorKind::SignatureInvalid,
-                "That release is not signed, so the update cannot be trusted.",
+                crate::i18n::t("about_page.failure_unsigned_release"),
             ));
             return;
         };
@@ -398,7 +390,7 @@ impl App {
                         if self.services.update.manual {
                             self.services.update.phase = UpdatePhase::Failed(UpdateFailure::new(
                                 UpdateErrorKind::WorkerStopped,
-                                "The update check stopped unexpectedly. Please try again.",
+                                crate::i18n::t("about_page.failure_check_stopped"),
                             ));
                         } else {
                             self.services.update.phase = UpdatePhase::Idle;
@@ -407,7 +399,7 @@ impl App {
                     UpdatePhase::Downloading => {
                         self.services.update.phase = UpdatePhase::Failed(UpdateFailure::new(
                             UpdateErrorKind::WorkerStopped,
-                            "The update download stopped unexpectedly. Please try again.",
+                            crate::i18n::t("about_page.failure_download_stopped"),
                         ));
                     }
                     _ => {}
@@ -467,11 +459,8 @@ impl App {
         match std::process::Command::new(&target).spawn() {
             Ok(_) => std::process::exit(0),
             Err(_) => {
-                self.shell.notice = Some(Notice::error(
-                    "The update is installed, but the new copy could not be started. \
-                     Please reopen whatNext yourself."
-                        .to_owned(),
-                ));
+                self.shell.notice =
+                    Some(Notice::error(crate::i18n::t("about_page.failure_restart_failed")));
             }
         }
     }
@@ -510,11 +499,11 @@ fn fetch_small_text(
         (
             UpdateFailure::new(
                 UpdateErrorKind::SignatureInvalid,
-                "The checksum signature could not be read, so the update was refused.",
+                crate::i18n::t("about_page.failure_signature_unreadable"),
             ),
             UpdateFailure::new(
                 UpdateErrorKind::SignatureInvalid,
-                "The checksum signature was unexpectedly large, so the update was refused.",
+                crate::i18n::t("about_page.failure_signature_too_large"),
             ),
         )
     } else {
@@ -522,7 +511,7 @@ fn fetch_small_text(
             UpdateFailure::from(UpdateError::BadChecksumFile),
             UpdateFailure::new(
                 UpdateErrorKind::BadChecksumFile,
-                "The checksum file was unexpectedly large, so nothing was changed.",
+                crate::i18n::t("about_page.failure_checksum_too_large"),
             ),
         )
     };
@@ -551,16 +540,12 @@ fn download_asset(
     if asset.size == 0 {
         return Err(UpdateFailure::new(
             UpdateErrorKind::SizeMismatch,
-            "The release does not say how large this download should be, so it \
-             cannot be checked safely. Nothing was changed.",
+            crate::i18n::t("about_page.failure_size_unknown"),
         ));
     }
     let mut resp = agent.get(&asset.url).call().map_err(|e| UpdateFailure::network(&e))?;
     let mut file = std::fs::File::create(part_path).map_err(|_| {
-        UpdateFailure::new(
-            UpdateErrorKind::Io,
-            "The download could not be saved, so nothing was changed.",
-        )
+        UpdateFailure::new(UpdateErrorKind::Io, crate::i18n::t("about_page.failure_download_save"))
     })?;
     // The staged binary is owner-only on Unix while it waits
     // for its checksum verdict (the swap sets the executable
@@ -577,7 +562,7 @@ fn download_asset(
         let n = reader.read(&mut buf).map_err(|_| {
             UpdateFailure::new(
                 UpdateErrorKind::Network,
-                "The download was interrupted, so nothing was changed.",
+                crate::i18n::t("about_page.failure_download_interrupted"),
             )
         })?;
         if n == 0 {
@@ -593,7 +578,7 @@ fn download_asset(
         file.write_all(&buf[..n]).map_err(|_| {
             UpdateFailure::new(
                 UpdateErrorKind::Io,
-                "The download could not be saved, so nothing was changed.",
+                crate::i18n::t("about_page.failure_download_save"),
             )
         })?;
     }
@@ -618,7 +603,7 @@ fn download_verify_swap(
     if kind == InstallKind::SystemPackage {
         return Err(UpdateFailure::new(
             UpdateErrorKind::SystemPackage,
-            "This copy was installed by your system, so it has to be updated from the release page.",
+            crate::i18n::t("about_page.failure_system_package_update"),
         ));
     }
     let agent = http_agent(Duration::from_secs(600));
@@ -632,7 +617,7 @@ fn download_verify_swap(
     if !core::update::verify_sums_signature(sums_text.as_bytes(), &sig_text) {
         return Err(UpdateFailure::new(
             UpdateErrorKind::SignatureInvalid,
-            "The checksum file's signature does not match the release key, so the update was refused.",
+            crate::i18n::t("about_page.failure_signature_mismatch"),
         ));
     }
     let sums = core::update::parse_sha256sums(&sums_text);
@@ -640,17 +625,14 @@ fn download_verify_swap(
         .ok_or_else(|| {
             UpdateFailure::new(
                 UpdateErrorKind::BadChecksumFile,
-                "The checksum file does not list this download, so nothing was changed.",
+                crate::i18n::t("about_page.failure_checksum_missing_entry"),
             )
         })?
         .to_owned();
     // 2. The binary itself, into the updates folder in the data dir.
     let dir = backend::data_dir().join("updates");
     std::fs::create_dir_all(&dir).map_err(|_| {
-        UpdateFailure::new(
-            UpdateErrorKind::Io,
-            "whatNext could not create its updates folder, so nothing was changed.",
-        )
+        UpdateFailure::new(UpdateErrorKind::Io, crate::i18n::t("about_page.failure_updates_folder"))
     })?;
     let part_path = dir.join(format!("{}.part", asset.name));
     let staged_path = dir.join(&asset.name);
@@ -659,10 +641,7 @@ fn download_verify_swap(
         return Err(e);
     }
     std::fs::rename(&part_path, &staged_path).map_err(|_| {
-        UpdateFailure::new(
-            UpdateErrorKind::Io,
-            "The download could not be saved, so nothing was changed.",
-        )
+        UpdateFailure::new(UpdateErrorKind::Io, crate::i18n::t("about_page.failure_download_save"))
     })?;
     // 3. Verify before anything near the running binary happens.
     // A mismatch keeps its own typed kind (possible tampering),
@@ -676,7 +655,7 @@ fn download_verify_swap(
     core::update::swap_binary(&target, &staged_path).map_err(|e| match e {
         UpdateError::Io(_) => UpdateFailure::new(
             UpdateErrorKind::Io,
-            "The new version could not be put in place. Your current version is unchanged.",
+            crate::i18n::t("about_page.failure_swap_failed"),
         ),
         other => UpdateFailure::from(other),
     })?;

@@ -57,7 +57,22 @@ run it. It installs per user, no administrator rights
 needed, and adds a Start menu shortcut. Run it again to
 update or repair.
 
+### macOS (Apple Silicon)
+
+Download `whatNext-macos-arm64.dmg` from
+[Releases](https://github.com/t3z4/whatNext/releases),
+open it, and drag whatNext into Applications. The macOS
+build is arm64 only; there is no Intel build.
+
 Run whatNext, then link your phone with the QR code or a pairing code, the same way as WhatsApp Web.
+
+## Build from source
+
+See the development setup in
+[CONTRIBUTING.md](CONTRIBUTING.md): clone the repo,
+install the per-OS system packages, then
+`cargo run -p app` (add `-- --demo` for the offline demo
+mode).
 
 ## Disclaimer
 

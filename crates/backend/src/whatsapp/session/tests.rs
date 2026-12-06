@@ -1,4 +1,4 @@
-use super::super::send_queue::run_send_isolated;
+use super::super::send_queue::{empty_media_failure, run_send_isolated};
 use super::super::session_helpers::logout_problem;
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -332,6 +332,24 @@ fn fail_queued_sends_emits_nothing_for_id_less_send_alone() {
     assert!(rx.try_recv().is_err(), "no failure event for an id-less send");
 }
 
+/// An empty media file fails its own send by name: the
+/// event is the typed `MessageSendFailed` carrying the
+/// send's ID and a Rejected failure, never the generic
+/// `Error` event (which the app cannot attribute to this
+/// send and which disturbs unrelated pending echoes).
+#[test]
+fn empty_media_failure_names_the_send() {
+    match empty_media_failure("a@x", "id-1") {
+        BackendEvent::MessageSendFailed { chat_jid, message_id, failure } => {
+            assert_eq!(chat_jid, "a@x");
+            assert_eq!(message_id, "id-1");
+            assert_eq!(failure.kind, crate::SendFailureKind::Rejected);
+            assert_eq!(failure.stage, crate::SendFailureStage::Other);
+        }
+        other => panic!("expected MessageSendFailed, got {other:?}"),
+    }
+}
+
 /// The drain's panic isolation: a panicking send future is
 /// an observed join error (so the guard can fail that send
 /// and the drain can continue), and a normal future joins
@@ -345,6 +363,43 @@ fn send_isolation_observes_a_panic() {
         .await;
         assert!(panicked.expect_err("the panic must surface").is_panic());
         run_send_isolated(async move {}).await.expect("a calm send joins cleanly");
+    });
+}
+
+/// A command bridge that cannot start is a startup
+/// failure, not a clean exit: the spawn error becomes the
+/// session's `Err`, so the supervisor restarts and reports
+/// it instead of live mode dying silently when the bridge's
+/// sender drops and the dispatch loop reads its command
+/// channel as closed.
+#[test]
+fn command_bridge_spawn_failure_is_a_startup_error() {
+    let (_tx, rx) = std::sync::mpsc::channel::<BackendCommand>();
+    let (cmd_tx, _cmd_rx) = tokio::sync::mpsc::channel::<BackendCommand>(64);
+    let failing = |_body: Box<dyn FnOnce() + Send + 'static>| -> std::io::Result<std::thread::JoinHandle<()>> {
+        Err(std::io::Error::other("no threads left"))
+    };
+    let err = spawn_command_bridge_with(failing, rx, cmd_tx)
+        .expect_err("a failed bridge spawn must surface as an error");
+    assert!(err.contains("command bridge"), "the error names the bridge: {err}");
+    assert!(err.contains("no threads left"), "the error carries the spawn failure: {err}");
+}
+
+/// The spawned bridge forwards commands from the std
+/// channel into the tokio channel and ends when the std
+/// sender goes away.
+#[test]
+fn command_bridge_forwards_commands() {
+    run_test(async move {
+        let (tx, rx) = std::sync::mpsc::channel::<BackendCommand>();
+        let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<BackendCommand>(64);
+        spawn_command_bridge(rx, cmd_tx).expect("the bridge spawns");
+        tx.send(BackendCommand::ConnectQr).expect("std channel open");
+        let got = tokio::time::timeout(Duration::from_secs(5), cmd_rx.recv())
+            .await
+            .expect("the bridge forwards promptly")
+            .expect("a command arrives");
+        assert!(matches!(got, BackendCommand::ConnectQr));
     });
 }
 

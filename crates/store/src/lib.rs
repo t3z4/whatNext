@@ -507,6 +507,21 @@ impl Store {
         self.write_commits.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// Test support for other crates' tests: runs one raw
+    /// SQL batch against the archive so a downstream test can
+    /// put the store into a state its public writers cannot
+    /// produce (a corrupt message payload, a missing table)
+    /// and watch the code under test react to the resulting
+    /// read or write failure. No production code calls this.
+    ///
+    /// # Errors
+    /// [`StoreError`] on SQLite failures.
+    #[doc(hidden)]
+    pub fn test_support_execute(&self, sql: &str) -> Result<(), StoreError> {
+        self.conn.execute_batch(sql)?;
+        Ok(())
+    }
+
     /// Records one issued write commit unit (see
     /// [`Store::write_commit_count`]).
     fn note_write_commit(&self) {
@@ -1302,6 +1317,32 @@ mod tests {
         assert!(store.message_labels().unwrap().is_empty());
         store.delete_quick_reply("q1").unwrap();
         assert!(store.quick_replies().unwrap().is_empty());
+    }
+
+    #[test]
+    fn quick_replies_report_corrupt_keywords_instead_of_emptying_them() {
+        // A corrupt keywords column must surface as an error,
+        // not read back as an empty list: a later set_quick_reply
+        // round-trip over a silently emptied list would
+        // permanently overwrite the stored keywords.
+        let store = Store::open_in_memory().unwrap();
+        let reply = backend::LiveQuickReply {
+            id: "q1".to_owned(),
+            shortcut: "hours".to_owned(),
+            message: "We are open 8 to 5.".to_owned(),
+            keywords: vec!["open".to_owned(), "time".to_owned()],
+            count: 2,
+        };
+        store.set_quick_reply(&reply).unwrap();
+        store
+            .conn
+            .execute(
+                "UPDATE quick_replies SET keywords = 'not json' WHERE id = ?1",
+                rusqlite::params![reply.id],
+            )
+            .unwrap();
+        let err = store.quick_replies().unwrap_err();
+        assert!(matches!(err, StoreError::Sqlite(_)), "got {err:?}");
     }
 
     #[test]

@@ -18,17 +18,27 @@ use super::*;
 /// contract: the read really happened here, only the sync
 /// failed, and the app shows the notice). Demo mode
 /// applies the same local change with no command behind
-/// it.
+/// it. A live chat whose JID the session map does not
+/// know is not marked at all: there is no patch to send,
+/// and a local-only mark would silently diverge from
+/// the account's other devices.
 pub(crate) fn mark_chat_read(app: &mut crate::state::App, chat_id: u64) {
     // Dispatch first, the mark_chat_unread order: the
     // badge change below persists through the archive,
     // while the failure event can only answer a command
     // that left.
     if app.session.live.is_some() {
-        if let Some(jid) = app.live_jid(chat_id) {
-            if !app.send_backend_outcome(BackendCommand::MarkChatRead { chat_jid: jid }) {
-                return;
-            }
+        // A live chat with no JID in the session map has
+        // nothing to dispatch against: following the
+        // delete_chat contract for the same case, the mark
+        // does not happen at all instead of silently
+        // becoming a local-only mark the account's other
+        // devices never hear about.
+        let Some(jid) = app.live_jid(chat_id) else {
+            return;
+        };
+        if !app.send_backend_outcome(BackendCommand::MarkChatRead { chat_jid: jid }) {
+            return;
         }
     }
     app.apply_chat_read_changed(chat_id, true, 0);
@@ -266,6 +276,41 @@ mod readmark_tests {
                 |c| matches!(c, BackendCommand::MarkChatRead { chat_jid } if chat_jid == GROUP_JID)
             ),
             "the mark-read patch is sent: {sent:?}"
+        );
+    }
+
+    /// C-9: a live chat with no JID in the session map
+    /// cannot dispatch its MarkChatRead patch, so the
+    /// dispatch-first contract forbids the local-only
+    /// mark: the badge and the archive row stay unread
+    /// and no command is sent.
+    #[test]
+    fn mark_read_without_a_known_jid_does_not_mark_locally() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        let _mid = open_message(&mut app, &tx, &ctx, alice_group_message());
+        let chat_id = jid_id(GROUP_JID);
+        app.apply_chat_read_changed(chat_id, false, 3);
+        if let Some(session) = &mut app.session.live {
+            session.jids.remove(&chat_id);
+        }
+        let _ = sent_commands(&cmd_rx);
+        mark_chat_read(&mut app, chat_id);
+        assert_eq!(
+            app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
+            3,
+            "the badge stays unread when no patch can be dispatched"
+        );
+        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
+        let archived = store.chats().unwrap();
+        assert_eq!(
+            archived.iter().find(|c| c.jid == GROUP_JID).map_or(9, |c| c.unread),
+            3,
+            "the archive row stays unread too"
+        );
+        let sent = sent_commands(&cmd_rx);
+        assert!(
+            !sent.iter().any(|c| matches!(c, BackendCommand::MarkChatRead { .. })),
+            "no mark-read patch is sent for a chat with no JID: {sent:?}"
         );
     }
 

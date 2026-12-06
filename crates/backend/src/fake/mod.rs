@@ -252,7 +252,9 @@ pub struct FakeBackend {
     /// the verification code, and `ConfirmPasskeyLink` runs the
     /// linked script. Off by default, so the standard fixtures
     /// (and every screenshot pair built on them) are unchanged
-    /// unless a test arms the gate.
+    /// unless a test arms the gate. The app demo seeds it from
+    /// `WHATNEXT_FAKE_PASSKEY` so the gate surface is reachable
+    /// in QA captures (see `docs/PLATFORM-FEATURES.md`).
     pub passkey_required: bool,
     /// Simulated round-trip delay before a fetched history
     /// page lands, so the app's loading state is a real state
@@ -331,7 +333,7 @@ impl FakeBackend {
             fail_next: env_failures(),
             business_account: false,
             restriction: env_restriction(),
-            passkey_required: false,
+            passkey_required: passkey_fixture_enabled(),
             history_page_delay: Duration::from_millis(900),
             script_rate: 1,
         }
@@ -510,8 +512,17 @@ fn dispatch(ctx: &mut FakeCtx<'_>, cmd: BackendCommand) -> Option<ArmFlow> {
         Ok(f) => return Some(f),
         Err(c) => c,
     };
-    let _ = cmd;
-    None
+    unclaimed_command(cmd)
+}
+
+/// The fake dispatch tail: a command no handler claimed is
+/// a contract bug, never a silent drop. It panics exactly
+/// the way the real dispatch ends in `unreachable!` for the
+/// same case, so a future variant handled by one backend
+/// but not the other fails loudly in tests (the supervisor
+/// contains the panic) instead of vanishing.
+pub(super) fn unclaimed_command(cmd: BackendCommand) -> ! {
+    panic!("a command reached the end of fake dispatch unclaimed: {cmd:?}")
 }
 
 impl Backend for FakeBackend {
@@ -867,6 +878,13 @@ impl Backend for FakeBackend {
                     ctx.passkey_gate_open = false;
                     ctx.passkey_confirm_open = false;
                     ctx.events.emit(BackendEvent::LoggedOut);
+                    // The contract is "log out and stop", and
+                    // the real backend's run ends on logout:
+                    // stop the tickers and end this run as a
+                    // clean exit, so no later command is
+                    // executed against a logged-out session.
+                    ctx.call_alive.store(false, std::sync::atomic::Ordering::Relaxed);
+                    return Ok(());
                 }
                 BackendCommand::Shutdown => {
                     ctx.call_alive.store(false, std::sync::atomic::Ordering::Relaxed);

@@ -1,4 +1,5 @@
 /target
+/box-evidence/
 screenshots/local/
 .DS_Store
 .idea/
@@ -26,3 +27,6 @@ debug/
 # Local development workspace (notes, backlog, checkpoints; never shipped)
 .workspacedev/
 /target-fast/
+
+# Release rehearsal output (scripts/release-rehearsal.sh)
+/rehearsal-out/

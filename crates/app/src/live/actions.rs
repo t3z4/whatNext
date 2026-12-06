@@ -65,14 +65,44 @@ impl crate::state::App {
     /// the chat list; every chat the archive does not flag is set unfavorited, so the mirror never inherits a flag from
     /// anywhere else (least of all from demo fixtures).
     pub(crate) fn apply_stored_favorites(&mut self) {
-        let favorites: std::collections::HashSet<u64> = self
-            .session
-            .live
-            .as_ref()
-            .and_then(|session| session.store.as_ref())
-            .and_then(|store| store.chat_favorites().ok())
-            .map(|jids| jids.iter().map(|j| jid_id(j)).collect())
-            .unwrap_or_default();
+        match self.session.live.as_ref().and_then(|session| session.store.as_ref()) {
+            Some(store) => self.apply_stored_favorites_read(store.chat_favorites()),
+            // No archive behind the session: the empty set
+            // applies, so the mirror never inherits a flag
+            // from anywhere else (least of all from demo
+            // fixtures), exactly as before.
+            None => self.apply_favorite_set(std::collections::HashSet::new()),
+        }
+    }
+
+    /// Applies one stored-favorites read to the mirror. A
+    /// read error is not an empty set: it says nothing
+    /// about which chats are favorites, so the existing
+    /// flags stand untouched and the failure is surfaced
+    /// instead of silently clearing every favorite for
+    /// the session.
+    pub(crate) fn apply_stored_favorites_read(
+        &mut self,
+        read: Result<Vec<String>, store::StoreError>,
+    ) {
+        match read {
+            Ok(jids) => {
+                self.apply_favorite_set(jids.iter().map(|j| jid_id(j)).collect());
+            }
+            Err(error) => {
+                tracing::warn!("stored favorites could not be read: {error}");
+                if self.shell.notice.is_none() {
+                    self.shell.notice = Some(Notice::error(format!(
+                        "Favorite chats could not be read from the local archive ({error}). The favorites shown may be out of date."
+                    )));
+                }
+            }
+        }
+    }
+
+    /// Sets the mirror's favorite flags to exactly the
+    /// given set of chat ids.
+    fn apply_favorite_set(&mut self, favorites: std::collections::HashSet<u64>) {
         // Any row whose flag actually flips is a roster
         // change: the Favorites filter reads it.
         let mut flipped = false;

@@ -13,7 +13,7 @@
 - [ ] `cargo fmt --all -- --check`
 - [ ] `cargo check --workspace --all-targets`
 - [ ] `cargo clippy --workspace --all-targets --all-features -- -D warnings`
-- [ ] `cargo test --workspace`
+- [ ] `scripts/test-app.sh` (chunked test runner, see docs/TESTING.md; a plain `cargo test --workspace` is the control shape)
 - [ ] `cargo check -p backend`
 - [ ] `cargo check -p backend --features calls`
 
@@ -21,8 +21,9 @@
 
 ## Screenshots (required for UI or design changes)
 
-<!-- Before and after, side by side where you can. Screenshots are
-     reproducible with: cargo run -p app -- --demo --screen <name>
+<!-- Before and after, side by side where you can. Capture both with
+     the screenshot rig (docs/SCREENSHOTS.md):
+       scripts/shots.sh --pair --base <base-ref> --candidate HEAD <scenario>
      A UI or design PR without before and after screenshots is sent
      back unreviewed. Delete this section only if the PR touches no
      UI at all. -->

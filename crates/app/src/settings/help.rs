@@ -40,7 +40,8 @@ impl App {
                 &crate::i18n::t("help_page.contact_us"),
                 "",
                 |ui| {
-                    if crate::widgets::button(ui, t, "Report a bug", crate::widgets::Btn::Secondary)
+                    let label = crate::i18n::t("about_page.report_bug");
+                    if crate::widgets::button(ui, t, &label, crate::widgets::Btn::Secondary)
                         .clicked()
                     {
                         report_bug = true;
@@ -78,7 +79,7 @@ impl App {
                 self.settings.motion,
                 "about.version",
                 t,
-                "Version",
+                &crate::i18n::t("about_page.version"),
                 "",
                 |ui| {
                     ui.label(RichText::new(version_label()).color(rgb(t.text_secondary)));
@@ -91,7 +92,7 @@ impl App {
                 self.settings.motion,
                 "about.license",
                 t,
-                "License",
+                &crate::i18n::t("about_page.license"),
                 "",
                 |ui| {
                     ui.label(RichText::new("MIT").color(rgb(t.text_secondary)));
@@ -104,7 +105,7 @@ impl App {
                 self.settings.motion,
                 "about.created_by",
                 t,
-                "Created by",
+                &crate::i18n::t("about_page.created_by"),
                 "",
                 |ui| {
                     ui.label(RichText::new("t3z4").color(rgb(t.text_secondary)));
@@ -114,19 +115,16 @@ impl App {
             row_with(
                 ui,
                 t,
-                "Built with",
-                "egui and eframe for the interface, whatsapp-rust for the \
-                 WhatsApp protocol, rusqlite and SQLCipher for the local archive.",
+                &crate::i18n::t("about_page.built_with"),
+                &crate::i18n::t("about_page.built_with_summary"),
                 |_| {},
             );
             divider(ui, t);
             row_with(
                 ui,
                 t,
-                "Unofficial client",
-                "whatNext is an unofficial client. It is not affiliated with, \
-                 endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. \
-                 \"WhatsApp\" is a trademark of its respective owner.",
+                &crate::i18n::t("about_page.unofficial"),
+                &crate::i18n::t("about_page.unofficial_body"),
                 |_| {},
             );
         });
