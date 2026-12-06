@@ -1,0 +1,159 @@
+[package]
+name = "app"
+version.workspace = true
+publish = false
+description = "whatNext application: a thin egui shell over core. Ships the whatNext binary."
+edition.workspace = true
+# The app floor is 1.89, above the workspace 1.85:
+# File::try_lock, which the single-instance guard
+# uses, is stable only since 1.89.
+rust-version = "1.89"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+# The product binary keeps the brand name; the crate is just `app`.
+[[bin]]
+name = "whatNext"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+# build.rs embeds packaging/windows/whatNext.ico into the
+# executable's icon resource on Windows targets. Not target-gated:
+# a build script is compiled for the host, so a target-gated
+# build-dependency is absent whenever the target is not Windows
+# and the script could not name the crate at all. The script
+# itself checks the target at runtime and stays inert elsewhere.
+[build-dependencies]
+winresource = "0.1"
+
+[features]
+# Dev-only profiling (PRO-PERF Stage 0): puffin scopes plus a
+# puffin_http viewer server. Never a default feature and never
+# enabled by release builds; see src/profiling.rs.
+profiling = ["dep:puffin", "dep:puffin_http"]
+
+[dependencies]
+puffin = { version = "0.17", optional = true }
+puffin_http = { version = "0.17", optional = true }
+core = { path = "../core", features = ["keyring-store"] }
+ui-kit = { path = "../ui-kit" }
+backend = { path = "../backend", features = ["calls"] }
+store = { path = "../store" }
+export-chat = { path = "../features/export-chat" }
+stickers = { path = "../features/stickers" }
+directories = "6"
+open = "5"
+# The local UTC offset for displayed times (message and
+# chat times are local, like every other client): the
+# system zone name resolved against the compiled-in
+# IANA database. tz-rs supplies the zone type tzdb's
+# lookups return; tzdb does not re-export it.
+tzdb = "0.6"
+tz-rs = "0.6"
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "x11", "wayland", "clipboard"] }
+egui = { version = "0.37", features = ["default_fonts"] }
+unicode-segmentation = "1.13"
+# Bundled monochrome Noto Emoji: without this the emoji picker,
+# reactions and message content render as blank boxes. It stays as
+# the last-resort fallback; `color_fonts` turns on epaint's color
+# glyph rasterizer (COLR, sbix, CBDT) so the device's own color
+# emoji font, registered in theme::install_fonts, renders emoji in
+# color wherever the device provides one (see emoji_font.rs).
+epaint = { version = "0.37", features = ["monochrome_emoji_fonts", "color_fonts"] }
+
+serde_json = "1"
+# Passkey assertion production (see src/passkey.rs): the
+# base64url codec for the WebAuthn wire values, and the
+# runtime the authenticator client drives its transports on.
+# The ceremony thread owns the runtime; the app itself stays
+# synchronous.
+base64 = "0.22"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+# Pure-Rust Hunspell engine for the composer's spell checker,
+# over the bundled en_US and id_ID dictionaries in
+# assets/dicts/ (see the NOTICE file there for their licenses).
+spellbook = "0.4.2"
+# Channel live-update counters key poll tallies by the
+# SHA-256 of the option name (the protocol's option hash);
+# the app matches them back to the options it renders.
+sha2 = "0.10"
+# No default features: the defaults add gzip content decoding, which
+# the update checker does not need (servers fall back to identity
+# encoding). Only the rustls TLS stack is kept, matching the feature
+# the protocol library's own ureq client enables.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+toml = { workspace = true }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# Typeset math for Meta AI answers (see src/latex.rs): pure
+# Rust TeX box model, STIX Two Math embedded, PNG rasterizer.
+latex-rust = { version = "2.1", features = ["png"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+notify-rust = "4"
+
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] }
+# stays native; only the image read comes from here).
+cpal = "0.18"
+ogg = "0.9"
+opus = "0.4.0"
+# H.264 decode for received videos: builds its bundled OpenH264
+# sources, so no platform needs a system codec package. Paired
+# with the in-house MP4 demuxer in video.rs.
+openh264 = "0.9"
+# AAC decode for received videos' sound tracks: the codec half
+# of Symphonia, fed by the in-house MP4 demuxer in video.rs.
+# Pure Rust, so no platform needs a system codec package.
+symphonia-core = "0.5"
+symphonia-codec-aac = "0.5"
+# Bundled libopus: the voice-note encoder builds its own C sources so
+# no platform needs a system opus package.
+opusic-sys = { version = "0.7", features = ["bundled"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# System tray residence (StatusNotifierItem): a pure-Rust
+# D-Bus implementation, so no native appindicator library is
+# needed. Linux only: the tray hosts this speaks to are the
+# Linux desktops'.
+ksni = "0.2"
+# The session-bus client ksni rides on, used directly for
+# the tray-watcher liveness check.
+zbus = "4"
+# The WebAuthn client library behind the passkey linking
+# ceremony (src/passkey.rs): drives USB HID, Bluetooth LE
+# and hybrid (phone as authenticator) FIDO2 devices. Linux
+# only: it speaks to Linux transports; other platforms get
+# the honest unsupported engine. LGPL-2.1-or-later; the app
+# is open source and cargo-built, so the relink terms are
+# met by the published sources.
+libwebauthn = "0.11"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# System tray residence (notification area): the tauri-apps
+# tray crate over Shell_NotifyIcon, with its re-exported
+# muda menus. Windows only here: Linux keeps ksni over
+# D-Bus, and macOS has its own section below.
+tray-icon = "0.27"
+# Autostart (the per-user Run key) and protocol self-registration
+# (the Classes keys for both link schemes), in autostart.rs.
+# Windows only: Linux and macOS register with plain file writes.
+winreg = "0.55"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# System tray residence (NSStatusItem via AppKit): created
+# lazily on the main thread inside tray_frame. macOS only:
+# the Linux build keeps ksni and never compiles this.
+# default-features = false keeps tray-icon's Linux GTK
+# backend out; the macOS backend needs no extra features.
+tray-icon = { version = "0.27", default-features = false }
+# Deep link delivery: macOS sends registered-scheme URLs as
+# Apple Events, not argv, and the pinned winit/eframe surface
+# has no receiver for them, so the macos-url crate registers
+# an NSAppleEventManager handler that feeds the same
+# deep_link pipeline (see deep_link.rs). macOS only: other
+# platforms deliver through argv and the link inbox.
+macos-url = { path = "../macos-url" }

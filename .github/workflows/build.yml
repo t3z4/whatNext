@@ -1,0 +1,700 @@
+name: Build
+
+# Builds the release artifacts for Linux, Windows, and macOS.
+#
+# Triggers: pushes to main (build proof only), pushes of
+# version tags (build plus an automatic signed release), and
+# manual runs. A manual run must name an existing version
+# tag; the build jobs check out that tag and the release job
+# validates the tag, then publishes it from the release
+# environment, whose deployment policy only allows runs
+# from main and from version tags. Pushes to contributor
+# branches (t3z4/*) never trigger it.
+#
+# The release job stages the eleven release assets, generates
+# SHA256SUMS, signs it with the RELEASE_SIGNING_KEY secret
+# (an Ed25519 key whose public half must match the pubkey
+# pinned in crates/core/src/update.rs, enforced by a guard
+# step), and creates the GitHub Release. It refuses to
+# overwrite an existing release.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing version tag to build and release"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  linux-x86_64:
+    name: linux-x86_64
+    runs-on: ubuntu-latest
+    steps:
+      # A dispatch checks out the tag by its fully qualified
+      # ref, so a branch that happens to share the tag's name
+      # can never be built in its place. Pushes keep
+      # github.ref (the branch for main, the tag for tags).
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      # The workflow file comes from the default branch, but a
+      # dispatch checks out the named tag's tree. Refuse a
+      # checkout whose app crate builds a differently named
+      # binary up front, instead of failing obscurely on a
+      # missing target/release/whatNext in packaging below.
+      - name: Verify the checkout builds the whatNext binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin_name="$(awk '/^\[\[bin\]\]/{in_bin=1; next} /^\[/{in_bin=0} in_bin && /^name = /{gsub(/"/, "", $3); print $3; exit}' crates/app/Cargo.toml)"
+          if [ -z "$bin_name" ]; then
+            bin_name="$(grep -m1 '^name = ' crates/app/Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
+          fi
+          if [ "$bin_name" != "whatNext" ]; then
+            echo "refusing to build this checkout: its app crate builds a binary named '$bin_name', but this workflow packages 'whatNext'." >&2
+            echo "This workflow only packages the whatNext binary." >&2
+            exit 1
+          fi
+          echo "checkout builds the whatNext binary"
+
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake perl clang \
+            libclang-dev libasound2-dev libpipewire-0.3-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libgl1-mesa-dev libgtk-3-dev libopus-dev rpm dpkg-dev
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: LLVM tools (llvm-profdata, for the PGO merge)
+        run: rustup component add llvm-tools-preview
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      # PGO release build: scripts/pgo-release-build.sh trains a
+      # fresh profile from the drain + search benches and builds
+      # the app against it (see the script header for the recipe
+      # and the measured gains). The Windows and macOS jobs still
+      # build the plain release profile; wiring them to the same
+      # script is follow-up work, not part of this change.
+      - name: Build (PGO)
+        run: bash scripts/pgo-release-build.sh
+
+      - name: Package (binary, RPM, and .deb)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(grep -m1 '^version = ' Cargo.toml | sed 's/.*\"\(.*\)\".*/\1/')"
+          # RPM forbids '-' in Version, so a prerelease version
+          # stamps with the tilde spelling instead.
+          rpm_version="${version//-/"~"}"
+          mkdir -p dist
+          install -m 0755 target/release/whatNext dist/whatNext-linux-x86_64
+          # The bundled spell-check dictionaries carry license
+          # terms that must ship with the binary (see
+          # crates/app/assets/dicts/NOTICE.md): stage the notice
+          # and both license texts next to the raw binary and
+          # inside the RPM staging tree.
+          mkdir -p dist/dict-licenses
+          for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
+            install -m 0644 "crates/app/assets/dicts/$f" "dist/dict-licenses/$f"
+          done
+          stage="$PWD/pkgstage"
+          mkdir -p "$stage/usr/bin" "$stage/usr/share/applications" \
+            "$stage/usr/share/icons/hicolor/512x512/apps" \
+            "$stage/usr/share/licenses/whatNext/dicts"
+          for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
+            install -m 0644 "crates/app/assets/dicts/$f" "$stage/usr/share/licenses/whatNext/dicts/$f"
+          done
+          install -m 0755 target/release/whatNext "$stage/usr/bin/whatNext"
+          install -m 0644 packaging/whatNext.desktop "$stage/usr/share/applications/whatNext.desktop"
+          install -m 0644 packaging/icons/whatNext-plate-512.png "$stage/usr/share/icons/hicolor/512x512/apps/whatNext.png"
+          mkdir -p "$PWD/rpmbuild/SPECS" "$PWD/rpmbuild/RPMS"
+          sed -e "s/@VERSION@/$rpm_version/" -e "s/@ARCH@/x86_64/" \
+            -e "s|@STAGE@|$stage|" packaging/whatNext.spec > "$PWD/rpmbuild/SPECS/whatNext.spec"
+          rpmbuild -bb --define "_topdir $PWD/rpmbuild" \
+            --target x86_64 "$PWD/rpmbuild/SPECS/whatNext.spec"
+          cp "$PWD/rpmbuild/RPMS/x86_64/"*.rpm dist/whatNext-linux-x86_64.rpm
+          bash packaging/debian/build-deb.sh target/release/whatNext \
+            "$version" "dist/whatnext_${version}_amd64.deb"
+          ls -la dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: whatNext-linux-x86_64
+          path: |
+            dist/whatNext-linux-x86_64
+            dist/whatNext-linux-x86_64.rpm
+            dist/whatnext_*_amd64.deb
+            dist/dict-licenses/*
+
+  windows-x86_64:
+    name: windows-x86_64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      # Same guard as the Linux job: refuse a checkout whose
+      # app crate builds a differently named binary instead
+      # of failing obscurely in packaging.
+      - name: Verify the checkout builds the whatNext binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin_name="$(awk '/^\[\[bin\]\]/{in_bin=1; next} /^\[/{in_bin=0} in_bin && /^name = /{gsub(/"/, "", $3); print $3; exit}' crates/app/Cargo.toml)"
+          if [ -z "$bin_name" ]; then
+            bin_name="$(grep -m1 '^name = ' crates/app/Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
+          fi
+          if [ "$bin_name" != "whatNext" ]; then
+            echo "refusing to build this checkout: its app crate builds a binary named '$bin_name', but this workflow packages 'whatNext'." >&2
+            echo "This workflow only packages the whatNext binary." >&2
+            exit 1
+          fi
+          echo "checkout builds the whatNext binary"
+
+      # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
+      # the Windows runners carry it in the preinstalled
+      # vcpkg, so install the x64 triplet and point the build
+      # at it instead of adding a system package.
+      - name: OpenSSL (Windows)
+        shell: pwsh
+        run: |
+          vcpkg install openssl:x64-windows
+          $dir = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
+          "OPENSSL_DIR=$dir" >> $env:GITHUB_ENV
+          "OPENSSL_LIB_DIR=$dir\lib" >> $env:GITHUB_ENV
+          "OPENSSL_INCLUDE_DIR=$dir\include" >> $env:GITHUB_ENV
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release -p app
+
+      - name: Package (exe and installer)
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = ' | Select-Object -First 1).Line -replace '.*"(.*)".*', '$1'
+          New-Item -ItemType Directory -Force dist, setup | Out-Null
+          Copy-Item target/release/whatNext.exe dist/whatNext-windows-x86_64.exe
+          Copy-Item target/release/whatNext.exe setup/whatNext.exe
+          # Ship the dictionary notice and license texts with
+          # the binary: next to the raw exe in dist, and staged
+          # for the installer (see the .iss [Files] entries).
+          New-Item -ItemType Directory -Force dist/dict-licenses, setup/dict-licenses | Out-Null
+          foreach ($f in "NOTICE.md", "README-en_US.txt", "LICENSE-id_ID") {
+            Copy-Item "crates/app/assets/dicts/$f" "dist/dict-licenses/$f"
+            Copy-Item "crates/app/assets/dicts/$f" "setup/dict-licenses/$f"
+          }
+          Copy-Item packaging/windows/whatNext.ico setup/whatNext.ico
+          Copy-Item packaging/windows/whatNext.iss setup/whatNext.iss
+          # The installer embeds this exe, so it must be signed
+          # before Inno Setup runs. With no Authenticode secrets
+          # configured this logs one line and the build continues
+          # unsigned; with only one of the two secrets set it
+          # fails, because half-configured signing must never
+          # degrade silently to unsigned.
+          if (-not $env:WINDOWS_CERT_PFX_BASE64 -and -not $env:WINDOWS_CERT_PASSWORD) {
+            Write-Host "Authenticode secrets are not configured; the installer will embed an unsigned exe. First launch shows the SmartScreen prompt."
+          } elseif (-not $env:WINDOWS_CERT_PFX_BASE64 -or -not $env:WINDOWS_CERT_PASSWORD) {
+            Write-Error "signing is half-configured: WINDOWS_CERT_PFX_BASE64 and WINDOWS_CERT_PASSWORD must both be set"
+            exit 1
+          } else {
+            $cert = Join-Path $env:RUNNER_TEMP "authenticode.pfx"
+            try {
+              [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+              $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+              if (-not $signtool) { throw "signtool.exe not found on the runner" }
+              & $signtool sign /f $cert /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 setup/whatNext.exe
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              & $signtool verify /pa setup/whatNext.exe
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              Write-Host "signed: setup/whatNext.exe"
+            } finally {
+              Remove-Item $cert -Force -ErrorAction SilentlyContinue
+            }
+          }
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "/DAppVersion=$version" "/O$PWD\dist" setup/whatNext.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem dist
+
+      # Signs the shipped exe and the installer. The staged exe
+      # embedded in the installer was already signed inside the
+      # Package step, before Inno Setup ran.
+      - name: Sign exe and installer (Windows, skipped without an Authenticode secret)
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERT_PFX_BASE64 -and -not $env:WINDOWS_CERT_PASSWORD) {
+            Write-Host "Authenticode secrets are not configured; shipping unsigned Windows binaries. First launch shows the SmartScreen prompt."
+            exit 0
+          }
+          if (-not $env:WINDOWS_CERT_PFX_BASE64 -or -not $env:WINDOWS_CERT_PASSWORD) {
+            Write-Error "signing is half-configured: WINDOWS_CERT_PFX_BASE64 and WINDOWS_CERT_PASSWORD must both be set"
+            exit 1
+          }
+          $cert = Join-Path $env:RUNNER_TEMP "authenticode.pfx"
+          try {
+            [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+            if (-not $signtool) { throw "signtool.exe not found on the runner" }
+            foreach ($file in @("dist/whatNext-windows-x86_64.exe", "dist/whatNext-Setup.exe")) {
+              & $signtool sign /f $cert /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              & $signtool verify /pa $file
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+            Write-Host "signed: dist/whatNext-windows-x86_64.exe and dist/whatNext-Setup.exe"
+          } finally {
+            Remove-Item $cert -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: whatNext-windows-x86_64
+          path: |
+            dist/whatNext-windows-x86_64.exe
+            dist/whatNext-Setup.exe
+            dist/dict-licenses/*
+
+  macos-arm64:
+    name: macos-arm64
+    # macos-latest is an Apple Silicon (arm64) runner today, which
+    # matches the only macOS asset the updater knows:
+    # asset_name_for in crates/core/src/update.rs maps
+    # ("macos", "aarch64") to whatNext-macos-arm64 and returns
+    # None for macos/x86_64. arm64-only is the recorded decision;
+    # an Intel asset would be one no installed app can fetch.
+    runs-on: macos-latest
+    steps:
+      # Same ref expression as the Linux and Windows jobs: a
+      # dispatch checks out the tag by its fully qualified ref,
+      # so a branch that happens to share the tag's name can
+      # never be built in its place. Pushes keep github.ref.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      # Same guard as the Linux and Windows jobs: refuse a
+      # checkout whose app crate builds a differently named
+      # binary instead of failing obscurely in packaging.
+      - name: Verify the checkout builds the whatNext binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin_name="$(awk '/^\[\[bin\]\]/{in_bin=1; next} /^\[/{in_bin=0} in_bin && /^name = /{gsub(/"/, "", $3); print $3; exit}' crates/app/Cargo.toml)"
+          if [ -z "$bin_name" ]; then
+            bin_name="$(grep -m1 '^name = ' crates/app/Cargo.toml | sed 's/.*"\(.*\)".*/\1/')"
+          fi
+          if [ "$bin_name" != "whatNext" ]; then
+            echo "refusing to build this checkout: its app crate builds a binary named '$bin_name', but this workflow packages 'whatNext'." >&2
+            echo "This workflow only packages the whatNext binary." >&2
+            exit 1
+          fi
+          echo "checkout builds the whatNext binary"
+
+      # Same set the macos job in ci.yml installs: the bundled C
+      # dependencies (openh264, opusic-sys, SQLCipher via rusqlite)
+      # need cmake and perl on the host.
+      - name: System dependencies
+        run: brew install cmake perl
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release -p app
+
+      - name: Package (binary and .app bundle)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(grep -m1 '^version = ' Cargo.toml | sed 's/.*\"\(.*\)\".*/\1/')"
+          mkdir -p dist
+          # The raw binary is the updater asset. Its name is fixed
+          # by asset_name_for in crates/core/src/update.rs; do not
+          # rename it.
+          install -m 0755 target/release/whatNext dist/whatNext-macos-arm64
+          # Assemble whatNext.app from packaging/macos/
+          # (Info.plist with the version substituted, AppIcon.icns
+          # generated from packaging/icon.png).
+          bash packaging/macos/assemble-app.sh \
+            target/release/whatNext "$version" build/whatNext.app
+          ls -la dist build
+
+      # Signing-ready, gated on Apple secrets that do not exist
+      # today. With no secrets set this logs one line and exits 0,
+      # and the release ships unsigned. With some secrets set it
+      # hard-fails: half-configured signing must never degrade
+      # silently to unsigned.
+      - name: Sign and notarize (macOS, skipped without Apple secrets)
+        shell: bash
+        env:
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          app="build/whatNext.app"
+          if [ -z "${APPLE_CERT_P12_BASE64:-}" ] && [ -z "${APPLE_CERT_PASSWORD:-}" ] \
+             && [ -z "${APPLE_SIGNING_IDENTITY:-}" ] && [ -z "${APPLE_ID:-}" ] \
+             && [ -z "${APPLE_TEAM_ID:-}" ] && [ -z "${APPLE_APP_PASSWORD:-}" ]; then
+            echo "Apple signing secrets are not configured; shipping an unsigned .app and DMG. First launch needs the Gatekeeper bypass (right-click, Open)."
+            exit 0
+          fi
+          # Secrets exist: from here on, anything missing is an
+          # error, not a skip.
+          for v in APPLE_CERT_P12_BASE64 APPLE_CERT_PASSWORD APPLE_SIGNING_IDENTITY \
+                   APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD; do
+            if [ -z "${!v:-}" ]; then
+              echo "signing is half-configured: $v is empty while other Apple secrets are set" >&2
+              exit 1
+            fi
+          done
+          keychain="$RUNNER_TEMP/whatNext-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          cert_file="$RUNNER_TEMP/developer-id.p12"
+          trap 'rm -f "$cert_file"; security delete-keychain "$keychain" 2>/dev/null || true' EXIT
+          printf '%s' "$APPLE_CERT_P12_BASE64" | base64 --decode > "$cert_file"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$cert_file" -P "$APPLE_CERT_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: \
+            -k "$keychain_password" "$keychain"
+          # Creating a keychain does not add it to the user
+          # search list, and codesign looks identities up in
+          # that list, so select the temporary keychain
+          # explicitly or the signing identity is not found.
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          # Hardened runtime and a secure timestamp are required
+          # for notarization. --deep signs nested code in place;
+          # today the bundle holds a single binary.
+          codesign --force --deep --options runtime --timestamp \
+            --entitlements packaging/macos/entitlements.plist \
+            --sign "$APPLE_SIGNING_IDENTITY" "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          # Notarize the app via a zip submission, wait for the
+          # verdict, then staple the ticket to the bundle so first
+          # launch works offline.
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/whatNext.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/whatNext.zip" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple "$app"
+          xcrun stapler validate "$app"
+          echo "signed and notarized: $app"
+
+      - name: Package (DMG)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Build the DMG (contains whatNext.app plus an
+          # /Applications symlink for drag install) after the
+          # signing step, so it wraps the signed and stapled
+          # bundle when Apple secrets exist.
+          bash packaging/macos/make-dmg.sh \
+            build/whatNext.app "dist/whatNext-macos-arm64.dmg"
+          ls -la dist
+
+      # The DMG itself is signed and notarized in a second step,
+      # because make-dmg.sh runs after the bundle signing above.
+      # This step re-creates the signing keychain itself: the
+      # keychain from the bundle signing step was deleted by that
+      # step's EXIT trap when its shell exited, so the identity
+      # no longer exists by the time the DMG is signed.
+      - name: Sign and notarize the DMG (skipped without Apple secrets)
+        shell: bash
+        env:
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          dmg="dist/whatNext-macos-arm64.dmg"
+          if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            echo "Apple signing secrets are not configured; the DMG stays unsigned, matching the bundle."
+            exit 0
+          fi
+          for v in APPLE_CERT_P12_BASE64 APPLE_CERT_PASSWORD APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD; do
+            if [ -z "${!v:-}" ]; then
+              echo "signing is half-configured: $v is empty while APPLE_SIGNING_IDENTITY is set" >&2
+              exit 1
+            fi
+          done
+          keychain="$RUNNER_TEMP/whatNext-signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          cert_file="$RUNNER_TEMP/developer-id-dmg.p12"
+          trap 'rm -f "$cert_file"; security delete-keychain "$keychain" 2>/dev/null || true' EXIT
+          printf '%s' "$APPLE_CERT_P12_BASE64" | base64 --decode > "$cert_file"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$cert_file" -P "$APPLE_CERT_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: \
+            -k "$keychain_password" "$keychain"
+          # Creating a keychain does not add it to the user
+          # search list, and codesign looks identities up in
+          # that list, so select the temporary keychain
+          # explicitly or the signing identity is not found.
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg"
+          xcrun notarytool submit "$dmg" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          echo "signed and notarized: $dmg"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: whatNext-macos-arm64
+          path: |
+            dist/whatNext-macos-arm64
+            dist/whatNext-macos-arm64.dmg
+
+  release:
+    name: release
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    needs: [linux-x86_64, windows-x86_64, macos-arm64]
+    runs-on: ubuntu-latest
+    # Serialize release jobs across runs: the publish step
+    # reads the current Latest marker and then creates a
+    # release, and two overlapping runs must not interleave
+    # those steps. cancel-in-progress stays false, so a
+    # running release is never cancelled mid-publish, and
+    # queue: max lets up to 100 waiting release jobs keep
+    # their place instead of the default single pending
+    # slot, where a newer job would replace an older one.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+      queue: max
+    # The release environment gates this job: its deployment
+    # policy only allows runs from main and from version
+    # tags, so a run from any other ref cannot reach the
+    # RELEASE_SIGNING_KEY secret.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      # A dispatch names its tag as free text, and checkout
+      # would accept a branch name in its place, so prove the
+      # tag is a well-formed version tag that exists on the
+      # remote before anything is published under its name.
+      - name: Validate release tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'; then
+            echo "refusing to release '$TAG': not a version tag (expected vMAJOR.MINOR.PATCH)" >&2
+            exit 1
+          fi
+          if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null; then
+            echo "refusing to release '$TAG': no such tag exists" >&2
+            exit 1
+          fi
+          echo "release tag $TAG validated"
+
+      # The release metadata (install.sh, the pinned pubkey in
+      # update.rs, and docs/releases/<tag>.md) comes from main,
+      # so a dispatch can publish a tag that predates the notes
+      # file. The assets themselves come from the build jobs,
+      # which checked out the tag.
+      - name: Check out main (release metadata)
+        uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: whatNext-linux-x86_64
+          path: artifacts/linux
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: whatNext-windows-x86_64
+          path: artifacts/windows
+
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: whatNext-macos-arm64
+          path: artifacts/macos
+
+      - name: Stage assets, sign checksums, publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $TAG already exists; refusing to overwrite" >&2
+            exit 1
+          fi
+          find artifacts -type f -print
+          mkdir -p release
+          for f in whatNext-linux-x86_64 whatNext-linux-x86_64.rpm \
+              "whatnext_${TAG#v}_amd64.deb" \
+              whatNext-windows-x86_64.exe whatNext-Setup.exe \
+              whatNext-macos-arm64 whatNext-macos-arm64.dmg; do
+            src="$(find artifacts -name "$f" -type f | head -n 1)"
+            test -n "$src"
+            cp "$src" "release/$f"
+          done
+          # The dictionary notice and license texts ship as
+          # release assets too, so the raw binaries on the
+          # release page carry them just like the packages do.
+          mkdir -p release/dict-licenses
+          for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
+            src="$(find artifacts -path "*dict-licenses/$f" -type f | head -n 1)"
+            test -n "$src"
+            cp "$src" "release/dict-licenses/$f"
+          done
+          cp install.sh release/install.sh
+          ls -la release
+          (cd release && sha256sum install.sh whatNext-linux-x86_64 \
+            whatNext-linux-x86_64.rpm "whatnext_${TAG#v}_amd64.deb" \
+            whatNext-windows-x86_64.exe \
+            whatNext-Setup.exe whatNext-macos-arm64 \
+            whatNext-macos-arm64.dmg dict-licenses/NOTICE.md \
+            dict-licenses/README-en_US.txt dict-licenses/LICENSE-id_ID \
+            > SHA256SUMS)
+          cat release/SHA256SUMS
+          key_file="$(mktemp)"
+          pub_file="$(mktemp)"
+          trap 'rm -f "$key_file" "$pub_file"' EXIT
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key_file"
+          chmod 600 "$key_file"
+          # Guard: the secret's public key must match the pubkey
+          # pinned in the app, or every published signature
+          # would fail verification for users.
+          pinned="$(python3 -c "import re; s = open('crates/core/src/update.rs').read(); m = re.search(r'RELEASE_SIGNING_PUBKEY: \[u8; 32\] = \[(.*?)\];', s, re.S); print(''.join('%02x' % int(x) for x in re.findall(r'\d+', m.group(1))))")"
+          derived="$(openssl pkey -in "$key_file" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')"
+          if [ "$pinned" != "$derived" ]; then
+            echo "RELEASE_SIGNING_KEY does not match the pinned release pubkey" >&2
+            exit 1
+          fi
+          echo "signing key matches the pinned release pubkey"
+          openssl pkeyutl -sign -inkey "$key_file" -rawin \
+            -in release/SHA256SUMS -out release/sig.bin
+          openssl pkey -in "$key_file" -pubout -out "$pub_file"
+          openssl pkeyutl -verify -pubin -inkey "$pub_file" -rawin \
+            -in release/SHA256SUMS -sigfile release/sig.bin
+          base64 -w0 release/sig.bin > release/SHA256SUMS.sig
+          rm -f release/sig.bin
+          test "$(wc -c < release/SHA256SUMS.sig)" -eq 88
+          test "$(base64 -d release/SHA256SUMS.sig | wc -c)" -eq 64
+          rm -f "$key_file" "$pub_file"
+          trap - EXIT
+          if [ -f "docs/releases/$TAG.md" ]; then
+            notes_args=(--notes-file "docs/releases/$TAG.md")
+          else
+            notes_args=(--generate-notes)
+          fi
+          # Only a version newer than the current latest
+          # release may take the Latest marker; re-releasing
+          # an older version must not move the marker back,
+          # because install.sh and the updater follow it. A
+          # failed lookup is not proof that no release
+          # exists: retry it, then confirm absence from the
+          # release list, and stop rather than publish blind.
+          latest_args=(--latest=false)
+          current_latest=""
+          for attempt in 1 2 3; do
+            if current_latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2>/dev/null)"; then
+              break
+            fi
+            current_latest=""
+            if [ "$attempt" -lt 3 ]; then sleep 5; fi
+          done
+          if [ -z "$current_latest" ]; then
+            release_count="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq 'length')"
+            if [ "$release_count" != "0" ]; then
+              echo "the current latest release could not be read; refusing to publish blind" >&2
+              exit 1
+            fi
+            latest_args=(--latest)
+          else
+            comparison=0
+            python3 -c '
+          import re, sys
+          def key(v):
+              m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$", v)
+              if m is None:
+                  return None
+              core = tuple(int(x) for x in m.groups()[:3])
+              pre = m.group(4)
+              if pre is None:
+                  return (core, 1, ())
+              ids = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split("."))
+              return (core, 0, ids)
+          a, b = key(sys.argv[1]), key(sys.argv[2])
+          if a is None or b is None:
+              sys.exit(2)
+          sys.exit(0 if a > b else 1)
+          ' "$TAG" "$current_latest" || comparison=$?
+            if [ "$comparison" -eq 0 ]; then
+              latest_args=(--latest)
+            elif [ "$comparison" -ne 1 ]; then
+              echo "could not compare '$TAG' with the current latest '$current_latest'; refusing to publish blind" >&2
+              exit 1
+            fi
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --title "$TAG" "${latest_args[@]}" "${notes_args[@]}" \
+            release/install.sh release/whatNext-linux-x86_64 \
+            release/whatNext-linux-x86_64.rpm \
+            "release/whatnext_${TAG#v}_amd64.deb" \
+            release/whatNext-windows-x86_64.exe release/whatNext-Setup.exe \
+            release/whatNext-macos-arm64 release/whatNext-macos-arm64.dmg \
+            release/dict-licenses/NOTICE.md \
+            release/dict-licenses/README-en_US.txt \
+            release/dict-licenses/LICENSE-id_ID \
+            release/SHA256SUMS release/SHA256SUMS.sig
