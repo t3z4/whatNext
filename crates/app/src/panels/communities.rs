@@ -1312,10 +1312,9 @@ impl App {
             .collect();
         let group_photos = self.community_group_photos(&ctx, &row_chats);
         let mut intents = CommunityIntents::default();
-        let panel = self
-            .list_panel(root)
-            .frame(egui::Frame::new().fill(rgb(t.bg_panel)))
-            .show(root, |ui| {
+        let panel = self.list_panel(root).frame(egui::Frame::new().fill(rgb(t.bg_panel))).show(
+            root,
+            |ui| {
                 intents = community_home(
                     ui,
                     t,
@@ -1345,7 +1344,8 @@ impl App {
                         None
                     },
                 );
-            });
+            },
+        );
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         if intents.back {
             self.close_home_from_back();

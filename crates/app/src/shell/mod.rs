@@ -203,8 +203,7 @@ impl eframe::App for App {
             // content area keeps the conversation.
             let home_open = self.panels.open_community.is_some();
             let show_list = !self.shell.single_pane || !self.content_visible() || home_open;
-            let show_content =
-                !self.shell.single_pane || (self.content_visible() && !home_open);
+            let show_content = !self.shell.single_pane || (self.content_visible() && !home_open);
             if show_list {
                 if home_open {
                     self.draw_community_home(ui);
