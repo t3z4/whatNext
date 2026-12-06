@@ -51,17 +51,30 @@ lives in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## 3. Development setup
 
+One command sets up the environment on each platform:
+
 ```bash
 git clone https://github.com/t3z4/whatNext
 cd whatNext
+scripts/setup.sh                   # Linux and macOS (setup.ps1 on Windows)
 cargo run -p app                   # the real client (live; links or reconnects an account)
 cargo run -p app -- --demo         # offline demo mode with sample data
 cargo run -p app -- --live --fake-backend --fake-linked   # scripted live mode
 ```
 
-Rust: stable via rustup. The workspace MSRV is 1.85 (declared in the
-workspace `Cargo.toml`); development happens on the current stable.
-System packages per OS:
+Setup installs the system packages below, adds the rustfmt and
+clippy components, and ends with a doctor pass;
+`scripts/setup.sh --doctor` re-checks the environment any time and
+names what is missing before the first compile error does. The
+full guide (per-distro tables for Debian/Ubuntu, Fedora/RPM, and
+Arch, the fast iteration loop, measured build times, and the
+toolchain story) is [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+
+Rust: stable via rustup. MSRV floors are per crate: the workspace
+floor is 1.85 (declared in the workspace `Cargo.toml`) and
+`crates/app` raises its floor to 1.89; locked dependencies
+currently push the effective floor higher (cargo enforces it).
+Development happens on the current stable. System packages per OS:
 
 ### Linux (Debian/Ubuntu)
 
@@ -69,12 +82,15 @@ System packages per OS:
 sudo apt-get install -y build-essential cmake perl clang \
   libclang-dev libasound2-dev libpipewire-0.3-dev \
   libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-  libgl1-mesa-dev libgtk-3-dev libopus-dev pkg-config
+  libgl1-mesa-dev libgtk-3-dev libopus-dev pkg-config \
+  libudev-dev libssl-dev
 ```
 
 (The `libclang`/`cmake`/`perl` set is for the protocol library's
 native dependencies; the rest is the usual egui/winit set, and
-`libopus` encodes voice notes.)
+`libopus` encodes voice notes. `libssl-dev` is for SQLCipher and
+`libudev-dev` for the hidapi build script; the workflow runner
+images preinstall both, a bare machine does not have them.)
 
 ### Windows
 
@@ -200,7 +216,12 @@ is opt-in and never installed silently: copy it to
 the copy to stop.
 
 A PR with a red check is not reviewed until it is green. Run the gate
-locally before pushing, it takes a minute and saves a round-trip.
+locally before pushing; it is several minutes of builds and tests
+on a typical machine (per-leg measurements are in
+docs/DEVELOPMENT.md), and it saves a round-trip. For iteration
+while you work, use the fast loop in docs/DEVELOPMENT.md
+(`scripts/dev.sh`), but the gate itself is always these commands
+in the default target dir.
 
 All workflows are manual-only: nothing builds on push. CI and releases
 are started from the Actions tab (the Release workflow takes the
@@ -261,9 +282,13 @@ style; the subsections after them are the enforcement details.
 
 - Edition 2021. The toolchain is not pinned to a version: it floats
   on stable (`rust-toolchain.toml` tracks the stable channel, CI
-  installs stable the same way). The floor is MSRV 1.85, declared in
-  the workspace `Cargo.toml` and inherited by every crate; do not
-  rely on language or std features newer than the MSRV.
+  installs stable the same way), because the locked dependency set
+  already requires a newer rustc than the toolchain the lint
+  ceilings were measured on; docs/DEVELOPMENT.md tells the full
+  story. MSRV floors are per crate: 1.85 for the workspace,
+  declared in the workspace `Cargo.toml`, and 1.89 for
+  `crates/app`; do not rely on language or std features newer than
+  the floor of the crate you are editing.
 - `rustfmt` output is the only acceptable formatting. No manual exceptions.
 - Clippy must be warning-free. Any `#[allow(...)]` needs a one-line reason
   comment next to it.
