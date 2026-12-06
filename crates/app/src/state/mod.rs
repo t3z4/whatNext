@@ -12,7 +12,7 @@ mod services;
 mod session;
 pub(crate) use new_chat::NewChatState;
 pub(crate) use services::Services;
-pub(crate) use session::{InteractiveAnswer, SessionState};
+pub(crate) use session::{InteractiveAnswer, ReceiptEntry, SessionState};
 
 mod chatlist;
 mod conversation;
@@ -20,6 +20,7 @@ mod panels;
 pub(crate) use chatlist::ChatListState;
 pub(crate) use conversation::ConversationState;
 pub(crate) use panels::PanelState;
+pub(crate) use panels::PendingCommunityCreate;
 pub(crate) use panels::{
     dock_overlays, ChannelFindFilter, GallerySection, HubItemsCache, MediaHubState, DOCK_WIDTH,
 };
@@ -75,7 +76,9 @@ pub(crate) use pickers::{PickerState, UpdateState};
 pub(crate) use presence::{
     AnimState, ContactPresence, DebugState, PhotoFetchState, VoiceFetchState,
 };
-pub(crate) use prompts::{CodeError, CodePrompt, MenuChoice, PairMode, UiConfirm};
+pub(crate) use prompts::{
+    CodeError, CodePrompt, ConfirmFocusFrame, ConfirmFocusGuard, MenuChoice, PairMode, UiConfirm,
+};
 pub(crate) use root::{now_unix, today_string, unread_divider_for, App, UnreadDivider};
 pub(crate) use search::{ChatSearch, CropAspect, GlobalHit, GlobalSearch, PhotoEditor, SearchHit};
 

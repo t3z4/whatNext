@@ -36,6 +36,21 @@ impl App {
         self.conversation.chat_search.in_dock = true;
         self.conversation.chat_search.focus_armed = true;
         self.panels.profile_open = false;
+        // The message-info popup yields to the search panel:
+        // it is a modal over the conversation, and a surface
+        // that takes the screen over closes it rather than
+        // leaving it floating over the new surface.
+        self.conversation.message_info_id = None;
+    }
+
+    /// Takes the dock slot for the profile dock: the same
+    /// handover in the other direction. The message-info
+    /// popup yields outright (its id clears, it does not
+    /// revive when the profile dock later closes), and the
+    /// in-chat search yields through draw_dock_content.
+    pub(crate) fn open_profile_dock(&mut self) {
+        self.conversation.message_info_id = None;
+        self.panels.profile_open = true;
     }
 
     /// Closes the in-chat search panel (the dock slot glides
@@ -51,6 +66,22 @@ impl App {
     /// on its latch while the profile dock is not taking
     /// over), the profile dock otherwise.
     pub(crate) fn draw_dock_content(&mut self, ui: &mut egui::Ui, exiting: bool) {
+        // The dock slot's scrollbar stays a whisper (owner
+        // ruling, 6 Dec 2026): the global style firms a bar
+        // up to a 6 px handle at near-full opacity on hover
+        // and on scroll activity, which against the dock's
+        // edge reads as a wide bright rail. Scoped to this
+        // slot, the bar never gets wider than the resting
+        // 3 px sliver nor brighter than the standard active
+        // presence: the quietest bar the app draws, as the
+        // ceiling for every state. The scroll wrapper's
+        // activity boost reads these same values, so an
+        // active dock scroll tops out at this ceiling too.
+        let resting = ui.style().spacing.scroll;
+        let scroll = &mut ui.style_mut().spacing.scroll;
+        scroll.bar_width = resting.floating_width;
+        scroll.active_handle_opacity = resting.dormant_handle_opacity;
+        scroll.interact_handle_opacity = resting.active_handle_opacity;
         if self.panels.profile_open && self.conversation.chat_search.open {
             // Chat Info was asked for while the search holds
             // the slot (the header avatar and menu set
@@ -60,6 +91,14 @@ impl App {
             // instead of only after the search is closed by
             // hand (and the conversation restored instead).
             self.close_chat_search();
+        }
+        if self.panels.profile_open {
+            // The profile dock holds the slot: a message-info
+            // popup still standing (a direct profile_open
+            // setter that bypassed open_profile_dock) yields
+            // outright, so it cannot revive over the dock
+            // when the profile dock closes.
+            self.conversation.message_info_id = None;
         }
         let cs = &self.conversation.chat_search;
         if cs.open || (cs.in_dock && !self.panels.profile_open) {

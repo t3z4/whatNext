@@ -118,6 +118,8 @@ pub(super) fn live_app() -> (
         channel_history: HashMap::new(),
         pending_channel_votes: HashMap::new(),
         channels_list_requested: false,
+        channel_directory: Vec::new(),
+        channel_directory_requested: false,
         channel_info_requested: std::collections::HashSet::new(),
         history_armed: std::collections::HashSet::new(),
         paged_chats: std::collections::HashSet::new(),
@@ -821,9 +823,9 @@ pub(super) fn failed_mark_unread_restores_the_badge() {
     assert!(notice_kind(&app) == Some(crate::state::NoticeKind::Error));
 }
 
-/// Section 24: a block is announced only when the
-/// server's blocklist confirms it, and a failed block
-/// restores the set.
+/// Section 24: a block settles when the server's blocklist
+/// confirms it (silently: the flipped state is the feedback),
+/// and a failed block restores the set.
 #[test]
 pub(super) fn block_waits_for_the_blocklist_and_rolls_back_on_failure() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
@@ -836,8 +838,8 @@ pub(super) fn block_waits_for_the_blocklist_and_rolls_back_on_failure() {
     tx.send(BackendEvent::Blocklist(vec![DM_JID.to_owned()])).unwrap();
     drain_all(&mut app, &ctx);
     assert!(
-        app.notice_str() == Some("Contact blocked."),
-        "the confirmation speaks the success: {:?}",
+        app.shell.notice.is_none(),
+        "the confirmation is silent too, the state shows it: {:?}",
         app.shell.notice
     );
     // Unblock, then fail it: the contact stays blocked.
@@ -888,7 +890,7 @@ pub(super) fn group_info_save_waits_for_confirmation() {
         "Renamed Group",
         "the confirmed save applies the title"
     );
-    assert!(app.notice_str() == Some("Group info saved."), "the confirmation speaks the success");
+    assert!(app.shell.notice.is_none(), "the confirmed save is silent, the title shows it");
 }
 
 /// Section 24: a failed leave restores the row the

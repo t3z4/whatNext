@@ -2,7 +2,7 @@
 //! context menu (archiving lives here, on the left).
 
 use crate::state::App;
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_HALF};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_6, SP_HALF};
 use crate::widgets::chip;
 use core::filter::ChatFilter;
 use core::model::ChatKind;
@@ -90,18 +90,10 @@ impl App {
                 });
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
-        // The encryption note at the foot of the list panel,
-        // the native panel's own footer (NUI-9). Two-pane only:
-        // in single-pane the bottom navigation bar owns the
-        // panel's foot.
-        if !self.shell.single_pane {
-            crate::empty_states::paint_panel_e2ee_footer(
-                root,
-                panel.response.rect,
-                t,
-                &crate::i18n::t("e2ee.messages_prefix"),
-            );
-        }
+        // No encryption note at the foot of this panel:
+        // the pinned line that used to paint here is gone
+        // on the owner's order (its filled strip painted
+        // over the last row's tail at full scroll).
     }
 
     /// The chat list panel's body: the header, the search,
@@ -117,10 +109,10 @@ impl App {
         // (kebab, new chat), the reference client's
         // construction. The kebab carries the native
         // chat-list menu (New group, Starred messages,
-        // Select chats, Mark all as read, App lock,
-        // Log out); Select chats is the one member not
-        // drawn, because this client has no chat-list
-        // multi-select mode for it to enter. No profile
+        // Select chats, App lock, Log out); Select chats
+        // is the one member not drawn, because this
+        // client has no chat-list multi-select mode for
+        // it to enter. No profile
         // avatar here: the rail's bottom avatar is the
         // single profile entry (owner's ruling: a second
         // one above the search was redundant).
@@ -218,9 +210,6 @@ impl App {
                     // The labels entry row's own
                     // destination: the labels panel.
                     self.shell.screen = crate::state::Screen::Labels;
-                }
-                kebab::KebabPick::MarkAllRead => {
-                    crate::live::readmarks::mark_all_chats_read(self);
                 }
                 kebab::KebabPick::LockApp => {
                     if self.session.lock_code.is_some() {
@@ -506,7 +495,12 @@ impl App {
                     // The labels button at the row's
                     // fixed right end (filters module);
                     // its pick is applied below.
-                    label_pick = filters::filter_labels_button(ui, t, &self.panels.business);
+                    label_pick = filters::filter_labels_button(
+                        ui,
+                        t,
+                        &self.panels.business,
+                        self.chatlist.labels_menu_open,
+                    );
                     strip.inner
                 })
                 .inner;
@@ -763,9 +757,17 @@ impl App {
         // entry row above the rows is the way back into
         // the archived list.
         let row_action = std::cell::Cell::new(None::<(u64, RowPick)>);
+        // The bottom content margin is the portrait nav
+        // inset plus an end runway (SP_6, 24pt): empty
+        // scroll extent after the last row, so at full
+        // scroll the last row rests above the panel's
+        // bottom edge with air under it instead of sitting
+        // flush on the edge (and, before the pinned footer
+        // was removed, under its filled strip, which
+        // clipped the last row's tail).
         let mut scroll =
             egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(egui::Margin {
-                bottom: self.nav_scroll_inset() as i8,
+                bottom: (self.nav_scroll_inset() + SP_6) as i8,
                 ..Default::default()
             });
         if searching {
@@ -1121,6 +1123,29 @@ impl App {
             self.conversation.unread_divider =
                 crate::state::unread_divider_for(unread_at_open, &self.conversation.conversation);
         }
+        if self.chatlist.qa_list_menu {
+            // QA hook (--list-menu): stage the chat-list
+            // kebab menu open in an area, so the screenshot
+            // rig can capture the surface the kebab opens
+            // (the rig cannot click it). The body is the
+            // kebab menu's own, drawn through the same
+            // helper the popup uses; a pick here goes
+            // nowhere, the staging is for capture only.
+            egui::Area::new(egui::Id::unique("qa_list_menu"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(Pos2::new(272.0, 92.0))
+                .show(ui.ctx(), |ui| {
+                    crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL).show(ui, |ui| {
+                        ui.set_width(220.0);
+                        let _ = kebab::list_kebab_menu(
+                            ui,
+                            t,
+                            self.session.lock_code.is_some(),
+                            matches!(self.panels.business.own_profile, Some(Some(_))),
+                        );
+                    });
+                });
+        }
         if let Some((id, pick)) = row_action.get() {
             match pick {
                 RowPick::SetArchived(target_archived) => {
@@ -1154,7 +1179,6 @@ impl App {
                     crate::live::readmarks::mark_chat_read(self, id);
                 }
                 RowPick::ClearChat => {
-                    self.shell.clear_keep_starred = true;
                     if let Some(c) = self.chatlist.chats.iter().find(|c| c.id == id) {
                         self.shell.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
                             chat_id: id,
@@ -2188,5 +2212,109 @@ mod hit_date_tests {
         let yesterday = hit_date(now - 86_400);
         assert_eq!(today, crate::live::fmt_time(now), "today's hit shows its clock");
         assert_eq!(yesterday, "Yesterday");
+    }
+}
+
+#[cfg(test)]
+mod meta_ai_row_tests {
+    use crate::state::Args;
+    use core::model::ChatKind;
+
+    fn app_with_meta_ai(verified: bool) -> (crate::state::App, egui::Context) {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(Args::for_test(), &ctx);
+        app.session.live = None;
+        app.session.live_mode = false;
+        let mut chats = core::model::demo_chats();
+        for chat in &mut chats {
+            chat.messages = core::model::demo_messages_for(chat.id);
+        }
+        let mut meta_ai = core::model::demo_announcement_chat();
+        meta_ai.id = 9901;
+        meta_ai.kind = ChatKind::Dm;
+        meta_ai.title = "Meta AI".to_owned();
+        meta_ai.subtitle = String::new();
+        meta_ai.preview = "Ask me anything".to_owned();
+        meta_ai.preview_sender = None;
+        meta_ai.community = None;
+        meta_ai.unread = 0;
+        meta_ai.verified = verified;
+        meta_ai.meta_ai = true;
+        chats.insert(0, meta_ai);
+        app.chatlist.chats = chats;
+        (app, ctx)
+    }
+
+    /// Drives the chat list panel for a few frames and
+    /// returns the last frame's painted texts.
+    fn drive_chat_list(app: &mut crate::state::App, ctx: &egui::Context) -> Vec<String> {
+        let mut time = 0.0f64;
+        let mut shapes = Vec::new();
+        for _ in 0..3 {
+            time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(1180.0, 760.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ctx| {
+                let mut root = egui::Ui::new(
+                    ctx.clone(),
+                    egui::Id::unique("meta_ai_row_test_root"),
+                    egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(1180.0, 760.0),
+                    )),
+                );
+                app.draw_chat_list(&mut root);
+            });
+            out.textures_delta.clear();
+            shapes = out.shapes;
+        }
+        shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Owner triage on RIF-40: the Meta AI row must not
+    /// wear the "AI" chip (original WhatsApp shows no such
+    /// badge next to the assistant's name); the name itself
+    /// and the verified badge are the native treatment and
+    /// stay. The chip was its own text shape reading exactly
+    /// "AI", so the painted texts pin its absence, and the
+    /// verified badge is counted differentially through its
+    /// check glyph (read ticks elsewhere in the list paint
+    /// the same glyph in both runs and cancel out).
+    #[test]
+    fn meta_ai_row_paints_no_ai_chip_but_keeps_the_verified_badge() {
+        let (mut app, ctx) = app_with_meta_ai(true);
+        let painted = drive_chat_list(&mut app, &ctx);
+        assert!(
+            painted.iter().any(|text| text == "Meta AI"),
+            "the assistant's row paints its name: {painted:?}"
+        );
+        assert!(
+            !painted.iter().any(|text| text.trim() == "AI"),
+            "no standalone AI chip text paints next to the name: {painted:?}"
+        );
+        let check = crate::icons::glyph(crate::icons::Icon::Check);
+        let with_badge = painted.iter().filter(|text| text.contains(check)).count();
+        let (mut plain_app, plain_ctx) = app_with_meta_ai(false);
+        let without_badge = drive_chat_list(&mut plain_app, &plain_ctx)
+            .iter()
+            .filter(|text| text.contains(check))
+            .count();
+        assert!(
+            with_badge > without_badge,
+            "the verified badge still paints for the assistant ({with_badge} vs {without_badge})"
+        );
     }
 }

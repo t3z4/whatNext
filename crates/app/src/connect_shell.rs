@@ -401,3 +401,25 @@ mod tests {
         assert!(!two_column(342.0));
     }
 }
+
+/// Where the account popup sits: anchored to the rail
+/// avatar, opening right and up from the avatar's bottom
+/// edge, and clamped inside the screen with an 8-point
+/// margin. Without an anchor (portrait has no rail) it
+/// falls back to the centred placement the modal used:
+/// horizontally centred, 96 points below the top.
+pub(crate) fn account_popup_rect(
+    anchor: Option<Pos2>,
+    size: Vec2,
+    screen: egui::Rect,
+) -> egui::Rect {
+    let min = match anchor {
+        Some(anchor) => Pos2::new(anchor.x + 36.0, anchor.y + 20.0 - size.y),
+        None => Pos2::new(screen.center().x - size.x / 2.0, screen.top() + 96.0),
+    };
+    let max_x = (screen.max.x - 8.0 - size.x).max(screen.min.x + 8.0);
+    let max_y = (screen.max.y - 8.0 - size.y).max(screen.min.y + 8.0);
+    let min =
+        Pos2::new(min.x.clamp(screen.min.x + 8.0, max_x), min.y.clamp(screen.min.y + 8.0, max_y));
+    egui::Rect::from_min_size(min, size)
+}

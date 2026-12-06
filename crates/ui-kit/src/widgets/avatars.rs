@@ -296,36 +296,23 @@ pub fn paint_own_avatar_new_chat(painter: &egui::Painter, center: Pos2, radius: 
 }
 
 /// The group default avatar: the group glyph in the identity's
-/// tint pair inside a rounded square, with two plainer gray
-/// squares fanned behind its left edge, WhatsApp's stacked
-/// group tile. The square sits a little inside the disc
-/// footprint the surfaces allocate, the way WhatsApp's tile
-/// sits inside its row's avatar slot.
+/// tint pair on a disc, the same construction as every other
+/// identity fallback in the app. WhatsApp draws the group
+/// placeholder as a circle like any contact (the owner's WA
+/// mobile reference shows the plain tinted disc with the
+/// people glyph); the rounded square belongs to communities
+/// alone (`paint_community_tile`, the composite's community
+/// element). This painter used to draw a rounded square with
+/// two plainer squares fanned behind it, which put a
+/// community-shaped tile on every group surface.
 pub fn paint_group_avatar(painter: &egui::Painter, center: Pos2, radius: f32, seed: u8) {
     let pair = painter_pair(painter, seed);
-    let side = radius * 1.9;
-    let corner = side * 0.22;
-    // The stacked edge: two gray squares behind the tile, each
-    // stepped further left and tipped a little further than the
-    // one in front of it.
-    for (step, angle, shade) in [
-        (0.14, -0.10, Color32::from_rgb(0x46, 0x4F, 0x54)),
-        (0.07, -0.05, Color32::from_rgb(0x5E, 0x67, 0x6D)),
-    ] {
-        let c = center + Vec2::new(-side * step, 0.0);
-        painter.add(egui::Shape::convex_polygon(
-            rounded_square_points(c, side, corner, angle),
-            shade,
-            Stroke::NONE,
-        ));
-    }
-    let rect = egui::Rect::from_center_size(center, Vec2::splat(side));
-    painter.rect_filled(rect, CornerRadius::same(corner.round() as u8), pair.disc);
+    painter.circle_filled(center, radius, pair.disc);
     crate::icons::draw(
         painter,
         crate::icons::Icon::Group,
         center,
-        side * 0.58,
+        radius * 1.16,
         pair.glyph,
         pair.disc,
     );
@@ -346,33 +333,48 @@ pub fn paint_channel_avatar(painter: &egui::Painter, center: Pos2, radius: f32) 
     );
 }
 
-/// The corner points of a rounded square of `side` centred at
-/// `center`, its corners arcs of `corner`, the whole square
-/// rotated by `angle` around the centre. Twenty points, five
-/// per corner arc, the straight sides implied between one arc's
-/// end and the next arc's start; a rounded square is convex, so
-/// the polygon fill is exact.
-fn rounded_square_points(center: Pos2, side: f32, corner: f32, angle: f32) -> Vec<Pos2> {
-    let h = side / 2.0;
-    let inner = h - corner;
-    let (sin, cos) = angle.sin_cos();
-    // Arc centres in local space (egui's y axis points down),
-    // walked clockwise from the top right.
-    let arcs = [
-        (inner, -inner, -std::f32::consts::FRAC_PI_2),
-        (inner, inner, 0.0),
-        (-inner, inner, std::f32::consts::FRAC_PI_2),
-        (-inner, -inner, std::f32::consts::PI),
-    ];
-    let mut pts = Vec::with_capacity(20);
-    for (cx, cy, start) in arcs {
-        for s in 0..=4 {
-            let a = start + (s as f32 / 4.0) * std::f32::consts::FRAC_PI_2;
-            let (lx, ly) = (cx + corner * a.cos(), cy + corner * a.sin());
-            pts.push(center + Vec2::new(lx * cos - ly * sin, lx * sin + ly * cos));
+/// A community's identity tile: a rounded square carrying the
+/// community's own photo when the caller resolved one, painted
+/// into `rect`. The photo is sampled through the centered crop
+/// of its real aspect for the rect's aspect, so a photo that is
+/// not square itself fills the tile undistorted (the first
+/// version of this tile, and the home header that reused it,
+/// sampled a crop computed from the demo cover's aspect or the
+/// full frame, and any other photo rendered stretched). Without
+/// a photo the tile is the seed tint pair with the communities
+/// trio glyph over it, the same fallback rule every other avatar
+/// in the app follows. The overview's header thumb used to paint
+/// the bare seed color with no glyph in this branch, which read
+/// as a broken solid square next to rows whose fallbacks all
+/// carry their glyph.
+pub fn paint_community_tile(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    seed: u8,
+    photo: Option<egui::TextureId>,
+) {
+    let corner = (rect.width() * 0.22).round() as u8;
+    match photo {
+        Some(tex) => {
+            let uv = texture_size(ui, tex)
+                .map(|size| center_crop_uv_for(size, rect.size()))
+                .unwrap_or_else(|| egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
+            egui::Image::new((tex, rect.size())).uv(uv).corner_radius(corner).paint_at(ui, rect);
+        }
+        None => {
+            let painter = ui.painter();
+            let pair = painter_pair(painter, seed);
+            painter.rect_filled(rect, CornerRadius::same(corner), pair.disc);
+            crate::icons::draw(
+                painter,
+                crate::icons::Icon::Communities,
+                rect.center(),
+                rect.width() * 0.62,
+                pair.glyph,
+                pair.disc,
+            );
         }
     }
-    pts
 }
 
 /// The fallback avatar for AI chats (Meta AI) while no
@@ -452,11 +454,32 @@ pub fn paint_photo_avatar(
     radius: f32,
     tex: egui::TextureId,
 ) {
+    paint_photo_avatar_cropped(
+        painter,
+        center,
+        radius,
+        tex,
+        egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+    );
+}
+
+/// The photo avatar with its texture sampled from `uv`
+/// instead of the full frame: the composite's group circle
+/// passes the texture's centered square crop, so a photo
+/// whose aspect is not 1:1 fills the circle undistorted
+/// instead of being squeezed into it.
+pub fn paint_photo_avatar_cropped(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    tex: egui::TextureId,
+    uv: egui::Rect,
+) {
     const SEGMENTS: usize = 40;
     let mut mesh = egui::Mesh::with_texture(tex);
     mesh.vertices.push(egui::epaint::Vertex {
         pos: center,
-        uv: egui::pos2(0.5, 0.5),
+        uv: uv.center(),
         color: egui::Color32::WHITE,
     });
     for i in 0..SEGMENTS {
@@ -464,7 +487,10 @@ pub fn paint_photo_avatar(
         let (sin, cos) = angle.sin_cos();
         mesh.vertices.push(egui::epaint::Vertex {
             pos: center + egui::vec2(cos * radius, sin * radius),
-            uv: egui::pos2(0.5 + 0.5 * cos, 0.5 + 0.5 * sin),
+            uv: Pos2::new(
+                uv.center().x + 0.5 * uv.width() * cos,
+                uv.center().y + 0.5 * uv.height() * sin,
+            ),
             color: egui::Color32::WHITE,
         });
     }
@@ -474,6 +500,36 @@ pub fn paint_photo_avatar(
         mesh.indices.extend_from_slice(&[0, rim, next]);
     }
     painter.add(egui::Shape::mesh(mesh));
+}
+
+/// The centered sub-rect of a `source`-sized texture whose
+/// pixel aspect matches `target`'s aspect: sampling a photo
+/// through it fills the target without stretching, whatever
+/// the photo's own aspect. A square target always gets the
+/// centered square of the source.
+pub fn center_crop_uv_for(source: Vec2, target: Vec2) -> egui::Rect {
+    let src_aspect = source.x / source.y.max(1.0);
+    let target_aspect = target.x / target.y.max(1.0);
+    if target_aspect >= src_aspect {
+        // Target is wider than the source: full width, crop height.
+        let f = src_aspect / target_aspect;
+        let y0 = (1.0 - f) / 2.0;
+        egui::Rect::from_min_max(Pos2::new(0.0, y0), Pos2::new(1.0, y0 + f))
+    } else {
+        // Target is narrower: full height, crop width.
+        let f = target_aspect / src_aspect;
+        let x0 = (1.0 - f) / 2.0;
+        egui::Rect::from_min_max(Pos2::new(x0, 0.0), Pos2::new(x0 + f, 1.0))
+    }
+}
+
+/// A texture's pixel size, read from the texture manager:
+/// the crop math above needs the photo's real aspect, which
+/// a bare TextureId does not carry.
+fn texture_size(ui: &egui::Ui, tex: egui::TextureId) -> Option<Vec2> {
+    let manager = ui.ctx().tex_manager();
+    let manager = manager.read();
+    manager.meta(tex).map(|meta| Vec2::new(meta.size[0] as f32, meta.size[1] as f32))
 }
 
 /// The community group row's composite avatar, the native
@@ -530,7 +586,11 @@ pub fn paint_community_composite(
     let square = egui::Rect::from_center_size(center, Vec2::splat(side));
     match community_photo {
         Some(tex) => {
+            let uv = texture_size(ui, tex)
+                .map(|size| center_crop_uv_for(size, square.size()))
+                .unwrap_or_else(|| egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
             egui::Image::new((tex, square.size()))
+                .uv(uv)
                 .corner_radius(CornerRadius::same(corner.round() as u8))
                 .paint_at(ui, square);
         }
@@ -563,7 +623,12 @@ pub fn paint_community_composite(
     let circle_center = center + Vec2::splat(side / 2.0 - circle_r);
     painter.circle_filled(circle_center, circle_r + 2.0, row_surface);
     match group_photo {
-        Some(tex) => paint_photo_avatar(painter, circle_center, circle_r, tex),
+        Some(tex) => {
+            let uv = texture_size(ui, tex)
+                .map(|size| center_crop_uv_for(size, Vec2::splat(1.0)))
+                .unwrap_or_else(|| egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)));
+            paint_photo_avatar_cropped(painter, circle_center, circle_r, tex, uv);
+        }
         None => {
             let pair = painter_pair(painter, group_chat.avatar_seed);
             painter.circle_filled(circle_center, circle_r, pair.disc);
@@ -600,27 +665,6 @@ pub fn verified_badge(painter: &egui::Painter, center: Pos2, radius: f32, t: Tok
         Color32::WHITE,
         rgb(t.badge_bg),
     );
-}
-
-/// A small "AI" chip (used next to Meta AI's name).
-pub fn ai_chip(painter: &egui::Painter, left_center: Pos2, t: Tokens) -> f32 {
-    let rect = egui::Rect::from_min_size(
-        Pos2::new(left_center.x, left_center.y - 7.0),
-        Vec2::new(22.0, 14.0),
-    );
-    painter.rect_filled(
-        rect,
-        CornerRadius::same((rect.height() / 2.0).round() as u8),
-        rgb(t.accent),
-    );
-    painter.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        "AI",
-        FontId::proportional(10.0),
-        rgb(t.bg_panel),
-    );
-    22.0
 }
 
 /// The sender-name palette for the scheme: six colors chosen
@@ -660,171 +704,5 @@ pub fn sender_color(name: &str, t: Tokens) -> Color32 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        avatar_initial, avatar_pair, avatar_pair_light, avatar_pair_themed, own_avatar_pair,
-        paint_avatar,
-    };
-    use core::theme::Tokens;
-    use egui::{Pos2, Shape};
-
-    /// The pair a seed yields is stable and the palette holds
-    /// eight distinct pairs, so an identity keeps its colors on
-    /// every surface and neighbouring identities differ.
-    #[test]
-    fn avatar_pairs_are_deterministic_and_distinct() {
-        let mut pairs = Vec::new();
-        for seed in 0..8u8 {
-            assert_eq!(avatar_pair(seed), avatar_pair(seed));
-            assert_eq!(avatar_pair(seed), avatar_pair(seed + 8));
-            pairs.push(avatar_pair(seed));
-        }
-        for (i, a) in pairs.iter().enumerate() {
-            for b in &pairs[i + 1..] {
-                assert_ne!(a, b);
-            }
-        }
-    }
-
-    /// Every tint pair follows the WhatsApp register the pairs
-    /// were sampled in: the glyph is brighter than the disc, so
-    /// the silhouette reads on its tint in both directions of
-    /// the pairing.
-    #[test]
-    fn avatar_glyphs_are_brighter_than_their_discs() {
-        fn luminance(c: egui::Color32) -> u32 {
-            u32::from(c.r()) * 299 + u32::from(c.g()) * 587 + u32::from(c.b()) * 114
-        }
-        for seed in 0..8u8 {
-            let pair = avatar_pair(seed);
-            assert!(luminance(pair.glyph) > luminance(pair.disc), "seed {seed}");
-        }
-        let own = own_avatar_pair();
-        assert!(luminance(own.glyph) > luminance(own.disc));
-    }
-
-    /// The own account's pair is neutral (equal red and blue
-    /// pull, the sampled slate register), unlike every contact
-    /// pair, and it is not one of the contact pairs.
-    #[test]
-    fn own_pair_is_neutral_and_not_a_contact_pair() {
-        let own = own_avatar_pair();
-        for seed in 0..8u8 {
-            assert_ne!(own, avatar_pair(seed));
-        }
-    }
-
-    /// The light palette mirrors the dark one's shape: eight
-    /// stable, distinct pairs, in the inverted register (the
-    /// glyph is darker than the pastel disc, so the letter
-    /// reads on its tint).
-    #[test]
-    fn light_pairs_are_deterministic_distinct_and_darker_glyphed() {
-        fn luminance(c: egui::Color32) -> u32 {
-            u32::from(c.r()) * 299 + u32::from(c.g()) * 587 + u32::from(c.b()) * 114
-        }
-        let mut pairs = Vec::new();
-        for seed in 0..8u8 {
-            assert_eq!(avatar_pair_light(seed), avatar_pair_light(seed));
-            assert_eq!(avatar_pair_light(seed), avatar_pair_light(seed + 8));
-            let pair = avatar_pair_light(seed);
-            assert!(luminance(pair.glyph) < luminance(pair.disc), "seed {seed}");
-            pairs.push(pair);
-        }
-        for (i, a) in pairs.iter().enumerate() {
-            for b in &pairs[i + 1..] {
-                assert_ne!(a, b);
-            }
-        }
-    }
-
-    /// The themed accessor switches register with the theme
-    /// and never changes the slot: dark tokens yield the dark
-    /// pair, light tokens the light pair, seed by seed.
-    #[test]
-    fn themed_pairs_follow_the_theme() {
-        for seed in 0..8u8 {
-            assert_eq!(avatar_pair_themed(seed, Tokens::dark()), avatar_pair(seed));
-            assert_eq!(avatar_pair_themed(seed, Tokens::light()), avatar_pair_light(seed));
-        }
-    }
-
-    /// The initial rule: a name yields its first letter
-    /// uppercased; a bare number, an empty name and a
-    /// digit-led name yield none (the silhouette's cases).
-    #[test]
-    fn initials_come_from_names_not_numbers() {
-        assert_eq!(avatar_initial("Ismeya - AH"), Some('I'));
-        assert_eq!(avatar_initial("juan - IF'26"), Some('J'));
-        assert_eq!(avatar_initial("  B"), Some('B'));
-        assert_eq!(avatar_initial("+62 812-5677-7678"), None);
-        assert_eq!(avatar_initial("0812 3456"), None);
-        assert_eq!(avatar_initial(""), None);
-    }
-
-    /// Paints one placeholder through the real painter and
-    /// collects the frame's shapes: the disc fills and the
-    /// text runs (an initial letter and an icon glyph both
-    /// paint as text runs, with their own strings).
-    fn painted_placeholder(name: &str, group: bool, seed: u8, dark: bool) -> Vec<Shape> {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
-        let mut out = ctx.run_ui(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                paint_avatar(ui.painter(), Pos2::new(60.0, 60.0), 20.0, name, group, seed);
-            });
-        });
-        out.textures_delta.clear();
-        out.shapes.into_iter().map(|clipped| clipped.shape).collect()
-    }
-
-    fn disc_fills(shapes: &[Shape]) -> Vec<egui::Color32> {
-        shapes
-            .iter()
-            .filter_map(|s| match s {
-                Shape::Circle(circle) => Some(circle.fill),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn text_runs(shapes: &[Shape]) -> Vec<String> {
-        shapes
-            .iter()
-            .filter_map(|s| match s {
-                Shape::Text(text) => Some(text.galley.job.text.clone()),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// The painted rule, end to end through the shared
-    /// placeholder: a named identity paints its initial on
-    /// its pair's disc (either theme register), a bare
-    /// number paints the person glyph and never a letter,
-    /// and a group paints the group glyph, never initials.
-    #[test]
-    fn painted_placeholders_follow_the_native_rule() {
-        let seed = 3;
-        let dark = painted_placeholder("Katarina", false, seed, true);
-        assert_eq!(disc_fills(&dark), vec![avatar_pair(seed).disc]);
-        assert!(text_runs(&dark).iter().any(|t| t == "K"));
-        assert!(!text_runs(&dark).iter().any(|t| t == "\u{f0d3}"));
-
-        let light = painted_placeholder("Bima", false, seed, false);
-        assert_eq!(disc_fills(&light), vec![avatar_pair_light(seed).disc]);
-        assert!(text_runs(&light).iter().any(|t| t == "B"));
-
-        let number = painted_placeholder("+62 812-5677-7678", false, seed, true);
-        assert_eq!(disc_fills(&number), vec![avatar_pair(seed).disc]);
-        assert!(text_runs(&number).iter().any(|t| t == "\u{f0d3}"));
-        assert!(!text_runs(&number)
-            .iter()
-            .any(|t| t.chars().count() == 1 && t.chars().next().is_some_and(char::is_alphabetic)));
-
-        let group = painted_placeholder("Lake House Christmas", true, seed, true);
-        assert!(text_runs(&group).iter().any(|t| t == "\u{f233}"));
-        assert!(!text_runs(&group).iter().any(|t| t == "L"));
-    }
-}
+#[path = "avatars_tests.rs"]
+mod tests;

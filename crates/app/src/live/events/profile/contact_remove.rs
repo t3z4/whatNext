@@ -26,7 +26,8 @@ pub(super) fn apply_contact_save_failed(
 /// outstanding removal moves: the saved entry leaves the
 /// session's copy at once (the backend's next
 /// saved-contacts report replaces the copy whole and
-/// agrees), and the success is spoken.
+/// agrees). The removal is its own feedback: the entry
+/// is gone from the list the user acted on.
 pub(super) fn apply_contact_removed(app: &mut App, phone: String, request_id: u64) {
     if app.conversation.pending_contact_remove.as_ref().map(|(_, p, id)| (p.as_str(), *id))
         == Some((phone.as_str(), request_id))
@@ -55,7 +56,6 @@ pub(super) fn apply_contact_removed(app: &mut App, phone: String, request_id: u6
                 session.saved_contacts.remove(&form);
             }
         }
-        app.shell.notice = Some(Notice::info(crate::i18n::t("notice.contact_removed")));
     }
 }
 

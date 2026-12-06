@@ -1532,3 +1532,78 @@ pub(super) fn a_call_link_create_in_flight_at_a_crash_releases_the_busy_flag() {
     assert!(!app.calls.link_busy);
 }
 
+/// A join resolution failure for the attempt the field
+/// still holds stands inline in the dialog: the error is
+/// set, the busy flag clears, and no toast fires.
+#[test]
+pub(super) fn a_call_link_failure_for_the_current_attempt_paints_inline() {
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    app.calls.link_join_open = true;
+    app.calls.link_input = "https://call.whatsapp.com/video/link-a".to_owned();
+    app.start_call_link_preview();
+    assert!(app.calls.link_busy, "control: the dispatch left");
+    let _ = cmd_rx.try_iter().count();
+    tx.send(BackendEvent::CallLinkFailed { message: "bad link".to_owned() }).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(!app.calls.link_busy, "the failure clears the busy flag");
+    assert!(app.calls.link_error.is_some(), "the failure stands inline under the field");
+    assert!(app.shell.notice.is_none(), "an inline failure does not also fire a toast");
+}
+
+/// A slow failure for a link the field no longer holds is
+/// stale: it must not paint under the emptied field (the
+/// user cleared the link while its resolution was in
+/// flight), and nothing is re-dispatched for an empty field.
+#[test]
+pub(super) fn a_stale_call_link_failure_paints_nothing_under_an_emptied_field() {
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    app.calls.link_join_open = true;
+    app.calls.link_input = "https://call.whatsapp.com/video/link-a".to_owned();
+    app.start_call_link_preview();
+    assert!(app.calls.link_busy, "control: the dispatch left");
+    let _ = cmd_rx.try_iter().count();
+    app.calls.link_input.clear();
+    tx.send(BackendEvent::CallLinkFailed { message: "bad link".to_owned() }).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(!app.calls.link_busy, "the failure still clears the busy flag");
+    assert!(app.calls.link_error.is_none(), "the stale failure paints no inline error");
+    assert!(app.shell.notice.is_none(), "the stale failure does not fall back to a toast");
+    assert!(
+        !cmd_rx.try_iter().any(|cmd| matches!(cmd, BackendCommand::PreviewCallLink { .. })),
+        "an emptied field dispatches nothing once busy clears"
+    );
+}
+
+/// A second link pasted over an in-flight resolution is
+/// blocked by the busy guard in the dialog; when the first
+/// attempt's failure lands, that failure must not paint
+/// under the new link, and the blocked link's resolution
+/// must go out on its own now that busy has cleared.
+#[test]
+pub(super) fn a_blocked_link_attempt_resolves_once_busy_clears() {
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    app.calls.link_join_open = true;
+    app.calls.link_input = "https://call.whatsapp.com/video/link-a".to_owned();
+    app.start_call_link_preview();
+    assert!(app.calls.link_busy, "control: the first dispatch left");
+    let _ = cmd_rx.try_iter().count();
+    // The paste of link B lands in the field while A is in
+    // flight; the dialog's busy guard blocks its dispatch.
+    app.calls.link_input = "https://call.whatsapp.com/video/link-b".to_owned();
+    tx.send(BackendEvent::CallLinkFailed { message: "bad link".to_owned() }).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(app.calls.link_error.is_none(), "link A's failure does not paint under link B's text");
+    assert_eq!(
+        app.calls.link_attempt, "https://call.whatsapp.com/video/link-b",
+        "the blocked attempt becomes the current attempt"
+    );
+    assert!(app.calls.link_busy, "the re-dispatch arms the busy flag again");
+    assert!(
+        cmd_rx.try_iter().any(|cmd| matches!(
+            cmd,
+            BackendCommand::PreviewCallLink { link }
+                if link == "https://call.whatsapp.com/video/link-b"
+        )),
+        "the blocked link's resolution is dispatched once busy clears"
+    );
+}

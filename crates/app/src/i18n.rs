@@ -37,13 +37,15 @@ const EN_FILES: &[(&str, &str)] = &[
 ];
 
 /// The Indonesian files, one per translated domain (the calls
-/// domain has no Indonesian file yet; its keys fall back to
-/// English). Same domain split and key ownership as English.
+/// file is partial: the join-with-a-link dialog's strings;
+/// the rest of that domain falls back to English). Same
+/// domain split and key ownership as English.
 const ID_FILES: &[(&str, &str)] = &[
     ("common", include_str!("../locales/id/common.toml")),
     ("shell", include_str!("../locales/id/shell.toml")),
     ("chatlist", include_str!("../locales/id/chatlist.toml")),
     ("conversation", include_str!("../locales/id/conversation.toml")),
+    ("calls", include_str!("../locales/id/calls.toml")),
     ("panels", include_str!("../locales/id/panels.toml")),
     ("settings", include_str!("../locales/id/settings.toml")),
 ];
@@ -537,7 +539,7 @@ mod tests {
         );
     }
 
-    /// The connect flow's account modal header: when a live
+    /// The connect flow's account popup header: when a live
     /// session has no account name, the header falls back to
     /// the same generic live account label as the settings
     /// shell. That label must be referenced by an actual `t`
@@ -619,11 +621,13 @@ mod tests {
     #[test]
     fn indonesian_lookup_falls_back_to_english_not_the_key() {
         // A translated primary string resolves in Indonesian;
-        // an untranslated secondary key (the calls domain has
-        // no Indonesian file) falls back to its English string.
+        // an untranslated secondary key (most of the calls
+        // domain has no Indonesian entry yet) falls back to
+        // its English string.
         assert_eq!(t_in(Locale::Id, "nav.chats"), id_map()["nav.chats"]);
         assert_ne!(t_in(Locale::Id, "nav.chats"), en_map()["nav.chats"]);
-        let call_key = en_map().keys().find(|k| k.starts_with("call.")).unwrap();
+        let call_key = "call.speaker";
+        assert!(!id_map().contains_key(call_key), "control: the key is untranslated");
         assert_eq!(t_in(Locale::Id, call_key), en_map()[call_key]);
     }
 }

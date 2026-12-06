@@ -787,7 +787,6 @@ impl App {
                     let _ = self.persist_settings();
                     self.session.lock_new_entry.clear();
                     self.session.lock_form_error = None;
-                    self.shell.notice = Some(Notice::info(crate::i18n::t("privacy.lock_set")));
                 }
             }
             Some("change") => {
@@ -808,7 +807,6 @@ impl App {
                     self.session.lock_current_entry.clear();
                     self.session.lock_new_entry.clear();
                     self.session.lock_form_error = None;
-                    self.shell.notice = Some(Notice::info(crate::i18n::t("privacy.lock_changed")));
                 }
             }
             Some("remove") => {
@@ -826,7 +824,6 @@ impl App {
                     self.session.lock_current_entry.clear();
                     self.session.lock_new_entry.clear();
                     self.session.lock_form_error = None;
-                    self.shell.notice = Some(Notice::info(crate::i18n::t("privacy.lock_removed")));
                 }
             }
             Some("lock_now") => {

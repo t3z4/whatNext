@@ -1047,7 +1047,10 @@ fn chat_action_commands_update_the_chat_row() {
 fn create_community_answers_with_the_created_event() {
     let (ch, log) = linked_backend();
     ch.commands
-        .send(BackendCommand::CreateCommunity { name: "Harbor Community".to_owned() })
+        .send(BackendCommand::CreateCommunity {
+            name: "Harbor Community".to_owned(),
+            description: Some("Boats and tides.".to_owned()),
+        })
         .unwrap();
     let events = collect_until(
         &ch.events,
@@ -1064,8 +1067,8 @@ fn create_community_answers_with_the_created_event() {
     );
     let log = log.lock().unwrap();
     assert!(
-        log.iter().any(|entry| entry == "create_community:Harbor Community"),
-        "the command is logged"
+        log.iter().any(|entry| entry == "create_community:Harbor Community:Boats and tides."),
+        "the command is logged with its description"
     );
 }
 
@@ -1412,15 +1415,19 @@ fn send_media_with_empty_bytes_fails_the_named_send() {
             ephemeral_secs: 0,
         })
         .unwrap();
-    let events = collect_until(&ch.events, 5, |e| {
-        matches!(e, BackendEvent::MessageSendFailed { message_id, .. } if message_id == "id-empty-1")
-    });
+    let events = collect_until(
+        &ch.events,
+        5,
+        |e| matches!(e, BackendEvent::MessageSendFailed { message_id, .. } if message_id == "id-empty-1"),
+    );
     assert!(
-        events.iter().any(|e| matches!(e, BackendEvent::MessageSendFailed { chat_jid, message_id, failure }
+        events.iter().any(
+            |e| matches!(e, BackendEvent::MessageSendFailed { chat_jid, message_id, failure }
             if chat_jid == "10000000001@s.whatsapp.net"
                 && message_id == "id-empty-1"
                 && failure.kind == SendFailureKind::Rejected
-                && failure.stage == SendFailureStage::Other)),
+                && failure.stage == SendFailureStage::Other)
+        ),
         "empty media must fail its own named send, not the generic error event: {events:?}"
     );
     assert!(

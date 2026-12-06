@@ -4,6 +4,29 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [0.4.1] - 2026-12-07
+
+### Fixed
+
+- Community opens as a dedicated page with the native header row and the group hierarchy readable underneath
+- Contact rows stop showing the bogus +0 identity, masked numbers, and raw LIDs
+- Channels show names and follower counts again
+- Info drawer is wider and the chat scrollbar reaches the panel edge
+- Meta AI chat shows "Meta AI" instead of a raw number, replies render, and sends reach the assistant
+- Last chat row is no longer cropped at max scroll, encryption footer removed
+- List filter dropdown rows carry their WDS icons
+- Chat background doodle is the genuine WhatsApp Web tile pattern
+- Confirmation dialogs use the native chrome
+- Joining a call or group from a link opens the native popup
+- Reactions and message info open as native popups with the read receipts
+- Switch profiles from the rail avatar instead of digging through Settings
+- Toasts are consistent now: one host, one place, and fewer of them
+- Add group flow rebuilt on the native anatomy with the 100-character subject cap
+- Sending a document opens the preview screen instead of a composer strip tile
+- The invented mark-all-read sweep is gone from the chat list menu
+- Contact about is fetched per contact on demand instead of in bulk
+- Dictionary licenses ship inside the packages, not as loose files on the release page
+
 ## [0.4.0] - 2026-12-07
 
 ### Fixed

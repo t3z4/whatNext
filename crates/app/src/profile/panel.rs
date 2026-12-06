@@ -19,6 +19,12 @@ use crate::widgets::{button, text_field, Btn};
 use core::model::ChatKind;
 use eframe::egui::{self, RichText};
 
+/// Right-edge gutter for the profile dock body: the contents
+/// sit this far in from the scroll area's right edge, so the
+/// floating bar rides over the gutter instead of over the
+/// body's cards and rows (owner ruling, 6 Dec 2026).
+const DOCK_BODY_GUTTER: i8 = 12;
+
 impl App {
     /// Whether a group member row names the contact whose
     /// dock this is. Member rows carry full JIDs (the backend
@@ -43,10 +49,7 @@ impl App {
         }
         if let Some(session) = &self.session.live {
             let canonical = |j: &str| {
-                session
-                    .saved_contact_forms
-                    .get(j)
-                    .map_or_else(|| j.to_owned(), Clone::clone)
+                session.saved_contact_forms.get(j).map_or_else(|| j.to_owned(), Clone::clone)
             };
             if canonical(&address) == canonical(&contact) {
                 return true;
@@ -67,10 +70,8 @@ impl App {
             return digits(jid);
         }
         if let Some(session) = &self.session.live {
-            if let Some(canonical) = session
-                .saved_contact_forms
-                .get(jid)
-                .filter(|c| c.ends_with("@s.whatsapp.net"))
+            if let Some(canonical) =
+                session.saved_contact_forms.get(jid).filter(|c| c.ends_with("@s.whatsapp.net"))
             {
                 return digits(canonical);
             }
@@ -353,12 +354,12 @@ impl App {
             }
             ProfileKind::Ai => crate::i18n::t("profile.meta_ai_line"),
             // Native prints the contact's number centered
-            // under the name; presence stays in the
-            // conversation header, where it belongs. Demo
-            // chats carry no address, so their line stays the
-            // header line (the fixture's status text).
+            // under the name: the real number, resolved via
+            // the LID-to-phone mapping for LID chats; a raw
+            // LID never prints as a number.
             ProfileKind::User => match &user_id_line {
-                Some(jid) => super::identity::format_phone_number(jid),
+                Some(jid) => super::identity::contact_number_line(self, jid)
+                    .unwrap_or_else(|| self.header_subtitle(&chat)),
                 None => self.header_subtitle(&chat),
             },
         };
@@ -414,11 +415,9 @@ impl App {
                         .filter_map(|c| {
                             let rows = self.panels.groups.live_members.get(&c.id)?;
                             let names: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
-                            rows.iter()
-                                .any(|r| self.member_row_is_contact(&r.address, jid))
-                                .then(|| {
-                                    (c.id, c.title.clone(), c.community.clone(), names.join(", "))
-                                })
+                            rows.iter().any(|r| self.member_row_is_contact(&r.address, jid)).then(
+                                || (c.id, c.title.clone(), c.community.clone(), names.join(", ")),
+                            )
                         })
                         .collect()
                 } else {
@@ -622,10 +621,11 @@ impl App {
         // wheel always engages and the group management and
         // member rows stay reachable (the old centered window
         // needed an explicit height clamp for the same reason).
-        crate::widgets::show_scroll_area(
+        crate::widgets::show_scroll_area_inset_right(
             ui,
             "profile_dock_scroll",
             egui::ScrollArea::vertical(),
+            DOCK_BODY_GUTTER,
             |ui| {
                 // The catalog (parity P10) takes the dock body over
                 // while it is open for this chat, like the gallery.
@@ -1762,10 +1762,8 @@ impl App {
             // outcome would otherwise act on this form (a
             // landed save starts a lookup for this number, a
             // landed lookup opens the old contact's chat).
-            let number = user_id_line
-                .as_deref()
-                .map(|jid| self.contact_phone_form(jid))
-                .unwrap_or_default();
+            let number =
+                user_id_line.as_deref().map(|jid| self.contact_phone_form(jid)).unwrap_or_default();
             self.panels.new_chat.first_name = chat.title.clone();
             self.panels.new_chat.surname = String::new();
             self.panels.new_chat.phone = number;
@@ -1780,11 +1778,9 @@ impl App {
             close = true;
         }
         if intents.clear_chat {
-            // Same reset the chat-list and conversation entry
-            // points perform: the confirm's Keep-starred toggle
-            // starts from its default, not from whatever state
-            // a previous clear left in the shared flag.
-            self.shell.clear_keep_starred = true;
+            // No reset here or at the other entry points: the
+            // confirm's Keep-starred toggle opens at the user's
+            // last choice (default OFF), never re-armed.
             self.shell.ui_confirm =
                 Some(UiConfirm::ClearChat { chat_id: chat.id, name: chat.title.clone() });
         }
@@ -2305,9 +2301,6 @@ impl App {
                 }
             }
         }
-        if self.session.live.is_none() {
-            self.shell.notice = Some(Notice::info("You left the group.".to_owned()));
-        }
     }
 
     /// Reports a DM contact from the info dock's Report row.
@@ -2350,17 +2343,15 @@ impl App {
     }
 
     /// Blocks/unblocks a DM contact: local state plus the backend
-    /// command in live mode. The set flips at once, but in live
-    /// mode the success is announced only when the server's
-    /// Blocklist report confirms the toggle, and a BlockFailed
-    /// restores the set: a "Contact blocked." spoken at click
-    /// time was a claim the server had not yet agreed to. Demo
-    /// mode has no server to wait for, so its notice stays
-    /// immediate and local, like the demo's other truths.
+    /// command in live mode. The set flips at once and the flip
+    /// is the feedback (the panel and the chat's blocked bar show
+    /// the new state); in live mode a BlockFailed restores the
+    /// set and speaks as an error, so no success toast is needed
+    /// in either mode: a "Contact blocked." spoken at click
+    /// time was a claim the server had not yet agreed to.
     pub(crate) fn toggle_block_contact(&mut self, chat_id: u64) {
         let was_blocked = self.session.blocked_chats.contains(&chat_id);
         let now_blocked = !was_blocked;
-        let mut sent = false;
         if let Some(jid) = self.live_jid(chat_id) {
             // Dispatch first: the set flip below
             // is persisted at once, while the failure event
@@ -2373,7 +2364,6 @@ impl App {
                 return;
             }
             self.conversation.pending_blocks.entry(chat_id).or_insert(was_blocked);
-            sent = true;
         }
         if was_blocked {
             self.session.blocked_chats.remove(&chat_id);
@@ -2385,12 +2375,5 @@ impl App {
         // state after a restart, before (or without) the
         // backend's connect-time blocklist fetch.
         self.persist_blocked_chats();
-        if !sent {
-            self.shell.notice = Some(Notice::info(if now_blocked {
-                "Contact blocked.".to_owned()
-            } else {
-                "Contact unblocked.".to_owned()
-            }));
-        }
     }
 }

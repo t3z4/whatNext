@@ -73,6 +73,9 @@ pub(crate) struct Args {
     /// (screenshots).
     pub(crate) pair_form: bool,
     pub(crate) account_menu: bool,
+    /// QA hook (--labels-menu): hold the chat list filter
+    /// row's labels dropdown open (screenshots).
+    pub(crate) labels_menu: bool,
     /// QA hook (--search <text>): seed the chat list's search
     /// field (screenshots of the global search results).
     pub(crate) search: Option<String>,
@@ -127,15 +130,39 @@ pub(crate) struct Args {
     /// chat lock page (screenshots).
     pub(crate) chat_lock: bool,
     pub(crate) header_menu: bool,
+    /// QA hook (--row-menu): open the first chat's row
+    /// context menu over the chat list (screenshots).
+    pub(crate) row_menu: bool,
+    /// QA hook (--list-menu): open the chat list's kebab
+    /// menu over the chat list (screenshots).
+    pub(crate) list_menu: bool,
+    /// QA hook (--reaction-picker): open the reaction pill
+    /// on the open conversation's last message (screenshots).
+    pub(crate) reaction_picker: bool,
+    /// QA hook (--message-info): open the message-info dock
+    /// on the open conversation's last own message
+    /// (screenshots).
+    pub(crate) message_info: bool,
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
     pub(crate) community: Option<u64>,
+    /// QA hook (--create-community): open the New community form
+    /// over the Communities panel (screenshots).
+    pub(crate) create_community: bool,
     /// QA hook (--calls-filter missed): open the Calls panel
     /// with its Missed chip active (screenshots).
     pub(crate) calls_missed: bool,
     /// QA hook (--calls-picker): open the Calls panel's new
     /// call contact picker (screenshots).
     pub(crate) calls_picker: bool,
+    /// QA hook (--calls-join-link): open the Calls panel's
+    /// Join with a link dialog in its entry state (screenshots).
+    pub(crate) calls_join_link: bool,
+    /// QA hook (--calls-join-link-preview): open the Join with
+    /// a link dialog with a fake call link seeded and its
+    /// resolution dispatched, so the preview state is captured
+    /// once the fake backend answers (screenshots).
+    pub(crate) calls_join_link_preview: bool,
     /// QA hook (--lock-prompt): open the locked-folder code
     /// prompt over the chat list (screenshots).
     pub(crate) lock_prompt: bool,
@@ -155,9 +182,26 @@ pub(crate) struct Args {
     /// QA hook (--new-contact): open the unified new-chat
     /// popup on its new-contact form step (screenshots).
     pub(crate) new_contact_form: bool,
+    /// QA hook (--new-group): open the unified new-chat popup
+    /// on the new-group flow's participant picker step
+    /// (screenshots).
+    pub(crate) new_group: bool,
+    /// QA hook (--new-group-info): open the new-group flow on
+    /// its group-info step with one participant picked
+    /// (screenshots).
+    pub(crate) new_group_info: bool,
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
     pub(crate) error_notice: bool,
+    /// QA hook (--info-notice): seed a fresh Info toast
+    /// (screenshots of the unified toast in the banner column).
+    pub(crate) info_notice: bool,
+    /// QA hook (--confirm delete|clear|report): park that
+    /// confirmation dialog over the selected chat at startup
+    /// (screenshots of the shared confirmation chrome: delete
+    /// is the destructive variant, report the accent one,
+    /// clear carries the keep-starred checkbox).
+    pub(crate) confirm: Option<&'static str>,
     /// QA hook (--empty-communities): report no communities
     /// at all (screenshots of the Communities empty state).
     pub(crate) empty_communities: bool,
@@ -194,6 +238,7 @@ impl Args {
             country_picker: false,
             pair_form: false,
             account_menu: false,
+            labels_menu: false,
             search: None,
             chat_search: None,
             gallery: None,
@@ -219,16 +264,27 @@ impl Args {
             dock_starred: false,
             chat_lock: false,
             header_menu: false,
+            row_menu: false,
+            list_menu: false,
+            reaction_picker: false,
+            message_info: false,
             community: None,
+            create_community: false,
             calls_missed: false,
             calls_picker: false,
+            calls_join_link: false,
+            calls_join_link_preview: false,
             lock_prompt: false,
             locked_open: false,
             blocked_page: false,
             privacy_page: None,
             new_chat_open: false,
             new_contact_form: false,
+            new_group: false,
+            new_group_info: false,
             error_notice: false,
+            info_notice: false,
+            confirm: None,
             empty_communities: false,
             deep_link: None,
             saturation: 1.0,
@@ -306,6 +362,8 @@ impl Args {
                 "--calls-picker" => {
                     args.calls_picker = true;
                 }
+                "--calls-join-link" => args.calls_join_link = true,
+                "--calls-join-link-preview" => args.calls_join_link_preview = true,
                 "--lock-prompt" => {
                     args.lock_prompt = true;
                 }
@@ -339,12 +397,33 @@ impl Args {
                 "--new-contact" => {
                     args.new_contact_form = true;
                 }
+                "--new-group" => {
+                    args.new_group = true;
+                }
+                "--new-group-info" => {
+                    args.new_group_info = true;
+                }
                 "--error-notice" => {
                     args.error_notice = true;
+                }
+                "--info-notice" => {
+                    args.info_notice = true;
+                }
+                "--confirm" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.confirm = match v.as_str() {
+                            "delete" => Some("delete"),
+                            "clear" => Some("clear"),
+                            "report" => Some("report"),
+                            _ => None,
+                        };
+                        i += 1;
+                    }
                 }
                 "--empty-communities" => {
                     args.empty_communities = true;
                 }
+                "--create-community" => args.create_community = true,
                 "--demo" => {
                     // Offline demo dataset, no network, no backend.
                     // The only way into demo mode; a plain launch is
@@ -427,6 +506,9 @@ impl Args {
                 "--account-menu" => {
                     args.account_menu = true;
                 }
+                "--labels-menu" => {
+                    args.labels_menu = true;
+                }
                 "--live" => {
                     args.live = true;
                 }
@@ -483,8 +565,16 @@ impl Args {
                 "--own-business-editor" => {
                     args.own_business_editor = true;
                 }
-                "--header-menu" => {
-                    args.header_menu = true;
+                "--header-menu" | "--row-menu" | "--list-menu" => {
+                    args.header_menu |= argv[i] == "--header-menu";
+                    args.row_menu |= argv[i] == "--row-menu";
+                    args.list_menu |= argv[i] == "--list-menu";
+                }
+                "--reaction-picker" => {
+                    args.reaction_picker = true;
+                }
+                "--message-info" => {
+                    args.message_info = true;
                 }
                 "--disappearing" => {
                     args.disappearing = true;
