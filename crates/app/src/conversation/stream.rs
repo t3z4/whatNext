@@ -1623,8 +1623,12 @@ impl App {
                     self.panels.new_chat.open = true;
                     self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
                     self.panels.new_chat.first_name = name;
-                    self.panels.new_chat.surname = String::new();
+                    self.panels.new_chat.last_name = String::new();
                     self.panels.new_chat.phone = phone;
+                    // The form's country and national split
+                    // re-seeds from the composed number, like
+                    // every other entry into the form.
+                    self.panels.new_chat.form_dirty = false;
                     self.panels.new_chat.save_error = None;
                 }
                 BubbleAction::TogglePollVotes(id) => {
