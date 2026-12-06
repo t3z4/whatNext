@@ -95,6 +95,22 @@ impl App {
                         ui.add_space(SP_2);
                         self.rail_profile_entry(ui, t);
                         ui.add_space(SP_1);
+                        // The update entry, directly above the
+                        // profile avatar: a click opens the update
+                        // dialog (and starts a manual check when
+                        // nothing stands); the dot is the standing
+                        // offer or staged restart, the same signal
+                        // the Settings > About row carries.
+                        {
+                            let dot = self.update_available();
+                            let label = crate::i18n::t("nav.update");
+                            if rail_button(ui, crate::icons::Icon::Update, &label, false, 0, dot, t)
+                            {
+                                let ctx = ui.ctx().clone();
+                                self.open_update_dialog(&ctx);
+                            }
+                        }
+                        ui.add_space(SP_1);
                         // The gallery entry: the media hub.
                         if self.rail_media_entry(ui, t) {
                             self.open_media_hub();

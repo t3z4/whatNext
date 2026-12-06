@@ -30,8 +30,8 @@ Per-feature status lives in `docs/FEATURE-MATRIX.md`.
 │  │              backend.
 │  ├─ macos-url/  macOS delivery of clicked whatNext:// links
 │  │              to the running app (Apple Events).
-│  ├─ features/   One crate per native feature (export-chat,
-│  │              stickers). Compiled in, always present;
+│  ├─ features/   One crate per native feature (stickers).
+│  │              Compiled in, always present;
 │  │              there is no plugin system.
 │  └─ app/        The egui binary (bin name: whatNext). Screens,
 │                  live session wiring, demo data. Conversation,
@@ -135,9 +135,10 @@ mode both are keyed on the chat's address, never on its title: a
 chat on the `@bot` server flags, and so does the assistant's
 classic phone-number address (`13135550002@s.whatsapp.net`), which
 native clients treat as the same Meta AI contact as the bot
-address. A flagged chat renders with the AI avatar treatment, an
-"AI" chip and the verified badge while behaving as a normal DM;
-a contact merely named "Meta AI" on a person address never flags.
+address. A flagged chat renders with the AI avatar treatment and
+the verified badge while behaving as a normal DM; no "AI" chip is
+drawn next to its name, because the reference client shows none.
+A contact merely named "Meta AI" on a person address never flags.
 The backend resolves the assistant's display name from the same
 address mapping (a name the owner saved for the address still
 wins), files the assistant's streamed rich-response replies as

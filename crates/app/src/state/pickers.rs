@@ -24,6 +24,13 @@ pub(crate) struct UpdateState {
     pub(crate) startup_done: bool,
     /// Self-update: path to restart into after a successful swap.
     pub(crate) target: Option<std::path::PathBuf>,
+    /// Self-update: the update dialog is open (rail button, or a
+    /// QA rig seed).
+    pub(crate) dialog_open: bool,
+    /// Self-update: the running download's progress counters,
+    /// shared with the download worker; the dialog's bar reads
+    /// them, About and the rail need only the phase.
+    pub(crate) progress: Option<std::sync::Arc<crate::update::UpdateProgress>>,
 }
 
 /// Media picker state: the emoji and sticker panel, its drafts and results, decoded textures and in-flight workers.

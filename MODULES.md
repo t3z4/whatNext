@@ -30,7 +30,7 @@ never imports another feature module.
 | 2 | `crates/backend` whatsapp + fake implementations | contract, `core`, the vendored library |
 | 3 | `crates/ui-kit` (widgets, icons, doodle, emoji font, anim, motion, theme helpers) | `core`, egui, plus the support crates listed in `scripts/module-fences.conf` |
 | 4 | `crates/app` feature modules (below) | all of the above, via contract |
-| 5 | `crates/features/*` (export-chat, stickers) | `core` |
+| 5 | `crates/features/*` (stickers) | `core` |
 
 `ui-kit` is pure drawing: functions take a painter/ui, the theme
 tokens, and plain view data, and return an optional action. It never
@@ -201,7 +201,7 @@ Actions, changed-state adoption and the message mirror:
 | `actions.rs` | chat actions from menus and panels: favorites, clear/delete, mute durations, contact cards, channel paging, the new-chat lookup | `apply_chat_action`, `apply_favorite`, `open_channel`, `fetch_channel_page` |
 | `actions/username_lookup.rs` | the new-chat picker's username lookup dispatch | `start_username_lookup` |
 | `favorites.rs` | favorite toggles in live mode: outbound dispatch and rollback of a refused toggle | `begin_favorite_toggle`, `restore_favorite_action` |
-| `readmarks.rs` | mark-as-read actions (one chat, all chats) | `mark_chat_read`, `mark_all_chats_read` |
+| `readmarks.rs` | mark-as-read action (one chat) | `mark_chat_read` |
 | `changed/mod.rs` | server-reported chat and message state adoption: module root | the `changed/` files below |
 | `changed/chat_state.rs` | the `apply_*_changed` family and its shared write-through, read-state adoption | `apply_mute_changed`, `apply_pin_changed`, `apply_archive_changed`, `apply_chat_read_changed` |
 | `changed/deletion.rs` | deletion adoption: deleted and cleared chats, delete-for-me, and the restores | `apply_chat_deleted`, `apply_chat_cleared`, `apply_message_deleted_for_me`, `restore_chat_action` |
@@ -214,7 +214,6 @@ Actions, changed-state adoption and the message mirror:
 | `profile.rs` | own profile and privacy: the profile save path, privacy state and cycling, member row resolution, read engagement | `open_my_profile`, `save_my_profile_in_place`, `cycle_privacy`, `mark_selected_chat_read` |
 | `comment.rs` | channel comments on community announcement posts: the announcement gate, comment target resolution, the comment send with local echo | `send_live_comment`, `live_comment_target` |
 | `restriction.rs` | account restriction notices: wording and presentation as a shell error notice | `apply_account_restricted`, `restriction_message` |
-| `zip.rs` | chat export as ZIP: the gather state machine collecting message media into one archive | `zip_gather_advance`, `finish_zip_export` |
 
 Live test files (each pins the behavior named; harness
 helpers live in `events/burst_drain_tests/mod.rs` and
@@ -300,8 +299,8 @@ Split plans for successor files still over 1,500 lines (rule
 6): `contract/events.rs` (2,271) and `contract/types.rs`
 (1,790) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
-the `commands.rs` grouping. `fake/messages.rs` (3,250) splits
-per fixture family (scripted chats, stress, easter eggs) if it
+the `commands.rs` grouping. `fake/messages.rs` (3,246) splits
+per fixture family (scripted chats, stress, friend threads) if it
 grows. `whatsapp/translate/messages.rs` (2,857) splits the
 history-sync payload path from the live-message path if it
 grows. `whatsapp/util.rs` (2,909) and `whatsapp/calls.rs`

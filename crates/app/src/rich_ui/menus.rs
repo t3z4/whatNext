@@ -101,6 +101,165 @@ fn receipt_state_row(
     });
 }
 
+/// The message-info receipt sections (Read by / Played by /
+/// Delivered to, then the message-level status rows) for the
+/// centred message-info popup. Returns whether anything was
+/// painted, so the caller knows whether the delivery fallback
+/// is still owed.
+
+/// The message-info popup header: the title row with its
+/// close button, then the message itself as a mini bubble,
+/// the way the native popup heads the info with the message
+/// it describes. Sets `close` when the button is clicked.
+fn message_info_header(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    msg: &Message,
+    close: &mut bool,
+) {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(crate::i18n::t("menu.message_info"))
+                .font(crate::theme::semibold(15.0))
+                .color(rgb(t.text_primary)),
+        );
+        ui.with_layout(
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                if crate::widgets::icon_button(
+                    ui,
+                    t,
+                    crate::icons::Icon::X,
+                    24.0,
+                    &crate::i18n::t("common.close"),
+                    None,
+                )
+                .clicked()
+                {
+                    *close = true;
+                }
+            },
+        );
+    });
+    ui.add_space(SP_2);
+    // The message preview: the message
+    // itself as a mini bubble, the way the
+    // native popup heads the info with the
+    // message it describes.
+    egui::Frame::new()
+        .fill(rgb(t.bubble_out))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(msg.preview_text())
+                    .size(13.0)
+                    .color(rgb(t.text_primary)),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                ui.label(
+                    RichText::new(msg.time.clone())
+                        .size(11.0)
+                        .color(rgb(t.text_faint)),
+                );
+            });
+        });
+    ui.add_space(SP_2);
+}
+
+fn message_info_receipt_sections(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    sections: &MessageInfoSections,
+) -> bool {
+    let mut any_section = false;
+        for (key, rows, icon, color) in [
+            ("menu.read_by", &sections.read_by, crate::icons::Icon::DoneAll, t.tick_read),
+            ("menu.played_by", &sections.played_by, crate::icons::Icon::Play, t.text_faint),
+            ("menu.delivered_to", &sections.delivered_to, crate::icons::Icon::DoneAll, t.text_faint),
+        ] {
+            if rows.is_empty() {
+                continue;
+            }
+            any_section = true;
+            ui.label(
+                RichText::new(crate::i18n::t(key))
+                    .size(12.0)
+                    .strong()
+                    .color(rgb(t.text_secondary)),
+            );
+            ui.add_space(SP_1);
+            for row in rows {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(row.label.clone()).size(13.0).color(rgb(t.text_primary)));
+                        ui.label(RichText::new(row.at.clone()).size(11.0).color(rgb(t.text_faint)));
+                    });
+                    let _ = (icon, color);
+                });
+                ui.add_space(SP_1);
+            }
+            ui.add_space(SP_2);
+        }
+        if !sections.status.is_empty() {
+            any_section = true;
+            for (kind, at) in &sections.status {
+                let (icon, color, word) = match kind {
+                    backend::ReceiptKind::Sent => (crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")),
+                    backend::ReceiptKind::Delivered => (crate::icons::Icon::DoneAll, t.text_faint, crate::i18n::t("menu.status_delivered")),
+                    backend::ReceiptKind::Read | backend::ReceiptKind::ReadSelf => {
+                        (crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read"))
+                    }
+                    backend::ReceiptKind::Played | backend::ReceiptKind::PlayedSelf => {
+                        (crate::icons::Icon::Play, t.text_faint, crate::i18n::t("menu.status_played"))
+                    }
+                };
+                receipt_state_row(ui, t, icon, color, &format!("{word} \u{b7} {at}"));
+            }
+            ui.add_space(SP_1);
+        }
+    any_section
+}
+
+/// The message-info fallback: when no receipt sections exist,
+/// the delivery state of the message itself as a single row
+/// (or the live-only note when even that is unknown).
+fn message_info_delivery_fallback(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    msg: &Message,
+) {
+            let state = match msg.delivery {
+                Some(core::model::Delivery::Failed) => {
+                    Some((crate::icons::Icon::X, t.danger, crate::i18n::t("menu.status_failed")))
+                }
+                Some(core::model::Delivery::Sending) => {
+                    Some((crate::icons::Icon::Schedule, t.text_faint, crate::i18n::t("menu.status_sending")))
+                }
+                Some(core::model::Delivery::Sent) => {
+                    Some((crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")))
+                }
+                Some(core::model::Delivery::Delivered) => {
+                    Some((crate::icons::Icon::DoneAll, t.text_faint, crate::i18n::t("menu.status_delivered")))
+                }
+                Some(core::model::Delivery::Read) => {
+                    Some((crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read")))
+                }
+                None => None,
+            };
+            match state {
+                Some((icon, color, word)) => receipt_state_row(ui, t, icon, color, &word),
+                None => {
+                    ui.label(RichText::new("-").size(12.0).color(rgb(t.text_secondary)));
+                }
+            }
+            ui.label(
+                RichText::new(crate::i18n::t("menu.message_info_live_only"))
+                    .size(12.0)
+                    .color(rgb(t.text_faint)),
+            );
+}
+
 /// One per-person row of a message-info section: who, and
 /// the receipt's formatted time.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -391,15 +550,15 @@ impl App {
                         }
                     }
                     // One direct Delete row, the official
-                    // client's shape: when both delete forms
-                    // apply, the row closes the menu and the
-                    // follow-up dialog (draw_menu_choice)
-                    // names each form, and picking one
-                    // performs it. When only one form
-                    // exists, the row names it and ends in
-                    // the house confirmation modal: the row
-                    // asks, the modal's confirm button
-                    // deletes.
+                    // client's shape: the row closes the menu
+                    // and the follow-up dialog (draw_menu_choice)
+                    // names each applicable form, and picking
+                    // one performs it. That dialog is the
+                    // deletion's only confirmation step: when
+                    // both forms apply the row is the plain
+                    // Delete row, and when only one form exists
+                    // the row names it, but either way the pick
+                    // in the dialog is what deletes.
                     let can_delete_everyone = mine || admin_can_delete;
                     let can_delete_for_me = !in_channel;
                     if can_delete_everyone && can_delete_for_me {
@@ -410,11 +569,7 @@ impl App {
                         )
                         .clicked()
                         {
-                            self.conversation.menu_choice =
-                                Some(crate::state::MenuChoice::DeleteForms {
-                                    msg_id: msg.id,
-                                    chat_id: self.chatlist.selected_chat,
-                                });
+                            self.open_delete_forms(msg.id, true, true);
                             close = true;
                         }
                     } else if can_delete_everyone
@@ -425,7 +580,7 @@ impl App {
                         )
                         .clicked()
                     {
-                        self.request_delete_message(msg.id, true);
+                        self.open_delete_forms(msg.id, true, false);
                         close = true;
                     } else if can_delete_for_me
                         && crate::widgets::menu_item_text_danger(
@@ -435,7 +590,7 @@ impl App {
                         )
                         .clicked()
                     {
-                        self.request_delete_message(msg.id, false);
+                        self.open_delete_forms(msg.id, false, true);
                         close = true;
                     }
                     if mine
@@ -572,6 +727,49 @@ impl App {
         }
     }
 
+    /// Parks the DeleteForms choice dialog for one message,
+    /// bound to the chat the menu opened in. The dialog is
+    /// the deletion's only confirmation step: picking one of
+    /// its forms performs it (see `apply_delete_pick`).
+    pub(crate) fn open_delete_forms(&mut self, msg_id: u64, everyone: bool, for_me: bool) {
+        self.conversation.menu_choice = Some(crate::state::MenuChoice::DeleteForms {
+            msg_id,
+            chat_id: self.chatlist.selected_chat,
+            everyone,
+            for_me,
+        });
+    }
+
+    /// Performs the delete form the DeleteForms choice dialog
+    /// picked. That dialog is the deletion's only confirmation
+    /// step, the native shape: the menu's Delete row opens it
+    /// and picking a form performs it, with no second modal
+    /// behind the pick. The pick stays bound to the chat the
+    /// dialog opened in, and the everyone form recomputes its
+    /// eligibility at pick time with the menu's own rule, so a
+    /// pick after a chat switch, or after the account's admin
+    /// status was revoked while the dialog was parked,
+    /// dispatches nothing.
+    pub(crate) fn apply_delete_pick(&mut self, msg_id: u64, chat_id: u64, everyone: bool) {
+        if chat_id != self.chatlist.selected_chat {
+            return;
+        }
+        if everyone {
+            let eligible =
+                self.conversation.conversation.iter().find(|m| m.id == msg_id).is_some_and(|m| {
+                    let mine = m.sender.is_none();
+                    mine || (!mine
+                        && self.live_jid(chat_id).is_some_and(|j| j.ends_with("@g.us"))
+                        && self.panels.groups.own_admin.get(&chat_id) == Some(&true))
+                });
+            if eligible {
+                self.delete_for_everyone(msg_id);
+            }
+        } else {
+            self.delete_for_me(msg_id);
+        }
+    }
+
     /// The context menu's follow-up choice dialog: the
     /// Delete, Pin and Mute rows park here to offer their
     /// forms and durations; picking one performs it, and
@@ -662,30 +860,36 @@ impl App {
                         _ => 280.0,
                     });
                     ui.add_enabled_ui(!exiting, |ui| match choice {
-                        crate::state::MenuChoice::DeleteForms { .. } => {
+                        crate::state::MenuChoice::DeleteForms { everyone, for_me, .. } => {
                             ui.label(
                                 RichText::new(crate::i18n::t("menu.delete_title"))
                                     .size(15.0)
                                     .strong(),
                             );
                             ui.add_space(SP_2);
-                            if crate::widgets::menu_item_danger(
-                                ui,
-                                t,
-                                crate::icons::Icon::Delete,
-                                &crate::i18n::t("menu.delete_for_everyone"),
-                            )
-                            .clicked()
+                            // Native marks only the for-everyone
+                            // form destructive; the for-me form
+                            // takes the plain row treatment.
+                            if everyone
+                                && crate::widgets::menu_item_danger(
+                                    ui,
+                                    t,
+                                    crate::icons::Icon::Delete,
+                                    &crate::i18n::t("menu.delete_for_everyone"),
+                                )
+                                .clicked()
                             {
                                 delete_pick = Some(true);
                             }
-                            if crate::widgets::menu_item_danger(
-                                ui,
-                                t,
-                                crate::icons::Icon::Delete,
-                                &crate::i18n::t("menu.delete_for_me"),
-                            )
-                            .clicked()
+                            if for_me
+                                && crate::widgets::menu_item_icon(
+                                    ui,
+                                    t,
+                                    Some(crate::icons::Icon::Delete),
+                                    &crate::i18n::t("menu.delete_for_me"),
+                                    None,
+                                )
+                                .clicked()
                             {
                                 delete_pick = Some(false);
                             }
@@ -752,43 +956,10 @@ MenuChoice::ListPick { .. } => {
                 });
             });
         match choice {
-            crate::state::MenuChoice::DeleteForms { msg_id, chat_id } => {
+            crate::state::MenuChoice::DeleteForms { msg_id, chat_id, .. } => {
                 if let Some(everyone) = delete_pick {
                     self.conversation.menu_choice = None;
-                    // Bound to the chat the dialog opened in:
-                    // a pick after a chat switch dispatches
-                    // nothing instead of aiming this message's
-                    // id at the new chat.
-                    if chat_id == self.chatlist.selected_chat {
-                        if everyone {
-                            // Eligibility is recomputed at pick
-                            // time with the menu's own rule: if
-                            // the account's admin status was
-                            // revoked while the dialog was parked,
-                            // the everyone form dispatches
-                            // nothing instead of a revoke the
-                            // account no longer holds.
-                            let eligible = self
-                                .conversation
-                                .conversation
-                                .iter()
-                                .find(|m| m.id == msg_id)
-                                .is_some_and(|m| {
-                                    let mine = m.sender.is_none();
-                                    mine || (!mine
-                                        && self
-                                            .live_jid(chat_id)
-                                            .is_some_and(|j| j.ends_with("@g.us"))
-                                        && self.panels.groups.own_admin.get(&chat_id)
-                                            == Some(&true))
-                                });
-                            if eligible {
-                                self.delete_for_everyone(msg_id);
-                            }
-                        } else {
-                            self.delete_for_me(msg_id);
-                        }
-                    }
+                    self.apply_delete_pick(msg_id, chat_id, everyone);
                 } else if cancel {
                     self.conversation.menu_choice = None;
                 }
@@ -1032,171 +1203,113 @@ MenuChoice::ListPick { .. } => {
         }
     }
 
-    /// Draws the message-info surface into the conversation's
-    /// right dock slot (the slot `draw_conversation` reserves;
-    /// `draw_dock_content` routes here while an info target
-    /// stands). The anatomy is the native one: the message
-    /// preview at the top, then the per-person receipt
-    /// sections the receipt log supports. Sections derive
-    /// from `derive_info_sections`: a person row exists only
-    /// for a receipt entry that named its actor (or, in a
-    /// direct chat, the chat's one other person); actor-less
-    /// group receipts stay aggregate status lines, never
-    /// invented people.
-    /// Opens the message-info dock for a message: the dock
-    /// slot is taken over (the profile dock and the in-chat
-    /// search yield it, the same handover the search panel
-    /// performs) and the content latch is armed so the
-    /// closing glide keeps rendering this surface.
+    /// Opens the message-info popup for a message. The
+    /// popup is its own surface: it never takes the dock
+    /// slot (owner ruling, 7 Dec 2026: the info is minimal
+    /// and does not belong in the profile drawer), so the
+    /// profile dock and the in-chat search keep whatever
+    /// state they hold.
     pub(crate) fn open_message_info(&mut self, msg_id: u64) {
         self.conversation.message_info_id = Some(msg_id);
-        self.conversation.message_info_latch = Some(msg_id);
-        self.panels.profile_open = false;
-        self.close_chat_search();
     }
 
-    pub(crate) fn draw_message_info_dock(&mut self, ui: &mut egui::Ui, exiting: bool) {
+    /// Draws the message-info popup: a centred dialog over
+    /// the modal backdrop, the surface WA Web presents
+    /// Message info on. The anatomy is the native one: the
+    /// message itself at the top (a mini bubble carrying its
+    /// text and time), then the per-person receipt sections
+    /// the receipt log supports. Sections derive from
+    /// `derive_info_sections`: a person row exists only for
+    /// a receipt entry that named its actor (or, in a direct
+    /// chat, the chat's one other person); actor-less group
+    /// receipts stay aggregate status lines, never invented
+    /// people. Escape, the header X, or a click on the
+    /// backdrop closes it.
+    pub(crate) fn draw_message_info(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
-        let Some(msg_id) =
-            self.conversation.message_info_id.or(self.conversation.message_info_latch)
+        // Snapshot the message while the popup is open: the
+        // phase machine keeps drawing through the exit after
+        // the id clears, and by then the id alone no longer
+        // says which message the info was for.
+        if let Some(msg_id) = self.conversation.message_info_id {
+            if let Some(msg) =
+                self.conversation.conversation.iter().find(|m| m.id == msg_id).cloned()
+            {
+                ctx.data_mut(|d| d.insert_temp(egui::Id::unique("message_info_snap"), msg));
+            } else {
+                self.conversation.message_info_id = None;
+            }
+        }
+        let Some(p) = crate::anim::modal_phase(
+            ctx,
+            "message_info",
+            self.conversation.message_info_id.is_some(),
+            self.settings.motion,
+        ) else {
+            return;
+        };
+        let exiting = self.conversation.message_info_id.is_none();
+        let Some(msg) = ctx.data(|d| d.get_temp::<Message>(egui::Id::unique("message_info_snap")))
         else {
             return;
         };
-        let Some(msg) =
-            self.conversation.conversation.iter().find(|m| m.id == msg_id).cloned()
-        else {
-            self.conversation.message_info_id = None;
-            return;
-        };
+        let msg_id = msg.id;
         let mut close = false;
-        if !exiting && ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
-        ui.horizontal(|ui| {
-            if crate::widgets::icon_button(
-                ui,
-                t,
-                crate::icons::Icon::X,
-                28.0,
-                &crate::i18n::t("common.close"),
-                None,
-            )
-            .clicked()
-                && !exiting
-            {
-                close = true;
-            }
-            ui.add_space(SP_2);
-            ui.label(
-                RichText::new(crate::i18n::t("menu.message_info"))
-                    .font(crate::theme::semibold(15.0))
-                    .color(rgb(t.text_primary)),
-            );
-        });
-        ui.add_space(SP_2);
-        // The message preview: the bubble's own summary line
-        // for the message, with its time, the way the native
-        // panel heads the info with the message itself.
-        ui.add_enabled_ui(!exiting, |ui| {
-            crate::widgets::show_scroll_area(ui, "message_info_scroll", egui::ScrollArea::vertical(), |ui| {
-                let preview = msg.preview_text();
-                ui.label(RichText::new(preview).size(13.0).color(rgb(t.text_primary)));
-                ui.label(RichText::new(msg.time.clone()).size(11.0).color(rgb(t.text_faint)));
-                ui.add_space(SP_2);
-                let entries = self.session.receipt_log.get(&msg_id).cloned().unwrap_or_default();
-                let chat = self.chatlist.chats.iter().find(|c| c.id == self.chatlist.selected_chat);
-                let kind = chat.map_or(core::model::ChatKind::Dm, |c| c.kind);
-                let peer_label = chat.map(|c| c.title.clone());
-                let known = if self.session.live.is_some() {
-                    self.known_person_names()
-                } else {
-                    std::collections::HashMap::new()
-                };
-                let sections = derive_info_sections(
-                    &entries,
-                    kind,
-                    peer_label.as_deref(),
-                    |actor| crate::live::resolve_person_label("", actor, &known).0,
-                );
-                let mut any_section = false;
-                for (key, rows, icon, color) in [
-                    ("menu.read_by", &sections.read_by, crate::icons::Icon::DoneAll, t.tick_read),
-                    ("menu.played_by", &sections.played_by, crate::icons::Icon::Play, t.text_faint),
-                    ("menu.delivered_to", &sections.delivered_to, crate::icons::Icon::DoneAll, t.text_faint),
-                ] {
-                    if rows.is_empty() {
-                        continue;
-                    }
-                    any_section = true;
-                    ui.label(
-                        RichText::new(crate::i18n::t(key))
-                            .size(12.0)
-                            .strong()
-                            .color(rgb(t.text_secondary)),
-                    );
-                    ui.add_space(SP_1);
-                    for row in rows {
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(row.label.clone()).size(13.0).color(rgb(t.text_primary)));
-                                ui.label(RichText::new(row.at.clone()).size(11.0).color(rgb(t.text_faint)));
-                            });
-                            let _ = (icon, color);
-                        });
-                        ui.add_space(SP_1);
-                    }
-                    ui.add_space(SP_2);
-                }
-                if !sections.status.is_empty() {
-                    any_section = true;
-                    for (kind, at) in &sections.status {
-                        let (icon, color, word) = match kind {
-                            backend::ReceiptKind::Sent => (crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")),
-                            backend::ReceiptKind::Delivered => (crate::icons::Icon::DoneAll, t.text_faint, crate::i18n::t("menu.status_delivered")),
-                            backend::ReceiptKind::Read | backend::ReceiptKind::ReadSelf => {
-                                (crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read"))
-                            }
-                            backend::ReceiptKind::Played | backend::ReceiptKind::PlayedSelf => {
-                                (crate::icons::Icon::Play, t.text_faint, crate::i18n::t("menu.status_played"))
-                            }
-                        };
-                        receipt_state_row(ui, t, icon, color, &format!("{word} \u{b7} {at}"));
-                    }
-                    ui.add_space(SP_1);
-                }
-                if !any_section {
-                    let state = match msg.delivery {
-                        Some(core::model::Delivery::Failed) => {
-                            Some((crate::icons::Icon::X, t.danger, crate::i18n::t("menu.status_failed")))
-                        }
-                        Some(core::model::Delivery::Sending) => {
-                            Some((crate::icons::Icon::Schedule, t.text_faint, crate::i18n::t("menu.status_sending")))
-                        }
-                        Some(core::model::Delivery::Sent) => {
-                            Some((crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")))
-                        }
-                        Some(core::model::Delivery::Delivered) => {
-                            Some((crate::icons::Icon::DoneAll, t.text_faint, crate::i18n::t("menu.status_delivered")))
-                        }
-                        Some(core::model::Delivery::Read) => {
-                            Some((crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read")))
-                        }
-                        None => None,
-                    };
-                    match state {
-                        Some((icon, color, word)) => receipt_state_row(ui, t, icon, color, &word),
-                        None => {
-                            ui.label(RichText::new("-").size(12.0).color(rgb(t.text_secondary)));
-                        }
-                    }
-                    ui.label(
-                        RichText::new(crate::i18n::t("menu.message_info_live_only"))
-                            .size(12.0)
-                            .color(rgb(t.text_faint)),
-                    );
+        egui::Area::new(egui::Id::unique("message_info_dim"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(egui::Pos2::ZERO)
+            .show(ctx, |ui| {
+                let screen = ui.ctx().content_rect();
+                let resp = ui.allocate_rect(screen, egui::Sense::click());
+                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_backdrop(t, p));
+                if resp.clicked() && !exiting {
+                    close = true;
                 }
             });
+        let entries = self.session.receipt_log.get(&msg_id).cloned().unwrap_or_default();
+        let chat = self.chatlist.chats.iter().find(|c| c.id == self.chatlist.selected_chat);
+        let kind = chat.map_or(core::model::ChatKind::Dm, |c| c.kind);
+        let peer_label = chat.map(|c| c.title.clone());
+        let known = if self.session.live.is_some() {
+            self.known_person_names()
+        } else {
+            std::collections::HashMap::new()
+        };
+        let sections = derive_info_sections(&entries, kind, peer_label.as_deref(), |actor| {
+            crate::live::resolve_person_label("", actor, &known).0
         });
+        egui::Area::new(egui::Id::unique("message_info"))
+            .pivot(Align2::CENTER_CENTER)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                if p < 0.999 {
+                    ui.set_opacity(p);
+                }
+                let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
+                show_popup(frame, t, ui, |ui| {
+                    ui.set_width(272.0);
+                    ui.add_enabled_ui(!exiting, |ui| {
+                        message_info_header(ui, t, &msg, &mut close);
+                        crate::widgets::show_scroll_area(
+                            ui,
+                            "message_info_scroll",
+                            egui::ScrollArea::vertical().max_height(300.0),
+                            |ui| {
+                                let mut any_section = false;
+                                let any_section =
+                                    message_info_receipt_sections(ui, t, &sections);
+                                if !any_section {
+                                    message_info_delivery_fallback(ui, t, &msg);
+                                }
+                            },
+                        );
+                    });
+                });
+            });
         if close {
             self.conversation.message_info_id = None;
         }
@@ -1798,11 +1911,12 @@ MenuChoice::ListPick { .. } => {
     }
 
     /// The new-chat panel's picker step: the contact search,
-    /// the New group, New contact and New community action
-    /// rows, the self-chat entry, and the merged contact list
-    /// in alphabetical sections. Clicks are reported through
-    /// the out flags and applied by the caller after the
-    /// panel has painted.
+    /// then one scroll area whose first rows are the New
+    /// group, New contact and New community action rows and
+    /// the self-chat entry, followed by the merged contact
+    /// list in alphabetical sections. Clicks are reported
+    /// through the out flags and applied by the caller after
+    /// the panel has painted.
     #[allow(clippy::too_many_arguments)]
     fn new_chat_picker_body(
         &mut self,
@@ -1831,72 +1945,38 @@ MenuChoice::ListPick { .. } => {
             lookup_username,
             retry_username_key,
         );
-        if new_chat_action_row(
-            ui,
-            t,
-            crate::icons::Icon::GroupAdd,
-            24.0,
-            &crate::i18n::t("chats.new_group"),
-        ) {
-            *open_group = true;
-        }
-        if new_chat_action_row(
-            ui,
-            t,
-            crate::icons::Icon::PersonAdd,
-            24.0,
-            &crate::i18n::t("chats.new_contact_row"),
-        ) {
-            *open_form = true;
-        }
-        // The communities trio fills its disc in the native panel: measured on
-        // the native frame, the trio's ink spans 35 px of the 58 px disc (0.60),
-        // and the vector construction spans 0.87 of its draw size, so the trio
-        // draws at 34 (ink 29.6 of the 48 pt disc, 0.62); the font glyphs draw
-        // at 24, the same 0.5-of-disc proportion the 40 pt disc carried at 20.
-        if new_chat_action_row(
-            ui,
-            t,
-            crate::icons::Icon::Communities,
-            34.0,
-            &crate::i18n::t("community.new"),
-        ) {
-            *open_community = true;
-        }
-        // A lookup in flight for a contact whose chat does not exist yet runs
-        // with the panel open; its answer (the chat opens, or the number is
-        // not on WhatsApp, or the lookup failed) lands here, above the list.
-        if self.panels.new_chat.checking.is_some() {
-            ui.add_space(SP_1);
-            crate::widgets::loading_row(
-                ui,
-                &crate::i18n::t("chats.checking_number"),
-                14.0,
-                t.text_secondary,
-            );
-        }
-        if let Some(phone) = &self.panels.new_chat.not_found {
-            ui.add_space(SP_1);
-            ui.label(
-                RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
-            );
-        }
-        if let Some(error) = &self.panels.new_chat.error {
-            ui.add_space(SP_1);
-            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-        }
-        // The self-chat entry: always present, as in the native panel. Its
-        // title is the native "@username (You)" form when the account carries
-        // a username (demo mode seeds one; the live backend model has no
-        // username field, see `App::own_username`), else the account's own
-        // name with the (You) suffix, else its own number, over the line.
+        let contacts = crate::live::filter_new_chat_contacts(
+            &self.new_chat_contacts(),
+            &self.panels.new_chat.search,
+        );
+        self.ensure_picker_abouts(&contacts);
+        // The rows' photos resolve up front, before the
+        // scroll area paints: the resolver needs the app
+        // mutably (its ensure pass starts fetches and
+        // decodes into the shared texture caches), which
+        // the paint closure cannot give it.
+        let photos: Vec<Option<egui::TextureId>> = contacts
+            .iter()
+            .map(|contact| self.new_chat_contact_photo(ui.ctx(), contact))
+            .collect();
+        // The number-lookup states the list flow paints
+        // between the action rows and the self entry,
+        // snapshotted before the area: the paint closure
+        // cannot read the app.
+        let checking = self.panels.new_chat.checking.is_some();
+        let not_found = self.panels.new_chat.not_found.clone();
+        let lookup_error = self.panels.new_chat.error.clone();
+        // The self-chat entry's title: the native "@username
+        // (You)" form when the account carries a username
+        // (demo mode seeds one; the live backend model has no
+        // username field, see `App::own_username`), else the
+        // account's own name with the (You) suffix, else its
+        // own number, over the line.
         let own_name = self.own_display_name();
         let own_username = self.own_username();
         let own_jids = self.own_jids();
         let you_suffix = crate::i18n::t("chat.you_suffix");
-        let title = if !own_username.is_empty() {
+        let self_title = if !own_username.is_empty() {
             crate::chat_list::self_chat_title("", &format!("@{own_username}"), &you_suffix)
         } else if !own_name.is_empty() {
             crate::chat_list::self_chat_title("", &own_name, &you_suffix)
@@ -1913,86 +1993,140 @@ MenuChoice::ListPick { .. } => {
             // default name for the unnamed account.
             crate::i18n::t("profile.my_default_name")
         };
-        let row = crate::widgets::list_row_std(
-            ui,
-            t,
-            ("new_chat_self", title.clone()),
-            false,
-            egui::Sense::click(),
-        );
-        crate::widgets::paint_own_avatar_new_chat(ui.painter(), row.avatar_center(), 25.0);
-        crate::widgets::paint_row_title(
-            ui,
-            &row,
-            &title,
-            crate::theme::medium(17.0),
-            rgb(t.text_primary),
-            row.rect.width() - 86.0,
-        );
-        crate::widgets::paint_row_snippet(
-            ui,
-            &row,
-            &crate::i18n::t("chats.message_yourself"),
-            egui::FontId::proportional(14.0),
-            rgb(t.text_secondary),
-            row.rect.right() - 14.0,
-        );
-        if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            *open_self = true;
+        // QA hook (--new-chat-scroll): the rig opens the
+        // picker already scrolled; applied only when the
+        // hook named an offset, so a plain run's area keeps
+        // egui's own scroll state untouched.
+        let mut area = egui::ScrollArea::vertical();
+        if self.panels.qa_new_chat_scroll > 0.0 {
+            area = area.vertical_scroll_offset(self.panels.qa_new_chat_scroll);
         }
-        let contacts = crate::live::filter_new_chat_contacts(
-            &self.new_chat_contacts(),
-            &self.panels.new_chat.search,
-        );
-        self.ensure_picker_abouts(&contacts);
-        if contacts.is_empty() {
-            ui.add_space(SP_2);
-            ui.label(
-                RichText::new(crate::i18n::t("chats.no_contacts"))
-                    .size(13.0)
-                    .color(rgb(t.text_faint)),
-            );
-            ui.add_space(SP_1);
-        } else {
-            // The rows' photos resolve up front, before the
-            // scroll area paints: the resolver needs the app
-            // mutably (its ensure pass starts fetches and
-            // decodes into the shared texture caches), which
-            // the paint closure cannot give it.
-            let photos: Vec<Option<egui::TextureId>> = contacts
-                .iter()
-                .map(|contact| self.new_chat_contact_photo(ui.ctx(), contact))
-                .collect();
-            crate::widgets::show_scroll_area_at_panel_edge(
+        crate::widgets::show_scroll_area_at_panel_edge(ui, "new_chat_contacts", area, |ui| {
+            // One scroll for the whole list: the action rows
+            // and the self-chat entry are the list's first
+            // rows, as in the native panel, so they scroll
+            // away with the contacts instead of standing over
+            // them. Only the search (and its username states)
+            // stays pinned above the area.
+            if new_chat_action_row(
                 ui,
-                "new_chat_contacts",
-                egui::ScrollArea::vertical(),
-                |ui| {
-                    // Alphabetical sections: '#' first (names
-                    // starting with a digit or symbol, including
-                    // a raw-number contact), then one section per
-                    // initial letter. The list arrives sorted by
-                    // name, so sections emerge in order.
-                    let mut section: Option<char> = None;
-                    for (contact, photo) in contacts.iter().zip(photos.iter()) {
-                        let key = new_chat_section_key(&contact.name);
-                        if section != Some(key) {
-                            section = Some(key);
-                            ui.add_space(SP_2);
-                            ui.label(
-                                RichText::new(key.to_string())
-                                    .size(13.0)
-                                    .color(rgb(t.text_secondary)),
-                            );
-                            ui.add_space(SP_1);
-                        }
-                        if new_chat_contact_row(ui, t, contact, *photo) {
-                            *picked = Some(contact.clone());
-                        }
-                    }
-                },
+                t,
+                crate::icons::Icon::GroupAdd,
+                24.0,
+                &crate::i18n::t("chats.new_group"),
+            ) {
+                *open_group = true;
+            }
+            if new_chat_action_row(
+                ui,
+                t,
+                crate::icons::Icon::PersonAdd,
+                24.0,
+                &crate::i18n::t("chats.new_contact_row"),
+            ) {
+                *open_form = true;
+            }
+            // The communities trio fills its disc in the native panel: measured on
+            // the native frame, the trio's ink spans 35 px of the 58 px disc (0.60),
+            // and the vector construction spans 0.87 of its draw size, so the trio
+            // draws at 34 (ink 29.6 of the 48 pt disc, 0.62); the font glyphs draw
+            // at 24, the same 0.5-of-disc proportion the 40 pt disc carried at 20.
+            if new_chat_action_row(
+                ui,
+                t,
+                crate::icons::Icon::Communities,
+                34.0,
+                &crate::i18n::t("community.new"),
+            ) {
+                *open_community = true;
+            }
+            // A lookup in flight for a contact whose chat does not exist yet runs
+            // with the panel open; its answer (the chat opens, or the number is
+            // not on WhatsApp, or the lookup failed) lands here, in the list
+            // flow between the action rows and the self entry.
+            if checking {
+                ui.add_space(SP_1);
+                crate::widgets::loading_row(
+                    ui,
+                    &crate::i18n::t("chats.checking_number"),
+                    14.0,
+                    t.text_secondary,
+                );
+            }
+            if let Some(phone) = &not_found {
+                ui.add_space(SP_1);
+                ui.label(
+                    RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
+                        .size(12.0)
+                        .color(rgb(t.text_secondary)),
+                );
+            }
+            if let Some(error) = &lookup_error {
+                ui.add_space(SP_1);
+                ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+            }
+            // The self-chat entry: always present, as in the
+            // native panel.
+            let row = crate::widgets::list_row_std(
+                ui,
+                t,
+                ("new_chat_self", self_title.clone()),
+                false,
+                egui::Sense::click(),
             );
-        }
+            crate::widgets::paint_own_avatar_new_chat(ui.painter(), row.avatar_center(), 25.0);
+            crate::widgets::paint_row_title(
+                ui,
+                &row,
+                &self_title,
+                crate::theme::medium(17.0),
+                rgb(t.text_primary),
+                row.rect.width() - 86.0,
+            );
+            crate::widgets::paint_row_snippet(
+                ui,
+                &row,
+                &crate::i18n::t("chats.message_yourself"),
+                egui::FontId::proportional(14.0),
+                rgb(t.text_secondary),
+                row.rect.right() - 14.0,
+            );
+            if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                *open_self = true;
+            }
+            if contacts.is_empty() {
+                ui.add_space(SP_2);
+                ui.label(
+                    RichText::new(crate::i18n::t("chats.no_contacts"))
+                        .size(13.0)
+                        .color(rgb(t.text_faint)),
+                );
+                ui.add_space(SP_1);
+            } else {
+                // Alphabetical sections: '#' first (names
+                // starting with a digit or symbol, including
+                // a raw-number contact), then one section per
+                // initial letter. The list arrives sorted by
+                // name, so sections emerge in order.
+                let mut section: Option<char> = None;
+                for (contact, photo) in contacts.iter().zip(photos.iter()) {
+                    let key = new_chat_section_key(&contact.name);
+                    if section != Some(key) {
+                        section = Some(key);
+                        ui.add_space(SP_2);
+                        ui.label(
+                            RichText::new(key.to_string())
+                                .size(13.0)
+                                .color(rgb(t.text_secondary)),
+                        );
+                        ui.add_space(SP_1);
+                    }
+                    if new_chat_contact_row(ui, t, contact, *photo) {
+                        *picked = Some(contact.clone());
+                    }
+                }
+            }
+        });
     }
 
     /// The new-chat panel's dialpad step: a number input with
@@ -2772,7 +2906,12 @@ mod tests {
         assert_eq!(app.conversation.bubble_menu, None, "the menu closed");
         assert_eq!(
             app.conversation.menu_choice,
-            Some(crate::state::MenuChoice::DeleteForms { msg_id: 4244, chat_id }),
+            Some(crate::state::MenuChoice::DeleteForms {
+                msg_id: 4244,
+                chat_id,
+                everyone: true,
+                for_me: true
+            }),
             "the choice dialog is parked"
         );
 
@@ -3142,27 +3281,38 @@ mod tests {
         );
     }
 
-    /// Opening search or the profile dock while message
-    /// info holds the dock slot clears the info id and its
-    /// latch, so the slot cannot stay trapped on message
-    /// info behind the new surface.
+    /// Opening search or the profile dock while the
+    /// message-info popup stands closes the popup, so it
+    /// cannot stay floating over the surface that took the
+    /// screen over.
     #[test]
-    fn search_and_profile_open_clear_the_message_info_latch() {
+    fn search_and_profile_open_clear_the_message_info_popup() {
         let ctx = egui::Context::default();
         let mut app = menu_app(&ctx);
         app.open_message_info(4242);
         assert_eq!(app.conversation.message_info_id, Some(4242));
-        assert_eq!(app.conversation.message_info_latch, Some(4242));
         app.open_chat_search();
         assert_eq!(app.conversation.message_info_id, None, "search clears the info id");
-        assert_eq!(app.conversation.message_info_latch, None, "search clears the info latch");
         assert!(app.conversation.chat_search.open, "the search panel is open");
 
         app.open_message_info(4242);
         app.open_profile_dock();
         assert_eq!(app.conversation.message_info_id, None, "profile clears the info id");
-        assert_eq!(app.conversation.message_info_latch, None, "profile clears the info latch");
         assert!(app.panels.profile_open, "the profile dock is open");
+    }
+
+    /// Opening message info is the popup's own act: it does
+    /// not take the dock slot over, so a profile dock that
+    /// stands open keeps standing (the popup floats over
+    /// the window and closes on its own chrome).
+    #[test]
+    fn opening_message_info_leaves_the_dock_alone() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.panels.profile_open = true;
+        app.open_message_info(4242);
+        assert_eq!(app.conversation.message_info_id, Some(4242));
+        assert!(app.panels.profile_open, "the profile dock is untouched");
     }
 
     /// The info sections derive only from identity the
@@ -3245,10 +3395,11 @@ mod tests {
         assert_eq!(sections.status.len(), 2, "channel receipts stay aggregate");
     }
 
-    /// The info dock paints the derived per-person section
-    /// for a receipt whose actor the log recorded.
+    /// The info popup paints the derived per-person section
+    /// for a receipt whose actor the log recorded, headed by
+    /// the message preview.
     #[test]
-    fn message_info_dock_paints_read_by_for_a_named_actor() {
+    fn message_info_popup_paints_read_by_for_a_named_actor() {
         let ctx = egui::Context::default();
         let mut app = menu_app(&ctx);
         let mut msg = Message::mine(4242, "see you at nine", "09:41");
@@ -3270,7 +3421,7 @@ mod tests {
             }],
         );
         app.open_message_info(4242);
-        let run_dock = |app: &mut App, time: f64| {
+        let run_popup = |app: &mut App, time: f64| {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -3279,19 +3430,12 @@ mod tests {
                 time: Some(time),
                 ..Default::default()
             };
-            let mut out = ctx.run_pass(input, |ctx| {
-                egui::Area::new(egui::Id::new("info_dock_test"))
-                    .fixed_pos(egui::Pos2::ZERO)
-                    .show(ctx, |ui| {
-                        ui.set_width(360.0);
-                        app.draw_message_info_dock(ui, false);
-                    });
-            });
+            let mut out = ctx.run_pass(input, |ctx| app.draw_message_info(ctx));
             out.textures_delta.clear();
             out
         };
-        let _ = run_dock(&mut app, 0.0);
-        let out = run_dock(&mut app, 0.05);
+        let _ = run_popup(&mut app, 0.0);
+        let out = run_popup(&mut app, 0.05);
         assert!(
             label_centre(&out, "Read by").is_some(),
             "the Read by section painted; painted texts: {:?}",
@@ -3307,7 +3451,7 @@ mod tests {
             label_centre(&out, "+6281234567890").is_some(),
             "the actor's row painted under it"
         );
-        assert!(label_centre(&out, "see you at nine").is_some(), "the message preview heads the dock");
+        assert!(label_centre(&out, "see you at nine").is_some(), "the message preview heads the popup");
     }
 
     /// Copy text is a text-message action: a media message's
@@ -3360,7 +3504,7 @@ mod tests {
         chat
     }
 
-    /// The owner's screenshot: Dexter Morgan's picker row
+    /// The owner's screenshot: Liam Walker's picker row
     /// painted his initials while the chat list behind the
     /// popup painted his portrait. The picker must resolve
     /// the same texture the chat list resolves for the same
@@ -3370,7 +3514,7 @@ mod tests {
     fn picker_rows_resolve_the_chat_list_photo() {
         let ctx = egui::Context::default();
         let mut app = picker_app(&ctx);
-        for name in ["Dexter Morgan", "David Kim"] {
+        for name in ["Liam Walker", "David Kim"] {
             let contact = picker_contact(&app, name);
             let chat = app
                 .chatlist
@@ -3501,7 +3645,7 @@ mod tests {
     }
 
     /// The painted picker itself, over the demo roster:
-    /// Dexter Morgan's row paints his portrait mesh (the
+    /// Liam Walker's row paints his portrait mesh (the
     /// chat list's texture), not the "DM" initials, David
     /// Kim's row paints no "DK" either, and a roster contact
     /// with no portrait paints the silhouette fallback.
@@ -3512,18 +3656,18 @@ mod tests {
         let extra = photo_less_chat(&app);
         app.chatlist.chats.push(extra);
         app.panels.new_chat.open = true;
-        let dexter_tex =
-            app.demo_avatar(&ctx, "Dexter Morgan").expect("Dexter has a demo portrait");
+        let liam_tex =
+            app.demo_avatar(&ctx, "Liam Walker").expect("Liam has a demo portrait");
         // The first frames size the popup area and lay the
         // scroll area out; the third paints the settled rows.
         let _ = run_new_chat(&mut app, &ctx, 0.0);
         let _ = run_new_chat(&mut app, &ctx, 0.05);
         let painted = run_new_chat(&mut app, &ctx, 0.10);
         assert!(
-            frame_photo_textures(&painted).contains(&dexter_tex),
-            "Dexter's row paints his portrait"
+            frame_photo_textures(&painted).contains(&liam_tex),
+            "Liam's row paints his portrait"
         );
-        assert!(!frame_has_text(&painted, "DM"), "no initials disc for Dexter");
+        assert!(!frame_has_text(&painted, "LW"), "no initials disc for Liam");
         assert!(!frame_has_text(&painted, "DK"), "no initials disc for David Kim");
         assert!(!frame_has_text(&painted, "AN"), "the photo-less row paints no initials");
     }

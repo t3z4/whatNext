@@ -192,16 +192,25 @@ pub(super) fn paint_link_preview(
         );
     }
     ui.add_space(crate::theme::SP_SECTION);
-    if crate::widgets::button(
-        ui,
-        t,
-        &crate::i18n::t("call.join_call"),
-        crate::widgets::Btn::Primary,
-    )
-    .clicked()
-    {
-        join = true;
-    }
+    // The preview's one action rides the standard dialog
+    // action row: a lone primary action anchors at the right
+    // edge, the placement the confirm shell gives its primary
+    // (owner triage on RIF-47: a single button follows the
+    // standard UI treatment, right side).
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("call.join_call"),
+                crate::widgets::Btn::Primary,
+            )
+            .clicked()
+            {
+                join = true;
+            }
+        });
+    });
     join
 }
 

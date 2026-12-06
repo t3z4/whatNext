@@ -866,27 +866,27 @@ fn page_header(ui: &mut egui::Ui, title: &str) {
     ui.add_space(SP_4);
 }
 
-/// Section header above a settings group: sentence case,
-/// secondary colour, at the 14 px step the reference client's
-/// settings pages use for their section lines (no all-caps
-/// labels, no eyebrows).
+/// Section header above a settings group: semibold at the
+/// 14 px step in the secondary tone, the native settings
+/// panel's section line. SP_2 of air under it binds the
+/// label to its group; the larger gap belongs above the
+/// label, where the previous group's close puts it.
 fn group_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: &str) {
-    ui.label(RichText::new(text).font(FontId::proportional(14.0)).color(rgb(t.text_secondary)));
+    ui.label(RichText::new(text).font(crate::theme::semibold(14.0)).color(rgb(t.text_secondary)));
     ui.add_space(SP_2);
 }
 
 /// One group of settings rows. The group is flat, the
-/// reference client's presentation: no card fill, no radius,
-/// no shadow; the rows sit on the page itself at the page
-/// inset, and the group closes with the section hairline
-/// (a full-width 1 px line in the border token) that
-/// separates it from the next section.
-fn settings_card(ui: &mut egui::Ui, t: core::theme::Tokens, body: impl FnOnce(&mut egui::Ui)) {
+/// reference client's presentation: no card fill, no
+/// radius, no shadow, and no hairline under it; the rows
+/// sit on the page itself at the page inset, and the
+/// group closes with air alone (SP_4 twice), so the next
+/// section label lands 32 px below the last row on every
+/// page. Call sites add no space of their own between
+/// groups: this close plus `group_label` own the rhythm.
+fn settings_card(ui: &mut egui::Ui, _t: core::theme::Tokens, body: impl FnOnce(&mut egui::Ui)) {
     body(ui);
     ui.add_space(SP_4);
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 1.0), Sense::hover());
-    ui.painter().rect_filled(rect, CornerRadius::ZERO, rgb(t.border));
     ui.add_space(SP_4);
 }
 
@@ -973,10 +973,10 @@ fn segmented(
 
 /// Break between rows inside one group: air alone, the
 /// reference client's settings rhythm (rows in a section
-/// carry no hairlines; the hairline belongs between
-/// sections, where settings_card closes the group). The
-/// compact pass (owner, 1 Dec 2026) halves the break from
-/// 16 px to 8 px.
+/// carry no hairlines, and neither do the sections
+/// themselves: settings_card closes a group with air
+/// too). The compact pass (owner, 1 Dec 2026) halves the
+/// break from 16 px to 8 px.
 fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
     divider_inset(ui, t, 0.0);
 }
@@ -1722,9 +1722,7 @@ mod tests {
         // switches must not surface them. The GIF search
         // rows went with the feature itself, so its switch
         // query must not surface anything either.
-        for (query, id) in
-            [("markdown", "export-chat"), ("stickers", "stickers"), ("gif search", "giphy")]
-        {
+        for (query, id) in [("stickers", "stickers"), ("gif search", "giphy")] {
             assert!(
                 !result_ids(query).iter().any(|(_, found)| *found == id),
                 "the removed switch must not surface for {query:?}"

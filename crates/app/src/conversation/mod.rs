@@ -6,6 +6,7 @@ pub(crate) mod anchor;
 mod composer;
 mod composer_mentions;
 mod dock_overlay;
+mod quote_jump;
 mod search_panel;
 pub(crate) mod selection;
 mod stream;
@@ -75,7 +76,7 @@ pub(crate) fn chat_search_fold(conversation: &[core::model::Message]) -> u64 {
 }
 
 use crate::bubble::{message_bubble, BubbleAction, MediaCtx};
-use crate::state::{App, Notice};
+use crate::state::App;
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_HALF};
 use core::model::{Delivery, Message};
 use core::theme::Tokens;
@@ -202,7 +203,7 @@ impl App {
                     // screenshot): Contact info, Select
                     // messages, Mute notifications,
                     // Disappearing messages, Add to favorites,
-                    // Export chat, Clear chat, Delete chat.
+                    // Clear chat, Delete chat.
                     // Select messages is the one member not
                     // drawn: this client has no message
                     // multi-select mode for it to enter, so
@@ -264,12 +265,6 @@ impl App {
                             crate::i18n::t("conversation.add_to_favorites")
                         };
                         row(ui, crate::icons::Icon::Heart, &fav_label, "favorite");
-                        row(
-                            ui,
-                            crate::icons::Icon::Download,
-                            &crate::i18n::t("common.export_chat"),
-                            "export",
-                        );
                     }
                     // The destructive rows are neutral here
                     // too (see the row note above): Clear
@@ -343,14 +338,6 @@ impl App {
                     chat_id: chat.id,
                     name: chat.title.clone(),
                 });
-                close = true;
-            }
-            Some("export") => {
-                // The native Export chat produces one
-                // archive: the ZIP export (transcript plus
-                // media) is that action; the Markdown-only
-                // export stays in the profile dock.
-                self.export_current_chat_zip();
                 close = true;
             }
             Some("disappearing") => {
@@ -464,9 +451,7 @@ impl App {
         // narrow widths the dock overlays the conversation
         // instead of taking layout space (see dock_overlay).
         let zone_rect = root.available_rect_before_wrap();
-        let dock_open = self.panels.profile_open
-            || self.conversation.chat_search.open
-            || self.conversation.message_info_id.is_some();
+        let dock_open = self.panels.profile_open || self.conversation.chat_search.open;
         let (dock_overlay, dock_target) =
             dock_overlay::dock_layout(zone_rect.width(), self.shell.single_pane, dock_open);
         self.panels.profile_dock_overlay = dock_overlay;
@@ -477,11 +462,6 @@ impl App {
             // The slot has fully closed on the search panel:
             // its content latch releases.
             self.conversation.chat_search.in_dock = false;
-        }
-        if self.conversation.message_info_id.is_none() && dock_w <= 0.5 {
-            // The slot has fully closed on the message-info
-            // dock: its content latch releases.
-            self.conversation.message_info_latch = None;
         }
         if dock_w > 0.5 && !dock_overlay {
             let panel = egui::Panel::right("profile_dock")
@@ -597,8 +577,7 @@ impl App {
                                     // buttons, and the reserved
                                     // width widens the whole
                                     // conversation column with it.
-                                    let badge_w = if chat.verified { 20.0 } else { 0.0 }
-                                        + if chat.meta_ai { 26.0 } else { 0.0 };
+                                    let badge_w = if chat.verified { 20.0 } else { 0.0 };
                                     let title_budget =
                                         (ui.available_width() - 112.0 - badge_w).max(48.0);
                                     // The header title is the
@@ -654,17 +633,6 @@ impl App {
                                                 t,
                                             );
                                         }
-                                    }
-                                    if chat.meta_ai {
-                                        let (r, _) = ui.allocate_exact_size(
-                                            Vec2::new(22.0, 14.0),
-                                            Sense::hover(),
-                                        );
-                                        crate::widgets::ai_chip(
-                                            ui.painter(),
-                                            Pos2::new(r.left(), r.center().y),
-                                            t,
-                                        );
                                     }
                                 });
                                 let typing_now = self
@@ -899,383 +867,6 @@ impl App {
     }
 }
 
-impl App {
-    /// The open conversation as an export may carry it: every
-    /// view-once message removed. The feature renderers drop
-    /// view-once photos and videos by their kind flag, but a
-    /// view-once voice note or sticker loses that flag in the
-    /// conversion to the core model (their kinds carry no such
-    /// field), so the session's view-once id set is the only
-    /// surviving record for those kinds. Filtering here, at
-    /// the one boundary both export formats read from, keeps
-    /// a view-once message out of the transcript, out of the
-    /// ZIP gather's attachment plan (so its bytes are never
-    /// fetched), and out of the manifest's message count.
-    pub(crate) fn exportable_conversation(&self) -> Vec<core::model::Message> {
-        let empty = std::collections::HashSet::new();
-        let view_once_ids = self.session.live.as_ref().map_or(&empty, |s| &s.view_once_ids);
-        exportable_messages(&self.conversation.conversation, view_once_ids)
-    }
-
-    /// Export Chat feature action: renders the open conversation to
-    /// Markdown (through the feature guard) and hands the write to
-    /// a worker thread, which writes it under `<data dir>/exports/`
-    /// and reports the outcome back through `poll_workers` as a
-    /// notice. The worker writes to a timestamped,
-    /// never-before-used name via a temp file plus rename, so a
-    /// crash mid-write cannot leave a truncated export behind.
-    pub(crate) fn export_current_chat(&mut self) {
-        if self.session.export_rx.is_some() {
-            self.shell.notice =
-                Some(Notice::info(crate::i18n::t("export.already_running").to_owned()));
-            return;
-        }
-        let chat = self.selected().clone();
-        // An export is the chat's whole history, not the
-        // mirror's retained window: page the archive in first.
-        // In demo mode there is no archive and the
-        // working copy is already the whole chat.
-        if self.session.live_mode {
-            self.page_chat_fully(chat.id);
-        }
-        let conversation = self.exportable_conversation();
-        let Some(markdown) = self.guard_feature("export-chat", |app| {
-            let _ = app;
-            export_chat::export_markdown(&chat, &conversation, &crate::state::today_string())
-        }) else {
-            return;
-        };
-        let dir = backend::data_dir().join("exports");
-        let base = export_chat::export_filename(&chat);
-        let (tx, rx) = std::sync::mpsc::channel();
-        let spawned =
-            std::thread::Builder::new().name("whatNext-export".to_owned()).spawn(move || {
-                let result = write_export_file(&dir, &base, &markdown);
-                let _ = tx.send(result);
-            });
-        match spawned {
-            Ok(_) => {
-                self.session.export_rx = Some(rx);
-                // The write runs on its worker; until its result
-                // lands in the poll, the export reads as in
-                // flight instead of as silence.
-                self.shell.notice =
-                    Some(Notice::busy(crate::i18n::t("export.exporting").to_owned()));
-            }
-            Err(e) => self.shell.notice = Some(Notice::error(format!("Export failed: {e}"))),
-        }
-    }
-
-    /// Exports the open chat as a ZIP with its media
-    /// (section 25): the same Markdown transcript, a media
-    /// folder, and a manifest that names every attachment the
-    /// export could not include and why. The plan is captured
-    /// whole here; the attachment collection then runs on the
-    /// live fetch rails (see live.rs `zip_gather_advance`), one
-    /// fetch at a time, and the writer worker finishes it.
-    /// View-once media is excluded entirely, transcript and
-    /// attachments alike, exactly as the Markdown export
-    /// excludes it.
-    pub(crate) fn export_current_chat_zip(&mut self) {
-        if self.session.export_rx.is_some()
-            || self.session.zip_export_rx.is_some()
-            || self.session.zip_gather.is_some()
-        {
-            self.shell.notice = Some(Notice::info("An export is already in progress.".to_owned()));
-            return;
-        }
-        let chat = self.selected().clone();
-        // Same whole-history rule as the Markdown export:
-        // the transcript and the manifest's message
-        // count describe the archive, not the retained window.
-        if self.session.live_mode {
-            self.page_chat_fully(chat.id);
-        }
-        let conversation = self.exportable_conversation();
-        let Some(markdown) = self.guard_feature("export-chat", |app| {
-            let _ = app;
-            export_chat::export_markdown(&chat, &conversation, &crate::state::today_string())
-        }) else {
-            return;
-        };
-        let mut items: Vec<crate::live::ZipItem> = Vec::new();
-        for msg in &conversation {
-            if msg.deleted || msg.is_view_once() {
-                continue;
-            }
-            let (kind, ext, caption) = match &msg.kind {
-                core::model::MessageKind::Image { caption, .. } => {
-                    (crate::live::ZipKind::Photo, "jpg".to_owned(), caption.clone())
-                }
-                core::model::MessageKind::Video { caption, .. } => {
-                    (crate::live::ZipKind::Video, "mp4".to_owned(), caption.clone())
-                }
-                core::model::MessageKind::Voice { .. } => {
-                    (crate::live::ZipKind::Voice, "ogg".to_owned(), String::new())
-                }
-                core::model::MessageKind::Document { name, .. } => {
-                    let ext = name
-                        .rsplit_once('.')
-                        .map(|(_, e)| e.to_ascii_lowercase())
-                        .filter(|e| !e.is_empty() && e.len() <= 8)
-                        .unwrap_or_else(|| "bin".to_owned());
-                    (crate::live::ZipKind::Document, ext, name.clone())
-                }
-                core::model::MessageKind::Sticker => {
-                    (crate::live::ZipKind::Sticker, "webp".to_owned(), String::new())
-                }
-                _ => continue,
-            };
-            let n = items.len() + 1;
-            items.push(crate::live::ZipItem {
-                msg_id: msg.id,
-                kind,
-                file_name: format!("{n:03}-{}.{ext}", kind.word()),
-                stamp: format!(
-                    "{} · {}",
-                    crate::live::day_label_display(msg.day_label()),
-                    msg.time
-                ),
-                sender: msg.sender.clone().unwrap_or_else(|| "You".to_owned()),
-                caption,
-                state: crate::live::ZipItemState::Pending,
-            });
-        }
-        let mut gather = crate::live::ZipGather {
-            chat_id: chat.id,
-            chat_title: chat.title.clone(),
-            file_base: export_chat::export_filename(&chat),
-            transcript: markdown,
-            message_count: conversation.len(),
-            items,
-            waiting: None,
-            wait_started: 0.0,
-        };
-        self.shell.notice = Some(Notice::busy("Exporting chat with media…".to_owned()));
-        if self.session.live_mode {
-            self.session.zip_gather = Some(gather);
-        } else {
-            // Demo mode has no backend and no media bytes: the
-            // export completes at once with an honest manifest.
-            for item in &mut gather.items {
-                item.state =
-                    crate::live::ZipItemState::Missing("demo data has no media bytes".to_owned());
-            }
-            self.finish_zip_export(gather);
-        }
-    }
-}
-
-/// The messages of `messages` an export may carry: a message
-/// is out when its kind flag marks it view-once (photos and
-/// videos) or when its id is in the session's view-once set
-/// (the surviving record for the kinds whose core form drops
-/// the flag: voice notes, stickers, audio files). Order and
-/// all other messages are preserved.
-fn exportable_messages(
-    messages: &[core::model::Message],
-    view_once_ids: &std::collections::HashSet<u64>,
-) -> Vec<core::model::Message> {
-    messages
-        .iter()
-        .filter(|m| !m.is_view_once() && !view_once_ids.contains(&m.id))
-        .cloned()
-        .collect()
-}
-
-/// Picks a fresh export path for `base` (e.g.
-/// "whatNext-chat-foo.md") inside `dir`: the name gains a
-/// Unix-timestamp suffix, and if that file already exists (two
-/// exports of the same chat within one second) a counter is
-/// appended until the name is free. An earlier export is never
-/// overwritten.
-fn unique_export_path(dir: &std::path::Path, base: &str, now: u64) -> std::path::PathBuf {
-    let stem = base.strip_suffix(".md").unwrap_or(base);
-    let first = dir.join(format!("{stem}-{now}.md"));
-    if !first.exists() {
-        return first;
-    }
-    let mut n = 2;
-    loop {
-        let candidate = dir.join(format!("{stem}-{now}-{n}.md"));
-        if !candidate.exists() {
-            return candidate;
-        }
-        n += 1;
-    }
-}
-
-/// Writes one export: creates the exports dir, picks a unique
-/// timestamped name, writes the Markdown to a temp file in the
-/// same directory and renames it into place, so the visible
-/// file is never a half-written export.
-fn write_export_file(
-    dir: &std::path::Path,
-    base: &str,
-    markdown: &str,
-) -> Result<std::path::PathBuf, String> {
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let path = unique_export_path(dir, base, crate::state::now_unix());
-    let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let tmp = dir.join(format!(".{file_name}.tmp"));
-    std::fs::write(&tmp, markdown).map_err(|e| e.to_string())?;
-    // An export is the full chat in plaintext: owner-only on
-    // Unix, asserted on the temp so the renamed file inherits
-    // it.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| e.to_string())?;
-    }
-    std::fs::rename(&tmp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
-    })?;
-    Ok(path)
-}
-
-/// Picks a fresh ZIP export path for `base` (the Markdown
-/// export's base name): the same unique-name discipline as
-/// [`unique_export_path`], with the `.zip` extension.
-fn unique_zip_path(dir: &std::path::Path, base: &str, now: u64) -> std::path::PathBuf {
-    let stem = base.strip_suffix(".md").unwrap_or(base);
-    let first = dir.join(format!("{stem}-{now}.zip"));
-    if !first.exists() {
-        return first;
-    }
-    let mut n = 2;
-    loop {
-        let candidate = dir.join(format!("{stem}-{now}-{n}.zip"));
-        if !candidate.exists() {
-            return candidate;
-        }
-        n += 1;
-    }
-}
-
-/// The ZIP export's manifest: the layout stated plainly, then
-/// one line per attachment, included ones by their file name
-/// and missing ones with the reason. An export that quietly
-/// dropped media would be a violation (section 25); this file
-/// is where the export accounts for every attachment.
-fn zip_manifest(gather: &crate::live::ZipGather) -> String {
-    use std::fmt::Write as _;
-    let now = i64::try_from(crate::state::now_unix()).unwrap_or(0);
-    let included = gather
-        .items
-        .iter()
-        .filter(|i| matches!(i.state, crate::live::ZipItemState::Included(_)))
-        .count();
-    let mut out = String::new();
-    let _ = writeln!(out, "Chat: {}", gather.chat_title);
-    let _ = writeln!(out, "Exported: {} {}", crate::live::fmt_day(now), crate::live::fmt_time(now));
-    let _ = writeln!(out, "Messages: {}", gather.message_count);
-    let _ = writeln!(out, "Attachments: {included} of {} included", gather.items.len());
-    let _ = writeln!(out);
-    let _ = writeln!(out, "Layout: chat.md is the transcript; media/ holds the attachments.");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "Included:");
-    for item in &gather.items {
-        if matches!(item.state, crate::live::ZipItemState::Included(_)) {
-            let caption =
-                if item.caption.is_empty() { String::new() } else { format!(": {}", item.caption) };
-            let _ = writeln!(
-                out,
-                "media/{} - {}, {}{}",
-                item.file_name, item.stamp, item.sender, caption
-            );
-        }
-    }
-    let missing: Vec<&crate::live::ZipItem> = gather
-        .items
-        .iter()
-        .filter(|i| matches!(i.state, crate::live::ZipItemState::Missing(_)))
-        .collect();
-    if !missing.is_empty() {
-        let _ = writeln!(out);
-        let _ = writeln!(out, "Not included:");
-        for item in missing {
-            if let crate::live::ZipItemState::Missing(reason) = &item.state {
-                let _ = writeln!(
-                    out,
-                    "{}, {}, {}: {}",
-                    item.stamp,
-                    item.sender,
-                    item.kind.word(),
-                    reason
-                );
-            }
-        }
-    }
-    out
-}
-
-/// Writes one ZIP export (worker side): the transcript, the
-/// gathered attachments under `media/`, and the manifest,
-/// into a temp file in the exports dir that is renamed into
-/// place owner-only, the Markdown export's discipline.
-pub(crate) fn write_zip_export(
-    dir: &std::path::Path,
-    base: &str,
-    gather: &crate::live::ZipGather,
-) -> Result<std::path::PathBuf, String> {
-    use std::io::Write as _;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let path = unique_zip_path(dir, base, crate::state::now_unix());
-    let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    // The scratch name carries the process id and a sequence:
-    // two exports of the same chat started inside one second
-    // compute the same final path, and a shared scratch file
-    // would let one writer rename the other's half away.
-    static ZIP_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seq = ZIP_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = dir.join(format!(".{file_name}.{}-{seq}.tmp", std::process::id()));
-    let result = (|| -> Result<(), String> {
-        let file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-        let mut zip = zip::ZipWriter::new(file);
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
-        zip.start_file("chat.md", options).map_err(|e| e.to_string())?;
-        zip.write_all(gather.transcript.as_bytes()).map_err(|e| e.to_string())?;
-        for item in &gather.items {
-            let crate::live::ZipItemState::Included(payload) = &item.state else {
-                continue;
-            };
-            zip.start_file(format!("media/{}", item.file_name), options)
-                .map_err(|e| e.to_string())?;
-            match payload {
-                crate::live::ZipPayload::Bytes(bytes) => {
-                    zip.write_all(bytes).map_err(|e| e.to_string())?;
-                }
-                crate::live::ZipPayload::File(source) => {
-                    let mut src = std::fs::File::open(source).map_err(|e| e.to_string())?;
-                    std::io::copy(&mut src, &mut zip).map_err(|e| e.to_string())?;
-                }
-            }
-        }
-        zip.start_file("manifest.txt", options).map_err(|e| e.to_string())?;
-        zip.write_all(zip_manifest(gather).as_bytes()).map_err(|e| e.to_string())?;
-        zip.finish().map_err(|e| e.to_string())?;
-        Ok(())
-    })();
-    if let Err(e) = result {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| e.to_string())?;
-    }
-    std::fs::rename(&tmp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
-    })?;
-    Ok(path)
-}
-
 /// The conversation header avatar. Returns true when clicked (opens the profile panel).
 fn header_avatar(
     ui: &mut egui::Ui,
@@ -1430,79 +1021,5 @@ mod tests {
             let composer_top = 900.0 - COMPOSER_LIFT - stack_h;
             assert_eq!(composer_top - button_bottom, SCROLL_BUTTON_GAP);
         }
-    }
-
-    #[test]
-    fn exportable_messages_drop_view_once_by_kind_and_by_id() {
-        use core::model::MessageKind;
-        // A view-once photo: the kind flag carries it.
-        let mut vo_photo = core::model::Message::theirs(1, "Sarah", "cap", "10:00");
-        vo_photo.kind = MessageKind::Image { caption: "cap".to_owned(), view_once: true };
-        // A view-once voice note and sticker: their core
-        // kinds carry no flag, so only the session's id set
-        // still knows.
-        let mut vo_voice = core::model::Message::theirs(2, "Sarah", "Voice message", "10:01");
-        vo_voice.kind = MessageKind::Voice { secs: 9, waveform: Vec::new() };
-        let mut vo_sticker = core::model::Message::theirs(3, "Sarah", "Sticker", "10:02");
-        vo_sticker.kind = MessageKind::Sticker;
-        // Ordinary messages of the same kinds stay.
-        let mut voice = core::model::Message::theirs(4, "Sarah", "Voice message", "10:03");
-        voice.kind = MessageKind::Voice { secs: 5, waveform: Vec::new() };
-        let text = core::model::Message::theirs(5, "Sarah", "see you at eight", "10:04");
-        let messages = vec![vo_photo, vo_voice, vo_sticker, voice, text];
-        let ids: std::collections::HashSet<u64> = [2, 3].into_iter().collect();
-        let kept = exportable_messages(&messages, &ids);
-        let kept_ids: Vec<u64> = kept.iter().map(|m| m.id).collect();
-        assert_eq!(kept_ids, [4, 5], "only the ordinary voice note and the text survive");
-        // And the rendered export of the kept set carries no
-        // trace of the view-once messages.
-        let chats = core::model::demo_chats();
-        let md = export_chat::export_markdown(&chats[0], &kept, "2026-11-14");
-        assert!(md.contains("2 messages"), "{md}");
-        assert!(!md.contains("10:01") && !md.contains("10:02"), "{md}");
-    }
-
-    fn export_test_dir(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(name);
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
-    }
-
-    #[test]
-    fn export_paths_are_timestamped_and_never_reused() {
-        // A second export of the same chat
-        // must not overwrite the first.
-        let dir = export_test_dir("whatNext-export-path-test");
-        std::fs::create_dir_all(&dir).unwrap();
-        let first = unique_export_path(&dir, "whatNext-chat-foo.md", 1_700_000_000);
-        assert_eq!(
-            first.file_name().unwrap().to_string_lossy(),
-            "whatNext-chat-foo-1700000000.md"
-        );
-        // The name is only taken once the file exists; a second
-        // export within the same second must move on to a
-        // counter suffix instead of reusing it.
-        std::fs::write(&first, "one").unwrap();
-        let second = unique_export_path(&dir, "whatNext-chat-foo.md", 1_700_000_000);
-        assert_eq!(
-            second.file_name().unwrap().to_string_lossy(),
-            "whatNext-chat-foo-1700000000-2.md"
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn write_export_file_lands_the_full_markdown() {
-        let dir = export_test_dir("whatNext-export-write-test");
-        let path = write_export_file(&dir, "whatNext-chat-foo.md", "# Chat\nhello").unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# Chat\nhello");
-        // The temp file was renamed into place, not left behind.
-        let leftovers: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .flatten()
-            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
-            .collect();
-        assert!(leftovers.is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

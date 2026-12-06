@@ -95,9 +95,6 @@ pub(crate) struct ProfileIntents {
     /// An audio/video action was clicked: whatNext has no calls
     /// surface yet, so the shell answers with a notice.
     pub start_call: bool,
-    /// The export action cell was clicked (user variant, when the
-    /// export feature is on).
-    pub export: bool,
     /// A "Media, links and docs" row was clicked: open the
     /// gallery on this section (section 25).
     pub gallery: Option<crate::state::GallerySection>,

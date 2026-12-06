@@ -31,8 +31,8 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--row-menu", "--reaction-picker", "--message-info", "--message-menu", "--new-chat", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
-    "--lock-create", "--lock-create-mismatch", "--confirm",
+    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
+    "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
@@ -40,6 +40,7 @@ flags = [
     "--catalog", "--gallery", "--media-hub", "--media-hub-search",
     "--media-hub-select", "--picker", "--sticker-pack", "--stage", "--editor",
     "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
+    "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
     "--status-privacy-page", "--status-privacy-picker", "--tab",
 ]
@@ -73,6 +74,13 @@ args = ["--screen", "chats", "--row-menu"]
 notes = "The first demo chat's row context menu staged open by the --row-menu QA hook (the rig cannot right-click): the native S7 set in order, text-only rows, Clear and Delete in red."
 
 [[scenario]]
+name = "chats-list-menu"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--list-menu"]
+notes = "The chat list's kebab menu staged open by the --list-menu QA hook (the rig cannot click the kebab): the native list menu rows in order."
+
+[[scenario]]
 name = "chats-light"
 group = "chatlist"
 mode = "demo"
@@ -99,6 +107,22 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "3"]
 notes = "The open conversation located at its third message (the search-jump locate)."
+
+[[scenario]]
+name = "conversation-media-quote"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "24"]
+notes = "The open conversation located at its 24th message (id 127, David's reply quoting Ava's photo), with the video quote (id 128) just below it: the media-quote thumbnails in frame."
+
+[[scenario]]
+name = "fake-media-quote"
+group = "conversation"
+mode = "fake"
+args = ["--screen", "chats", "--select-chat", "1850788331805432543", "--scroll-to", "16"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The fake backend's Sarah DM located at its 16th message (fake-photo-quote-1, the reply quoting the fake-photo-1 photo), with the video quote (fake-video-quote-1) just below it: the fake media-quote thumbnails in frame."
 
 [[scenario]]
 name = "conversation-draft"
@@ -154,14 +178,21 @@ name = "confirm-report-spam"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--confirm", "report"]
-notes = "The shared confirmation dialog in its non-destructive form: Report spam for the first demo chat, accent confirm button over the tinted backdrop."
+notes = "The shared confirmation dialog in its non-destructive form: Report this message to WhatsApp? for the first demo chat, accent confirm button over the tinted backdrop."
 
 [[scenario]]
 name = "confirm-clear-chat"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--confirm", "clear"]
-notes = "The shared confirmation dialog for Clear chat, with the keep-starred checkbox at its default OFF."
+notes = "The shared confirmation dialog for Clear messages in this chat?, with the keep-starred checkbox at its default OFF."
+
+[[scenario]]
+name = "delete-message-forms"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--delete-forms"]
+notes = "The Delete message? choice sheet over the first demo chat: Delete for everyone danger-styled, Delete for me plain, and the Cancel row; picking a form is the deletion's only confirmation step."
 
 [[scenario]]
 name = "labels-menu"
@@ -201,6 +232,13 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--new-chat"]
 notes = "The new-chat popup on its contact picker step."
+
+[[scenario]]
+name = "new-chat-scrolled"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-chat", "--new-chat-scroll", "300"]
+notes = "The new-chat picker with its list scrolled 300 px: the action rows and the self-chat entry are the list's first rows and scroll away with the contacts (RIF-141)."
 
 [[scenario]]
 name = "new-contact"
@@ -591,6 +629,34 @@ group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--help-page", "--help-sub", "whatsapp"]
 notes = "Settings > Help and feedback on the WhatsApp help sub-page."
+
+[[scenario]]
+name = "update-badge"
+group = "update"
+mode = "demo"
+args = ["--screen", "chats", "--update-badge"]
+notes = "The rail update button with its dot: a staged demo update stands (QA seed, no dialog)."
+
+[[scenario]]
+name = "update-dialog"
+group = "update"
+mode = "demo"
+args = ["--screen", "chats", "--update-available"]
+notes = "The update dialog on the staged demo offer: current and new versions, the release notes, Update now and Later."
+
+[[scenario]]
+name = "update-downloading"
+group = "update"
+mode = "demo"
+args = ["--screen", "chats", "--update-downloading"]
+notes = "The update dialog mid-download on the staged demo state: percent line and progress bar at 45 percent."
+
+[[scenario]]
+name = "update-ready"
+group = "update"
+mode = "demo"
+args = ["--screen", "chats", "--update-ready"]
+notes = "The update dialog with the staged demo update installed: Restart now and Later."
 
 [[scenario]]
 name = "privacy-last-seen"

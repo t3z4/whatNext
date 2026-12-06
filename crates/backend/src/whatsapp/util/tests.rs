@@ -775,6 +775,54 @@ fn mentions_come_from_context_info_deduped_in_wire_order() {
     assert!(mentioned_jids_of(&plain).is_empty());
 }
 
+/// The quote context rides the carrying sub-message's
+/// context info: the extractor returns the stanza ID, the
+/// participant and the quoted payload's text from a text
+/// reply and from a media reply alike, and nothing for a
+/// message whose context states no stanza ID.
+#[test]
+fn quote_context_comes_from_whichever_slot_carries_it() {
+    let mut quoted = wa::Message::default();
+    quoted.conversation = Some("the original words".to_owned());
+    let mut context = wa::ContextInfo::default();
+    context.stanza_id = Some("wamid-original".to_owned());
+    context.participant = Some("111@s.whatsapp.net".to_owned());
+    context.quoted_message = MessageField::some(quoted);
+    let mut text = wa::message::ExtendedTextMessage::default();
+    text.context_info = MessageField::some(context.clone());
+    let mut msg = wa::Message::default();
+    msg.extended_text_message = MessageField::some(text);
+    assert_eq!(
+        quoted_context_of(&msg),
+        Some((
+            Some("111@s.whatsapp.net".to_owned()),
+            Some("the original words".to_owned()),
+            "wamid-original".to_owned()
+        ))
+    );
+
+    // A captioned photo reply carries its context on the
+    // image slot, not the text slot.
+    let mut image = wa::message::ImageMessage::default();
+    image.context_info = MessageField::some(context);
+    let mut media_msg = wa::Message::default();
+    media_msg.image_message = MessageField::some(image);
+    assert_eq!(
+        quoted_context_of(&media_msg).map(|(_, _, id)| id),
+        Some("wamid-original".to_owned())
+    );
+
+    // No stanza ID, no quote: a context that only mentions
+    // is not a reply.
+    let mut mention_only = wa::ContextInfo::default();
+    mention_only.mentioned_jid = vec!["111@lid".to_owned()];
+    let mut text = wa::message::ExtendedTextMessage::default();
+    text.context_info = MessageField::some(mention_only);
+    let mut plain = wa::Message::default();
+    plain.extended_text_message = MessageField::some(text);
+    assert!(quoted_context_of(&plain).is_none());
+}
+
 /// A sticker reference is usable only complete: every field
 /// the download validation needs must be present and sized.
 #[test]

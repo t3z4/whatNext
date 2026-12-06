@@ -2,7 +2,7 @@
 //! and the answers to the contact identity commands: the
 //! public-identity fetch and the username lookup.
 
-use super::{FAKE_BIZ_JID, FAKE_DEXTER_JID, FAKE_DM_JID, FAKE_MALVO_JID};
+use super::{FAKE_BIZ_JID, FAKE_DM_JID, FAKE_ETHAN_JID, FAKE_LIAM_JID};
 use crate::{BackendEvent, EventSink, LiveChat, LiveChatKind};
 
 /// The fake's contact directory for number lookups: the numbers
@@ -20,13 +20,13 @@ pub(super) fn directory_person(digits: &str) -> Option<(&'static str, &'static s
 
 /// The fake's username directory for username lookups: the
 /// handles test mode knows, mapped to the person behind
-/// them. Sarah and Dexter are roster chats; Emma resolves
+/// them. Sarah and Liam are roster chats; Emma resolves
 /// to a chat the roster does not have yet.
 fn username_person(handle: &str) -> Option<(&'static str, &'static str)> {
     match handle {
         "sarah.miller" => Some((FAKE_DM_JID, "Sarah Miller")),
         "emma.wilson" => Some(("10000000007@s.whatsapp.net", "Emma Wilson")),
-        "dexter.morgan" => Some((FAKE_DEXTER_JID, "Dexter Morgan")),
+        "liam.walker" => Some((FAKE_LIAM_JID, "Liam Walker")),
         _ => None,
     }
 }
@@ -43,8 +43,8 @@ pub const FAKE_USERNAME_KEY: &str = "1234";
 fn username_for_jid(jid: &str) -> Option<&'static str> {
     match jid {
         FAKE_DM_JID => Some("sarah.miller"),
-        FAKE_DEXTER_JID => Some("dexter.morgan"),
-        FAKE_MALVO_JID => Some("lorne.malvo"),
+        FAKE_LIAM_JID => Some("liam.walker"),
+        FAKE_ETHAN_JID => Some("ethan.brooks"),
         _ => None,
     }
 }
@@ -70,14 +70,10 @@ pub(super) fn answer_fetch_contact_info(
         let known_dm = chat_state.get(&chat_jid).is_some_and(|c| c.kind == LiveChatKind::Dm);
         let is_business = super::business_fixture_enabled() && chat_jid == FAKE_BIZ_JID;
         let info = if known_dm || is_business {
-            let about = if chat_jid == FAKE_DEXTER_JID {
-                Some(
-                    "Blood spatter analyst, Miami Metro PD. \
-                     Out on the water most weekends."
-                        .to_owned(),
-                )
-            } else if chat_jid == FAKE_MALVO_JID {
-                Some("I help people with problems. Risk, insurance, that sort of thing.".to_owned())
+            let about = if chat_jid == FAKE_LIAM_JID {
+                Some("Out on the water most weekends. Home for Christmas.".to_owned())
+            } else if chat_jid == FAKE_ETHAN_JID {
+                Some("Back in town for the holidays.".to_owned())
             } else if is_business {
                 None
             } else {

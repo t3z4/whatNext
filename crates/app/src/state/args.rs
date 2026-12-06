@@ -64,6 +64,10 @@ pub(crate) struct Args {
     /// QA hook (--community-scroll <px>): vertical scroll offset
     /// for the community home (screenshots of its lower sections).
     pub(crate) community_scroll: f32,
+    /// QA hook (--new-chat-scroll <px>): vertical scroll offset
+    /// for the new-chat picker's contact list (screenshots of the
+    /// list at a scrolled position).
+    pub(crate) new_chat_scroll: f32,
     pub(crate) pair_code: bool,
     /// QA hook (--country-picker): open the connect form's
     /// country picker (screenshots).
@@ -136,6 +140,9 @@ pub(crate) struct Args {
     /// QA hook (--row-menu): open the first chat's row
     /// context menu over the chat list (screenshots).
     pub(crate) row_menu: bool,
+    /// QA hook (--list-menu): open the chat list's kebab
+    /// menu over the chat list (screenshots).
+    pub(crate) list_menu: bool,
     /// QA hook (--reaction-picker): open the reaction pill
     /// on the open conversation's last message (screenshots).
     pub(crate) reaction_picker: bool,
@@ -191,6 +198,12 @@ pub(crate) struct Args {
     /// QA hook (--help-sub <key>): open the Help page on
     /// one of its sub-pages (screenshots).
     pub(crate) help_sub: Option<&'static str>,
+    /// QA hook (--update-badge / --update-available /
+    /// --update-downloading / --update-ready): stage one of the
+    /// sidebar update states on the demo release (screenshots).
+    /// 0 = off, 1 = badge, 2 = offer dialog, 3 = downloading,
+    /// 4 = restart ready.
+    pub(crate) update_stage: u8,
     /// QA hook (--privacy-page <key>): open Settings >
     /// Privacy on one of its sub-pages (screenshots).
     pub(crate) privacy_page: Option<&'static str>,
@@ -228,6 +241,10 @@ pub(crate) struct Args {
     /// is the destructive variant, report the accent one,
     /// clear carries the keep-starred checkbox).
     pub(crate) confirm: Option<&'static str>,
+    /// QA hook (--delete-forms): park the DeleteForms choice
+    /// dialog over the selected chat's first own message at
+    /// startup (screenshots of the delete choice sheet).
+    pub(crate) delete_forms: bool,
     /// QA hook (--empty-communities): report no communities
     /// at all (screenshots of the Communities empty state).
     pub(crate) empty_communities: bool,
@@ -271,6 +288,7 @@ impl Args {
             settings_search: None,
             scroll_top: false,
             community_scroll: 0.0,
+            new_chat_scroll: 0.0,
             pair_code: false,
             country_picker: false,
             pair_form: false,
@@ -303,6 +321,7 @@ impl Args {
             chat_lock: false,
             header_menu: false,
             row_menu: false,
+            list_menu: false,
             reaction_picker: false,
             message_info: false,
             message_menu: false,
@@ -319,6 +338,7 @@ impl Args {
             blocked_page: false,
             help_page: false,
             help_sub: None,
+            update_stage: 0,
             privacy_page: None,
             status_privacy_page: None,
             status_privacy_picker: None,
@@ -328,6 +348,7 @@ impl Args {
             new_group_info: false,
             error_notice: false,
             info_notice: false,
+            delete_forms: false,
             confirm: None,
             empty_communities: false,
             deep_link: None,
@@ -436,6 +457,10 @@ impl Args {
                         args.help_sub = help_sub_key(v);
                     }
                 }
+                "--update-badge" => args.update_stage = 1,
+                "--update-available" => args.update_stage = 2,
+                "--update-downloading" => args.update_stage = 3,
+                "--update-ready" => args.update_stage = 4,
                 "--privacy-page" => {
                     // QA hook: open Settings > Privacy on the
                     // named sub-page (screenshots). Unknown
@@ -500,6 +525,9 @@ impl Args {
                 "--info-notice" => {
                     args.info_notice = true;
                 }
+                "--delete-forms" => {
+                    args.delete_forms = true;
+                }
                 "--confirm" => {
                     if let Some(v) = argv.get(i + 1) {
                         args.confirm = match v.as_str() {
@@ -534,6 +562,15 @@ impl Args {
                     // (screenshots of its lower sections).
                     if let Some(v) = argv.get(i + 1) {
                         args.community_scroll = v.parse().unwrap_or(0.0);
+                        i += 1;
+                    }
+                }
+                "--new-chat-scroll" => {
+                    // QA hook: open the new-chat picker with its
+                    // list scrolled (screenshots of the list at a
+                    // scrolled position).
+                    if let Some(v) = argv.get(i + 1) {
+                        args.new_chat_scroll = v.parse().unwrap_or(0.0);
                         i += 1;
                     }
                 }
@@ -656,9 +693,10 @@ impl Args {
                 "--own-business-editor" => {
                     args.own_business_editor = true;
                 }
-                "--header-menu" | "--row-menu" => {
+                "--header-menu" | "--row-menu" | "--list-menu" => {
                     args.header_menu |= argv[i] == "--header-menu";
                     args.row_menu |= argv[i] == "--row-menu";
+                    args.list_menu |= argv[i] == "--list-menu";
                 }
                 "--reaction-picker" => {
                     args.reaction_picker = true;

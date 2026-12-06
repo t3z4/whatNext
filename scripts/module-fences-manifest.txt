@@ -73,7 +73,6 @@ implapp crates/app/src/live/business.rs
 implapp crates/app/src/live/events/mod.rs
 implapp crates/app/src/live/media.rs
 implapp crates/app/src/live/profile.rs
-implapp crates/app/src/live/zip.rs
 implapp crates/app/src/lock_ui.rs
 implapp crates/app/src/motion.rs
 implapp crates/app/src/notify.rs
@@ -254,6 +253,7 @@ statefield ChatListState keep_archived
 statefield ChatListState pending_community
 statefield ChatListState pending_select_chat
 statefield ChatListState preview_sources
+statefield ChatListState qa_list_menu
 statefield ChatListState qa_scroll_to
 statefield ChatListState qa_scroll_top
 statefield ChatListState search
@@ -380,6 +380,7 @@ statefield PanelState profile_verify
 statefield PanelState profile_starred
 statefield PanelState profile_chat_lock
 statefield PanelState qa_community_scroll
+statefield PanelState qa_new_chat_scroll
 statefield PanelState settings_blocked_open
 statefield PanelState starred_memo
 statefield PanelState starred_search
@@ -419,7 +420,6 @@ statefield SessionState country_picker_open
 statefield SessionState country_search
 statefield SessionState event_batch
 statefield SessionState event_queue
-statefield SessionState export_rx
 statefield SessionState folder_unlocked
 statefield SessionState interactive_answers
 statefield SessionState live
@@ -463,8 +463,6 @@ statefield SessionState synced_sticker_favorites
 statefield SessionState typing_names
 statefield SessionState unread_live
 statefield SessionState username_lookup_in_flight
-statefield SessionState zip_export_rx
-statefield SessionState zip_gather
 bigfn crates/app/src/live/events/chat_state_routing_tests/dispatch_session_tests.rs a_crash_releases_every_in_flight_snapshot_and_latch 103
 bigfn crates/app/src/panels/starred.rs build_starred_memo 105
 

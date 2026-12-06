@@ -167,6 +167,45 @@ mod tests {
         assert!(!text_runs(&group).iter().any(|t| t == "L"));
     }
 
+    /// The shapes a placeholder paints inside its avatar slot
+    /// (a 100 pt square around the harness centre): the panel
+    /// background the harness itself paints spans the whole
+    /// frame and is not the placeholder's doing, so shape
+    /// assertions about an avatar must be scoped to its slot.
+    fn slot_shapes(shapes: &[Shape]) -> Vec<&Shape> {
+        let slot = egui::Rect::from_center_size(Pos2::new(60.0, 60.0), Vec2::splat(100.0));
+        shapes
+            .iter()
+            .filter(|s| match s {
+                Shape::Circle(c) => slot.contains(c.center),
+                Shape::Rect(r) => slot.contains_rect(r.rect),
+                Shape::Path(p) => p.points.iter().all(|pt| slot.contains(*pt)),
+                _ => false,
+            })
+            .collect()
+    }
+
+    /// The group fallback is a disc, not a square: WhatsApp
+    /// draws the group placeholder as a circle like any other
+    /// identity (the owner's WA mobile reference shows the
+    /// tinted disc with the people glyph); the rounded square
+    /// belongs to communities alone. Inside its slot the
+    /// painted group placeholder must be exactly one shape,
+    /// the disc in the pair's color, with the group glyph over
+    /// it: no rect tile and no fanned squares behind it.
+    #[test]
+    fn group_placeholder_paints_a_disc_not_a_square() {
+        let seed = 3;
+        let shapes = painted_placeholder("Lake House Christmas", true, seed, true);
+        let slot = slot_shapes(&shapes);
+        assert_eq!(slot.len(), 1, "group fallback paints exactly one shape in its slot");
+        match slot[0] {
+            Shape::Circle(c) => assert_eq!(c.fill, avatar_pair(seed).disc),
+            other => panic!("group fallback must paint a disc, painted {other:?}"),
+        }
+        assert!(text_runs(&shapes).iter().any(|t| t == "\u{f233}"));
+    }
+
     /// Paints one photo-less community tile through the real
     /// painter and collects the frame's shapes.
     fn painted_community_tile(seed: u8) -> Vec<Shape> {

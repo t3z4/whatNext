@@ -109,10 +109,10 @@ impl App {
         // (kebab, new chat), the reference client's
         // construction. The kebab carries the native
         // chat-list menu (New group, Starred messages,
-        // Select chats, Mark all as read, App lock,
-        // Log out); Select chats is the one member not
-        // drawn, because this client has no chat-list
-        // multi-select mode for it to enter. No profile
+        // Select chats, App lock, Log out); Select chats
+        // is the one member not drawn, because this
+        // client has no chat-list multi-select mode for
+        // it to enter. No profile
         // avatar here: the rail's bottom avatar is the
         // single profile entry (owner's ruling: a second
         // one above the search was redundant).
@@ -210,9 +210,6 @@ impl App {
                     // The labels entry row's own
                     // destination: the labels panel.
                     self.shell.screen = crate::state::Screen::Labels;
-                }
-                kebab::KebabPick::MarkAllRead => {
-                    crate::live::readmarks::mark_all_chats_read(self);
                 }
                 kebab::KebabPick::LockApp => {
                     if self.session.lock_code.is_some() {
@@ -443,7 +440,16 @@ impl App {
                                 .max_height(28.0)
                                 .scroll_offset(egui::Vec2::new(offset_x, 0.0))
                                 .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
+                                    // Centered at the strip's
+                                    // full height: a plain
+                                    // horizontal row sizes to
+                                    // the 20 pt interact height
+                                    // and centers that shorter
+                                    // row inside the strip,
+                                    // which drops the chips
+                                    // 4 pt under the labels
+                                    // disc at the row's end.
+                                    ui.horizontal_centered(|ui| {
                                         // The native chip set:
                                         // All, Unread, Favorites,
                                         // Groups (no Personal or
@@ -994,6 +1000,30 @@ impl App {
                     });
             }
         }
+        if self.chatlist.qa_list_menu {
+            // QA hook (--list-menu): stage the chat-list
+            // kebab menu open in an area, so the screenshot
+            // rig can capture the surface the kebab opens
+            // (the rig cannot click it). The body is the
+            // kebab menu's own, drawn through the same
+            // helper the popup uses; a pick here goes
+            // nowhere, the staging is for capture only.
+            egui::Area::new(egui::Id::unique("qa_list_menu"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(Pos2::new(272.0, 92.0))
+                .show(ui.ctx(), |ui| {
+                    crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL)
+                        .show(ui, |ui| {
+                            ui.set_width(220.0);
+                            let _ = kebab::list_kebab_menu(
+                                ui,
+                                t,
+                                self.session.lock_code.is_some(),
+                                matches!(self.panels.business.own_profile, Some(Some(_))),
+                            );
+                        });
+                });
+        }
         if let Some((id, pick)) = row_action.get() {
             match pick {
                 RowPick::ViewProfile => {
@@ -1016,23 +1046,6 @@ impl App {
                         }
                         self.panels.profile_open = true;
                     }
-                }
-                RowPick::ExportMarkdown => {
-                    // Both exporters read the open conversation
-                    // (see export_current_chat): open this chat
-                    // first when it is not the selected one, so
-                    // the export carries this chat, not whichever
-                    // chat happened to be open.
-                    if id != self.chatlist.selected_chat {
-                        self.select_chat_now(id);
-                    }
-                    self.export_current_chat();
-                }
-                RowPick::ExportZip => {
-                    if id != self.chatlist.selected_chat {
-                        self.select_chat_now(id);
-                    }
-                    self.export_current_chat_zip();
                 }
                 RowPick::SetLocked(target_locked) => {
                     self.request_lock_chat(id, target_locked);
@@ -1172,14 +1185,6 @@ fn row_context_menu(
     if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("conversation.view_profile")).clicked()
     {
         row_action.set(Some((chat.id, RowPick::ViewProfile)));
-        ui.close();
-    }
-    if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("chat.export_markdown")).clicked() {
-        row_action.set(Some((chat.id, RowPick::ExportMarkdown)));
-        ui.close();
-    }
-    if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("chat.export_zip")).clicked() {
-        row_action.set(Some((chat.id, RowPick::ExportZip)));
         ui.close();
     }
     let pin_label = if chat.pinned {
@@ -2171,5 +2176,112 @@ mod hit_date_tests {
         let yesterday = hit_date(now - 86_400);
         assert_eq!(today, crate::live::fmt_time(now), "today's hit shows its clock");
         assert_eq!(yesterday, "Yesterday");
+    }
+}
+
+#[cfg(test)]
+mod meta_ai_row_tests {
+    use crate::state::Args;
+    use core::model::ChatKind;
+
+    fn app_with_meta_ai(verified: bool) -> (crate::state::App, egui::Context) {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(Args::for_test(), &ctx);
+        app.session.live = None;
+        app.session.live_mode = false;
+        let mut chats = core::model::demo_chats();
+        for chat in &mut chats {
+            chat.messages = core::model::demo_messages_for(chat.id);
+        }
+        let mut meta_ai = core::model::demo_announcement_chat();
+        meta_ai.id = 9901;
+        meta_ai.kind = ChatKind::Dm;
+        meta_ai.title = "Meta AI".to_owned();
+        meta_ai.subtitle = String::new();
+        meta_ai.preview = "Ask me anything".to_owned();
+        meta_ai.preview_sender = None;
+        meta_ai.community = None;
+        meta_ai.unread = 0;
+        meta_ai.verified = verified;
+        meta_ai.meta_ai = true;
+        chats.insert(0, meta_ai);
+        app.chatlist.chats = chats;
+        (app, ctx)
+    }
+
+    /// Drives the chat list panel for a few frames and
+    /// returns the last frame's painted texts.
+    fn drive_chat_list(app: &mut crate::state::App, ctx: &egui::Context) -> Vec<String> {
+        let mut time = 0.0f64;
+        let mut shapes = Vec::new();
+        for _ in 0..3 {
+            time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(1180.0, 760.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ctx| {
+                let mut root = egui::Ui::new(
+                    ctx.clone(),
+                    egui::Id::unique("meta_ai_row_test_root"),
+                    egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(1180.0, 760.0),
+                    )),
+                );
+                app.draw_chat_list(&mut root);
+            });
+            out.textures_delta.clear();
+            shapes = out.shapes;
+        }
+        shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Owner triage on RIF-40: the Meta AI row must not
+    /// wear the "AI" chip (original WhatsApp shows no such
+    /// badge next to the assistant's name); the name itself
+    /// and the verified badge are the native treatment and
+    /// stay. The chip was its own text shape reading exactly
+    /// "AI", so the painted texts pin its absence, and the
+    /// verified badge is counted differentially through its
+    /// check glyph (read ticks elsewhere in the list paint
+    /// the same glyph in both runs and cancel out).
+    #[test]
+    fn meta_ai_row_paints_no_ai_chip_but_keeps_the_verified_badge() {
+        let (mut app, ctx) = app_with_meta_ai(true);
+        let painted = drive_chat_list(&mut app, &ctx);
+        assert!(
+            painted.iter().any(|text| text == "Meta AI"),
+            "the assistant's row paints its name: {painted:?}"
+        );
+        assert!(
+            !painted.iter().any(|text| text.trim() == "AI"),
+            "no standalone AI chip text paints next to the name: {painted:?}"
+        );
+        let check = crate::icons::glyph(crate::icons::Icon::Check);
+        let with_badge = painted
+            .iter()
+            .filter(|text| text.contains(check))
+            .count();
+        let (mut plain_app, plain_ctx) = app_with_meta_ai(false);
+        let without_badge = drive_chat_list(&mut plain_app, &plain_ctx)
+            .iter()
+            .filter(|text| text.contains(check))
+            .count();
+        assert!(
+            with_badge > without_badge,
+            "the verified badge still paints for the assistant ({with_badge} vs {without_badge})"
+        );
     }
 }

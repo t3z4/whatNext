@@ -209,6 +209,7 @@ impl App {
                 header_menu_open: args.header_menu,
                 labels_menu_open: args.labels_menu,
                 qa_row_menu: args.row_menu,
+                qa_list_menu: args.list_menu,
             },
             conversation: ConversationState {
                 conversation,
@@ -294,7 +295,6 @@ impl App {
                     sticker_pack_arg: args.sticker_pack,
                 },
                 message_info_id: None,
-                message_info_latch: None,
                 reaction_picker_id: None,
                 reaction_picker_anchor: None,
                 reaction_picker_expanded: false,
@@ -359,6 +359,7 @@ impl App {
                     clock_anchor: None,
                 },
                 qa_community_scroll: args.community_scroll,
+                qa_new_chat_scroll: args.new_chat_scroll,
                 groups: GroupsState {
                     live_members: std::collections::HashMap::new(),
                     own_admin: std::collections::HashMap::new(),
@@ -549,8 +550,6 @@ impl App {
                 lock_form_error: None,
                 synced_sticker_favorites: std::collections::HashSet::new(),
                 synced_recent_sticker_removals: std::collections::HashMap::new(),
-                zip_gather: None,
-                zip_export_rx: None,
                 session_communities: Vec::new(),
                 participating_communities: Vec::new(),
                 participating_loaded: false,
@@ -565,7 +564,6 @@ impl App {
                 pending_notifications: Vec::new(),
                 event_queue: std::collections::VecDeque::new(),
                 event_batch: crate::live::EventBatch::default(),
-                export_rx: None,
             },
             services: Services {
                 egui_ctx: Some(egui_ctx.clone()),
@@ -586,6 +584,8 @@ impl App {
                     manual: false,
                     startup_done: false,
                     target: None,
+                    dialog_open: false,
+                    progress: None,
                 },
             },
             media: MediaState {
@@ -723,6 +723,24 @@ impl App {
                 });
             }
         }
+        if args.delete_forms {
+            // QA hook: park the DeleteForms choice dialog over
+            // the selected chat's first own message, so the rig
+            // can capture the delete choice sheet (both forms,
+            // only the everyone form danger-styled) without
+            // clicking through the bubble menu.
+            let chat_id = app.chatlist.selected_chat;
+            if let Some(msg) =
+                app.conversation.conversation.iter().find(|m| m.sender.is_none()).map(|m| m.id)
+            {
+                app.conversation.menu_choice = Some(crate::state::MenuChoice::DeleteForms {
+                    msg_id: msg,
+                    chat_id,
+                    everyone: true,
+                    for_me: true,
+                });
+            }
+        }
         if let Some(query) = &args.search {
             // QA hook: seed the chat list's search field.
             app.chatlist.search = query.clone();
@@ -753,7 +771,7 @@ impl App {
             }
         }
         if args.message_info {
-            // QA hook: open the message-info dock on the open
+            // QA hook: open the message-info popup on the open
             // conversation's last own message (the only kind
             // the info surface is offered for).
             if let Some(msg) =
@@ -790,6 +808,12 @@ impl App {
             app.settings.settings_tab = "Help";
             app.shell.settings_dest_open = true;
             app.shell.settings_page_open = true;
+        }
+        if args.update_stage > 0 {
+            // QA hook: stage one of the sidebar update states
+            // (badge, offer dialog, download progress, restart
+            // ready) on the demo release.
+            app.seed_qa_update(args.update_stage);
         }
         if args.disappearing {
             // QA hook: open the profile dock on the

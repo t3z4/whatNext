@@ -19,7 +19,6 @@
 "common.mute" = "Mute"
 "common.unmute" = "Unmute"
 "common.unblock" = "Unblock"
-"common.export_chat" = "Export chat"
 "common.back" = "Back"
 "presence.online" = "online"
 "presence.last_seen_today" = "last seen today at {time}"

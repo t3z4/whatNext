@@ -1636,27 +1636,27 @@ mod tests {
     fn forward_picker_paints_a_dm_targets_portrait() {
         let ctx = egui::Context::default();
         let mut app = picker_app(&ctx);
-        let dexter = app
+        let liam = app
             .chatlist
             .chats
             .iter()
-            .find(|c| c.title == "Dexter Morgan")
-            .expect("the demo set carries Dexter")
+            .find(|c| c.title == "Liam Walker")
+            .expect("the demo set carries Liam")
             .clone();
         let portrait = app
-            .chat_avatar_photo(&ctx, &dexter)
+            .chat_avatar_photo(&ctx, &liam)
             .expect("control: the funnel resolves the portrait the chat list paints");
         app.conversation.forward_from = Some(9001);
         // The first frame only sizes the popup area; the rows
         // are readable on the second.
         let _ = run_picker(&mut app, &ctx, 0.0);
         let painted = run_picker(&mut app, &ctx, 0.05);
-        assert!(paints_text(&painted, "Dexter Morgan"), "control: the picker painted its rows");
+        assert!(paints_text(&painted, "Liam Walker"), "control: the picker painted its rows");
         assert!(
             paints_texture(&painted, portrait),
             "the DM row wears the portrait, not the initials disc"
         );
-        assert!(!paints_text(&painted, "DM"), "no initials disc for a contact with a photo");
+        assert!(!paints_text(&painted, "LW"), "no initials disc for a contact with a photo");
     }
 
     /// The forward picker's group and channel rows in a live
@@ -1734,8 +1734,8 @@ mod tests {
                 chat.title
             );
         }
-        let dexter = chats.iter().find(|c| c.title == "Dexter Morgan").expect("demo DM");
-        assert!(photos.contains_key(&dexter.id), "a DM portrait resolves in demo mode");
+        let liam = chats.iter().find(|c| c.title == "Liam Walker").expect("demo DM");
+        assert!(photos.contains_key(&liam.id), "a DM portrait resolves in demo mode");
         let group =
             chats.iter().find(|c| c.kind == core::model::ChatKind::Group).expect("demo group");
         assert!(!photos.contains_key(&group.id), "demo groups have no photo to resolve");

@@ -296,36 +296,23 @@ pub fn paint_own_avatar_new_chat(painter: &egui::Painter, center: Pos2, radius: 
 }
 
 /// The group default avatar: the group glyph in the identity's
-/// tint pair inside a rounded square, with two plainer gray
-/// squares fanned behind its left edge, WhatsApp's stacked
-/// group tile. The square sits a little inside the disc
-/// footprint the surfaces allocate, the way WhatsApp's tile
-/// sits inside its row's avatar slot.
+/// tint pair on a disc, the same construction as every other
+/// identity fallback in the app. WhatsApp draws the group
+/// placeholder as a circle like any contact (the owner's WA
+/// mobile reference shows the plain tinted disc with the
+/// people glyph); the rounded square belongs to communities
+/// alone (`paint_community_tile`, the composite's community
+/// element). This painter used to draw a rounded square with
+/// two plainer squares fanned behind it, which put a
+/// community-shaped tile on every group surface.
 pub fn paint_group_avatar(painter: &egui::Painter, center: Pos2, radius: f32, seed: u8) {
     let pair = painter_pair(painter, seed);
-    let side = radius * 1.9;
-    let corner = side * 0.22;
-    // The stacked edge: two gray squares behind the tile, each
-    // stepped further left and tipped a little further than the
-    // one in front of it.
-    for (step, angle, shade) in [
-        (0.14, -0.10, Color32::from_rgb(0x46, 0x4F, 0x54)),
-        (0.07, -0.05, Color32::from_rgb(0x5E, 0x67, 0x6D)),
-    ] {
-        let c = center + Vec2::new(-side * step, 0.0);
-        painter.add(egui::Shape::convex_polygon(
-            rounded_square_points(c, side, corner, angle),
-            shade,
-            Stroke::NONE,
-        ));
-    }
-    let rect = egui::Rect::from_center_size(center, Vec2::splat(side));
-    painter.rect_filled(rect, CornerRadius::same(corner.round() as u8), pair.disc);
+    painter.circle_filled(center, radius, pair.disc);
     crate::icons::draw(
         painter,
         crate::icons::Icon::Group,
         center,
-        side * 0.58,
+        radius * 1.16,
         pair.glyph,
         pair.disc,
     );
@@ -388,35 +375,6 @@ pub fn paint_community_tile(
             );
         }
     }
-}
-
-/// The corner points of a rounded square of `side` centred at
-/// `center`, its corners arcs of `corner`, the whole square
-/// rotated by `angle` around the centre. Twenty points, five
-/// per corner arc, the straight sides implied between one arc's
-/// end and the next arc's start; a rounded square is convex, so
-/// the polygon fill is exact.
-fn rounded_square_points(center: Pos2, side: f32, corner: f32, angle: f32) -> Vec<Pos2> {
-    let h = side / 2.0;
-    let inner = h - corner;
-    let (sin, cos) = angle.sin_cos();
-    // Arc centres in local space (egui's y axis points down),
-    // walked clockwise from the top right.
-    let arcs = [
-        (inner, -inner, -std::f32::consts::FRAC_PI_2),
-        (inner, inner, 0.0),
-        (-inner, inner, std::f32::consts::FRAC_PI_2),
-        (-inner, -inner, std::f32::consts::PI),
-    ];
-    let mut pts = Vec::with_capacity(20);
-    for (cx, cy, start) in arcs {
-        for s in 0..=4 {
-            let a = start + (s as f32 / 4.0) * std::f32::consts::FRAC_PI_2;
-            let (lx, ly) = (cx + corner * a.cos(), cy + corner * a.sin());
-            pts.push(center + Vec2::new(lx * cos - ly * sin, lx * sin + ly * cos));
-        }
-    }
-    pts
 }
 
 /// The fallback avatar for AI chats (Meta AI) while no
@@ -709,27 +667,6 @@ pub fn verified_badge(painter: &egui::Painter, center: Pos2, radius: f32, t: Tok
         Color32::WHITE,
         rgb(t.badge_bg),
     );
-}
-
-/// A small "AI" chip (used next to Meta AI's name).
-pub fn ai_chip(painter: &egui::Painter, left_center: Pos2, t: Tokens) -> f32 {
-    let rect = egui::Rect::from_min_size(
-        Pos2::new(left_center.x, left_center.y - 7.0),
-        Vec2::new(22.0, 14.0),
-    );
-    painter.rect_filled(
-        rect,
-        CornerRadius::same((rect.height() / 2.0).round() as u8),
-        rgb(t.accent),
-    );
-    painter.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        "AI",
-        FontId::proportional(10.0),
-        rgb(t.bg_panel),
-    );
-    22.0
 }
 
 /// The sender-name palette for the scheme: six colors chosen

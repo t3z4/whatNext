@@ -198,7 +198,6 @@ dependencies = [
  "eframe",
  "egui",
  "epaint",
- "export-chat",
  "image",
  "ksni",
  "latex-rust",
@@ -234,7 +233,6 @@ dependencies = [
  "winreg",
  "winresource",
  "zbus 4.4.0",
- "zip",
 ]
 
 [[package]]
@@ -2267,13 +2265,6 @@ checksum = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93"
 dependencies = [
  "event-listener",
  "pin-project-lite",
-]
-
-[[package]]
-name = "export-chat"
-version = "0.3.0"
-dependencies = [
- "core",
 ]
 
 [[package]]

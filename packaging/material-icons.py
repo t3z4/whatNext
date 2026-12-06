@@ -163,6 +163,7 @@ WANTED = [
     ("ArrowBack", ["arrow_back"]),
     ("AtSign", ["alternate_email"]),
     ("AddPhoto", ["add_a_photo"]),
+    ("Update", ["update"]),
 ]
 
 # Variable font axes pinned for the Rounded route; the two

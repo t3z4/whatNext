@@ -436,6 +436,16 @@ pub struct Message {
     pub quoted_sender: Option<String>,
     /// Short quoted excerpt, if any.
     pub quoted_body: Option<String>,
+    /// ID of the message this one quotes, when the source
+    /// carried the quote's identity (the wire's stanza ID,
+    /// resolved to this chat's message ID space): the quote
+    /// block's jump target. `None` for quotes filed before
+    /// the identity was carried and for quotes whose source
+    /// stated none; the jump then falls back to matching the
+    /// excerpt against the chat's messages. Older archives
+    /// carry no field and default to `None`.
+    #[serde(default)]
+    pub quoted_id: Option<u64>,
     /// (emoji, count) reaction summary.
     pub reactions: Vec<(String, u32)>,
     /// Whether this message was edited.
@@ -498,6 +508,7 @@ impl Message {
             delivery: Some(Delivery::Read),
             quoted_sender: None,
             quoted_body: None,
+            quoted_id: None,
             reactions: Vec::new(),
             edited: false,
             deleted: false,
@@ -531,6 +542,7 @@ impl Message {
             delivery: None,
             quoted_sender: None,
             quoted_body: None,
+            quoted_id: None,
             reactions: Vec::new(),
             edited: false,
             deleted: false,
@@ -1055,27 +1067,27 @@ pub fn demo_account() -> DemoAccount {
 /// Builds the deterministic demo dataset.
 ///
 /// Same input, same output, every run: screenshot reviews and tests rely
-/// on this. Names are generic on purpose, with two easter-egg
-/// exceptions at the head of the list: Dexter Morgan and
-/// Lorne Malvo, a Miami blood spatter analyst and a drifter
-/// who solves problems, whose threads carry the dataset's
-/// Christmas and World Cup references.
+/// on this. The people are ordinary on purpose: friends, family and
+/// neighbours chatting through December about holiday plans, trips
+/// home, the year-end sales and the weather. Two threads are a little
+/// meta: in one DM and one group, people talk about whatNext itself,
+/// the client they are chatting from.
 #[must_use]
 pub fn demo_chats() -> Vec<Chat> {
     let mut chats = vec![
         dm(
             13,
-            "Dexter Morgan",
+            "Liam Walker",
             "online",
-            "If your Christmas plans fall through, there is a seat on the boat on the 26th. Sunrise, no tinsel.",
+            "If your Christmas plans fall through, there is always a seat at our table on the 25th",
             "18:24",
             1,
         ),
         dm(
             17,
-            "Lorne Malvo",
+            "Ethan Brooks",
             "last seen today at 18:20",
-            "That is a promise, by the way. I always keep the small ones.",
+            "Also, caved and bought the headphones in the holiday sale. Zero regrets so far",
             "18:20",
             2,
         ),
@@ -1124,13 +1136,13 @@ pub fn demo_chats() -> Vec<Chat> {
             "Maple Street Neighbors",
             "Ava, David, Emma, Mike",
             "Ava",
-            "The fence repair is done, just needs painting",
+            "Made a little poll in whatNext for the food list, so we don't end up with five potato salads again",
             "14:15",
             0,
             0,
             false,
         ),
-        dm(7, "Emma Wilson", "online", "yesterday's hike", "12:51", 1),
+        dm(7, "Emma Wilson", "online", "the christmas market last night", "12:51", 1),
         group(
             8,
             "Downtown Book Club",
@@ -1343,6 +1355,7 @@ pub fn demo_conversation() -> Vec<Message> {
             delivery: None,
             quoted_sender: None,
             quoted_body: None,
+            quoted_id: None,
             reactions: Vec::new(),
             edited: false,
             deleted: false,
@@ -1373,6 +1386,7 @@ pub fn demo_conversation() -> Vec<Message> {
         Message {
             quoted_sender: Some("Sarah".to_owned()),
             quoted_body: Some("the plan so far is in the pinned post".to_owned()),
+            quoted_id: Some(101),
             ..Message::theirs(
                 105,
                 "David",
@@ -1515,6 +1529,34 @@ pub fn demo_conversation() -> Vec<Message> {
             },
             ..Message::theirs(126, "Sarah", "", "18:08")
         },
+        Message {
+            // A reply quoting Ava's album photo: the quote
+            // block carries the photo's thumbnail, the media
+            // quote fixture the rig pairs capture.
+            quoted_sender: Some("Ava".to_owned()),
+            quoted_body: Some("Last Christmas at grandma's".to_owned()),
+            quoted_id: Some(108),
+            ..Message::theirs(
+                127,
+                "David",
+                "That photo is the one for the card, it has everyone in it",
+                "18:09",
+            )
+        },
+        Message {
+            // A reply quoting Sarah's video: its quote block
+            // carries the video's thumbnail with the play
+            // glyph, beside the photo quote above.
+            quoted_sender: Some("Sarah".to_owned()),
+            quoted_body: Some("The dock at golden hour, same spot next week".to_owned()),
+            quoted_id: Some(121),
+            ..Message::theirs(
+                128,
+                "Emma",
+                "And that dock clip is the exact light we want next week",
+                "18:09",
+            )
+        },
         Message::mine(113, "bet, *I've booked* the van, we're so ready", "18:09"),
         Message::mine(115, "I'll bring the printed gift tags too", "18:10"),
         Message::theirs(
@@ -1566,7 +1608,7 @@ pub fn demo_messages_for(chat_id: u64) -> Vec<Message> {
             ),
         ],
         3 => vec![
-            Message::theirs(3001, "Alex", "Are we still on for the park session tomorrow?", "16:58"),
+            Message::theirs(3001, "Alex", "Are we still on for tomorrow? Last session before the holiday break, right?", "16:58"),
             Message::mine(3002, "Yes, at 9", "17:02"),
             // A link embed in the small (thumbnail) variant;
             // chat 1 carries the wide variant. Demo data for
@@ -1597,7 +1639,7 @@ pub fn demo_messages_for(chat_id: u64) -> Vec<Message> {
             ),
         ],
         4 => vec![
-            Message::mine(4001, "Mike, how's the landing page design going?", "16:02"),
+            Message::mine(4001, "Mike, how's the year-end report design going?", "16:02"),
             Message::theirs(4002, "Mike Johnson", "Pushing it to the repo now, one moment", "16:15"),
             Message::theirs(4003, "Mike Johnson", "I've pushed the design file", "16:21"),
         ],
@@ -1625,16 +1667,21 @@ pub fn demo_messages_for(chat_id: u64) -> Vec<Message> {
             Message::theirs(
                 6001,
                 "David",
-                "I've been working on the community garden beds since yesterday",
+                "Street barbecue on the 31st is on, my place again. I will run the grill",
                 "13:58",
             ),
-            Message::mine(6002, "I'm on the tool shed, done tonight", "14:03"),
-            Message::theirs(6003, "Ava", "The fence repair is done, just needs painting", "14:15"),
+            Message::mine(6002, "I'm bringing drinks and the speaker", "14:03"),
+            Message::theirs(
+                6003,
+                "Ava",
+                "Made a little poll in whatNext for the food list, so we don't end up with five potato salads again",
+                "14:15",
+            ),
         ],
         7 => vec![
-            Message::mine(7001, "Emma, do you have yesterday's hike photo?", "12:40"),
+            Message::mine(7001, "Emma, do you have the christmas market photos from last night?", "12:40"),
             Message {
-                kind: MessageKind::Image { caption: "yesterday's hike".to_owned(), view_once: false },
+                kind: MessageKind::Image { caption: "the christmas market last night".to_owned(), view_once: false },
                 ..Message::theirs(7002, "Emma Wilson", "", "12:51")
             },
         ],
@@ -1662,10 +1709,16 @@ pub fn demo_messages_for(chat_id: u64) -> Vec<Message> {
             Message::theirs(
                 10001,
                 "David Kim",
-                "hey, did you finish the slides? ngl the deadline is stressing me out",
+                "ok so I finally tried whatNext, that WhatsApp client everyone in the group keeps mentioning",
                 "09:41",
             ),
-            Message::mine(10002, "Done, just needs a final pass", "09:58"),
+            Message::mine(10002, "and? verdict?", "09:50"),
+            Message::theirs(
+                10003,
+                "David Kim",
+                "it's just my chats, on my laptop, properly fast. it even kept the doodle background lol. sent mum the christmas list from it this morning",
+                "09:58",
+            ),
         ],
         11 => vec![
             Message::theirs(11001, "Mom", "Have you had breakfast yet?", "08:57"),
@@ -1718,72 +1771,64 @@ pub fn demo_messages_for(chat_id: u64) -> Vec<Message> {
         13 => vec![
             Message::theirs(
                 13001,
-                "Dexter Morgan",
-                "The lab is quiet today. Three reports done before lunch, which never happens.",
+                "Liam Walker",
+                "Last shift of the year done. The shop is dead quiet, half the team is already on leave.",
                 "17:52",
             ),
-            Message::mine(13002, "Enjoy it while it lasts. Boat this weekend?", "17:55"),
+            Message::mine(13002, "Nice. When are you driving home for Christmas?", "17:55"),
             Message::theirs(
                 13003,
-                "Dexter Morgan",
-                "Saturday, if the weather holds. Early start, back before the heat. \
-                 The bay is empty at dawn, it is the best part of the week.",
+                "Liam Walker",
+                "Tomorrow morning, early. Roads should be empty, and it finally stopped raining.",
                 "18:02",
             ),
             Message::theirs(
                 13004,
-                "Dexter Morgan",
-                "Debra has decided we are doing a tree this year. A real one. \
-                 She has already bought lights.",
+                "Liam Walker",
+                "Mum has already asked three times if I am bringing the dog. Of course I am bringing the dog.",
                 "18:15",
             ),
             Message::mine(
                 13005,
-                "Miami survived the World Cup summer, it can survive Debra's Christmas operation.",
+                "Give the dog my regards. And drive safe, half the country is on that road tomorrow.",
                 "18:19",
             ),
             Message::theirs(
                 13006,
-                "Dexter Morgan",
-                "If your Christmas plans fall through, there is a seat on the boat \
-                 on the 26th. Sunrise, no tinsel.",
+                "Liam Walker",
+                "If your Christmas plans fall through, there is always a seat at our table on the 25th",
                 "18:24",
             ),
         ],
         17 => vec![
             Message::theirs(
                 17001,
-                "Lorne Malvo",
-                "We met at the rental counter last month. You said to reach out if I \
-                 was ever back in town. I am back in town.",
+                "Ethan Brooks",
+                "Hey stranger. Back in town for the holidays, crashing at my sister's till January.",
                 "16:47",
             ),
-            Message::mine(17002, "That was fast. How long are you staying?", "16:50"),
+            Message::mine(17002, "No way, since when? Thought you were staying up north.", "16:50"),
             Message::theirs(
                 17003,
-                "Lorne Malvo",
-                "Depends on the work. A man here has a problem with his brother-in-law \
-                 and a boat they co-own. People sign papers when things are good and \
-                 read them when things are bad.",
+                "Ethan Brooks",
+                "Landed yesterday. The airport was chaos, everyone's Christmas luggage got mixed up, took an hour to find my bag.",
                 "17:26",
             ),
             Message::mine(
                 17004,
-                "Are you around for Christmas, or does the work move you on?",
+                "Then you are coming to the street barbecue on New Year's Eve, no excuses.",
                 "18:08",
             ),
             Message::theirs(
                 17005,
-                "Lorne Malvo",
-                "I will be wherever the next problem is. But I like Christmas. Lights \
-                 on houses, people being kind on a schedule. If I am still here on \
-                 the 25th, I will bring the pie.",
+                "Ethan Brooks",
+                "Would not miss it. Still owe you a cards rematch from last summer.",
                 "18:17",
             ),
             Message::theirs(
                 17006,
-                "Lorne Malvo",
-                "That is a promise, by the way. I always keep the small ones.",
+                "Ethan Brooks",
+                "Also, caved and bought the headphones in the holiday sale. Zero regrets so far",
                 "18:20",
             ),
         ],
@@ -2329,6 +2374,20 @@ mod tests {
         assert!(msgs.iter().any(super::Message::is_mine));
         assert!(msgs.iter().any(|m| !m.reactions.is_empty()));
         assert!(msgs.iter().any(|m| m.quoted_sender.is_some()));
+    }
+
+    #[test]
+    fn media_quote_fixtures_sit_at_the_rig_locate() {
+        // The rig's conversation-media-quote scenario locates
+        // the 24th message (1-based, the same N `--scroll-to N`
+        // names): the photo quote, id 127, quoting the album
+        // photo 108, with the video quote, id 128, quoting the
+        // video 121, directly after it.
+        let msgs = demo_conversation();
+        assert_eq!(msgs[23].id, 127, "the 24th message is the photo quote");
+        assert_eq!(msgs[23].quoted_id, Some(108));
+        assert_eq!(msgs[24].id, 128, "the 25th message is the video quote");
+        assert_eq!(msgs[24].quoted_id, Some(121));
     }
 
     #[test]

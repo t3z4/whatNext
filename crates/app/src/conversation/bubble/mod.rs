@@ -37,7 +37,7 @@ mod text;
 mod voice;
 
 use media::{
-    carousel_block_h, carousel_card_h, doc_card_h, doc_dl_rect, doc_dl_w, paint_opened_receipt,
+    carousel_block_h, carousel_card_h, cover_uv, doc_card_h, doc_dl_rect, doc_dl_w, paint_opened_receipt,
     paint_tile_badge, paint_view_once_row, paint_view_once_special_row, photo_tile_h, sticker_dims,
     view_once_special_size, CAROUSEL_CARDS_PER_ROW, CAROUSEL_MAX_BUTTONS_PER_CARD,
     CAROUSEL_MAX_CARDS, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_DISC, DOC_DL, DOC_GAP, DOC_ROW_H,
@@ -134,6 +134,11 @@ pub(crate) enum BubbleAction {
     ContactAdd(String, String),
     /// Toggle this poll's voter list under its View votes row.
     TogglePollVotes(u64),
+    /// Jump to the message this message's quote block names
+    /// (the quote block was clicked): the stream resolves
+    /// the target from the conversation and lands on it with
+    /// the locate highlight.
+    JumpToQuote(u64),
 }
 
 /// Where this message sits in its sender group (consecutive
@@ -339,7 +344,20 @@ struct QuoteLayout {
     body: String,
     w: f32,
     h: f32,
+    /// The quoted message is a photo or video: a square
+    /// thumbnail as tall as the block rides at its right
+    /// edge, and the text gives up its width.
+    thumb: bool,
+    /// The width the thumbnail plus its gap reserve at the
+    /// block's right edge: the single reserve value both the
+    /// layout here and the paint pass in `head.rs` use, so
+    /// the two passes can never disagree about it.
+    thumb_reserve: f32,
 }
+
+/// The gap between the quote block's text and its media
+/// thumbnail, when the quoted message is a photo or video.
+const QUOTE_THUMB_GAP: f32 = 8.0;
 
 /// The measured link embed card.
 struct EmbedLayout {
@@ -734,35 +752,67 @@ pub(crate) fn message_bubble(
     // block's height follows the lines it actually shows.
     let quote = match (&msg.quoted_sender, &msg.quoted_body) {
         (Some(qs), Some(qb)) => {
-            let text_w = inner_max - QUOTE_INSET;
-            let name = core::bidi::display(&crate::widgets::ellipsize(
-                ui,
-                qs,
-                crate::theme::semibold(INNER_TITLE_SIZE),
-                text_w,
-            ));
-            let body = core::bidi::display(&ellipsize_lines(
-                ui,
-                qb,
-                FontId::proportional(INNER_BODY_SIZE),
-                text_w,
-                2,
-            ));
-            let name_g = layout_text(
-                ui,
-                &name,
-                crate::theme::semibold(INNER_TITLE_SIZE),
-                text_color,
-                text_w,
-            );
-            let body_g =
-                layout_text(ui, &body, FontId::proportional(INNER_BODY_SIZE), secondary, text_w);
-            Some(QuoteLayout {
-                w: name_g.size().x.max(body_g.size().x) + QUOTE_INSET,
-                h: name_g.size().y + body_g.size().y + 9.0,
-                name,
-                body,
-            })
+            // A media quote's thumbnail is a square as tall
+            // as the text block (name + body + its padding).
+            // The reserve depends on the block height and the
+            // block height depends on the width left beside
+            // the reserve, so the layout settles iteratively:
+            // start from the full-width text, then re-lay out
+            // at the reserved width until the reserve stops
+            // moving. The settled reserve is stored on the
+            // layout and the paint pass uses that same value,
+            // so a boundary-length caption whose re-laid body
+            // wraps to a second line cannot spill past the
+            // block the layout reserved for it.
+            let thumb = media.quoted_media;
+            let mut thumb_reserve = 0.0_f32;
+            let mut settled = None;
+            for _ in 0..3 {
+                let text_w = inner_max - QUOTE_INSET - thumb_reserve;
+                let name = core::bidi::display(&crate::widgets::ellipsize(
+                    ui,
+                    qs,
+                    crate::theme::semibold(INNER_TITLE_SIZE),
+                    text_w,
+                ));
+                let body = core::bidi::display(&ellipsize_lines(
+                    ui,
+                    qb,
+                    FontId::proportional(INNER_BODY_SIZE),
+                    text_w,
+                    2,
+                ));
+                let name_g = layout_text(
+                    ui,
+                    &name,
+                    crate::theme::semibold(INNER_TITLE_SIZE),
+                    text_color,
+                    text_w,
+                );
+                let body_g = layout_text(
+                    ui,
+                    &body,
+                    FontId::proportional(INNER_BODY_SIZE),
+                    secondary,
+                    text_w,
+                );
+                let h = name_g.size().y + body_g.size().y + 9.0;
+                let next_reserve = if thumb { h + QUOTE_THUMB_GAP } else { 0.0 };
+                let done = (next_reserve - thumb_reserve).abs() < 0.5;
+                settled = Some(QuoteLayout {
+                    w: name_g.size().x.max(body_g.size().x) + QUOTE_INSET + next_reserve,
+                    h,
+                    name,
+                    body,
+                    thumb,
+                    thumb_reserve: next_reserve,
+                });
+                thumb_reserve = next_reserve;
+                if done {
+                    break;
+                }
+            }
+            settled
         }
         _ => None,
     };

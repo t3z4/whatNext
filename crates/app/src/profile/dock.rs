@@ -76,9 +76,6 @@ pub(super) fn profile_header(
     if chat.verified {
         total += gap + 18.0;
     }
-    if chat.meta_ai {
-        total += gap + 22.0;
-    }
     if title_scrolls(ui.available_width(), total) {
         // The overflowing title: the title
         // group scrolls horizontally inside a strip held off
@@ -149,10 +146,10 @@ pub(super) fn title_scrolls(row_w: f32, content_w: f32) -> bool {
     content_w > row_w - 2.0 * DOCK_TITLE_MARGIN
 }
 
-/// Paints the title group (name, then the verified badge,
-/// then the AI chip) starting at `x` on the line centred at
-/// `cy`: the one paint both the centred layout and the
-/// scrolling strip use, so the two can never drift apart.
+/// Paints the title group (name, then the verified badge)
+/// starting at `x` on the line centred at `cy`: the one
+/// paint both the centred layout and the scrolling strip
+/// use, so the two can never drift apart.
 #[allow(clippy::too_many_arguments)]
 fn paint_title_group(
     painter: &egui::Painter,
@@ -177,10 +174,6 @@ fn paint_title_group(
         x += gap;
         verified_badge(painter, egui::pos2(x + 9.0, cy), 8.0, t);
         x += 18.0;
-    }
-    if chat.meta_ai {
-        x += gap;
-        crate::widgets::ai_chip(painter, egui::pos2(x, cy), t);
     }
 }
 
@@ -756,7 +749,7 @@ pub(crate) struct ContactRows {
 /// The bottom action group of the native info panels, in
 /// native order: favorites, Add to list (contacts only: the
 /// label checklist, this client's list flow, the same picker
-/// the chat row menu opens), export, then the red rows:
+/// the chat row menu opens), then the red rows:
 /// Clear chat, Block and Report (contacts only, each
 /// carrying the contact's name), and the trailing danger row
 /// the caller picks (Delete chat for a contact, Exit group
@@ -798,19 +791,6 @@ pub(super) fn info_bottom_rows(
         .clicked()
     {
         intents.open_labels = true;
-    }
-    if dock_info_row(
-        ui,
-        t,
-        Some((Icon::Download, t.text_secondary)),
-        &crate::i18n::t("common.export_chat"),
-        None,
-        None,
-        t.text_primary,
-    )
-    .clicked()
-    {
-        intents.export = true;
     }
     if dock_info_row(
         ui,

@@ -63,7 +63,7 @@ pub use chats::scripted_chats;
 pub use contacts::scripted_saved_contacts;
 pub use directory::{FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY};
 pub use messages::{
-    demo_script, scripted_bidi_fixture_messages, scripted_easter_egg_messages,
+    demo_script, scripted_bidi_fixture_messages, scripted_friend_messages,
     scripted_lock_fixture_messages, scripted_marathon_messages, scripted_messages,
     scripted_meta_ai_classic_messages, scripted_meta_ai_messages, scripted_stress_group_messages,
     scripted_stress_messages,
@@ -181,14 +181,13 @@ pub const FAKE_MEMBER3_JID: &str = "10000000007@s.whatsapp.net";
 /// The waiting-room guest's JID.
 pub const FAKE_GUEST_JID: &str = "10000000013@s.whatsapp.net";
 
-/// JID of the Dexter Morgan demo DM: an easter egg in the
-/// standard roster, a full scripted conversation like the
-/// other base chats.
-pub const FAKE_DEXTER_JID: &str = "10000000041@s.whatsapp.net";
+/// JID of the Liam Walker demo DM: a full scripted
+/// conversation like the other base chats.
+pub const FAKE_LIAM_JID: &str = "10000000041@s.whatsapp.net";
 
-/// JID of the Lorne Malvo demo DM: the second easter egg in
-/// the standard roster.
-pub const FAKE_MALVO_JID: &str = "10000000042@s.whatsapp.net";
+/// JID of the Ethan Brooks demo DM: a second scripted
+/// one-to-one conversation in the standard roster.
+pub const FAKE_ETHAN_JID: &str = "10000000042@s.whatsapp.net";
 
 /// JID of the scripted group chat.
 pub const FAKE_GROUP_JID: &str = "10000000002@g.us";
@@ -651,7 +650,7 @@ impl Backend for FakeBackend {
         let message_state: std::collections::HashMap<(String, String), LiveMessage> =
             scripted_messages()
                 .into_iter()
-                .chain(scripted_easter_egg_messages())
+                .chain(scripted_friend_messages())
                 .chain(scripted_group_messages())
                 .chain(scripted_channel_history())
                 .chain(if marathon_enabled() { scripted_marathon_messages() } else { Vec::new() })
