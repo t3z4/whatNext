@@ -119,6 +119,9 @@ pub(crate) struct Args {
     pub(crate) select_chat: Option<u64>,
     pub(crate) scroll_to: Option<usize>,
     pub(crate) picker: Option<String>,
+    /// QA hook (--sticker-pack): open the sticker pack view on
+    /// the first local pack (screenshots).
+    pub(crate) sticker_pack: bool,
     pub(crate) profile: bool,
     /// QA hook (--verify): open the profile dock on the
     /// verify-security-code panel (screenshots).
@@ -256,6 +259,7 @@ impl Args {
             select_chat: None,
             scroll_to: None,
             picker: None,
+            sticker_pack: false,
             profile: false,
             verify: false,
             dock_starred: false,
@@ -573,6 +577,9 @@ impl Args {
                         args.picker = Some(v.clone());
                         i += 1;
                     }
+                }
+                "--sticker-pack" => {
+                    args.sticker_pack = true;
                 }
                 "--debug" => {
                     // Opt-in debug mode: banner + inspector +

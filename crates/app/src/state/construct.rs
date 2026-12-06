@@ -279,6 +279,8 @@ impl App {
                     ),
                     synced_sticker_fetching: std::collections::HashSet::new(),
                     synced_sticker_failed: std::collections::HashSet::new(),
+                    sticker_pack_view: None,
+                    sticker_pack_arg: args.sticker_pack,
                 },
                 message_info_id: None,
                 message_info_latch: None,

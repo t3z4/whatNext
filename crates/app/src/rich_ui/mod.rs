@@ -15,6 +15,7 @@ mod interactive;
 mod menus;
 mod pickers;
 mod poll;
+mod sticker_pack;
 
 use backend::BackendCommand;
 use core::model::{Message, MessageKind};
@@ -775,6 +776,7 @@ impl App {
         self.draw_menu_choice(ctx);
         self.draw_forward_picker(ctx);
         self.draw_reaction_picker(ctx);
+        self.draw_sticker_pack_view(ctx);
         self.draw_rich_menu(ctx);
         self.draw_poll_builder(ctx);
         self.draw_event_builder(ctx);
