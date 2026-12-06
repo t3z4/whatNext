@@ -210,14 +210,11 @@ fn try_handle_channel_admin(ctx: &mut FakeCtx<'_>, cmd: &BackendCommand) -> bool
     )
 }
 
-#[allow(clippy::result_large_err)]
-pub(super) fn try_handle_channels(
-    ctx: &mut FakeCtx<'_>,
-    cmd: BackendCommand,
-) -> Result<ArmFlow, BackendCommand> {
-    if try_handle_channel_admin(ctx, &cmd) {
-        return Ok(ArmFlow::Done);
-    }
+/// The subscribed-list and directory answers, split out of
+/// `try_handle_channels` so that handler stays within its
+/// function fence; answers true when the command was one
+/// of these two kinds.
+fn try_handle_channel_lists(ctx: &mut FakeCtx<'_>, cmd: &BackendCommand) -> bool {
     match cmd {
         BackendCommand::FetchChannels => {
             if take_failure(&mut ctx.fail_next, "FetchChannels") {
@@ -245,6 +242,23 @@ pub(super) fn try_handle_channels(
                 });
             }
         }
+        _ => return false,
+    }
+    true
+}
+
+#[allow(clippy::result_large_err)]
+pub(super) fn try_handle_channels(
+    ctx: &mut FakeCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<ArmFlow, BackendCommand> {
+    if try_handle_channel_admin(ctx, &cmd) {
+        return Ok(ArmFlow::Done);
+    }
+    if try_handle_channel_lists(ctx, &cmd) {
+        return Ok(ArmFlow::Done);
+    }
+    match cmd {
         BackendCommand::LookupChannel { code } => {
             let tail = code.rsplit("channel/").next().unwrap_or(&code);
             let pasted: String = tail.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
