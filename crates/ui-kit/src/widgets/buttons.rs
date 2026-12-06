@@ -88,6 +88,11 @@ pub enum Btn {
     Secondary,
     /// Danger fill, for destructive actions.
     Danger,
+    /// Quiet outline, for a dialog's safe action (the
+    /// confirmation modal's Cancel): no fill of its own, a
+    /// hairline ring and primary text, the native WA Web
+    /// dialog treatment instead of a filled grey pill.
+    Quiet,
 }
 
 /// The app's button: token-driven fill/stroke, full pill shape
@@ -159,6 +164,18 @@ fn button_impl(
             t.on_danger(),
             t.on_danger(),
         ),
+        Btn::Quiet => (
+            // The resting fill is the dialog surface itself
+            // (the panel rung in dark, white in light), so the
+            // pill reads as unfilled against the card it sits
+            // on; the hairline border token carries the shape.
+            t.bg_panel,
+            core::theme::hover_step(t.bg_panel_alt),
+            core::theme::pressed_step(t.bg_panel_alt),
+            Stroke::new(1.0_f32, rgb(t.border)),
+            t.text_primary,
+            t.accent,
+        ),
     };
     let (fill, text) = if enabled {
         (fill, text)
@@ -177,6 +194,7 @@ fn button_impl(
         Btn::Primary => "primary",
         Btn::Secondary => "secondary",
         Btn::Danger => "danger",
+        Btn::Quiet => "quiet",
     };
     let font = crate::theme::medium(12.0);
     let text_w = ui

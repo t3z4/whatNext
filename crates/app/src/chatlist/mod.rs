@@ -1154,7 +1154,6 @@ impl App {
                     crate::live::readmarks::mark_chat_read(self, id);
                 }
                 RowPick::ClearChat => {
-                    self.shell.clear_keep_starred = true;
                     if let Some(c) = self.chatlist.chats.iter().find(|c| c.id == id) {
                         self.shell.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
                             chat_id: id,

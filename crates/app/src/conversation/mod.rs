@@ -385,7 +385,6 @@ impl App {
                 close = true;
             }
             Some("clear") => {
-                self.shell.clear_keep_starred = true;
                 self.shell.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
                     chat_id: chat.id,
                     name: chat.title.clone(),

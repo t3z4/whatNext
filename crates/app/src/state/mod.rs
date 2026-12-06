@@ -75,7 +75,9 @@ pub(crate) use pickers::{PickerState, UpdateState};
 pub(crate) use presence::{
     AnimState, ContactPresence, DebugState, PhotoFetchState, VoiceFetchState,
 };
-pub(crate) use prompts::{CodeError, CodePrompt, MenuChoice, PairMode, UiConfirm};
+pub(crate) use prompts::{
+    CodeError, CodePrompt, ConfirmFocusFrame, ConfirmFocusGuard, MenuChoice, PairMode, UiConfirm,
+};
 pub(crate) use root::{now_unix, today_string, unread_divider_for, App, UnreadDivider};
 pub(crate) use search::{ChatSearch, CropAspect, GlobalHit, GlobalSearch, PhotoEditor, SearchHit};
 

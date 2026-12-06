@@ -128,7 +128,7 @@ impl App {
                 crash_details_open: false,
                 crash_copied: false,
                 ui_confirm: None,
-                clear_keep_starred: true,
+                clear_keep_starred: false,
                 anim: AnimState {
                     picker: None,
                     chat_fade: None,
@@ -675,6 +675,26 @@ impl App {
                 // Live communities derive from the chat list, which the deferred archive load fills after
                 // startup; the load's completion resolves this.
                 app.chatlist.pending_community = Some(id);
+            }
+        }
+        if let Some(kind) = args.confirm {
+            // QA hook: park a confirmation dialog over the
+            // selected chat (or the first chat when none is
+            // selected), so the rig can capture the shared
+            // confirmation chrome without clicking through.
+            let target = app
+                .chatlist
+                .chats
+                .iter()
+                .find(|c| c.id == app.chatlist.selected_chat)
+                .or_else(|| app.chatlist.chats.first())
+                .map(|c| (c.id, c.title.clone()));
+            if let Some((chat_id, name)) = target {
+                app.shell.ui_confirm = Some(match kind {
+                    "clear" => UiConfirm::ClearChat { chat_id, name },
+                    "report" => UiConfirm::ReportSpam { chat_id, msg_id: 1, name },
+                    _ => UiConfirm::DeleteChat { chat_id, name },
+                });
             }
         }
         if let Some(query) = &args.search {

@@ -1786,11 +1786,9 @@ impl App {
             close = true;
         }
         if intents.clear_chat {
-            // Same reset the chat-list and conversation entry
-            // points perform: the confirm's Keep-starred toggle
-            // starts from its default, not from whatever state
-            // a previous clear left in the shared flag.
-            self.shell.clear_keep_starred = true;
+            // No reset here or at the other entry points: the
+            // confirm's Keep-starred toggle opens at the user's
+            // last choice (default OFF), never re-armed.
             self.shell.ui_confirm =
                 Some(UiConfirm::ClearChat { chat_id: chat.id, name: chat.title.clone() });
         }
