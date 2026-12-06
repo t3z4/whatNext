@@ -2030,6 +2030,9 @@ pub enum BackendEvent {
         color: Option<i32>,
         /// Predefined label id, when this label is one of the protocol's predefined labels.
         predefined_id: Option<i32>,
+        /// The list kind: the wire value of the protocol's
+        /// `LabelEditAction.ListType` (see [`crate::LiveLabel::list_type`]).
+        list_type: Option<i32>,
         /// Whether this report deletes the label.
         deleted: bool,
     },

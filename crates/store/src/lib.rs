@@ -179,7 +179,7 @@ impl From<std::io::Error> for StoreError {
 }
 
 /// The newest schema version this build migrates to.
-pub const SCHEMA_VERSION: i64 = 17;
+pub const SCHEMA_VERSION: i64 = 18;
 
 /// `store_meta` key recording that the one-time freelist purge
 /// (see [`Store::open`]) has run for this archive. The purge
@@ -1292,6 +1292,7 @@ mod tests {
             name: "Urgent".to_owned(),
             color: 3,
             predefined_id: None,
+            list_type: Some(5),
         };
         store.set_label(&label).unwrap();
         store.set_chat_label("7", "123@s.whatsapp.net", true).unwrap();
