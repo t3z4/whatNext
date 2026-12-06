@@ -708,6 +708,7 @@ impl crate::state::App {
                 loading: false,
                 failed: None,
                 collections: None,
+                collections_failed: None,
                 collections_loading: false,
                 landed: false,
             }
@@ -737,6 +738,7 @@ impl crate::state::App {
                 loading: false,
                 failed: None,
                 collections: None,
+                collections_failed: None,
                 collections_loading: false,
                 landed: false,
             }
@@ -758,16 +760,18 @@ impl crate::state::App {
                 loading: false,
                 failed: None,
                 collections: None,
+                collections_failed: None,
                 collections_loading: false,
                 landed: false,
             }
         });
         state.collections = Some(collections);
+        state.collections_failed = None;
         state.collections_loading = false;
     }
 
     /// Records one collections failure.
-    pub(super) fn apply_collections_fetch_failed(&mut self, chat_jid: String, _message: String) {
+    pub(super) fn apply_collections_fetch_failed(&mut self, chat_jid: String, message: String) {
         // Same rule as the catalog failure: the
         // entry is created here too, or a collections failure
         // landing before any success is dropped.
@@ -778,11 +782,13 @@ impl crate::state::App {
                 loading: false,
                 failed: None,
                 collections: None,
+                collections_failed: None,
                 collections_loading: false,
                 landed: false,
             }
         });
         state.collections_loading = false;
+        state.collections_failed = Some(message);
     }
 
     /// Ensures one product image is on its way, called by the
@@ -1550,6 +1556,28 @@ mod tests {
         assert!(state.collections.is_none(), "the failed collections fetch landed no answer");
         assert!(!state.collections_loading, "the failed collections fetch is no longer in flight");
         assert!(state.fetch_plan().1, "the unlanded collections are asked for again on reopen");
+    }
+
+    /// C-7: a collections failure is recorded on the
+    /// catalog state, so the panel can tell "the fetch
+    /// failed" from "the merchant has no collections"
+    /// (a landed empty answer). A later landed answer
+    /// clears the recorded failure.
+    #[test]
+    fn a_collections_failure_is_recorded_and_cleared_by_a_landed_answer() {
+        let mut app = bare_app();
+        app.apply_collections_fetch_failed("123@s.whatsapp.net".into(), "bang".into());
+        let state = &app.panels.business.catalogs["123@s.whatsapp.net"];
+        assert_eq!(state.collections_failed.as_deref(), Some("bang"));
+        assert!(state.collections.is_none(), "a failure is not an answer");
+        assert!(!state.collections_loading);
+        app.apply_collections_fetched("123@s.whatsapp.net".into(), Vec::new());
+        let state = &app.panels.business.catalogs["123@s.whatsapp.net"];
+        assert_eq!(state.collections_failed, None, "a landed answer clears the failure");
+        assert!(
+            state.collections.as_ref().is_some_and(|c| c.is_empty()),
+            "a landed empty answer is an answer"
+        );
     }
 
     /// two saves submitted from the still-open

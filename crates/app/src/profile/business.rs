@@ -349,6 +349,7 @@ pub(super) fn business_section(
                         loading: true,
                         failed: None,
                         collections: None,
+                        collections_failed: None,
                         collections_loading: false,
                         landed: false,
                     }
@@ -594,7 +595,7 @@ pub(crate) fn catalog_body(
     // ever landed; with products or collections on screen a
     // later page's failure must not hide them, and the
     // load-more row below is that page's retry.
-    let failed = state.failed.is_some()
+    let failed = (state.failed.is_some() || state.collections_failed.is_some())
         && products.is_empty()
         && collections.as_ref().is_none_or(|c| c.is_empty());
     if failed {

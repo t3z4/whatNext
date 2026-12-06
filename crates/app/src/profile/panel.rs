@@ -190,6 +190,7 @@ impl App {
                                 loading: true,
                                 failed: None,
                                 collections: None,
+                                collections_failed: None,
                                 collections_loading: false,
                                 landed: false,
                             }
@@ -1945,6 +1946,7 @@ impl App {
                                 loading: false,
                                 failed: None,
                                 collections: None,
+                                collections_failed: None,
                                 collections_loading: false,
                                 landed: false,
                             }

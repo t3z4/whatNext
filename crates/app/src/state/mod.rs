@@ -1451,6 +1451,12 @@ pub(crate) struct CatalogState {
     pub(crate) failed: Option<String>,
     /// Collections, once fetched (`None` until then).
     pub(crate) collections: Option<Vec<backend::LiveCollection>>,
+    /// The last collections fetch's failure, in user
+    /// words: the distinction between "the fetch failed"
+    /// and "the merchant has no collections" (a landed
+    /// empty answer), which `collections: None` alone
+    /// cannot express.
+    pub(crate) collections_failed: Option<String>,
     /// A collections fetch is in flight.
     pub(crate) collections_loading: bool,
     /// A first page has landed for this entry: the
