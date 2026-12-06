@@ -52,6 +52,10 @@ sees `App`, session state, or the backend.
 | `settings/` | `mod.rs` is the registry, `shell.rs` the panel shell, one file per settings section | `SettingsState` | `cargo test -p app settings::` |
 | `profile/` | profile panel, contact dock, disappearing messages, business card | `PanelState` | `cargo test -p app profile::` |
 | `live/` | session lifecycle, event handlers per domain in `live/events/`, actions, message model | `SessionState` | `cargo test -p app live::` |
+| `rich_ui/` | rich-message surfaces and flows: `pickers.rs`, `menus.rs`, `poll.rs`, `interactive.rs`, the create and confirm dialogs | `ConversationState`, `PanelState` | `cargo test -p app rich_ui::` |
+| `call_ui.rs` | the call overlay: incoming-call prompt and in-call controls, driven by backend call events | `CallState` | `cargo test -p app call_ui::` |
+| `video.rs` | received-video playback: the MP4 demuxer, the OpenH264 decode session, and the worker-thread player | `MediaState` | `cargo test -p app video::` |
+| `attach.rs` | the attach flow: portal file picking, staging above the composer, media sends; also the location form and the voice recorder wiring | `ConversationState` | `cargo test -p app attach::` |
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray/`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
 
 WP-24 landed the final state split: `state/mod.rs` is now a
@@ -68,7 +72,12 @@ dialog), `business.rs` (own business profile form),
 state and the photo editor), `drafts.rs` (poll, event, staged
 media and location drafts), `root.rs` (the root `App` struct
 and time helpers), `construct.rs` (`App` construction) and
-`tests.rs` (the `state::tests` module, path unchanged). Every
+`tests.rs` (the `state::tests` module, path unchanged). The
+domain partitions are sibling files of the same directory:
+`session.rs` (`SessionState`), `services.rs` (`Services`),
+`chatlist.rs`, `conversation.rs`, `panels.rs`, `settings.rs`,
+`shell.rs`, `calls.rs` (`CallState`), `media.rs` (`MediaState`),
+and `new_chat.rs` (the new-chat and group-create flows). Every
 item is re-exported from `state/mod.rs`, so `crate::state::*`
 paths are unchanged.
 
@@ -105,12 +114,12 @@ domain handler takes the context plus the command and either
 handles it or hands it back unclaimed.
 
 Split plans for successor files still over 1,500 lines (rule
-6): `contract/events.rs` (2,144) and `contract/types.rs`
-(1,747) are flat enum/type catalogs; if they grow past their
+6): `contract/events.rs` (2,248) and `contract/types.rs`
+(1,782) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
-the `commands.rs` grouping. `fake/messages.rs` (2,901) splits
+the `commands.rs` grouping. `fake/messages.rs` (3,181) splits
 per fixture family (scripted chats, stress, easter eggs) if it
-grows. `whatsapp/translate/messages.rs` (2,311) splits the
+grows. `whatsapp/translate/messages.rs` (2,830) splits the
 history-sync payload path from the live-message path if it
 grows. `whatsapp/util.rs` (2,909) and `whatsapp/calls.rs`
 (1,768) predate step 8; WP-24 split them along their own
@@ -146,7 +155,7 @@ boundaries: `Store::init`, `Store::scrub_view_once_captions_once`,
 (schema), `Store::parse_message_data` (messages), and
 `Store::set_meta_raw` (settings_kv). No public signature
 changed. Split plan for the one successor file over 1,500
-lines (rule 6): `messages.rs` (1,574) splits the read path
+lines (rule 6): `messages.rs` (1,651) splits the read path
 (messages, newest, before, reporting, starred) from the write
 path if it grows past its ceiling.
 
@@ -167,10 +176,12 @@ path if it grows past its ceiling.
 4. `ui-kit` knows nothing about `App`, `Services`, or the backend.
 5. Locale strings are per domain: `crates/app/locales/<domain>.toml`
    (from step 1). Adding a key edits the domain's own file only.
-   Translations mirror the same split one level down
-   (`crates/app/locales/id/<domain>.toml`); the fence counts the
-   seven top-level source files, and the i18n tests hold the
-   translations to the same key ownership.
+   The Indonesian translation mirrors the same split one level
+   down (`crates/app/locales/id/<domain>.toml`) for the six
+   domains it covers (there is no `id/calls.toml` yet; those keys
+   fall back to English); the fence counts the seven top-level
+   source files, and the i18n tests hold the translations to the
+   same key ownership.
 6. New `.rs` files over 1,000 lines (production) or 2,500 lines
    (dedicated test files) cannot land; see the fences. A file over
    1,500 lines must carry a split plan in this document.

@@ -23,13 +23,16 @@ and the client crates never draw anything.
 | `crates/core` | Pure logic, no GUI: data model, theme tokens, credentials, crash reports, rich-message reducers, update logic, debug redaction. |
 | `crates/backend` | The `Backend` trait plus the event/command protocol, the real WhatsApp backend, a deterministic fake backend for tests and screenshots, QR encoding, audio, and the panic-containing supervisor. |
 | `crates/store` | The app's own chat archive on SQLite, with versioned migrations. |
-| `crates/features/*` | One crate per native feature: `quick-replies`, `export-chat`, `stickers`. Every feature is compiled in and always present; there is no plugin system and there are no feature switches. |
+| `crates/camera` | Camera capture for video calls, one module per platform behind a single `Camera` API. |
+| `crates/macos-url` | macOS delivery of clicked `whatNext://` links to the running app (Apple Events; macOS does not pass them in argv). |
+| `crates/features/*` | One crate per native feature: `export-chat`, `stickers`. Every feature is compiled in and always present; there is no plugin system and there are no feature switches. Quick replies are not a feature crate: the synced set lives in the store (`crates/store/src/chats.rs`) and is applied by the live business sync and the composer. |
 
 ### Frontend
 
 | Path | Role |
 |---|---|
 | `crates/app` | The egui application; ships the `whatNext` binary. A thin shell over `core`: screens, live session wiring, demo data. |
+| `crates/ui-kit` | Pure drawing: widgets, icons, fonts, and theme helpers shared by the app's surfaces. It never sees app state or the backend. |
 | `crates/app/src/conversation/` | The open conversation: `composer.rs` (input row, send path) and `stream.rs` (day chips, unread divider, scrolling). |
 | `crates/app/src/rich_ui/` | Rich message surfaces: `pickers.rs`, `menus.rs`, `poll.rs`. |
 | `crates/app/src/settings/` | One module per Settings category, plus the settings registry that powers Settings search. |
@@ -70,11 +73,12 @@ full guide (per-distro tables for Debian/Ubuntu, Fedora/RPM, and
 Arch, the fast iteration loop, measured build times, and the
 toolchain story) is [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
-Rust: stable via rustup. MSRV floors are per crate: the workspace
-floor is 1.85 (declared in the workspace `Cargo.toml`) and
-`crates/app` raises its floor to 1.89; locked dependencies
-currently push the effective floor higher (cargo enforces it).
-Development happens on the current stable. System packages per OS:
+Rust: stable via rustup. The workspace MSRV is 1.85 (declared in the
+workspace `Cargo.toml`), but the `app` crate's floor is 1.89
+(`crates/app/Cargo.toml`, for `File::try_lock`): on Rust 1.85 to
+1.88 the library crates build and the app does not. Development
+happens on the current stable.
+System packages per OS:
 
 ### Linux (Debian/Ubuntu)
 
@@ -216,16 +220,18 @@ is opt-in and never installed silently: copy it to
 the copy to stop.
 
 A PR with a red check is not reviewed until it is green. Run the gate
-locally before pushing; it is several minutes of builds and tests
-on a typical machine (per-leg measurements are in
-docs/DEVELOPMENT.md), and it saves a round-trip. For iteration
-while you work, use the fast loop in docs/DEVELOPMENT.md
-(`scripts/dev.sh`), but the gate itself is always these commands
-in the default target dir.
+locally before pushing; it is the full check, clippy, and test
+sequence above, so a cold run takes a while, and it still saves a
+round-trip. For iteration while you work, use the fast loop in
+docs/DEVELOPMENT.md (`scripts/dev.sh`), but the gate itself is
+always these commands in the default target dir.
 
-All workflows are manual-only: nothing builds on push. CI and releases
-are started from the Actions tab (the Release workflow takes the
-existing version tag as its input).
+Workflow triggers differ per workflow. The CI workflow
+(`.github/workflows/ci.yml`) and the Nightly workflow are
+manual-only (`workflow_dispatch`). The Build workflow
+(`.github/workflows/build.yml`) also runs automatically on pushes
+to `main` and on `v*` version tags, and can be run manually with
+an existing version tag as its input.
 
 ## 5. Review standards
 
@@ -285,10 +291,11 @@ style; the subsections after them are the enforcement details.
   installs stable the same way), because the locked dependency set
   already requires a newer rustc than the toolchain the lint
   ceilings were measured on; docs/DEVELOPMENT.md tells the full
-  story. MSRV floors are per crate: 1.85 for the workspace,
-  declared in the workspace `Cargo.toml`, and 1.89 for
-  `crates/app`; do not rely on language or std features newer than
-  the floor of the crate you are editing.
+  story. The floor is MSRV 1.85, declared in the workspace
+  `Cargo.toml` and inherited by every crate except `app`,
+  whose floor is 1.89 (`crates/app/Cargo.toml`); do not rely
+  on language or std features newer than the floor of the crate
+  you are editing.
 - `rustfmt` output is the only acceptable formatting. No manual exceptions.
 - Clippy must be warning-free. Any `#[allow(...)]` needs a one-line reason
   comment next to it.
@@ -340,7 +347,10 @@ considered, the compatibility impact, and the migration path.
 - a theme token (add or remove),
 - the persisted data model (archive schema, settings format),
 - the settings registry (a new Settings row must register its title
-  and keywords in both locales with the form definition).
+  and keywords as locale keys with the form definition: the English
+  keys in the owning locale file, and the Indonesian keys in the
+  matching `crates/app/locales/id/` file for the domains that carry
+  a translation).
 
 Everything else is a normal PR.
 
@@ -366,9 +376,9 @@ type(scope): subject
   `feat(app): motion settings, micro-animations and localization`,
   `docs: fix contributor guide references and changelog structure`.
 - Check your subjects before pushing with
-  `scripts/check-commits.sh origin/nightly..HEAD`. All workflows are
-  manual-only, so no CI job runs this check; the maintainer verifies
-  commit subjects again at review.
+  `scripts/check-commits.sh origin/nightly..HEAD`. No CI job runs
+  this check; the maintainer verifies commit subjects again at
+  review.
 
 ### Branches and releases
 
@@ -390,8 +400,9 @@ History on all three branches is linear. Rebase your branch onto its
 target before merging, and merge pull requests by rebasing or
 fast-forwarding. Merge commits are not used.
 - Stable releases are cut from tags (`v0.3.0`) on `main`: pushing
-  the tag runs the Build workflow, which builds all three platforms
-  and publishes the release with signed checksums. The same
+  the tag runs the Build workflow, which builds all three
+  platforms (`linux-x86_64`, `windows-x86_64`, `macos-arm64`) and
+  publishes the release with signed checksums. The same
   workflow can be run manually from the Actions tab with an
   existing tag as input.
 - Automated builds run on `main` only (plus version tags). Pushes
@@ -410,8 +421,12 @@ fast-forwarding. Merge commits are not used.
 whatNext                 # the real client: link an account (QR or pairing code)
 whatNext --demo          # offline demo mode with sample data
 whatNext --debug         # debug banner, inspector, structured logs
-whatNext --seed blue     # theme seed preset (or a hex color)
+whatNext --theme dark    # color scheme: dark, light, or auto
 ```
+
+The retired `--seed <value>` flag is still accepted and ignored,
+for the QA scripts that pass it; appearance is theme-based now
+and there is no seed system.
 
 Demo mode never touches the network. Live mode stores its session
 and archive under the OS data directory (the exact paths are listed
@@ -432,4 +447,11 @@ connection events as they arrive.
 
 ## Translations
 
-User-facing strings live in locale files; see `docs/I18N.md` for how to add or extend a language.
+User-facing strings live in locale files. English is the source
+locale; Indonesian ships as a partial translation (the coverage
+list is in `docs/I18N.md`). There is no add-a-language path in
+Settings: the UI language follows the system locale or a stored
+override. Adding a language means adding a
+`crates/app/locales/<code>/` directory and registering its files
+in the loader lists in `crates/app/src/i18n.rs`; see
+`docs/I18N.md` for the layout and the key rules.
