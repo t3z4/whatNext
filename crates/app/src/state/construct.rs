@@ -283,7 +283,6 @@ impl App {
                     synced_sticker_failed: std::collections::HashSet::new(),
                 },
                 message_info_id: None,
-                message_info_latch: None,
                 reaction_picker_id: None,
                 reaction_picker_anchor: None,
                 reaction_picker_expanded: false,
@@ -724,7 +723,7 @@ impl App {
             }
         }
         if args.message_info {
-            // QA hook: open the message-info dock on the open
+            // QA hook: open the message-info popup on the open
             // conversation's last own message (the only kind
             // the info surface is offered for).
             if let Some(msg) =
