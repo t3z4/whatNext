@@ -39,7 +39,7 @@ flags = [
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--gallery", "--media-hub", "--media-hub-search",
     "--media-hub-select", "--picker", "--sticker-pack", "--stage", "--editor",
-    "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--privacy-page",
+    "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
     "--status-privacy-page", "--status-privacy-picker", "--tab",
 ]
