@@ -381,12 +381,8 @@ impl Args {
                 "--new-contact" => {
                     args.new_contact_form = true;
                 }
-                "--error-notice" => {
-                    args.error_notice = true;
-                }
-                "--info-notice" => {
-                    args.info_notice = true;
-                }
+                "--error-notice" => args.error_notice = true,
+                "--info-notice" => args.info_notice = true,
                 "--confirm" => {
                     if let Some(v) = argv.get(i + 1) {
                         args.confirm = match v.as_str() {

@@ -120,10 +120,9 @@ impl App {
                         "channel closed before the export finished",
                         "chat export",
                     ))
-                } else if args.info_notice {
-                    Some(Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
                 } else {
-                    None
+                    args.info_notice
+                        .then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
                 },
                 error_copied_at: None,
                 crash_report: core::crash::unseen_report(&backend::data_dir().join("crashes")),

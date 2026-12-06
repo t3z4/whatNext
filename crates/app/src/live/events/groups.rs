@@ -142,20 +142,12 @@ pub(super) fn try_apply(
         BackendEvent::ChannelsListFailed { message } => {
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channels list failed: {message}");
-<<<<<<< HEAD
-            // The Find page asked for this list and shows its
-            // skeleton while it is outstanding: a failure
-            // settles that wait the way the answer does, and
-            // the failure itself is stated by the one notice
-            // host as a banner error, like every other failure
-            // in the app (the panel keeps no private notice).
-=======
             // The Find page's surfaces read the list too, so
             // a list failure settles its skeleton wait the
-            // way an answer does; the directory the page
-            // itself asked for settles it in the directory
-            // pre-pass above.
->>>>>>> origin/nightly
+            // way an answer does; the failure itself is
+            // stated by the one notice host as a banner
+            // error, like every other failure in the app
+            // (the panel keeps no private notice).
             app.panels.channel_find_loading = false;
             app.shell.notice = Some(Notice::error(human_error(&message)));
         }
