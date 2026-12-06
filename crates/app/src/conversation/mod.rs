@@ -323,7 +323,7 @@ impl App {
                 if is_channel {
                     self.open_channel_info(chat.id);
                 } else {
-                    self.panels.profile_open = true;
+                    self.open_profile_dock();
                 }
                 close = true;
             }
@@ -353,7 +353,7 @@ impl App {
                 close = true;
             }
             Some("disappearing") => {
-                self.panels.profile_open = true;
+                self.open_profile_dock();
                 self.shell.disappearing_open = true;
                 close = true;
             }
@@ -463,7 +463,9 @@ impl App {
         // narrow widths the dock overlays the conversation
         // instead of taking layout space (see dock_overlay).
         let zone_rect = root.available_rect_before_wrap();
-        let dock_open = self.panels.profile_open || self.conversation.chat_search.open;
+        let dock_open = self.panels.profile_open
+            || self.conversation.chat_search.open
+            || self.conversation.message_info_id.is_some();
         let (dock_overlay, dock_target) =
             dock_overlay::dock_layout(zone_rect.width(), self.shell.single_pane, dock_open);
         self.panels.profile_dock_overlay = dock_overlay;
@@ -474,6 +476,11 @@ impl App {
             // The slot has fully closed on the search panel:
             // its content latch releases.
             self.conversation.chat_search.in_dock = false;
+        }
+        if self.conversation.message_info_id.is_none() && dock_w <= 0.5 {
+            // The slot has fully closed on the message-info
+            // dock: its content latch releases.
+            self.conversation.message_info_latch = None;
         }
         if dock_w > 0.5 && !dock_overlay {
             let panel = egui::Panel::right("profile_dock")
@@ -574,7 +581,7 @@ impl App {
                                 if chat.kind == core::model::ChatKind::Channel {
                                     self.open_channel_info(chat.id);
                                 } else {
-                                    self.panels.profile_open = true;
+                                    self.open_profile_dock();
                                 }
                             }
                             ui.vertical(|ui| {
@@ -618,7 +625,7 @@ impl App {
                                         if chat.kind == core::model::ChatKind::Channel {
                                             self.open_channel_info(chat.id);
                                         } else {
-                                            self.panels.profile_open = true;
+                                            self.open_profile_dock();
                                         }
                                     }
                                     if chat.verified {

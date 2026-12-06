@@ -281,7 +281,10 @@ impl App {
                     synced_sticker_failed: std::collections::HashSet::new(),
                 },
                 message_info_id: None,
+                message_info_latch: None,
                 reaction_picker_id: None,
+                reaction_picker_anchor: None,
+                reaction_picker_expanded: false,
                 scroll_to_message: None,
                 stream_heights: std::collections::HashMap::new(),
                 stream_anchor: None,
@@ -709,6 +712,27 @@ impl App {
             app.open_chat_search();
             app.conversation.chat_search.chat_id = app.chatlist.selected_chat;
             app.conversation.chat_search.query = query.clone();
+        }
+        if args.reaction_picker {
+            // QA hook: open the reaction pill on the open
+            // conversation's last message. No bubble rect
+            // exists yet; the stream refreshes the anchor for
+            // the picker's message while it is open and the
+            // picker adopts it.
+            if let Some(msg) = app.conversation.conversation.last() {
+                app.conversation.reaction_picker_id = Some(msg.id);
+            }
+        }
+        if args.message_info {
+            // QA hook: open the message-info dock on the open
+            // conversation's last own message (the only kind
+            // the info surface is offered for).
+            if let Some(msg) =
+                app.conversation.conversation.iter().rev().find(|m| m.sender.is_none())
+            {
+                let id = msg.id;
+                app.open_message_info(id);
+            }
         }
         if args.catalog {
             // QA hook: stage the business catalog open in the
