@@ -342,6 +342,76 @@ lines (rule 6): `messages.rs` (1,651) splits the read path
 (messages, newest, before, reporting, starred) from the write
 path if it grows past its ceiling.
 
+## Platform seam
+
+Platform-specific code lives behind a small contract, one
+module per platform, with a no-op module as a deliberate
+sibling. Shared files contain no per-OS cfg branches beyond
+module selection. The rule for new platform work: a new
+platform is a new module file plus one module declaration
+at the seam, never a new cfg branch inside a shared file,
+and never a second copy of the shared decision logic.
+
+The two landed seams:
+
+| Seam | Contract | Modules |
+|---|---|---|
+| `crates/app/src/tray/` | the `TrayBackend` trait in `tray/mod.rs`; `mod.rs` also owns every platform-neutral decision (hide verification, the close decision, the frame step) exactly once | `linux.rs` (ksni over D-Bus), `windows.rs` and `macos.rs` (tray-icon), and the no-op frame step, which lives at the bottom of `mod.rs` as a cfg-gated `impl App`: it cannot move to a `noop.rs` sibling without a new `implapp` manifest entry, and the ratchet forbids new entries, so the no-op stays in the root by recorded exception |
+| `crates/camera/src/` | the public API in `lib.rs` (`Camera`, `Frame`, `FrameOutcome`, unchanged by the split) | `v4l2.rs` (Linux), `windows.rs` (Media Foundation), `macos.rs` (AVFoundation), `noop.rs` (every other platform: `open_first` answers the no-camera sentence) |
+
+DX-09 landed the camera split. The moved code is verbatim:
+the only edits inside moved bodies are the module gates
+replacing the per-item cfg attributes, and two visibility
+widenings the module boundary forces (`queue` is
+`pub(crate)` in `v4l2.rs` and `windows.rs`, as it already
+was in `macos.rs`, and `WinState` is `pub(crate)`, as
+`macos::Backend` already was). One gate narrowed on
+purpose: the V4L2 backend previously compiled on every
+target that was not Windows or macOS; it is Linux code
+(V4L2, `/dev/video*`), so it is now gated on Linux, and
+other Unix targets get the no-op instead of a Linux
+backend they cannot run. The supported platforms (Linux,
+Windows, macOS; the CI matrix) are unchanged. Successor
+mapping for the manifest: the `bigfn` entry for
+`negotiate` moved from `crates/camera/src/lib.rs` to
+`crates/camera/src/v4l2.rs` at the same ceiling (110);
+no ceiling was raised.
+
+Outside the two seams, platform code is confined to
+single-purpose modules that are platform glue by
+definition: `crates/macos-url` (a macOS-only crate),
+`crates/app/src/autostart.rs`, `crates/app/src/deep_link.rs`,
+`crates/app/src/passkey/` (its own seam in miniature:
+`engine.rs` is the Linux engine and the unsupported
+engine in `mod.rs` is its no-op sibling; DX-10 codifies
+that pattern),
+`crates/ui-kit/src/emoji_font.rs` (per-OS font lookup),
+and the per-OS branches in `crates/app/src/main.rs`,
+`crates/app/src/settings/notifications.rs`, and
+`crates/core/src/update.rs`. A change that needs a new
+cfg branch in a shared file outside this list belongs
+behind one of the seams, or in a new seam of the same
+shape, instead.
+
+Cross-checks for the seam, run from a Linux host with the
+cross targets installed (`rustup target add
+x86_64-pc-windows-gnu aarch64-apple-darwin`):
+
+```bash
+cargo check -p camera --target x86_64-pc-windows-gnu
+cargo check -p camera --target aarch64-apple-darwin
+```
+
+`scripts/check-change.sh --platform` runs both as gating
+legs, plus the workspace Windows GNU cross-check
+(`cargo check --workspace --target x86_64-pc-windows-gnu`)
+as a report-only leg: the full app does not cross-check
+for Windows yet (the sqlcipher/OpenSSL gap, owned by the
+platform program), and the leg prints that status honestly
+instead of hiding it or failing every preflight for it.
+When the platform program closes the gap, the leg starts
+gating.
+
 ## Interface rules
 
 1. A feature module mutates only its own domain state partition.

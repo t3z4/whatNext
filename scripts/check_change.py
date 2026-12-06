@@ -35,6 +35,22 @@ Modes:
   check_change.py --headroom      also print the fence headroom
                                   report (check_modules.py
                                   --headroom) for the candidate.
+  check_change.py --platform      also run the platform seam
+                                  cross-check legs (MODULES.md,
+                                  "Platform seam") on the
+                                  candidate tree: the camera
+                                  crate for the Windows GNU and
+                                  macOS targets, which gate the
+                                  run, plus the workspace
+                                  Windows GNU cross-check, which
+                                  is report-only while the
+                                  full-app Windows compile gap
+                                  (sqlcipher/OpenSSL, owned by
+                                  the platform program) stands.
+                                  The cross targets must be
+                                  installed (rustup target add
+                                  x86_64-pc-windows-gnu
+                                  aarch64-apple-darwin).
 
 Exit code 0 means the preflight passes, 1 means it found failures
 attributable to this tree (full mode) or to this change (change
@@ -70,6 +86,32 @@ CARGO_LEGS = [
     ("clippy on the standalone resolves",
      ["cargo", "clippy", "-p", "backend", "-p", "store",
       "--all-targets", "--", "-D", "warnings"]),
+]
+
+# The platform seam cross-checks (MODULES.md, "Platform seam"):
+# one module per platform behind a small contract, so the seam
+# crates are the ones that must compile for every platform.
+# These legs gate the run when --platform is passed.
+PLATFORM_LEGS = [
+    ("platform check: camera for x86_64-pc-windows-gnu",
+     ["cargo", "check", "-p", "camera",
+      "--target", "x86_64-pc-windows-gnu"]),
+    ("platform check: camera for aarch64-apple-darwin",
+     ["cargo", "check", "-p", "camera",
+      "--target", "aarch64-apple-darwin"]),
+]
+
+# Report-only: the full workspace does not cross-check for
+# Windows yet (the sqlcipher/OpenSSL compile gap owned by the
+# platform program). The leg runs and prints its status and
+# error signatures so the gap stays visible; it never fails
+# the preflight. When the platform program closes the gap,
+# this leg moves to PLATFORM_LEGS and starts gating.
+PLATFORM_REPORT_LEGS = [
+    ("platform check: workspace for x86_64-pc-windows-gnu "
+     "(known gap, report only)",
+     ["cargo", "check", "--workspace",
+      "--target", "x86_64-pc-windows-gnu"]),
 ]
 
 ERROR_LINE = re.compile(r"^(error(\[|:)|could not compile|warning: unused)")
@@ -178,6 +220,7 @@ def main(argv):
     fences_only = "--fences-only" in argv
     full_mode = "--full" in argv
     want_headroom = "--headroom" in argv
+    want_platform = "--platform" in argv
     for idx, arg in enumerate(argv):
         if arg == "--base" and idx + 1 < len(argv):
             explicit_base = argv[idx + 1]
@@ -256,6 +299,33 @@ def main(argv):
         if want_headroom:
             res, _ = run([sys.executable, str(FENCES), "--headroom"], ROOT)
             print(res.stdout, end="")
+
+        if want_platform and shutil.which("cargo") is not None:
+            for name, cmd in PLATFORM_LEGS:
+                res, elapsed = run(cmd, ROOT)
+                combined = res.stdout + "\n" + res.stderr
+                if res.returncode != 0:
+                    failed = True
+                    print(f"cargo leg {name}: FAIL ({elapsed:.1f}s)")
+                    for sig in sorted(
+                            cargo_error_signatures(combined, ROOT)):
+                        print(f"  platform error: {sig}")
+                else:
+                    print(f"cargo leg {name}: pass ({elapsed:.1f}s)")
+            for name, cmd in PLATFORM_REPORT_LEGS:
+                res, elapsed = run(cmd, ROOT)
+                combined = res.stdout + "\n" + res.stderr
+                status = "pass" if res.returncode == 0 else \
+                    "FAIL (report only, known gap)"
+                print(f"cargo leg {name}: {status} ({elapsed:.1f}s)")
+                if res.returncode != 0:
+                    for sig in sorted(
+                            cargo_error_signatures(combined, ROOT))[:5]:
+                        print(f"  platform error: {sig}")
+        elif want_platform:
+            print("platform legs: skipped (cargo is not on "
+                  "PATH); run the platform legs on a box with "
+                  "the cross targets installed before merge")
 
         if fences_only:
             print("cargo legs: skipped (--fences-only)")
