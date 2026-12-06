@@ -1816,16 +1816,20 @@ pub(in super::super) fn translate_status(
 ) -> Option<crate::LiveStatus> {
     let source = &ctx.info.source;
     let (kind, view_once) = classify_kind(ctx);
-    if matches!(kind, LiveMessageKind::Other(_)) && ctx.message.text_content().is_none() {
-        // Bookkeeping payloads (sender-key distribution arrives
-        // as an unclassified protocol payload) are not posts.
-        return None;
-    }
     let text =
         ctx.message.text_content().map(ToOwned::to_owned).or_else(|| structured_text(&ctx.message));
     let mut kind = kind;
     if matches!(kind, LiveMessageKind::Text) && text.is_none() {
         kind = LiveMessageKind::Other(unhandled_label(&ctx.message));
+    }
+    if matches!(kind, LiveMessageKind::Other(_)) && text.is_none() {
+        // Bookkeeping payloads (sender-key distribution arrives
+        // as an unclassified protocol payload, which the
+        // classifier's fallthrough first names Text) are not
+        // posts: the drop check must run after that fallthrough
+        // has been relabeled, or the payload slips past it and
+        // lands in the feed as a labeled non-post.
+        return None;
     }
     let body = body_for(&kind, view_once, text.as_deref());
     let author_jid = source.sender.to_string();
@@ -1863,13 +1867,19 @@ fn history_status(
     let id = key.id.clone()?;
     let from_me = key.from_me.unwrap_or(false);
     let (kind, view_once) = classify_message(proto);
-    if matches!(kind, LiveMessageKind::Other(_)) && proto.text_content().is_none() {
-        return None;
-    }
     let text = proto.text_content().map(ToOwned::to_owned).or_else(|| structured_text(proto));
     let mut kind = kind;
     if matches!(kind, LiveMessageKind::Text) && text.is_none() {
         kind = LiveMessageKind::Other(unhandled_label(proto));
+    }
+    if matches!(kind, LiveMessageKind::Other(_)) && text.is_none() {
+        // Same drop rule as the live path, in the same order:
+        // a bookkeeping payload (a sender-key distribution
+        // record the history payload carries in this
+        // conversation) is not a post, and the classifier's
+        // Text fallthrough must be relabeled before the check
+        // or the record slips past it into the feed.
+        return None;
     }
     let body = body_for(&kind, view_once, text.as_deref());
     let author_jid = key
