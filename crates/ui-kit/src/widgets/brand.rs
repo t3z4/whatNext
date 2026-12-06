@@ -58,3 +58,38 @@ pub fn brand_texture(ctx: &egui::Context, tokens: core::theme::Tokens) -> Option
         slots[idx].as_ref().and_then(|inner| inner.as_ref().map(|h| h.id()))
     })
 }
+
+/// Which GitHub mark raster a set of tokens calls for: the
+/// black mark on light grounds, the white mark on dark
+/// grounds, the same adaptive rule as the brand mark.
+fn github_bytes(tokens: core::theme::Tokens) -> &'static [u8] {
+    if tokens.is_light() {
+        include_bytes!("../../../../packaging/icons/github-256.png")
+    } else {
+        include_bytes!("../../../../packaging/icons/github-white-256.png")
+    }
+}
+
+/// The GitHub mark (the official octocat glyph, packaged as
+/// bare rasters in `packaging/icons/`) for the active tokens.
+/// Cached per variant like the brand mark; a decode failure
+/// yields no mark rather than a substitute glyph.
+pub fn github_texture(ctx: &egui::Context, tokens: core::theme::Tokens) -> Option<egui::TextureId> {
+    thread_local! {
+        static GITHUB: std::cell::RefCell<[Option<Option<egui::TextureHandle>>; 2]> =
+            const { std::cell::RefCell::new([None, None]) };
+    }
+    GITHUB.with(|cell| {
+        let mut slots = cell.borrow_mut();
+        let idx = usize::from(!tokens.is_light());
+        if slots[idx].is_none() {
+            let (name, bytes) = if tokens.is_light() {
+                ("github-mark", github_bytes(tokens))
+            } else {
+                ("github-mark-white", github_bytes(tokens))
+            };
+            slots[idx] = Some(decode(ctx, name, bytes));
+        }
+        slots[idx].as_ref().and_then(|inner| inner.as_ref().map(|h| h.id()))
+    })
+}

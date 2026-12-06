@@ -709,6 +709,13 @@ impl App {
             app.panels.profile_open = true;
         }
         app.apply_media_hub_args(args.media_hub_state);
+        if args.help_page {
+            // QA hook: open Settings on the Help and feedback
+            // page, the state the panel row's click produces.
+            app.settings.settings_tab = "Help";
+            app.shell.settings_dest_open = true;
+            app.shell.settings_page_open = true;
+        }
         if args.disappearing {
             // QA hook: open the profile dock on the
             // disappearing-messages panel.

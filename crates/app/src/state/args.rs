@@ -154,6 +154,9 @@ pub(crate) struct Args {
     /// QA hook (--blocked): open Settings on the
     /// blocked-contacts page (screenshots).
     pub(crate) blocked_page: bool,
+    /// QA hook (--help-page): open Settings with the Help
+    /// and feedback page presented (screenshots).
+    pub(crate) help_page: bool,
     /// QA hook (--privacy-page <key>): open Settings >
     /// Privacy on one of its sub-pages (screenshots).
     pub(crate) privacy_page: Option<&'static str>,
@@ -235,6 +238,7 @@ impl Args {
             lock_prompt: false,
             locked_open: false,
             blocked_page: false,
+            help_page: false,
             privacy_page: None,
             new_chat_open: false,
             new_contact_form: false,
@@ -326,6 +330,9 @@ impl Args {
                 }
                 "--blocked" => {
                     args.blocked_page = true;
+                }
+                "--help-page" => {
+                    args.help_page = true;
                 }
                 "--privacy-page" => {
                     // QA hook: open Settings > Privacy on the
