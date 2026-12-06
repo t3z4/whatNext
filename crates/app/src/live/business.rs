@@ -927,6 +927,27 @@ impl crate::state::App {
         self.panels.business.own_profile_failed = Some(message);
     }
 
+    /// Adopts the business category directory answer: the
+    /// directory replaces the stored one whole (the backend
+    /// reports the full flattened directory, like the saved
+    /// contacts report), and a landed fetch clears any
+    /// recorded failure.
+    pub(super) fn apply_business_categories_fetched(
+        &mut self,
+        categories: Vec<backend::LiveBusinessCategory>,
+    ) {
+        self.panels.business.business_categories = Some(categories);
+        self.panels.business.business_categories_failed = None;
+    }
+
+    /// Records the business category directory fetch
+    /// failure. A directory fetched earlier stays: the
+    /// failure says the refresh failed, not that the
+    /// directory is empty (the catalog failure's rule).
+    pub(super) fn apply_business_categories_fetch_failed(&mut self, message: String) {
+        self.panels.business.business_categories_failed = Some(message);
+    }
+
     /// Opens the own business profile editor in the Edit
     /// profile panel: the draft seeds from the fetched own
     /// profile, and the fetch is asked for when it has not

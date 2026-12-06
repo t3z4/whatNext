@@ -381,6 +381,12 @@ pub(super) fn try_apply(
         BackendEvent::OwnBusinessProfileSaveFailed { message } => {
             app.apply_own_business_save_failed(message);
         }
+        BackendEvent::BusinessCategoriesFetched { categories } => {
+            app.apply_business_categories_fetched(categories);
+        }
+        BackendEvent::BusinessCategoriesFetchFailed { message } => {
+            app.apply_business_categories_fetch_failed(message);
+        }
         BackendEvent::Blocklist(jids) => {
             identity::apply_blocklist(app, jids);
         }

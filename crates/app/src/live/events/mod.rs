@@ -1427,7 +1427,9 @@ impl crate::state::App {
         // every variant; a variant nobody claims is a bug, and
         // the assertion in the last leg is its tripwire (the
         // per-family matches cannot be exhaustive by
-        // construction).
+        // construction). The tripwire is a plain assert, not a
+        // debug assert: in a release build an unclaimed variant
+        // must fail loudly instead of being silently dropped.
         let Some(event) = sync::try_apply(self, ctx, event) else {
             return;
         };
@@ -1441,8 +1443,7 @@ impl crate::state::App {
             return;
         };
         if let Some(event) = calls::try_apply(self, ctx, event) {
-            debug_assert!(false, "unhandled backend event in the dispatch: {event:?}");
-            let _ = event;
+            assert!(false, "unhandled backend event in the dispatch: {event:?}");
         }
     }
 
