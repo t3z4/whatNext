@@ -34,7 +34,6 @@ impl App {
             ctx,
             "code_prompt",
             self.session.code_prompt.is_some(),
-            self.settings.motion,
         ) else {
             ctx.data_mut(|d| d.remove_temp::<(bool, bool)>(reveal_id));
             return;
@@ -451,15 +450,14 @@ mod tests {
     use super::*;
     use crate::state::Args;
 
-    /// A test app with the popup motion off, so the code
-    /// prompt paints at its final geometry in the first
-    /// frames (the harness shape of the picker tests).
+    /// A test app for the code prompt; the asserted frame
+    /// comes from settled_prompt past the modal span, so
+    /// it paints at its final geometry.
     fn prompt_app(ctx: &egui::Context, prompt: CodePrompt) -> App {
         crate::theme::install_fonts(ctx);
         let mut app = App::new(Args::for_test(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        app.settings.motion = crate::motion::MotionSetting::Off;
         app.session.code_prompt = Some(prompt);
         app
     }

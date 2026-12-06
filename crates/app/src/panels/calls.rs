@@ -1209,7 +1209,7 @@ impl App {
     fn draw_call_dial(&mut self, ctx: &egui::Context, panel_rect: egui::Rect) {
         let t = self.shell.tokens;
         let Some(p) =
-            crate::anim::popup_phase(ctx, "call_dial", self.calls.dial.open, self.settings.motion)
+            crate::anim::popup_phase(ctx, "call_dial", self.calls.dial.open)
         else {
             return;
         };
@@ -1338,7 +1338,6 @@ impl App {
             ctx,
             "call_picker",
             self.calls.picker_open,
-            self.settings.motion,
         ) else {
             return;
         };

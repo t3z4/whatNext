@@ -65,11 +65,9 @@ impl eframe::App for App {
         self.draw_titlebar(ui);
         self.paint_resize_borders(&ctx);
         self.step_restore_gate();
-        self.step_theme_fade(&ctx);
         apply_visuals(&ctx, self.shell.tokens);
         // The shared wash helpers read the Motion setting from
         // the frame (they are free functions without App access).
-        crate::anim::publish_motion(&ctx, self.settings.motion);
         // The layout mode follows the window size in the
         // points the width budget spends: below the breakpoint
         // the panes take turns (single-pane), above it they
@@ -241,7 +239,6 @@ impl eframe::App for App {
         if self.bottom_nav_visible() {
             self.draw_bottom_nav(ui);
         }
-        self.paint_screen_fade(&ctx);
         // The account surfaces paint the signed-in user's photo
         // from the same state the profile editor maintains; keep
         // its texture current even while the editor is closed.
@@ -389,7 +386,6 @@ mod tests {
         app.session.live = None;
         app.session.live_mode = false;
         app.shell.screen = crate::state::Screen::Chats;
-        app.settings.motion = crate::motion::MotionSetting::Off;
         app.shell.account_menu_open = false;
         (app, guard)
     }

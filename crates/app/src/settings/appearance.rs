@@ -49,7 +49,6 @@ impl App {
             ctx,
             "theme_dialog",
             self.shell.theme_dialog_open,
-            self.settings.motion,
         ) else {
             return;
         };

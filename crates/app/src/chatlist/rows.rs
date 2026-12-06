@@ -430,15 +430,9 @@ pub(crate) fn chat_row(
     let response = &row.response;
     let painter = ui.painter();
     let center = row.avatar_center();
-    // A whisper of avatar growth while the row is hovered (about
-    // 1 px of radius, eased as a scalar), so rows feel tactile
-    // without anything else in the row moving.
-    let lift = crate::anim::scalar(
-        ui,
-        ("chat_row_lift", chat.id),
-        if response.hovered() { 1.0 } else { 0.0 },
-        0.15,
-    );
+    // The avatar is static on hover, like native (RIF-180 /
+    // RIF-233): hover changes only the row wash, the avatar
+    // never grows.
     if let Some(icon) = avatar_icon {
         // Avatar override (the community announcement row): the
         // announcement group wears the community's rounded-square
@@ -447,7 +441,7 @@ pub(crate) fn chat_row(
         // announcement tile square while the groups around it are
         // circles); the same chat in the plain chat list renders
         // through the normal group dispatch instead, a circle.
-        let r = AVATAR_R + 1.0 * lift;
+        let r = AVATAR_R;
         let side = r * 1.9;
         let corner = (side * 0.22).round() as u8;
         let disc = crate::widgets::avatar_color(chat.avatar_seed);
@@ -472,7 +466,7 @@ pub(crate) fn chat_row(
         crate::widgets::paint_community_composite(
             ui,
             center,
-            AVATAR_R + 1.0 * lift,
+            AVATAR_R,
             chat,
             photo,
             community_seed,
@@ -483,7 +477,7 @@ pub(crate) fn chat_row(
         crate::widgets::paint_chat_avatar_photo_own(
             painter,
             center,
-            AVATAR_R + 1.0 * lift,
+            AVATAR_R,
             chat,
             photo,
         );
@@ -491,7 +485,7 @@ pub(crate) fn chat_row(
         crate::widgets::paint_chat_avatar_photo(
             painter,
             center,
-            AVATAR_R + 1.0 * lift,
+            AVATAR_R,
             chat,
             photo,
         );
@@ -741,13 +735,11 @@ pub(crate) fn chat_row(
     let mut unread_w = 0.0;
     if chat.unread > 0 {
         // The unread badge, painted by the shared badge
-        // component, with a short pop (scale to about 1.3 and
-        // back over 300 ms) on the frame the count changes, so
-        // a new message arriving in a closed chat visibly
-        // lands. Muted chats wear the component's grey variant:
+        // component. Muted chats wear the component's grey variant:
         // the count is still there, it just does not shout in
         // the accent.
-        let scale = crate::anim::pop_scale(ui, ("unread_badge", chat.id), chat.unread);
+        // No badge pop (RIF-164): the count swaps directly.
+        let scale = 1.0;
         let label = core::filter::format_count(u64::from(chat.unread));
         let size = crate::widgets::badge_size(ui, &label, scale);
         unread_w = size.x;
@@ -784,7 +776,9 @@ pub(crate) fn chat_row(
             rgb(t.bg_panel),
         );
     }
-    row.response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    // The row keeps the default arrow cursor, like native
+    // (RIF-180): no pointing hand on list rows.
+    row.response
 }
 
 #[cfg(test)]

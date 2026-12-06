@@ -3413,18 +3413,20 @@ mod tests {
         // sections' natural height, nothing scrolls, and
         // the card paints where the bounded layout puts
         // it (positions pinned from a measurement of the
-        // fixed layout).
+        // fixed layout; the WDS heading size behind the
+        // reaction row puts the discs 2 px lower than the
+        // pre-wave measurement).
         let (max_bottom, discs, _text_bottom) = paint_group_call(1440.0, 900.0);
         assert!(max_bottom <= 900.0);
         assert_eq!(
             discs,
             vec![
-                (591.0, 576.0),
-                (677.0, 576.0),
-                (763.0, 576.0),
-                (849.0, 576.0),
-                (634.0, 665.0),
-                (806.0, 665.0),
+                (591.0, 578.0),
+                (677.0, 578.0),
+                (763.0, 578.0),
+                (849.0, 578.0),
+                (634.0, 667.0),
+                (806.0, 667.0),
             ],
             "the desktop card follows the compact section spacing"
         );

@@ -357,7 +357,6 @@ impl App {
             ctx,
             "bubble_menu",
             self.conversation.bubble_menu.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
@@ -807,7 +806,6 @@ impl App {
             ctx,
             "menu_choice",
             self.conversation.menu_choice.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
@@ -1053,7 +1051,6 @@ MenuChoice::ListPick { .. } => {
             ctx,
             "reaction_picker",
             self.conversation.reaction_picker_id.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
@@ -1244,7 +1241,6 @@ MenuChoice::ListPick { .. } => {
             ctx,
             "message_info",
             self.conversation.message_info_id.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
@@ -1321,7 +1317,6 @@ MenuChoice::ListPick { .. } => {
             ctx,
             "rich_menu",
             self.conversation.composer.rich_menu_open,
-            self.settings.motion,
         ) else {
             return;
         };
@@ -1519,7 +1514,6 @@ MenuChoice::ListPick { .. } => {
             ctx,
             "join_group",
             self.panels.groups.join_link_open,
-            self.settings.motion,
         ) else {
             return;
         };
@@ -2662,7 +2656,6 @@ mod tests {
         // here and wants the plain demo shell.
         app.session.live = None;
         app.session.live_mode = false;
-        app.settings.motion = crate::motion::MotionSetting::Off;
         app
     }
 
@@ -3730,7 +3723,16 @@ mod tests {
             crate::state::NewChatStep::GroupParticipants,
             "the click lands on the participant picker page"
         );
-        let settled = run_new_chat(&mut app, &ctx, 0.25);
+        // The drill into the participant page runs the
+        // panel slide at its stated span (300 ms), so the
+        // settled frame must come after it completes:
+        // with no motion setting left to make it instant,
+        // the frame right after the click is still
+        // mid-slide.
+        let mut settled = run_new_chat(&mut app, &ctx, 0.30);
+        for t in [0.40, 0.50, 0.55, 0.60] {
+            settled = run_new_chat(&mut app, &ctx, t);
+        }
         assert!(
             frame_has_text(&settled, "Add participants"),
             "the participant picker page paints its title"

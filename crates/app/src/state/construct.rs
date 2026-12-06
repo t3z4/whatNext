@@ -92,15 +92,11 @@ impl App {
                 treatment_override: args.treatment_override,
                 link_previews: true,
                 link_previews_synced: None,
-                motion: crate::motion::MotionSetting::Full,
                 notify_snapshot: None,
             },
             shell: ShellState {
                 screen: args.screen,
                 theme_choice: args.theme,
-                theme_fade_from: None,
-                theme_fade_target: None,
-                theme_fade_start: None,
                 tokens: resolve_tokens(
                     args.theme.resolve(true) == ThemeId::Dark,
                     args.saturation,
@@ -139,16 +135,11 @@ impl App {
                 clear_keep_starred: false,
                 anim: AnimState {
                     picker: None,
-                    chat_fade: None,
-                    send_pulse: None,
                     picker_was_open: false,
                     picker_tab_was: String::new(),
                     picker_closing: false,
-                    chat_fade_pending: false,
                     started: 0,
                     viewer_reveal: None,
-                    screen_fade: None,
-                    screen_key: None,
                     settings_fade: None,
                     settings_key: None,
                     panel_slide: None,
@@ -1042,9 +1033,6 @@ impl App {
     /// `note_read_engagement`. The `mark_selected_chat_read` call
     /// below is gate-safe: without engagement it sends nothing.
     pub(crate) fn select_chat_now(&mut self, id: u64) {
-        // The switch fade is armed here; the conversation draw
-        // starts it on the next frame (it owns the egui clock).
-        self.shell.anim.chat_fade_pending = true;
         // Selecting a chat opens it: in the single-pane layout
         // this is what brings the conversation on screen over
         // the list (the two-pane layout ignores the flag).
@@ -1176,53 +1164,12 @@ impl App {
     }
 
     pub(crate) fn apply_theme_choice(&mut self, ctx: &egui::Context) {
-        let target = self.base_tokens();
-        // The change crossfades over the canonical theme span
-        // (design standard): the shell blends tokens from the
-        // current set to the target across frames. Motion Off
-        // snaps, as it does for every animation.
-        if self.settings.motion == crate::motion::MotionSetting::Off {
-            self.shell.tokens = target;
-            self.shell.theme_fade_from = None;
-            self.shell.theme_fade_target = None;
-            self.shell.theme_fade_start = None;
-        } else {
-            self.shell.theme_fade_from = Some(self.shell.tokens);
-            self.shell.theme_fade_target = Some(target);
-            self.shell.theme_fade_start = Some(std::time::Instant::now());
-            ctx.request_repaint();
-        }
+        // Theme changes apply instantly, like native (RIF-174):
+        // the 450 ms crossfade and the Motion setting that gated
+        // it are both removed, so the new scheme is the token set
+        // from this frame on.
+        self.shell.tokens = self.base_tokens();
         apply_visuals(ctx, self.shell.tokens);
-    }
-
-    /// Advances the theme crossfade by one frame, called from
-    /// the shell before anything paints. Returns nothing; at
-    /// rest it is a no-op.
-    pub(crate) fn step_theme_fade(&mut self, ctx: &egui::Context) {
-        let (Some(from), Some(target), Some(start)) =
-            (self.shell.theme_fade_from, self.shell.theme_fade_target, self.shell.theme_fade_start)
-        else {
-            return;
-        };
-        // The span runs through the motion setting, so Reduced
-        // shortens the crossfade and Off finishes it at once,
-        // like every other duration in the app.
-        let span = self.settings.motion.duration(crate::motion::dur::THEME) / 1000.0;
-        let p = if span <= 0.0 {
-            1.0
-        } else {
-            (start.elapsed().as_secs_f64() / span).clamp(0.0, 1.0) as f32
-        };
-        if p >= 1.0 {
-            self.shell.tokens = target;
-            self.shell.theme_fade_from = None;
-            self.shell.theme_fade_target = None;
-            self.shell.theme_fade_start = None;
-        } else {
-            self.shell.tokens =
-                from.blend(&target, crate::motion::ease_out_cubic(f64::from(p)) as f32);
-            ctx.request_repaint();
-        }
     }
 
     pub(crate) fn selected(&self) -> &Chat {

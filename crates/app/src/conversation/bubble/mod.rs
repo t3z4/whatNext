@@ -318,9 +318,11 @@ pub(crate) const INNER_CARD_RADIUS: u8 = crate::theme::RADIUS_SMALL;
 pub(crate) const INNER_TITLE_SIZE: f32 = 12.0;
 pub(crate) const INNER_BODY_SIZE: f32 = 12.0;
 
-/// Body-text line height as a multiple of the font size: the
-/// airier reading rhythm of the rounded-modern bubble.
-const BODY_LEADING: f32 = 1.5;
+/// Body-text line height as a multiple of the font size,
+/// derived from the WDS tokens (RIF-224): Body1 16 at leading
+/// 24, so the bubble body paints at exactly the native
+/// line-height.
+const BODY_LEADING: f32 = crate::theme::LEADING_BODY1 / crate::theme::TEXT_BODY;
 
 /// Height of the wide link-embed image band.
 const EMBED_WIDE_IMG_H: f32 = 118.0;
@@ -1055,13 +1057,9 @@ pub(crate) fn message_bubble(
         let painter = &painter;
         let bubble_fill = if mine { t.bubble_out } else { t.bubble_in };
         let bubble_color = rgb(bubble_fill);
-        // Depth is the fill step plus the theme's emboss
-        // treatment (design standard section 1): the stamped
-        // soft under-shadow and the hairline top edge, both
-        // derived from the treatment the token set carries.
-        painter.add(egui::Shape::Rect(
-            crate::theme::bubble_shadow(t).as_shape(rect, CornerRadius::same(BUBBLE_RADIUS)),
-        ));
+        // Flat, like native (RIF-227): the fill step alone
+        // separates the bubble from the chat background. No
+        // under-shadow, no top-edge hairline.
         painter.rect_filled(rect, CornerRadius::same(BUBBLE_RADIUS), bubble_color);
         // The first bubble of a sender run carries the tail at
         // its top speaker-side corner, in the bubble's own
@@ -1072,7 +1070,6 @@ pub(crate) fn message_bubble(
         if layout.group_first && msg.kind != MessageKind::Sticker {
             paint_bubble_tail(painter, rect, mine, bubble_color);
         }
-        crate::theme::paint_raised_edge(painter, rect, BUBBLE_RADIUS, t, bubble_fill);
 
         // Group sender avatar: the column is reserved for every
         // incoming bubble of the run, but the disc paints only

@@ -92,8 +92,6 @@ pub(crate) struct SettingsState {
     /// synced) instead of on every frame. `None` while no
     /// session has been told yet.
     pub(crate) link_previews_synced: Option<bool>,
-    /// Motion preference (Settings > Appearance).
-    pub(crate) motion: crate::motion::MotionSetting,
     /// Last persisted notification-toggle tuple (persist on change).
     pub(crate) notify_snapshot: Option<(bool, bool, bool, bool)>,
 }

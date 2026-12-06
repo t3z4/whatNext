@@ -135,7 +135,6 @@ impl App {
             ctx,
             "header_menu",
             self.chatlist.header_menu_open,
-            self.settings.motion,
         ) else {
             return;
         };
@@ -425,18 +424,8 @@ impl App {
         let clearance = composer_clearance(self.conversation.composer.stack_h);
         let mut pending_actions: Vec<BubbleAction> = Vec::new();
         let chat = self.selected().clone();
-        // Motion: a short fade covers the switch between chats.
-        if self.shell.anim.chat_fade_pending {
-            self.shell.anim.chat_fade_pending = false;
-            self.shell.anim.chat_fade =
-                Some(self.fresh_anim(crate::motion::dur::SWITCH, root.ctx()));
-        }
-        let switch_p = crate::motion::Anim::drive_with(
-            &mut self.shell.anim.chat_fade,
-            root.ctx(),
-            now,
-            crate::motion::ease_wa_signature,
-        );
+        // Chat switching cuts instantly, like native (RIF-152):
+        // the 180 ms fade veil over the switch is removed.
         // Read-by-action engagement detected during this draw
         // (scroll to the newest messages, composer use, a sent
         // reply). Flushed after the panel; see live.rs.
@@ -455,7 +444,7 @@ impl App {
         let (dock_overlay, dock_target) =
             dock_overlay::dock_layout(zone_rect.width(), self.shell.single_pane, dock_open);
         self.panels.profile_dock_overlay = dock_overlay;
-        let dock_secs = (self.settings.motion.duration(crate::motion::dur::SLIDE) / 1000.0) as f32;
+        let dock_secs = (crate::motion::dur::SLIDE / 1000.0) as f32;
         let dock_w = crate::anim::scalar(root, "profile_dock_w", dock_target, dock_secs);
         let dock_exiting = !dock_open;
         if !self.conversation.chat_search.open && dock_w <= 0.5 {
@@ -824,22 +813,6 @@ impl App {
                 // The document preview screen covers the whole
                 // panel while it is open (see attach.rs).
                 self.draw_doc_preview(ui, full_rect, &mut engaged);
-                // Switch fade overlay: bg_chat at fading alpha over
-                // the whole panel; gone (and not repainting) once
-                // the animation completes.
-                if switch_p < 1.0 {
-                    let alpha = ((1.0 - switch_p) * 220.0) as u8;
-                    ui.painter().rect_filled(
-                        panel_rect,
-                        0.0,
-                        egui::Color32::from_rgba_unmultiplied(
-                            t.bg_chat.0,
-                            t.bg_chat.1,
-                            t.bg_chat.2,
-                            alpha,
-                        ),
-                    );
-                }
             },
         );
         // Read-by-action flush: if the user acted during this

@@ -60,7 +60,6 @@ impl App {
                     super::row_hl_stacked(
                         ui,
                         &mut self.settings.settings_highlight,
-                        self.settings.motion,
                         "about.status",
                         t,
                         &crate::i18n::t("about_page.status"),
@@ -71,7 +70,6 @@ impl App {
                     row_hl(
                         ui,
                         &mut self.settings.settings_highlight,
-                        self.settings.motion,
                         "about.status",
                         t,
                         &crate::i18n::t("about_page.status"),
@@ -83,7 +81,6 @@ impl App {
                 row_hl_wrapped_text(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "about.status",
                     t,
                     &crate::i18n::t("about_page.status"),
@@ -129,7 +126,6 @@ impl App {
                 super::row_hl_stacked(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "about.check_updates",
                     t,
                     &crate::i18n::t("about_page.version_check"),
@@ -140,7 +136,6 @@ impl App {
                 row_hl(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "about.check_updates",
                     t,
                     &crate::i18n::t("about_page.version_check"),
@@ -153,7 +148,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.auto_check",
                 t,
                 &crate::i18n::t("about_page.auto_check"),
@@ -313,7 +307,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.version",
                 t,
                 &crate::i18n::t("about_page.version"),
@@ -326,7 +319,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.license",
                 t,
                 &crate::i18n::t("about_page.license"),
@@ -349,7 +341,6 @@ impl App {
                 super::row_hl_stacked(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "about.repository",
                     t,
                     &crate::i18n::t("about_page.repository"),
@@ -360,7 +351,6 @@ impl App {
                 row_hl(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "about.repository",
                     t,
                     &crate::i18n::t("about_page.repository"),
@@ -384,7 +374,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.autostart",
                 t,
                 &crate::i18n::t("about_page.autostart"),
@@ -399,7 +388,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.tray",
                 t,
                 &crate::i18n::t("about_page.tray"),
@@ -423,7 +411,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.created_by",
                 t,
                 &crate::i18n::t("about_page.created_by"),
@@ -436,7 +423,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "about.report_bug",
                 t,
                 &crate::i18n::t("about_page.report_bug"),

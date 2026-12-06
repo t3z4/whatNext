@@ -1,6 +1,8 @@
-//! Central motion system: one place owns durations, easing, and
-//! the Motion setting, so every animation in the app behaves the
-//! same and can be turned down or off in one switch.
+//! Central motion system: one place owns durations and easing,
+//! so every animation in the app behaves the same. There is no
+//! motion setting: WhatsApp has none, and the invented
+//! Full/Reduced/Off preference was removed with wave 0.6.0
+//! (RIF-174); every run below plays at its stated span.
 //!
 //! Repaint discipline: an animation requests repaints only while
 //! it runs. Each surface keeps an `Option<Anim>`; the draw code
@@ -10,63 +12,6 @@
 //! repaints and egui idles as usual; the state-machine test at the
 //! bottom of this file proves an animation reaches a terminal
 //! no-repaint state.
-
-/// The user's motion preference (Settings > Appearance).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum MotionSetting {
-    /// Fades and slides at full duration.
-    #[default]
-    Full,
-    /// Short fades only, no slides.
-    Reduced,
-    /// Everything appears instantly.
-    Off,
-}
-
-impl MotionSetting {
-    /// Stable string form for settings persistence.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Full => "full",
-            Self::Reduced => "reduced",
-            Self::Off => "off",
-        }
-    }
-
-    /// Parses the persisted form; unknown values fall back to Full.
-    #[must_use]
-    pub fn from_str_or_full(s: &str) -> Self {
-        match s {
-            "reduced" => Self::Reduced,
-            "off" => Self::Off,
-            _ => Self::Full,
-        }
-    }
-
-    /// Whether fade (alpha) animation is enabled.
-    #[must_use]
-    pub fn fades(self) -> bool {
-        self != Self::Off
-    }
-
-    /// Whether slide (position) animation is enabled.
-    #[must_use]
-    pub fn slides(self) -> bool {
-        self == Self::Full
-    }
-
-    /// Scales a base duration for this setting: Reduced shortens,
-    /// Off collapses to zero (instant).
-    #[must_use]
-    pub fn duration(self, base_ms: f64) -> f64 {
-        match self {
-            Self::Full => base_ms,
-            Self::Reduced => base_ms * 0.6,
-            Self::Off => 0.0,
-        }
-    }
-}
 
 /// Standard durations in milliseconds. Everything animated in the
 /// app picks one of these; surfaces do not invent their own. The
@@ -94,17 +39,12 @@ pub mod dur {
     /// Left-panel page drills: WA Web's panel family transitions
     /// transform at .3s on the signature easing.
     pub const PANEL: f64 = 300.0;
-    /// The theme crossfade: a scheme or accent change blends
-    /// over the canonical slow span.
-    pub const THEME: f64 = 450.0;
     /// The media picker rising into place.
     pub const SLIDE: f64 = 180.0;
-    /// Conversation switch fade.
+    /// Panel drills and the switch thumb slide. (The chat-switch
+    /// fade that also spent this span is removed, RIF-152:
+    /// switching chats cuts instantly, like native.)
     pub const SWITCH: f64 = 180.0;
-    /// The send button pulse.
-    pub const PULSE: f64 = 180.0;
-    /// A new message fading and rising into the stream.
-    pub const ENTER: f64 = 180.0;
     /// Hover washes on rows and chips: WA Web's background-color
     /// transitions run at .15s ease.
     pub const HOVER: f64 = 150.0;
@@ -112,12 +52,6 @@ pub mod dur {
     /// motion runs transform at .12s (the pressTransformDuration
     /// token).
     pub const PRESS: f64 = 120.0;
-    /// The unread badge pop when its count changes.
-    pub const POP: f64 = 260.0;
-    /// The bottom navigation icon pop on tab activation: a
-    /// single short swell and settle, the restrained emphasis
-    /// the native bars give the tab you just chose.
-    pub const TAB_POP: f64 = 180.0;
     /// The scroll-to-bottom button fading in or out.
     pub const REVEAL: f64 = 180.0;
     /// How long a scroll area's bars stay boosted after its
@@ -157,8 +91,6 @@ pub const MODAL_RISE_PX: f32 = 20.0;
 /// Media picker entrance rise: 12 px, its own (larger) rise,
 /// not the menu slide.
 pub const PICKER_RISE_PX: f32 = 12.0;
-/// New-message entrance rise in the stream: 10 px.
-pub const MESSAGE_RISE_PX: f32 = 10.0;
 
 /// Pulse rates for the continuous sine pulses: the multiplier on
 /// the egui clock (seconds) inside `sin`, so a larger value
@@ -291,8 +223,7 @@ pub struct Anim {
 
 impl Anim {
     /// Starts an animation at `now` lasting `duration_ms`
-    /// milliseconds (already setting-scaled by the caller via
-    /// [`MotionSetting::duration`]).
+    /// milliseconds.
     #[must_use]
     pub fn start(now: f64, duration_ms: f64) -> Self {
         Self { start: now, duration: (duration_ms / 1000.0).max(0.0) }
@@ -423,36 +354,6 @@ mod tests {
     }
 
     #[test]
-    fn setting_maps_to_features_and_durations() {
-        assert!(MotionSetting::Full.fades() && MotionSetting::Full.slides());
-        assert!(MotionSetting::Reduced.fades() && !MotionSetting::Reduced.slides());
-        assert!(!MotionSetting::Off.fades() && !MotionSetting::Off.slides());
-        assert_eq!(MotionSetting::Full.duration(200.0), 200.0);
-        assert_eq!(MotionSetting::Reduced.duration(200.0), 120.0);
-        assert_eq!(MotionSetting::Off.duration(200.0), 0.0);
-        assert_eq!(MotionSetting::from_str_or_full("reduced"), MotionSetting::Reduced);
-        assert_eq!(MotionSetting::from_str_or_full("junk"), MotionSetting::Full);
-        for s in [MotionSetting::Full, MotionSetting::Reduced, MotionSetting::Off] {
-            assert_eq!(MotionSetting::from_str_or_full(s.as_str()), s, "persistence round-trip");
-        }
-    }
-
-    #[test]
-    fn tab_pop_and_viewer_durations_follow_the_tiers() {
-        // The activation pop's frozen numbers: Full runs the
-        // canonical 180 ms, Reduced lands exactly on 108 ms
-        // through the tier mapping, and Off collapses to zero.
-        assert_eq!(MotionSetting::Full.duration(dur::TAB_POP), 180.0);
-        assert_eq!(MotionSetting::Reduced.duration(dur::TAB_POP), 108.0);
-        assert_eq!(MotionSetting::Off.duration(dur::TAB_POP), 0.0);
-        // The photo viewer reveal sits on the canonical popover
-        // token at full length, and every tier stays inside the
-        // canonical band too.
-        assert_eq!(dur::VIEWER, 260.0);
-        assert!((100.0..=600.0).contains(&MotionSetting::Reduced.duration(dur::VIEWER)));
-    }
-
-    #[test]
     fn wa_curves_have_exact_endpoints_and_are_monotonic() {
         for curve in [ease_wa_signature, ease_wa_press, ease_css_in_out] {
             assert_eq!(curve(0.0), 0.0);
@@ -503,8 +404,8 @@ mod tests {
         assert!(!anim.needs_repaint(10.25), "terminal: no repaint at completion");
         assert!(!anim.needs_repaint(99.0), "and never again after");
         assert_eq!(anim.progress(99.0), 1.0);
-        // Off-mode (zero duration) is complete from the first frame.
-        let instant = Anim::start(3.0, MotionSetting::Off.duration(200.0));
+        // A zero-duration run is complete from the first frame.
+        let instant = Anim::start(3.0, 0.0);
         assert!(instant.done(3.0));
         assert!(!instant.needs_repaint(3.0));
     }
