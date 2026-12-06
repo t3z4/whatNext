@@ -126,6 +126,22 @@ cargo check -p backend
 cargo check -p backend --features calls
 ```
 
+For the test leg, prefer the repo runner over a bare
+`cargo test --workspace`:
+
+```bash
+scripts/test-app.sh
+```
+
+It runs the non-app suites directly and the app suite in
+fresh-process chunks, re-runs every failure in isolation, and
+reports each failure as known baseline, suspected flake, venue
+population, or real. On constrained boxes a single-process app
+run starves threads and produces venue failures that say nothing
+about the tree. The method, the recorded baseline failures, and
+the one known environmental flake are documented in
+docs/TESTING.md.
+
 The two standalone `backend` checks matter: the workspace build unifies
 features through the `app` crate, so a broken standalone feature
 combination (default features without `calls`, or no default features)
