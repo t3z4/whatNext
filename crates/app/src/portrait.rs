@@ -90,6 +90,7 @@ impl App {
     pub(crate) fn bottom_nav_visible(&self) -> bool {
         self.shell.portrait
             && !self.content_visible()
+            && self.panels.open_community.is_none()
             && matches!(
                 self.shell.screen,
                 Screen::Chats
@@ -118,6 +119,7 @@ impl App {
     pub(crate) fn portrait_fab_visible(&self) -> bool {
         self.shell.portrait
             && !self.content_visible()
+            && self.panels.open_community.is_none()
             && matches!(self.shell.screen, Screen::Chats | Screen::Channels | Screen::Groups)
     }
 
@@ -126,7 +128,10 @@ impl App {
     /// reference phone log carries its own call FAB, distinct
     /// from the chat list's compose FAB.
     pub(crate) fn portrait_calls_fab_visible(&self) -> bool {
-        self.shell.portrait && !self.content_visible() && self.shell.screen == Screen::Calls
+        self.shell.portrait
+            && !self.content_visible()
+            && self.panels.open_community.is_none()
+            && self.shell.screen == Screen::Calls
     }
 
     /// Bottom-bar navigation: the rail button's state changes,

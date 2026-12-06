@@ -12,8 +12,9 @@
 //! rows, indented under the header on a connector line so the
 //! ownership reads at a glance; the rows truncate under a See
 //! all link that expands them in place. The header row opens
-//! the community's home in the content area (the same surface
-//! the `--community` QA hook opens directly); the announcement
+//! the community's home as a page of this left panel (the
+//! native placement; the same surface the `--community` QA
+//! hook opens directly); the announcement
 //! and group rows open their chats. Resolution is shared:
 //! demo mode uses `core::model::demo_communities()`, live mode
 //! groups the group chats carrying a `community` name tag.
@@ -595,7 +596,7 @@ fn joined_group_rows(
 }
 
 /// Draws the community home into `ui` (the shell gives it the
-/// content area next to the rail). `announcement` is the
+/// left panel, the native placement). `announcement` is the
 /// community's announcement chat, `groups` the groups the user
 /// is in, `archived_groups` the joined groups they archived
 /// (behind the See archive expander) and `other_groups` the
@@ -694,7 +695,7 @@ pub fn community_home(
             // inset, so section labels start where chat row text
             // starts and row timestamps and badges end the same
             // distance from the pane edge as they do in the list,
-            // instead of running to the edge of the content area.
+            // instead of running to the edge of the panel.
             egui::Frame::new()
                 .inner_margin(egui::Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8))
                 .show(ui, |ui| {
@@ -1104,9 +1105,10 @@ impl App {
         photos
     }
 
-    /// Draws the open community's home into the content area
-    /// (the shell calls this instead of the conversation while
-    /// `open_community` is set) and applies its intents.
+    /// Draws the open community's home into the left panel
+    /// (the shell calls this instead of the screen's own panel
+    /// while `open_community` is set; the content area keeps
+    /// the conversation) and applies its intents.
     pub(crate) fn draw_community_home(&mut self, root: &mut egui::Ui) {
         let Some(open_id) = self.panels.open_community else {
             return;
@@ -1120,10 +1122,13 @@ impl App {
         let communities = self.communities();
         let Some(community) = communities.iter().find(|c| c.id == open_id).cloned() else {
             // The community vanished (live data changed under the
-            // open screen): close it and fall back to the chat.
+            // open screen): close it; the shell's panel dispatch
+            // draws the screen's own panel again next frame.
             self.panels.open_community = None;
             self.panels.community_home_from_overview = false;
-            self.draw_conversation(root);
+            self.list_panel(root)
+                .frame(egui::Frame::new().fill(rgb(t.bg_panel)))
+                .show(root, |_| {});
             return;
         };
         // Resolve the announcement chat: the chat store first
@@ -1163,7 +1168,9 @@ impl App {
                 None => {
                     self.panels.open_community = None;
                     self.panels.community_home_from_overview = false;
-                    self.draw_conversation(root);
+                    self.list_panel(root)
+                        .frame(egui::Frame::new().fill(rgb(t.bg_panel)))
+                        .show(root, |_| {});
                     return;
                 }
             }
@@ -1305,9 +1312,10 @@ impl App {
             .collect();
         let group_photos = self.community_group_photos(&ctx, &row_chats);
         let mut intents = CommunityIntents::default();
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_panel))).show(
-            root,
-            |ui| {
+        let panel = self
+            .list_panel(root)
+            .frame(egui::Frame::new().fill(rgb(t.bg_panel)))
+            .show(root, |ui| {
                 intents = community_home(
                     ui,
                     t,
@@ -1337,8 +1345,8 @@ impl App {
                         None
                     },
                 );
-            },
-        );
+            });
+        crate::widgets::soft_right_edge(root, panel.response.rect, t);
         if intents.back {
             self.close_home_from_back();
         }
@@ -1576,8 +1584,8 @@ impl App {
     /// indented under the header on a connector line so their
     /// ownership reads at a glance; the groups truncate to the
     /// first few under a See all link that expands the rest in
-    /// place. The header row opens the community's home in the
-    /// content area; the child rows open their chats.
+    /// place. The header row opens the community's home in
+    /// this panel; the child rows open their chats.
     pub(crate) fn draw_communities_panel(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         // The demo photo is demo-only; live rows resolve each
@@ -1860,11 +1868,11 @@ impl App {
     }
 
     /// The community home's back affordance: entered from the
-    /// Communities overview panel, back returns the content
-    /// area to the conversation (the overview panel stays on
-    /// the left; the screen is already Communities, the
+    /// Communities overview panel, back returns the panel to
+    /// the overview (the screen is already Communities, the
     /// assignment just makes that explicit); entered any other
-    /// way, it just closes the home.
+    /// way, it just closes the home and the panel returns to
+    /// the current screen's own panel.
     fn close_home_from_back(&mut self) {
         if self.panels.community_home_from_overview {
             self.panels.community_home_from_overview = false;
