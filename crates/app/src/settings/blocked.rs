@@ -85,7 +85,7 @@ impl App {
             }
             ui.label(
                 RichText::new(crate::i18n::t("privacy.blocked"))
-                    .font(crate::theme::semibold(crate::theme::TEXT_TITLE)),
+                    .font(crate::theme::semibold(crate::theme::TEXT_HEADING)),
             );
             // The native add action: an add-contact icon
             // at the header's right edge opening the

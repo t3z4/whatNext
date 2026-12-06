@@ -171,7 +171,6 @@ impl App {
             let url = core::crash::bug_issue_url();
             crate::crash_ui::open_or_copy(self, ui, &url);
         }
-        ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("help_page.group_whatsapp"));
         // The note that keeps the two owners apart: these
         // pages are WhatsApp's, and they cover the WhatsApp
