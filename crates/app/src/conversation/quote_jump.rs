@@ -25,10 +25,14 @@ use core::model::{Message, MessageKind};
 pub(crate) fn resolve_quote_target(messages: &[Message], quoting: &Message) -> Option<u64> {
     if let Some(target) = quoting.quoted_id {
         // A message never quotes itself; a self-named target
-        // is corrupt data, not a jump.
-        if target != quoting.id {
-            return Some(target);
+        // is corrupt data, not a jump. The refusal is outright:
+        // a self-quote does not fall through to the text
+        // fallback, which could name a different message that
+        // happens to carry the same words.
+        if target == quoting.id {
+            return None;
         }
+        return Some(target);
     }
     let sender = quoting.quoted_sender.as_deref()?;
     let excerpt = quoting.quoted_body.as_deref().filter(|e| !e.is_empty())?;
@@ -71,12 +75,28 @@ fn quote_text_matches(candidate: &Message, excerpt: &str) -> bool {
         }
         _ => &candidate.body,
     };
-    !text.is_empty()
-        && (text == excerpt
-            || text.starts_with(excerpt)
-            || excerpt.starts_with(text)
-            || text.contains(excerpt))
+    if text.is_empty() {
+        return false;
+    }
+    if text == excerpt || text.contains(excerpt) {
+        return true;
+    }
+    // A prefix match in either direction is the truncated
+    // excerpt case: the excerpt was cut from the body, or the
+    // body is the start of a longer excerpt. It only counts
+    // when the shorter side is long enough to be distinctive:
+    // a two-letter body like "ok" is the prefix of countless
+    // longer excerpts ("ok sure") and must not claim them.
+    let shorter = text.len().min(excerpt.len());
+    shorter >= MIN_PREFIX_MATCH_CHARS
+        && (text.starts_with(excerpt) || excerpt.starts_with(text))
 }
+
+/// The shortest shorter side a prefix match between a
+/// candidate body and a quote excerpt may have: below this
+/// many characters a prefix is too common to name a message.
+const MIN_PREFIX_MATCH_CHARS: usize = 8;
+
 
 #[cfg(test)]
 mod tests {
@@ -117,6 +137,39 @@ mod tests {
         let mut quote = quoting(105, "Sarah", "the plan so far is in the pinned post");
         quote.quoted_id = Some(105);
         let messages = vec![quote.clone()];
+        assert_eq!(resolve_quote_target(&messages, &quote), None);
+    }
+
+    #[test]
+    fn a_refused_self_quote_does_not_fall_through_to_a_text_match() {
+        // The quoting message names itself; an earlier message
+        // carries the same words and would match the text
+        // fallback, but a refused self-quote returns no target
+        // outright instead of travelling to that other message.
+        let earlier =
+            Message::theirs(101, "Sarah", "the plan so far is in the pinned post", "17:32");
+        let mut quote = quoting(105, "Sarah", "the plan so far is in the pinned post");
+        quote.quoted_id = Some(105);
+        let messages = vec![earlier, quote.clone()];
+        assert_eq!(resolve_quote_target(&messages, &quote), None);
+    }
+
+    #[test]
+    fn a_short_body_does_not_prefix_match_a_longer_excerpt() {
+        // Regression: "ok" is a prefix of "ok sure", but the
+        // short body is not distinctive enough to be the
+        // message the longer excerpt quotes.
+        let short = Message::theirs(101, "Sarah", "ok", "17:32");
+        let quote = quoting(105, "Sarah", "ok sure");
+        let messages = vec![short, quote.clone()];
+        assert_eq!(resolve_quote_target(&messages, &quote), None);
+    }
+
+    #[test]
+    fn a_short_excerpt_does_not_prefix_match_a_longer_body() {
+        let original = Message::theirs(101, "Sarah", "ok sure, see you there", "17:32");
+        let quote = quoting(105, "Sarah", "ok");
+        let messages = vec![original, quote.clone()];
         assert_eq!(resolve_quote_target(&messages, &quote), None);
     }
 
