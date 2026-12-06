@@ -475,6 +475,93 @@ impl App {
                         core::model::MessageKind::Notice(core::model::NoticeKind::Encryption)
                     )
                 });
+                // A GIF animates in place in the stream. The
+                // pump lives in this pre-pass, before the render
+                // loop, because the loop holds a reference into
+                // the conversation that forbids the &mut self
+                // player calls. The shared player can animate
+                // one GIF at a time (the same player the viewer
+                // uses); the first visible GIF owns it, the rest
+                // keep their posters. The viewer path is
+                // untouched: opening the viewer takes the player
+                // over.
+                let mut gif_frame: Option<egui::TextureId> = None;
+                let mut gif_frame_msg: Option<u64> = None;
+                if self.media.viewing_photo.is_none() {
+                    let gif_candidates: Vec<(usize, u64, u32)> = self
+                        .conversation
+                        .conversation
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, m)| match m.kind {
+                            core::model::MessageKind::Video { view_once: false, secs, .. }
+                                if self
+                                    .session
+                                    .live
+                                    .as_ref()
+                                    .is_some_and(|ls| ls.gif_videos.contains(&m.id)) =>
+                            {
+                                Some((i, m.id, secs))
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    for (i, id, secs) in gif_candidates {
+                        if !in_window(iter_of_msg[i]) {
+                            continue;
+                        }
+                        match self.video_play_route(id) {
+                            crate::media::VideoPlayRoute::Idle => {
+                                self.ensure_video_fetch(id, false);
+                            }
+                            crate::media::VideoPlayRoute::Ready => {
+                                self.start_video_player(id, secs);
+                            }
+                            _ => {}
+                        }
+                        let is_current =
+                            self.media.video_player.as_ref().is_some_and(|pl| pl.key == id);
+                        if !is_current {
+                            continue;
+                        }
+                        if let Some(player) = self.media.video_player.as_mut() {
+                            player.pump();
+                            if player.ended && self.settings.animated_autoplay {
+                                player.play();
+                            }
+                            if let Some(frame) = &player.current {
+                                let key = (id, frame.pts.to_bits());
+                                if self.media.video_frame_key != Some(key) {
+                                    let image = egui::ColorImage::from_rgba_unmultiplied(
+                                        [frame.width as usize, frame.height as usize],
+                                        &frame.rgba,
+                                    );
+                                    match &mut self.media.video_frame {
+                                        Some(handle) => {
+                                            handle.set(image, egui::TextureOptions::LINEAR)
+                                        }
+                                        None => {
+                                            self.media.video_frame = Some(ui.ctx().load_texture(
+                                                "gif-frame",
+                                                image,
+                                                egui::TextureOptions::LINEAR,
+                                            ));
+                                        }
+                                    }
+                                    self.media.video_frame_key = Some(key);
+                                }
+                            }
+                            if player.is_playing() {
+                                ui.ctx().request_repaint_after(
+                                    std::time::Duration::from_millis(33),
+                                );
+                            }
+                        }
+                        gif_frame = self.media.video_frame.as_ref().map(|h| h.id());
+                        gif_frame_msg = Some(id);
+                        break;
+                    }
+                }
                 // A manual index (not an iterator) so an album run
                 // can consume its whole run of messages in one step.
                 let mut idx = 0;
@@ -991,69 +1078,6 @@ impl App {
                     } else {
                         None
                     };
-                    // A GIF animates in place in the stream:
-                    // when its bytes are already here, the
-                    // shared video player starts (it autoplays
-                    // and loops for GIFs), is pumped here, and
-                    // its current frame rides to the bubble.
-                    // The viewer path is untouched: opening the
-                    // viewer takes the same player over.
-                    let is_gif_video = matches!(msg.kind, core::model::MessageKind::Video { view_once: false, .. })
-                        && self
-                            .session
-                            .live
-                            .as_ref()
-                            .is_some_and(|s| s.gif_videos.contains(&msg.id));
-                    let mut gif_frame = None;
-                    if is_gif_video && self.media.viewing_photo.is_none() {
-                        match self.video_play_route(msg.id) {
-                            crate::media::VideoPlayRoute::Idle => {
-                                self.ensure_video_fetch(msg.id, false);
-                            }
-                            crate::media::VideoPlayRoute::Ready => {
-                                if let core::model::MessageKind::Video { secs, .. } = msg.kind {
-                                    self.start_video_player(msg.id, secs);
-                                }
-                            }
-                            _ => {}
-                        }
-                        if let Some(player) =
-                            self.media.video_player.as_mut().filter(|pl| pl.key == msg.id)
-                        {
-                            player.pump();
-                            if player.ended && self.settings.animated_autoplay {
-                                player.play();
-                            }
-                            if let Some(frame) = &player.current {
-                                let key = (msg.id, frame.pts.to_bits());
-                                if self.media.video_frame_key != Some(key) {
-                                    let image = egui::ColorImage::from_rgba_unmultiplied(
-                                        [frame.width as usize, frame.height as usize],
-                                        &frame.rgba,
-                                    );
-                                    match &mut self.media.video_frame {
-                                        Some(handle) => {
-                                            handle.set(image, egui::TextureOptions::LINEAR)
-                                        }
-                                        None => {
-                                            self.media.video_frame =
-                                                Some(ui.ctx().load_texture(
-                                                    "gif-frame",
-                                                    image,
-                                                    egui::TextureOptions::LINEAR,
-                                                ));
-                                        }
-                                    }
-                                    self.media.video_frame_key = Some(key);
-                                }
-                            }
-                            if player.is_playing() {
-                                ui.ctx()
-                                    .request_repaint_after(std::time::Duration::from_millis(33));
-                            }
-                        }
-                        gif_frame = self.media.video_frame.as_ref().map(|h| h.id());
-                    }
                     let poll_voters: Vec<(String, Vec<usize>)> = self
                         .session
                         .live
@@ -1127,7 +1151,7 @@ impl App {
                             .live
                             .as_ref()
                             .is_some_and(|s| s.gif_videos.contains(&msg.id)),
-                        gif_frame,
+                        gif_frame: if gif_frame_msg == Some(msg.id) { gif_frame } else { None },
                         poll_voters,
                         poll_votes_open: self.conversation.poll_votes_open.contains(&msg.id),
                         location_thumb: location_thumb_pair.map(|(id, _)| id),
