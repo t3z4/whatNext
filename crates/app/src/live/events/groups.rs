@@ -427,8 +427,11 @@ pub(super) fn try_apply(
                 app.conversation.pending_group_info.remove(&chat_id);
             }
             if had_entry {
-                // The save landed: only now does its title apply, and only now is it announced.
-                // (Not apply_chat_renamed: that is the heal
+                // The save landed: only now does its title apply. No success
+                // toast (the applied title is the feedback), and a failure
+                // banner an earlier save of this same flow left standing is
+                // answered by the success, so it clears with it. (Not
+                // apply_chat_renamed: that is the heal
                 // path, which never overwrites a real name; a
                 // confirmed rename replaces it outright.)
                 if let Some(subject) = subject {
@@ -449,6 +452,14 @@ pub(super) fn try_apply(
                             session.note_roster_change();
                         }
                     }
+                }
+                if app
+                    .shell
+                    .notice
+                    .as_ref()
+                    .is_some_and(|n| n.kind == crate::state::NoticeKind::Error)
+                {
+                    app.shell.notice = None;
                 }
             }
         }
@@ -500,7 +511,10 @@ pub(super) fn try_apply(
             // Our own picture write landed (section 23):
             // reconcile through the avatar pipeline, never
             // by painting the picked bytes as server state.
+            // No success toast (the picture itself shows it);
+            // the Busy the write armed clears with its outcome.
             app.drop_avatar(&chat_jid);
+            app.clear_busy_notice();
         }
         BackendEvent::GroupPictureFailed { message, .. } => {
             app.shell.notice = Some(Notice::error(message));

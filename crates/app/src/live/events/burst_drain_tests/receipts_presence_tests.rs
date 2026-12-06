@@ -524,10 +524,9 @@ pub(super) fn group_picture_events_invalidate_and_report() {
             "and its archive row"
         );
     }
-    assert_eq!(
-        app.shell.notice.as_ref().map(|n| n.kind),
-        Some(crate::state::NoticeKind::Info),
-        "the landed write confirms"
+    assert!(
+        app.shell.notice.is_none(),
+        "the landed write is silent, the picture itself shows it"
     );
     tx.send(BackendEvent::GroupPictureFailed {
         chat_jid: CHAT_JID.to_owned(),
