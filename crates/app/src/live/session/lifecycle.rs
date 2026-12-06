@@ -1,0 +1,640 @@
+//! Session lifecycle while live: presence, the backend command channel, log out, app-state resync and session teardown. Split out of `session.rs` under the module fences successor-swap pattern (see MODULES.md).
+
+use super::*;
+
+impl crate::state::App {
+    /// Publishes this account's own presence from the app's
+    /// foreground state, once per frame from `poll_backend`.
+    /// Available is earned only while the session is linked, the
+    /// window is in the foreground, and the account's fetched
+    /// `online` privacy value allows being seen online: with
+    /// `online` set to `none` the app never announces available
+    /// at all, so a stored privacy choice is never contradicted
+    /// (the server enforces the same setting for watchers, this
+    /// is the sending side honoring it too). While the privacy
+    /// state has not been fetched yet nothing is announced
+    /// either: an unknown value must not be read as permission.
+    /// Leaving the foreground, losing the link, or tightening
+    /// the privacy value publishes unavailable; a dropped link
+    /// also forgets what was sent, so the next link starts from
+    /// a clean slate instead of trusting a stale marker.
+    pub(crate) fn sync_own_presence(&mut self, ctx: &egui::Context) {
+        let foreground = ctx.input(|i| i.viewport().focused.unwrap_or(false))
+            && crate::chat_list::window_visible(ctx);
+        self.sync_own_presence_foreground(foreground);
+    }
+
+    pub(crate) fn sync_own_presence_foreground(&mut self, foreground: bool) {
+        let linked = self.session.live.as_ref().is_some_and(|s| s.status.is_linked());
+        if !linked {
+            self.session.own_presence_sent = None;
+            return;
+        }
+        let privacy_allows = !self.session.privacy_state.is_empty()
+            && self.session.privacy_state.get("online").map(String::as_str) != Some("none");
+        let desired = foreground && privacy_allows;
+        if self.session.own_presence_sent == Some(desired) {
+            return;
+        }
+        if !desired && self.session.own_presence_sent.is_none() {
+            // Nothing was ever announced this link, so there is
+            // no availability to withdraw: the state is recorded
+            // without a send, and a later foreground earns the
+            // real transition.
+            self.session.own_presence_sent = Some(false);
+            return;
+        }
+        // The marker stands only when the command actually
+        // left, like the presence watch: on a dead channel
+        // nothing was published, and a later frame re-earns it.
+        if self.send_backend_outcome(BackendCommand::SetOwnPresence { available: desired }) {
+            self.session.own_presence_sent = Some(desired);
+        }
+    }
+
+    /// Dispatches one command and reports whether it
+    /// reached the backend worker. Send paths that file a
+    /// local echo read the outcome: an echo filed for a
+    /// command that never left the app must not sit at
+    /// Sending forever.
+    pub(crate) fn send_backend_outcome(&mut self, cmd: BackendCommand) -> bool {
+        if self.shell.debug.mode {
+            let name = format!("{cmd:?}");
+            let name = name.split([' ', '{', '(']).next().unwrap_or("Command");
+            self.trace_push("command", &format!("Command {name} sent to backend"), None);
+        }
+        if let Some(session) = &self.session.live {
+            // A failed dispatch is never silent: the
+            // channel only fails when the backend worker is
+            // gone, and a user action vanishing without a word
+            // reads as the app ignoring the click. The failure
+            // is logged with the command's name and surfaced
+            // once per burst (the notice is only replaced when
+            // it is not already this one).
+            #[cfg(test)]
+            let injected_failure = FAIL_BACKEND_SEND_AFTER.with(|slot| match slot.get() {
+                Some(0) => {
+                    slot.set(None);
+                    true
+                }
+                Some(n) => {
+                    slot.set(Some(n - 1));
+                    false
+                }
+                None => false,
+            });
+            #[cfg(not(test))]
+            let injected_failure = false;
+            let send_failed = injected_failure || session.channels.commands.send(cmd).is_err();
+            if send_failed {
+                tracing::warn!("backend command could not be dispatched (worker gone)");
+                let text = crate::i18n::t("notice.dispatch_failed");
+                if self.shell.notice.as_ref().map(|n| n.text.as_str()) != Some(text.as_str()) {
+                    self.shell.notice = Some(Notice::error(text));
+                }
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Starts the new-chat picker's username lookup (see
+    /// `crate::live::actions::username_lookup`).
+    pub(crate) fn start_username_lookup(&mut self, username: String, with_key: bool) {
+        crate::live::actions::username_lookup::start_username_lookup(self, username, with_key);
+    }
+
+    pub(crate) fn send_backend(&mut self, cmd: BackendCommand) {
+        let _ = self.send_backend_outcome(cmd);
+    }
+
+    /// Whether the account menu may offer Log out: a session
+    /// exists and this device is linked (connected now, or
+    /// temporarily disconnected, in which case the backend still
+    /// holds the link to end). A session that is still pairing
+    /// has nothing to unlink, and a dead session cannot act.
+    pub(crate) fn can_log_out(&self) -> bool {
+        self.session.live.as_ref().is_some_and(|session| {
+            !session.logout_requested
+                && matches!(session.status, LinkStatus::Linked | LinkStatus::Lost(_))
+        })
+    }
+
+    /// Logs the linked device out; the account menu parks the
+    /// confirmation and its confirm button lands here. Sends the
+    /// backend's disconnect command exactly once: the request is
+    /// latched on the session, so a repeat call sends nothing.
+    /// The backend unlinks the device and deletes its sign-in
+    /// data when the run ends; the session object itself is
+    /// dropped by [`App::end_live_session`] once the backend has
+    /// finished reporting, so a deregistration failure it emits
+    /// is applied (and shown) before the teardown.
+    pub(crate) fn log_out(&mut self) {
+        let ready = self.session.live.as_ref().is_some_and(|session| {
+            !session.logout_requested
+                && matches!(session.status, LinkStatus::Linked | LinkStatus::Lost(_))
+        });
+        if !ready {
+            return;
+        }
+        // The disconnect is dispatched before any state moves:
+        // on a dead channel the dispatch fails (and
+        // send_backend_outcome surfaces it), the latch stays
+        // unspent and the session stays linked, so the logout
+        // can be re-issued instead of being stranded.
+        if !self.send_backend_outcome(BackendCommand::Disconnect) {
+            return;
+        }
+        if let Some(session) = &mut self.session.live {
+            session.logout_requested = true;
+            session.status = LinkStatus::LoggingOut;
+            session.clear_qr();
+        }
+        self.panels.my_profile_open = false;
+        // The logout plays out on the connect screen: its status
+        // line names the in-flight state, then the logged-out
+        // state once the session is gone.
+        self.shell.screen = crate::state::Screen::Connect;
+    }
+
+    /// Whether the Settings resync action may run: a session
+    /// exists, this device is linked, and no resync is already
+    /// running. A session still pairing has no synced state to
+    /// repair, and a dead session cannot act. A lost session
+    /// counts only when it completed a link first: the
+    /// connection stamp the Connected handler sets beside
+    /// `Linked` is the record, and a session that only ever
+    /// waited for a scan has none.
+    pub(crate) fn can_resync_app_state(&self) -> bool {
+        self.session.live.as_ref().is_some_and(|session| {
+            !session.app_state_resyncing
+                && (matches!(session.status, LinkStatus::Linked)
+                    || (matches!(session.status, LinkStatus::Lost(_))
+                        && session.connected_at.is_some()))
+        })
+    }
+
+    /// Starts a user-triggered app-state resync (the Settings >
+    /// Chats repair action): claims the session's resync latch,
+    /// sends the command exactly once, and leaves a Busy notice
+    /// standing so the start is visible; the backend's result
+    /// event replaces it with the outcome. A call while one is
+    /// already running, or without a linked session, sends
+    /// nothing. On a dead command channel the dispatch failure
+    /// is surfaced by `send_backend_outcome` and the latch stays
+    /// unspent, so the action can be tried again.
+    pub(crate) fn start_app_state_resync(&mut self) {
+        if !self.can_resync_app_state() {
+            return;
+        }
+        if !self.send_backend_outcome(BackendCommand::ResyncAppState) {
+            return;
+        }
+        if let Some(session) = &mut self.session.live {
+            session.app_state_resyncing = true;
+        }
+        self.shell.notice = Some(Notice::busy(crate::i18n::t("notice.resyncing_app_state")));
+    }
+
+    /// Releases every in-flight operation whose outcome was
+    /// settled only by the run that just ended, whether it
+    /// ended by logout ([`App::end_live_session`]) or by a
+    /// backend crash (the Crashed arm in events.rs): the dead
+    /// run's outcome events can never arrive, so a stranded
+    /// snapshot, flag or Loading entry would be spent by, or
+    /// would suppress, the next run instead. Failure latches
+    /// are deliberately not touched: they are the retry
+    /// gestures' state, not in-flight state.
+    pub(crate) fn release_in_flight_state(&mut self) {
+        // In-flight group saves and the member-label set are
+        // settled only by the ended session's outcome events,
+        // which can never arrive now: the queued subjects go
+        // with it, or the next session's first GroupInfoSaved
+        // would spend a stale subject on the roster and the
+        // archive (items 191/221), and the pending flag goes
+        // with it, or it would disable that group's
+        // member-label Save for good, Save being the only
+        // dispatch that could ever clear it.
+        self.conversation.pending_group_info.clear();
+        // A username lookup task of the ended session can
+        // still finish into the void: its in-flight slot
+        // goes with the session, or it would refuse every
+        // lookup of the next session forever.
+        self.session.username_lookup_in_flight = None;
+        self.panels.groups.member_label_pending = None;
+        // The self-read adoption ledger is this session's
+        // memory: the next session re-seeds its badges from the
+        // archive and must be free to adopt the same messages
+        // against those fresh counts.
+        self.session.self_read_adopted.clear();
+        // The mark-unread and edit rollback snapshots are
+        // settled only by the ended session's outcome events
+        // too, so they go with it: a stale snapshot would be
+        // spent by the next session's first failure instead
+        // of that session's own pre-edit state.
+        self.conversation.pending_unread.clear();
+        self.conversation.pending_event_edits.clear();
+        self.conversation.pending_edits.clear();
+        // The fetched group member state belonged to the
+        // ended session, and its fetch-once mark would
+        // suppress the next session's refetch, leaving the
+        // stale roster and admin flag in place.
+        self.panels.groups.live_members.clear();
+        self.panels.groups.own_admin.clear();
+        self.panels.groups.own_member_labels.clear();
+        self.panels.groups.members_requested.clear();
+        // A status post in flight belonged to the ended
+        // session: its answer can never arrive now, and the
+        // posting flag gates the whole composer, so it and
+        // its staged media go with the session. The composer
+        // open state is the user's own and stays.
+        self.panels.updates.posting = false;
+        // An app-state resync in flight belonged to the ended
+        // session too: its result event can never arrive now,
+        // and the latch gates the Settings repair action, so
+        // it is released with the session.
+        if let Some(session) = &mut self.session.live {
+            session.app_state_resyncing = false;
+        }
+        self.panels.updates.pending_media = None;
+        // Media fetches in flight belonged to the ended
+        // session: their outcome events can never arrive now,
+        // and every ensure_*_fetch early-returns on an entry
+        // that is already present, so a stranded Loading entry
+        // would spin its tile forever in the next session.
+        // Only the Loading entries go: a Failed entry is the
+        // retry gestures' latch and stays, and landed bytes
+        // live in the texture and file maps, not here.
+        self.media.photo_fetch.retain(|_, state| *state != crate::state::PhotoFetchState::Loading);
+        self.media
+            .sticker_fetch
+            .retain(|_, state| *state != crate::state::PhotoFetchState::Loading);
+        self.media.voice_fetch.retain(|_, state| *state != crate::state::VoiceFetchState::Loading);
+        self.media.video_fetch.retain(|_, state| *state != crate::state::PhotoFetchState::Loading);
+        self.media.poster_fetch.retain(|_, state| *state != crate::state::PhotoFetchState::Loading);
+        // The synced sticker picker's in-flight set follows
+        // the same rule: its outcome arms belonged to the
+        // ended session, so a stranded hash is never re-asked.
+        // The failed latch stays, like the media maps above.
+        self.conversation.picker.synced_sticker_fetching.clear();
+        // Business profile fetches in flight belonged to the
+        // ended session too: their fetched and failed arms can
+        // never land now, and both ensure fns gate on these
+        // marks every frame, so a stranded mark would keep
+        // that profile from ever being fetched again. The
+        // failure latches (profiles_failed, own_profile_failed)
+        // are not touched: items 157/225 govern those.
+        self.panels.business.profile_fetching.clear();
+        self.panels.business.own_profile_fetching = false;
+        // Catalog page fetches in flight belonged to the
+        // ended session: no fetched or failed arm can land
+        // now, so the loading flag releases, leaving the
+        // loaded pages, the cursor and any recorded failure
+        // exactly as they were. A surviving cursor offers
+        // its page again through the load-more row, which
+        // gates on this flag. Product images in flight get
+        // the media rule above: the Loading entries go, so
+        // the catalog paint can ask again, and Ready and
+        // Failed entries stay.
+        for state in self.panels.business.catalogs.values_mut() {
+            state.loading = false;
+            // A collections fetch in flight belonged to the
+            // ended session too: releasing its flag
+            // is what puts the missing collections back in the
+            // reopen plan, since a landed answer is `Some`.
+            state.collections_loading = false;
+        }
+        self.panels
+            .business
+            .product_images
+            .retain(|_, state| !matches!(state, crate::state::ProductImageState::Loading));
+        // Poll votes and event RSVPs in flight belonged to
+        // the ended run too: their rollback snapshots are
+        // settled only by that run's outcome events, so they
+        // go with it, or the next run's first failure would
+        // roll back to a vote or RSVP it never made.
+        self.conversation.pending_poll_votes.clear();
+        self.conversation.pending_event_rsvps.clear();
+        // A call-link create or preview in flight belonged
+        // to the ended run: its answer can never arrive now,
+        // and the busy flag gates every later link action.
+        self.calls.link_busy = false;
+        // The outgoing call's adoption flags belonged to
+        // the ended run too: they are remembered only until
+        // the run's first phase event adopts the call, an
+        // event that can never arrive now, and a surviving
+        // flag would be adopted by the next run's first
+        // unrelated call instead, claiming a video or
+        // call-link call that is neither.
+        self.calls.outgoing_video = false;
+        self.calls.outgoing_link = false;
+        // The remaining optimistic rollback snapshots are
+        // settled only by the ended run's outcome events,
+        // exactly like the edit, unread, poll and RSVP
+        // snapshots above: a survivor would be spent by
+        // the next run instead, and the send paths take
+        // their snapshots first-wins (entry().or_insert),
+        // so a stale snapshot is not even overwritten by
+        // the next run's own send before its failure
+        // restores it. The set: reactions and channel
+        // reactions, stars, pins, keeps, chat actions,
+        // lock actions, blocks, leaves, disappearing
+        // timers, revokes, delete-for-me rows, and the
+        // business saves and toggles (label definitions,
+        // chat and message label toggles, quick replies).
+        self.conversation.pending_reactions.clear();
+        self.conversation.pending_channel_reactions.clear();
+        self.conversation.pending_stars.clear();
+        self.conversation.pending_pins.clear();
+        self.conversation.pending_keeps.clear();
+        self.conversation.pending_chat_actions.clear();
+        self.conversation.pending_lock_actions.clear();
+        self.conversation.pending_favorites.clear();
+        self.conversation.pending_blocks.clear();
+        self.conversation.pending_leave.clear();
+        self.conversation.pending_timers.clear();
+        self.conversation.pending_revokes.clear();
+        self.conversation.pending_delete_for_me.clear();
+        self.panels.business.pending_label_saves.clear();
+        self.panels.business.pending_chat_labels.clear();
+        self.panels.business.pending_message_labels.clear();
+        self.panels.business.pending_quick_saves.clear();
+        pending_waits::clear_pending_chat_waits(self);
+        // A group create in flight belonged to the ended
+        // run: the first group upsert of the next run
+        // would otherwise claim the create's outcome and
+        // speak its notice for a group this run did not
+        // create (the hazard the backend Error arm already
+        // guards for its own path). The add-participant
+        // wait is settled by the ended run's refreshed
+        // member list the same way.
+        self.panels.groups.create_pending = false;
+        self.panels.groups.participant_add_awaiting = None;
+        // An open order dialog belonged to the ended run:
+        // its answer can never arrive now, and the dialog's
+        // Loading state has no other way out.
+        self.panels.business.order_dialog = None;
+        // Media downloads in flight belonged to the ended
+        // run: their MediaSaved answers can never arrive
+        // now, and a surviving entry spins its message's
+        // download chip in the next run forever (the
+        // backend Error arm clears the set for its path;
+        // the boundary is the same shape).
+        self.media.downloads.clear();
+        // Status reactions in flight and the status
+        // audience adoption latch belonged to the ended
+        // run: a surviving reaction snapshot would be
+        // restored by the next run's first status
+        // reaction failure, and a surviving latch would
+        // suppress the next session's one audience ask,
+        // leaving the previous session's adopted audience
+        // standing as the new session's own. The adopted
+        // values themselves are left to the next
+        // session's privacy state to re-adopt.
+        self.panels.updates.reaction_pending.clear();
+        self.panels.updates.status_privacy_synced = false;
+        // The About fetch-once marks belonged to the
+        // ended session, like the group member marks
+        // above: a surviving mark suppresses the next
+        // session's ask for that contact forever. The
+        // fetched texts are a mirror and go at logout
+        // (see end_live_session).
+        self.session.contact_about_requested.clear();
+        self.session.contact_about_bulk_requested.clear();
+        self.session.contact_info_requested.clear();
+        // A number lookup in flight belonged to the
+        // ended run: its outcome events carry the number
+        // back, and none can arrive now, so the dialog's
+        // checking state would wait forever.
+        self.panels.new_chat.checking = None;
+        self.panels.new_chat.username_checking = None;
+        // A contact save in flight belonged to the ended
+        // run the same way: its answer can never arrive
+        // now, and the saving flag gates the form's save
+        // and paints its progress text, so the form would
+        // sit on "Saving the contact..." and refuse a
+        // retry. The draft itself stays so the user can
+        // retry by hand; the write is not replayed, since
+        // it may already have landed.
+        self.panels.new_chat.saving = None;
+    }
+
+    /// Ends the current live session for good after a logout:
+    /// the session object is dropped, the live data mirrors are
+    /// cleared so nothing from the unlinked account is presented
+    /// as current, and the app lands on the connect screen's
+    /// logged-out state, from which a fresh link can start. The
+    /// chat archive on disk is untouched: logging out ends the
+    /// link, it does not erase the local archive, and the next
+    /// start reloads it exactly as before.
+    pub(crate) fn end_live_session(&mut self) {
+        // The live call's history entry is written before the
+        // session (and its archive handle) goes: no end event
+        // can arrive for it after teardown, and the archive on
+        // disk is exactly what survives a logout.
+        self.record_active_call_at_boundary();
+        // A parked link belongs to the session being ended: it
+        // was parked because that session was not ready to act
+        // on it, so it must not survive into the next session,
+        // where it could select a matching chat or prefill an
+        // invite the next account did not open. Clearing it
+        // before the early return covers a link parked while
+        // the session was still starting, when there is no live
+        // session object left to take.
+        self.services.pending_link = None;
+        // The inbox files are the parked link's on-disk
+        // counterpart: a file a second process forwarded but
+        // no poll drained yet would be taken by the next
+        // session's first poll, so logout discards them too.
+        crate::deep_link::discard_link_inbox(&backend::data_dir());
+        if self.session.live.take().is_none() {
+            return;
+        }
+        // The ended session takes the pair-code shown latch
+        // with it.
+        self.session.pair_code_shown = false;
+        crate::community::community_query::reset_query_state(self);
+        // A staged send belongs to the account that staged
+        // it: the staged files, their pending reads and the
+        // send itself all die with this session, so a file
+        // staged under one account can never be submitted
+        // under the next one that signs in.
+        self.conversation.staged_send = None;
+        self.release_in_flight_state();
+        // A load still in flight belonged to the ended session:
+        // dropping its receiver discards the late snapshot (and
+        // the store it carries) instead of letting it land in
+        // whatever session starts next.
+        self.session.archive_load = None;
+        self.session.archive_reopen = None;
+        self.session.logged_out = true;
+        self.chatlist.chats = Vec::new();
+        self.conversation.conversation = Vec::new();
+        // The presence feed belonged to the ended session: the
+        // watch is dropped without an unsubscribe (the backend
+        // is gone; there is nothing left to answer it) and the
+        // reported state goes with it.
+        self.session.presence_watch = None;
+        self.session.live_presence.clear();
+        self.sync_conversation();
+        // The call history mirror goes with the chats: it is
+        // reloaded from the archive when the next session starts.
+        self.calls.live_entries = Vec::new();
+        self.calls.recorded_ids.clear();
+        // The live call goes with the session too: its control
+        // sends settle only on the ended session's events, which
+        // can never arrive now, and a surviving card would stand
+        // into the next session refusing every later call, its
+        // action latch armed against a call that no longer
+        // exists.
+        self.calls.active = None;
+        self.calls.pending_incoming = None;
+        self.calls.media = crate::call_ui::CallMediaState::default();
+        self.calls.invite_open = false;
+        self.panels.my_profile.forget_account();
+        self.panels.my_profile_open = false;
+        // The new-chat panel goes with the session too: its
+        // group draft carries contact snapshots copied from
+        // the ended account's roster, so a panel left open
+        // would present (and could submit) the previous
+        // account's picks under the next account that links
+        // in this instance. Closing it returns the flow to
+        // its pristine picker state and empties the draft.
+        self.close_new_chat();
+        // The lock code goes with the session: it is the
+        // documented recovery for a forgotten code (log out to
+        // unlink), and a fresh link starts without one. The
+        // chats' lock state itself is account state and is
+        // untouched; only this device's local gate is removed.
+        if self.session.lock_code.is_some() || self.session.app_lock_enabled {
+            self.session.lock_code = None;
+            self.session.app_lock_enabled = false;
+            let _ = self.persist_settings();
+        }
+        teardown::clear_status_mirror(self);
+        session_mirrors::clear_contact_and_privacy_mirrors(&mut self.session); // The account's own business profile goes with
+                                                                               // the account, like my_profile above: its ensure
+                                                                               // gates on the value being present, so a survivor
+                                                                               // would stand as the next account's own profile
+                                                                               // and suppress its fetch for good.
+        self.panels.business.own_profile = None;
+        self.panels.business.own_profile_failed = None;
+        self.session.app_locked_now = false;
+        self.session.lock_logout_armed = false;
+        self.shell.screen = crate::state::Screen::Connect;
+    }
+
+    /// Keeps the presence watch on the open conversation. The
+    /// watch is a single subscription: the DM chat currently
+    /// open, while the session is linked. Moving it unsubscribes
+    /// the chat being left and drops its reported presence, so
+    /// the header only ever shows presence that is still being
+    /// fed. Runs once per frame from `poll_backend`; every
+    /// selection path (chat list, search, calls, notifications)
+    /// is covered without each one having to know.
+    ///
+    /// The same reconciliation asks for the open group's member
+    /// list the first time it is needed: the header's group line
+    /// is the real member count, and the list is shared with the
+    /// profile panel (same request set, same answers).
+    pub(crate) fn sync_presence_watch(&mut self) {
+        let desired: Option<(u64, String)> = self.session.live.as_ref().and_then(|session| {
+            if !session.status.is_linked() {
+                return None;
+            }
+            let id = self.chatlist.selected_chat;
+            let chat = self.chatlist.chats.iter().find(|c| c.id == id)?;
+            if chat.kind != ChatKind::Dm {
+                return None;
+            }
+            session.jids.get(&id).map(|jid| (id, jid.clone()))
+        });
+        if desired != self.session.presence_watch {
+            if let Some((old_id, old_jid)) = self.session.presence_watch.take() {
+                self.session.live_presence.remove(&old_id);
+                self.send_backend(BackendCommand::SetPresenceSubscription {
+                    chat_jid: old_jid,
+                    subscribed: false,
+                });
+            }
+            if let Some((id, jid)) = desired {
+                // The watch is armed only when the subscription
+                // actually left, like the group
+                // members fetch below: on a dead
+                // channel nothing was subscribed, so the watch
+                // stays unarmed and a later frame can re-earn it.
+                if self.send_backend_outcome(BackendCommand::SetPresenceSubscription {
+                    chat_jid: jid.clone(),
+                    subscribed: true,
+                }) {
+                    self.session.presence_watch = Some((id, jid));
+                }
+            }
+        }
+        let group_jid: Option<String> = self.session.live.as_ref().and_then(|session| {
+            if !session.status.is_linked() {
+                return None;
+            }
+            let id = self.chatlist.selected_chat;
+            let chat = self.chatlist.chats.iter().find(|c| c.id == id)?;
+            if chat.kind != ChatKind::Group || self.panels.groups.members_requested.contains(&id) {
+                return None;
+            }
+            session.jids.get(&id).cloned()
+        });
+        if let Some(jid) = group_jid {
+            // The fetch-once mark stands only when the fetch
+            // actually left.
+            if self.send_backend_outcome(BackendCommand::FetchGroupMembers { chat_jid: jid }) {
+                self.panels.groups.members_requested.insert(self.chatlist.selected_chat);
+            }
+        }
+    }
+
+    /// The conversation header's second line for a chat. Demo
+    /// chats carry their own (presence text for DMs, member
+    /// names for groups). For live chats the line is derived
+    /// from live state only: the watched contact's presence for
+    /// a DM, the fetched member count for a group, and nothing
+    /// for a channel (the backend surfaces no channel counts).
+    /// A live chat whose state has not arrived gets an empty
+    /// line, never a placeholder.
+    pub(crate) fn header_subtitle(&self, chat: &Chat) -> String {
+        if self.session.live.is_none() {
+            return chat.subtitle.clone();
+        }
+        match chat.kind {
+            ChatKind::Dm => match self.session.live_presence.get(&chat.id) {
+                Some(presence) if presence.online => crate::i18n::t("presence.online"),
+                Some(presence) => presence.last_seen.map(last_seen_label).unwrap_or_default(),
+                None => String::new(),
+            },
+            ChatKind::Group => self
+                .panels
+                .groups
+                .live_members
+                .get(&chat.id)
+                .map(|rows| {
+                    crate::i18n::tf("conversation.member_count", "count", &rows.len().to_string())
+                })
+                .unwrap_or_default(),
+            ChatKind::Channel => String::new(),
+        }
+    }
+
+    /// Requests a pairing code for the typed phone number (digits
+    /// only, the protocol wants international format without `+`).
+    /// Asks the backend for a pairing code. Reports whether
+    /// the command actually left, so the caller can arm the
+    /// code-shown latch only for a code that is coming
+    pub(crate) fn request_pair_code(&mut self) -> bool {
+        let digits: String = self.session.pair_phone.chars().filter(char::is_ascii_digit).collect();
+        if digits.is_empty() {
+            self.shell.notice = Some(Notice::info(
+                "Type your phone number first (digits, with country code).".to_owned(),
+            ));
+            return false;
+        }
+        self.send_backend_outcome(BackendCommand::ConnectPairCode { phone: digits })
+    }
+}

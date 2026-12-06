@@ -16,15 +16,11 @@ file crates/app/src/conversation/stream.rs 2620
 file crates/app/src/extras.rs 1384
 file crates/app/src/live/actions.rs 2150
 file crates/app/src/live/business.rs 1724
-file crates/app/src/live/changed.rs 2566
 file crates/app/src/live/events/burst_drain_tests.rs 7775
 file crates/app/src/live/events/chat_state_routing_tests.rs 13368
 file crates/app/src/live/events/messages.rs 1404
 file crates/app/src/live/events/mod.rs 2054
 file crates/app/src/live/media.rs 1051
-file crates/app/src/live/messages.rs 3680
-file crates/app/src/live/mod.rs 3559
-file crates/app/src/live/session.rs 3405
 file crates/app/src/markdown.rs 1118
 file crates/app/src/panels/calls.rs 1969
 file crates/app/src/panels/channels.rs 1024
@@ -79,13 +75,9 @@ implapp crates/app/src/extras.rs
 implapp crates/app/src/labels.rs
 implapp crates/app/src/live/actions.rs
 implapp crates/app/src/live/business.rs
-implapp crates/app/src/live/changed.rs
 implapp crates/app/src/live/events/mod.rs
 implapp crates/app/src/live/media.rs
-implapp crates/app/src/live/messages.rs
-implapp crates/app/src/live/mod.rs
 implapp crates/app/src/live/profile.rs
-implapp crates/app/src/live/session.rs
 implapp crates/app/src/live/zip.rs
 implapp crates/app/src/lock_ui.rs
 implapp crates/app/src/motion.rs
@@ -192,13 +184,8 @@ bigfn crates/app/src/live/events/mod.rs finish_event_batch 908
 bigfn crates/app/src/live/events/mod.rs poll_backend 210
 bigfn crates/app/src/live/events/profile.rs try_apply 428
 bigfn crates/app/src/live/events/sync.rs try_apply 450
-bigfn crates/app/src/live/messages.rs apply_message_upsert 798
-bigfn crates/app/src/live/mod.rs to_kind 176
 bigfn crates/app/src/live/profile.rs mark_selected_chat_read 104
 bigfn crates/app/src/live/replay.rs archive_load_replay 135
-bigfn crates/app/src/live/session.rs finish_purges_stranded_expired_rows_from_the_archive 102
-bigfn crates/app/src/live/session.rs send_backend_outcome 1034
-bigfn crates/app/src/live/session.rs start_live 285
 bigfn crates/app/src/lock_ui.rs draw_code_prompt 155
 bigfn crates/app/src/lock_ui.rs draw_lock_screen 118
 bigfn crates/app/src/markdown.rs parse_mentions 101
@@ -625,3 +612,19 @@ bigfn crates/backend/src/whatsapp/session/dispatch_calls.rs try_handle_calls 354
 bigfn crates/backend/src/whatsapp/session/dispatch_media.rs try_handle_media 563
 bigfn crates/backend/src/whatsapp/session/dispatch_messages.rs try_handle_messages 994
 bigfn crates/backend/src/whatsapp/session/dispatch_status.rs try_handle_status 186
+implapp crates/app/src/live/changed/chat_state.rs
+implapp crates/app/src/live/changed/deletion.rs
+implapp crates/app/src/live/convert.rs
+implapp crates/app/src/live/live_session_ops.rs
+implapp crates/app/src/live/messages/mirror.rs
+implapp crates/app/src/live/messages/polls_events.rs
+implapp crates/app/src/live/messages/upsert.rs
+implapp crates/app/src/live/session/lifecycle.rs
+implapp crates/app/src/live/session/sending.rs
+implapp crates/app/src/live/session/start.rs
+bigfn crates/app/src/live/convert.rs to_kind 187
+bigfn crates/app/src/live/messages/upsert.rs apply_message_upsert 798
+bigfn crates/app/src/live/session/archive_apply_tests.rs finish_purges_stranded_expired_rows_from_the_archive 102
+bigfn crates/app/src/live/session/lifecycle.rs send_backend_outcome 581
+bigfn crates/app/src/live/session/sending.rs resend_failed_message 140
+bigfn crates/app/src/live/session/start.rs start_live 291
