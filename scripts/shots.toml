@@ -42,7 +42,7 @@ flags = [
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--gallery",
     "--picker", "--sticker-pack", "--stage", "--editor",
-    "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
+    "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
     "--status-privacy-page", "--status-privacy-picker", "--tab",
@@ -133,6 +133,13 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--demo-draft"]
 notes = "The open conversation with the demo draft seeded in the composer."
+
+[[scenario]]
+name = "viewer-photo"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "7", "--viewer-photo"]
+notes = "The media viewer open on the demo chat's regular photo by the --viewer-photo QA hook: the native top bar (sender and date left, Star / Forward / Download / overflow / close right) over the full stage, no filmstrip, no Close pill."
 
 [[scenario]]
 name = "conversation-viewonce"
