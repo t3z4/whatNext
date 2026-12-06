@@ -1695,6 +1695,19 @@ mod search_tests {
         assert_eq!(search_snippet("nothing here", "zzz"), "nothing here");
     }
 
+    #[test]
+    fn snippet_window_survives_lowercase_expansion_before_the_match() {
+        // U+0130 (Latin capital I with dot above) lowercases
+        // to two chars ('i' plus a combining dot above), so a
+        // run of them before the match inflates any count
+        // taken on the lowercased copy. The window is computed
+        // in original-string chars, so the matched text must
+        // still land inside the snippet.
+        let body = format!("{}needle{}", "\u{130}".repeat(30), "x".repeat(80));
+        let out = search_snippet(&body, "needle");
+        assert!(out.contains("needle"), "the match stays in the window: {out}");
+    }
+
     fn app() -> (App, egui::Context) {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
