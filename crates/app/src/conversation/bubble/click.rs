@@ -338,20 +338,66 @@ pub(super) fn click_action(
             })
         }
         MessageKind::Text | MessageKind::System => {
+            let pos = response.interact_pointer_pos()?;
             // The link embed card rides above the body text;
             // a click on the card opens its URL, the action
-            // the card's button-like paint promises. Clicks
-            // on the text itself stay with the text
-            // (selection), and the target still passes the
-            // shared scheme allowlist when the action lands.
-            let embed = frame.embed.as_ref()?;
-            let preview = msg.link_preview.as_ref()?;
-            let pos = response.interact_pointer_pos()?;
-            let card = Rect::from_min_size(
-                Pos2::new(rect.left() + pad_x, rect.top() + pad_top + sender_h + fwd_h + quote_h),
-                Vec2::new(inner_w, embed.card_h),
+            // the card's button-like paint promises. The
+            // target still passes the shared scheme allowlist
+            // when the action lands.
+            if let (Some(embed), Some(preview)) =
+                (frame.embed.as_ref(), msg.link_preview.as_ref())
+            {
+                let card = Rect::from_min_size(
+                    Pos2::new(rect.left() + pad_x, rect.top() + pad_top + sender_h + fwd_h + quote_h),
+                    Vec2::new(inner_w, embed.card_h),
+                );
+                if card.contains(pos) {
+                    return Some(BubbleAction::OpenExternal(preview.url.clone()));
+                }
+            }
+            // A click on a link in the body opens it; clicks
+            // elsewhere in the text stay with the text
+            // (selection). The hit-test rebuilds the galley
+            // at the painted wrap width (the measure galley
+            // wraps at the pre-clamp cap, so its cursor math
+            // would land on the wrong characters), maps the
+            // click to a rendered byte index, and checks it
+            // against the body's link spans. Math bodies and
+            // block-structured bodies render through job text
+            // whose offsets diverge from the spans, so they
+            // keep selection-only clicks.
+            if frame.meta_ai || crate::markdown::has_block_structure(frame.body_text) {
+                return None;
+            }
+            let spans = crate::markdown::link_segments(frame.body_text, &frame.layout.mention_spans);
+            if spans.is_empty() {
+                return None;
+            }
+            let card_h = frame.embed.as_ref().map_or(0.0, |e| e.card_h + 6.0);
+            let origin = Pos2::new(
+                rect.left() + pad_x,
+                rect.top() + pad_top + sender_h + fwd_h + quote_h + card_h,
             );
-            card.contains(pos).then(|| BubbleAction::OpenExternal(preview.url.clone()))
+            if pos.x < origin.x || pos.y < origin.y {
+                return None;
+            }
+            let galley = crate::markdown::galley_leading_for_mentions(
+                ui,
+                msg.id,
+                frame.body_text,
+                crate::theme::TEXT_BODY,
+                text_color,
+                rgb(frame.t.bg_panel_alt),
+                frame.mention_color,
+                inner_w,
+                Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                &frame.layout.mention_spans,
+            );
+            let idx = galley.cursor_from_pos(pos - origin).ccursor.index;
+            spans
+                .iter()
+                .find(|(start, end, _)| idx >= *start && idx <= *end)
+                .map(|(_, _, url)| BubbleAction::OpenExternal(url.clone()))
         }
         _ => None,
     }
