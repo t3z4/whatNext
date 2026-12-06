@@ -989,6 +989,58 @@ fn join_dialog_preview_shows_the_creator_and_one_join_action() {
     );
 }
 
+/// The preview's single Join action anchors at the right
+/// edge of the dialog (owner triage on RIF-47): a lone
+/// primary action follows the standard dialog action
+/// placement, so its label sits in the dialog's right half
+/// with its right edge at the inner right edge, not dropped
+/// at the left where a plain flow row would leave it.
+#[test]
+fn join_dialog_preview_places_the_join_action_at_the_right() {
+    let ctx = eframe::egui::Context::default();
+    let (mut app, _cmd_rx) = fake_call_app(&ctx);
+    app.calls.link_join_open = true;
+    app.calls.link_input = "https://call.whatsapp.com/video/fake-link-1622".to_owned();
+    app.calls.link_attempt = app.calls.link_input.clone();
+    app.calls.link_preview = Some(crate::call_ui::LinkPreviewUi {
+        url: "https://call.whatsapp.com/video/fake-link-1622".to_owned(),
+        creator_jid: "6281234567890@s.whatsapp.net".to_owned(),
+        video: true,
+        waiting_room: true,
+    });
+    let shapes = drive_join_dialog(&mut app, &ctx);
+    let join_rect = shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            eframe::egui::Shape::Text(text) if text.galley.job.text == "Join call" => {
+                Some(clipped.shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .expect("the Join call label paints");
+    let dialog_rect = shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            eframe::egui::Shape::Rect(rect) if rect.rect.contains(join_rect.center()) => {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .max_by(|a, b| a.area().partial_cmp(&b.area()).unwrap_or(std::cmp::Ordering::Equal))
+        .expect("the dialog frame paints around the action");
+    assert!(
+        join_rect.center().x > dialog_rect.center().x,
+        "the Join action sits in the dialog's right half (label centre {} vs dialog centre {})",
+        join_rect.center().x,
+        dialog_rect.center().x
+    );
+    assert!(
+        dialog_rect.right() - join_rect.right() < 48.0,
+        "the Join label's right edge reaches the dialog's inner right edge (gap {})",
+        dialog_rect.right() - join_rect.right()
+    );
+}
+
 /// A failed resolution stands inline in the dialog: the
 /// error text paints inside the frame and no Join action is
 /// offered for the bad link.
