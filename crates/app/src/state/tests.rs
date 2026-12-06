@@ -393,6 +393,26 @@ fn retired_list_panel_width_documents_still_load_and_scrub_the_key() {
     assert!(doc.get("list_panel_width").is_none(), "the saved document drops the retired key");
 }
 
+/// A settings document naming the removed Appearance
+/// page as its tab still loads: the tab migrates to the
+/// Chats page (the theme row's native home), the rest of
+/// the document applies as usual, and the document the
+/// app writes back carries no tab key at all, so the
+/// stale name cannot come back.
+#[test]
+fn appearance_tab_documents_migrate_to_the_chats_page() {
+    let mut fresh = demo_app();
+    fresh.settings.enter_sends = true;
+    fresh.apply_settings_document(&serde_json::json!({
+        "enter_sends": false,
+        "settings_tab": "Appearance",
+    }));
+    assert_eq!(fresh.settings.settings_tab, "Chats", "the removed page migrates to Chats");
+    assert!(!fresh.settings.enter_sends, "the rest of the document still applies");
+    let doc = fresh.settings_json();
+    assert!(doc.get("settings_tab").is_none(), "the saved document drops the tab key");
+}
+
 /// A settings document written while presets existed
 /// still loads: the retired "theme_preset" key is ignored,
 /// a preset name in the theme field degrades to Dark

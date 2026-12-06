@@ -6,7 +6,6 @@
 # sementara; Lanjutan).
 
 # ---- settings shell ----
-"settings.appearance" = "Tampilan"
 "settings.chats" = "Chat"
 "settings.notifications" = "Notifikasi"
 "settings.privacy" = "Privasi"
@@ -21,7 +20,7 @@
 "settings.panel_account_sub" = "Notifikasi keamanan, info akun"
 "settings.panel_privacy" = "Privasi"
 "settings.panel_privacy_sub" = "Kontak yang diblokir, pesan sementara"
-"settings.panel_chats_sub" = "Tema, wallpaper, pengaturan chat"
+"settings.panel_chats_sub" = "Tema, pengaturan chat"
 "settings.panel_notifications_sub" = "Pesan, grup, suara"
 "settings.panel_shortcuts" = "Pintasan keyboard"
 "settings.panel_shortcuts_sub" = "Tindakan cepat"
@@ -29,11 +28,6 @@
 "settings.panel_help_sub" = "Pusat Bantuan, hubungi kami, Kebijakan Privasi"
 "settings.panel_mood_hint" = "Bagikan pemikiran"
 "settings.no_match" = "Tidak ada pengaturan yang cocok dengan pencarian Anda."
-"account_page.info" = "Info akun"
-"account_page.name" = "Nama"
-"account_page.phone" = "Nomor telepon"
-"account_page.phone_unknown" = "Ditampilkan setelah akun ditautkan"
-"account_page.about" = "Info"
 "account_page.security_notifications" = "Notifikasi keamanan"
 "account_page.security_note" = "Notifikasi keamanan dikelola di telepon Anda di WhatsApp > Pengaturan > Akun > Notifikasi keamanan."
 "account_page.two_step" = "Verifikasi dua langkah"
@@ -80,7 +74,6 @@
 "about_page.built_keyring" = "Penyimpanan kredensial sistem operasi untuk kunci yang disimpan."
 "about_page.built_image" = "Dekode foto, poster video, dan stiker."
 "about_page.built_ureq" = "Klien HTTPS kecil di balik pemeriksaan dan pengunduhan pembaruan."
-"about_page.built_with_summary" = "egui dan eframe untuk antarmuka, whatsapp-rust untuk protokol WhatsApp, rusqlite dan SQLCipher untuk arsip lokal."
 "about_page.legal" = "Hukum"
 "about_page.unofficial" = "Klien tidak resmi"
 "about_page.unofficial_body" = "whatNext adalah klien tidak resmi. Aplikasi ini tidak berafiliasi dengan, didukung oleh, atau disponsori oleh WhatsApp LLC atau Meta Platforms, Inc. \"WhatsApp\" adalah merek dagang dari pemiliknya masing-masing."
@@ -113,15 +106,6 @@
 
 # ---- settings: appearance ----
 "appearance.theme" = "Tema"
-"appearance.motion" = "Animasi"
-"appearance.motion_caption" = "Animasi untuk panel, pemilih, dan peralihan chat. Dikurangi mempertahankan fade singkat dan menghilangkan geseran; Mati bersifat seketika."
-"appearance.motion_full" = "Penuh"
-"appearance.motion_reduced" = "Dikurangi"
-"appearance.motion_off" = "Mati"
-"appearance.font_size" = "Ukuran font"
-"appearance.font_small" = "Kecil"
-"appearance.font_default" = "Default"
-"appearance.font_large" = "Besar"
 "appearance.doodle" = "Latar belakang doodle chat"
 "appearance.doodle_caption" = "Pola doodle samar di belakang pesan di setiap chat."
 
@@ -162,7 +146,6 @@
 "privacy.exceptions_confirm" = "Ganti"
 
 # ---- settings: storage ----
-"appearance.interface" = "Antarmuka"
 "privacy.default_timer" = "Timer pesan default"
 "privacy.default_timer_caption" = "Chat baru dimulai dengan timer pesan sementara ini. Chat yang sudah Anda miliki mempertahankan pengaturannya sendiri."
 "privacy.exceptions_caption" = "Orang-orang dalam daftar ini dikecualikan, meskipun mereka adalah kontak. Perubahan dikirim ke WhatsApp segera."
@@ -173,6 +156,7 @@
 "privacy.blocked" = "Kontak yang diblokir"
 "privacy.blocked_count" = "{count} diblokir"
 "privacy.blocked_none" = "Tidak ada kontak yang diblokir"
+"privacy.blocked_none_caption" = "Saat Anda memblokir seseorang, mereka akan muncul di sini."
 "privacy.block_contact" = "Blokir kontak"
 "privacy.block_picker_none" = "Tidak ada chat langsung tersisa untuk diblokir"
 "privacy.lock_caption" = "Satu kode menjaga folder chat terkunci dan kunci aplikasi. Kode ini melindungi jendela ini dari akses biasa; kode ini tidak mengenkripsi arsip chat Anda, dan menghapus file pengaturan akan menghapus kode ini."

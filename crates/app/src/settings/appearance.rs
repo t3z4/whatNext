@@ -1,139 +1,23 @@
-//! The Appearance settings page: theme, interface, motion.
+//! The theme chooser dialog: the native client's only
+//! theme surface. There is no Appearance page (the native
+//! Settings panel has no such destination): the theme
+//! choice is the single Theme row inside Chat settings,
+//! and this dialog is what that row opens. The font-size
+//! and motion preferences have no native settings
+//! counterpart, so their controls are gone too; the
+//! stored values still load and apply exactly as before
+//! (the render zoom and the motion system read the same
+//! fields), they simply have no settings page editing
+//! them any more. The chat doodle switch lives on the
+//! Chat settings page, with the theme row family.
 
 use super::*;
 
 impl App {
-    pub(crate) fn page_appearance(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        page_header(ui, &crate::i18n::t("settings.appearance"));
-        group_label(ui, t, &crate::i18n::t("appearance.theme"));
-        // The native client has no theme page: this choice
-        // is its chooser dialog everywhere it appears, so
-        // the row here is the same chevron row the Chats
-        // panel carries (title, current value, chevron),
-        // opening the same dialog.
-        let theme_value = match self.shell.theme_choice {
-            ThemeId::Auto => crate::i18n::t("chats_page.theme_system_default"),
-            choice => choice.label().to_owned(),
-        };
-        let mut open_theme = false;
-        settings_card(ui, t, |ui| {
-            if nav_row(
-                ui,
-                &mut self.settings.settings_highlight,
-                self.settings.motion,
-                "appearance.theme",
-                t,
-                &crate::i18n::t("appearance.theme"),
-                &theme_value,
-            ) {
-                open_theme = true;
-            }
-        });
-        if open_theme {
-            self.open_theme_dialog();
-        }
-        ui.add_space(SP_4);
-        // Font size and motion are one Interface group: two
-        // choice rows in a single card, each row the label
-        // column on the left and its segmented toggle on the
-        // shared right edge, a hairline between. They used to
-        // be separate groups whose control sat alone at the
-        // top of an otherwise empty card, which read as loose
-        // words rather than settings.
-        group_label(ui, t, &crate::i18n::t("appearance.interface"));
-        settings_card(ui, t, |ui| {
-            let percents = [85_u32, 100, 115];
-            let labels: Vec<String> =
-                ["appearance.font_small", "appearance.font_default", "appearance.font_large"]
-                    .iter()
-                    .map(|key| crate::i18n::t(key))
-                    .collect();
-            let options: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let selected =
-                percents.iter().position(|p| *p == self.settings.zoom_percent).unwrap_or(1);
-            let (clicked, rect) = choice_row(
-                ui,
-                t,
-                &crate::i18n::t("appearance.font_size"),
-                "",
-                "appearance.font_size",
-                &options,
-                selected,
-            );
-            paint_highlight(
-                ui,
-                &mut self.settings.settings_highlight,
-                self.settings.motion,
-                "appearance.font_size",
-                rect,
-                t,
-            );
-            if let Some(i) = clicked {
-                // Applies from the next frame (the shell
-                // applies the preference as the render zoom)
-                // and persists like every other Appearance
-                // choice.
-                self.settings.zoom_percent = percents[i];
-                let _ = self.persist_settings();
-            }
-            divider(ui, t);
-            let settings = [
-                crate::motion::MotionSetting::Full,
-                crate::motion::MotionSetting::Reduced,
-                crate::motion::MotionSetting::Off,
-            ];
-            let labels: Vec<String> =
-                ["appearance.motion_full", "appearance.motion_reduced", "appearance.motion_off"]
-                    .iter()
-                    .map(|key| crate::i18n::t(key))
-                    .collect();
-            let options: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let selected = settings.iter().position(|s| *s == self.settings.motion).unwrap_or(0);
-            let (clicked, rect) = choice_row(
-                ui,
-                t,
-                &crate::i18n::t("appearance.motion"),
-                &crate::i18n::t("appearance.motion_caption"),
-                "appearance.motion",
-                &options,
-                selected,
-            );
-            paint_highlight(
-                ui,
-                &mut self.settings.settings_highlight,
-                self.settings.motion,
-                "appearance.motion",
-                rect,
-                t,
-            );
-            if let Some(i) = clicked {
-                self.settings.motion = settings[i];
-                let _ = self.persist_settings();
-            }
-            divider(ui, t);
-            let mut doodle = self.settings.chat_doodle;
-            switch_row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                self.settings.motion,
-                "appearance.doodle",
-                t,
-                &crate::i18n::t("appearance.doodle"),
-                &crate::i18n::t("appearance.doodle_caption"),
-                &mut doodle,
-            );
-            if doodle != self.settings.chat_doodle {
-                self.settings.chat_doodle = doodle;
-                let _ = self.persist_settings();
-            }
-        });
-    }
-
     /// Opens the theme chooser dialog with the current
     /// choice staged. The native client offers this choice
     /// as a popup dialog (title, radios, Cancel and OK),
-    /// never as a page, from both the Chats panel row and
-    /// this page's row.
+    /// never as a page, from the Chats panel's theme rows.
     pub(crate) fn open_theme_dialog(&mut self) {
         self.shell.theme_dialog_pick = self.shell.theme_choice;
         self.shell.theme_dialog_open = true;
