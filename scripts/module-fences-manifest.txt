@@ -8,7 +8,7 @@
 file crates/app/src/attach.rs 1582
 file crates/app/src/call_ui.rs 3423
 file crates/app/src/chatlist/mod.rs 2087
-file crates/app/src/connect.rs 1694
+file crates/app/src/connect.rs 1693
 file crates/app/src/conversation/bubble/mod.rs 1337
 file crates/app/src/conversation/composer.rs 1877
 file crates/app/src/conversation/mod.rs 1498
@@ -137,7 +137,7 @@ bigfn crates/app/src/chatlist/mod.rs draw_global_search_results 111
 bigfn crates/app/src/chatlist/mod.rs refresh_global_search 105
 bigfn crates/app/src/connect.rs connect_code_panel 129
 bigfn crates/app/src/connect.rs connect_status_line 114
-bigfn crates/app/src/connect.rs draw_account_menu 303
+bigfn crates/app/src/connect.rs draw_account_menu 290
 bigfn crates/app/src/connect.rs draw_country_picker 153
 bigfn crates/app/src/conversation/mod.rs draw_conversation 438
 bigfn crates/app/src/conversation/mod.rs draw_header_menu 279
