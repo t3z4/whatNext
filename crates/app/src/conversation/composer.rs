@@ -1379,7 +1379,7 @@ impl App {
                                     // context to the local
                                     // echo; the backend's
                                     // own upsert replaces it.
-                                    if let Some((_, qs, qb)) =
+                                    if let Some((qid, qs, qb)) =
                                         self.conversation.composer.reply_to.take()
                                     {
                                         if reply_in_chat {
@@ -1388,6 +1388,7 @@ impl App {
                                             {
                                                 echo.quoted_sender = Some(qs);
                                                 echo.quoted_body = Some(wire_excerpt.unwrap_or(qb));
+                                                echo.quoted_id = Some(qid);
                                             }
                                         }
                                     }
@@ -1419,6 +1420,7 @@ impl App {
                                     {
                                         if reply_in_chat {
                                             msg.quoted_sender = Some(qs);
+                                            msg.quoted_id = Some(qid);
                                             // Resolved at send time
                                             // like the live quote, so
                                             // a target edited or

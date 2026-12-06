@@ -1632,6 +1632,9 @@ impl App {
                         self.conversation.poll_votes_open.insert(id);
                     }
                 }
+                BubbleAction::JumpToQuote(id) => {
+                    self.jump_to_quoted(id);
+                }
             }
         }
         // Cross-message selection gestures (row 129), against

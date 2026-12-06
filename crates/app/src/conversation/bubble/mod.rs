@@ -134,6 +134,11 @@ pub(crate) enum BubbleAction {
     ContactAdd(String, String),
     /// Toggle this poll's voter list under its View votes row.
     TogglePollVotes(u64),
+    /// Jump to the message this message's quote block names
+    /// (the quote block was clicked): the stream resolves
+    /// the target from the conversation and lands on it with
+    /// the locate highlight.
+    JumpToQuote(u64),
 }
 
 /// Where this message sits in its sender group (consecutive

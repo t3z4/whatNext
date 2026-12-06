@@ -136,6 +136,7 @@ pub(crate) fn borrow_comment_quote(converted: &mut Message, entry: &[(i64, Messa
                 } else {
                     parent.body.clone()
                 });
+                converted.quoted_id = Some(parent.id);
             }
         }
     }

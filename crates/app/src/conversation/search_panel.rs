@@ -606,6 +606,29 @@ impl App {
         self.close_chat_search();
     }
 
+    /// Lands the stream on the message a quote block names,
+    /// with the same fading locate highlight the search jump
+    /// uses: the native click on a quoted reply. The target
+    /// resolves from the open conversation (see
+    /// `quote_jump::resolve_quote_target`); a quote whose
+    /// original cannot be named travels nowhere. A named
+    /// target outside the retained window still lands: the
+    /// stream pages the archive in for a pending locate.
+    pub(crate) fn jump_to_quoted(&mut self, quoting_id: u64) {
+        let Some(quoting) =
+            self.conversation.conversation.iter().find(|m| m.id == quoting_id).cloned()
+        else {
+            return;
+        };
+        if let Some(target) =
+            super::quote_jump::resolve_quote_target(&self.conversation.conversation, &quoting)
+        {
+            self.conversation.scroll_to_message = Some(target);
+            self.conversation.highlight_message = Some(target);
+            self.conversation.highlight_started = None;
+        }
+    }
+
     /// The calendar date picker: a month grid over the days
     /// the chat's stored history covers. Picking a day lands
     /// the stream on the first message of the first day at

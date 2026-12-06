@@ -436,6 +436,16 @@ pub struct Message {
     pub quoted_sender: Option<String>,
     /// Short quoted excerpt, if any.
     pub quoted_body: Option<String>,
+    /// ID of the message this one quotes, when the source
+    /// carried the quote's identity (the wire's stanza ID,
+    /// resolved to this chat's message ID space): the quote
+    /// block's jump target. `None` for quotes filed before
+    /// the identity was carried and for quotes whose source
+    /// stated none; the jump then falls back to matching the
+    /// excerpt against the chat's messages. Older archives
+    /// carry no field and default to `None`.
+    #[serde(default)]
+    pub quoted_id: Option<u64>,
     /// (emoji, count) reaction summary.
     pub reactions: Vec<(String, u32)>,
     /// Whether this message was edited.
@@ -498,6 +508,7 @@ impl Message {
             delivery: Some(Delivery::Read),
             quoted_sender: None,
             quoted_body: None,
+            quoted_id: None,
             reactions: Vec::new(),
             edited: false,
             deleted: false,
@@ -531,6 +542,7 @@ impl Message {
             delivery: None,
             quoted_sender: None,
             quoted_body: None,
+            quoted_id: None,
             reactions: Vec::new(),
             edited: false,
             deleted: false,
@@ -1343,6 +1355,7 @@ pub fn demo_conversation() -> Vec<Message> {
             delivery: None,
             quoted_sender: None,
             quoted_body: None,
+            quoted_id: None,
             reactions: Vec::new(),
             edited: false,
             deleted: false,
@@ -1373,6 +1386,7 @@ pub fn demo_conversation() -> Vec<Message> {
         Message {
             quoted_sender: Some("Sarah".to_owned()),
             quoted_body: Some("the plan so far is in the pinned post".to_owned()),
+            quoted_id: Some(101),
             ..Message::theirs(
                 105,
                 "David",
