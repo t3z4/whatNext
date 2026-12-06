@@ -152,6 +152,7 @@ WANTED = [
     ("ScreenShare", ["screen_share"]),
     ("GroupAdd", ["group_add"]),
     ("Eye", ["visibility"]),
+    ("EyeOff", ["visibility_off"]),
     ("PersonAdd", ["person_add"]),
     ("PersonRemove", ["person_remove"]),
     ("Heart", ["favorite_border"]),

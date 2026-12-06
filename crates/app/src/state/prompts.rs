@@ -40,6 +40,120 @@ pub(crate) enum CodeError {
     TooShort,
 }
 
+/// Validates a create-form pair exactly as the prompt's
+/// submit does: length first, then agreement. The length is
+/// counted in characters and compared against
+/// [`core::lockcode::MIN_CODE_LEN`]; an empty code is a
+/// short code.
+pub(crate) fn validate_new_code(code: &str, repeat: &str) -> Result<(), CodeError> {
+    if code.chars().count() < core::lockcode::MIN_CODE_LEN {
+        return Err(CodeError::TooShort);
+    }
+    if code != repeat {
+        return Err(CodeError::Mismatch);
+    }
+    Ok(())
+}
+
+/// The create form's live error while typing: the same
+/// checks as [`validate_new_code`], but a field the user has
+/// not reached yet stays silent (an empty code is not yet
+/// "too short" and an empty repeat does not yet
+/// "mismatch"), so the form only speaks about what has
+/// actually been typed.
+pub(crate) fn live_create_error(code: &str, repeat: &str) -> Option<CodeError> {
+    if !code.is_empty() && code.chars().count() < core::lockcode::MIN_CODE_LEN {
+        return Some(CodeError::TooShort);
+    }
+    if !repeat.is_empty() && code != repeat {
+        return Some(CodeError::Mismatch);
+    }
+    None
+}
+
+/// The code prompt a QA rig flag opens at startup, if any:
+/// --lock-prompt opens the locked folder's gate, the
+/// --lock-create flags open the create form (screenshots).
+pub(crate) fn qa_code_prompt(args: &Args) -> Option<CodePrompt> {
+    if args.lock_prompt {
+        Some(CodePrompt::OpenFolder)
+    } else if args.lock_create || args.lock_create_mismatch {
+        Some(CodePrompt::CreateThenFolder)
+    } else {
+        None
+    }
+}
+
+/// The first field's QA seed: the mismatch rig state types
+/// a valid-length code so only the mismatch can fire.
+pub(crate) fn qa_code_entry(args: &Args) -> String {
+    if args.lock_create_mismatch { "2468".to_owned() } else { String::new() }
+}
+
+/// The repeat field's QA seed: one digit off the first
+/// field's seed, so the pair mismatches.
+pub(crate) fn qa_code_repeat(args: &Args) -> String {
+    if args.lock_create_mismatch { "2469".to_owned() } else { String::new() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{live_create_error, validate_new_code, CodeError};
+
+    #[test]
+    fn an_empty_create_form_is_too_short_not_ok() {
+        assert_eq!(validate_new_code("", ""), Err(CodeError::TooShort));
+    }
+
+    #[test]
+    fn a_short_code_fails_before_the_match_is_checked() {
+        assert_eq!(validate_new_code("abc", "abc"), Err(CodeError::TooShort));
+        assert_eq!(validate_new_code("abc", "abcd"), Err(CodeError::TooShort));
+    }
+
+    #[test]
+    fn a_mismatched_repeat_is_a_mismatch() {
+        assert_eq!(validate_new_code("abcd", "abce"), Err(CodeError::Mismatch));
+        assert_eq!(validate_new_code("abcd", "abc"), Err(CodeError::Mismatch));
+    }
+
+    #[test]
+    fn a_matching_code_at_the_minimum_validates() {
+        assert_eq!(validate_new_code("abcd", "abcd"), Ok(()));
+        assert_eq!(validate_new_code("a longer passphrase", "a longer passphrase"), Ok(()));
+    }
+
+    #[test]
+    fn the_length_counts_characters_not_bytes() {
+        assert_eq!(
+            validate_new_code("\u{1f511}\u{1f511}\u{1f511}", "\u{1f511}\u{1f511}\u{1f511}"),
+            Err(CodeError::TooShort)
+        );
+        assert_eq!(
+            validate_new_code(
+                "\u{1f511}\u{1f511}\u{1f511}\u{1f511}",
+                "\u{1f511}\u{1f511}\u{1f511}\u{1f511}"
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn live_validation_stays_silent_on_untouched_fields() {
+        assert_eq!(live_create_error("", ""), None);
+        assert_eq!(live_create_error("abcd", ""), None);
+        assert_eq!(live_create_error("abcd", "abcd"), None);
+    }
+
+    #[test]
+    fn live_validation_speaks_about_what_was_typed() {
+        assert_eq!(live_create_error("ab", ""), Some(CodeError::TooShort));
+        assert_eq!(live_create_error("ab", "ab"), Some(CodeError::TooShort));
+        assert_eq!(live_create_error("abcd", "ab"), Some(CodeError::Mismatch));
+        assert_eq!(live_create_error("", "ab"), Some(CodeError::Mismatch));
+    }
+}
+
 /// A destructive action parked for the house confirmation
 /// modal. The surface that asked (a dock row, a kebab menu)
 /// A choice a menu defers to a small dialog

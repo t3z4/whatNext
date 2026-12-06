@@ -122,6 +122,7 @@ pub enum Icon {
     ScreenShare,
     GroupAdd,
     Eye,
+    EyeOff,
     GridView,
     FilterList,
     Dialpad,
@@ -264,6 +265,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::ScreenShare => '\u{e0e2}',         // screen_share
         Icon::GroupAdd => '\u{e7f0}',            // group_add
         Icon::Eye => '\u{e8f4}',                 // visibility
+        Icon::EyeOff => '\u{e8f5}',              // visibility_off
         Icon::GridView => '\u{e9b0}',            // grid_view
         Icon::FilterList => '\u{e152}',          // filter_list
         Icon::Dialpad => '\u{e0bc}',             // dialpad

@@ -166,6 +166,14 @@ pub(crate) struct Args {
     /// QA hook (--lock-prompt): open the locked-folder code
     /// prompt over the chat list (screenshots).
     pub(crate) lock_prompt: bool,
+    /// QA hook (--lock-create): open the code prompt in its
+    /// create form (no code set), for screenshots of the
+    /// create flow.
+    pub(crate) lock_create: bool,
+    /// QA hook (--lock-create-mismatch): the create form with
+    /// two different codes typed and the mismatch stated, the
+    /// create flow's error state (screenshots).
+    pub(crate) lock_create_mismatch: bool,
     /// QA hook (--locked-open): start with the locked
     /// folder's gate passed (screenshots; the folder still
     /// needs a lock code to exist in the data home).
@@ -275,6 +283,8 @@ impl Args {
             calls_join_link: false,
             calls_join_link_preview: false,
             lock_prompt: false,
+            lock_create: false,
+            lock_create_mismatch: false,
             locked_open: false,
             blocked_page: false,
             privacy_page: None,
@@ -364,12 +374,10 @@ impl Args {
                 }
                 "--calls-join-link" => args.calls_join_link = true,
                 "--calls-join-link-preview" => args.calls_join_link_preview = true,
-                "--lock-prompt" => {
-                    args.lock_prompt = true;
-                }
-                "--locked-open" => {
-                    args.locked_open = true;
-                }
+                "--lock-prompt" => args.lock_prompt = true,
+                "--lock-create" => args.lock_create = true,
+                "--lock-create-mismatch" => args.lock_create_mismatch = true,
+                "--locked-open" => args.locked_open = true,
                 "--blocked" => {
                     args.blocked_page = true;
                 }

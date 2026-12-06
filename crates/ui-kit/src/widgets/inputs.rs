@@ -36,6 +36,64 @@ pub fn text_field_password(
     text_field_impl(ui, t, value, hint, width, true, 1)
 }
 
+/// Password field with a show/hide toggle: the eye at the
+/// field's right edge flips the masking, so a typed code can
+/// be checked before it is submitted (the secret-code
+/// creation pattern). `revealed` is the caller's state; the
+/// toggle flips it and never touches the value. Returns the
+/// editor's response, like [`text_field_password`].
+pub fn text_field_password_reveal(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    value: &mut String,
+    hint: &str,
+    width: f32,
+    revealed: &mut bool,
+    toggle_hint: &str,
+) -> egui::Response {
+    let frame = egui::Frame::new()
+        .fill(field_fill(t))
+        .corner_radius(crate::theme::RADIUS_MICRO)
+        .inner_margin(egui::Margin::symmetric(10, 8));
+    let shown = frame.show(ui, |ui| {
+        ui.horizontal(|ui| {
+            // The toggle slot rides inside the frame's total
+            // width, the same convention as the plain field:
+            // side margins (10 + 10), the toggle (22) and the
+            // gap before it (6) come off the editor's share.
+            let edit = egui::TextEdit::singleline(value)
+                .password(!*revealed)
+                .hint_text(hint)
+                .desired_width((width - 48.0).max(0.0));
+            let resp = ui.add(edit.frame(egui::Frame::NONE));
+            let (irect, iresp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+            crate::icons::draw(
+                ui.painter(),
+                if *revealed { crate::icons::Icon::EyeOff } else { crate::icons::Icon::Eye },
+                irect.center(),
+                18.0,
+                rgb(t.text_secondary),
+                field_fill(t),
+            );
+            if iresp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(toggle_hint).clicked() {
+                *revealed = !*revealed;
+            }
+            resp
+        })
+        .inner
+    });
+    let resp = shown.inner;
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            shown.response.rect,
+            crate::theme::RADIUS_MICRO,
+            Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    resp
+}
+
 /// Multiline variant of [`text_field`] (descriptions and
 /// other free text): the same recessed frame and focus ring,
 /// with `rows` visible lines.
