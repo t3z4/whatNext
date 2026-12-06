@@ -1196,27 +1196,6 @@ pub(in super::super) fn structured_text(
             return Some(text);
         }
     }
-    // A bot envelope (an invoke, a task, a forwarded bot
-    // message) wraps the bot's own message the same way: the
-    // classifier descends these envelopes for the kind, so
-    // text recovery descends them for the words. Without the
-    // descent a wrapped AI answer classified as text but
-    // recovered nothing, and rendered as an unsupported
-    // placeholder.
-    if let Some(inner) = base
-        .bot_invoke_message
-        .as_option()
-        .or_else(|| base.bot_task_message.as_option())
-        .or_else(|| base.bot_forwarded_message.as_option())
-        .and_then(|e| e.message.as_option())
-    {
-        if let Some(text) = clean(inner.text_content().map(ToOwned::to_owned)) {
-            return Some(text);
-        }
-        if let Some(text) = structured_text(inner) {
-            return Some(text);
-        }
-    }
     if let Some(template) = base.template_message.as_option() {
         if let Some(hydrated) = template.hydrated_template.as_option() {
             if let Some(text) = clean(hydrated.hydrated_content_text.clone()) {

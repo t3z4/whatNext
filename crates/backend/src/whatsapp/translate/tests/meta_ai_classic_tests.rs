@@ -133,11 +133,13 @@ fn a_textless_stored_chunk_files_nothing() {
     }
 }
 
-/// A bot-invoke-wrapped rich response recovers its text:
-/// the classifier already descends the bot envelopes for the
-/// kind, so text recovery descends them too, and a wrapped
-/// answer in history files as its words instead of an
-/// unsupported placeholder.
+/// A bot-invoke-wrapped rich response recovers its text in
+/// history too: the library's base-message walk already
+/// peels the bot invoke envelope, so the rich response's
+/// words are the message's body. Pinned as a regression
+/// guard for the classic chat: this shape was never the
+/// broken one (the stored chunk payload above was), and it
+/// must not become one.
 #[test]
 fn a_bot_invoke_wrapped_rich_response_recovers_its_text() {
     let mut rich = wa::AIRichResponseMessage::default();
