@@ -3,7 +3,7 @@
 
 use crate::theme::{rgb, SP_HALF};
 use core::theme::Tokens;
-use egui::{self, Color32, CornerRadius, FontId, Pos2, RichText, Sense, Stroke, Vec2};
+use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 
 /// The field fill shared by every text input: the alt panel stepped
 /// toward the app background (same derivation as the global style).
@@ -84,33 +84,8 @@ pub const FORM_CONTROL_W: f32 = 300.0;
 /// The width a form control may actually take in this row: the
 /// kit width, or what the row offers when that is less, so a
 /// fixed-width control never runs past the row's right edge.
-pub fn form_control_w(ui: &egui::Ui) -> f32 {
-    form_control_w_for(ui.available_width())
-}
-
 fn form_control_w_for(avail: f32) -> f32 {
     FORM_CONTROL_W.min(avail)
-}
-
-/// Stacked form field for long controls: the label
-/// (and optional hint) above, the control below at the full
-/// available width. Returns the control closure's return value
-/// and the field's rect.
-pub fn form_field<R>(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    label: &str,
-    hint: Option<&str>,
-    add: impl FnOnce(&mut egui::Ui) -> R,
-) -> (R, egui::Rect) {
-    let resp = ui.vertical(|ui| {
-        ui.label(RichText::new(label).font(crate::theme::medium(12.0)));
-        if let Some(hint) = hint {
-            ui.label(RichText::new(hint).size(12.0).color(rgb(t.text_faint)));
-        }
-        add(ui)
-    });
-    (resp.inner, resp.response.rect)
 }
 
 /// A selectable radio row with an optional theme preview
