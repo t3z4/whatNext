@@ -231,6 +231,54 @@ pub(super) struct SessionCtx<'a> {
     pub(super) call_joining: super::calls::CallJoining,
 }
 
+/// Spawns the std-to-tokio command bridge thread through
+/// `spawn`, which receives the bridge body and returns the
+/// spawn result. The spawner is injected so the failure path
+/// is testable without fault injection on the OS thread
+/// limit: a spawn can fail, and that failure must become the
+/// session's startup error, never a silent drop.
+fn spawn_command_bridge_with<S>(
+    spawn: S,
+    commands: Receiver<BackendCommand>,
+    cmd_tx: tokio::sync::mpsc::Sender<BackendCommand>,
+) -> Result<(), String>
+where
+    S: FnOnce(Box<dyn FnOnce() + Send + 'static>) -> std::io::Result<std::thread::JoinHandle<()>>,
+{
+    let body = move || {
+        while let Ok(cmd) = commands.recv() {
+            if cmd_tx.blocking_send(cmd).is_err() {
+                break;
+            }
+        }
+    };
+    match spawn(Box::new(body)) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(format!("Could not start the command bridge: {e}")),
+    }
+}
+
+/// Spawns the std-to-tokio command bridge thread (see
+/// `spawn_command_bridge_with`). A spawn failure is a
+/// startup failure: the bridge holds the only sender into
+/// the dispatch loop, so without it the loop reads its
+/// command channel as closed at once and the session would
+/// exit cleanly with nothing reported. Returning the error
+/// gives it the treatment the supervisor gives its own pump
+/// spawn failure and every other fatal startup failure
+/// here: an `Err` from `run_async`, a restart, and a
+/// `Crashed` summary, never a swallowed clean exit.
+fn spawn_command_bridge(
+    commands: Receiver<BackendCommand>,
+    cmd_tx: tokio::sync::mpsc::Sender<BackendCommand>,
+) -> Result<(), String> {
+    spawn_command_bridge_with(
+        |body| std::thread::Builder::new().name("whatNext-command-bridge".to_owned()).spawn(body),
+        commands,
+        cmd_tx,
+    )
+}
+
 pub(super) async fn run_async(
     config: &BackendConfig,
     commands: Receiver<BackendCommand>,
@@ -1030,16 +1078,7 @@ pub(super) async fn run_async(
 
     // Bridge std commands into the async loop.
     let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel::<BackendCommand>(64);
-    std::thread::Builder::new()
-        .name("whatNext-command-bridge".to_owned())
-        .spawn(move || {
-            while let Ok(cmd) = commands.recv() {
-                if cmd_tx.blocking_send(cmd).is_err() {
-                    break;
-                }
-            }
-        })
-        .ok();
+    spawn_command_bridge(commands, cmd_tx)?;
 
     // Set when the bot run loop ends on its own (logout, a stopped connection);
     // stays None when the UI asks to shut down first.

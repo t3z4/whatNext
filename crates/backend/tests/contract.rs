@@ -1389,8 +1389,8 @@ fn send_media_commands_emit_media_upserts_for_each_kind() {
 }
 
 #[test]
-fn send_media_with_empty_bytes_is_an_honest_error() {
-    use backend::MediaKind;
+fn send_media_with_empty_bytes_fails_the_named_send() {
+    use backend::{MediaKind, SendFailureKind, SendFailureStage};
     let (ch, _log) = linked_backend();
     let _ = collect_until(
         &ch.events,
@@ -1400,7 +1400,7 @@ fn send_media_with_empty_bytes_is_an_honest_error() {
     ch.commands
         .send(BackendCommand::SendMedia {
             chat_jid: "10000000001@s.whatsapp.net".to_owned(),
-            send_id: None,
+            send_id: Some("id-empty-1".to_owned()),
             kind: MediaKind::Photo,
             data: Vec::new(),
             mime: "image/jpeg".to_owned(),
@@ -1412,12 +1412,20 @@ fn send_media_with_empty_bytes_is_an_honest_error() {
             ephemeral_secs: 0,
         })
         .unwrap();
-    let events = collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::Error { .. }));
+    let events = collect_until(&ch.events, 5, |e| {
+        matches!(e, BackendEvent::MessageSendFailed { message_id, .. } if message_id == "id-empty-1")
+    });
     assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, BackendEvent::Error { message } if message.contains("empty"))),
-        "empty media is refused with an honest error: {events:?}"
+        events.iter().any(|e| matches!(e, BackendEvent::MessageSendFailed { chat_jid, message_id, failure }
+            if chat_jid == "10000000001@s.whatsapp.net"
+                && message_id == "id-empty-1"
+                && failure.kind == SendFailureKind::Rejected
+                && failure.stage == SendFailureStage::Other)),
+        "empty media must fail its own named send, not the generic error event: {events:?}"
+    );
+    assert!(
+        !events.iter().any(|e| matches!(e, BackendEvent::Error { .. })),
+        "no generic error event may stand in for the named send failure: {events:?}"
     );
     assert!(
         !events.iter().any(|e| matches!(e, BackendEvent::MessageUpsert(m)
