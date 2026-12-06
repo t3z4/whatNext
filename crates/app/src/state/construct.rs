@@ -649,6 +649,40 @@ impl App {
             // state once the backend's answer lands.
             app.start_call_link_preview();
         }
+        if args.status_viewer && !app.session.live_mode {
+            // QA hook: seed a two-item demo run from one
+            // author and open the viewer on its first item,
+            // so screenshots can reach the viewer without
+            // clicking through the panel. Demo mode only:
+            // the seeded statuses are rig fixtures and never
+            // enter a live session.
+            let now = now_unix() as i64;
+            for (id, body, ago) in [
+                ("qa-status-1", "First seeded status", 900),
+                ("qa-status-2", "Second seeded status", 300),
+            ] {
+                app.apply_status_received(backend::LiveStatus {
+                    id: id.to_owned(),
+                    author_jid: "628111@s.whatsapp.net".to_owned(),
+                    author_name: Some("Sarah".to_owned()),
+                    body: body.to_owned(),
+                    timestamp: now - ago,
+                    from_me: false,
+                    kind: backend::LiveMessageKind::Text,
+                    background_argb: Some(0xFF00_A884),
+                    reactions: Vec::new(),
+                    my_reaction: None,
+                    photo_ref: None,
+                    photo_thumbnail: None,
+                    video_ref: None,
+                    video_thumbnail: None,
+                    poster_ref: None,
+                    video_width: None,
+                    video_height: None,
+                });
+            }
+            app.open_status_viewer(Some("628111@s.whatsapp.net".to_owned()), false, 0);
+        }
         if let Some(id) = args.select_chat {
             // The demo announcement chat can be selected directly (screenshots,
             // debugging): it takes the detached slot, never a chat-list place.

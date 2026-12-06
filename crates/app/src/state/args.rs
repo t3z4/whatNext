@@ -218,7 +218,17 @@ pub(crate) struct Args {
     /// QA hook (--privacy-page <key>): open Settings >
     /// Privacy on one of its sub-pages (screenshots).
     pub(crate) privacy_page: Option<&'static str>,
-    /// QA hook (--new-chat): open the unified new-chat popup
+    /// QA hook (--status-privacy-page <mode>): open the
+    /// Status panel's Status privacy page with the named
+    /// audience mode seeded (screenshots).
+    pub(crate) status_privacy_page: Option<&'static str>,
+    /// QA hook (--status-viewer): seed a two-item demo
+    /// status run and open the viewer on it (screenshots).
+    pub(crate) status_viewer: bool,
+    /// QA hook (--status-privacy-picker <mode>): open the
+    /// Status privacy page's contact picker for the named
+    /// list audience (screenshots).
+    pub(crate) status_privacy_picker: Option<&'static str>,    /// QA hook (--new-chat): open the unified new-chat popup
     /// on its contact picker step (screenshots).
     pub(crate) new_chat_open: bool,
     /// QA hook (--new-contact): open the unified new-chat
@@ -350,7 +360,9 @@ impl Args {
             help_page: false,
             help_sub: None,
             privacy_page: None,
-            new_chat_open: false,
+            status_privacy_page: None,
+            status_viewer: false,
+            status_privacy_picker: None,            new_chat_open: false,
             new_contact_form: false,
             new_group: false,
             new_group_info: false,
@@ -483,7 +495,37 @@ impl Args {
                         };
                     }
                 }
-                "--new-chat" => {
+                "--status-privacy-page" => {
+                    // QA hook: open the Status panel's Status
+                    // privacy page with the named audience
+                    // mode seeded (screenshots). Unknown keys
+                    // are ignored, like every QA hook.
+                    if let Some(v) = argv.get(i + 1) {
+                        args.status_privacy_page = match v.as_str() {
+                            "contacts" => Some("contacts"),
+                            "except" => Some("except"),
+                            "share_with" => Some("share_with"),
+                            "close_friends" => Some("close_friends"),
+                            _ => None,
+                        };
+                    }
+                }
+                "--status-viewer" => {
+                    args.status_viewer = true;
+                }
+                "--status-privacy-picker" => {
+                    // QA hook: open the Status privacy page's
+                    // contact picker for the named list
+                    // audience (screenshots).
+                    if let Some(v) = argv.get(i + 1) {
+                        args.status_privacy_picker = match v.as_str() {
+                            "except" => Some("except"),
+                            "share_with" => Some("share_with"),
+                            "close_friends" => Some("close_friends"),
+                            _ => None,
+                        };
+                    }
+                }                "--new-chat" => {
                     args.new_chat_open = true;
                 }
                 "--new-contact" => {
