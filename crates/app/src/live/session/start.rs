@@ -21,7 +21,7 @@ impl crate::state::App {
                 self.start_live(ctx, false, false);
             }
             Err(e) => {
-                self.shell.notice = Some(Notice::info(format!(
+                self.shell.notice = Some(Notice::error(format!(
                     "whatNext could not set the old data aside, so nothing was changed. {e}"
                 )));
             }

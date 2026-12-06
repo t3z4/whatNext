@@ -782,8 +782,9 @@ fn forward_refuses_view_once_and_still_forwards_plain_media() {
     assert_eq!(app.notice_str(), Some("View-once media cannot be forwarded."));
     assert_eq!(count(&app), before, "view-once media must not land in the target chat");
 
+    app.shell.notice = None;
     app.do_forward(9002, target);
-    assert_eq!(app.notice_str(), Some("Message forwarded."));
+    assert_eq!(app.notice_str(), None, "a landed forward needs no toast");
     assert_eq!(count(&app), before + 1, "ordinary media still forwards");
 }
 

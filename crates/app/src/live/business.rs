@@ -418,7 +418,6 @@ impl crate::state::App {
     /// The delete ack: the label goes everywhere at once.
     pub(super) fn apply_label_deleted(&mut self, label_id: String) {
         self.remove_label_everywhere(&label_id);
-        self.shell.notice = Some(crate::state::Notice::info(crate::i18n::t("labels.deleted")));
     }
 
     /// A delete the server refused: nothing was applied, so
@@ -629,8 +628,6 @@ impl crate::state::App {
         if let Some(store) = self.business_store() {
             let _ = store.delete_quick_reply(&id);
         }
-        self.shell.notice =
-            Some(crate::state::Notice::info(crate::i18n::t("business.quick_deleted")));
     }
 
     /// A quick reply delete the server refused.
@@ -1026,8 +1023,6 @@ impl crate::state::App {
         self.panels.business.own_save_failed = None;
         self.panels.business.own_profile = None;
         self.panels.business.own_profile_failed = None;
-        self.shell.notice =
-            Some(crate::state::Notice::info(crate::i18n::t("business.profile_saved")));
         self.ensure_own_business_profile();
     }
 

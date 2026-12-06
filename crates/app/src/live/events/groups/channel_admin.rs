@@ -44,7 +44,6 @@ pub(super) fn try_apply(app: &mut App, event: BackendEvent) -> Option<BackendEve
             if let Some(session) = &mut app.session.live {
                 session.channel_meta.insert(channel.jid.clone(), channel);
             }
-            app.shell.notice = Some(Notice::info(crate::i18n::t("channels.updated")));
         }
         BackendEvent::ChannelInfoUpdateFailed { message, .. } => {
             let message = core::crash::scrub_for_display(&message);
@@ -56,7 +55,6 @@ pub(super) fn try_apply(app: &mut App, event: BackendEvent) -> Option<BackendEve
             // a group's picture change: never paint the
             // picked bytes as server state.
             app.drop_avatar(&jid);
-            app.shell.notice = Some(Notice::info(crate::i18n::t("channels.picture_updated")));
         }
         BackendEvent::ChannelPictureFailed { message, .. } => {
             let message = core::crash::scrub_for_display(&message);
@@ -73,7 +71,6 @@ pub(super) fn try_apply(app: &mut App, event: BackendEvent) -> Option<BackendEve
                 }
             }
             app.send_backend(BackendCommand::FetchChannelInfo { jid });
-            app.shell.notice = Some(Notice::info(crate::i18n::t("channels.transferred")));
         }
         BackendEvent::ChannelOwnershipTransferFailed { message, .. } => {
             let message = core::crash::scrub_for_display(&message);
@@ -82,7 +79,6 @@ pub(super) fn try_apply(app: &mut App, event: BackendEvent) -> Option<BackendEve
         }
         BackendEvent::ChannelAdminDemoted { jid, .. } => {
             app.send_backend(BackendCommand::FetchChannelInfo { jid });
-            app.shell.notice = Some(Notice::info(crate::i18n::t("channels.demoted")));
         }
         BackendEvent::ChannelAdminDemoteFailed { message, .. } => {
             let message = core::crash::scrub_for_display(&message);

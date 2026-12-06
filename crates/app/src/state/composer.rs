@@ -109,6 +109,16 @@ pub(crate) enum NoticeKind {
     Error,
 }
 
+/// How long an Info notice (a toast) stays on screen before the
+/// host clears it on its own. Busy and Error notices never
+/// expire: a Busy notice is an in-flight state that its outcome
+/// replaces, and an Error stands until the user dismisses it,
+/// because its Copy / Report actions are the point. Only the
+/// toast voice is transient (owner directive, 6 Dec 2026: not
+/// every event deserves a toast, and one that stays forever is
+/// the annoying kind).
+pub(crate) const TOAST_TTL: std::time::Duration = std::time::Duration::from_secs(6);
+
 /// A transient user-facing notice: its text and its kind.
 /// Built through the named constructors so every assignment
 /// site declares which voice it means.
@@ -116,6 +126,11 @@ pub(crate) enum NoticeKind {
 pub(crate) struct Notice {
     pub text: String,
     pub kind: NoticeKind,
+    /// When this notice was posted, stamped by the
+    /// constructors: the host ages Info notices against
+    /// [`TOAST_TTL`] and clears the expired ones, so a toast
+    /// never needs a dismissal to go away.
+    pub posted_at: std::time::Instant,
     /// For an Error notice: the underlying source detail, when
     /// the caller has one, carried so the banner's auditable
     /// error report can include it. Never displayed directly.
@@ -137,6 +152,7 @@ impl Notice {
         Self {
             text: text.into(),
             kind: NoticeKind::Info,
+            posted_at: std::time::Instant::now(),
             source: None,
             context: None,
             report_text: None,
@@ -147,6 +163,7 @@ impl Notice {
         Self {
             text: text.into(),
             kind: NoticeKind::Busy,
+            posted_at: std::time::Instant::now(),
             source: None,
             context: None,
             report_text: None,
@@ -157,10 +174,19 @@ impl Notice {
         Self {
             text: text.into(),
             kind: NoticeKind::Error,
+            posted_at: std::time::Instant::now(),
             source: None,
             context: None,
             report_text: None,
         }
+    }
+
+    /// Whether this notice has outlived its on-screen life at
+    /// `now`: only an Info notice (a toast) expires, once it is
+    /// [`TOAST_TTL`] old. The host consults this every frame and
+    /// clears the expired toast itself.
+    pub(crate) fn expired(&self, now: std::time::Instant) -> bool {
+        self.kind == NoticeKind::Info && now.duration_since(self.posted_at) >= TOAST_TTL
     }
 
     /// The message the banner's error report carries for
@@ -180,6 +206,7 @@ impl Notice {
         Self {
             text: text.into(),
             kind: NoticeKind::Error,
+            posted_at: std::time::Instant::now(),
             source: Some(source.into()),
             context: Some(context.into()),
             report_text: None,

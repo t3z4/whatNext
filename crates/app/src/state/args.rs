@@ -158,6 +158,9 @@ pub(crate) struct Args {
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
     pub(crate) error_notice: bool,
+    /// QA hook (--info-notice): seed a fresh Info toast
+    /// (screenshots of the unified toast in the banner column).
+    pub(crate) info_notice: bool,
     /// QA hook (--empty-communities): report no communities
     /// at all (screenshots of the Communities empty state).
     pub(crate) empty_communities: bool,
@@ -229,6 +232,7 @@ impl Args {
             new_chat_open: false,
             new_contact_form: false,
             error_notice: false,
+            info_notice: false,
             empty_communities: false,
             deep_link: None,
             saturation: 1.0,
@@ -341,6 +345,9 @@ impl Args {
                 }
                 "--error-notice" => {
                     args.error_notice = true;
+                }
+                "--info-notice" => {
+                    args.info_notice = true;
                 }
                 "--empty-communities" => {
                     args.empty_communities = true;

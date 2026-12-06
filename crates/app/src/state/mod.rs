@@ -59,7 +59,9 @@ pub(crate) use catalog::{
     CatalogState, LabelForm, ListsCreateDraft, OrderDialog, OrderDialogState, ProductImageMap,
     ProductImageState, MAX_PRODUCT_IMAGES,
 };
-pub(crate) use composer::{ComposerState, Notice, NoticeKind, ParkedComposer, TextSelection};
+pub(crate) use composer::{
+    ComposerState, Notice, NoticeKind, ParkedComposer, TextSelection, TOAST_TTL,
+};
 pub(crate) use drafts::{
     EventDraft, LocationDraft, PollDraft, StagedKind, StagedMedia, StagedSendState,
 };

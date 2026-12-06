@@ -120,6 +120,8 @@ impl App {
                         "channel closed before the export finished",
                         "chat export",
                     ))
+                } else if args.info_notice {
+                    Some(Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
                 } else {
                     None
                 },
@@ -403,7 +405,6 @@ impl App {
                 channel_found: None,
                 channel_found_query: None,
                 channel_lookup_submitted: None,
-                channel_panel_notice: None,
                 channel_create_open: false,
                 channel_create_name: String::new(),
                 channel_create_desc: String::new(),

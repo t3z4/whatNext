@@ -115,10 +115,12 @@ impl App {
     }
 
     /// Banners on the main screens, drawn as overlays above the
-    /// screen: a Busy or Error notice and the crash banner stack
+    /// screen: the standing notice and the crash banner stack
     /// as cards inside the banner column (see
-    /// [`App::banner_column`]), and an Info notice floats as a
-    /// toast at the bottom-right.
+    /// [`App::banner_column`]). The notice is the app's one
+    /// notification host: every kind renders through the one
+    /// card in that column, and the kind only changes the voice
+    /// inside the card and how long it stays.
     pub(crate) fn draw_banners(&mut self, root: &mut egui::Ui) {
         self.draw_banners_impl(root, false);
     }
@@ -169,7 +171,6 @@ impl App {
     }
 
     fn draw_banners_impl(&mut self, root: &mut egui::Ui, on_connect: bool) {
-        let t = self.tokens();
         let area = root.max_rect();
         // One geometry for the whole top stack: a popup-frame
         // card, capped at the crash banner's long-standing
@@ -181,29 +182,47 @@ impl App {
         let card_x = column.left() + (column.width() - card_w) / 2.0;
         let mut y = area.top() + 12.0;
 
+        // A toast that has outlived its life is cleared before
+        // anything paints: the host owns the expiry, so no call
+        // site ever has to remember to take its own toast down.
+        // A toast still inside its life asks for a repaint at
+        // its deadline, so it goes away on time even when
+        // nothing else wakes the window.
+        if self.shell.notice.as_ref().is_some_and(|n| n.expired(std::time::Instant::now())) {
+            self.shell.notice = None;
+        } else if let Some(n) = &self.shell.notice {
+            if n.kind == NoticeKind::Info {
+                let left = crate::state::TOAST_TTL.saturating_sub(n.posted_at.elapsed());
+                root.ctx().request_repaint_after(left);
+            }
+        }
+
         // A notice never paints while the crash details modal is
         // open.
         let notice = self.shell.notice.clone().filter(|_| {
             !self.shell.crash_details_open
                 && !(on_connect && self.session.live_start_error.as_deref() == self.notice_str())
         });
-        // Placement by kind: a Busy or Error notice is a
-        // standing banner card at the top of the banner column;
-        // an Info notice is a result toast and floats at the
-        // window's bottom-right. The strip is drawn first so the
-        // crash banner below stacks under it instead of over it.
-        let strip_notice = notice.clone().filter(|n| n.kind != NoticeKind::Info);
-        // An Error strip carries the auditable error report,
-        // composed once here so the strip's two actions share
+        // One host, one placement: every kind renders as a card
+        // at the top of the banner column through the one strip
+        // draw. The kind changes only the voice inside the card
+        // (a spinner for Busy, the danger headline and the report
+        // actions for Error, the plain line for Info) and the
+        // lifetime (a toast expires, a Busy card is replaced by
+        // its outcome, an Error stands until dismissed). The
+        // notice is drawn first so the crash banner below stacks
+        // under it instead of over it.
+        // An Error card carries the auditable error report,
+        // composed once here so the card's two actions share
         // the exact text Copy and Report both use.
-        let strip_report = strip_notice.as_ref().filter(|n| n.kind == NoticeKind::Error).map(|n| {
+        let strip_report = notice.as_ref().filter(|n| n.kind == NoticeKind::Error).map(|n| {
             self.error_report_for(
                 n.report_message(),
                 n.source.as_deref(),
                 n.context.as_deref().unwrap_or("notice banner"),
             )
         });
-        if let Some(notice) = &strip_notice {
+        if let Some(notice) = &notice {
             if let Some(strip_h) =
                 self.draw_notice_strip(root, notice, strip_report.as_ref(), card_w, card_x, y)
             {
@@ -225,58 +244,6 @@ impl App {
                 });
         }
 
-        if let Some(notice) = notice.filter(|n| n.kind == NoticeKind::Info) {
-            // The toast fades and slides like every popup
-            // (popup_phase), anchored to the window's
-            // bottom-right corner with the same 12.0 margin the
-            // top banners keep from the window edges. It frames
-            // through the shared popup frame and dismisses
-            // through an icon button.
-            let phase =
-                crate::anim::popup_phase(root.ctx(), "notice_banner", true, self.settings.motion);
-            if let Some(banner_p) = phase {
-                let width = (area.width() - 24.0).min(420.0);
-                let slide =
-                    if self.settings.motion.slides() { (1.0 - banner_p) * 10.0 } else { 0.0 };
-                let mut dismiss = false;
-                egui::Area::new(egui::Id::unique("notice_toast"))
-                    .pivot(egui::Align2::RIGHT_BOTTOM)
-                    .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-12.0, -12.0 + slide))
-                    .order(egui::Order::Foreground)
-                    .show(root.ctx(), |ui| {
-                        if banner_p < 0.999 {
-                            ui.set_opacity(banner_p);
-                        }
-                        crate::theme::popup_frame(t).show(ui, |ui| {
-                            ui.set_width(width - 24.0);
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(&notice.text).size(12.0));
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if crate::widgets::icon_button(
-                                            ui,
-                                            t,
-                                            crate::icons::Icon::X,
-                                            28.0,
-                                            &crate::i18n::t("common.close"),
-                                            None,
-                                        )
-                                        .clicked()
-                                        {
-                                            dismiss = true;
-                                        }
-                                    },
-                                );
-                            });
-                        });
-                    });
-                if dismiss {
-                    self.shell.notice = None;
-                }
-            }
-        }
-
         // Called unconditionally (while a report exists): the
         // modal's exit animation runs after its open flag drops,
         // and the phase machine inside decides whether anything
@@ -286,10 +253,12 @@ impl App {
         }
     }
 
-    /// The standing Busy / Error banner, drawn as a card at the
-    /// top of the banner column (its width and left edge are the
-    /// caller's card geometry) through the shared popup frame,
-    /// like the crash banner and the toast. Applies its own
+    /// The one notice card, drawn at the top of the banner
+    /// column (its width and left edge are the caller's card
+    /// geometry) through the shared popup frame, like the crash
+    /// banner under it. Every kind renders here: a Busy notice
+    /// with its spinner, an Error with its Copy / Report action
+    /// row, an Info toast with its plain line. Applies its own
     /// actions when the frame closes: Copy puts the composed
     /// report on the clipboard, Report opens the prefilled
     /// issue, the close button dismisses the notice. Returns the
@@ -339,15 +308,16 @@ impl App {
         Some(strip_h)
     }
 
-    /// The strip card's content: the headline row (spinner for a
-    /// Busy notice, the summary line, the close button) and, for
-    /// an Error, the Copy / Report action row under it. Returns
-    /// `(dismiss, copy, report)` for the caller to apply.
+    /// The notice card's content: the headline row (spinner for
+    /// a Busy notice, the summary line, the close button) and,
+    /// for an Error, the Copy / Report action row under it.
+    /// Returns `(dismiss, copy, report)` for the caller to
+    /// apply.
     /// The headline is a short summary, never the raw sentence:
     /// an Error headlines with the localized summary line and
     /// its own text stays behind the two actions, in the report
     /// they compose; a Busy notice's text is a live status line
-    /// and headlines as itself.
+    /// and headlines as itself, and so does an Info toast's.
     fn notice_strip_content(
         &self,
         ui: &mut egui::Ui,
@@ -716,5 +686,30 @@ mod tests {
         let out = run(&mut app, &ctx, browser);
         assert!(copied_texts(&out).is_empty());
         assert_eq!(app.shell.notice, None);
+    }
+
+    /// The toast's lifetime: an Info notice is fresh at post
+    /// time and expires once the TTL has passed, so a kept
+    /// toast never lingers forever.
+    #[test]
+    fn an_info_notice_expires_after_the_toast_ttl() {
+        let mut notice = Notice::info("Saved to /tmp/x.pdf".to_owned());
+        assert!(!notice.expired(notice.posted_at), "a fresh toast is not expired");
+        notice.posted_at -= crate::state::TOAST_TTL + std::time::Duration::from_millis(1);
+        assert!(notice.expired(std::time::Instant::now()), "an old toast is expired");
+    }
+
+    /// Busy and Error notices never expire: an in-flight run
+    /// and a failure both stand until their outcome or the
+    /// user dismisses them.
+    #[test]
+    fn busy_and_error_notices_never_expire() {
+        let long_ago = std::time::Instant::now() - crate::state::TOAST_TTL * 10;
+        let mut busy = Notice::busy("Working on it".to_owned());
+        busy.posted_at = long_ago;
+        assert!(!busy.expired(std::time::Instant::now()));
+        let mut error = Notice::error("It broke".to_owned());
+        error.posted_at = long_ago;
+        assert!(!error.expired(std::time::Instant::now()));
     }
 }

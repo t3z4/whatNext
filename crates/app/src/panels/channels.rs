@@ -166,10 +166,6 @@ impl App {
                         }
                     });
                 });
-                if let Some(notice) = self.panels.channel_panel_notice.clone() {
-                    ui.add_space(SP_2);
-                    ui.label(RichText::new(notice).size(12.0).color(rgb(t.danger)));
-                }
                 ui.add_space(SP_2);
                 // Rows: the roster's channel chats, newest
                 // first like the chat list. The row is the
@@ -866,10 +862,6 @@ impl App {
                     &crate::i18n::t("channels.search_hint"),
                     &mut self.panels.channel_find_query,
                 );
-                if let Some(notice) = self.panels.channel_panel_notice.clone() {
-                    ui.add_space(SP_2);
-                    ui.label(RichText::new(notice).size(12.0).color(rgb(t.danger)));
-                }
                 ui.add_space(SP_2);
                 crate::widgets::show_scroll_area(
                     ui,
@@ -956,7 +948,6 @@ impl App {
                 self.panels.channel_lookup_submitted = Some(code.clone());
                 self.panels.channel_found = None;
                 self.panels.channel_found_query = None;
-                self.panels.channel_panel_notice = None;
                 self.send_backend(BackendCommand::LookupChannel { code });
             }
         }
