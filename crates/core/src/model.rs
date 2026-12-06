@@ -1529,6 +1529,34 @@ pub fn demo_conversation() -> Vec<Message> {
             },
             ..Message::theirs(126, "Sarah", "", "18:08")
         },
+        Message {
+            // A reply quoting Ava's album photo: the quote
+            // block carries the photo's thumbnail, the media
+            // quote fixture the rig pairs capture.
+            quoted_sender: Some("Ava".to_owned()),
+            quoted_body: Some("Last Christmas at grandma's".to_owned()),
+            quoted_id: Some(108),
+            ..Message::theirs(
+                127,
+                "David",
+                "That photo is the one for the card, it has everyone in it",
+                "18:09",
+            )
+        },
+        Message {
+            // A reply quoting Sarah's video: its quote block
+            // carries the video's thumbnail with the play
+            // glyph, beside the photo quote above.
+            quoted_sender: Some("Sarah".to_owned()),
+            quoted_body: Some("The dock at golden hour, same spot next week".to_owned()),
+            quoted_id: Some(121),
+            ..Message::theirs(
+                128,
+                "Emma",
+                "And that dock clip is the exact light we want next week",
+                "18:09",
+            )
+        },
         Message::mine(113, "bet, *I've booked* the van, we're so ready", "18:09"),
         Message::mine(115, "I'll bring the printed gift tags too", "18:10"),
         Message::theirs(
