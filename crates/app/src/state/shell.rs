@@ -109,9 +109,10 @@ pub(crate) struct ShellState {
     /// is what confirms.
     pub(crate) ui_confirm: Option<UiConfirm>,
     /// The clear-chat modal's keep-starred checkbox state
-    /// (design standard section 24). Defaults to keeping starred
-    /// messages, the safer reading of a clear; the modal resets
-    /// it every time it opens.
+    /// (design standard section 24). Defaults OFF, the native
+    /// dialog's unmade choice, and is never re-armed at an open
+    /// site: whatever the user last left it at is what the
+    /// next clear opens with, for the life of the session.
     pub(crate) clear_keep_starred: bool,
     /// Runtime animation state: in-flight runs and their edge-detection flags. The motion setting itself stays on App.
     pub(crate) anim: AnimState,

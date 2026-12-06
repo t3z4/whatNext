@@ -546,7 +546,9 @@ impl Tokens {
     /// #1D1F1F on this scheme and differ by their content
     /// tones (`system_text` #FFD279, `notice_business_text`
     /// #06CF9C, `notice_system_text` the deemphasized white).
-    /// `danger` keeps the family's red (#EA5A5A) and the text
+    /// `danger` is the WDS `--danger-rgb` value for this
+    /// scheme (#F15C6D dark, #EA0038 light, from the served
+    /// WhatsApp Web stylesheet) and the text
     /// ramp its documented family values: UNVERIFIED against
     /// the native app until a reference measures them.
     #[must_use]
@@ -578,7 +580,7 @@ impl Tokens {
             border: Rgb(0x26, 0x28, 0x28),
             system_chip: Rgb(0x1D, 0x1F, 0x1F),
             doodle: Rgb(0x1D, 0x1F, 0x1F),
-            danger: Rgb(0xEA, 0x5A, 0x5A),
+            danger: Rgb(0xF1, 0x5C, 0x6D),
             tick_read: Rgb(0x53, 0xBD, 0xEB),
             system_text: Rgb(0xFF, 0xD2, 0x79),
             notice_business: Rgb(0x1D, 0x1F, 0x1F),
@@ -638,7 +640,7 @@ impl Tokens {
             border: Rgb(0xE6, 0xE6, 0xE6),
             system_chip: Rgb(0xFF, 0xF0, 0xD4),
             doodle: Rgb(0xDC, 0xD4, 0xC6),
-            danger: Rgb(0xEA, 0x5A, 0x5A),
+            danger: Rgb(0xEA, 0x00, 0x38),
             tick_read: Rgb(0x00, 0x7B, 0xFC),
             system_text: Rgb(0x11, 0x1B, 0x21),
             notice_business: Rgb(0xD5, 0xFD, 0xED),
@@ -1035,6 +1037,15 @@ mod tests {
     fn schemes_report_light_correctly() {
         assert!(Tokens::light().is_light());
         assert!(!Tokens::dark().is_light());
+    }
+
+    #[test]
+    fn shipped_danger_colors_are_the_wds_danger_values() {
+        // WDS --danger-rgb: dark 241,92,109 (#F15C6D), light
+        // 234,0,56 (#EA0038). The old house red #EA5A5A was
+        // neither scheme's native value.
+        assert_eq!(Tokens::dark().danger, Rgb(0xF1, 0x5C, 0x6D));
+        assert_eq!(Tokens::light().danger, Rgb(0xEA, 0x00, 0x38));
     }
 
     #[test]
