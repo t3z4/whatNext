@@ -240,6 +240,15 @@ impl App {
         // the next save drops it. A preset name in the theme
         // field itself already degraded to Dark through the
         // ThemeId load above.
+        // A stored "settings_tab" naming the removed
+        // Appearance page migrates to the Chats page, where
+        // the theme row now lives: the load never leaves the
+        // app pointing at a page that no longer exists, and
+        // the key is never written back (settings_json does
+        // not emit it), so the next save drops it.
+        if v["settings_tab"].as_str() == Some("Appearance") {
+            self.settings.settings_tab = "Chats";
+        }
         self.settings.notify_messages = v["notify_messages"].as_bool().unwrap_or(true);
         self.settings.notify_groups = v["notify_groups"].as_bool().unwrap_or(true);
         self.settings.notify_sound = v["notify_sound"].as_bool().unwrap_or(true);

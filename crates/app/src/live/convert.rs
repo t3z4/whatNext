@@ -420,20 +420,7 @@ pub(crate) fn to_message_with_flags(live: &LiveMessage, flags: i64) -> Message {
         edited: live.edited,
         deleted: flags & store::FLAG_DELETED != 0,
         deleted_by_sender: flags & store::FLAG_DELETED_BY_SENDER != 0,
-        link_preview: live.link_preview.as_ref().map(|p| core::model::LinkPreview {
-            title: p.title.clone(),
-            description: p.description.clone(),
-            url: p.url.clone(),
-            // The preview's own picture, when the sender's
-            // client embedded one: the card paints the real
-            // bytes (the stream decodes them from the session's
-            // preview map); the treatment is the small thumb.
-            image: if p.thumbnail.is_some() {
-                core::model::PreviewImage::Thumb
-            } else {
-                core::model::PreviewImage::None
-            },
-        }),
+        link_preview: live.link_preview.as_ref().map(core_link_preview),
         starred: flags & store::FLAG_STARRED != 0 || live.starred,
         kept: flags & store::FLAG_KEPT != 0,
         pinned: flags & store::FLAG_PINNED_MESSAGE != 0 || live.pinned,
@@ -444,6 +431,26 @@ pub(crate) fn to_message_with_flags(live: &LiveMessage, flags: i64) -> Message {
             .comment_parent_id
             .as_deref()
             .map(|parent| message_id(&live.chat_jid, parent)),
+    }
+}
+
+/// The core preview shape for a live one: the single
+/// conversion every path in (upserts, sent confirmations)
+/// renders through.
+pub(crate) fn core_link_preview(p: &backend::LivePreview) -> core::model::LinkPreview {
+    core::model::LinkPreview {
+        title: p.title.clone(),
+        description: p.description.clone(),
+        url: p.url.clone(),
+        // The preview's own picture, when the sender's
+        // client embedded one: the card paints the real
+        // bytes (the stream decodes them from the session's
+        // preview map); the treatment is the small thumb.
+        image: if p.thumbnail.is_some() {
+            core::model::PreviewImage::Thumb
+        } else {
+            core::model::PreviewImage::None
+        },
     }
 }
 

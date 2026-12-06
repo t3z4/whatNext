@@ -6,6 +6,21 @@
 use super::{CodeError, CodePrompt, ContactPresence, PairMode};
 use core::model::Chat;
 
+/// One entry in a message's receipt history: the receipt
+/// kind, its formatted time ("HH:MM"), and the JID of the
+/// receipt's actor when the backend event named one. The
+/// real backend always names the actor (the receipt's
+/// sender); the fake backend and older scripted events may
+/// not. The message-info dock builds its per-person
+/// sections from the actor-carrying entries only and never
+/// invents a person for an actor-less one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ReceiptEntry {
+    pub(crate) kind: backend::ReceiptKind,
+    pub(crate) at: String,
+    pub(crate) actor: Option<String>,
+}
+
 /// The wire spec of one interactive answer, retained under
 /// its echo's app message ID in
 /// [`SessionState::interactive_answers`] so the answer's
@@ -206,8 +221,8 @@ pub(crate) struct SessionState {
     /// same message. Session-scoped: cleared with the rest of
     /// the in-flight state when a session ends.
     pub(crate) self_read_adopted: std::collections::HashSet<(u64, String)>,
-    /// Receipt history per app message ID: (kind, "HH:MM").
-    pub(crate) receipt_log: std::collections::HashMap<u64, Vec<(backend::ReceiptKind, String)>>,
+    /// Receipt history per app message ID.
+    pub(crate) receipt_log: std::collections::HashMap<u64, Vec<ReceiptEntry>>,
     /// First-insertion order of `receipt_log`'s keys, so the
     /// log's size cap can drop the oldest histories instead of
     /// clearing the whole map (VRF-05).

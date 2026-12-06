@@ -234,7 +234,7 @@ pub(super) async fn execute_chat_send(
     cmd: BackendCommand,
 ) {
     match cmd {
-        BackendCommand::SendText { chat_jid, send_id, body, quoted, ephemeral_secs } => {
+        BackendCommand::SendText { chat_jid, send_id, body, mentions, quoted, ephemeral_secs } => {
             let send_id = send_id.unwrap_or_else(crate::mint_message_id);
             // A send to the classic Meta AI chat goes out to
             // the offered bot chat instead (see
@@ -257,7 +257,8 @@ pub(super) async fn execute_chat_send(
                     spawn_cache_warm(client, &jid);
                     let is_group = chat_jid.ends_with("@g.us");
                     let quoted = if retarget.is_some() { None } else { quoted };
-                    let mut message = outgoing_text_message(&body, quoted.as_ref(), &jid);
+                    let mut message =
+                        outgoing_text_message(&body, quoted.as_ref(), &jid, &mentions);
                     stamp_ephemeral(&mut message, ephemeral_secs);
                     // The preview fetch is best-effort by
                     // construction: it returns the message
@@ -269,7 +270,7 @@ pub(super) async fn execute_chat_send(
                     // (see `PREVIEW_TOTAL_BUDGET` in the send
                     // module), and other chats are unaffected
                     // because each chat has its own queue.
-                    let mut message =
+                    let (mut message, sent_preview) =
                         with_link_preview(message, &body, link_previews_enabled).await;
                     // A send to a bot the directory offered
                     // carries the bot's persona (see
@@ -284,6 +285,7 @@ pub(super) async fn execute_chat_send(
                             chat_jid: chat_jid.clone(),
                             message_id: sent.message_id.to_string(),
                             echo_id: None,
+                            link_preview: sent_preview,
                         }),
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
@@ -351,6 +353,7 @@ pub(super) async fn execute_chat_send(
                                     chat_jid: chat_jid.clone(),
                                     message_id: sent.message_id.to_string(),
                                     echo_id: None,
+                                    link_preview: None,
                                 });
                             }
                             Ok(Err(failure)) => {
@@ -415,6 +418,7 @@ pub(super) async fn execute_chat_send(
                             chat_jid: chat_jid.clone(),
                             message_id: sent.message_id.to_string(),
                             echo_id: None,
+                            link_preview: None,
                         }),
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
@@ -449,6 +453,7 @@ pub(super) async fn execute_chat_send(
                             chat_jid: chat_jid.clone(),
                             message_id: sent.message_id.to_string(),
                             echo_id: None,
+                            link_preview: None,
                         }),
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
@@ -502,6 +507,7 @@ pub(super) async fn execute_chat_send(
                             chat_jid: chat_jid.clone(),
                             message_id: sent.message_id.to_string(),
                             echo_id: None,
+                            link_preview: None,
                         }),
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),

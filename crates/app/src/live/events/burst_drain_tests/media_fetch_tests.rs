@@ -143,6 +143,26 @@ pub(super) fn view_once_opened_state_persists_with_the_message() {
     );
 }
 
+/// A played voice note persists its played state with the
+/// message's stored flags, so the archive load after a
+/// restart seeds the played set from it and the note never
+/// wears the unplayed dot again.
+#[test]
+pub(super) fn voice_played_state_persists_with_the_message() {
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    tx.send(BackendEvent::MessageUpsert(voice_message("vn-played", BASE_TS))).unwrap();
+    drain_all(&mut app, &ctx);
+    let msg_id = message_id(CHAT_JID, "vn-played");
+
+    app.mark_voice_played(msg_id);
+    assert!(app.media.played_voice.contains(&msg_id), "the session set knows");
+
+    let session = app.session.live.as_ref().unwrap();
+    let stored = session.store.as_ref().unwrap().messages(CHAT_JID).unwrap();
+    let (_, flags) = stored.iter().find(|(m, _)| m.id == "vn-played").unwrap();
+    assert_ne!(flags & store::FLAG_PLAYED, 0, "the played state is persisted with the message's flags");
+}
+
 /// A photo upsert carrying its re-download reference, the
 /// shape the backend now delivers for every photo whose wire
 /// payload was complete.
@@ -368,6 +388,7 @@ pub(super) fn voice_bytes_start_the_playback_engine() {
     assert_eq!(player.id, mid);
     assert!(player.is_playing(), "the engine is consuming the note");
     assert!(!app.media.voice_fetch.contains_key(&mid), "the fetch state clears");
+    assert!(app.media.played_voice.contains(&mid), "playback starting records the note as played");
 
     app.toggle_voice(mid);
     let player = app.media.voice_player.as_ref().expect("the session survives a pause");

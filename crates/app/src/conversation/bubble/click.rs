@@ -23,6 +23,7 @@ pub(super) fn click_action(
     let pad_top = frame.pad_top;
     let sender_h = frame.sender_h;
     let quote_h = frame.quote_h;
+    let fwd_h = frame.fwd_h;
     match msg.kind {
         MessageKind::Voice { .. }
             if media.view_once && media.view_once_unavailable && !media.view_once_opened =>
@@ -39,7 +40,7 @@ pub(super) fn click_action(
             // session) saves the audio; a click anywhere
             // else toggles playback.
             let vx = rect.left() + pad_x;
-            let vy = rect.top() + pad_top + sender_h + quote_h;
+            let vy = rect.top() + pad_top + sender_h + fwd_h + quote_h;
             let pos = response.interact_pointer_pos();
             let on_pill = media.voice.is_some()
                 && pos.is_some_and(|p| voice_pill_rect(vx, vy, inner_w).contains(p));
@@ -52,6 +53,7 @@ pub(super) fn click_action(
                 inner_w,
                 media.voice.is_some(),
                 !mine && media.voice.is_none(),
+                !mine,
             );
             if on_pill {
                 Some(BubbleAction::CycleVoiceSpeed(msg.id))
@@ -83,15 +85,18 @@ pub(super) fn click_action(
         MessageKind::Audio { .. } if !mine && !media.view_once => {
             response.interact_pointer_pos().and_then(|pos| {
                 let dx = rect.left() + pad_x + DOC_CARD_PAD_X;
-                let dy = rect.top() + pad_top + sender_h + quote_h + DOC_CARD_PAD_Y;
+                let dy = rect.top() + pad_top + sender_h + fwd_h + quote_h + DOC_CARD_PAD_Y;
                 doc_dl_rect(dx, dy, inner_w - 2.0 * DOC_CARD_PAD_X)
                     .contains(pos)
                     .then_some(BubbleAction::Download(msg.id))
             })
         }
-        MessageKind::Sticker if media.sticker_tile == crate::media::PhotoTile::Failed => {
-            Some(BubbleAction::RetrySticker(msg.id))
-        }
+        MessageKind::Sticker => sticker_click_action(
+            media.sticker_tile,
+            media.view_once,
+            media.view_once_opened,
+            msg.id,
+        ),
         MessageKind::Location { latitude, longitude, .. } => {
             Some(BubbleAction::OpenLocation(latitude, longitude))
         }
@@ -102,16 +107,35 @@ pub(super) fn click_action(
         }
         MessageKind::Image { view_once: false, .. } => Some(BubbleAction::OpenPhoto(msg.id)),
         MessageKind::Video { view_once: false, .. } => Some(BubbleAction::OpenPhoto(msg.id)),
+        MessageKind::Contact { ref name, ref phone } => {
+            // Zones follow the paint pass: the head and the
+            // first action row message the contact, the second
+            // row saves them.
+            response.interact_pointer_pos().and_then(|pos| {
+                let top = rect.top() + pad_top + sender_h + quote_h;
+                let head_h = body_galley.size().y + 22.0;
+                let rel = pos.y - top;
+                if rel < head_h + CONTACT_ACTION_H {
+                    Some(BubbleAction::ContactMessage(name.clone(), phone.clone()))
+                } else if rel < head_h + 2.0 * CONTACT_ACTION_H {
+                    Some(BubbleAction::ContactAdd(name.clone(), phone.clone()))
+                } else {
+                    None
+                }
+            })
+        }
         MessageKind::Order { .. } => Some(BubbleAction::OpenOrder(msg.id)),
         MessageKind::Poll { ref options, .. } => {
             // Rows start below the question galley;
             // each row is as tall as its label's
             // wrap (the measure and paint passes'
             // shared heights), so a tap lands on
-            // the option it visually hit.
+            // the option it visually hit. Below the options
+            // sits the View votes row, which toggles the
+            // voter list instead of voting.
             response.interact_pointer_pos().and_then(|pos| {
                 let mut row_top =
-                    rect.top() + pad_top + sender_h + quote_h + body_galley.size().y + 8.0;
+                    rect.top() + pad_top + sender_h + fwd_h + quote_h + body_galley.size().y + 8.0;
                 let mut hit = None;
                 if pos.y >= row_top {
                     for (idx, (label, _)) in options.iter().enumerate() {
@@ -130,6 +154,13 @@ pub(super) fn click_action(
                             break;
                         }
                         row_top += rh;
+                    }
+                    if hit.is_none()
+                        && options.iter().any(|o| o.1 > 0)
+                        && pos.y >= row_top
+                        && pos.y < row_top + POLL_VOTES_ROW_H
+                    {
+                        hit = Some(BubbleAction::TogglePollVotes(msg.id));
                     }
                 }
                 hit
@@ -273,15 +304,15 @@ pub(super) fn click_action(
             // buttons answer, and the guest stepper
             // adjusts my extra guests.
             response.interact_pointer_pos().and_then(|pos| {
-                let content_top = rect.top() + pad_top + sender_h + quote_h;
+                let content_top = rect.top() + pad_top + sender_h + fwd_h + quote_h;
                 let content_x = rect.left() + pad_x;
                 let desc_h = event_desc_h(ui, description, inner_w, text_color);
                 let show_guests = event_show_guests(extra_guests, my_rsvp, canceled);
                 let when = frame.derived.event_when.as_deref().unwrap_or("");
-                let when_h = event_row_h(ui, when, inner_w - 20.0, text_color);
-                let mut y = content_top + body_galley.size().y + 6.0 + when_h;
+                let when_h = event_row_h(ui, when, inner_w - EVENT_TILE - 8.0, text_color);
+                let mut y = content_top + event_head_h(body_galley.size().y, when_h);
                 if !location.is_empty() {
-                    y += 2.0 + event_row_h(ui, location, inner_w - 20.0, text_color);
+                    y += 6.0 + event_row_h(ui, location, inner_w - 20.0, text_color);
                 }
                 if desc_h > 0.0 {
                     y += 6.0 + desc_h;
@@ -304,12 +335,11 @@ pub(super) fn click_action(
                 }
                 let btn_top = y + 8.0 + EVENT_LINE_H + 8.0;
                 if pos.y >= btn_top && pos.y < btn_top + EVENT_RSVP_H {
-                    let bw = (inner_w - 12.0) / 3.0;
+                    let bw = inner_w / 3.0;
                     let rel = pos.x - content_x;
                     if rel >= 0.0 {
-                        let idx = (rel / (bw + 6.0)) as i32;
-                        let within = rel - idx as f32 * (bw + 6.0);
-                        if (0..3).contains(&idx) && within <= bw {
+                        let idx = (rel / bw) as i32;
+                        if (0..3).contains(&idx) {
                             return Some(BubbleAction::Rsvp(
                                 msg.id,
                                 [
@@ -337,23 +367,91 @@ pub(super) fn click_action(
             })
         }
         MessageKind::Text | MessageKind::System => {
+            let pos = response.interact_pointer_pos()?;
             // The link embed card rides above the body text;
             // a click on the card opens its URL, the action
-            // the card's button-like paint promises. Clicks
-            // on the text itself stay with the text
-            // (selection), and the target still passes the
-            // shared scheme allowlist when the action lands.
-            let embed = frame.embed.as_ref()?;
-            let preview = msg.link_preview.as_ref()?;
-            let pos = response.interact_pointer_pos()?;
-            let card = Rect::from_min_size(
-                Pos2::new(rect.left() + pad_x, rect.top() + pad_top + sender_h + quote_h),
-                Vec2::new(inner_w, embed.card_h),
+            // the card's button-like paint promises. The
+            // target still passes the shared scheme allowlist
+            // when the action lands.
+            if let (Some(embed), Some(preview)) =
+                (frame.embed.as_ref(), msg.link_preview.as_ref())
+            {
+                let card = Rect::from_min_size(
+                    Pos2::new(rect.left() + pad_x, rect.top() + pad_top + sender_h + fwd_h + quote_h),
+                    Vec2::new(inner_w, embed.card_h),
+                );
+                if card.contains(pos) {
+                    return Some(BubbleAction::OpenExternal(preview.url.clone()));
+                }
+            }
+            // A click on a link in the body opens it; clicks
+            // elsewhere in the text stay with the text
+            // (selection). The hit-test rebuilds the galley
+            // at the painted wrap width (the measure galley
+            // wraps at the pre-clamp cap, so its cursor math
+            // would land on the wrong characters), maps the
+            // click to a rendered byte index, and checks it
+            // against the body's link spans. Math bodies and
+            // block-structured bodies render through job text
+            // whose offsets diverge from the spans, so they
+            // keep selection-only clicks.
+            if frame.meta_ai || crate::markdown::has_block_structure(frame.body_text) {
+                return None;
+            }
+            let spans = crate::markdown::link_segments(frame.body_text, &frame.layout.mention_spans);
+            if spans.is_empty() {
+                return None;
+            }
+            let card_h = frame.embed.as_ref().map_or(0.0, |e| e.card_h + 6.0);
+            let origin = Pos2::new(
+                rect.left() + pad_x,
+                rect.top() + pad_top + sender_h + fwd_h + quote_h + card_h,
             );
-            card.contains(pos).then(|| BubbleAction::OpenExternal(preview.url.clone()))
+            if pos.x < origin.x || pos.y < origin.y {
+                return None;
+            }
+            let galley = crate::markdown::galley_leading_for_mentions(
+                ui,
+                msg.id,
+                frame.body_text,
+                crate::theme::TEXT_BODY,
+                text_color,
+                rgb(frame.t.bg_panel_alt),
+                frame.mention_color,
+                inner_w,
+                Some(crate::theme::TEXT_BODY * BODY_LEADING),
+                &frame.layout.mention_spans,
+            );
+            let idx = galley.cursor_from_pos(pos - origin).index.0;
+            spans
+                .iter()
+                .find(|(start, end, _)| idx >= *start && idx <= *end)
+                .map(|(_, _, url)| BubbleAction::OpenExternal(url.clone()))
         }
         _ => None,
     }
+}
+
+/// What a primary click on a sticker bubble asks for, decided
+/// from the tile state alone so the dispatch is testable
+/// without a window: a failed tile retries its fetch (the
+/// retry gesture the tile has always had), an opened
+/// view-once sticker is a receipt rather than artwork and
+/// opens nothing, and every other sticker opens its pack
+/// view, the native tap on a sticker.
+pub(super) fn sticker_click_action(
+    tile: crate::media::PhotoTile,
+    view_once: bool,
+    view_once_opened: bool,
+    id: u64,
+) -> Option<BubbleAction> {
+    if tile == crate::media::PhotoTile::Failed {
+        return Some(BubbleAction::RetrySticker(id));
+    }
+    if view_once && view_once_opened {
+        return None;
+    }
+    Some(BubbleAction::OpenStickerPack(id))
 }
 
 /// Opens a sender-controlled external target (an event's
@@ -369,5 +467,54 @@ pub(crate) fn open_external_target(target: &str) {
     };
     if matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "tel") {
         let _ = open::that(target);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sticker_click_opens_the_pack_view_for_a_loaded_sticker() {
+        // Real, Loading and Idle tiles are all the sticker
+        // itself (loaded, or on its way): the tap opens the
+        // pack view instead of falling through to nothing, the
+        // dead click the audit seeded.
+        for tile in [
+            crate::media::PhotoTile::Real,
+            crate::media::PhotoTile::Loading,
+            crate::media::PhotoTile::Idle,
+        ] {
+            assert_eq!(
+                sticker_click_action(tile, false, false, 7),
+                Some(BubbleAction::OpenStickerPack(7)),
+                "tile {tile:?} opens the pack view"
+            );
+        }
+    }
+
+    #[test]
+    fn sticker_click_keeps_the_failed_tile_retry_exactly() {
+        assert_eq!(
+            sticker_click_action(crate::media::PhotoTile::Failed, false, false, 7),
+            Some(BubbleAction::RetrySticker(7))
+        );
+        // The retry wins even on a view-once sticker: a failed
+        // fetch is the tile's state, not its receipt.
+        assert_eq!(
+            sticker_click_action(crate::media::PhotoTile::Failed, true, true, 7),
+            Some(BubbleAction::RetrySticker(7))
+        );
+    }
+
+    #[test]
+    fn sticker_click_opens_nothing_for_an_opened_view_once_receipt() {
+        assert_eq!(sticker_click_action(crate::media::PhotoTile::Real, true, true, 7), None);
+        // An unopened view-once sticker still opens the view:
+        // only the spent receipt is inert.
+        assert_eq!(
+            sticker_click_action(crate::media::PhotoTile::Real, true, false, 7),
+            Some(BubbleAction::OpenStickerPack(7))
+        );
     }
 }

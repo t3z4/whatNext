@@ -79,4 +79,71 @@ pub(crate) struct PickerState {
     /// rest on the placeholder instead of retrying every
     /// repaint.
     pub(crate) synced_sticker_failed: std::collections::HashSet<String>,
+    /// The sticker pack view, when open: the surface a sticker
+    /// bubble click (or a picker pack header click) opens.
+    pub(crate) sticker_pack_view: Option<StickerPackView>,
+    /// QA hook (--sticker-pack): open the pack view on the
+    /// first local pack once the packs are read (screenshots).
+    /// Consumed by the pack view's first draw.
+    pub(crate) sticker_pack_arg: bool,
+}
+
+/// One open sticker pack view: a snapshot of the pack it shows,
+/// taken when the view opened, so the draw path never lists
+/// packs or touches the disk per frame. The snapshot carries
+/// only data the app actually holds: a local pack's name and
+/// its sticker files (`stickers::Pack`), plus, for a view
+/// opened from a sticker bubble, that message's id and, on the
+/// live path, its filehash and synced-favorite membership.
+/// A received sticker carries no pack name or publisher in
+/// this client's data model (the wire translation keeps only
+/// its re-download reference), so a bubble whose sticker is in
+/// no local pack opens with `pack_name: None`: the view then
+/// shows the sticker itself and its favorite state, and no
+/// pack header or grid is invented for it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct StickerPackView {
+    /// The local pack's display name, when the sticker (or the
+    /// picker header that opened the view) belongs to one.
+    pub(crate) pack_name: Option<String>,
+    /// The local pack's directory, when known: the identity a
+    /// grid tile's send reads its file through.
+    pub(crate) pack_dir: Option<std::path::PathBuf>,
+    /// The pack's sticker files, in pack order. Empty when the
+    /// view was opened from a sticker in no local pack.
+    pub(crate) stickers: Vec<std::path::PathBuf>,
+    /// The sticker file to highlight in the grid: the tapped
+    /// sticker, when it was matched to a pack file.
+    pub(crate) highlight: Option<std::path::PathBuf>,
+    /// The message the view was opened from, when it came from
+    /// a bubble click; its decoded texture is the view's large
+    /// preview. `None` for a view opened from a picker header.
+    pub(crate) message_id: Option<u64>,
+    /// The opened sticker's sync filehash (live path only):
+    /// the identity the synced favorite set keys on.
+    pub(crate) filehash: Option<String>,
+    /// Whether the opened sticker is in the account's synced
+    /// favorites. Only meaningful when `filehash` is `Some`;
+    /// favorites are set by the phone's sync, there is no
+    /// outbound favorite command in the backend contract, so
+    /// the view reports this state and never offers to change
+    /// it.
+    pub(crate) favorite: bool,
+}
+
+impl StickerPackView {
+    /// The view for one local pack, as opened from the
+    /// picker's pack header: the whole pack, no single sticker
+    /// highlighted, no source message.
+    pub(crate) fn for_pack(pack: &stickers::Pack) -> Self {
+        Self {
+            pack_name: Some(pack.name.clone()),
+            pack_dir: Some(pack.dir.clone()),
+            stickers: pack.stickers.clone(),
+            highlight: None,
+            message_id: None,
+            filehash: None,
+            favorite: false,
+        }
+    }
 }

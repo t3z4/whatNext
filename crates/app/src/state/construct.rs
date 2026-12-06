@@ -71,7 +71,11 @@ impl App {
                     Some("account") => "Account",
                     Some("help") => "Help",
                     Some("about") => "About",
-                    _ => "Appearance",
+                    // The Appearance page is gone; its tab
+                    // name (and the no-flag default, which
+                    // used to land there) now lands on the
+                    // Chats page, where the theme row lives.
+                    _ => "Chats",
                 },
                 notify_messages: true,
                 notify_groups: true,
@@ -200,6 +204,7 @@ impl App {
                 filter_memo: std::cell::RefCell::new(None),
                 header_menu_open: args.header_menu,
                 labels_menu_open: args.labels_menu,
+                qa_row_menu: args.row_menu,
             },
             conversation: ConversationState {
                 conversation,
@@ -222,6 +227,7 @@ impl App {
                     reply_to: None,
                     comment_to: None,
                     editing_id: None,
+                    mentions: Vec::new(),
                 },
                 unread_divider: initial_divider,
                 scroll_bottom_requested: false,
@@ -241,6 +247,7 @@ impl App {
                 pending_event_edits: std::collections::HashMap::new(),
                 event_edit_draft: None,
                 event_guests: std::collections::HashMap::new(),
+                poll_votes_open: std::collections::HashSet::new(),
                 pending_chat_actions: std::collections::HashMap::new(),
                 pending_lock_actions: std::collections::HashMap::new(),
                 pending_favorites: std::collections::HashMap::new(),
@@ -278,9 +285,14 @@ impl App {
                     ),
                     synced_sticker_fetching: std::collections::HashSet::new(),
                     synced_sticker_failed: std::collections::HashSet::new(),
+                    sticker_pack_view: None,
+                    sticker_pack_arg: args.sticker_pack,
                 },
                 message_info_id: None,
+                message_info_latch: None,
                 reaction_picker_id: None,
+                reaction_picker_anchor: None,
+                reaction_picker_expanded: false,
                 scroll_to_message: None,
                 stream_heights: std::collections::HashMap::new(),
                 stream_anchor: None,
@@ -421,10 +433,10 @@ impl App {
                 channel_poll_question: String::new(),
                 channel_poll_options: vec![String::new(), String::new()],
                 channel_poll_multiple: false,
-                community_create_open: false,
-                community_create_name: String::new(),
-                community_create_error: None,
-                community_link_picker_open: false,
+                community_create_open: args.create_community,
+                community_create_name: String::new(), community_create_description: String::new(),
+                community_create_error: None, community_create_picture: None,
+                pending_community_create: None, community_archive_open: None, community_add_group_open: None, community_link_picker_open: false,
                 community_subgroup_name: String::new(),
                 starred_memo: std::cell::RefCell::new(None),
             },
@@ -578,6 +590,7 @@ impl App {
                     crate::extras::MAX_MEDIA_TEXTURES,
                 ),
                 opened_view_once: std::collections::HashSet::new(),
+                played_voice: std::collections::HashSet::new(),
                 viewing_photo: if args.open_viewonce { Some(112) } else { None },
                 photo_fetch: std::collections::HashMap::new(),
                 downloads: std::collections::HashSet::new(),
@@ -708,6 +721,27 @@ impl App {
             app.open_chat_search();
             app.conversation.chat_search.chat_id = app.chatlist.selected_chat;
             app.conversation.chat_search.query = query.clone();
+        }
+        if args.reaction_picker {
+            // QA hook: open the reaction pill on the open
+            // conversation's last message. No bubble rect
+            // exists yet; the stream refreshes the anchor for
+            // the picker's message while it is open and the
+            // picker adopts it.
+            if let Some(msg) = app.conversation.conversation.last() {
+                app.conversation.reaction_picker_id = Some(msg.id);
+            }
+        }
+        if args.message_info {
+            // QA hook: open the message-info dock on the open
+            // conversation's last own message (the only kind
+            // the info surface is offered for).
+            if let Some(msg) =
+                app.conversation.conversation.iter().rev().find(|m| m.sender.is_none())
+            {
+                let id = msg.id;
+                app.open_message_info(id);
+            }
         }
         if args.catalog {
             // QA hook: stage the business catalog open in the
@@ -916,6 +950,7 @@ impl App {
             poll_draft: self.conversation.composer.poll_draft.take(),
             location_draft: self.conversation.composer.location_draft.take(),
             event_draft: self.conversation.composer.event_draft.take(),
+            mentions: std::mem::take(&mut self.conversation.composer.mentions),
         };
         self.conversation.composer.staged_chat = None;
         if parked.is_empty() {
@@ -932,6 +967,7 @@ impl App {
             self.conversation.composer.poll_draft = parked.poll_draft;
             self.conversation.composer.location_draft = parked.location_draft;
             self.conversation.composer.event_draft = parked.event_draft;
+            self.conversation.composer.mentions = parked.mentions;
             if !self.conversation.composer.staged.is_empty() {
                 self.conversation.composer.staged_chat = Some(next);
             }

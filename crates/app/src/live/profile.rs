@@ -442,6 +442,13 @@ impl crate::state::App {
         {
             let _ = self.persist_settings();
         }
+        // The account's own addresses are the input the
+        // chat-list mention badges derive against: before
+        // this read-back a real session knows none, so every
+        // seeded tail was underivable. The landing makes
+        // them known, so the badges derive now (later
+        // read-backs re-derive against the same addresses).
+        self.refresh_mention_badges();
     }
 
     /// A profile save failed on the server: the panel shows the
@@ -513,7 +520,7 @@ impl crate::state::App {
     /// the mirror. A chat title that is just the partner's own
     /// number (the fallback when no push name was ever seen) is
     /// not a name and is skipped.
-    pub(super) fn known_person_names(&self) -> HashMap<String, String> {
+    pub(crate) fn known_person_names(&self) -> HashMap<String, String> {
         let mut names: HashMap<String, String> = HashMap::new();
         let Some(session) = &self.session.live else {
             return names;

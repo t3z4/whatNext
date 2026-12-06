@@ -10,11 +10,10 @@ pub(super) fn try_handle_community(
     cmd: BackendCommand,
 ) -> Result<ArmFlow, BackendCommand> {
     match cmd {
-        BackendCommand::CreateCommunity { name } => {
+        BackendCommand::CreateCommunity { name, description } => {
             if let Some(log) = &ctx.command_log {
-                log.lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(format!("create_community:{name}"));
+                let suffix = description.as_deref().map_or(String::new(), |d| format!(":{d}"));
+                log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!("create_community:{name}{suffix}"));
             }
             ctx.community_counter += 1;
             let new_jid = format!("300000000{}@g.us", ctx.community_counter);

@@ -1,4 +1,17 @@
 //! The Notifications settings page: in-app alert switches.
+//! WhatsApp notification rows only: the desktop-behaviour
+//! rows that used to sit under them (Keep in system tray,
+//! Start at login) are not WhatsApp notifications and no
+//! longer render here. Their behaviour and persistence
+//! are unchanged (the tray still hosts the app and the
+//! autostart entry still syncs through
+//! [`App::apply_autostart`]); their switches now live on
+//! the About page's App group, this app's own app-level
+//! surface, because the tray icon's menu exists only
+//! while tray residence is on and could never switch it
+//! back on. Reaction notifications and per-group
+//! exception rows are absent for the same honesty rule:
+//! no backend setting backs either in this app.
 
 use super::*;
 
@@ -62,30 +75,6 @@ impl App {
             );
             self.settings.notify_preview = v;
         });
-        // The row is rendered only where a tray backend exists
-        // (Linux ksni, Windows and macOS tray-icon), so the
-        // toggle can never look functional while doing nothing.
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-        ui.add_space(SP_4);
-        #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-        settings_card(ui, t, |ui| {
-            let mut v = self.services.tray_residence;
-            switch_row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                self.settings.motion,
-                "notifications.tray",
-                t,
-                &crate::i18n::t("notifications.tray"),
-                &crate::i18n::t("notifications.tray_caption"),
-                &mut v,
-            );
-            if v != self.services.tray_residence {
-                self.services.tray_residence = v;
-                let _ = self.persist_settings();
-            }
-        });
-        autostart_card(self, ui, t);
         // (Persistence: toggles write through in the card above
         // via persist-on-change, see the snapshot below.)
         if self.settings.notify_snapshot
@@ -158,31 +147,6 @@ impl App {
             }
         }
     }
-}
-
-/// The start-at-login card, beside the tray card above. A flip
-/// goes through [`App::apply_autostart`]: the switch keeps
-/// showing the OS's actual state on failure, and the error
-/// surfaces as a notice. A free function, not a method, so the
-/// page function above stays inside its legacy size ceiling.
-fn autostart_card(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
-    ui.add_space(SP_4);
-    settings_card(ui, t, |ui| {
-        let mut v = app.services.autostart;
-        switch_row_hl(
-            ui,
-            &mut app.settings.settings_highlight,
-            app.settings.motion,
-            "notifications.autostart",
-            t,
-            &crate::i18n::t("notifications.autostart"),
-            &crate::i18n::t("notifications.autostart_caption"),
-            &mut v,
-        );
-        if v != app.services.autostart {
-            app.apply_autostart(v);
-        }
-    });
 }
 
 #[cfg(test)]
