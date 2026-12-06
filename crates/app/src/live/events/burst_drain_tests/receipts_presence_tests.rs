@@ -1109,5 +1109,5 @@ pub(super) fn server_masked_phone_is_an_unresolved_placeholder() {
     assert!(!is_unresolved_identifier("Deja Astana T_11261069"));
 }
 
-#[path = "community_query_tests.rs"]
+#[path = "../community_query_tests.rs"]
 mod community_query_tests;

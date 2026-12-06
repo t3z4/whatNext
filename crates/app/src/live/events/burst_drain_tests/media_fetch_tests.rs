@@ -1207,7 +1207,7 @@ pub(super) fn view_once_video_bytes_start_a_real_player() {
     tx.send(BackendEvent::VideoBytes {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "vid-vo".to_owned(),
-        bytes: include_bytes!("../../testdata/tiny.mp4").to_vec(),
+        bytes: include_bytes!("../../../testdata/tiny.mp4").to_vec(),
     })
     .unwrap();
     drain_all(&mut app, &ctx);
