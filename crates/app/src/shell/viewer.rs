@@ -1,10 +1,10 @@
+use super::viewer_helpers::{
+    video_clock, video_size, viewer_backdrop, viewer_icon_button, VIEWER_TEXT,
+    VIEWER_TEXT_SECONDARY,
+};
 use crate::state::App;
 use crate::theme::rgb;
 use eframe::egui::{self};
-use super::viewer_helpers::{
-    VIEWER_TEXT, VIEWER_TEXT_SECONDARY, viewer_backdrop, viewer_icon_button, video_clock,
-    video_size,
-};
 
 impl App {
     /// Full-screen photo viewer. Regular photos open freely; a
