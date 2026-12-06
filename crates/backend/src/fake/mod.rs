@@ -65,7 +65,8 @@ pub use directory::{FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY};
 pub use messages::{
     demo_script, scripted_bidi_fixture_messages, scripted_easter_egg_messages,
     scripted_lock_fixture_messages, scripted_marathon_messages, scripted_messages,
-    scripted_meta_ai_messages, scripted_stress_group_messages, scripted_stress_messages,
+    scripted_meta_ai_classic_messages, scripted_meta_ai_messages, scripted_stress_group_messages,
+    scripted_stress_messages,
     DemoStep,
 };
 pub use status::scripted_statuses;
@@ -113,6 +114,13 @@ pub const FAKE_DM_JID: &str = "10000000001@s.whatsapp.net";
 /// server, so the app's JID-based Meta AI treatment runs
 /// against the same address shape the real backend reports.
 pub const FAKE_META_AI_JID: &str = "867051314767696@bot";
+
+/// JID of the scripted classic Meta AI chat (classic Meta AI
+/// fixture gate only): the assistant's legacy phone-number
+/// address, the form a conversation created before the bot
+/// JID migration keeps. The app's treatment of this address
+/// is what the classic fixture exercises.
+pub const FAKE_META_AI_CLASSIC_JID: &str = "13135550002@s.whatsapp.net";
 
 /// JID of the scripted marathon chat: 600 generated messages
 /// for exercising the conversation stream's windowing. Only
@@ -649,6 +657,11 @@ impl Backend for FakeBackend {
                 .chain(if marathon_enabled() { scripted_marathon_messages() } else { Vec::new() })
                 .chain(if meta_ai_fixture_enabled() {
                     scripted_meta_ai_messages()
+                } else {
+                    Vec::new()
+                })
+                .chain(if meta_ai_classic_fixture_enabled() {
+                    scripted_meta_ai_classic_messages()
                 } else {
                     Vec::new()
                 })

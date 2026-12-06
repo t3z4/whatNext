@@ -306,6 +306,37 @@ pub fn scripted_chats() -> Vec<LiveChat> {
             from_history: false,
         });
     }
+    if meta_ai_classic_fixture_enabled() {
+        chats.push(LiveChat {
+            jid: FAKE_META_AI_CLASSIC_JID.to_owned(),
+            // The title stages the state the capture is about:
+            // the raw number the unresolved backend settles on,
+            // or the resolved name once WHATNEXT_FAKE_META_AI_
+            // CLASSIC_NAMED asks for the fixed state. The
+            // resolution itself is the real backend's, proven
+            // by its tests; the fixture only holds the shell.
+            title: if meta_ai_classic_named() {
+                "Meta AI".to_owned()
+            } else {
+                "+13135550002".to_owned()
+            },
+            kind: LiveChatKind::Dm,
+            preview: "Fotosintesis adalah cara tumbuhan membuat makanannya sendiri.".to_owned(),
+            preview_sender: None,
+            timestamp: 1_796_008_100,
+            unread: 0,
+            unread_reported: false,
+            archived: false,
+            locked: false,
+            pinned: false,
+            ephemeral_secs: 0,
+            muted: false,
+            mute_until: 0,
+            parent_jid: None,
+            is_parent: false,
+            from_history: false,
+        });
+    }
     if marathon_enabled() {
         chats.push(LiveChat {
             jid: FAKE_MARATHON_JID.to_owned(),

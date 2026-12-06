@@ -236,13 +236,27 @@ pub(super) async fn execute_chat_send(
     match cmd {
         BackendCommand::SendText { chat_jid, send_id, body, quoted, ephemeral_secs } => {
             let send_id = send_id.unwrap_or_else(crate::mint_message_id);
-            match chat_jid.parse::<Jid>() {
+            // A send to the classic Meta AI chat goes out to
+            // the offered bot chat instead (see
+            // `bots::bot_retarget`): the legacy address is not
+            // answered, and the persona stamp below keys on the
+            // target, so the retargeted send carries the
+            // persona like any bot send. The outcome events
+            // keep naming the chat the composer addressed,
+            // which is where the send's echo waits. A quote
+            // names a message in the addressed chat; it does
+            // not resolve in the retargeted one, so a
+            // retargeted send goes out without it.
+            let retarget = super::bots::bot_retarget(bot_personas, &chat_jid);
+            let target_jid = retarget.as_deref().unwrap_or(&chat_jid);
+            match target_jid.parse::<Jid>() {
                 Ok(jid) => {
                     // Race the send's preparatory queries ahead
                     // in the background (see spawn_cache_warm):
                     // the drain itself never waits on them.
                     spawn_cache_warm(client, &jid);
                     let is_group = chat_jid.ends_with("@g.us");
+                    let quoted = if retarget.is_some() { None } else { quoted };
                     let mut message = outgoing_text_message(&body, quoted.as_ref(), &jid);
                     stamp_ephemeral(&mut message, ephemeral_secs);
                     // The preview fetch is best-effort by
@@ -262,7 +276,7 @@ pub(super) async fn execute_chat_send(
                     // `stamp_bot_persona`): without it the
                     // server has no persona to answer as and
                     // the reply's secret is never minted.
-                    if let Some(persona_id) = super::bots::persona_for(bot_personas, &chat_jid) {
+                    if let Some(persona_id) = super::bots::persona_for(bot_personas, target_jid) {
                         stamp_bot_persona(&mut message, &persona_id);
                     }
                     match send_with_id(client, jid, message, Some(&send_id)).await {

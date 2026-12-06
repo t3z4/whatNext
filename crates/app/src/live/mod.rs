@@ -319,6 +319,22 @@ mod bot_chat_flag_tests {
         assert!(!lookalike.meta_ai);
         assert!(!lookalike.verified);
     }
+
+    /// The assistant's legacy phone-number address flags the
+    /// same way: a conversation created before the bot JID
+    /// migration lives under 13135550002@s.whatsapp.net, and
+    /// native clients treat that number and the bot address
+    /// as the same contact. A neighboring number never flags:
+    /// the special case is the one service address.
+    #[test]
+    fn the_classic_meta_ai_address_flags_as_meta_ai() {
+        let classic = to_chat(&live_chat("13135550002@s.whatsapp.net", "Meta AI"));
+        assert!(classic.meta_ai);
+        assert!(classic.verified);
+        let neighbor = to_chat(&live_chat("13135550003@s.whatsapp.net", "Meta AI"));
+        assert!(!neighbor.meta_ai);
+        assert!(!neighbor.verified);
+    }
 }
 
 /// Which fetch rail one ZIP export attachment rides:

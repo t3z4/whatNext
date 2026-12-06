@@ -55,6 +55,64 @@ pub(super) fn begin_offer_fetch(personas: &BotPersonas) -> u64 {
 /// address the reference clients single out).
 const META_AI_BOT_USER: &str = "867051314767696";
 
+/// The assistant's bot-server address, the canonical form of
+/// the contact [`META_AI_CLASSIC_JID`] also names.
+pub(super) const META_AI_BOT_JID: &str = "867051314767696@bot";
+
+/// The assistant's legacy phone-number address. A conversation
+/// created on the phone before the bot JID migration lives
+/// under this address and history sync delivers it under this
+/// address, but the assistant itself answers on the bot
+/// surface: native clients treat the two addresses as the
+/// same contact (whatsmeow keeps both as named constants, and
+/// WhatsApp Android carries a phone-number to bot-FBID table
+/// that converts this number to the bot user on the outgoing
+/// path). Every Meta AI treatment in this backend therefore
+/// keys on both addresses.
+pub(super) const META_AI_CLASSIC_JID: &str = "13135550002@s.whatsapp.net";
+
+/// The display name a well-known service address carries by
+/// itself, with no contact record behind it: the assistant's
+/// two addresses are named "Meta AI" the way native clients
+/// name them, from the address mapping alone. Any other
+/// address yields `None`. A name the owner saved for the
+/// address still outranks this (see `IdentityBook::name_for`).
+pub(super) fn well_known_name(jid: &str) -> Option<&'static str> {
+    if jid == META_AI_CLASSIC_JID || jid == META_AI_BOT_JID {
+        Some("Meta AI")
+    } else {
+        None
+    }
+}
+
+/// Whether streamed bot-reply chunks file in this chat: every
+/// bot-server chat, and the classic Meta AI chat, whose
+/// replies arrive in the same streamed chunk shape under the
+/// legacy address. The payload check (`bot_reply_payload`)
+/// stays the real gate; this only decides which chats the
+/// check runs in at all.
+pub(super) fn is_bot_reply_chat(jid: &str) -> bool {
+    jid.ends_with("@bot") || jid == META_AI_CLASSIC_JID
+}
+
+/// The address a send to `chat_jid` must actually go out to,
+/// when it differs from the address the composer named: a
+/// send to the classic Meta AI chat retargets to the offered
+/// bot chat, the conversion native clients make on the
+/// outgoing path, because the legacy address is not answered
+/// (a plain send there is server-acked and never delivered).
+/// The retarget exists only while the directory offers this
+/// account the assistant (the offer book holds exactly that
+/// one offer); with no offer, and for every other chat, there
+/// is no retarget and the send keeps the address it was given.
+pub(super) fn bot_retarget(personas: &BotPersonas, chat_jid: &str) -> Option<String> {
+    if chat_jid != META_AI_CLASSIC_JID {
+        return None;
+    }
+    let book = personas.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    book.personas.keys().next().cloned()
+}
+
 /// Picks the Meta AI offer out of a bot directory listing, as
 /// (chat JID, persona ID). The assistant's own entry wins
 /// wherever it appears (the default slot or any section); with
@@ -255,5 +313,51 @@ mod tests {
             Some("867051314767696$1".to_owned())
         );
         assert_eq!(persona_for(&personas, "10000000001@s.whatsapp.net"), None);
+    }
+
+    /// The well-known name covers exactly the assistant's two
+    /// addresses; a neighboring number is not the assistant.
+    #[test]
+    fn the_well_known_name_covers_only_the_assistants_addresses() {
+        assert_eq!(well_known_name(META_AI_CLASSIC_JID), Some("Meta AI"));
+        assert_eq!(well_known_name(META_AI_BOT_JID), Some("Meta AI"));
+        assert_eq!(well_known_name("13135550003@s.whatsapp.net"), None);
+        assert_eq!(well_known_name("10000000001@s.whatsapp.net"), None);
+    }
+
+    /// Bot-reply chunks file in bot-server chats and in the
+    /// classic Meta AI chat, and nowhere else.
+    #[test]
+    fn bot_reply_chats_are_the_bot_server_and_the_classic_address() {
+        assert!(is_bot_reply_chat(META_AI_BOT_JID));
+        assert!(is_bot_reply_chat("1807055946647697@bot"));
+        assert!(is_bot_reply_chat(META_AI_CLASSIC_JID));
+        assert!(!is_bot_reply_chat("13135550003@s.whatsapp.net"));
+        assert!(!is_bot_reply_chat("12345@g.us"));
+    }
+
+    /// A send to the classic chat retargets to the offered
+    /// bot chat while the directory offers the assistant, and
+    /// stays on the classic address when it does not: the
+    /// conversion never invents an offer.
+    #[test]
+    fn a_classic_send_retargets_only_while_the_bot_is_offered() {
+        let personas = new_bot_personas();
+        assert_eq!(bot_retarget(&personas, META_AI_CLASSIC_JID), None);
+        let generation = begin_offer_fetch(&personas);
+        record_offer(
+            &personas,
+            generation,
+            Some((META_AI_BOT_JID.to_owned(), "persona-1".to_owned())),
+        );
+        assert_eq!(
+            bot_retarget(&personas, META_AI_CLASSIC_JID),
+            Some(META_AI_BOT_JID.to_owned())
+        );
+        // No other chat retargets, offered or not.
+        assert_eq!(bot_retarget(&personas, "10000000001@s.whatsapp.net"), None);
+        assert_eq!(bot_retarget(&personas, META_AI_BOT_JID), None);
+        record_offer(&personas, generation, None);
+        assert_eq!(bot_retarget(&personas, META_AI_CLASSIC_JID), None);
     }
 }
