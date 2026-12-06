@@ -121,6 +121,36 @@ pub(super) fn env_failures() -> Vec<&'static str> {
         .collect()
 }
 
+#[cfg(test)]
+mod tests {
+    /// The lock serializing the test that flips the
+    /// process-wide passkey fixture gate:
+    /// `passkey_fixture_enabled` reads the WHATNEXT_FAKE_PASSKEY
+    /// environment variable on every call, so a parallel test
+    /// building a demo fake could observe the gate mid-flip.
+    /// Hold the guard for the whole test body. A poisoned lock
+    /// is recovered because the test sets the variable itself
+    /// first.
+    static PASSKEY_FIXTURE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// The demo fake arms the passkey gate only from the
+    /// environment toggle: with WHATNEXT_FAKE_PASSKEY set, the
+    /// demo's connect flow stops at the gate (the DX-10 demo
+    /// reachability the `connect-passkey-gate` screenshot
+    /// scenario uses); without it, the demo links as before,
+    /// so every existing demo capture is unchanged.
+    #[test]
+    fn the_demo_fake_arms_the_passkey_gate_only_from_the_environment() {
+        let _gate = PASSKEY_FIXTURE_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::env::remove_var("WHATNEXT_FAKE_PASSKEY");
+        assert!(!super::super::FakeBackend::demo().passkey_required);
+        std::env::set_var("WHATNEXT_FAKE_PASSKEY", "1");
+        assert!(super::super::FakeBackend::demo().passkey_required);
+        std::env::remove_var("WHATNEXT_FAKE_PASSKEY");
+        assert!(!super::super::FakeBackend::demo().passkey_required);
+    }
+}
+
 /// The demo's scripted account restriction, from
 /// `WHATNEXT_FAKE_RESTRICTION`: "timelock" reports an active
 /// reachout timelock and "cap" a used-up new-chat cap, both

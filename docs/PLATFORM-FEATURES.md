@@ -293,7 +293,9 @@ recorded without disturbing the linked status.
   and `passkey_commands_fail_honestly_without_an_armed_gate`
   in `crates/backend/src/fake/tests.rs`, plus
   `the_demo_fake_arms_the_passkey_gate_only_from_the_environment`
-  for the demo toggle.
+  for the demo toggle (in the tests module of
+  `crates/backend/src/fake/env.rs`, beside the toggle it
+  exercises).
 - Translate: `passkey_translate_tests.rs` beside the
   translation (request, confirmation, and error mappings).
 - Ceremony seam: `crates/app/src/passkey/tests.rs` (options
