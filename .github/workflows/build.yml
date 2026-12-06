@@ -15,9 +15,10 @@ name: Build
 # SHA256SUMS, signs it with the RELEASE_SIGNING_KEY secret
 # (an Ed25519 key whose public half must match the pubkey
 # pinned in crates/core/src/update.rs, enforced by a guard
-# step), and creates the GitHub Release. It never overwrites
-# an existing release: if the tag's release already exists,
-# the publish step skips and the run still succeeds.
+# step), and publishes the GitHub Release. It never
+# overwrites an existing release's title or notes: if the
+# tag's release already exists, the publish step attaches
+# the freshly built assets to it instead of creating one.
 
 on:
   push:
@@ -498,12 +499,17 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          # An already published release is never overwritten,
-          # and re-running a build for its tag is not an error:
-          # skip the publish and let the run succeed.
+          # An already published release keeps its title and
+          # notes; it is never recreated. But a release created
+          # ahead of its build (or one whose publish was
+          # interrupted) still needs its assets, so existence
+          # only changes how the staged files are published at
+          # the end of this step: attached to the existing
+          # release instead of creating a new one.
+          release_exists=false
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "release $TAG already exists; skipping publish (an existing release is never overwritten)"
-            exit 0
+            release_exists=true
+            echo "release $TAG already exists; the built assets will be attached to it"
           fi
           find artifacts -type f -print
           mkdir -p release
@@ -614,9 +620,7 @@ jobs:
               exit 1
             fi
           fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --title "$TAG" "${latest_args[@]}" "${notes_args[@]}" \
-            release/install.sh release/whatNext-linux-x86_64 \
+          assets=(release/install.sh release/whatNext-linux-x86_64 \
             release/whatNext-linux-x86_64.rpm \
             "release/whatnext_${TAG#v}_amd64.deb" \
             release/whatNext-windows-x86_64.exe release/whatNext-Setup.exe \
@@ -624,4 +628,17 @@ jobs:
             release/dict-licenses/NOTICE.md \
             release/dict-licenses/README-en_US.txt \
             release/dict-licenses/LICENSE-id_ID \
-            release/SHA256SUMS release/SHA256SUMS.sig
+            release/SHA256SUMS release/SHA256SUMS.sig)
+          if [ "$release_exists" = true ]; then
+            # Attach the staged assets to the existing
+            # release, replacing same-name assets left by an
+            # earlier partial publish. Its title and notes
+            # are never touched.
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --clobber "${assets[@]}"
+            echo "attached the staged assets to the existing release $TAG"
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$TAG" "${latest_args[@]}" "${notes_args[@]}" \
+              "${assets[@]}"
+          fi
