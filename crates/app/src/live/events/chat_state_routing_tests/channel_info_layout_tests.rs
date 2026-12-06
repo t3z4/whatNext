@@ -191,11 +191,12 @@ pub(super) fn painted_button_rect(out: &egui::FullOutput, label: &str) -> Option
     })
 }
 
-/// The blocked-contacts picker paints
-/// the candidate name as an unbounded label in a
-/// non-wrapping horizontal row, so an ordinary 32-char
-/// name ends past the card row's right edge (276) and
-/// collides with the Block button at 320x480.
+/// The blocked-contacts picker row at the minimum
+/// window: the candidate is a plain contact row (avatar
+/// and name, the whole row the pick target), so an
+/// ordinary 32-char name truncates at the row's width
+/// instead of painting past the window, and no per-row
+/// Block button paints beside it.
 #[test]
 pub(super) fn the_block_picker_row_fits_the_minimum_window() {
     const CANDIDATE_JID: &str = "6287777777777@s.whatsapp.net";
@@ -229,23 +230,28 @@ pub(super) fn the_block_picker_row_fits_the_minimum_window() {
         out = Some(pass);
     }
     let out = out.expect("the settings pass paints");
-    let title = painted_text_rect(&out, CANDIDATE_NAME).expect("the candidate name paints");
-    let block = painted_button_rect(&out, "Block").expect("the Block button paints");
+    // The native picker row is the contact itself: the
+    // name paints (truncated at the row's width) and
+    // there is no per-row Block button beside it; picking
+    // the row is the block action.
+    let title = out
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text.starts_with("Alexander") => {
+                Some(clipped.shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .expect("the candidate name paints");
     assert!(
-        title.right() <= 276.5,
-        "the candidate name ends at {:.1}, past the card row's right edge (276)",
+        title.right() <= 320.0,
+        "the candidate name ends at {:.1}, past the window's right edge (320)",
         title.right()
     );
     assert!(
-        block.right() <= 320.0,
-        "the Block button ends at {:.1}, past the window's right edge (320)",
-        block.right()
-    );
-    assert!(
-        block.left() >= title.right() - 0.5,
-        "the Block button starts at {:.1}, overlapping the name ending at {:.1}",
-        block.left(),
-        title.right()
+        painted_button_rect(&out, "Block").is_none(),
+        "no per-row Block button paints on the native picker row"
     );
 }
 
