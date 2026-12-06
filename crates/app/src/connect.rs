@@ -1121,10 +1121,10 @@ impl App {
                                             .filter(|n| !n.trim().is_empty());
                                         let name = profile_name.unwrap_or_else(|| {
                                             session.map_or_else(
-                                                || "Live account".to_owned(),
+                                                || crate::i18n::t("settings.live_account"),
                                                 |s| {
                                                     if s.account.is_empty() {
-                                                        "Live account".to_owned()
+                                                        crate::i18n::t("settings.live_account")
                                                     } else {
                                                         s.account.clone()
                                                     }
