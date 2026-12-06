@@ -109,10 +109,10 @@ impl App {
         // (kebab, new chat), the reference client's
         // construction. The kebab carries the native
         // chat-list menu (New group, Starred messages,
-        // Select chats, Mark all as read, App lock,
-        // Log out); Select chats is the one member not
-        // drawn, because this client has no chat-list
-        // multi-select mode for it to enter. No profile
+        // Select chats, App lock, Log out); Select chats
+        // is the one member not drawn, because this
+        // client has no chat-list multi-select mode for
+        // it to enter. No profile
         // avatar here: the rail's bottom avatar is the
         // single profile entry (owner's ruling: a second
         // one above the search was redundant).
@@ -210,9 +210,6 @@ impl App {
                     // The labels entry row's own
                     // destination: the labels panel.
                     self.shell.screen = crate::state::Screen::Labels;
-                }
-                kebab::KebabPick::MarkAllRead => {
-                    crate::live::readmarks::mark_all_chats_read(self);
                 }
                 kebab::KebabPick::LockApp => {
                     if self.session.lock_code.is_some() {
@@ -1125,6 +1122,30 @@ impl App {
             }
             self.conversation.unread_divider =
                 crate::state::unread_divider_for(unread_at_open, &self.conversation.conversation);
+        }
+        if self.chatlist.qa_list_menu {
+            // QA hook (--list-menu): stage the chat-list
+            // kebab menu open in an area, so the screenshot
+            // rig can capture the surface the kebab opens
+            // (the rig cannot click it). The body is the
+            // kebab menu's own, drawn through the same
+            // helper the popup uses; a pick here goes
+            // nowhere, the staging is for capture only.
+            egui::Area::new(egui::Id::unique("qa_list_menu"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(Pos2::new(272.0, 92.0))
+                .show(ui.ctx(), |ui| {
+                    crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL)
+                        .show(ui, |ui| {
+                            ui.set_width(220.0);
+                            let _ = kebab::list_kebab_menu(
+                                ui,
+                                t,
+                                self.session.lock_code.is_some(),
+                                matches!(self.panels.business.own_profile, Some(Some(_))),
+                            );
+                        });
+                });
         }
         if let Some((id, pick)) = row_action.get() {
             match pick {

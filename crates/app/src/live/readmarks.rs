@@ -1,12 +1,11 @@
-//! Mark-as-read actions: the row menu's Mark as read and
-//! the chat-list menu's Mark all as read. Free functions
-//! over the app rather than App methods in actions.rs,
-//! which sits at its size fence.
+//! Mark-as-read action: the row menu's Mark as read.
+//! A free function over the app rather than an App
+//! method in actions.rs, which sits at its size fence.
 
 use super::*;
 
 /// Marks a chat as read from the list (the row menu's
-/// Mark as read, and one step of Mark all as read): the
+/// Mark as read): the
 /// badge clears at once and persists through the archive,
 /// and the wire state follows through the MarkChatRead
 /// app-state patch, the same sync the engagement path
@@ -42,21 +41,6 @@ pub(crate) fn mark_chat_read(app: &mut crate::state::App, chat_id: u64) {
         }
     }
     app.apply_chat_read_changed(chat_id, true, 0);
-}
-
-/// Mark all as read (the chat-list menu): every chat
-/// standing unread in the roster goes through
-/// [`mark_chat_read`], so each one dispatches its own
-/// patch and persists its own row. Locked chats are
-/// skipped: their contents sit behind the lock code, and
-/// a list-level sweep must not silently read what the
-/// owner has not unlocked.
-pub(crate) fn mark_all_chats_read(app: &mut crate::state::App) {
-    let ids: Vec<u64> =
-        app.chatlist.chats.iter().filter(|c| c.unread > 0 && !c.locked).map(|c| c.id).collect();
-    for id in ids {
-        mark_chat_read(app, id);
-    }
 }
 
 #[cfg(test)]
@@ -249,7 +233,7 @@ mod readmark_tests {
     }
 
     /// Section 24: mark as read (the row menu's inverse of
-    /// mark as unread, and Mark all as read's step) clears
+    /// mark as unread) clears
     /// the badge at once, persists the zero in the archive,
     /// and sends the MarkChatRead app-state patch.
     #[test]
@@ -313,43 +297,6 @@ mod readmark_tests {
         assert!(
             !sent.iter().any(|c| matches!(c, BackendCommand::MarkChatRead { .. })),
             "no mark-read patch is sent for a chat with no JID: {sent:?}"
-        );
-    }
-
-    /// Section 24: Mark all as read sweeps every unread
-    /// chat through mark as read, but never reaches into
-    /// the locked folder: a locked chat keeps its badge
-    /// until it is unlocked.
-    #[test]
-    fn mark_all_read_sweeps_unread_and_skips_locked() {
-        let (mut app, tx, ctx, cmd_rx) = live_app();
-        let _mid = open_message(&mut app, &tx, &ctx, alice_group_message());
-        let chat_id = jid_id(GROUP_JID);
-        app.apply_chat_read_changed(chat_id, false, 2);
-        if let Some(c) = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
-            c.locked = true;
-        }
-        mark_all_chats_read(&mut app);
-        assert_eq!(
-            app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(0, |c| c.unread),
-            2,
-            "the locked chat keeps its badge through the sweep"
-        );
-        if let Some(c) = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
-            c.locked = false;
-        }
-        mark_all_chats_read(&mut app);
-        assert_eq!(
-            app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(9, |c| c.unread),
-            0,
-            "unlocked, the sweep clears the badge"
-        );
-        let sent = sent_commands(&cmd_rx);
-        assert!(
-            sent.iter().any(
-                |c| matches!(c, BackendCommand::MarkChatRead { chat_jid } if chat_jid == GROUP_JID)
-            ),
-            "the sweep sends the patch: {sent:?}"
         );
     }
 }
