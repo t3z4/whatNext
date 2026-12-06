@@ -142,8 +142,13 @@ impl App {
             return;
         };
         let t = self.shell.tokens;
-        let mut close = false;
-        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // The pack grid's height as the last frame measured
+        // it, so the dialog sizes to the whole grid; read
+        // before the Area, stored again after the grid draws.
+        let grid_h = ctx
+            .data(|d| d.get_temp::<f32>(egui::Id::unique("sticker_pack_grid_h")))
+            .unwrap_or(320.0);
+        let mut close = false;        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
         // The modal backdrop: WA Web's tinted scrim owns the
@@ -284,21 +289,34 @@ impl App {
                         // through the picker's own send path.
                         if !view.stickers.is_empty() {
                             ui.add_space(SP_2);
-                            egui::ScrollArea::vertical()
-                                .id_salt("sticker_pack_grid")
-                                .max_height(320.0)
-                                .show(ui, |ui| {
-                                    // Pin the wrapped grid to the
-                                    // viewport width: inside a
-                                    // scroll area egui measures the
-                                    // wrapped content before the
-                                    // viewport is fixed, so an
-                                    // unpinned wrap reads as one
-                                    // row and the dialog hides the
-                                    // rest of the pack below the
-                                    // fold.
-                                    ui.set_width(ui.available_width());
-                                    ui.horizontal_wrapped(|ui| {
+                            // The dialog Area sizes to its
+                            // content, so a bare scroll area
+                            // would shrink the Area to one row
+                            // and hide the rest of the pack
+                            // below the fold. The scope fixes
+                            // the grid region to the height the
+                            // last frame measured, so the
+                            // viewport fits the whole grid; the
+                            // scroll area still caps a long pack
+                            // at 320.
+                            let scroll_out = ui
+                                .scope(|ui| {
+                                    ui.set_height(grid_h);
+                                    egui::ScrollArea::vertical()
+                                        .id_salt("sticker_pack_grid")
+                                        .max_height(320.0)
+                                        .show(ui, |ui| {
+                                            // Pin the wrapped grid to the
+                                            // viewport width: inside a
+                                            // scroll area egui measures the
+                                            // wrapped content before the
+                                            // viewport is fixed, so an
+                                            // unpinned wrap reads as one
+                                            // row and the dialog hides the
+                                            // rest of the pack below the
+                                            // fold.
+                                            ui.set_width(ui.available_width());
+                                            ui.horizontal_wrapped(|ui| {
                                         for path in &view.stickers {
                                             let name = path
                                                 .file_stem()
@@ -368,7 +386,15 @@ impl App {
                                             }
                                         }
                                     });
-                                });
+                                })
+                            })
+                            .inner;
+                            ctx.data_mut(|d| {
+                                d.insert_temp(
+                                    egui::Id::unique("sticker_pack_grid_h"),
+                                    scroll_out.content_size.y,
+                                );
+                            });
                         }
                     });
                 });
