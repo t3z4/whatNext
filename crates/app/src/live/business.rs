@@ -216,6 +216,7 @@ impl crate::state::App {
         name: Option<String>,
         color: Option<i32>,
         predefined_id: Option<i32>,
+        list_type: Option<i32>,
         deleted: bool,
     ) {
         self.panels.business.pending_label_saves.remove(&label_id);
@@ -239,6 +240,7 @@ impl crate::state::App {
             name: name.unwrap_or_default(),
             color: color.unwrap_or(0),
             predefined_id,
+            list_type,
         };
         match self.panels.business.labels.iter_mut().find(|l| l.id == label_id) {
             Some(slot) => *slot = label.clone(),
@@ -468,8 +470,13 @@ impl crate::state::App {
         }) {
             return;
         }
-        let label =
-            backend::LiveLabel { id: id.clone(), name: name.clone(), color, predefined_id: None };
+        let label = backend::LiveLabel {
+            id: id.clone(),
+            name: name.clone(),
+            color,
+            predefined_id: None,
+            list_type: None,
+        };
         let previous = self.panels.business.labels.iter().find(|l| l.id == id).cloned();
         if !is_new {
             if let Some(slot) = self.panels.business.labels.iter_mut().find(|l| l.id == id) {
@@ -1166,7 +1173,13 @@ mod tests {
     }
 
     fn a_label(id: &str, name: &str) -> backend::LiveLabel {
-        backend::LiveLabel { id: id.into(), name: name.into(), color: 3, predefined_id: None }
+        backend::LiveLabel {
+            id: id.into(),
+            name: name.into(),
+            color: 3,
+            predefined_id: None,
+            list_type: None,
+        }
     }
 
     /// The synced sticker sets follow the sync events: a
@@ -1262,10 +1275,10 @@ mod tests {
     #[test]
     fn a_deleted_label_does_not_take_late_associations() {
         let mut app = bare_app();
-        app.apply_label_edited("l1".into(), Some("One".into()), Some(3), None, false);
+        app.apply_label_edited("l1".into(), Some("One".into()), Some(3), None, None, false);
         app.apply_chat_label_changed("l1".into(), "123@s.whatsapp.net".into(), true);
         assert!(app.panels.business.chat_labels["123@s.whatsapp.net"].contains("l1"));
-        app.apply_label_edited("l1".into(), None, None, None, true);
+        app.apply_label_edited("l1".into(), None, None, None, None, true);
         assert!(!app.panels.business.chat_labels["123@s.whatsapp.net"].contains("l1"));
         app.apply_chat_label_changed("l1".into(), "123@s.whatsapp.net".into(), true);
         app.apply_message_label_changed(
@@ -1282,7 +1295,7 @@ mod tests {
             app.panels.business.message_labels.values().all(|s| !s.contains("l1")),
             "the late message association stays out"
         );
-        app.apply_label_edited("l1".into(), Some("One again".into()), Some(3), None, false);
+        app.apply_label_edited("l1".into(), Some("One again".into()), Some(3), None, None, false);
         app.apply_chat_label_changed("l1".into(), "123@s.whatsapp.net".into(), true);
         assert!(
             app.panels.business.chat_labels["123@s.whatsapp.net"].contains("l1"),
@@ -1299,7 +1312,7 @@ mod tests {
     #[test]
     fn a_deleted_label_ack_does_not_take_late_associations() {
         let mut app = bare_app();
-        app.apply_label_edited("l1".into(), Some("One".into()), Some(3), None, false);
+        app.apply_label_edited("l1".into(), Some("One".into()), Some(3), None, None, false);
         app.apply_chat_label_changed("l1".into(), "123@s.whatsapp.net".into(), true);
         app.apply_label_deleted("l1".into());
         app.apply_chat_label_changed("l1".into(), "123@s.whatsapp.net".into(), true);
@@ -1327,7 +1340,7 @@ mod tests {
     #[test]
     fn a_failed_action_does_not_resurrect_a_deleted_label() {
         let mut app = bare_app();
-        app.apply_label_edited("l1".into(), Some("One".into()), Some(3), None, false);
+        app.apply_label_edited("l1".into(), Some("One".into()), Some(3), None, None, false);
         app.apply_chat_label_changed("l1".into(), "123@s.whatsapp.net".into(), true);
         // A rename and a toggle are in flight when the
         // delete ack lands.
@@ -1387,8 +1400,8 @@ mod tests {
     #[test]
     fn a_deletion_closes_the_editor_for_the_deleted_label() {
         let mut app = bare_app();
-        app.apply_label_edited("l1".into(), Some("One".into()), Some(3), None, false);
-        app.apply_label_edited("l2".into(), Some("Two".into()), Some(3), None, false);
+        app.apply_label_edited("l1".into(), Some("One".into()), Some(3), None, None, false);
+        app.apply_label_edited("l2".into(), Some("Two".into()), Some(3), None, None, false);
         app.panels.business.label_editor =
             Some(crate::state::LabelForm { id: Some("l1".into()), name: "One".into(), color: 3 });
         app.panels.business.label_editor_error = Some("stale".into());
@@ -1404,11 +1417,11 @@ mod tests {
         // The sync-report path behaves the same.
         app.panels.business.label_editor =
             Some(crate::state::LabelForm { id: Some("l2".into()), name: "Two".into(), color: 3 });
-        app.apply_label_edited("l2".into(), None, None, None, true);
+        app.apply_label_edited("l2".into(), None, None, None, None, true);
         assert!(app.panels.business.label_editor.is_none(), "the sync deletion closes it too");
         // An editor open on a surviving label survives an
         // unrelated deletion.
-        app.apply_label_edited("l3".into(), Some("Three".into()), Some(3), None, false);
+        app.apply_label_edited("l3".into(), Some("Three".into()), Some(3), None, None, false);
         app.panels.business.label_editor =
             Some(crate::state::LabelForm { id: Some("l3".into()), name: "Three".into(), color: 3 });
         app.apply_label_deleted("l1".into());
@@ -1425,8 +1438,8 @@ mod tests {
     #[test]
     fn a_save_failure_for_a_deleted_label_leaves_the_editor_error_alone() {
         let mut app = bare_app();
-        app.apply_label_edited("l1".into(), Some("One".into()), Some(3), None, false);
-        app.apply_label_edited("l2".into(), Some("Two".into()), Some(3), None, false);
+        app.apply_label_edited("l1".into(), Some("One".into()), Some(3), None, None, false);
+        app.apply_label_edited("l2".into(), Some("Two".into()), Some(3), None, None, false);
         app.panels.business.label_editor =
             Some(crate::state::LabelForm { id: Some("l2".into()), name: "Two".into(), color: 3 });
         app.apply_label_deleted("l1".into());
@@ -1738,7 +1751,7 @@ mod tests {
     fn label_echo_settles_the_pending_save() {
         let mut app = bare_app();
         app.panels.business.pending_label_saves.insert("l1".into(), None);
-        app.apply_label_edited("l1".into(), Some("Urgent".into()), Some(5), None, false);
+        app.apply_label_edited("l1".into(), Some("Urgent".into()), Some(5), None, None, false);
         assert_eq!(app.panels.business.labels.len(), 1);
         assert_eq!(app.panels.business.labels[0].color, 5);
         assert!(app.panels.business.pending_label_saves.is_empty());

@@ -350,7 +350,11 @@ pub(crate) struct PanelState {
 /// three-column layout ever gives the contact/group info
 /// surface (the conversation layout caps its inline dock at
 /// this, at most 55 percent of the zone beside the list).
-pub(crate) const DOCK_WIDTH: f32 = 360.0;
+/// Widened from 360 (owner ruling, 6 Dec 2026: the dock
+/// read too narrow): the extra room is what lets the
+/// body's rows and cards keep their measure with the
+/// scroll gutter beside them.
+pub(crate) const DOCK_WIDTH: f32 = 408.0;
 
 /// Whether the info dock overlays the conversation zone
 /// instead of taking layout space inside it (owner ruling,

@@ -73,6 +73,9 @@ pub(crate) struct Args {
     /// (screenshots).
     pub(crate) pair_form: bool,
     pub(crate) account_menu: bool,
+    /// QA hook (--labels-menu): hold the chat list filter
+    /// row's labels dropdown open (screenshots).
+    pub(crate) labels_menu: bool,
     /// QA hook (--search <text>): seed the chat list's search
     /// field (screenshots of the global search results).
     pub(crate) search: Option<String>,
@@ -136,9 +139,25 @@ pub(crate) struct Args {
     /// QA hook (--calls-picker): open the Calls panel's new
     /// call contact picker (screenshots).
     pub(crate) calls_picker: bool,
+    /// QA hook (--calls-join-link): open the Calls panel's
+    /// Join with a link dialog in its entry state (screenshots).
+    pub(crate) calls_join_link: bool,
+    /// QA hook (--calls-join-link-preview): open the Join with
+    /// a link dialog with a fake call link seeded and its
+    /// resolution dispatched, so the preview state is captured
+    /// once the fake backend answers (screenshots).
+    pub(crate) calls_join_link_preview: bool,
     /// QA hook (--lock-prompt): open the locked-folder code
     /// prompt over the chat list (screenshots).
     pub(crate) lock_prompt: bool,
+    /// QA hook (--lock-create): open the code prompt in its
+    /// create form (no code set), for screenshots of the
+    /// create flow.
+    pub(crate) lock_create: bool,
+    /// QA hook (--lock-create-mismatch): the create form with
+    /// two different codes typed and the mismatch stated, the
+    /// create flow's error state (screenshots).
+    pub(crate) lock_create_mismatch: bool,
     /// QA hook (--locked-open): start with the locked
     /// folder's gate passed (screenshots; the folder still
     /// needs a lock code to exist in the data home).
@@ -146,6 +165,9 @@ pub(crate) struct Args {
     /// QA hook (--blocked): open Settings on the
     /// blocked-contacts page (screenshots).
     pub(crate) blocked_page: bool,
+    /// QA hook (--help-page): open Settings with the Help
+    /// and feedback page presented (screenshots).
+    pub(crate) help_page: bool,
     /// QA hook (--privacy-page <key>): open Settings >
     /// Privacy on one of its sub-pages (screenshots).
     pub(crate) privacy_page: Option<&'static str>,
@@ -161,6 +183,12 @@ pub(crate) struct Args {
     /// QA hook (--info-notice): seed a fresh Info toast
     /// (screenshots of the unified toast in the banner column).
     pub(crate) info_notice: bool,
+    /// QA hook (--confirm delete|clear|report): park that
+    /// confirmation dialog over the selected chat at startup
+    /// (screenshots of the shared confirmation chrome: delete
+    /// is the destructive variant, report the accent one,
+    /// clear carries the keep-starred checkbox).
+    pub(crate) confirm: Option<&'static str>,
     /// QA hook (--empty-communities): report no communities
     /// at all (screenshots of the Communities empty state).
     pub(crate) empty_communities: bool,
@@ -197,6 +225,7 @@ impl Args {
             country_picker: false,
             pair_form: false,
             account_menu: false,
+            labels_menu: false,
             search: None,
             chat_search: None,
             gallery: None,
@@ -225,14 +254,20 @@ impl Args {
             community: None,
             calls_missed: false,
             calls_picker: false,
+            calls_join_link: false,
+            calls_join_link_preview: false,
             lock_prompt: false,
+            lock_create: false,
+            lock_create_mismatch: false,
             locked_open: false,
             blocked_page: false,
+            help_page: false,
             privacy_page: None,
             new_chat_open: false,
             new_contact_form: false,
             error_notice: false,
             info_notice: false,
+            confirm: None,
             empty_communities: false,
             deep_link: None,
             saturation: 1.0,
@@ -310,14 +345,17 @@ impl Args {
                 "--calls-picker" => {
                     args.calls_picker = true;
                 }
-                "--lock-prompt" => {
-                    args.lock_prompt = true;
-                }
-                "--locked-open" => {
-                    args.locked_open = true;
-                }
+                "--calls-join-link" => args.calls_join_link = true,
+                "--calls-join-link-preview" => args.calls_join_link_preview = true,
+                "--lock-prompt" => args.lock_prompt = true,
+                "--lock-create" => args.lock_create = true,
+                "--lock-create-mismatch" => args.lock_create_mismatch = true,
+                "--locked-open" => args.locked_open = true,
                 "--blocked" => {
                     args.blocked_page = true;
+                }
+                "--help-page" => {
+                    args.help_page = true;
                 }
                 "--privacy-page" => {
                     // QA hook: open Settings > Privacy on the
@@ -348,6 +386,17 @@ impl Args {
                 }
                 "--info-notice" => {
                     args.info_notice = true;
+                }
+                "--confirm" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.confirm = match v.as_str() {
+                            "delete" => Some("delete"),
+                            "clear" => Some("clear"),
+                            "report" => Some("report"),
+                            _ => None,
+                        };
+                        i += 1;
+                    }
                 }
                 "--empty-communities" => {
                     args.empty_communities = true;
@@ -433,6 +482,9 @@ impl Args {
                 }
                 "--account-menu" => {
                     args.account_menu = true;
+                }
+                "--labels-menu" => {
+                    args.labels_menu = true;
                 }
                 "--live" => {
                     args.live = true;

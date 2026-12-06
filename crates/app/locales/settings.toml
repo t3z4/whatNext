@@ -39,6 +39,11 @@
 "help_page.help_center" = "Help Center"
 "help_page.contact_us" = "Contact us"
 "help_page.privacy_policy" = "Privacy Policy"
+"help_page.tagline" = "An unofficial WhatsApp client for desktop, written in Rust."
+"help_page.group_project" = "The whatNext project"
+"help_page.group_whatsapp" = "WhatsApp help"
+"help_page.whatsapp_note" = "WhatsApp's and Meta's own pages. They cover the WhatsApp service and your WhatsApp account, not this app."
+"help_page.releases" = "Releases"
 
 # ---- settings: about (also the Help page's app-info block) ----
 "about_page.updates" = "Updates"

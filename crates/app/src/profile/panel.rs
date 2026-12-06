@@ -19,6 +19,12 @@ use crate::widgets::{button, text_field, Btn};
 use core::model::ChatKind;
 use eframe::egui::{self, RichText};
 
+/// Right-edge gutter for the profile dock body: the contents
+/// sit this far in from the scroll area's right edge, so the
+/// floating bar rides over the gutter instead of over the
+/// body's cards and rows (owner ruling, 6 Dec 2026).
+const DOCK_BODY_GUTTER: i8 = 12;
+
 impl App {
     /// Whether a group member row names the contact whose
     /// dock this is. Member rows carry full JIDs (the backend
@@ -353,12 +359,12 @@ impl App {
             }
             ProfileKind::Ai => crate::i18n::t("profile.meta_ai_line"),
             // Native prints the contact's number centered
-            // under the name; presence stays in the
-            // conversation header, where it belongs. Demo
-            // chats carry no address, so their line stays the
-            // header line (the fixture's status text).
+            // under the name: the real number, resolved via
+            // the LID-to-phone mapping for LID chats; a raw
+            // LID never prints as a number.
             ProfileKind::User => match &user_id_line {
-                Some(jid) => super::identity::format_phone_number(jid),
+                Some(jid) => super::identity::contact_number_line(self, jid)
+                    .unwrap_or_else(|| self.header_subtitle(&chat)),
                 None => self.header_subtitle(&chat),
             },
         };
@@ -622,10 +628,10 @@ impl App {
         // wheel always engages and the group management and
         // member rows stay reachable (the old centered window
         // needed an explicit height clamp for the same reason).
-        crate::widgets::show_scroll_area(
+        crate::widgets::show_scroll_area_inset_right(
             ui,
             "profile_dock_scroll",
-            egui::ScrollArea::vertical(),
+            egui::ScrollArea::vertical(), DOCK_BODY_GUTTER,
             |ui| {
                 // The catalog (parity P10) takes the dock body over
                 // while it is open for this chat, like the gallery.
@@ -1780,11 +1786,9 @@ impl App {
             close = true;
         }
         if intents.clear_chat {
-            // Same reset the chat-list and conversation entry
-            // points perform: the confirm's Keep-starred toggle
-            // starts from its default, not from whatever state
-            // a previous clear left in the shared flag.
-            self.shell.clear_keep_starred = true;
+            // No reset here or at the other entry points: the
+            // confirm's Keep-starred toggle opens at the user's
+            // last choice (default OFF), never re-armed.
             self.shell.ui_confirm =
                 Some(UiConfirm::ClearChat { chat_id: chat.id, name: chat.title.clone() });
         }

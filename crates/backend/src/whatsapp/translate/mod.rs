@@ -550,6 +550,10 @@ pub(super) fn translate_event(
                 name: if deleted { None } else { update.action.name.clone() },
                 color: if deleted { None } else { update.action.color },
                 predefined_id: update.action.predefined_id,
+                list_type: update.action.r#type.map(|kind| {
+                    use whatsapp_rust::protobuf::Enumeration as _;
+                    kind.to_i32()
+                }),
                 deleted,
             });
         }
@@ -1075,15 +1079,27 @@ impl IdentityBook {
         self.lid_to_pn.get(jid).or_else(|| self.pn_to_lid.get(jid)).map(String::as_str)
     }
 
-    /// The best display name the payload knows for a JID: a saved
-    /// contact name first, then a push name, each tried under the
-    /// JID itself and under its counterpart form. A candidate in
-    /// the server-masked phone shape is not a name (see
-    /// [`is_masked_phone_title`]): it is skipped, so resolution
-    /// falls through to the next source instead of settling on
-    /// the mask.
+    /// The best display name the payload knows for a JID: a
+    /// WhatsApp system account (see [`system_account_name`])
+    /// outranks every payload source, since its address is
+    /// not a phone number and no number fallback may ever
+    /// stand in for its name; then a saved contact name, then
+    /// the well-known service name the address itself carries
+    /// (the assistant's two addresses are "Meta AI" from the
+    /// address mapping alone; see
+    /// `super::bots::well_known_name`), then a push name, each
+    /// tried under the JID itself and under its counterpart
+    /// form. A candidate in the server-masked phone shape is
+    /// not a name (see [`is_masked_phone_title`]): it is
+    /// skipped, so resolution falls through to the next source
+    /// instead of settling on the mask.
     pub(super) fn name_for(&self, jid: &str) -> Option<String> {
-        self.saved_name_for(jid).or_else(|| self.push_name_for(jid))
+        if let Some(name) = system_account_name(jid) {
+            return Some(name.to_owned());
+        }
+        self.saved_name_for(jid)
+            .or_else(|| super::bots::well_known_name(jid).map(ToOwned::to_owned))
+            .or_else(|| self.push_name_for(jid))
     }
 
     /// The display label for a live message's sender: the book's
@@ -1129,8 +1145,12 @@ impl IdentityBook {
 
     /// The person's phone number, formatted for display, when the
     /// payload's mappings (or the JID itself, when it already is
-    /// a phone-number JID) provide one.
-    fn phone_for(&self, jid: &str) -> Option<String> {
+    /// a phone-number JID) provide one. The user part must be a
+    /// plausible phone number (see [`is_plausible_phone_user`]):
+    /// a system address on the phone-number server (the official
+    /// account's `0`) is not a subscriber number, and formatting
+    /// it would mint a fake number as the person's label.
+    pub(super) fn phone_for(&self, jid: &str) -> Option<String> {
         let bare = bare_jid(jid);
         let pn = if bare.ends_with("@lid") {
             self.lid_to_pn.get(&bare)?
@@ -1139,7 +1159,8 @@ impl IdentityBook {
         } else {
             return None;
         };
-        Some(format!("+{}", user_part(pn)))
+        let user = user_part(pn);
+        is_plausible_phone_user(&user).then(|| format!("+{user}"))
     }
 }
 
@@ -1149,6 +1170,9 @@ mod bot_reply_tests;
 #[cfg(test)]
 #[path = "tests/clear_chat_action_tests.rs"]
 mod clear_chat_action_tests;
+#[cfg(test)]
+#[path = "tests/contact_identity_tests.rs"]
+mod contact_identity_tests;
 #[cfg(test)]
 #[path = "tests/creation_upsert_tests.rs"]
 mod creation_upsert_tests;
@@ -1161,6 +1185,9 @@ mod link_previews_translate_tests;
 #[cfg(test)]
 #[path = "tests/live_pairing_fix_tests.rs"]
 mod live_pairing_fix_tests;
+#[cfg(test)]
+#[path = "tests/meta_ai_classic_tests.rs"]
+mod meta_ai_classic_tests;
 #[cfg(test)]
 #[path = "tests/mute_action_tests.rs"]
 mod mute_action_tests;

@@ -130,7 +130,7 @@ impl App {
                 crash_details_open: false,
                 crash_copied: false,
                 ui_confirm: None,
-                clear_keep_starred: true,
+                clear_keep_starred: false,
                 anim: AnimState {
                     picker: None,
                     chat_fade: None,
@@ -201,6 +201,7 @@ impl App {
                 keep_archived: true,
                 filter_memo: std::cell::RefCell::new(None),
                 header_menu_open: args.header_menu,
+                labels_menu_open: args.labels_menu,
             },
             conversation: ConversationState {
                 conversation,
@@ -449,9 +450,15 @@ impl App {
                 link_create_open: false,
                 link_create_video: true,
                 link_created: None,
-                link_join_open: false,
-                link_input: String::new(),
+                link_join_open: args.calls_join_link || args.calls_join_link_preview,
+                link_input: if args.calls_join_link_preview {
+                    "https://call.whatsapp.com/video/fake-link-1622".to_owned()
+                } else {
+                    String::new()
+                },
                 link_preview: None,
+                link_attempt: String::new(),
+                link_error: None,
                 link_busy: false,
                 invite_open: false,
                 media: crate::call_ui::CallMediaState::default(),
@@ -510,9 +517,9 @@ impl App {
                 app_locked_now: false,
                 lock_logout_armed: false,
                 folder_unlocked: args.locked_open,
-                code_prompt: if args.lock_prompt { Some(CodePrompt::OpenFolder) } else { None },
-                code_entry: String::new(),
-                code_entry_repeat: String::new(),
+                code_prompt: crate::state::qa_code_prompt(&args),
+                code_entry: crate::state::qa_code_entry(&args),
+                code_entry_repeat: crate::state::qa_code_repeat(&args),
                 code_error: None,
                 lock_current_entry: String::new(),
                 lock_new_entry: String::new(),
@@ -638,6 +645,12 @@ impl App {
                 }
             }
         }
+        if args.calls_join_link_preview {
+            // QA hook: resolve the seeded fake call link, so
+            // the screenshot captures the join dialog's preview
+            // state once the backend's answer lands.
+            app.start_call_link_preview();
+        }
         if let Some(id) = args.select_chat {
             // The demo announcement chat can be selected directly (screenshots,
             // debugging): it takes the detached slot, never a chat-list place.
@@ -664,6 +677,26 @@ impl App {
                 // Live communities derive from the chat list, which the deferred archive load fills after
                 // startup; the load's completion resolves this.
                 app.chatlist.pending_community = Some(id);
+            }
+        }
+        if let Some(kind) = args.confirm {
+            // QA hook: park a confirmation dialog over the
+            // selected chat (or the first chat when none is
+            // selected), so the rig can capture the shared
+            // confirmation chrome without clicking through.
+            let target = app
+                .chatlist
+                .chats
+                .iter()
+                .find(|c| c.id == app.chatlist.selected_chat)
+                .or_else(|| app.chatlist.chats.first())
+                .map(|c| (c.id, c.title.clone()));
+            if let Some((chat_id, name)) = target {
+                app.shell.ui_confirm = Some(match kind {
+                    "clear" => UiConfirm::ClearChat { chat_id, name },
+                    "report" => UiConfirm::ReportSpam { chat_id, msg_id: 1, name },
+                    _ => UiConfirm::DeleteChat { chat_id, name },
+                });
             }
         }
         if let Some(query) = &args.search {
@@ -698,6 +731,13 @@ impl App {
             app.panels.profile_open = true;
         }
         app.apply_media_hub_args(args.media_hub_state);
+        if args.help_page {
+            // QA hook: open Settings on the Help and feedback
+            // page, the state the panel row's click produces.
+            app.settings.settings_tab = "Help";
+            app.shell.settings_dest_open = true;
+            app.shell.settings_page_open = true;
+        }
         if args.disappearing {
             // QA hook: open the profile dock on the
             // disappearing-messages panel.

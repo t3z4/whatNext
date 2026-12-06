@@ -217,6 +217,36 @@ pub fn scripted_meta_ai_messages() -> Vec<LiveMessage> {
     vec![prompt, reply]
 }
 
+/// The scripted classic Meta AI conversation (classic Meta AI
+/// fixture gate only): the same assistant under its legacy
+/// phone-number address. The messages are plain scripted text
+/// rows staging the conversation shell; the real backend's
+/// parsing of the wire's actual reply payloads for this
+/// address is proven by the translate tests, not by these
+/// rows.
+pub fn scripted_meta_ai_classic_messages() -> Vec<LiveMessage> {
+    let prompt = LiveMessage::text(
+        "fake-meta-classic-prompt-1",
+        FAKE_META_AI_CLASSIC_JID,
+        None,
+        "Jelasin fotosintesis singkat aja",
+        1_796_008_040,
+        true,
+    );
+    let reply = LiveMessage::text(
+        "fake-meta-classic-reply-1",
+        FAKE_META_AI_CLASSIC_JID,
+        Some("Meta AI".to_owned()),
+        "Fotosintesis adalah cara tumbuhan membuat makanannya sendiri. \
+         Daun menangkap cahaya matahari, lalu memakai air dan karbon \
+         dioksida untuk menghasilkan gula sebagai makanan dan oksigen \
+         yang dilepas ke udara.",
+        1_796_008_100,
+        false,
+    );
+    vec![prompt, reply]
+}
+
 pub fn scripted_messages() -> Vec<LiveMessage> {
     // The poll sits after the three-photo album run: the archive
     // returns messages in timestamp order, so the scripted vector
@@ -1873,6 +1903,11 @@ pub(super) fn emit_linked_script(
             events.emit(BackendEvent::MessageUpsert(msg));
         }
     }
+    if meta_ai_classic_fixture_enabled() {
+        for msg in scripted_meta_ai_classic_messages() {
+            events.emit(BackendEvent::MessageUpsert(msg));
+        }
+    }
     if lock_fixture_enabled() {
         for msg in scripted_lock_fixture_messages() {
             events.emit(BackendEvent::MessageUpsert(msg));
@@ -1912,6 +1947,7 @@ pub(super) fn emit_linked_script(
             name: Some("Urgent".to_owned()),
             color: Some(5),
             predefined_id: None,
+            list_type: None,
             deleted: false,
         });
         events.emit(BackendEvent::LabelEdited {
@@ -1919,6 +1955,7 @@ pub(super) fn emit_linked_script(
             name: Some("VIP".to_owned()),
             color: Some(12),
             predefined_id: None,
+            list_type: None,
             deleted: false,
         });
         events.emit(BackendEvent::ChatLabelChanged {

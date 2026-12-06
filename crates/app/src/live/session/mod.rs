@@ -266,6 +266,8 @@ mod logout_tests {
             channel_history: HashMap::new(),
             pending_channel_votes: HashMap::new(),
             channels_list_requested: false,
+            channel_directory: Vec::new(),
+            channel_directory_requested: false,
             channel_info_requested: std::collections::HashSet::new(),
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),

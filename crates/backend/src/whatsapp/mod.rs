@@ -22,6 +22,7 @@ mod app_state_resync;
 mod bots;
 mod business;
 mod calls;
+mod channel_mex;
 mod channels;
 mod comments;
 mod community;

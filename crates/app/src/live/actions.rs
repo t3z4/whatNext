@@ -354,12 +354,11 @@ impl crate::state::App {
             }
             crate::state::CodePrompt::CreateThenFolder
             | crate::state::CodePrompt::CreateThenLock(_) => {
-                if self.session.code_entry.chars().count() < core::lockcode::MIN_CODE_LEN {
-                    self.session.code_error = Some(crate::state::CodeError::TooShort);
-                    return;
-                }
-                if self.session.code_entry != self.session.code_entry_repeat {
-                    self.session.code_error = Some(crate::state::CodeError::Mismatch);
+                if let Err(error) = crate::state::validate_new_code(
+                    &self.session.code_entry,
+                    &self.session.code_entry_repeat,
+                ) {
+                    self.session.code_error = Some(error);
                     return;
                 }
                 self.session.lock_code =
@@ -1592,6 +1591,8 @@ mod channel_tests {
             channel_history: HashMap::new(),
             pending_channel_votes: HashMap::new(),
             channels_list_requested: false,
+            channel_directory: Vec::new(),
+            channel_directory_requested: false,
             channel_info_requested: std::collections::HashSet::new(),
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),
@@ -2037,6 +2038,86 @@ mod channel_tests {
         assert!(
             app.shell.notice.as_ref().is_some_and(|n| n.kind == crate::state::NoticeKind::Error),
             "the error is stated in the banner"
+        );
+    }
+
+    /// The directory answer is what the discovery surfaces
+    /// offer: its channels become the suggestions with their
+    /// reported names and counts, ordered by follower count,
+    /// and the answer settles the Find page's loading state
+    /// and the request latch.
+    #[test]
+    pub(super) fn a_directory_answer_becomes_the_suggestions() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        app.panels.channel_find_loading = true;
+        let mut small = channel_meta("10000000011@newsletter", backend::LiveChannelRole::Guest);
+        small.name = "Weekend Markets".to_owned();
+        small.followers = 958;
+        let mut big = channel_meta("10000000012@newsletter", backend::LiveChannelRole::Guest);
+        big.name = "Night Trains".to_owned();
+        big.followers = 27_410;
+        tx.send(BackendEvent::ChannelDirectoryListed { channels: vec![small, big] }).unwrap();
+        drain_all(&mut app, &ctx);
+        assert!(!app.panels.channel_find_loading, "the answer settles the loading state");
+        let suggestions = app.channel_suggestions();
+        assert_eq!(suggestions.len(), 2, "both directory channels are offered: {suggestions:?}");
+        assert_eq!(suggestions[0].name, "Night Trains", "ordered by follower count");
+        assert_eq!(suggestions[0].followers, 27_410, "the reported count is the shown count");
+        assert_eq!(suggestions[1].name, "Weekend Markets");
+        assert_eq!(suggestions[1].followers, 958);
+        let session = app.session.live.as_ref().unwrap();
+        assert!(!session.channel_directory_requested, "the answer clears the request latch");
+    }
+
+    /// A channel the account follows is never a suggestion,
+    /// even when the directory offers it: the metadata's
+    /// non-Guest role is the follow state of record, so no
+    /// Follow pill is drawn for a followed channel.
+    #[test]
+    pub(super) fn a_followed_channel_is_not_a_suggestion() {
+        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        tx.send(BackendEvent::ChannelsListed {
+            channels: vec![channel_meta(CHANNEL_JID, backend::LiveChannelRole::Follower)],
+        })
+        .unwrap();
+        tx.send(BackendEvent::ChannelDirectoryListed {
+            channels: vec![
+                channel_meta(CHANNEL_JID, backend::LiveChannelRole::Guest),
+                channel_meta("10000000012@newsletter", backend::LiveChannelRole::Guest),
+            ],
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        let suggestions = app.channel_suggestions();
+        assert_eq!(suggestions.len(), 1, "only the unfollowed channel is offered: {suggestions:?}");
+        assert_eq!(suggestions[0].jid, "10000000012@newsletter");
+    }
+
+    /// The panel's show asks for the directory once: the
+    /// latch holds while the answer is in flight, and the
+    /// failure releases it so a later show asks again.
+    #[test]
+    pub(super) fn the_panel_asks_for_the_directory_once_per_answer() {
+        let (mut app, tx, ctx, cmd_rx) = live_app();
+        app.channels_request_directory();
+        app.channels_request_directory();
+        let sent = sent_commands(&cmd_rx);
+        assert_eq!(
+            sent.iter().filter(|c| matches!(c, BackendCommand::FetchChannelDirectory)).count(),
+            1,
+            "one directory ask while the answer is in flight: {sent:?}"
+        );
+        tx.send(BackendEvent::ChannelDirectoryFailed {
+            message: "Loading the channel directory failed: connection lost".to_owned(),
+        })
+        .unwrap();
+        drain_all(&mut app, &ctx);
+        app.channels_request_directory();
+        let sent = sent_commands(&cmd_rx);
+        assert_eq!(
+            sent.iter().filter(|c| matches!(c, BackendCommand::FetchChannelDirectory)).count(),
+            1,
+            "the failure released the latch, so the next show asks again: {sent:?}"
         );
     }
 
