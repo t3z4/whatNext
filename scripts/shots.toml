@@ -536,6 +536,27 @@ args = ["--screen", "settings", "--help-page"]
 notes = "Settings with the Help and feedback page presented in the content area."
 
 [[scenario]]
+name = "settings-help-about"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "about"]
+notes = "Settings > Help and feedback on the About sub-page."
+
+[[scenario]]
+name = "settings-help-github"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "github"]
+notes = "Settings > Help and feedback on the whatNext project sub-page."
+
+[[scenario]]
+name = "settings-help-whatsapp"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "whatsapp"]
+notes = "Settings > Help and feedback on the WhatsApp help sub-page."
+
+[[scenario]]
 name = "privacy-last-seen"
 group = "settings"
 mode = "demo"
