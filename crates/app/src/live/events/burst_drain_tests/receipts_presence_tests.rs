@@ -514,6 +514,9 @@ pub(super) fn group_picture_events_invalidate_and_report() {
     .unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.session.live.as_ref().unwrap().avatar_bytes.contains_key(CHAT_JID));
+    // Isolate the change event's own notice effect: anything
+    // the setup drain left standing is not this event's voice.
+    app.shell.notice = None;
     tx.send(BackendEvent::GroupPictureChanged { chat_jid: CHAT_JID.to_owned() }).unwrap();
     drain_all(&mut app, &ctx);
     {
