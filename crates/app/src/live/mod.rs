@@ -26,7 +26,10 @@ mod restriction;
 mod session;
 mod zip;
 
-pub(crate) use actions::{dialpad_can_submit, dialpad_press, filter_new_chat_contacts};
+pub(crate) use actions::{
+    dialpad_can_submit, dialpad_press, filter_new_chat_contacts, new_contact_can_save,
+    split_international,
+};
 pub(crate) use business::{
     format_money, label_color, quick_reply_fragment, quick_reply_matches, quick_reply_matches_for,
     recent_sticker_suppressed,
@@ -120,7 +123,7 @@ pub(crate) fn unix_now_secs() -> u64 {
 }
 
 /// Where the link flow currently stands (drives the connect screen's
-/// status line and the account modal).
+/// status line and the account popup).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum LinkStatus {
     /// Backend started, nothing heard yet.

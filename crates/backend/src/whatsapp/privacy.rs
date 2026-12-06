@@ -31,6 +31,27 @@ pub(super) fn privacy_state_with_status(
     map
 }
 
+/// The app spelling of one status distribution mode. The
+/// wire values are the proto's StatusDistributionMode
+/// numbering: ALLOW_LIST 0, DENY_LIST 1, CONTACTS 2,
+/// CLOSE_FRIENDS 3, CUSTOM_LIST 4. Close friends is an
+/// editable list mode here, its membership in the record's
+/// flat `user_jid` list like the allow and deny lists'.
+/// CUSTOM_LIST still presents as the plain contacts
+/// audience: its membership lives in the record's custom
+/// lists, which this client does not offer an editor for,
+/// and the send path's recipient computation for it is the
+/// contacts fan-out the phone's own setting would produce
+/// for the contacts this client knows.
+pub(super) fn status_mode_spelling(mode: Option<i32>) -> &'static str {
+    match mode {
+        Some(1) => "except",
+        Some(0) => "share_with",
+        Some(3) => "close_friends",
+        _ => "contacts",
+    }
+}
+
 /// The status-audience keys of a PrivacyState map, built from
 /// the audience the client already retains locally: no fetch
 /// is involved, so this half can be emitted even when a fresh
@@ -41,22 +62,7 @@ pub(super) fn status_audience_map(
 ) -> std::collections::BTreeMap<String, String> {
     let mut map = std::collections::BTreeMap::new();
     if let Some(action) = client.status().audience() {
-        // The mode's wire values are the proto's
-        // StatusDistributionMode numbering: ALLOW_LIST 0,
-        // DENY_LIST 1, CONTACTS 2, CLOSE_FRIENDS 3,
-        // CUSTOM_LIST 4.
-        let mode = match action.mode.map(|m| m.to_i32()) {
-            Some(1) => "except",
-            Some(0) => "share_with",
-            // CONTACTS, and the list modes this client does not
-            // offer (close friends, custom lists), all present
-            // as the plain contacts audience: their extra lists
-            // are not editable here, and the send path's
-            // recipient computation for them is the contacts
-            // fan-out the phone's own setting would produce for
-            // the contacts this client knows.
-            _ => "contacts",
-        };
+        let mode = status_mode_spelling(action.mode.map(|m| m.to_i32()));
         map.insert("statusprivacy".to_owned(), mode.to_owned());
         let book = identities.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut seen = std::collections::HashSet::new();
@@ -518,6 +524,20 @@ mod tests {
     /// The read-back map carries the confirmed exception
     /// lists in `{category}_exceptions` keys alongside the
     /// category values, so the app can reconcile its mirror
+    /// The status mode spellings: every proto mode this
+    /// client edits maps to its own spelling, close friends
+    /// included; CONTACTS, CUSTOM_LIST (not editable here)
+    /// and an absent mode present as the contacts audience.
+    #[test]
+    fn status_mode_spelling_maps_the_proto_modes() {
+        assert_eq!(status_mode_spelling(Some(0)), "share_with");
+        assert_eq!(status_mode_spelling(Some(1)), "except");
+        assert_eq!(status_mode_spelling(Some(2)), "contacts");
+        assert_eq!(status_mode_spelling(Some(3)), "close_friends");
+        assert_eq!(status_mode_spelling(Some(4)), "contacts");
+        assert_eq!(status_mode_spelling(None), "contacts");
+    }
+
     /// after a rejected edit; a category the session never
     /// set a list for stays absent (unknown, not empty).
     #[test]

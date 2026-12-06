@@ -23,7 +23,7 @@ pub(super) fn status_privacy_setting(spelling: &str) -> whatsapp_rust::StatusPri
 /// `None` for a mode spelling the command does not carry.
 /// The write starts from the record the library already
 /// holds (`current`, the action synced from the phone) and
-/// changes only the mode and, for the two list modes, the
+/// changes only the mode and, for the list modes, the
 /// list itself in the record's `user_jid` field: a syncd
 /// `Set` replaces the record whole, so building a fresh
 /// action would erase the fields this command does not edit
@@ -34,7 +34,7 @@ pub(super) fn status_privacy_setting(spelling: &str) -> whatsapp_rust::StatusPri
 /// `regular_high`, schema `STATUS_PRIVACY` version 7, index
 /// `["status_privacy"]`, value field `statusPrivacy`, and the
 /// proto's mode numbering (ALLOW_LIST 0, DENY_LIST 1,
-/// CONTACTS 2), which the inbound path validates (a `Set` on
+/// CONTACTS 2, CLOSE_FRIENDS 3), which the inbound path validates (a `Set` on
 /// that index with a present mode) and persists whole.
 pub(super) fn status_privacy_write(
     current: Option<&wa::sync_action_value::StatusPrivacyAction>,
@@ -46,6 +46,7 @@ pub(super) fn status_privacy_write(
         "contacts" => Mode::CONTACTS,
         "except" => Mode::DENY_LIST,
         "share_with" => Mode::ALLOW_LIST,
+        "close_friends" => Mode::CLOSE_FRIENDS,
         _ => return None,
     };
     let mut action = current.cloned().unwrap_or_default();
@@ -215,6 +216,27 @@ mod tests {
         assert_eq!(fresh.user_jid, vec!["6282@s.whatsapp.net".to_owned()]);
         assert!(fresh.custom_lists.is_empty());
         assert!(status_privacy_write(Some(&current), "everyone", &[]).is_none());
+    }
+
+    /// Close friends is a list mode like the allow list:
+    /// the write sets mode CLOSE_FRIENDS (3) and replaces
+    /// the flat list, preserving the fields the editor does
+    /// not offer, exactly as the other list modes do.
+    #[test]
+    fn status_privacy_write_close_friends_sets_mode_and_list() {
+        let current = synced_status_privacy();
+        let written = status_privacy_write(
+            Some(&current),
+            "close_friends",
+            &["6282222222222@s.whatsapp.net".to_owned()],
+        )
+        .expect("close_friends is a known mode");
+        assert_eq!(written.mode.map(|m| m.to_i32()), Some(3), "CLOSE_FRIENDS");
+        assert_eq!(written.user_jid, vec!["6282222222222@s.whatsapp.net".to_owned()]);
+        assert_eq!(written.custom_lists, current.custom_lists);
+        assert_eq!(written.modes, current.modes);
+        assert_eq!(written.share_to_fb, Some(true));
+        assert_eq!(written.share_to_ig, Some(false));
     }
 
     /// The decode side of the round trip: a SyncActionData

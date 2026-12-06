@@ -293,10 +293,6 @@ pub(crate) struct PanelState {
     /// answer counts only when it echoes this query, so a
     /// response for a superseded lookup is ignored.
     pub(crate) channel_lookup_submitted: Option<String>,
-    /// The Channels panel's own inline message (a lookup or
-    /// follow outcome the panel states in place, where the
-    /// action was attempted, instead of a global banner).
-    pub(crate) channel_panel_notice: Option<String>,
     /// The "New channel" form is open.
     pub(crate) channel_create_open: bool,
     /// The "New channel" form's name field.
@@ -474,16 +470,30 @@ pub(crate) struct UpdatesState {
     /// does. Session-only, like the rest of this state.
     pub(crate) portrait_search_open: bool,
     pub(crate) portrait_search: String,
-    /// My status privacy audience mode: `contacts`, `except`
-    /// or `share_with`, adopted from the account's synced
-    /// status-privacy record (see `App::apply_privacy_state`)
-    /// and edited on the Privacy page. Defaults to `contacts`,
-    /// the protocol's own default audience.
+    /// My status privacy audience mode: `contacts`, `except`,
+    /// `share_with` or `close_friends`, adopted from the
+    /// account's synced status-privacy record (see
+    /// `App::apply_privacy_state`) and edited on the Status
+    /// privacy page. Defaults to `contacts`, the protocol's
+    /// own default audience.
     pub(crate) status_privacy_mode: String,
     /// The JID list the list modes of `status_privacy_mode`
     /// carry: the exceptions for `except`, the share list for
-    /// `share_with`.
+    /// `share_with`, the included people for `close_friends`.
     pub(crate) status_privacy_list: Vec<String>,
+    /// The Status privacy page is open inside the Status
+    /// panel (from the My Status row's Privacy pill or the
+    /// header kebab's Status privacy item): it replaces the
+    /// feed until backed out of, the panel's drill-in shape.
+    pub(crate) privacy_open: bool,
+    /// The audience list being edited in the Status privacy
+    /// page's contact picker: the mode spelling whose list
+    /// the picker edits, while the picker is open.
+    pub(crate) privacy_picker: Option<String>,
+    /// The picker's working selection: toggles land here and
+    /// reach the account record only when the picker is
+    /// confirmed, so backing out discards the edit.
+    pub(crate) privacy_picker_draft: Vec<String>,
     /// The status audience has been adopted from the account,
     /// or a fetch for it has been sent: the adoption trigger in
     /// `App::apply_privacy_state` asks at most once per

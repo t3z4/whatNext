@@ -31,9 +31,9 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--row-menu", "--reaction-picker", "--message-info", "--new-chat", "--new-contact", "--lock-prompt",
+    "--header-menu", "--labels-menu", "--row-menu", "--reaction-picker", "--message-info", "--new-chat", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm",
-    "--locked-open", "--error-notice", "--empty-communities", "--community",
+    "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
@@ -41,6 +41,7 @@ flags = [
     "--media-hub-select", "--picker", "--sticker-pack", "--stage", "--editor",
     "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--privacy-page",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
+    "--status-privacy-page", "--status-privacy-picker", "--tab",
 ]
 
 # Treatment sweep flags: restamp the surface treatment for one run.
@@ -202,6 +203,20 @@ args = ["--screen", "chats", "--new-contact"]
 notes = "The new-chat popup on its new-contact form step."
 
 [[scenario]]
+name = "group-participants"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-group"]
+notes = "The new-group flow on its participant picker step."
+
+[[scenario]]
+name = "group-info"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-group-info"]
+notes = "The new-group flow on its group-info step, one participant picked by the hook."
+
+[[scenario]]
 name = "lock-prompt"
 group = "chatlist"
 mode = "demo"
@@ -235,6 +250,14 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--error-notice"]
 notes = "A standing Error notice banner spanning the full window width, its own message shown in the banner."
+
+[[scenario]]
+name = "info-notice"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--info-notice"]
+settle_seconds = 2.5
+notes = "A fresh Info toast in the same banner column as the error banner (the one toast host). Settles fast on purpose: the toast expires after six seconds."
 
 [[scenario]]
 name = "channels"
@@ -277,6 +300,34 @@ group = "panels"
 mode = "demo"
 args = ["--screen", "updates"]
 notes = "The Updates (status) screen."
+
+[[scenario]]
+name = "status-privacy"
+group = "panels"
+mode = "fake"
+args = ["--screen", "updates", "--status-privacy-page", "except"]
+notes = "The Status panel's Status privacy page, opened from the Privacy pill, with the except audience selected and its count and Edit line."
+
+[[scenario]]
+name = "status-privacy-picker"
+group = "panels"
+mode = "fake"
+args = ["--screen", "updates", "--status-privacy-picker", "except"]
+notes = "The Status privacy contact picker for the except audience, against the fake backend's contacts."
+
+[[scenario]]
+name = "privacy-status-live"
+group = "settings"
+mode = "fake"
+args = ["--screen", "settings", "--tab", "privacy", "--privacy-page", "status", "--status-privacy-page", "except"]
+notes = "Settings > Privacy on the status sub-page against the fake backend, with the except audience selected: the page carries the radios, the live count and the Edit action, never the contact list itself."
+
+[[scenario]]
+name = "privacy-status-picker"
+group = "settings"
+mode = "fake"
+args = ["--screen", "settings", "--tab", "privacy", "--privacy-page", "status", "--status-privacy-picker", "except"]
+notes = "The status contact picker as a sub-page of Settings > Privacy > Status, against the fake backend's contacts."
 
 [[scenario]]
 name = "communities"
@@ -463,6 +514,13 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--sticker-pack"]
 notes = "The sticker pack view open on the first local pack (the bundled default pack the picker ensures)."
+
+[[scenario]]
+name = "stage-document"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_doc}"]
+notes = "The document preview screen the attach flow opens on a document pick: the file's card, name and size over the chat backdrop, the caption pill and the send disc. The rig generates the document (a fixed 24 KiB fixture named quarterly-report.pdf) into the shot's temp dir."
 
 [[scenario]]
 name = "stage-photo"

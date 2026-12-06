@@ -12,6 +12,7 @@
 "nav.archived" = "Archived"
 "nav.locked" = "Locked chats"
 "nav.settings" = "Settings"
+"nav.account" = "Account"
 "nav.calls" = "Calls"
 "nav.meta_ai" = "Meta AI"
 "nav.updates" = "Updates"
@@ -37,6 +38,7 @@
 "account.add_account" = "Add account"
 "account.quit" = "Quit"
 "account.connection" = "Connection"
+"account.manage_profiles" = "Manage profiles"
 "account.log_out_title" = "Log out?"
 "account.log_out_body" = "This computer will be unlinked from your WhatsApp account and its sign-in data will be deleted. The chats saved on this computer stay in the local archive, and you can link again at any time."
 

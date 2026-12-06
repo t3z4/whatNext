@@ -128,7 +128,8 @@ impl App {
                         "chat export",
                     ))
                 } else {
-                    None
+                    args.info_notice
+                        .then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
                 },
                 error_copied_at: None,
                 crash_report: core::crash::unseen_report(&backend::data_dir().join("crashes")),
@@ -226,6 +227,7 @@ impl App {
                     event_draft: None,
                     staged: Vec::new(),
                     staged_caption: String::new(),
+                    doc_preview: None,
                     location_draft: None,
                     reply_to: None,
                     comment_to: None,
@@ -330,8 +332,16 @@ impl App {
                     muted_expanded: false,
                     portrait_search_open: false,
                     portrait_search: String::new(),
-                    status_privacy_mode: "contacts".to_owned(),
+                    status_privacy_mode: args
+                        .status_privacy_picker
+                        .or(args.status_privacy_page)
+                        .unwrap_or("contacts")
+                        .to_owned(),
                     status_privacy_list: Vec::new(),
+                    privacy_open: args.status_privacy_page.is_some()
+                        || args.status_privacy_picker.is_some(),
+                    privacy_picker: args.status_privacy_picker.map(str::to_owned),
+                    privacy_picker_draft: Vec::new(),
                     status_privacy_synced: false,
                     viewer: None,
                     composer_open: false,
@@ -419,7 +429,6 @@ impl App {
                 channel_found: None,
                 channel_found_query: None,
                 channel_lookup_submitted: None,
-                channel_panel_notice: None,
                 channel_create_open: false,
                 channel_create_name: String::new(),
                 channel_create_desc: String::new(),
@@ -790,6 +799,15 @@ impl App {
             // staged photo.
             app.open_photo_editor(0);
         }
+        if args.new_group_info {
+            // QA hook: the group-info step is screenshotted
+            // with a participant picked (the state the flow
+            // reaches it in), so seed the draft with the
+            // picker's first contact.
+            if let Some(contact) = app.new_chat_contacts().into_iter().next() {
+                app.panels.groups.create_participants = vec![contact];
+            }
+        }
         // macOS delivers links as Apple Events outside any egui
         // pass: the handler wakes the app through this repaint
         // request, so the hidden-window pass drains a queued
@@ -942,6 +960,11 @@ impl App {
         }
         self.conversation.composer.draft =
             self.conversation.composer.chat_drafts.remove(&next).unwrap_or_default();
+        // Leaving the chat dismisses the document preview
+        // screen (WhatsApp leaves its preview the same way);
+        // the staged files themselves park and restore with
+        // the bundle below, back in the composer strip.
+        self.conversation.composer.doc_preview = None;
         // The attachments park as one bundle; a chat with
         // nothing attached leaves no entry behind.
         let parked = ParkedComposer {

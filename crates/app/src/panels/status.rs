@@ -264,12 +264,23 @@ impl App {
         let t = self.tokens();
         let now = self.status_now();
         self.prune_statuses();
+        // The Status privacy page and its contact picker
+        // replace the feed while they are open, the panel's
+        // drill-in shape.
+        if let Some(mode) = self.panels.updates.privacy_picker.clone() {
+            self.status_privacy_picker(ui, &mode);
+            return;
+        }
+        if self.panels.updates.privacy_open {
+            self.status_privacy_page(ui);
+            return;
+        }
         // Header: the shared panel treatment (destination
         // title at semibold 22), the kebab, and the outline
         // plus circle, the reference panel's construction. The
         // plus opens the native create menu (Photos & videos,
         // Text); the kebab carries Status privacy alone, which
-        // lives on the Settings privacy page.
+        // opens the panel's own Status privacy page.
         let mut header_composer = false;
         let mut header_media = false;
         let mut header_privacy = false;
@@ -315,13 +326,10 @@ impl App {
         });
         self.open_status_create(header_media, header_composer);
         if header_privacy {
-            // Status privacy lives on the Settings privacy
-            // page: land there, not on the Settings root.
-            self.shell.screen = crate::state::Screen::Settings;
-            self.settings.settings_tab = "Privacy & Security";
-            self.shell.settings_page_open = true;
-            self.shell.settings_dest_open = true;
-            self.shell.conversation_open = false;
+            // Status privacy opens as the panel's own page,
+            // over the feed, like the native client's drill
+            // from the Status screen.
+            self.panels.updates.privacy_open = true;
         }
         ui.add_space(SP_2);
         // The My Status row: my avatar with the add badge, the
@@ -454,12 +462,8 @@ impl App {
         }
         if open_privacy {
             // The pill takes the header kebab's Status privacy
-            // route: the Settings privacy page, not the root.
-            self.shell.screen = crate::state::Screen::Settings;
-            self.settings.settings_tab = "Privacy & Security";
-            self.shell.settings_page_open = true;
-            self.shell.settings_dest_open = true;
-            self.shell.conversation_open = false;
+            // route: the panel's own Status privacy page.
+            self.panels.updates.privacy_open = true;
         }
         ui.add_space(SP_3);
         // The feed, grouped by author. Recent holds the
@@ -1272,6 +1276,181 @@ impl App {
         self.panels.updates.status_viewers.retain(|id, _| surviving.contains(id.as_str()));
     }
 
+    /// The Status privacy page, drilled into the Status
+    /// panel from the My Status row's Privacy pill or the
+    /// header kebab's Status privacy item: the account's
+    /// status audience as four radio choices, modeled on
+    /// the reference client's status privacy screen.
+    /// Picking an audience writes the account's
+    /// status-privacy record through the backend at once,
+    /// like the Settings page's editor (the same mirror and
+    /// command); the selected list audience shows its live
+    /// size with an Edit action opening the contact picker.
+    /// What the record cannot carry is not offered: the
+    /// protocol's status-privacy record has no reshare
+    /// switch, so this page has no Allow sharing row, and
+    /// cross-posting stays with the account's Meta settings,
+    /// as on the reference screen.
+    fn status_privacy_page(&mut self, ui: &mut egui::Ui) {
+        let t = self.tokens();
+        let mut back = false;
+        ui.horizontal(|ui| {
+            if crate::widgets::icon_button(
+                ui,
+                t,
+                crate::icons::Icon::ChevronLeft,
+                28.0,
+                &crate::i18n::t("common.back"),
+                None,
+            )
+            .clicked()
+            {
+                back = true;
+            }
+            ui.label(
+                RichText::new(crate::i18n::t("updates.status_privacy"))
+                    .font(crate::theme::semibold(crate::theme::TEXT_TITLE)),
+            );
+        });
+        if back {
+            self.panels.updates.privacy_open = false;
+            return;
+        }
+        ui.add_space(SP_3);
+        ui.label(
+            RichText::new(crate::i18n::t("privacy.status_privacy_caption"))
+                .size(14.0)
+                .color(rgb(t.text_secondary)),
+        );
+        ui.add_space(SP_2);
+        let current_mode = self.panels.updates.status_privacy_mode.clone();
+        let current_list = self.panels.updates.status_privacy_list.clone();
+        let mut change: Option<(String, Vec<String>)> = None;
+        let mut open_picker = false;
+        for (value, key) in [
+            ("contacts", "privacy.status_contacts"),
+            ("except", "privacy.status_except"),
+            ("share_with", "privacy.status_share_with"),
+            ("close_friends", "privacy.status_close_friends"),
+        ] {
+            let label = crate::i18n::t(key);
+            if crate::widgets::radio_row(ui, t, current_mode == value, None, &label, "") {
+                change = Some((value.to_owned(), current_list.clone()));
+            }
+            if current_mode == value && value != "contacts" {
+                // The selected list audience's live size and
+                // its Edit action: the reference screen's
+                // count-and-edit line under the choice.
+                ui.horizontal(|ui| {
+                    ui.add_space(34.0);
+                    ui.label(
+                        RichText::new(self.status_audience_label())
+                            .size(13.0)
+                            .color(rgb(t.text_secondary)),
+                    );
+                    ui.add_space(SP_2);
+                    if crate::widgets::button(
+                        ui,
+                        t,
+                        &crate::i18n::t("common.edit"),
+                        crate::widgets::Btn::Secondary,
+                    )
+                    .clicked()
+                    {
+                        open_picker = true;
+                    }
+                });
+                ui.add_space(SP_1);
+            }
+        }
+        if let Some((mode, jids)) = change {
+            self.set_status_privacy(&mode, jids);
+        }
+        if open_picker {
+            self.panels.updates.privacy_picker_draft =
+                self.panels.updates.status_privacy_list.clone();
+            self.panels.updates.privacy_picker = Some(current_mode);
+        }
+    }
+
+    /// The Status privacy contact picker: the checkbox list
+    /// for one list audience, edited as a draft and written
+    /// to the account record only on confirm, so backing
+    /// out discards the edit. It is a sub-page of its own
+    /// (opened by the Edit action on the Status privacy
+    /// page in the Status panel, or on the Settings status
+    /// page, which hosts it the same way), never an inline
+    /// checklist on the page that names the audience. The
+    /// choices are the people the Settings editor offers
+    /// (see `App::privacy_contact_options`: DM partners plus
+    /// saved contacts).
+    pub(crate) fn status_privacy_picker(&mut self, ui: &mut egui::Ui, mode: &str) {
+        let t = self.tokens();
+        let title = match mode {
+            "except" => crate::i18n::t("privacy.status_except"),
+            "share_with" => crate::i18n::t("privacy.status_share_with"),
+            _ => crate::i18n::t("privacy.status_close_friends"),
+        };
+        let mut back = false;
+        let mut done = false;
+        ui.horizontal(|ui| {
+            if crate::widgets::icon_button(
+                ui,
+                t,
+                crate::icons::Icon::ChevronLeft,
+                28.0,
+                &crate::i18n::t("common.back"),
+                None,
+            )
+            .clicked()
+            {
+                back = true;
+            }
+            ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_TITLE)));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if crate::widgets::icon_button(
+                    ui,
+                    t,
+                    crate::icons::Icon::Check,
+                    28.0,
+                    &crate::i18n::t("common.done"),
+                    None,
+                )
+                .clicked()
+                {
+                    done = true;
+                }
+            });
+        });
+        if back {
+            self.panels.updates.privacy_picker = None;
+            self.panels.updates.privacy_picker_draft.clear();
+            return;
+        }
+        if done {
+            let draft = std::mem::take(&mut self.panels.updates.privacy_picker_draft);
+            self.panels.updates.privacy_picker = None;
+            self.set_status_privacy(mode, draft);
+            return;
+        }
+        ui.add_space(SP_3);
+        let contacts = self.privacy_contact_options();
+        if contacts.is_empty() {
+            crate::widgets::empty_state(ui, t, &crate::i18n::t("updates.privacy_no_contacts"));
+            return;
+        }
+        for (jid, name) in &contacts {
+            let checked = self.panels.updates.privacy_picker_draft.contains(jid);
+            if crate::widgets::checkbox_row(ui, t, checked, name) {
+                if checked {
+                    self.panels.updates.privacy_picker_draft.retain(|j| j != jid);
+                } else {
+                    self.panels.updates.privacy_picker_draft.push(jid.clone());
+                }
+            }
+        }
+    }
+
     /// Opens the viewer on one author's run. `author` is the
     /// feed author's JID; `mine` opens my own run instead.
     pub(crate) fn open_status_viewer(&mut self, author: Option<String>, mine: bool, index: usize) {
@@ -1324,7 +1503,9 @@ impl App {
 fn status_audience(contacts: &[String], mode: &str, list: &[String]) -> Vec<String> {
     match mode {
         "except" => contacts.iter().filter(|j| !list.contains(j)).cloned().collect(),
-        "share_with" => {
+        // Close friends is an inclusion list like the share
+        // list: exactly the named people, nobody else.
+        "share_with" | "close_friends" => {
             let mut out: Vec<String> = Vec::new();
             for jid in list {
                 if !out.contains(jid) {
@@ -1537,10 +1718,10 @@ impl App {
 
     /// A text post landed (the backend's `StatusPosted`, or a
     /// demo-mode local post): the post joins My Status under
-    /// its protocol ID, the composer closes, and the notice
-    /// line confirms it, the app's existing feedback pattern
-    /// for a completed action. The matching `StatusReceived`
-    /// echo, when it lands, replaces this entry by ID.
+    /// its protocol ID and the composer closes; the post
+    /// appearing in My Status is the whole confirmation. The
+    /// matching `StatusReceived` echo, when it lands, replaces
+    /// this entry by ID.
     pub(crate) fn apply_status_posted(&mut self, text: String, message_id: String) {
         // The post's own audience, recorded for its revoke.
         self.panels
@@ -1572,7 +1753,6 @@ impl App {
         self.panels.updates.draft.clear();
         self.panels.updates.staged = None;
         self.panels.updates.error = None;
-        self.shell.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
     }
 
     /// A media post landed (the backend's
@@ -1593,7 +1773,6 @@ impl App {
         self.panels.updates.draft.clear();
         self.panels.updates.staged = None;
         self.panels.updates.error = None;
-        self.shell.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
     }
 
     /// A live status post failed (the backend's
@@ -1617,8 +1796,9 @@ impl App {
     }
 
     /// A delete of one of my statuses landed (the backend's
-    /// `StatusDeleted`): the post leaves My Status, the
-    /// viewer's run follows, and the notice confirms it.
+    /// `StatusDeleted`): the post leaves My Status and the
+    /// viewer's run follows; the disappearance is the whole
+    /// confirmation.
     pub(crate) fn apply_status_deleted(&mut self, message_id: &str) {
         self.panels.updates.post_audiences.remove(message_id);
         self.panels.updates.mine.retain(|e| e.status.id != message_id);
@@ -1627,7 +1807,6 @@ impl App {
             viewer.deleting = false;
             viewer.error = None;
         }
-        self.shell.notice = Some(Notice::info(crate::i18n::t("updates.deleted")));
     }
 
     /// A delete failed (the backend's `StatusDeleteFailed`):
@@ -1850,7 +2029,6 @@ impl App {
         self.panels.updates.posting = false;
         self.panels.updates.composer_open = false;
         self.panels.updates.draft.clear();
-        self.shell.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
     }
 
     /// The account's status contacts: the saved contacts the
@@ -1878,7 +2056,8 @@ impl App {
     /// The audience of a status post under the current status
     /// privacy setting: every status contact for `contacts`,
     /// the contacts minus the exception list for `except`, and
-    /// exactly the share list for `share_with`. The base set
+    /// exactly the named list for `share_with` and
+    /// `close_friends`. The base set
     /// is the saved contacts the backend surfaces from its
     /// identity book (see [`Self::status_contact_jids`]); a
     /// contact the phone has not synced into the book yet is
@@ -1924,11 +2103,14 @@ impl App {
 
     /// The post commands' privacy spelling for the current
     /// status privacy mode (the library's `status_setting`
-    /// spellings).
+    /// spellings). The library's per-post setting has no
+    /// close-friends value: the allow list is its faithful
+    /// form, because `status_recipients` already computes
+    /// exactly the close-friends list as the audience.
     fn status_post_privacy(&self) -> String {
         match self.panels.updates.status_privacy_mode.as_str() {
             "except" => "denylist".to_owned(),
-            "share_with" => "allowlist".to_owned(),
+            "share_with" | "close_friends" => "allowlist".to_owned(),
             _ => "contacts".to_owned(),
         }
     }
@@ -2116,12 +2298,6 @@ impl App {
         if let Some(viewer) = &mut self.panels.updates.viewer {
             viewer.reply.clear();
             viewer.error = None;
-        }
-        if dispatched {
-            // The success words only when the command
-            // actually left; on a dispatch failure the
-            // error notice stands.
-            self.shell.notice = Some(Notice::info(crate::i18n::t("updates.reply_sent")));
         }
     }
 
@@ -3281,6 +3457,15 @@ mod tests {
             ),
             ["c@s.whatsapp.net".to_owned()],
             "the share list is the audience, duplicates dropped"
+        );
+        assert_eq!(
+            status_audience(
+                &contacts,
+                "close_friends",
+                &["b@s.whatsapp.net".to_owned(), "b@s.whatsapp.net".to_owned()],
+            ),
+            ["b@s.whatsapp.net".to_owned()],
+            "close friends is an inclusion list: exactly the named people"
         );
         assert_eq!(
             status_audience(&contacts, "unknown-mode", &[]),

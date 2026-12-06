@@ -5,12 +5,12 @@
 
 # ---- common actions ----
 "common.cancel" = "Batal"
+"common.done" = "Selesai"
 "common.ok" = "OKE"
 "common.edit" = "Edit"
 "common.close" = "Tutup"
 "common.save" = "Simpan"
 "common.remove" = "Hapus"
-"common.message" = "Pesan"
 "common.mute" = "Senyapkan"
 "common.unmute" = "Bunyikan"
 "common.unblock" = "Buka blokir"
@@ -27,9 +27,7 @@
 "notice.retry" = "Coba lagi"
 "notice.report_sent" = "Dilaporkan. Terima kasih telah memberi tahu kami tentang"
 "notice.resyncing_app_state" = "Menyinkronkan ulang data akun\u2026"
-"notice.app_state_resynced" = "Data akun sudah disegarkan dari server."
 "notice.group_created" = "Grup dibuat."
-"notice.contact_removed" = "Kontak dihapus."
 "notice.creating_poll" = "Membuat polling…"
 "notice.sending_contact" = "Mengirim kontak…"
 "notice.send_failed_timeout" = "Pengiriman gagal: terlalu lama. Periksa koneksi dan coba lagi."

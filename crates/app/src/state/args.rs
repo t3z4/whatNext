@@ -187,15 +187,34 @@ pub(crate) struct Args {
     /// QA hook (--privacy-page <key>): open Settings >
     /// Privacy on one of its sub-pages (screenshots).
     pub(crate) privacy_page: Option<&'static str>,
+    /// QA hook (--status-privacy-page <mode>): open the
+    /// Status panel's Status privacy page with the named
+    /// audience mode seeded (screenshots).
+    pub(crate) status_privacy_page: Option<&'static str>,
+    /// QA hook (--status-privacy-picker <mode>): open the
+    /// Status privacy page's contact picker for the named
+    /// list audience (screenshots).
+    pub(crate) status_privacy_picker: Option<&'static str>,
     /// QA hook (--new-chat): open the unified new-chat popup
     /// on its contact picker step (screenshots).
     pub(crate) new_chat_open: bool,
     /// QA hook (--new-contact): open the unified new-chat
     /// popup on its new-contact form step (screenshots).
     pub(crate) new_contact_form: bool,
+    /// QA hook (--new-group): open the unified new-chat popup
+    /// on the new-group flow's participant picker step
+    /// (screenshots).
+    pub(crate) new_group: bool,
+    /// QA hook (--new-group-info): open the new-group flow on
+    /// its group-info step with one participant picked
+    /// (screenshots).
+    pub(crate) new_group_info: bool,
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
     pub(crate) error_notice: bool,
+    /// QA hook (--info-notice): seed a fresh Info toast
+    /// (screenshots of the unified toast in the banner column).
+    pub(crate) info_notice: bool,
     /// QA hook (--confirm delete|clear|report): park that
     /// confirmation dialog over the selected chat at startup
     /// (screenshots of the shared confirmation chrome: delete
@@ -281,9 +300,14 @@ impl Args {
             blocked_page: false,
             help_page: false,
             privacy_page: None,
+            status_privacy_page: None,
+            status_privacy_picker: None,
             new_chat_open: false,
             new_contact_form: false,
+            new_group: false,
+            new_group_info: false,
             error_notice: false,
+            info_notice: false,
             confirm: None,
             empty_communities: false,
             deep_link: None,
@@ -353,6 +377,16 @@ impl Args {
                         i += 1;
                     }
                 }
+                "--tab" => {
+                    // The settings tab seed is read from the
+                    // raw argv by the shell state constructor
+                    // (it also arms the settings drill). The
+                    // arm exists so the flag is a declared
+                    // parser flag; it only consumes the value.
+                    if argv.get(i + 1).is_some() {
+                        i += 1;
+                    }
+                }
                 "--calls-filter" => {
                     if let Some(v) = argv.get(i + 1) {
                         args.calls_missed = v == "missed";
@@ -392,14 +426,51 @@ impl Args {
                         };
                     }
                 }
+                "--status-privacy-page" => {
+                    // QA hook: open the Status panel's Status
+                    // privacy page with the named audience
+                    // mode seeded (screenshots). Unknown keys
+                    // are ignored, like every QA hook.
+                    if let Some(v) = argv.get(i + 1) {
+                        args.status_privacy_page = match v.as_str() {
+                            "contacts" => Some("contacts"),
+                            "except" => Some("except"),
+                            "share_with" => Some("share_with"),
+                            "close_friends" => Some("close_friends"),
+                            _ => None,
+                        };
+                    }
+                }
+                "--status-privacy-picker" => {
+                    // QA hook: open the Status privacy page's
+                    // contact picker for the named list
+                    // audience (screenshots).
+                    if let Some(v) = argv.get(i + 1) {
+                        args.status_privacy_picker = match v.as_str() {
+                            "except" => Some("except"),
+                            "share_with" => Some("share_with"),
+                            "close_friends" => Some("close_friends"),
+                            _ => None,
+                        };
+                    }
+                }
                 "--new-chat" => {
                     args.new_chat_open = true;
                 }
                 "--new-contact" => {
                     args.new_contact_form = true;
                 }
+                "--new-group" => {
+                    args.new_group = true;
+                }
+                "--new-group-info" => {
+                    args.new_group_info = true;
+                }
                 "--error-notice" => {
                     args.error_notice = true;
+                }
+                "--info-notice" => {
+                    args.info_notice = true;
                 }
                 "--confirm" => {
                     if let Some(v) = argv.get(i + 1) {
