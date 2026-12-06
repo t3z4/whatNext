@@ -95,8 +95,10 @@ pub(crate) fn register_created_community(app: &mut App, jid: &str, name: &str) {
     if let Some(picture) = pending.picture {
         app.set_group_picture(chat_id, Some(picture));
     }
-    app.shell.notice =
-        Some(Notice::info(crate::i18n::tf("community.created_notice", "name", name)));
+    // No success toast: the new community is itself the
+    // visible result in the panel. The Busy card the create
+    // posted just clears.
+    app.clear_busy_notice();
 }
 
 /// The create form's photo step: the picked picture
@@ -211,8 +213,6 @@ pub(crate) fn do_create_community(app: &mut App) -> bool {
         .unwrap_or(0)
         + 1;
     add_session_community(app, name.clone(), announcement_chat_id, description);
-    app.shell.notice =
-        Some(Notice::info(crate::i18n::tf("community.created_notice", "name", &name)));
     true
 }
 

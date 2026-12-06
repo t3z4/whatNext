@@ -109,8 +109,9 @@ pub(super) fn apply_blocklist(app: &mut App, jids: Vec<String>) {
     app.session.blocked_chats = jids.iter().map(|j| jid_id(j)).collect();
     app.persist_blocked_chats();
     // A pending toggle this list confirms is settled
-    // here, and only here does its success get
-    // announced: at click time nothing was claimed.
+    // here: at click time nothing was claimed, and the
+    // adopted set showing the new state is the whole
+    // announcement (no success toast in either mode).
     let confirmed: Vec<u64> = app
         .conversation
         .pending_blocks
@@ -127,10 +128,5 @@ pub(super) fn apply_blocklist(app: &mut App, jids: Vec<String>) {
         .collect();
     for chat_id in confirmed {
         app.conversation.pending_blocks.remove(&chat_id);
-        app.shell.notice = Some(Notice::info(if app.session.blocked_chats.contains(&chat_id) {
-            "Contact blocked.".to_owned()
-        } else {
-            "Contact unblocked.".to_owned()
-        }));
     }
 }

@@ -208,7 +208,6 @@ impl App {
                 self.conversation.conversation.push(copy);
             }
         }
-        self.shell.notice = Some(Notice::info("Message forwarded.".to_owned()));
     }
 
     /// Applies the --media-hub QA hooks (state/mod.rs calls

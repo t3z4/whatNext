@@ -33,12 +33,11 @@ if ($Stage -eq "Package") {
     New-Item -ItemType Directory -Force dist, setup | Out-Null
     Copy-Item target/release/whatNext.exe dist/whatNext-windows-x86_64.exe
     Copy-Item target/release/whatNext.exe setup/whatNext.exe
-    # Ship the dictionary notice and license texts with the
-    # binary: next to the raw exe in dist, and staged for the
-    # installer (see the .iss [Files] entries).
-    New-Item -ItemType Directory -Force dist/dict-licenses, setup/dict-licenses | Out-Null
+    # Stage the dictionary notice and license texts for the
+    # installer (see the .iss [Files] entries): they ship
+    # inside the installer, not as loose files in dist.
+    New-Item -ItemType Directory -Force setup/dict-licenses | Out-Null
     foreach ($f in "NOTICE.md", "README-en_US.txt", "LICENSE-id_ID") {
-        Copy-Item "crates/app/assets/dicts/$f" "dist/dict-licenses/$f"
         Copy-Item "crates/app/assets/dicts/$f" "setup/dict-licenses/$f"
     }
     Copy-Item packaging/windows/whatNext.ico setup/whatNext.ico

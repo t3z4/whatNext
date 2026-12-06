@@ -136,12 +136,13 @@ fi
 # --- stage -------------------------------------------------------
 
 rm -rf "$out"
-mkdir -p "$out/release/dict-licenses"
+mkdir -p "$out/release"
 install -m 0755 "$binary" "$out/release/$host_asset"
 cp install.sh "$out/release/install.sh"
-for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
-    install -m 0644 "crates/app/assets/dicts/$f" "$out/release/dict-licenses/$f"
-done
+# The dictionary license texts are not staged: they are not
+# release assets. They ship inside the packages (the .deb and
+# RPM license directories, the Windows installer, and the
+# .app bundle Resources).
 if [ "$do_package" -eq 1 ]; then
     cp dist/whatNext-linux-x86_64.rpm "$out/release/"
     cp "dist/whatnext_${version}_amd64.deb" "$out/release/"

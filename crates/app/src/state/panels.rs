@@ -297,10 +297,6 @@ pub(crate) struct PanelState {
     /// answer counts only when it echoes this query, so a
     /// response for a superseded lookup is ignored.
     pub(crate) channel_lookup_submitted: Option<String>,
-    /// The Channels panel's own inline message (a lookup or
-    /// follow outcome the panel states in place, where the
-    /// action was attempted, instead of a global banner).
-    pub(crate) channel_panel_notice: Option<String>,
     /// The "New channel" form is open.
     pub(crate) channel_create_open: bool,
     /// The "New channel" form's name field.

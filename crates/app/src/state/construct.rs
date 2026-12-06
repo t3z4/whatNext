@@ -44,6 +44,16 @@ impl App {
             chats.iter().find(|c| c.id == 1).map_or(0, |c| c.unread),
             &conversation,
         );
+        // The --tab QA hook names the settings page a
+        // screenshot or test run lands on. Keyboard shortcuts
+        // is not a page: its hook opens the shortcuts dialog
+        // over the settings landing instead of naming a tab.
+        let tab_arg = std::env::args()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .find(|w| w[0] == "--tab")
+            .map(|w| w[1].clone());
+        let tab_opens_shortcuts = tab_arg.as_deref() == Some("shortcuts");
         let mut app = Self {
             settings: SettingsState {
                 settings_search: args.settings_search.clone().unwrap_or_default(),
@@ -58,17 +68,10 @@ impl App {
                 spell_names_chat: None,
                 replace_emoticons: true,
                 animated_autoplay: true,
-                settings_tab: match std::env::args()
-                    .collect::<Vec<_>>()
-                    .windows(2)
-                    .find(|w| w[0] == "--tab")
-                    .map(|w| w[1].as_str())
-                {
+                settings_tab: match tab_arg.as_deref() {
                     Some("chats") => "Chats",
                     Some("notifications") => "Notifications",
                     Some("privacy") => "Privacy & Security",
-                    Some("shortcuts") => "Shortcuts",
-                    Some("account") => "Account",
                     Some("help") => "Help",
                     Some("about") => "About",
                     // The Appearance page is gone; its tab
@@ -108,11 +111,11 @@ impl App {
                 portrait: false,
                 conversation_open: false,
                 settings_page_open: false,
-                settings_dest_open: std::env::args().any(|a| a == "--tab")
+                settings_dest_open: (std::env::args().any(|a| a == "--tab")
+                    && !tab_opens_shortcuts)
                     || args.settings_search.is_some(),
                 settings_painted_frame: None,
-                shortcuts_open: false,
-                shortcuts_page_seen: false,
+                shortcuts_open: tab_opens_shortcuts,
                 theme_dialog_open: false,
                 theme_dialog_pick: args.theme,
                 account_menu_open: args.account_menu,
@@ -125,7 +128,8 @@ impl App {
                         "chat export",
                     ))
                 } else {
-                    None
+                    args.info_notice
+                        .then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
                 },
                 error_copied_at: None,
                 crash_report: core::crash::unseen_report(&backend::data_dir().join("crashes")),
@@ -223,6 +227,7 @@ impl App {
                     event_draft: None,
                     staged: Vec::new(),
                     staged_caption: String::new(),
+                    doc_preview: None,
                     location_draft: None,
                     reply_to: None,
                     comment_to: None,
@@ -425,7 +430,6 @@ impl App {
                 channel_found: None,
                 channel_found_query: None,
                 channel_lookup_submitted: None,
-                channel_panel_notice: None,
                 channel_create_open: false,
                 channel_create_name: String::new(),
                 channel_create_desc: String::new(),
@@ -513,7 +517,6 @@ impl App {
                 own_presence_sent: None,
                 contact_about: std::collections::HashMap::new(),
                 contact_about_requested: std::collections::HashSet::new(),
-                contact_about_bulk_requested: std::collections::HashSet::new(),
                 contact_info: std::collections::HashMap::new(),
                 contact_info_requested: std::collections::HashSet::new(),
                 username_lookup_in_flight: None,
@@ -741,6 +744,14 @@ impl App {
                 app.conversation.reaction_picker_id = Some(msg.id);
             }
         }
+        if args.message_menu {
+            // QA hook: stage the message context menu open
+            // on the open conversation's last message (the
+            // rig cannot right-click a bubble).
+            if let Some(msg) = app.conversation.conversation.last() {
+                app.conversation.bubble_menu = Some(msg.id);
+            }
+        }
         if args.message_info {
             // QA hook: open the message-info dock on the open
             // conversation's last own message (the only kind
@@ -795,6 +806,15 @@ impl App {
             // QA hook: open the photo editor on the first
             // staged photo.
             app.open_photo_editor(0);
+        }
+        if args.new_group_info {
+            // QA hook: the group-info step is screenshotted
+            // with a participant picked (the state the flow
+            // reaches it in), so seed the draft with the
+            // picker's first contact.
+            if let Some(contact) = app.new_chat_contacts().into_iter().next() {
+                app.panels.groups.create_participants = vec![contact];
+            }
         }
         // macOS delivers links as Apple Events outside any egui
         // pass: the handler wakes the app through this repaint
@@ -948,6 +968,11 @@ impl App {
         }
         self.conversation.composer.draft =
             self.conversation.composer.chat_drafts.remove(&next).unwrap_or_default();
+        // Leaving the chat dismisses the document preview
+        // screen (WhatsApp leaves its preview the same way);
+        // the staged files themselves park and restore with
+        // the bundle below, back in the composer strip.
+        self.conversation.composer.doc_preview = None;
         // The attachments park as one bundle; a chat with
         // nothing attached leaves no entry behind.
         let parked = ParkedComposer {

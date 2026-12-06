@@ -1284,14 +1284,13 @@ impl App {
                 self.cancel_event(chat_id, msg_id);
             }
             Some(UiConfirm::DeleteStickerPack { dir, .. }) => {
-                // The result is spoken either way: a pack
-                // that failed to delete stays listed, and
-                // the user hears why instead of watching a
-                // button silently do nothing.
+                // A pack that failed to delete stays listed,
+                // and the user hears why instead of watching a
+                // button silently do nothing; a pack that
+                // deleted is its own announcement (it leaves
+                // the list), so only the failure is spoken.
                 match stickers::delete_pack(&dir) {
                     Ok(()) => {
-                        self.shell.notice =
-                            Some(Notice::info(crate::i18n::t("stickers.pack_deleted")));
                         self.refresh_sticker_packs();
                     }
                     Err(e) => {
@@ -1645,7 +1644,6 @@ impl App {
                 messages: Vec::new(),
             },
         );
-        self.shell.notice = Some(Notice::info(format!("Group \"{name}\" created (demo).")));
         true
     }
 }

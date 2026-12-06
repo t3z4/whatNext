@@ -47,8 +47,9 @@ pub(super) fn open_my_profile_requests_a_fresh_read_back() {
 
 /// A save sends exactly the changed fields, marks the save
 /// in flight, and resolves when the backend's re-read lands:
-/// the phase clears, the saved notice shows, and the buffers
-/// adopt the re-read values.
+/// the phase clears, the buffers adopt the re-read values,
+/// and no toast speaks (the editor showing the saved values
+/// is the confirmation).
 #[test]
 pub(super) fn own_profile_save_sends_changed_fields_and_resolves_on_the_read_back() {
     let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
@@ -72,7 +73,7 @@ pub(super) fn own_profile_save_sends_changed_fields_and_resolves_on_the_read_bac
     drain_all(&mut app, &ctx);
     assert_eq!(app.panels.my_profile.save_phase, crate::profile::SavePhase::Idle);
     assert_eq!(app.panels.my_profile.name, "New Name");
-    assert_eq!(app.notice_str(), Some(crate::i18n::t("profile.my_saved").as_str()));
+    assert!(app.shell.notice.is_none(), "a settled save needs no toast");
 }
 
 /// A profile save whose dispatch fails must

@@ -749,7 +749,7 @@ impl App {
             } else {
                 "updates.mute"
             });
-            if ui.button(label).clicked() {
+            if crate::widgets::menu_item_text(ui, t, &label).clicked() {
                 action = FeedRowAction::ToggleMute;
                 ui.close();
             }
@@ -1110,7 +1110,7 @@ impl App {
         let mut action = FeedRowAction::None;
         lrow.response.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
-            if ui.button(label).clicked() {
+            if crate::widgets::menu_item_text(ui, t, &label).clicked() {
                 action = FeedRowAction::ToggleMute;
                 ui.close();
             }
@@ -1718,10 +1718,10 @@ impl App {
 
     /// A text post landed (the backend's `StatusPosted`, or a
     /// demo-mode local post): the post joins My Status under
-    /// its protocol ID, the composer closes, and the notice
-    /// line confirms it, the app's existing feedback pattern
-    /// for a completed action. The matching `StatusReceived`
-    /// echo, when it lands, replaces this entry by ID.
+    /// its protocol ID and the composer closes; the post
+    /// appearing in My Status is the whole confirmation. The
+    /// matching `StatusReceived` echo, when it lands, replaces
+    /// this entry by ID.
     pub(crate) fn apply_status_posted(&mut self, text: String, message_id: String) {
         // The post's own audience, recorded for its revoke.
         self.panels
@@ -1753,7 +1753,6 @@ impl App {
         self.panels.updates.draft.clear();
         self.panels.updates.staged = None;
         self.panels.updates.error = None;
-        self.shell.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
     }
 
     /// A media post landed (the backend's
@@ -1774,7 +1773,6 @@ impl App {
         self.panels.updates.draft.clear();
         self.panels.updates.staged = None;
         self.panels.updates.error = None;
-        self.shell.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
     }
 
     /// A live status post failed (the backend's
@@ -1798,8 +1796,9 @@ impl App {
     }
 
     /// A delete of one of my statuses landed (the backend's
-    /// `StatusDeleted`): the post leaves My Status, the
-    /// viewer's run follows, and the notice confirms it.
+    /// `StatusDeleted`): the post leaves My Status and the
+    /// viewer's run follows; the disappearance is the whole
+    /// confirmation.
     pub(crate) fn apply_status_deleted(&mut self, message_id: &str) {
         self.panels.updates.post_audiences.remove(message_id);
         self.panels.updates.mine.retain(|e| e.status.id != message_id);
@@ -1808,7 +1807,6 @@ impl App {
             viewer.deleting = false;
             viewer.error = None;
         }
-        self.shell.notice = Some(Notice::info(crate::i18n::t("updates.deleted")));
     }
 
     /// A delete failed (the backend's `StatusDeleteFailed`):
@@ -2031,7 +2029,6 @@ impl App {
         self.panels.updates.posting = false;
         self.panels.updates.composer_open = false;
         self.panels.updates.draft.clear();
-        self.shell.notice = Some(Notice::info(crate::i18n::t("updates.posted")));
     }
 
     /// The account's status contacts: the saved contacts the
@@ -2301,12 +2298,6 @@ impl App {
         if let Some(viewer) = &mut self.panels.updates.viewer {
             viewer.reply.clear();
             viewer.error = None;
-        }
-        if dispatched {
-            // The success words only when the command
-            // actually left; on a dispatch failure the
-            // error notice stands.
-            self.shell.notice = Some(Notice::info(crate::i18n::t("updates.reply_sent")));
         }
     }
 

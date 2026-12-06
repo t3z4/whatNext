@@ -1103,8 +1103,12 @@ impl crate::state::App {
         self.panels.new_chat.phone.clear();
         self.panels.new_chat.clear_lookup_state();
         self.panels.new_chat.first_name.clear();
-        self.panels.new_chat.surname.clear();
-        self.panels.new_chat.also_save = true;
+        self.panels.new_chat.last_name.clear();
+        self.panels.new_chat.sync_to_phone = true;
+        self.panels.new_chat.form_country_iso.clear();
+        self.panels.new_chat.form_phone.clear();
+        self.panels.new_chat.form_dirty = false;
+        self.panels.new_chat.country_search.clear();
         self.panels.new_chat.saving = None;
         self.panels.new_chat.save_error = None;
     }
@@ -1255,44 +1259,41 @@ impl crate::state::App {
         out
     }
 
-    /// Asks the backend (once per contact per session) for
-    /// the picker contacts' About texts, in one bulk fetch:
-    /// the native picker rows carry the person's About as
-    /// their second line, and the data exists only behind
-    /// the user-info query. The marks ride the picker's own
-    /// bulk set, never the profile panel's: a failed bulk
-    /// fetch must not spend the dock's fetch-once mark for
-    /// the session. A contact the dock already asked about
-    /// is skipped too: its single answer fills the same
-    /// cache the rows read. A dispatch that never left
-    /// releases its bulk marks, like the dock's own
-    /// dispatch does. Called from the pickers' draw, the
-    /// verified-badge precedent.
-    pub(crate) fn ensure_picker_abouts(&mut self) {
+    /// Asks the backend for the About text of each picker
+    /// contact being shown, one single-contact fetch per
+    /// person: the native picker rows carry the person's
+    /// About as their second line, and the data exists only
+    /// behind the user-info query. The pickers pass the
+    /// contacts they are about to paint (their filtered
+    /// list), so a contact is only ever asked about when
+    /// its row is actually shown, never the whole address
+    /// book up front in one bulk fetch. Each ask rides the
+    /// session's shared fetch-once set, the profile dock's
+    /// own: the single answer fills the one cache both
+    /// surfaces read, a contact already answered or already
+    /// in flight is skipped, and a dispatch that never left
+    /// releases its mark, like the dock's own dispatch does.
+    /// Called from the pickers' draw, the verified-badge
+    /// precedent.
+    pub(crate) fn ensure_picker_abouts(&mut self, contacts: &[crate::state::NewChatContact]) {
         if !self.session.live_mode {
             return;
         }
-        let mut missing: Vec<String> = Vec::new();
-        for contact in self.new_chat_contacts() {
+        for contact in contacts {
             if contact.jid.is_empty()
                 || !contact.about.is_empty()
-                || self.session.contact_about_requested.contains(&contact.jid)
+                || self.session.contact_about.contains_key(&contact.jid)
             {
                 continue;
             }
-            if self.session.contact_about_bulk_requested.insert(contact.jid.clone()) {
-                missing.push(contact.jid);
+            if !self.session.contact_about_requested.insert(contact.jid.clone()) {
+                continue;
             }
-        }
-        if missing.is_empty() {
-            return;
-        }
-        let sent = self.send_backend_outcome(backend::BackendCommand::FetchContactsAbout {
-            jids: missing.clone(),
-        });
-        if !sent {
-            for jid in &missing {
-                self.session.contact_about_bulk_requested.remove(jid);
+            let sent = self.send_backend_outcome(backend::BackendCommand::FetchContactAbout {
+                chat_jid: contact.jid.clone(),
+            });
+            if !sent {
+                self.session.contact_about_requested.remove(&contact.jid);
             }
         }
     }
@@ -1358,13 +1359,13 @@ impl crate::state::App {
         self.start_new_chat_lookup();
     }
 
-    /// The new-contact form's Save contact action: dispatch
-    /// the save with the names as collected (the full name is
-    /// the first name and surname joined, the pair the
-    /// contact mutation carries). The save's outcome event
-    /// drives what happens next: a landed save continues
-    /// into the number lookup that opens the chat; a failure
-    /// stays in the form with the reason inline.
+    /// The new-contact form's Save action: dispatch the save
+    /// with the names as collected (the full name is the first
+    /// name and last name joined, the pair the contact
+    /// mutation carries). The save's outcome event drives
+    /// what happens next: a landed save continues into the
+    /// number lookup that opens the chat; a failure stays in
+    /// the form with the reason inline.
     pub(crate) fn do_new_contact_save(&mut self) {
         if self.panels.new_chat.saving.is_some() || self.panels.new_chat.checking.is_some() {
             return;
@@ -1379,9 +1380,8 @@ impl crate::state::App {
         if phone.is_empty() {
             return;
         }
-        let surname = self.panels.new_chat.surname.trim();
-        let full_name =
-            if surname.is_empty() { first.clone() } else { format!("{first} {surname}") };
+        let last = self.panels.new_chat.last_name.trim();
+        let full_name = if last.is_empty() { first.clone() } else { format!("{first} {last}") };
         self.panels.new_chat.save_error = None;
         self.panels.new_chat.error = None;
         self.panels.new_chat.not_found = None;
@@ -1391,7 +1391,7 @@ impl crate::state::App {
             phone: phone.clone(),
             full_name,
             first_name: first,
-            save_on_primary: self.panels.new_chat.also_save,
+            save_on_primary: self.panels.new_chat.sync_to_phone,
             request_id,
         }) {
             self.panels.new_chat.saving = Some((phone, request_id));
@@ -1441,6 +1441,75 @@ pub(crate) fn dialpad_press(phone: &mut String, key: &str) {
 /// picker's number-to-form handoff both use.
 pub(crate) fn dialpad_can_submit(phone: &str) -> bool {
     phone.chars().filter(char::is_ascii_digit).count() >= 7
+}
+
+/// Splits an international number into the country its dial
+/// code names and the national remainder, for the new-contact
+/// form's Country row and national field. The match is the
+/// longest dial code in the country table that prefixes the
+/// number's digits; when several countries share that code
+/// (the +1 zone above all), the locale's own country wins if
+/// it is among them, then the zone's main country, then the
+/// table's first. A number no dial
+/// code prefixes (or no digits at all) splits as the locale's
+/// country with every digit national. Pure over the country
+/// table so the split is testable without a frame.
+pub(crate) fn split_international(number: &str) -> (&'static crate::countries::Country, String) {
+    let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+    let mut best: Option<&'static crate::countries::Country> = None;
+    for country in crate::countries::COUNTRIES {
+        if digits.starts_with(country.dial)
+            && best.is_none_or(|b| country.dial.len() > b.dial.len())
+        {
+            best = Some(country);
+        }
+    }
+    let Some(head) = best else {
+        return (crate::countries::default_country(), digits);
+    };
+    let zone: Vec<&'static crate::countries::Country> =
+        crate::countries::COUNTRIES.iter().filter(|c| c.dial == head.dial).collect();
+    let chosen = if zone.len() == 1 {
+        head
+    } else {
+        // A shared zone code names several countries; the
+        // zone's main country (the libphonenumber convention:
+        // +1 is the US, +44 the UK, +7 Russia) reads as the
+        // number's country, the locale's own country wins
+        // when it shares the zone, and the table's first is
+        // the last resort.
+        const ZONE_MAIN: &[(&str, &str)] = &[
+            ("1", "US"),
+            ("7", "RU"),
+            ("39", "IT"),
+            ("44", "GB"),
+            ("47", "NO"),
+            ("61", "AU"),
+            ("358", "FI"),
+        ];
+        let local = crate::countries::default_country();
+        zone.iter()
+            .copied()
+            .find(|c| c.iso == local.iso)
+            .or_else(|| {
+                ZONE_MAIN
+                    .iter()
+                    .find(|(dial, _)| *dial == head.dial)
+                    .and_then(|(_, iso)| zone.iter().copied().find(|c| c.iso == *iso))
+            })
+            .unwrap_or(head)
+    };
+    (chosen, digits[chosen.dial.len()..].to_owned())
+}
+
+/// Whether the new-contact form's Save may run: a first name
+/// and a composed number that passes the same seven-digit
+/// threshold every other number entry in the panel uses. The
+/// native form's disabled-until-valid Save, on the app's own
+/// plausibility rule.
+pub(crate) fn new_contact_can_save(first_name: &str, dial: &str, national: &str) -> bool {
+    !first_name.trim().is_empty()
+        && dialpad_can_submit(&crate::countries::compose_number(dial, national))
 }
 
 /// Filters the new-chat popup's contact list by the search
@@ -1938,10 +2007,10 @@ mod channel_tests {
     }
 
     /// Following from the panel's preview card caches the
-    /// followed metadata and clears the panel notice; a
-    /// lookup failure lands in the panel, in place.
+    /// followed metadata; a lookup failure lands in the one
+    /// banner as an error, not in a private panel notice.
     #[test]
-    pub(super) fn channel_follow_and_lookup_failure_lands_in_the_panel() {
+    pub(super) fn channel_follow_and_lookup_failure_lands_in_the_banner() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         app.panels.channel_lookup_submitted = Some("invite-code".to_owned());
         tx.send(BackendEvent::ChannelLookupFailed {
@@ -1952,12 +2021,13 @@ mod channel_tests {
         drain_all(&mut app, &ctx);
         assert!(app.panels.channel_found.is_none(), "no card for a failed lookup");
         assert!(
-            app.panels
-                .channel_panel_notice
-                .as_deref()
-                .is_some_and(|n| n.contains("could not be found")),
-            "the failure is stated in the panel: {:?}",
-            app.panels.channel_panel_notice
+            app.shell
+                .notice
+                .as_ref()
+                .is_some_and(|n| n.kind == crate::state::NoticeKind::Error
+                    && n.text.contains("could not be found")),
+            "the failure is stated in the banner: {:?}",
+            app.shell.notice.as_ref().map(|n| &n.text)
         );
         tx.send(BackendEvent::ChannelFound {
             channel: channel_meta(CHANNEL_JID, backend::LiveChannelRole::Guest),
@@ -1969,7 +2039,6 @@ mod channel_tests {
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        assert!(app.panels.channel_panel_notice.is_none(), "the follow clears the panel notice");
         assert_eq!(
             app.panels.channel_found.as_ref().map(|c| c.role),
             Some(backend::LiveChannelRole::Follower),
@@ -2023,7 +2092,7 @@ mod channel_tests {
     /// A failed channel list ends the Find page's loading
     /// state: before the fix the skeleton kept drawing
     /// until the three-second timeout even though the
-    /// error was already stated in the panel.
+    /// error was already stated.
     #[test]
     pub(super) fn channel_list_failure_ends_the_find_loading_state() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
@@ -2035,8 +2104,8 @@ mod channel_tests {
         drain_all(&mut app, &ctx);
         assert!(!app.panels.channel_find_loading, "the failure settles the loading state");
         assert!(
-            app.panels.channel_panel_notice.is_some(),
-            "the error is still stated in the panel"
+            app.shell.notice.as_ref().is_some_and(|n| n.kind == crate::state::NoticeKind::Error),
+            "the error is stated in the banner"
         );
     }
 
@@ -2310,11 +2379,11 @@ mod new_chat_tests {
     }
 
     /// The picker About flow end to end on the harness:
-    /// ensure_picker_abouts dispatches one bulk fetch for
-    /// the roster addresses not yet asked about, a second
-    /// call asks nothing while the first is in flight, and
-    /// the ContactsAbout answer lands in the session cache
-    /// the picker rows read.
+    /// ensure_picker_abouts dispatches one single-contact
+    /// fetch for the shown contact not yet asked about, a
+    /// second pass asks nothing while the first is in
+    /// flight, and the ContactAbout answer lands in the
+    /// session cache the picker rows read.
     #[test]
     fn picker_abouts_fetch_once_and_fill_the_rows() {
         let (mut app, evt_tx, ctx, cmd_rx) = super::channel_tests::live_app();
@@ -2328,7 +2397,8 @@ mod new_chat_tests {
         chat.title = "Picker Person".to_owned();
         app.chatlist.chats = vec![chat];
         app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
-        app.ensure_picker_abouts();
+        let contacts = app.new_chat_contacts();
+        app.ensure_picker_abouts(&contacts);
         let mut commands = Vec::new();
         while let Ok(cmd) = cmd_rx.try_recv() {
             commands.push(cmd);
@@ -2336,15 +2406,21 @@ mod new_chat_tests {
         assert!(
             commands.iter().any(|cmd| matches!(
                 cmd,
-                BackendCommand::FetchContactsAbout { jids } if jids == &vec![jid.to_owned()]
+                BackendCommand::FetchContactAbout { chat_jid } if chat_jid == jid
             )),
-            "one bulk fetch for the roster: {commands:?}"
+            "one single-contact fetch for the shown contact: {commands:?}"
         );
-        app.ensure_picker_abouts();
+        assert!(
+            app.session.contact_about_requested.contains(jid),
+            "the ask rides the shared fetch-once set"
+        );
+        let contacts = app.new_chat_contacts();
+        app.ensure_picker_abouts(&contacts);
         assert!(cmd_rx.try_recv().is_err(), "the in-flight ask is not repeated");
         evt_tx
-            .send(BackendEvent::ContactsAbout {
-                abouts: vec![(jid.to_owned(), "At the gym".to_owned())],
+            .send(BackendEvent::ContactAbout {
+                chat_jid: jid.to_owned(),
+                about: "At the gym".to_owned(),
             })
             .unwrap();
         app.poll_backend(&ctx);
@@ -2356,16 +2432,16 @@ mod new_chat_tests {
         assert_eq!(person.about, "At the gym");
     }
 
-    /// A failed picker bulk About fetch must not spend the
-    /// profile dock's fetch-once mark (CodeRabbit Major on
-    /// PR #235): the dock dispatches its single
-    /// FetchContactAbout only when
-    /// contact_about_requested.insert(jid) is true, so a
-    /// bulk failure that leaves the mark standing blocks
-    /// the dock's About fetch for the session.
+    /// A picker About dispatch that never left releases
+    /// its fetch-once mark, so a later pass on a live
+    /// channel asks again. The picker rides the same
+    /// single-contact fetch and the same requested set as
+    /// the profile dock: one ask per contact per session,
+    /// whichever surface shows the contact first, and the
+    /// one answer fills the cache both surfaces read.
     #[test]
-    fn picker_about_failure_leaves_the_profile_fetch_open() {
-        let (mut app, evt_tx, ctx, cmd_rx) = super::channel_tests::live_app();
+    fn picker_about_dispatch_failure_releases_the_fetch_once_mark() {
+        let (mut app, _evt_tx, _ctx, cmd_rx) = super::channel_tests::live_app();
         let jid = "15550101@s.whatsapp.net";
         let chat_id = crate::live::jid_id(jid);
         let mut chat = core::model::demo_chats()
@@ -2376,38 +2452,28 @@ mod new_chat_tests {
         chat.title = "Picker Person".to_owned();
         app.chatlist.chats = vec![chat];
         app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
-        app.ensure_picker_abouts();
+        drop(cmd_rx);
+        let contacts = app.new_chat_contacts();
+        app.ensure_picker_abouts(&contacts);
+        assert!(
+            !app.session.contact_about_requested.contains(jid),
+            "an About fetch that never left releases its requested mark"
+        );
+        let (cmd_tx, cmd_rx2) = std::sync::mpsc::channel::<BackendCommand>();
+        app.session.live.as_mut().unwrap().channels.commands = cmd_tx;
+        let contacts = app.new_chat_contacts();
+        app.ensure_picker_abouts(&contacts);
         let mut commands = Vec::new();
-        while let Ok(cmd) = cmd_rx.try_recv() {
+        while let Ok(cmd) = cmd_rx2.try_recv() {
             commands.push(cmd);
         }
         assert!(
             commands.iter().any(|cmd| matches!(
                 cmd,
-                BackendCommand::FetchContactsAbout { jids } if jids == &vec![jid.to_owned()]
+                BackendCommand::FetchContactAbout { chat_jid } if chat_jid == jid
             )),
-            "one bulk fetch for the roster: {commands:?}"
+            "a later pass dispatches the About fetch again: {commands:?}"
         );
-        evt_tx
-            .send(BackendEvent::ContactsAboutFailed { message: "the lookup failed".to_owned() })
-            .unwrap();
-        app.poll_backend(&ctx);
-        // The dock gate, probed directly: insert is true
-        // exactly when the dock would still dispatch its
-        // single fetch for this contact.
-        assert!(
-            app.session.contact_about_requested.insert(jid.to_owned()),
-            "a failed picker bulk fetch blocks the profile dock's About fetch for the session"
-        );
-        app.session.contact_about_requested.remove(jid);
-        // The picker's own bulk mark stands, so the picker
-        // does not re-ask on every frame.
-        assert!(
-            app.session.contact_about_bulk_requested.contains(jid),
-            "the failed bulk ask stays asked once per session for the picker"
-        );
-        app.ensure_picker_abouts();
-        assert!(cmd_rx.try_recv().is_err(), "the failed bulk ask is not repeated");
     }
 
     /// A multiline About reaches the picker row as one
@@ -2538,6 +2604,48 @@ mod new_chat_tests {
         assert!(!dialpad_can_submit("+12345"));
         assert!(dialpad_can_submit("1234567"));
         assert!(dialpad_can_submit("+62 812-3456"), "formatting does not count, digits do");
+    }
+
+    /// The form's split: the longest dial code that prefixes
+    /// the number names the country, and the rest is the
+    /// national part the form's phone field carries.
+    #[test]
+    fn split_international_names_the_country_and_the_national_part() {
+        let (country, national) = split_international("+62 812-3456-7890");
+        assert_eq!(country.iso, "ID");
+        assert_eq!(national, "81234567890");
+        let (country, national) = split_international("+44 20 7946 0958");
+        assert_eq!(country.iso, "GB");
+        assert_eq!(national, "2079460958");
+        // A shared zone code (+1) still splits; the country is
+        // one of the zone's, and the national part is exact.
+        let (country, national) = split_international("+1 202 555 0123");
+        assert_eq!(country.dial, "1");
+        assert_eq!(national, "2025550123");
+    }
+
+    /// A number no dial code prefixes splits as the locale
+    /// country with every digit national, and an empty number
+    /// splits empty: the form opens on the default country
+    /// with a blank field, never on a guessed one.
+    #[test]
+    fn split_international_falls_back_to_the_locale_country() {
+        let (country, national) = split_international("999999");
+        assert_eq!(country.iso, crate::countries::default_country().iso);
+        assert_eq!(national, "999999");
+        let (_, national) = split_international("");
+        assert_eq!(national, "");
+    }
+
+    /// The form's Save gate: a first name and a composed
+    /// number over the seven-digit threshold, nothing less.
+    #[test]
+    fn new_contact_can_save_needs_a_name_and_a_plausible_number() {
+        assert!(new_contact_can_save("Nadia", "62", "812345678"));
+        assert!(!new_contact_can_save("", "62", "812345678"), "no name, no save");
+        assert!(!new_contact_can_save("  ", "62", "812345678"), "a blank name is no name");
+        assert!(!new_contact_can_save("Nadia", "62", "8123"), "five digits total is too few");
+        assert!(!new_contact_can_save("Nadia", "62", ""), "no number, no save");
     }
 }
 

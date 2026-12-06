@@ -240,10 +240,6 @@ impl App {
             .iter()
             .find(|c| c.id == self.chatlist.selected_chat)
             .is_some_and(|c| c.kind == core::model::ChatKind::Channel);
-        // A live group chat, by its wire address: the
-        // report-to-admins item (row 65) exists only there.
-        let in_group =
-            self.live_jid(self.chatlist.selected_chat).is_some_and(|j| j.ends_with("@g.us"));
         // Admin delete (design standard section 24): in a group
         // where my account is an admin, another member's message
         // can be deleted for everyone. The role comes from the
@@ -252,9 +248,6 @@ impl App {
         let admin_can_delete = !mine
             && self.live_jid(self.chatlist.selected_chat).is_some_and(|j| j.ends_with("@g.us"))
             && self.panels.groups.own_admin.get(&self.chatlist.selected_chat) == Some(&true);
-        // A disappearing message (it carries an expiry) can be
-        // kept in the chat; a kept one can be released again.
-        let keepable = msg.expires_at != 0;
         // The menu hangs from its message: the stream stores
         // the anchor bubble's rect in temp data beside the
         // snapshot, refreshed every frame the message paints.
@@ -322,59 +315,37 @@ impl App {
             show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
                 ui.set_width(220.0);
                 ui.add_enabled_ui(!exiting, |ui| {
-                    // A failed own message whose payload the
-                    // echo retains (text, location, contact)
-                    // can be sent again from here; media and
-                    // interactive echoes retain no reusable
-                    // payload, so they get no Resend row
-                    // instead of one that cannot work.
-                    if mine
-                        && !in_channel
-                        && self.session.live.is_some()
-                        && msg.delivery == Some(core::model::Delivery::Failed)
-                        && matches!(
-                            msg.kind,
-                            MessageKind::Text
-                                | MessageKind::Location { .. }
-                                | MessageKind::Contact { .. }
-                        )
-                        && crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::Send),
-                            &crate::i18n::t("menu.resend"),
-                            None,
-                        )
-                        .clicked()
-                    {
-                        self.resend_failed_message(msg.id);
-                        close = true;
+                    // The native menu opens with the quick
+                    // reaction strip, not a React row: a pick
+                    // applies through the same machinery the
+                    // anchored picker uses and closes the
+                    // menu, and the expand affordance hands
+                    // over to that picker on its full grid.
+                    // (A failed own message carries no Resend
+                    // row here: resending lives on the failure
+                    // notice's Retry action, which calls the
+                    // same `resend_failed_message`.)
+                    match menu_rows::reaction_strip(ui, t) {
+                        Some(menu_rows::StripPick::React(emoji)) => {
+                            self.apply_reaction(msg.id, &emoji);
+                            close = true;
+                        }
+                        Some(menu_rows::StripPick::Expand) => {
+                            self.open_reaction_picker(ctx, msg.id);
+                            self.conversation.reaction_picker_expanded = true;
+                            close = true;
+                        }
+                        None => {}
                     }
+                    ui.add_space(SP_1);
                     if menu_rows::reply_row(self, ui, t, &msg, in_channel) {
                         close = true;
                     }
-                    if menu_rows::comment_row(self, ui, t, &msg, in_channel) {
-                        close = true;
-                    }
-                    if crate::widgets::menu_item_icon(
-                        ui,
-                        t,
-                        Some(crate::icons::Icon::React),
-                        &crate::i18n::t("menu.react"),
-                        None,
-                    )
-                    .clicked()
-                    {
-                        self.open_reaction_picker(ctx, msg.id);
-                        close = true;
-                    }
                     if is_text
-                        && crate::widgets::menu_item_icon(
+                        && crate::widgets::menu_item_text(
                             ui,
                             t,
-                            Some(crate::icons::Icon::Copy),
                             &crate::i18n::t("menu.copy_text"),
-                            None,
                         )
                         .clicked()
                     {
@@ -384,36 +355,27 @@ impl App {
                     if mine
                         && is_text
                         && edit_settled
-                        && crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::Edit),
-                            &crate::i18n::t("common.edit"),
-                            None,
-                        )
-                        .clicked()
+                        && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("common.edit"))
+                            .clicked()
                     {
                         self.start_edit(msg.id);
                         close = true;
                     }
                     if mine && !in_channel {
                         if let Some((event_name, false)) = &event_state {
-                            if crate::widgets::menu_item_icon(
+                            if crate::widgets::menu_item_text(
                                 ui,
                                 t,
-                                Some(crate::icons::Icon::Edit),
                                 &crate::i18n::t("event.edit"),
-                                None,
                             )
                             .clicked()
                             {
                                 self.open_event_edit(msg.id);
                                 close = true;
                             }
-                            if crate::widgets::menu_item_danger(
+                            if crate::widgets::menu_item_text_danger(
                                 ui,
                                 t,
-                                crate::icons::Icon::CalendarMonth,
                                 &crate::i18n::t("event.cancel"),
                             )
                             .clicked()
@@ -441,10 +403,9 @@ impl App {
                     let can_delete_everyone = mine || admin_can_delete;
                     let can_delete_for_me = !in_channel;
                     if can_delete_everyone && can_delete_for_me {
-                        if crate::widgets::menu_item_danger(
+                        if crate::widgets::menu_item_text_danger(
                             ui,
                             t,
-                            crate::icons::Icon::Delete,
                             &crate::i18n::t("common.delete"),
                         )
                         .clicked()
@@ -457,10 +418,9 @@ impl App {
                             close = true;
                         }
                     } else if can_delete_everyone
-                        && crate::widgets::menu_item_danger(
+                        && crate::widgets::menu_item_text_danger(
                             ui,
                             t,
-                            crate::icons::Icon::Delete,
                             &crate::i18n::t("menu.delete_for_everyone"),
                         )
                         .clicked()
@@ -468,10 +428,9 @@ impl App {
                         self.request_delete_message(msg.id, true);
                         close = true;
                     } else if can_delete_for_me
-                        && crate::widgets::menu_item_danger(
+                        && crate::widgets::menu_item_text_danger(
                             ui,
                             t,
-                            crate::icons::Icon::Delete,
                             &crate::i18n::t("menu.delete_for_me"),
                         )
                         .clicked()
@@ -481,12 +440,10 @@ impl App {
                     }
                     if mine
                         && !in_channel
-                        && crate::widgets::menu_item_icon(
+                        && crate::widgets::menu_item_text(
                             ui,
                             t,
-                            Some(crate::icons::Icon::Info),
                             &crate::i18n::t("menu.message_info"),
-                            None,
                         )
                         .clicked()
                     {
@@ -510,12 +467,10 @@ impl App {
                     if !view_once
                         && msg.kind != MessageKind::Unavailable
                         && !in_channel
-                        && crate::widgets::menu_item_icon(
+                        && crate::widgets::menu_item_text(
                             ui,
                             t,
-                            Some(crate::icons::Icon::Forward),
                             &crate::i18n::t("menu.forward"),
-                            None,
                         )
                         .clicked()
                     {
@@ -524,73 +479,24 @@ impl App {
                         close = true;
                     }
                     if !in_channel && msg.starred {
-                        if crate::widgets::menu_item_icon_tinted(
-                            ui,
-                            t,
-                            crate::icons::Icon::Star,
-                            t.accent,
-                            &crate::i18n::t("menu.unstar"),
-                        )
-                        .clicked()
+                        if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.unstar"))
+                            .clicked()
                         {
                             self.toggle_star_message(msg.id);
                             close = true;
                         }
                     } else if !in_channel
-                        && crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::Star),
-                            &crate::i18n::t("menu.star"),
-                            None,
-                        )
-                        .clicked()
+                        && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.star"))
+                            .clicked()
                     {
                         self.toggle_star_message(msg.id);
                         close = true;
                     }
-                    if keepable
-                        && crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::Bookmark),
-                            &crate::i18n::t(if msg.kept {
-                                "menu.stop_keeping"
-                            } else {
-                                "menu.keep_in_chat"
-                            }),
-                            None,
-                        )
-                        .clicked()
-                    {
-                        self.toggle_keep_message(msg.id);
-                        close = true;
-                    }
-                    if !in_channel
-                        && self.session.live.is_some()
-                        && crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::Label),
-                            &crate::i18n::t("labels.menu"),
-                            None,
-                        )
-                        .clicked()
-                    {
-                        self.panels.business.label_picker =
-                            Some(crate::state::LabelPickerTarget::Message(
-                                self.chatlist.selected_chat,
-                                msg.id,
-                            ));
-                        close = true;
-                    }
                     if !in_channel && msg.pinned {
-                        if crate::widgets::menu_item_icon(
+                        if crate::widgets::menu_item_text(
                             ui,
                             t,
-                            Some(crate::icons::Icon::Pin),
                             &crate::i18n::t("menu.unpin_message"),
-                            None,
                         )
                         .clicked()
                         {
@@ -603,12 +509,10 @@ impl App {
                         // follow-up dialog (draw_menu_choice)
                         // offers the three durations the wire
                         // carries, chosen there at pin time.
-                        if crate::widgets::menu_item_icon(
+                        if crate::widgets::menu_item_text(
                             ui,
                             t,
-                            Some(crate::icons::Icon::Pin),
                             &crate::i18n::t("menu.pin_message"),
-                            None,
                         )
                         .clicked()
                         {
@@ -623,10 +527,9 @@ impl App {
                     if !mine
                         && !in_channel
                         && self.session.live.is_some()
-                        && crate::widgets::menu_item_danger(
+                        && crate::widgets::menu_item_text_danger(
                             ui,
                             t,
-                            crate::icons::Icon::Shield,
                             &crate::i18n::t("menu.report"),
                         )
                         .clicked()
@@ -641,57 +544,22 @@ impl App {
                         });
                         close = true;
                     }
-                    if !mine
-                        && in_group
-                        && self.session.live.is_some()
-                        && crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::Shield),
-                            &crate::i18n::t("menu.report_to_admins"),
-                            None,
-                        )
-                        .clicked()
-                    {
-                        self.shell.ui_confirm = Some(crate::state::UiConfirm::ReportToAdmins {
-                            chat_id: self.chatlist.selected_chat,
-                            msg_id: msg.id,
-                            name: self
-                                .chatlist
-                                .chats
-                                .iter()
-                                .find(|c| c.id == self.chatlist.selected_chat)
-                                .map(|c| c.title.clone())
-                                .unwrap_or_default(),
-                        });
-                        close = true;
-                    }
                     if is_media
                         && !view_once
                         && self.session.live.is_some()
-                        && crate::widgets::menu_item_icon(
+                        && crate::widgets::menu_item_text(
                             ui,
                             t,
-                            Some(crate::icons::Icon::Download),
                             &crate::i18n::t("menu.save_to_device"),
-                            None,
                         )
                         .clicked()
                     {
                         self.download_media(msg.id);
                         close = true;
                     }
-                    if crate::widgets::menu_item_icon(
-                        ui,
-                        t,
-                        Some(crate::icons::Icon::X),
-                        &crate::i18n::t("common.close"),
-                        None,
-                    )
-                    .clicked()
-                    {
-                        close = true;
-                    }
+                    // No trailing Close row: the menu
+                    // dismisses on Escape or a click away,
+                    // the native way (both handled above).
                 });
             });
         });
@@ -1652,8 +1520,9 @@ MenuChoice::ListPick { .. } => {
         let mut open_dialpad = false;
         let mut open_self = false;
         let mut picked: Option<crate::state::NewChatContact> = None;
-        let mut message = false;
         let mut save = false;
+        let mut open_country = false;
+        let mut country_picked = false;
         let mut dial_start = false;
         let mut lookup_username = false;
         let mut retry_username_key = false;
@@ -1682,6 +1551,9 @@ MenuChoice::ListPick { .. } => {
             }
             crate::state::NewChatStep::GroupInfo => {
                 (crate::shell::panel_key_str("new_chat_group_info"), 3)
+            }
+            crate::state::NewChatStep::CountryPicker => {
+                (crate::shell::panel_key_str("new_chat_country"), 3)
             }
         };
         let panel = self
@@ -1728,6 +1600,9 @@ MenuChoice::ListPick { .. } => {
                             }
                             crate::state::NewChatStep::GroupInfo => {
                                 crate::i18n::t("groups.new_title")
+                            }
+                            crate::state::NewChatStep::CountryPicker => {
+                                crate::i18n::t("chats.select_country")
                             }
                         };
                         ui.label(
@@ -1801,13 +1676,14 @@ MenuChoice::ListPick { .. } => {
                         ),
                         crate::state::NewChatStep::ContactForm => {
                             let width = ui.available_width() + 20.0;
-                            this.new_chat_form_body(
+                            this.new_chat_form_body(ui, t, width, &mut open_country, &mut save);
+                        }
+                        crate::state::NewChatStep::CountryPicker => {
+                            new_chat::country_picker_body(
                                 ui,
                                 t,
-                                width,
-                                &mut back,
-                                &mut message,
-                                &mut save,
+                                &mut this.panels.new_chat,
+                                &mut country_picked,
                             );
                         }
                         crate::state::NewChatStep::Dialpad => {
@@ -1845,7 +1721,21 @@ MenuChoice::ListPick { .. } => {
             if digits.len() >= 7 {
                 self.panels.new_chat.phone = self.panels.new_chat.search.trim().to_owned();
             }
+            // A fresh entry re-seeds the form's country and
+            // national split from the number it was handed.
+            self.panels.new_chat.form_dirty = false;
             self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
+        }
+        if open_country {
+            self.panels.new_chat.step = crate::state::NewChatStep::CountryPicker;
+        }
+        if country_picked || (back && step == crate::state::NewChatStep::CountryPicker) {
+            // The country list sits over the form, not over
+            // the picker: picking a country and Back both
+            // return to the form, so the generic outcome pass
+            // must not also consume this Back.
+            self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
+            back = false;
         }
         if open_community {
             self.close_new_chat();
@@ -1876,7 +1766,6 @@ MenuChoice::ListPick { .. } => {
             self,
             lookup_username,
             retry_username_key,
-            message,
             save,
             dial_start,
             back,
@@ -2051,11 +1940,11 @@ MenuChoice::ListPick { .. } => {
         if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             *open_self = true;
         }
-        self.ensure_picker_abouts();
         let contacts = crate::live::filter_new_chat_contacts(
             &self.new_chat_contacts(),
             &self.panels.new_chat.search,
         );
+        self.ensure_picker_abouts(&contacts);
         if contacts.is_empty() {
             ui.add_space(SP_2);
             ui.label(
@@ -2290,144 +2179,239 @@ MenuChoice::ListPick { .. } => {
             crate::live::dialpad_press(&mut self.panels.new_chat.phone, key);
         }
     }
-    /// The new-chat popup's new-contact form step: the phone
-    /// number, the first name and surname, the also-save-to-
-    /// phone switch, and the Cancel / Message / Save contact
-    /// actions with the reference semantics (Message starts
-    /// the chat saving nothing; Save contact writes the
-    /// contact first and then opens the chat). Lookup and
-    /// save outcomes show inline, as the by-number dialog
-    /// showed them.
+    /// The new-chat popup's new-contact form step, the native
+    /// construction: no intro paragraph; the labeled fields
+    /// in WhatsApp's order (First name, Last name, the Country
+    /// selector row, the Phone field the selected dial code
+    /// leads), the "Sync contact to phone" switch, and the
+    /// one Save action spanning the form's width at the
+    /// panel's bottom, disabled until the form can save.
+    /// Messaging an unsaved number is not a form action: it
+    /// lives on the panel's dialpad step, as in WhatsApp.
+    /// Lookup and save outcomes show inline under the fields.
+    /// The form edits the country and national parts; Save
+    /// composes them into the shared `phone` the save action
+    /// reads.
     fn new_chat_form_body(
         &mut self,
         ui: &mut egui::Ui,
         t: core::theme::Tokens,
         width: f32,
-        back: &mut bool,
-        message: &mut bool,
+        open_country: &mut bool,
         save: &mut bool,
     ) {
-        ui.label(
-            RichText::new(crate::i18n::t("chats.new_contact_intro"))
-                .size(13.0)
-                .color(rgb(t.text_secondary)),
-        );
-        ui.add_space(SP_2);
+        // Until the user edits the form, its country and
+        // national split re-seeds from the composed number on
+        // every frame, so every entry path (the picker's
+        // number handoff, the profile panel, the launch args)
+        // opens the form on the number it was handed.
+        if !self.panels.new_chat.form_dirty {
+            let (country, national) = crate::live::split_international(&self.panels.new_chat.phone);
+            self.panels.new_chat.form_country_iso = country.iso.to_owned();
+            self.panels.new_chat.form_phone = national;
+        }
+        let country = crate::countries::by_iso(&self.panels.new_chat.form_country_iso)
+            .unwrap_or_else(crate::countries::default_country);
         let busy = self.panels.new_chat.checking.is_some() || self.panels.new_chat.saving.is_some();
-        // Field widths follow the popup's (possibly
-        // window-clamped) width: the phone field spans the
-        // content, the name pair splits what remains.
-        let phone_w = width - 20.0;
-        let name_w = (phone_w - 8.0) / 2.0;
-        ui.add_enabled_ui(!busy, |ui| {
-            crate::widgets::text_field(
-                ui,
-                t,
-                &mut self.panels.new_chat.phone,
-                "+62 812 3456 7890",
-                phone_w,
-            );
-            ui.add_space(SP_1_5);
-            ui.horizontal(|ui| {
-                crate::widgets::text_field(
-                    ui,
-                    t,
-                    &mut self.panels.new_chat.first_name,
-                    &crate::i18n::t("chats.first_name"),
-                    name_w,
+        let field_w = width - 20.0;
+        // The Save is laid out first (bottom-up) so it pins
+        // to the panel's bottom, the group pages' footer
+        // scheme; the fields fill the space above it.
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+            let can_save = !busy
+                && crate::live::new_contact_can_save(
+                    &self.panels.new_chat.first_name,
+                    country.dial,
+                    &self.panels.new_chat.form_phone,
                 );
-                crate::widgets::text_field(
-                    ui,
-                    t,
-                    &mut self.panels.new_chat.surname,
-                    &crate::i18n::t("chats.surname"),
-                    name_w,
-                );
-            });
-            ui.add_space(SP_1);
-            if crate::widgets::checkbox_row(
+            if crate::widgets::button_wide(
                 ui,
                 t,
-                self.panels.new_chat.also_save,
-                &crate::i18n::t("chats.also_save_phone"),
-            ) {
-                self.panels.new_chat.also_save = !self.panels.new_chat.also_save;
-            }
-        });
-        if self.panels.new_chat.saving.is_some() {
-            ui.add_space(SP_1);
-            crate::widgets::loading_row(
-                ui,
-                &crate::i18n::t("chats.saving_contact"),
-                14.0,
-                t.text_secondary,
-            );
-        }
-        if self.panels.new_chat.checking.is_some() {
-            ui.add_space(SP_1);
-            crate::widgets::loading_row(
-                ui,
-                &crate::i18n::t("chats.checking_number"),
-                14.0,
-                t.text_secondary,
-            );
-        }
-        if let Some(phone) = &self.panels.new_chat.not_found {
-            ui.add_space(SP_1);
-            ui.label(
-                RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
-            );
-        }
-        if let Some(error) = &self.panels.new_chat.error {
-            ui.add_space(SP_1);
-            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-        }
-        if let Some(error) = &self.panels.new_chat.save_error {
-            ui.add_space(SP_1);
-            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-        }
-        ui.add_space(SP_2);
-        ui.horizontal(|ui| {
-            if crate::widgets::button(
-                ui,
-                t,
-                &crate::i18n::t("common.cancel"),
-                crate::widgets::Btn::Secondary,
+                &crate::i18n::t("common.save"),
+                crate::widgets::Btn::Primary,
+                can_save,
+                field_w,
             )
             .clicked()
             {
-                *back = true;
+                self.panels.new_chat.phone = crate::countries::compose_number(
+                    country.dial,
+                    &self.panels.new_chat.form_phone,
+                );
+                *save = true;
             }
-            if self.session.live_mode {
-                let can_act = !busy && !self.panels.new_chat.phone.trim().is_empty();
-                ui.add_enabled_ui(can_act, |ui| {
-                    if crate::widgets::button(
+            ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                ui.set_width(field_w);
+                ui.add_enabled_ui(!busy, |ui| {
+                    new_chat::labeled_field(
                         ui,
                         t,
-                        &crate::i18n::t("common.message"),
-                        crate::widgets::Btn::Primary,
-                    )
-                    .clicked()
-                    {
-                        *message = true;
-                    }
-                });
-                let can_save = can_act && !self.panels.new_chat.first_name.trim().is_empty();
-                ui.add_enabled_ui(can_save, |ui| {
-                    if crate::widgets::button(
+                        &crate::i18n::t("chats.first_name"),
+                        &mut self.panels.new_chat.first_name,
+                        field_w,
+                    );
+                    ui.add_space(SP_2);
+                    new_chat::labeled_field(
                         ui,
                         t,
-                        &crate::i18n::t("chats.save_contact"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        *save = true;
+                        &crate::i18n::t("chats.last_name"),
+                        &mut self.panels.new_chat.last_name,
+                        field_w,
+                    );
+                    ui.add_space(SP_2);
+                    // Country: the label over a selector row
+                    // (flag, name, the dial code and a
+                    // chevron) on the fields' baseline rule;
+                    // the row drills into the country list.
+                    let (label_rect, _) =
+                        ui.allocate_exact_size(Vec2::new(field_w, 15.0), egui::Sense::hover());
+                    ui.painter().text(
+                        egui::pos2(label_rect.left() + 2.0, label_rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        crate::i18n::t("chats.country"),
+                        egui::FontId::proportional(12.0),
+                        rgb(t.text_secondary),
+                    );
+                    let (row_rect, row_resp) =
+                        ui.allocate_exact_size(Vec2::new(field_w, 38.0), egui::Sense::click());
+                    ui.painter().text(
+                        egui::pos2(row_rect.left() + 2.0, row_rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        crate::countries::flag_emoji(country.iso),
+                        egui::FontId::proportional(20.0),
+                        rgb(t.text_primary),
+                    );
+                    ui.painter().text(
+                        egui::pos2(row_rect.left() + 36.0, row_rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        country.name,
+                        crate::theme::medium(15.0),
+                        rgb(t.text_primary),
+                    );
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::ChevronDown,
+                        egui::pos2(row_rect.right() - 10.0, row_rect.center().y),
+                        crate::icons::SIZE_MENU,
+                        rgb(t.text_secondary),
+                        rgb(t.bg_panel),
+                    );
+                    ui.painter().text(
+                        egui::pos2(row_rect.right() - 36.0, row_rect.center().y),
+                        egui::Align2::RIGHT_CENTER,
+                        format!("+{}", country.dial),
+                        egui::FontId::proportional(14.0),
+                        rgb(t.text_secondary),
+                    );
+                    ui.painter().hline(
+                        row_rect.x_range(),
+                        row_rect.bottom() + 1.0,
+                        egui::Stroke::new(1.0, rgb(t.text_faint)),
+                    );
+                    if row_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        *open_country = true;
                     }
+                    ui.add_space(SP_2);
+                    // Phone: the label over the dial code as a
+                    // fixed prefix and the national input, on
+                    // the same baseline rule as the name
+                    // fields.
+                    let (label_rect, _) =
+                        ui.allocate_exact_size(Vec2::new(field_w, 15.0), egui::Sense::hover());
+                    let prefix = format!("+{}", country.dial);
+                    let prefix_w = ui.ctx().fonts_mut(|f| {
+                        f.layout_no_wrap(
+                            prefix.clone(),
+                            egui::FontId::proportional(15.0),
+                            egui::Color32::WHITE,
+                        )
+                        .size()
+                        .x
+                    });
+                    let frame = egui::Frame::new().inner_margin(egui::Margin::symmetric(2, 6));
+                    let shown = frame.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(&prefix)
+                                    .font(egui::FontId::proportional(15.0))
+                                    .color(rgb(t.text_primary)),
+                            );
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.panels.new_chat.form_phone)
+                                    .frame(egui::Frame::NONE)
+                                    .desired_width((field_w - prefix_w - 16.0).max(0.0)),
+                            )
+                        })
+                        .inner
+                    });
+                    let focused = shown.inner.has_focus();
+                    ui.painter().text(
+                        egui::pos2(label_rect.left() + 2.0, label_rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        crate::i18n::t("chats.phone"),
+                        egui::FontId::proportional(12.0),
+                        rgb(if focused { t.accent } else { t.text_secondary }),
+                    );
+                    let rect = shown.response.rect;
+                    let (color, weight) =
+                        if focused { (rgb(t.accent), 2.0) } else { (rgb(t.text_faint), 1.0) };
+                    ui.painter().hline(
+                        rect.x_range(),
+                        rect.bottom() + 1.0,
+                        egui::Stroke::new(weight, color),
+                    );
+                    if shown.inner.changed() {
+                        self.panels.new_chat.form_dirty = true;
+                    }
+                    ui.add_space(SP_2);
+                    // The sync switch: the label at the left,
+                    // the switch at the right edge.
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(crate::i18n::t("chats.sync_contact_to_phone"))
+                                .font(egui::FontId::proportional(15.0))
+                                .color(rgb(t.text_primary)),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            crate::widgets::switch(ui, &mut self.panels.new_chat.sync_to_phone, t);
+                        });
+                    });
                 });
-            }
+                if self.panels.new_chat.saving.is_some() {
+                    ui.add_space(SP_1);
+                    crate::widgets::loading_row(
+                        ui,
+                        &crate::i18n::t("chats.saving_contact"),
+                        14.0,
+                        t.text_secondary,
+                    );
+                }
+                if self.panels.new_chat.checking.is_some() {
+                    ui.add_space(SP_1);
+                    crate::widgets::loading_row(
+                        ui,
+                        &crate::i18n::t("chats.checking_number"),
+                        14.0,
+                        t.text_secondary,
+                    );
+                }
+                if let Some(phone) = &self.panels.new_chat.not_found {
+                    ui.add_space(SP_1);
+                    ui.label(
+                        RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
+                            .size(12.0)
+                            .color(rgb(t.text_secondary)),
+                    );
+                }
+                if let Some(error) = &self.panels.new_chat.error {
+                    ui.add_space(SP_1);
+                    ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+                }
+                if let Some(error) = &self.panels.new_chat.save_error {
+                    ui.add_space(SP_1);
+                    ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+                }
+            });
         });
     }
 }
@@ -2711,14 +2695,17 @@ mod tests {
         texts.into_iter().map(|(_, s)| s).collect()
     }
 
-    /// A received text message's menu is the official menu
-    /// from the owner's reference, row for row in order:
-    /// Reply, React…, Copy text, Delete for me (direct, not
-    /// behind a submenu), Forward…, Star, Pin message
-    /// (direct), Close, with no shortcut chip anywhere. The
-    /// live-only rows (Labels, Report) cannot paint in this
-    /// demo harness; their order in the row sequence is fixed
-    /// by the same draw order this list pins.
+    /// A received text message's menu is the native menu,
+    /// row for row in order: the reaction strip paints
+    /// above the rows (its emoji are not word rows, so the
+    /// word list below does not show it; the strip has its
+    /// own test), then Reply, Copy text, Delete for me
+    /// (direct, not behind a submenu), Forward…, Star, Pin
+    /// message (direct), with no shortcut chip anywhere and
+    /// no trailing Close row. The live-only Report row
+    /// cannot paint in this demo harness; its place in the
+    /// row sequence is fixed by the same draw order this
+    /// list pins.
     #[test]
     fn received_text_menu_rows_match_the_official_menu() {
         let ctx = egui::Context::default();
@@ -2731,16 +2718,35 @@ mod tests {
         let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
         assert_eq!(
             rows_in_order(&painted),
-            [
-                "Reply",
-                "React\u{2026}",
-                "Copy text",
-                "Delete for me",
-                "Forward\u{2026}",
-                "Star",
-                "Pin message",
-                "Close",
-            ]
+            ["Reply", "Copy text", "Delete for me", "Forward\u{2026}", "Star", "Pin message"]
+        );
+    }
+
+    /// The menu's top strip paints the whole quick set, and
+    /// picking one from the strip applies it through the
+    /// shared reaction path and closes the menu, the native
+    /// strip behaviour (no separate picker opens).
+    #[test]
+    fn menu_reaction_strip_paints_the_quick_set_and_a_pick_applies_and_closes() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation.conversation =
+            vec![Message::theirs(4242, "Alice", "hello there", "09:41")];
+        app.conversation.bubble_menu = Some(4242);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        for emoji in QUICK_REACTIONS {
+            assert!(label_centre(&painted, emoji).is_some(), "the strip paints {emoji}");
+        }
+        let at = label_centre(&painted, "\u{1f44d}").expect("the strip paints the thumbs up");
+        click(&mut app, &ctx, run_menu, at, 0.10);
+        assert_eq!(app.conversation.bubble_menu, None, "the pick closed the menu");
+        assert_eq!(app.conversation.reaction_picker_id, None, "no separate picker opened");
+        assert_eq!(
+            app.conversation.my_reactions.get(&4242).map(String::as_str),
+            Some("\u{1f44d}"),
+            "the pick applied through the shared apply path"
         );
     }
 

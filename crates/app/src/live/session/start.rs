@@ -21,7 +21,7 @@ impl crate::state::App {
                 self.start_live(ctx, false, false);
             }
             Err(e) => {
-                self.shell.notice = Some(Notice::info(format!(
+                self.shell.notice = Some(Notice::error(format!(
                     "whatNext could not set the old data aside, so nothing was changed. {e}"
                 )));
             }
@@ -35,7 +35,7 @@ impl crate::state::App {
     /// runs on a worker behind the first paint and
     /// lands through [`App::poll_archive_load`]; the first paint
     /// and the link flow never wait for it. Called from
-    /// `App::new` for `--live`, and from the account modal's
+    /// `App::new` for `--live`, and from the account popup's
     /// "Add account" for the in-app path.
     pub(crate) fn start_live(&mut self, ctx: &egui::Context, fake: bool, fake_auto: bool) {
         if self.session.live.is_some() {

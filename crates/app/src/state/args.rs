@@ -143,6 +143,10 @@ pub(crate) struct Args {
     /// on the open conversation's last own message
     /// (screenshots).
     pub(crate) message_info: bool,
+    /// QA hook (--message-menu): open the message context
+    /// menu on the open conversation's last message
+    /// (screenshots; the rig cannot right-click).
+    pub(crate) message_menu: bool,
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
     pub(crate) community: Option<u64>,
@@ -204,9 +208,20 @@ pub(crate) struct Args {
     /// QA hook (--new-contact): open the unified new-chat
     /// popup on its new-contact form step (screenshots).
     pub(crate) new_contact_form: bool,
+    /// QA hook (--new-group): open the unified new-chat popup
+    /// on the new-group flow's participant picker step
+    /// (screenshots).
+    pub(crate) new_group: bool,
+    /// QA hook (--new-group-info): open the new-group flow on
+    /// its group-info step with one participant picked
+    /// (screenshots).
+    pub(crate) new_group_info: bool,
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
     pub(crate) error_notice: bool,
+    /// QA hook (--info-notice): seed a fresh Info toast
+    /// (screenshots of the unified toast in the banner column).
+    pub(crate) info_notice: bool,
     /// QA hook (--confirm delete|clear|report): park that
     /// confirmation dialog over the selected chat at startup
     /// (screenshots of the shared confirmation chrome: delete
@@ -290,6 +305,7 @@ impl Args {
             row_menu: false,
             reaction_picker: false,
             message_info: false,
+            message_menu: false,
             community: None,
             create_community: false,
             calls_missed: false,
@@ -308,7 +324,10 @@ impl Args {
             status_privacy_picker: None,
             new_chat_open: false,
             new_contact_form: false,
+            new_group: false,
+            new_group_info: false,
             error_notice: false,
+            info_notice: false,
             confirm: None,
             empty_communities: false,
             deep_link: None,
@@ -469,8 +488,17 @@ impl Args {
                 "--new-contact" => {
                     args.new_contact_form = true;
                 }
+                "--new-group" => {
+                    args.new_group = true;
+                }
+                "--new-group-info" => {
+                    args.new_group_info = true;
+                }
                 "--error-notice" => {
                     args.error_notice = true;
+                }
+                "--info-notice" => {
+                    args.info_notice = true;
                 }
                 "--confirm" => {
                     if let Some(v) = argv.get(i + 1) {
@@ -637,6 +665,9 @@ impl Args {
                 }
                 "--message-info" => {
                     args.message_info = true;
+                }
+                "--message-menu" => {
+                    args.message_menu = true;
                 }
                 "--disappearing" => {
                     args.disappearing = true;

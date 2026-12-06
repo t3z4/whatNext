@@ -31,9 +31,9 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--row-menu", "--reaction-picker", "--message-info", "--new-chat", "--new-contact", "--lock-prompt",
+    "--header-menu", "--labels-menu", "--row-menu", "--reaction-picker", "--message-info", "--message-menu", "--new-chat", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm",
-    "--locked-open", "--error-notice", "--empty-communities", "--community",
+    "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
@@ -181,6 +181,13 @@ args = ["--screen", "chats", "--select-chat", "1", "--reaction-picker"]
 notes = "The reaction pill open above the open conversation's last bubble."
 
 [[scenario]]
+name = "message-menu"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--message-menu"]
+notes = "The message context menu staged open on the open conversation's last message by the --message-menu QA hook (the rig cannot right-click): the reaction strip at the top, then the native text-only rows."
+
+[[scenario]]
 name = "message-info"
 group = "conversation"
 mode = "demo"
@@ -201,6 +208,20 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--new-contact"]
 notes = "The new-chat popup on its new-contact form step."
+
+[[scenario]]
+name = "group-participants"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-group"]
+notes = "The new-group flow on its participant picker step."
+
+[[scenario]]
+name = "group-info"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--new-group-info"]
+notes = "The new-group flow on its group-info step, one participant picked by the hook."
 
 [[scenario]]
 name = "lock-prompt"
@@ -236,6 +257,14 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--error-notice"]
 notes = "A standing Error notice banner spanning the full window width, its own message shown in the banner."
+
+[[scenario]]
+name = "info-notice"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--info-notice"]
+settle_seconds = 2.5
+notes = "A fresh Info toast in the same banner column as the error banner (the one toast host). Settles fast on purpose: the toast expires after six seconds."
 
 [[scenario]]
 name = "channels"
@@ -492,6 +521,13 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--sticker-pack"]
 notes = "The sticker pack view open on the first local pack (the bundled default pack the picker ensures)."
+
+[[scenario]]
+name = "stage-document"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_doc}"]
+notes = "The document preview screen the attach flow opens on a document pick: the file's card, name and size over the chat backdrop, the caption pill and the send disc. The rig generates the document (a fixed 24 KiB fixture named quarterly-report.pdf) into the shot's temp dir."
 
 [[scenario]]
 name = "stage-photo"
