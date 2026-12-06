@@ -405,6 +405,90 @@ fn hub_input_search_and_select_buttons_respond() {
 }
 
 #[test]
+fn hub_open_queues_archive_paging_and_the_step_drains_it() {
+    let mut app = demo_app();
+    // Pretend a live session: with no live store behind
+    // it, paging a chat is a no-op, so the queue's shape
+    // is observable without a backend.
+    app.session.live_mode = true;
+    let chats = app.chatlist.chats.len();
+    assert!(chats > 2, "the fixture needs several chats");
+    app.open_media_hub();
+    // The overlay opens at once: the archive paging is
+    // queued, never run synchronously inside the open.
+    assert!(app.panels.media_hub.open, "the hub opens immediately");
+    assert_eq!(
+        app.panels.media_hub.pending_pages.len(),
+        chats,
+        "every chat is queued for paging"
+    );
+    let ctx = egui::Context::default();
+    let mut steps = 0;
+    while !app.panels.media_hub.pending_pages.is_empty() {
+        app.step_media_hub_paging(&ctx);
+        steps += 1;
+        assert!(steps <= chats, "the queue drains in bounded steps");
+    }
+    assert!(app.panels.media_hub.open, "the hub stays open while paging drains");
+    // Closing drops whatever paging is still queued.
+    app.open_media_hub();
+    assert!(!app.panels.media_hub.pending_pages.is_empty());
+    app.close_media_hub();
+    assert!(app.panels.media_hub.pending_pages.is_empty());
+}
+
+#[test]
+fn hub_items_cache_serves_repeats_and_invalidates_on_shape_change() {
+    fn keys(app: &mut App) -> Vec<(u64, u64, String)> {
+        app.media_hub_items(GallerySection::Media)
+            .iter()
+            .map(|(chat_id, m)| (*chat_id, m.id, format!("{:?}", m.kind)))
+            .collect()
+    }
+    let mut app = demo_app();
+    let first = keys(&mut app);
+    assert!(!first.is_empty(), "demo data carries media");
+    // The victim lives in a non-selected chat, whose hub
+    // source is its stored messages (the selected chat's
+    // source is the open conversation instead).
+    let selected = app.chatlist.selected_chat;
+    let (victim, msg_id) = first
+        .iter()
+        .find(|(chat_id, _, _)| *chat_id != selected)
+        .map(|(chat_id, id, _)| (*chat_id, *id))
+        .expect("media outside the selected chat");
+    // An in-place edit that changes no count: the cached
+    // items are served as they were derived (the cache's
+    // documented blind spot), which proves the repeat
+    // call did not re-derive.
+    let mut filler = {
+        let chat = app.chatlist.chats.iter_mut().find(|c| c.id == victim).expect("chat");
+        let msg = chat.messages.iter_mut().find(|m| m.id == msg_id).expect("message");
+        let clone = msg.clone();
+        msg.kind = core::model::MessageKind::Text;
+        clone
+    };
+    assert_eq!(first, keys(&mut app), "a count-preserving edit is served from the cache");
+    // A count change moves the fingerprint: the items
+    // re-derive and the edit becomes visible (the edited
+    // message is a text now, so it leaves the section).
+    filler.id = 999_001;
+    app.chatlist
+        .chats
+        .iter_mut()
+        .find(|c| c.id == victim)
+        .expect("chat")
+        .messages
+        .push(filler);
+    let third = keys(&mut app);
+    assert_ne!(first, third, "a count change re-derives the items");
+    assert!(
+        !third.iter().any(|(c, id, _)| *c == victim && *id == msg_id),
+        "the edited message no longer appears as media"
+    );
+}
+
+#[test]
 fn hub_input_grid_cell_opens_item() {
     let (mut app, ctx, mut frame) = hub_app();
     hub_settle(&mut app, &ctx, &mut frame, 3);
