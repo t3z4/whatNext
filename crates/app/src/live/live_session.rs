@@ -454,6 +454,21 @@ pub(crate) struct LiveSession {
     /// (or its failure, shown in the panel) is what it shows
     /// until the panel's own retry.
     pub(crate) channels_list_requested: bool,
+    /// The channel directory as the backend last reported
+    /// it (ChannelDirectoryListed): the recommended channels
+    /// the discovery surfaces offer, each with its
+    /// server-reported name, follower count and verified
+    /// flag. Kept apart from `channel_meta`: the directory
+    /// is an offer list, not metadata about channels the
+    /// account has a relationship with, and
+    /// `channel_suggestions` merges the two at read time.
+    pub(crate) channel_directory: Vec<backend::LiveChannel>,
+    /// The channel directory has been requested and no
+    /// answer (or failure) has landed yet: the discovery
+    /// surfaces ask on show, and the latch keeps a re-show
+    /// from re-asking while the first answer is in flight.
+    /// The Find page re-asks on open once the latch is clear.
+    pub(crate) channel_directory_requested: bool,
     /// Channel JIDs whose per-channel metadata fetch
     /// (FetchChannelInfo) has been sent on this session's
     /// channel opens: the fetch upgrades the

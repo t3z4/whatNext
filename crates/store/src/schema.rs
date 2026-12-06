@@ -771,6 +771,26 @@ impl Store {
                     }
                     tx.execute_batch("PRAGMA user_version = 17;")?;
                 }
+                17 => {
+                    // v18: labels carry their list kind (the
+                    // protocol's ListType wire value), so the
+                    // filter dropdown can tell the built-in
+                    // lists (unread, groups, favorites,
+                    // community) from custom lists after a
+                    // restart, not only in the session that
+                    // synced them. A plain added column: rows
+                    // persisted before it read back with no
+                    // kind until the next sync replay refreshes
+                    // them, the same contract predefined_id
+                    // shipped under.
+                    add_column_if_missing(
+                        &tx,
+                        "labels",
+                        "list_type",
+                        "ALTER TABLE labels ADD COLUMN list_type INTEGER",
+                    )?;
+                    tx.execute_batch("PRAGMA user_version = 18;")?;
+                }
                 _ => return Err(StoreError::BadSchemaVersion(version)),
             }
             tx.commit()?;
