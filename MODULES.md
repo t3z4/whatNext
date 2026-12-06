@@ -160,7 +160,12 @@ path if it grows past its ceiling.
 ## Fences (scripts/check-modules.sh)
 
 Where the fences run: locally with `scripts/check-modules.sh`,
-and in CI by the `fences` job in `.github/workflows/ci.yml`.
+in CI by the `fences` job in `.github/workflows/ci.yml`, and
+before merge through the change preflight
+(`scripts/check-change.sh`, CONTRIBUTING.md section 4), which
+runs the fences plain and with `--ratchet` against the change's
+merge-base and reports inherited drift separately from
+violations the change itself introduces.
 That workflow is manual-dispatch only (owner rule for this
 repository), so the fences run on every manual dispatch. The
 `--ratchet <base-ref>` comparison is a local / pre-push gate run
