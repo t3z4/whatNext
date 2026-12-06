@@ -310,6 +310,96 @@ pub(in crate::whatsapp) fn forwarding_of(
     (forwarded, score)
 }
 
+/// The quote context a message carries, read with the same
+/// per-kind walk as [`mentioned_jids_of`]: the quoted
+/// message's protocol ID (the context's stanza ID), its
+/// author's JID (the context's participant) and the quoted
+/// payload's own text (its caption for a media payload).
+/// A reply can ride any content kind (a captioned photo
+/// replying to a message carries its context on the image
+/// slot, not the text slot), so every slot is read and the
+/// first one stating a stanza ID wins. `None` when no slot
+/// states one: the message quotes nothing the jump could
+/// name.
+pub(in crate::whatsapp) fn quoted_context_of(
+    proto: &whatsapp_rust::prelude::wa::Message,
+) -> Option<(Option<String>, Option<String>, String)> {
+    let base = unwrap_media_proto(proto);
+    let mut found: Option<(Option<String>, Option<String>, String)> = None;
+    let mut read = |context: Option<&whatsapp_rust::prelude::wa::ContextInfo>| {
+        if found.is_some() {
+            return;
+        }
+        let Some(context) = context else { return };
+        let Some(stanza_id) = context.stanza_id.clone().filter(|id| !id.is_empty()) else {
+            return;
+        };
+        let excerpt = context
+            .quoted_message
+            .as_option()
+            .and_then(|q| q.text_content().map(ToOwned::to_owned));
+        found = Some((context.participant.clone(), excerpt, stanza_id));
+    };
+    if let Some(m) = base.extended_text_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.image_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.video_message.as_option().or_else(|| base.ptv_message.as_option()) {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.document_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.audio_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.sticker_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.buttons_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.list_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.interactive_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.location_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.live_location_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.contact_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.contacts_array_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.product_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.template_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.group_invite_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.poll_creation_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.event_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    if let Some(m) = base.album_message.as_option() {
+        read(m.context_info.as_option());
+    }
+    found
+}
+
 /// Records one message's retry addressing, with the proto
 /// cache's FIFO eviction discipline.
 pub(in crate::whatsapp) fn record_retry_target(

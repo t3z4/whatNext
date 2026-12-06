@@ -2169,6 +2169,7 @@ pub(super) fn try_handle_messages(
                 } else {
                     quoted.excerpt.clone()
                 });
+                echo.quoted_id = Some(quoted.message_id.clone());
             }
             ctx.message_state.insert((chat_jid.clone(), id.clone()), echo.clone());
             ctx.events.emit(BackendEvent::MessageSent {
@@ -2295,6 +2296,7 @@ pub(super) fn try_handle_messages(
                         scripted_chats().into_iter().find(|c| c.jid == chat_jid).map(|c| c.title)
                     });
                     echo.quoted_body = Some(original.body.clone());
+                    echo.quoted_id = Some(original.id.clone());
                 }
                 ctx.events.emit(BackendEvent::MessageSent {
                     chat_jid: chat_jid.clone(),
