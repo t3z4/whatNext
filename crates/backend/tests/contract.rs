@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use backend::fake::{
-    FAKE_DM_JID, FAKE_LIAM_JID, FAKE_GROUP_JID, FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY,
+    FAKE_DM_JID, FAKE_GROUP_JID, FAKE_LIAM_JID, FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY,
 };
 use backend::{
     spawn_backend, AccountRestriction, AccountRestrictionKind, BackendChannels, BackendCommand,
