@@ -1195,7 +1195,7 @@ impl App {
                     // closure paints the wash and label and
                     // returns the icon centre and the click;
                     // each row paints its icon and runs its action.
-                    let mut row = |ui: &mut egui::Ui, label: &str, danger: bool| -> (Pos2, bool) {
+                    let row = |ui: &mut egui::Ui, label: &str, danger: bool| -> (Pos2, bool) {
                         let (rrect, rresp) =
                             ui.allocate_exact_size(Vec2::new(size.x - 28.0, 44.0), Sense::click());
                         if rresp.hovered() {

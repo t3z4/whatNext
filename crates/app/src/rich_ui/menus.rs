@@ -1400,7 +1400,6 @@ impl App {
                             "message_info_scroll",
                             egui::ScrollArea::vertical().max_height(300.0),
                             |ui| {
-                                let mut any_section = false;
                                 let any_section = message_info_receipt_sections(ui, t, &sections);
                                 if !any_section {
                                     message_info_delivery_fallback(ui, t, &msg);
