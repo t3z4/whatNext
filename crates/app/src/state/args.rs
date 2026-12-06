@@ -139,6 +139,9 @@ pub(crate) struct Args {
     /// on the open conversation's last own message
     /// (screenshots).
     pub(crate) message_info: bool,
+    /// QA hook (--viewer-photo): open the media viewer on the
+    /// open conversation's first regular photo (screenshots).
+    pub(crate) viewer_photo: bool,
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
     pub(crate) community: Option<u64>,
@@ -336,6 +339,7 @@ impl Args {
             list_menu: false,
             reaction_picker: false,
             message_info: false,
+            viewer_photo: false,
             community: None,
             create_community: false,
             calls_missed: false,
@@ -718,6 +722,9 @@ impl Args {
                 }
                 "--message-info" => {
                     args.message_info = true;
+                }
+                "--viewer-photo" => {
+                    args.viewer_photo = true;
                 }
                 "--disappearing" => {
                     args.disappearing = true;

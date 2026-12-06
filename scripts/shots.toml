@@ -31,7 +31,7 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt", "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
+    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt", "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",    "--calls-join-link-preview", "--profile",
     "--call-link-create", "--poll-builder", "--event-builder", "--location-dialog",
@@ -40,9 +40,9 @@ flags = [
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--gallery",
     "--picker", "--sticker-pack", "--stage", "--editor",
-    "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--privacy-page",
-    "--update-badge", "--update-available", "--update-downloading", "--update-ready",    "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
-]
+    "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
+    "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
+    "--status-privacy-page", "--status-privacy-picker", "--status-viewer",]
 
 # Treatment sweep flags: restamp the surface treatment for one run.
 # They are modifiers, not surfaces; the treatment-sweep scenario below
@@ -72,7 +72,8 @@ mode = "demo"
 args = ["--screen", "chats", "--row-menu"]
 notes = "The first demo chat's row context menu staged open by the --row-menu QA hook (the rig cannot right-click): the native S7 set in order, an icon on every row, Clear and Delete in red."
 
-[[scenario]]name = "chats-list-menu"
+[[scenario]]
+name = "chats-list-menu"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--list-menu"]
@@ -112,6 +113,13 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--demo-draft"]
 notes = "The open conversation with the demo draft seeded in the composer."
+
+[[scenario]]
+name = "viewer-photo"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "7", "--viewer-photo"]
+notes = "The media viewer open on the demo chat's regular photo by the --viewer-photo QA hook: the native top bar (sender and date left, Star / Forward / Download / overflow / close right) over the full stage, no filmstrip, no Close pill."
 
 [[scenario]]
 name = "conversation-viewonce"
@@ -556,6 +564,7 @@ mode = "demo"
 args = ["--screen", "settings", "--help-page", "--help-sub", "whatsapp"]
 notes = "Settings > Help and feedback on the WhatsApp help sub-page."
 
+[[scenario]]
 name = "privacy-last-seen"
 group = "settings"
 mode = "demo"

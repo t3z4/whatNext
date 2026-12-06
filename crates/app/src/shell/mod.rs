@@ -10,10 +10,11 @@ mod rail;
 mod router;
 mod titlebar;
 mod viewer;
+mod viewer_helpers;
 
 pub(crate) use layout::panel_key_str;
 use titlebar::TITLEBAR_H;
-pub(crate) use viewer::{video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
+pub(crate) use viewer_helpers::{video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 
 /// How long the session-restore gate may hold the first paint
 /// before it yields to the connect flow. A
