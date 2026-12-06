@@ -2002,6 +2002,7 @@ impl App {
                 chat_jid: status.author_jid.clone(),
                 send_id: Some(proto_id.clone()),
                 body: text.clone(),
+                mentions: Vec::new(),
                 quoted: Some(quoted),
                 ephemeral_secs: 0,
             });

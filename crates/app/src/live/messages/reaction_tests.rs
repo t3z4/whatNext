@@ -496,13 +496,42 @@ fn message_sent_binds_the_sticker_echo_in_place() {
     echo.kind = core::model::MessageKind::Sticker;
     echo.delivery = Some(Delivery::Sending);
     app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, echo, None);
-    app.apply_message_sent(DM_JID, "stk-1", None);
+    app.apply_message_sent(DM_JID, "stk-1", None, None);
     let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
     assert_eq!(mirror.len(), 1);
     let row = &mirror[0].1;
     assert_eq!(row.id, message_id(DM_JID, "stk-1"));
     assert!(matches!(row.kind, core::model::MessageKind::Sticker), "got {:?}", row.kind);
     assert_eq!(row.delivery, Some(Delivery::Sent));
+}
+
+/// A sent confirmation carrying the preview the send
+/// attached stamps it onto the bound echo, so the sender's
+/// own bubble renders the embed card; a confirmation with
+/// no preview leaves the echo preview-less.
+#[test]
+fn message_sent_stamps_the_carried_preview_on_the_echo() {
+    let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+    let chat_id = jid_id(DM_JID);
+    let mut echo = Message::mine(9_000_002, "read https://example.com/harbor-album", "…");
+    echo.delivery = Some(Delivery::Sending);
+    app.session.live.as_mut().unwrap().push_message(chat_id, 1_700_000_000, echo, None);
+    let preview = backend::LivePreview {
+        title: "Harbor Album".to_owned(),
+        description: "Twelve photos".to_owned(),
+        url: "https://example.com/harbor-album".to_owned(),
+        thumbnail: Some(vec![1, 2, 3]),
+    };
+    app.apply_message_sent(DM_JID, "proto-link-1", None, Some(&preview));
+    let live = app.session.live.as_ref().unwrap();
+    let row = &live.messages[&chat_id][0].1;
+    assert_eq!(row.delivery, Some(Delivery::Sent));
+    let stamped = row.link_preview.as_ref().expect("the echo carries the preview");
+    assert_eq!(stamped.title, "Harbor Album");
+    assert_eq!(stamped.url, "https://example.com/harbor-album");
+    assert_eq!(stamped.image, core::model::PreviewImage::Thumb);
+    let mid = message_id(DM_JID, "proto-link-1");
+    assert_eq!(live.preview_thumbs.get(&mid), Some(&vec![1, 2, 3]));
 }
 
 /// The borrowed quote header of a comment on a deleted
@@ -567,7 +596,7 @@ fn comment_sent_ack_migrates_the_archive_row_to_the_assigned_id() {
         .upsert_message(&archived, 0)
         .unwrap();
 
-    app.apply_message_sent(GROUP_JID, "assigned-c1", Some("minted-c1"));
+    app.apply_message_sent(GROUP_JID, "assigned-c1", Some("minted-c1"), None);
 
     let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
     assert_eq!(mirror.len(), 1);
@@ -616,7 +645,7 @@ fn comment_ack_after_the_confirmed_upsert_keeps_flags_and_marks_the_survivor_sen
         store.upsert_message(&confirmed, 0).unwrap();
     }
 
-    app.apply_message_sent(GROUP_JID, "assigned-c1", Some("minted-c1"));
+    app.apply_message_sent(GROUP_JID, "assigned-c1", Some("minted-c1"), None);
 
     let rows =
         app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(GROUP_JID).unwrap();
@@ -660,13 +689,13 @@ fn correlated_comment_ack_binds_only_its_own_echo() {
 
     // An ack correlated to an echo this chat does not hold
     // settles nothing.
-    app.apply_message_sent(GROUP_JID, "assigned-unknown", Some("minted-zz"));
+    app.apply_message_sent(GROUP_JID, "assigned-unknown", Some("minted-zz"), None);
     let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
     assert!(mirror.iter().all(|row| row.1.delivery == Some(Delivery::Sending)));
 
     // The comment's ack renames and settles the comment echo
     // alone; the older text echo stays Sending.
-    app.apply_message_sent(GROUP_JID, "assigned-c1", Some("minted-c1"));
+    app.apply_message_sent(GROUP_JID, "assigned-c1", Some("minted-c1"), None);
     let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
     let text_row = mirror.iter().find(|row| row.1.id == text_app_id).unwrap();
     assert_eq!(text_row.1.delivery, Some(Delivery::Sending), "the text echo was stolen");
@@ -817,7 +846,7 @@ fn a_media_send_is_archived_under_its_protocol_id_from_the_echo() {
     assert_eq!(mirror.len(), 1);
     assert_eq!(mirror[0].1.id, message_id(DM_JID, "proto-media-1"));
     // The confirmation advances the archived row to Sent.
-    app.apply_message_sent(DM_JID, "proto-media-1", None);
+    app.apply_message_sent(DM_JID, "proto-media-1", None, None);
     let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
     assert_eq!(mirror[0].1.delivery, Some(Delivery::Sent));
     let rows = app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
@@ -960,7 +989,7 @@ fn a_send_whose_dispatch_fails_files_no_sending_echo() {
     app.chatlist.selected_chat = chat_id;
     app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
     drop(cmd_rx);
-    app.send_live_text("hello", None);
+    app.send_live_text("hello", None, &[]);
     let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
     assert!(
         mirror.iter().all(|(_, m)| m.delivery != Some(Delivery::Sending)),
@@ -973,9 +1002,10 @@ fn a_send_whose_dispatch_fails_files_no_sending_echo() {
     );
 }
 
-/// a resend whose own dispatch fails leaves the
-/// echo Failed in the mirror and in the archive, so it
-/// stays resendable instead of stranding at Sending.
+/// a resend whose own dispatch fails reports
+/// failure and leaves the echo Failed in the mirror and
+/// in the archive, so it stays resendable instead of
+/// stranding at Sending.
 #[test]
 fn a_resend_whose_dispatch_fails_keeps_the_echo_failed() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
@@ -983,12 +1013,15 @@ fn a_resend_whose_dispatch_fails_keeps_the_echo_failed() {
     app.chatlist.selected_chat = chat_id;
     app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
     drop(cmd_rx);
-    app.send_live_text("hello", None);
+    app.send_live_text("hello", None, &[]);
     let echo_id = app.session.live.as_ref().unwrap().messages[&chat_id]
         .last()
         .map(|(_, m)| m.id)
         .expect("the failed send filed its echo");
-    assert!(app.resend_failed_message(echo_id), "the failed echo is resendable");
+    assert!(
+        !app.resend_failed_message(echo_id),
+        "a resend whose dispatch fails reports failure, it does not claim success"
+    );
     let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
     assert!(
         mirror.iter().all(|(_, m)| m.delivery == Some(Delivery::Failed)),
@@ -1271,7 +1304,7 @@ fn a_text_send_archives_its_pending_echo() {
     let chat_id = jid_id(DM_JID);
     app.chatlist.selected_chat = chat_id;
     app.session.live.as_mut().unwrap().jids.insert(chat_id, DM_JID.to_owned());
-    app.send_live_text("hello", None);
+    app.send_live_text("hello", None, &[]);
     let rows = app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
     assert_eq!(rows.len(), 1, "the text send's pending echo is archived");
     assert_eq!(rows[0].0.delivery, Some(backend::DeliveryState::Sending));
@@ -1313,7 +1346,7 @@ fn a_contact_confirmation_cannot_steal_a_pending_media_echo() {
     let rows = app.session.live.as_ref().unwrap().store.as_ref().unwrap().messages(DM_JID).unwrap();
     assert_eq!(rows.len(), 2, "both sends are archived from their echoes");
     // The contact's confirmation binds the card alone.
-    app.apply_message_sent(DM_JID, &contact_id, None);
+    app.apply_message_sent(DM_JID, &contact_id, None, None);
     let mirror = &app.session.live.as_ref().unwrap().messages[&chat_id];
     let media = mirror.iter().find(|row| row.1.id == message_id(DM_JID, "proto-media-1")).unwrap();
     assert_eq!(media.1.delivery, Some(Delivery::Sending), "the media echo was stolen");

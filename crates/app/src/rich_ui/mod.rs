@@ -15,6 +15,7 @@ mod interactive;
 mod menus;
 mod pickers;
 mod poll;
+mod sticker_pack;
 
 use backend::BackendCommand;
 use core::model::{Message, MessageKind};
@@ -26,16 +27,30 @@ use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_6};
 /// The six quick reactions offered by the picker (WhatsApp's set).
 pub(crate) const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
-/// Runs a picker tile add inside a scope with per-state fills: a
-/// resting panel-alt fill, one hover step and one pressed step,
-/// the same derivation the shared chip uses. The stock tile
+/// Runs a picker tile add with per-state fills: a resting
+/// panel-alt fill, one hover step and one pressed step, the
+/// same derivation the shared chip uses. The stock tile
 /// buttons otherwise gave no pointer feedback at all.
+///
+/// The fills are set on the caller's own Ui and restored
+/// afterwards, never in a child scope: a scope is a child
+/// Ui, and a wrapping row's placer cannot know a child
+/// Ui's size before placing it, so its wrap check never
+/// fires for one. Through a scope every tile landed on a
+/// single row, the row's minimum width grew to the whole
+/// unwrapped line, and the picker panel (whose scroll
+/// area follows its content) stretched to fit it, clean
+/// across the window on a long sticker row. Setting the
+/// fills on the row's own Ui for the duration of the add
+/// keeps each tile a direct, pre-sized child of the row,
+/// so wrapping works and the panel keeps its bounds.
 fn tile_add<R>(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    ui.scope(|ui| {
+    let saved = ui.visuals().widgets.clone();
+    {
         let v = ui.visuals_mut();
         v.widgets.inactive.bg_fill = rgb(t.bg_panel_alt);
         v.widgets.inactive.corner_radius = CornerRadius::same(8);
@@ -43,9 +58,10 @@ fn tile_add<R>(
         v.widgets.hovered.corner_radius = CornerRadius::same(8);
         v.widgets.active.bg_fill = rgb(core::theme::pressed_step(t.bg_panel_alt));
         v.widgets.active.corner_radius = CornerRadius::same(8);
-        add(ui)
-    })
-    .inner
+    }
+    let out = add(ui);
+    ui.visuals_mut().widgets = saved;
+    out
 }
 
 /// Shows a popup frame and paints its glass specular edge once the
@@ -64,6 +80,31 @@ fn show_popup<R>(
 }
 
 impl App {
+    /// Opens the reaction picker for a message, anchored to
+    /// the bubble rect the stream last painted for it (the
+    /// same anchor the context menu hangs from). A message
+    /// with no painted rect yet opens unanchored and the
+    /// picker falls back to the content centre for that
+    /// frame, the context menu's own fallback.
+    pub(crate) fn open_reaction_picker(&mut self, ctx: &egui::Context, msg_id: u64) {
+        let anchor = ctx
+            .data(|d| d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor")))
+            .filter(|(id, _)| *id == msg_id)
+            .map(|(_, rect)| rect);
+        self.conversation.reaction_picker_anchor = anchor;
+        self.conversation.reaction_picker_expanded = false;
+        self.conversation.reaction_picker_id = Some(msg_id);
+    }
+
+    /// Closes the reaction picker and drops its anchoring
+    /// state, so a later open never inherits a stale bubble
+    /// rect or the expanded grid.
+    pub(crate) fn close_reaction_picker(&mut self) {
+        self.conversation.reaction_picker_id = None;
+        self.conversation.reaction_picker_anchor = None;
+        self.conversation.reaction_picker_expanded = false;
+    }
+
     /// Toggles my reaction on a message (demo + live).
     pub(crate) fn apply_reaction(&mut self, msg_id: u64, emoji: &str) {
         let current = self.conversation.my_reactions.get(&msg_id).cloned();
@@ -126,7 +167,7 @@ impl App {
                                 server_id,
                                 emoji: new_mine.clone().unwrap_or_default(),
                             }) {
-                                self.conversation.reaction_picker_id = None;
+                                self.close_reaction_picker();
                                 return;
                             }
                             self.conversation
@@ -171,7 +212,7 @@ impl App {
                             ));
                         }
                     }
-                    self.conversation.reaction_picker_id = None;
+                    self.close_reaction_picker();
                     return;
                 }
             }
@@ -200,7 +241,7 @@ impl App {
                     from_me,
                     emoji: new_mine.clone().unwrap_or_default(),
                 }) {
-                    self.conversation.reaction_picker_id = None;
+                    self.close_reaction_picker();
                     return;
                 }
                 // Remember what my reaction was before this
@@ -242,7 +283,7 @@ impl App {
                 }
             }
         }
-        self.conversation.reaction_picker_id = None;
+        self.close_reaction_picker();
     }
 
     /// Starts editing one of my own text messages. An echo whose send has not settled (still
@@ -652,7 +693,7 @@ impl App {
         });
     }
 
-    /// The under-bubble strip: the flag lines (forwarded, pinned)
+    /// The under-bubble strip: the flag lines (pinned, kept)
     /// and the small flag chip (retained after delete).
     /// Rendered by the conversation under each
     /// bubble; returns nothing but draws into `ui`. Starred state
@@ -660,6 +701,9 @@ impl App {
     /// own meta row (the small star beside the time) and in the
     /// message menu, so a permanent pill under every starred
     /// message would read as a debug annotation, not product UI.
+    /// The forwarded label is not a strip line either: it lives
+    /// inside the bubble's head, where the native client puts
+    /// it (see `bubble::forwarded_label`).
     pub(crate) fn draw_message_strip(&self, ui: &mut egui::Ui, msg: &Message) {
         let t = self.shell.tokens;
         let mine = msg.sender.is_none();
@@ -667,17 +711,6 @@ impl App {
         // never an emoji: the strip is permanent chrome, and
         // chrome speaks the one icon language.
         let mut texts: Vec<(crate::icons::Icon, &'static str)> = Vec::new();
-        if msg.forwarded {
-            // WhatsApp swaps the plain label for the stronger
-            // one once a message has travelled a chain of five
-            // or more chats.
-            let label = if msg.forwarding_score >= backend::FORWARDED_MANY_TIMES_THRESHOLD {
-                "Forwarded many times"
-            } else {
-                "Forwarded"
-            };
-            texts.push((crate::icons::Icon::Forward, label));
-        }
         if msg.pinned {
             texts.push((crate::icons::Icon::Pin, "Pinned"));
         }
@@ -750,7 +783,7 @@ impl App {
         self.draw_menu_choice(ctx);
         self.draw_forward_picker(ctx);
         self.draw_reaction_picker(ctx);
-        self.draw_message_info(ctx);
+        self.draw_sticker_pack_view(ctx);
         self.draw_rich_menu(ctx);
         self.draw_poll_builder(ctx);
         self.draw_event_builder(ctx);

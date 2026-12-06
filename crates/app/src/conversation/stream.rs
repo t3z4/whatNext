@@ -1134,6 +1134,7 @@ impl App {
                     // message snapshot.
                     if matches!(action, Some(BubbleAction::ContextMenu(_)))
                         || self.conversation.bubble_menu == Some(msg.id)
+                        || self.conversation.reaction_picker_id == Some(msg.id)
                     {
                         menu_target_painted = true;
                         ui.ctx().data_mut(|d| {
@@ -1406,6 +1407,9 @@ impl App {
                 }
                 BubbleAction::RetrySticker(id) => {
                     self.retry_sticker_fetch(id);
+                }
+                BubbleAction::OpenStickerPack(id) => {
+                    self.open_sticker_pack_view(id);
                 }
                 BubbleAction::OpenLocation(latitude, longitude) => {
                     // The card opens the coordinates in the

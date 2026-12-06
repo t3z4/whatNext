@@ -12,7 +12,7 @@ mod services;
 mod session;
 pub(crate) use new_chat::NewChatState;
 pub(crate) use services::Services;
-pub(crate) use session::{InteractiveAnswer, SessionState};
+pub(crate) use session::{InteractiveAnswer, ReceiptEntry, SessionState};
 
 mod chatlist;
 mod conversation;
@@ -61,7 +61,8 @@ pub(crate) use catalog::{
     ProductImageState, MAX_PRODUCT_IMAGES,
 };
 pub(crate) use composer::{
-    ComposerState, Notice, NoticeKind, ParkedComposer, TextSelection, TOAST_TTL,
+    ComposerState, MentionPick, Notice, NoticeAction, NoticeKind, ParkedComposer, TextSelection,
+    NOTICE_ERROR_TTL, NOTICE_INFO_TTL,
 };
 pub(crate) use drafts::{
     EventDraft, LocationDraft, PollDraft, StagedKind, StagedMedia, StagedSendState,
@@ -74,7 +75,7 @@ pub(crate) use layout::{
     LayoutMode, Screen, CHAT_FLOOR_WIDTH, CHAT_MIN_WIDTH, LIST_PANEL_MIN_WIDTH, LIST_PANEL_SHARE,
     LIST_PANEL_WIDTH, PORTRAIT_MIN_ASPECT, RAIL_WIDTH, SINGLE_PANE_BREAKPOINT,
 };
-pub(crate) use pickers::{PickerState, UpdateState};
+pub(crate) use pickers::{PickerState, StickerPackView, UpdateState};
 pub(crate) use presence::{
     AnimState, ContactPresence, DebugState, PhotoFetchState, VoiceFetchState,
 };

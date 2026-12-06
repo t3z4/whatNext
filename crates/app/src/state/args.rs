@@ -119,6 +119,9 @@ pub(crate) struct Args {
     pub(crate) select_chat: Option<u64>,
     pub(crate) scroll_to: Option<usize>,
     pub(crate) picker: Option<String>,
+    /// QA hook (--sticker-pack): open the sticker pack view on
+    /// the first local pack (screenshots).
+    pub(crate) sticker_pack: bool,
     pub(crate) profile: bool,
     /// QA hook (--verify): open the profile dock on the
     /// verify-security-code panel (screenshots).
@@ -130,6 +133,16 @@ pub(crate) struct Args {
     /// chat lock page (screenshots).
     pub(crate) chat_lock: bool,
     pub(crate) header_menu: bool,
+    /// QA hook (--row-menu): open the first chat's row
+    /// context menu over the chat list (screenshots).
+    pub(crate) row_menu: bool,
+    /// QA hook (--reaction-picker): open the reaction pill
+    /// on the open conversation's last message (screenshots).
+    pub(crate) reaction_picker: bool,
+    /// QA hook (--message-info): open the message-info dock
+    /// on the open conversation's last own message
+    /// (screenshots).
+    pub(crate) message_info: bool,
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
     pub(crate) community: Option<u64>,
@@ -249,11 +262,15 @@ impl Args {
             select_chat: None,
             scroll_to: None,
             picker: None,
+            sticker_pack: false,
             profile: false,
             verify: false,
             dock_starred: false,
             chat_lock: false,
             header_menu: false,
+            row_menu: false,
+            reaction_picker: false,
+            message_info: false,
             community: None,
             create_community: false,
             calls_missed: false,
@@ -543,8 +560,15 @@ impl Args {
                 "--own-business-editor" => {
                     args.own_business_editor = true;
                 }
-                "--header-menu" => {
-                    args.header_menu = true;
+                "--header-menu" | "--row-menu" => {
+                    args.header_menu |= argv[i] == "--header-menu";
+                    args.row_menu |= argv[i] == "--row-menu";
+                }
+                "--reaction-picker" => {
+                    args.reaction_picker = true;
+                }
+                "--message-info" => {
+                    args.message_info = true;
                 }
                 "--disappearing" => {
                     args.disappearing = true;
@@ -556,6 +580,9 @@ impl Args {
                         args.picker = Some(v.clone());
                         i += 1;
                     }
+                }
+                "--sticker-pack" => {
+                    args.sticker_pack = true;
                 }
                 "--debug" => {
                     // Opt-in debug mode: banner + inspector +
