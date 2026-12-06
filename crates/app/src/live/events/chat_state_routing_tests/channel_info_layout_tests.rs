@@ -961,7 +961,7 @@ pub(super) fn channel_info_dock_keeps_the_follower_sample_on_screen() {
         close.top(),
         close.bottom()
     );
-    let first = painted_text_rect(&out, FIRST_FOLLOWER).expect("the first follower name paints");
+    let first = clipped_text_rect(&out, FIRST_FOLLOWER).expect("the first follower name paints");
     assert!(
         first.top() >= 0.0 && first.bottom() <= 800.0,
         "the first follower name paints at {:.1}..{:.1} vertically, outside the 800 height",
@@ -986,7 +986,8 @@ pub(super) fn channel_info_dock_keeps_the_follower_sample_on_screen() {
             },
         ];
         let pass = run_channel_info_dock(&mut app, &ctx, 800.0, events);
-        last = painted_text_rect(&pass, LAST_FOLLOWER);
+        last = clipped_text_rect(&pass, LAST_FOLLOWER)
+            .filter(|rect| rect.height() >= 5.0 && rect.top() >= 0.0 && rect.bottom() <= 800.0);
         if last.is_some() {
             break;
         }
@@ -1061,7 +1062,7 @@ pub(super) fn channel_info_dock_keeps_the_follower_sample_on_screen_for_a_guest(
         close.top(),
         close.bottom()
     );
-    let first = painted_text_rect(&out, FIRST_FOLLOWER).expect("the first follower name paints");
+    let first = clipped_text_rect(&out, FIRST_FOLLOWER).expect("the first follower name paints");
     assert!(
         first.top() >= 0.0 && first.bottom() <= 800.0,
         "the first follower name paints at {:.1}..{:.1} vertically, outside the 800 height",
@@ -1086,7 +1087,8 @@ pub(super) fn channel_info_dock_keeps_the_follower_sample_on_screen_for_a_guest(
             },
         ];
         let pass = run_channel_info_dock(&mut app, &ctx, 800.0, events);
-        last = painted_text_rect(&pass, LAST_FOLLOWER);
+        last = clipped_text_rect(&pass, LAST_FOLLOWER)
+            .filter(|rect| rect.height() >= 5.0 && rect.top() >= 0.0 && rect.bottom() <= 800.0);
         if last.is_some() {
             break;
         }

@@ -1829,6 +1829,9 @@ impl App {
                                         egui::vec2(ui.available_width(), 40.0),
                                         egui::Sense::hover(),
                                     );
+                                    if !ui.is_rect_visible(rect) {
+                                        continue;
+                                    }
                                     let seed = name.bytes().fold(0u8, |acc, b| acc.wrapping_add(b));
                                     let disc = crate::widgets::avatar_color(seed);
                                     let center = egui::pos2(rect.left() + 20.0, rect.center().y);
