@@ -39,7 +39,14 @@ and the client crates never draw anything.
 
 Feature status and honest limits live in
 [`docs/FEATURE-MATRIX.md`](docs/FEATURE-MATRIX.md); the system design
-lives in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+lives in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Adding a
+feature or a fix follows the playbook in
+[`docs/FEATURE-DEV.md`](docs/FEATURE-DEV.md): the lane a change
+travels (branch, tests, preflight, box gate, evidence, review,
+promotion) and the vertical slice a protocol-visible feature is
+built as, layer by layer, with worked examples traced through
+this tree. `scripts/new-feature-checklist.sh <domain>` prints
+that recipe for one domain.
 
 ## 2. Ground rules
 
