@@ -517,6 +517,53 @@ fn tray_residence_defaults_on_and_stored_false_wins() {
     assert_eq!(reloaded.base_tokens(), Tokens::dark().adjust(1.0, 1.0).with_glow(false));
 }
 
+/// The About page's tray switch is the setting's only
+/// setter: `apply_tray_residence` must store the flip and
+/// persist it in a stamped document, so the choice the
+/// user made there is the choice the next launch loads
+/// (an unstamped false would read as ambient and lose).
+#[test]
+fn tray_residence_about_switch_persists_a_stamped_choice() {
+    let ctx = egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    // The save goes through the process-wide data-dir
+    // override; hold its lock for the whole test so no
+    // parallel fixture can retarget the save mid-flip.
+    let _data_dir_guard = backend::acquire_data_dir_lock();
+    let temp_home = std::env::temp_dir().join("whatNext-tray-switch-test-home");
+    let _ = std::fs::create_dir_all(&temp_home);
+    let settings_path = temp_home.join("settings.json");
+    let _ = std::fs::remove_file(&settings_path);
+    let _ = std::fs::remove_dir_all(&settings_path);
+    backend::set_data_dir_override(Some(temp_home.clone()));
+    let mut app = demo_app();
+    app.services.tray_residence = true;
+    // The override is last-wins, so a save a parallel
+    // fixture redirected is retried with the override
+    // re-pinned, never trusted.
+    let mut held = false;
+    for _ in 0..10 {
+        backend::set_data_dir_override(Some(temp_home.clone()));
+        app.apply_tray_residence(false);
+        let Ok(text) = std::fs::read_to_string(&settings_path) else { continue };
+        let Ok(doc) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+        if doc["tray_residence"] == serde_json::json!(false)
+            && doc["doc_version"].as_u64() == Some(crate::extras::SETTINGS_DOC_VERSION)
+        {
+            held = true;
+            break;
+        }
+    }
+    assert!(held, "the switch's save landed stamped within ten tries");
+    assert!(!app.services.tray_residence, "the flip stores on the field the frame step reads");
+    let doc: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&settings_path).expect("the saved document"))
+            .expect("the saved document parses");
+    let reloaded = reload_from_document(&doc);
+    assert!(!reloaded.services.tray_residence, "the stored choice wins on the next load");
+    let _ = std::fs::remove_file(&settings_path);
+}
+
 /// Autostart is off by default and opt-in: a document
 /// without the key reads as off (no stamp migration, unlike
 /// tray residence), a stored true is honored as written,

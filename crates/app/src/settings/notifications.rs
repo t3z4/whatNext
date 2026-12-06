@@ -5,9 +5,11 @@
 //! longer render here. Their behaviour and persistence
 //! are unchanged (the tray still hosts the app and the
 //! autostart entry still syncs through
-//! [`App::apply_autostart`]); they simply have no row on
-//! this surface, and no new home was invented for them in
-//! this pass. Reaction notifications and per-group
+//! [`App::apply_autostart`]); their switches now live on
+//! the About page's App group, this app's own app-level
+//! surface, because the tray icon's menu exists only
+//! while tray residence is on and could never switch it
+//! back on. Reaction notifications and per-group
 //! exception rows are absent for the same honesty rule:
 //! no backend setting backs either in this app.
 

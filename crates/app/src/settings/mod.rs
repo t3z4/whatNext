@@ -426,6 +426,18 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "github source code",
     },
     SettingEntry {
+        id: "about.autostart",
+        tab: "About",
+        title_en: "Start at login",
+        keywords: "start at login autostart launch sign in",
+    },
+    SettingEntry {
+        id: "about.tray",
+        tab: "About",
+        title_en: "Keep whatNext in the system tray",
+        keywords: "system tray close hide quit residence",
+    },
+    SettingEntry {
         id: "about.status",
         tab: "About",
         title_en: "Status",
@@ -1491,11 +1503,13 @@ mod tests {
     }
 
     #[test]
-    fn removed_desktop_rows_are_not_searchable() {
+    fn desktop_rows_live_on_the_about_page_not_notifications() {
         // Keep in system tray and Start at login are desktop
         // behaviour, not WhatsApp notifications: their rows
-        // left the Notifications page, so their registry
-        // entries went with them.
+        // left the Notifications page, so no result carries
+        // the old Notifications ids. Their home now is the
+        // About page's App group, and search finds them
+        // there under the About ids the page paints.
         for query in ["system tray", "start at login", "autostart"] {
             assert!(
                 !result_ids(query)
