@@ -85,46 +85,60 @@ fn thumb() -> Vec<u8> {
     vec![0x5Au8; 512]
 }
 
-fn parse_message(value: &serde_json::Value) -> (backend::LiveMessage, i64) {
-    let mut msg = backend::LiveMessage::text(
-        value_str(value, "id"),
-        value_str(value, "chat_jid"),
-        value.get("sender").and_then(|v| v.as_str()).map(str::to_owned),
-        value_str(value, "body"),
-        value_i64(value, "timestamp"),
-        value_bool(value, "from_me"),
-    );
-    msg.sender_jid = value
-        .get("sender_jid")
-        .and_then(|v| v.as_str())
-        .map(str::to_owned);
-    msg.quoted_sender = value
-        .get("quoted_sender")
-        .and_then(|v| v.as_str())
-        .map(str::to_owned);
-    msg.quoted_body = value
-        .get("quoted_body")
-        .and_then(|v| v.as_str())
-        .map(str::to_owned);
-    msg.edited = value_bool(value, "edited");
-    msg.forwarded = value_bool(value, "forwarded");
-    msg.forwarding_score =
-        value.get("forwarding_score").and_then(serde_json::Value::as_u64).unwrap_or(0) as u32;
-    msg.starred = value_bool(value, "starred");
-    msg.reactions = value
-        .get("reactions")
-        .and_then(|v| v.as_array())
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| {
-                    let emoji = value_str(item, "emoji");
-                    let count = value_u64(item, "count") as u32;
-                    if emoji.is_empty() { None } else { Some((emoji, count)) }
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+fn opt_string(value: &serde_json::Value, key: &str) -> Option<String> {
+    value.get(key).and_then(|v| v.as_str()).map(str::to_owned)
+}
+
+fn parse_poll_kind(poll: &serde_json::Value) -> backend::LiveMessageKind {
+    backend::LiveMessageKind::Poll {
+        question: value_str(poll, "question"),
+        options: poll
+            .get("options")
+            .and_then(|v| v.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| {
+                        let label = item.get(0)?.as_str()?.to_owned();
+                        let votes = item.get(1)?.as_u64().unwrap_or(0) as u32;
+                        Some((label, votes))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        multiple: value_bool(poll, "multiple"),
+        my_votes: Vec::new(),
+        correct: None,
+    }
+}
+
+fn parse_event_kind(event: &serde_json::Value) -> backend::LiveMessageKind {
+    backend::LiveMessageKind::Event {
+        name: value_str(event, "name"),
+        description: value_str(event, "description"),
+        start_time: value_i64(event, "start_time"),
+        end_time: value_i64(event, "end_time"),
+        location: value_str(event, "location"),
+        join_link: String::new(),
+        scheduled_call: false,
+        extra_guests: true,
+        canceled: false,
+        my_rsvp: None,
+        going: 0,
+        maybe: 0,
+        not_going: 0,
+    }
+}
+
+fn parse_location_kind(place: &serde_json::Value) -> backend::LiveMessageKind {
+    backend::LiveMessageKind::Location {
+        name: value_str(place, "name"),
+        latitude: place.get("latitude").and_then(serde_json::Value::as_f64).unwrap_or(0.0),
+        longitude: place.get("longitude").and_then(serde_json::Value::as_f64).unwrap_or(0.0),
+    }
+}
+
+fn apply_message_kind(msg: &mut backend::LiveMessage, value: &serde_json::Value) {
     let kind = value_str(value, "kind");
     match kind.as_str() {
         "photo" => {
@@ -172,55 +186,15 @@ fn parse_message(value: &serde_json::Value) -> (backend::LiveMessage, i64) {
         }
         "poll" => {
             let poll = value.get("poll").cloned().unwrap_or(serde_json::Value::Null);
-            msg.kind = backend::LiveMessageKind::Poll {
-                question: value_str(&poll, "question"),
-                options: poll
-                    .get("options")
-                    .and_then(|v| v.as_array())
-                    .map(|items| {
-                        items
-                            .iter()
-                            .filter_map(|item| {
-                                let label = item.get(0)?.as_str()?.to_owned();
-                                let votes = item.get(1)?.as_u64().unwrap_or(0) as u32;
-                                Some((label, votes))
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-                multiple: value_bool(&poll, "multiple"),
-                my_votes: Vec::new(),
-                correct: None,
-            };
+            msg.kind = parse_poll_kind(&poll);
         }
         "event" => {
             let event = value.get("event").cloned().unwrap_or(serde_json::Value::Null);
-            msg.kind = backend::LiveMessageKind::Event {
-                name: value_str(&event, "name"),
-                description: value_str(&event, "description"),
-                start_time: value_i64(&event, "start_time"),
-                end_time: value_i64(&event, "end_time"),
-                location: value_str(&event, "location"),
-                join_link: String::new(),
-                scheduled_call: false,
-                extra_guests: true,
-                canceled: false,
-                my_rsvp: None,
-                going: 0,
-                maybe: 0,
-                not_going: 0,
-            };
+            msg.kind = parse_event_kind(&event);
         }
         "location" => {
             let place = value.get("location").cloned().unwrap_or(serde_json::Value::Null);
-            msg.kind = backend::LiveMessageKind::Location {
-                name: value_str(&place, "name"),
-                latitude: place.get("latitude").and_then(serde_json::Value::as_f64).unwrap_or(0.0),
-                longitude: place
-                    .get("longitude")
-                    .and_then(serde_json::Value::as_f64)
-                    .unwrap_or(0.0),
-            };
+            msg.kind = parse_location_kind(&place);
         }
         "contact" => {
             msg.kind = backend::LiveMessageKind::Contact {
@@ -230,6 +204,44 @@ fn parse_message(value: &serde_json::Value) -> (backend::LiveMessage, i64) {
         }
         _ => {}
     }
+}
+
+fn parse_message(value: &serde_json::Value) -> (backend::LiveMessage, i64) {
+    let mut msg = backend::LiveMessage::text(
+        value_str(value, "id"),
+        value_str(value, "chat_jid"),
+        opt_string(value, "sender"),
+        value_str(value, "body"),
+        value_i64(value, "timestamp"),
+        value_bool(value, "from_me"),
+    );
+    msg.sender_jid = opt_string(value, "sender_jid");
+    msg.quoted_sender = opt_string(value, "quoted_sender");
+    msg.quoted_body = opt_string(value, "quoted_body");
+    msg.edited = value_bool(value, "edited");
+    msg.forwarded = value_bool(value, "forwarded");
+    msg.forwarding_score =
+        value.get("forwarding_score").and_then(serde_json::Value::as_u64).unwrap_or(0) as u32;
+    msg.starred = value_bool(value, "starred");
+    msg.reactions = value
+        .get("reactions")
+        .and_then(|v| v.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let emoji = value_str(item, "emoji");
+                    let count = value_u64(item, "count") as u32;
+                    if emoji.is_empty() {
+                        None
+                    } else {
+                        Some((emoji, count))
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    apply_message_kind(&mut msg, value);
     msg.from_history = true;
     (msg, 0)
 }
@@ -259,33 +271,19 @@ fn search_timed(store: &store::Store, query: &str, limit: usize) -> (f64, usize)
     (median_ms(samples), hits)
 }
 
-#[test]
-#[ignore = "benchmark harness; run explicitly with --ignored --nocapture"]
-fn bench_synthgen_load() {
-    let dir = std::env::var("PERF_SYNTHGEN_DIR")
-        .map(std::path::PathBuf::from)
-        .expect("PERF_SYNTHGEN_DIR must point at a synthgen dataset directory");
-    let label = std::env::var("PERF_SYNTHGEN_LABEL").unwrap_or_else(|_| "synthgen".to_owned());
-    let box_class =
-        std::env::var("PERF_SYNTHGEN_BOX").unwrap_or_else(|_| "unknown".to_owned());
-    let keep_db = std::env::var("PERF_SYNTHGEN_KEEP_DB").map_or(false, |v| v == "1");
-    let db_path = std::env::var("PERF_SYNTHGEN_DB").map_or_else(
-        |_| std::env::temp_dir().join(format!("perf-synthgen-{}.db", std::process::id())),
-        std::path::PathBuf::from,
-    );
+/// The dataset as the loader sees it: the manifest plus the
+/// parsed rows, with the row counts already checked against it.
+struct Dataset {
+    manifest: serde_json::Value,
+    chats: Vec<backend::LiveChat>,
+    messages: Vec<(backend::LiveMessage, i64)>,
+}
+
+fn load_dataset(dir: &std::path::Path) -> Dataset {
     let manifest_text =
         std::fs::read_to_string(dir.join("manifest.json")).expect("manifest.json reads");
     let manifest: serde_json::Value =
         serde_json::from_str(&manifest_text).expect("manifest.json parses");
-    let tier = value_str(&manifest, "tier");
-    let seed = value_i64(&manifest, "seed");
-    let heaviest_jid = value_str(&manifest, "heaviest_chat_jid");
-    let common_term = value_str(&manifest, "common_term");
-    let rare_term = value_str(&manifest, "rare_term");
-    let common_expected =
-        value_u64(&manifest, "common_planted") + value_u64(&manifest, "rare_planted");
-    let rare_expected = value_u64(&manifest, "rare_planted");
-
     let chats: Vec<backend::LiveChat> =
         read_jsonl(&dir.join("chats.jsonl")).iter().map(parse_chat).collect();
     let messages: Vec<(backend::LiveMessage, i64)> = read_jsonl(&dir.join("messages.jsonl"))
@@ -302,31 +300,24 @@ fn bench_synthgen_load() {
         value_u64(&manifest, "messages"),
         "message count disagrees with the manifest"
     );
+    Dataset { manifest, chats, messages }
+}
 
-    let key = [7u8; 32];
-    let open_start = Instant::now();
-    let store = store::Store::open(&db_path, &key).expect("store opens");
-    let open_ms = open_start.elapsed().as_secs_f64() * 1000.0;
-
-    let chats_start = Instant::now();
-    store.upsert_chats(&chats).expect("chats upsert");
-    let chats_ms = chats_start.elapsed().as_secs_f64() * 1000.0;
-
-    let upsert_start = Instant::now();
-    for batch in messages.chunks(10_000) {
-        store.upsert_messages(batch).expect("messages upsert");
-    }
-    let upsert_ms = upsert_start.elapsed().as_secs_f64() * 1000.0;
-    let db_bytes = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
-    drop(store);
-
-    let reopen_start = Instant::now();
-    let store = store::Store::open(&db_path, &key).expect("store reopens");
-    let reopen_ms = reopen_start.elapsed().as_secs_f64() * 1000.0;
-
-    let search_limit = messages.len() + 10;
-    let (common_ms, common_hits) = search_timed(&store, &common_term, search_limit);
-    let (rare_ms, rare_hits) = search_timed(&store, &rare_term, search_limit);
+/// Both probe searches (scenario S3), with the hit counts
+/// asserted against the manifest's planted counts. Returns
+/// (common_ms, common_hits, rare_ms, rare_hits).
+fn search_probes(
+    store: &store::Store,
+    manifest: &serde_json::Value,
+    limit: usize,
+) -> (f64, usize, f64, usize) {
+    let common_term = value_str(manifest, "common_term");
+    let rare_term = value_str(manifest, "rare_term");
+    let common_expected =
+        value_u64(manifest, "common_planted") + value_u64(manifest, "rare_planted");
+    let rare_expected = value_u64(manifest, "rare_planted");
+    let (common_ms, common_hits) = search_timed(store, &common_term, limit);
+    let (rare_ms, rare_hits) = search_timed(store, &rare_term, limit);
     assert_eq!(
         common_hits as u64, common_expected,
         "common search hit count disagrees with the planted count"
@@ -335,22 +326,22 @@ fn bench_synthgen_load() {
         rare_hits as u64, rare_expected,
         "rare search hit count disagrees with the planted count"
     );
+    (common_ms, common_hits, rare_ms, rare_hits)
+}
 
+/// Heaviest-chat load and paging (scenario S4). Returns
+/// (full_load_ms, message_count, page_median_ms).
+fn page_heaviest(store: &store::Store, heaviest_jid: &str) -> (f64, usize, f64) {
     let load_start = Instant::now();
-    let heaviest = store.messages(&heaviest_jid).expect("heaviest chat loads");
+    let heaviest = store.messages(heaviest_jid).expect("heaviest chat loads");
     let heaviest_ms = load_start.elapsed().as_secs_f64() * 1000.0;
-    assert_eq!(
-        heaviest.len() as u64,
-        value_u64(&manifest, "heaviest_chat_messages"),
-        "heaviest chat message count disagrees with the manifest"
-    );
     let mut page_samples = Vec::with_capacity(5);
     let mut cursor_ts = i64::MAX;
     let mut cursor_id = String::new();
     for _ in 0..5 {
         let page_start = Instant::now();
         let page = store
-            .messages_before(&heaviest_jid, cursor_ts, &cursor_id, 50)
+            .messages_before(heaviest_jid, cursor_ts, &cursor_id, 50)
             .expect("heaviest chat pages");
         page_samples.push(page_start.elapsed().as_secs_f64() * 1000.0);
         if page.is_empty() {
@@ -362,36 +353,168 @@ fn bench_synthgen_load() {
         cursor_ts = first.timestamp;
         cursor_id = first.id.clone();
     }
-    let page_ms = median_ms(page_samples);
+    (heaviest_ms, heaviest.len(), median_ms(page_samples))
+}
 
-    println!(
-        "synthgen[{label}] tier={tier} seed={seed} chats={} messages={} open_ms={open_ms:.1} \
-         chats_upsert_ms={chats_ms:.1} messages_upsert_ms={upsert_ms:.1} \
-         rows_per_sec={:.0} db_bytes={db_bytes} reopen_ms={reopen_ms:.1} \
-         search_common_ms={common_ms:.1} search_common_hits={common_hits} \
-         search_rare_ms={rare_ms:.1} search_rare_hits={rare_hits} \
-         heaviest_full_load_ms={heaviest_ms:.1} heaviest_messages={} \
-         heaviest_page_ms={page_ms:.1}",
-        chats.len(),
-        messages.len(),
-        messages.len() as f64 / (upsert_ms / 1000.0),
-        heaviest.len(),
+/// One run's measured numbers, printed as one human line and
+/// one machine-readable JSON line.
+#[allow(clippy::struct_field_names)]
+struct Report {
+    label: String,
+    box_class: String,
+    tier: String,
+    seed: i64,
+    chats: usize,
+    messages: usize,
+    open_ms: f64,
+    chats_upsert_ms: f64,
+    messages_upsert_ms: f64,
+    db_bytes: u64,
+    reopen_ms: f64,
+    search_common_ms: f64,
+    search_common_hits: usize,
+    search_common_planted: u64,
+    search_rare_ms: f64,
+    search_rare_hits: usize,
+    search_rare_planted: u64,
+    heaviest_full_load_ms: f64,
+    heaviest_messages: usize,
+    heaviest_page_ms: f64,
+}
+
+impl Report {
+    fn print(&self) {
+        println!(
+            "synthgen[{}] tier={} seed={} chats={} messages={} open_ms={:.1} \
+             chats_upsert_ms={:.1} messages_upsert_ms={:.1} \
+             rows_per_sec={:.0} db_bytes={} reopen_ms={:.1} \
+             search_common_ms={:.1} search_common_hits={} \
+             search_rare_ms={:.1} search_rare_hits={} \
+             heaviest_full_load_ms={:.1} heaviest_messages={} \
+             heaviest_page_ms={:.1}",
+            self.label,
+            self.tier,
+            self.seed,
+            self.chats,
+            self.messages,
+            self.open_ms,
+            self.chats_upsert_ms,
+            self.messages_upsert_ms,
+            self.messages as f64 / (self.messages_upsert_ms / 1000.0),
+            self.db_bytes,
+            self.reopen_ms,
+            self.search_common_ms,
+            self.search_common_hits,
+            self.search_rare_ms,
+            self.search_rare_hits,
+            self.heaviest_full_load_ms,
+            self.heaviest_messages,
+            self.heaviest_page_ms,
+        );
+        println!(
+            "synthgen_json {{\"label\": \"{}\", \"box_class\": \"{}\", \
+             \"tier\": \"{}\", \"seed\": {}, \"chats\": {}, \"messages\": {}, \
+             \"open_ms\": {:.1}, \"chats_upsert_ms\": {:.1}, \
+             \"messages_upsert_ms\": {:.1}, \"db_bytes\": {}, \
+             \"reopen_ms\": {:.1}, \"search_common_ms\": {:.1}, \
+             \"search_common_hits\": {}, \"search_common_planted\": {}, \
+             \"search_rare_ms\": {:.1}, \"search_rare_hits\": {}, \
+             \"search_rare_planted\": {}, \
+             \"heaviest_full_load_ms\": {:.1}, \
+             \"heaviest_messages\": {}, \"heaviest_page_ms\": {:.1}}}",
+            self.label,
+            self.box_class,
+            self.tier,
+            self.seed,
+            self.chats,
+            self.messages,
+            self.open_ms,
+            self.chats_upsert_ms,
+            self.messages_upsert_ms,
+            self.db_bytes,
+            self.reopen_ms,
+            self.search_common_ms,
+            self.search_common_hits,
+            self.search_common_planted,
+            self.search_rare_ms,
+            self.search_rare_hits,
+            self.search_rare_planted,
+            self.heaviest_full_load_ms,
+            self.heaviest_messages,
+            self.heaviest_page_ms,
+        );
+    }
+}
+
+#[test]
+#[ignore = "benchmark harness; run explicitly with --ignored --nocapture"]
+fn bench_synthgen_load() {
+    let dir = std::env::var("PERF_SYNTHGEN_DIR")
+        .map(std::path::PathBuf::from)
+        .expect("PERF_SYNTHGEN_DIR must point at a synthgen dataset directory");
+    let label = std::env::var("PERF_SYNTHGEN_LABEL").unwrap_or_else(|_| "synthgen".to_owned());
+    let box_class = std::env::var("PERF_SYNTHGEN_BOX").unwrap_or_else(|_| "unknown".to_owned());
+    let keep_db = std::env::var("PERF_SYNTHGEN_KEEP_DB").map_or(false, |v| v == "1");
+    let db_path = std::env::var("PERF_SYNTHGEN_DB").map_or_else(
+        |_| std::env::temp_dir().join(format!("perf-synthgen-{}.db", std::process::id())),
+        std::path::PathBuf::from,
     );
-    println!(
-        "synthgen_json {{\"label\": \"{label}\", \"box_class\": \"{box_class}\", \
-         \"tier\": \"{tier}\", \"seed\": {seed}, \"chats\": {}, \"messages\": {}, \
-         \"open_ms\": {open_ms:.1}, \"chats_upsert_ms\": {chats_ms:.1}, \
-         \"messages_upsert_ms\": {upsert_ms:.1}, \"db_bytes\": {db_bytes}, \
-         \"reopen_ms\": {reopen_ms:.1}, \"search_common_ms\": {common_ms:.1}, \
-         \"search_common_hits\": {common_hits}, \"search_common_planted\": {common_expected}, \
-         \"search_rare_ms\": {rare_ms:.1}, \"search_rare_hits\": {rare_hits}, \
-         \"search_rare_planted\": {rare_expected}, \
-         \"heaviest_full_load_ms\": {heaviest_ms:.1}, \
-         \"heaviest_messages\": {}, \"heaviest_page_ms\": {page_ms:.1}}}",
-        chats.len(),
-        messages.len(),
-        heaviest.len(),
+    let dataset = load_dataset(&dir);
+    let manifest = &dataset.manifest;
+    let tier = value_str(manifest, "tier");
+    let seed = value_i64(manifest, "seed");
+    let heaviest_jid = value_str(manifest, "heaviest_chat_jid");
+
+    let key = [7u8; 32];
+    let open_start = Instant::now();
+    let store = store::Store::open(&db_path, &key).expect("store opens");
+    let open_ms = open_start.elapsed().as_secs_f64() * 1000.0;
+    let chats_start = Instant::now();
+    store.upsert_chats(&dataset.chats).expect("chats upsert");
+    let chats_ms = chats_start.elapsed().as_secs_f64() * 1000.0;
+    let upsert_start = Instant::now();
+    for batch in dataset.messages.chunks(10_000) {
+        store.upsert_messages(batch).expect("messages upsert");
+    }
+    let upsert_ms = upsert_start.elapsed().as_secs_f64() * 1000.0;
+    let db_bytes = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
+    drop(store);
+
+    let reopen_start = Instant::now();
+    let store = store::Store::open(&db_path, &key).expect("store reopens");
+    let reopen_ms = reopen_start.elapsed().as_secs_f64() * 1000.0;
+    let (common_ms, common_hits, rare_ms, rare_hits) =
+        search_probes(&store, manifest, dataset.messages.len() + 10);
+    let (heaviest_ms, heaviest_len, page_ms) = page_heaviest(&store, &heaviest_jid);
+    assert_eq!(
+        heaviest_len as u64,
+        value_u64(manifest, "heaviest_chat_messages"),
+        "heaviest chat message count disagrees with the manifest"
     );
+    Report {
+        label,
+        box_class,
+        tier,
+        seed,
+        chats: dataset.chats.len(),
+        messages: dataset.messages.len(),
+        open_ms,
+        chats_upsert_ms: chats_ms,
+        messages_upsert_ms: upsert_ms,
+        db_bytes,
+        reopen_ms,
+        search_common_ms: common_ms,
+        search_common_hits: common_hits,
+        search_common_planted: value_u64(manifest, "common_planted")
+            + value_u64(manifest, "rare_planted"),
+        search_rare_ms: rare_ms,
+        search_rare_hits: rare_hits,
+        search_rare_planted: value_u64(manifest, "rare_planted"),
+        heaviest_full_load_ms: heaviest_ms,
+        heaviest_messages: heaviest_len,
+        heaviest_page_ms: page_ms,
+    }
+    .print();
     drop(store);
     if !keep_db {
         let _ = std::fs::remove_file(&db_path);
