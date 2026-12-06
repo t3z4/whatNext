@@ -156,6 +156,49 @@ section's gate plus the module fences there, and collects the evidence
 bundle. The full workflow (box selection, lifecycle, patch transfer,
 disk hygiene, evidence layout) is docs/BOX-WORKFLOW.md.
 
+### The change preflight
+
+Before pushing, run the preflight:
+
+```bash
+scripts/check-change.sh
+```
+
+It is the local mirror of the CI fences and feature-matrix jobs,
+run against the change's own merge-base with `nightly` (or
+`--base <ref>`): the module fences plain, the fences with
+`--ratchet <base>`, clippy with the workspace lint table, and the
+standalone feature-matrix checks (`backend` default, `calls`, and
+no-default-features, plus `store`). In change mode only violations
+the change itself introduces can fail the run: new fence
+violations, measurements that grew past the base, ratchet
+loosening, and new cargo error signatures. Violations inherited
+from the base are printed in full as inherited drift, not hidden.
+On a checkout with no change to isolate (HEAD is the base), and
+with `--full`, every leg gates the tree itself. The fences-only
+leg is the fast loop:
+
+```bash
+scripts/check-change.sh --fences-only
+```
+
+Measured on the reference box (large aarch64, rustc 1.93.1) at
+the time this landed: the fences-only run takes 0.5 seconds; the
+full run takes about 7.5 minutes, dominated by running the cargo
+legs on both the candidate and the base tree. Every fence
+violation message names the rule, the measured size, the ceiling,
+and the exact remediation step (for a state field, the exact
+manifest line to append once the field is approved in review).
+To see how close the tree is to the ceilings before you start,
+run `scripts/check-modules.sh --headroom`, which lists the ten
+files and ten functions closest to their ceilings.
+
+An optional pre-push hook template lives at
+`scripts/hooks/pre-push`; it runs the fences-only preflight. It
+is opt-in and never installed silently: copy it to
+`.git/hooks/pre-push` and make it executable to use it, delete
+the copy to stop.
+
 A PR with a red check is not reviewed until it is green. Run the gate
 locally before pushing, it takes a minute and saves a round-trip.
 

@@ -34,6 +34,9 @@ Usage:
                                 current tree (step 0 bootstrap only;
                                 afterwards the manifest is edited by
                                 hand and may only shrink)
+  check_modules.py --headroom   list the ten files and ten
+                                functions closest to their ceilings
+                                (informational; always exits 0)
 
 Exit code 0 means every fence holds. The limits live in
 scripts/module-fences.conf and scripts/module-fences-manifest.txt.
@@ -251,6 +254,31 @@ LOCALE_DOMAINS = {
 }
 LOCALE_KEY_RE = re.compile(r'^"([^"]+)"')
 
+# Owning locale domain file per key first segment (the reverse of
+# LOCALE_DOMAINS), used only to print remediation hints.
+LOCALE_PREFIX_OWNER = {
+    prefix: domain
+    for domain, prefixes in LOCALE_DOMAINS.items()
+    for prefix in prefixes
+}
+
+# Remediation hints appended to violation messages. Output only:
+# detection and exit codes are unchanged. The split-plan wording is
+# MODULES.md interface rule 6 (a file over 1,500 lines must carry
+# a split plan in MODULES.md).
+FILE_SPLIT_HINT = (
+    "remediation: split the file and record the split plan in "
+    "MODULES.md (rule 6: a file over 1,500 lines must carry a "
+    "split plan there); raising the ceiling is not an option, "
+    "ceilings only shrink without the owner's explicit approval"
+)
+FN_SPLIT_HINT = (
+    "remediation: split the function; if its file is over 1,500 "
+    "lines it must carry a split plan in MODULES.md (rule 6); "
+    "raising the ceiling is not an option, ceilings only shrink "
+    "without the owner's explicit approval"
+)
+
 
 def locale_problems():
     problems = []
@@ -275,15 +303,27 @@ def locale_problems():
             key = m.group(1)
             prefix = key.split(".", 1)[0]
             if prefix not in LOCALE_DOMAINS[dom]:
+                owner = LOCALE_PREFIX_OWNER.get(prefix)
+                hint = (
+                    f"remediation: move the key to its owning domain "
+                    f"file crates/app/locales/{owner}.toml"
+                    if owner
+                    else "remediation: the first segment is not a "
+                    "known locale domain prefix; fix the key or "
+                    "extend the domain map in check_modules.py"
+                )
                 problems.append(
                     f"LOCALE DOMAIN {path.name}: key {key} belongs to "
                     "another domain; a key lives in its owning "
-                    "domain's file (MODULES.md rule 5)"
+                    f"domain's file (MODULES.md rule 5); {hint}"
                 )
             if key in seen:
                 problems.append(
                     f"LOCALE DUPLICATE {key}: defined in {seen[key]} "
-                    f"and {path.name}; the loader merge would shadow"
+                    f"and {path.name}; the loader merge would shadow; "
+                    "remediation: keep the single definition in the "
+                    "owning domain file for the key's first segment "
+                    "and delete the other"
                 )
             seen[key] = path.name
     return problems
@@ -342,11 +382,13 @@ def run_checks():
             elif len(lines) > legacy_max:
                 problems.append(
                     f"FILE GREW {rel}: {len(lines)} lines > legacy ceiling "
-                    f"{legacy_max} (ratchet: legacy ceilings only shrink)"
+                    f"{legacy_max} (ratchet: legacy ceilings only shrink); "
+                    f"{FILE_SPLIT_HINT}"
                 )
         elif len(lines) > limit:
             problems.append(
-                f"FILE TOO LONG {rel}: {len(lines)} lines > ceiling {limit}"
+                f"FILE TOO LONG {rel}: {len(lines)} lines > ceiling "
+                f"{limit}; {FILE_SPLIT_HINT}"
             )
         if IMPL_APP_RE.search(text) and rel not in manifest["implapp"]:
             problems.append(
@@ -361,12 +403,12 @@ def run_checks():
                     problems.append(
                         f"NEW OVERSIZE FUNCTION {rel}::{name}: {length} "
                         f"lines > limit {fn_limit} and not in the legacy "
-                        "manifest; split the function"
+                        f"manifest; {FN_SPLIT_HINT}"
                     )
                 elif length > allowed:
                     problems.append(
                         f"FUNCTION GREW {rel}::{name}: {length} lines > "
-                        f"legacy ceiling {allowed}"
+                        f"legacy ceiling {allowed}; {FN_SPLIT_HINT}"
                     )
         if rel in UIKIT_SEED_FILES or rel.startswith(UIKIT_SEED_DIRS):
             for pat in UIKIT_FORBIDDEN:
@@ -393,7 +435,11 @@ def run_checks():
                 problems.append(
                     f"NEW App FIELD {name}: the root App field set is "
                     "frozen; add the field to the owning domain state "
-                    "partition instead (MODULES.md rule 1)"
+                    "partition instead (MODULES.md rule 1); if a root "
+                    "field is approved in review, the exact line to "
+                    "append to the root App fields section of "
+                    f"scripts/module-fences-manifest.txt is: "
+                    f"appfield {name}"
                 )
 
     for struct_name, rel in STATE_STRUCT_FILES.items():
@@ -412,7 +458,13 @@ def run_checks():
                     f"NEW {struct_name} FIELD {name}: the domain "
                     "state field sets are frozen in the manifest; "
                     "a new field needs the same review as a new "
-                    "root App field (MODULES.md rule 1)"
+                    "root App field (MODULES.md rule 1); if the "
+                    "field is approved in that review, the exact "
+                    "line to append to the statefield section at "
+                    "the end of scripts/module-fences-manifest.txt "
+                    "(section header: '# Domain state struct fields "
+                    f"(step 3 partition freeze): struct, field.') is: "
+                    f"statefield {struct_name} {name}"
                 )
 
     problems += locale_problems()
@@ -583,7 +635,51 @@ def write_manifest():
     )
 
 
+def headroom_report():
+    """Print the ten files and ten functions closest to their
+    ceilings, so 'am I about to hit the wall' is answerable before
+    a change lands. Sizes use the fence's own measures (line counts
+    and the brace-count function measure); ceilings come from
+    module-fences.conf, the manifest, and clippy.toml. Informational
+    only: this mode never fails."""
+    conf = load_conf()
+    manifest = load_manifest()
+    prod_limit = int(conf["PROD_FILE_LIMIT"])
+    test_limit = int(conf["TEST_FILE_LIMIT"])
+    fn_limit = int(conf["FN_LINE_LIMIT"])
+    file_rows = []
+    fn_rows = []
+    for rel, path in rs_files():
+        lines = path.read_text(errors="ignore").splitlines()
+        limit = test_limit if is_test_file(rel) else prod_limit
+        ceiling = manifest["file"].get(rel, limit)
+        file_rows.append((len(lines) / ceiling, rel, len(lines), ceiling))
+        for name, length in measure_functions(lines):
+            fn_ceiling = manifest["bigfn"].get((rel, name), fn_limit)
+            fn_rows.append((length / fn_ceiling, rel, name, length, fn_ceiling))
+    file_rows.sort(reverse=True)
+    fn_rows.sort(reverse=True)
+    clippy = clippy_thresholds(CLIPPY_PATH.read_text())
+    print("headroom: files closest to their ceiling (size / ceiling):")
+    for ratio, rel, size, ceiling in file_rows[:10]:
+        print(f"  {ratio * 100:6.1f}%  {rel}: {size} / {ceiling}")
+    print("headroom: functions closest to their ceiling (size / ceiling):")
+    for ratio, rel, name, size, ceiling in fn_rows[:10]:
+        print(f"  {ratio * 100:6.1f}%  {rel}::{name}: {size} / {ceiling}")
+    print(
+        "headroom: clippy backstop thresholds in clippy.toml: "
+        f"too-many-lines-threshold = {clippy['too-many-lines-threshold']}, "
+        f"cognitive-complexity-threshold = "
+        f"{clippy['cognitive-complexity-threshold']} (clippy counts "
+        "lines its own way; the fence measure above is the "
+        "brace-count approximation)"
+    )
+    return 0
+
+
 def main(argv):
+    if "--headroom" in argv:
+        return headroom_report()
     if "--write-manifest" in argv:
         write_manifest()
         return 0
