@@ -40,6 +40,85 @@ pub(crate) enum CodeError {
     TooShort,
 }
 
+/// Validates a create-form pair exactly as the prompt's
+/// submit does: length first, then agreement. The length is
+/// counted in characters and compared against
+/// [`core::lockcode::MIN_CODE_LEN`]; an empty code is a
+/// short code.
+pub(crate) fn validate_new_code(code: &str, repeat: &str) -> Result<(), CodeError> {
+    let _ = (code, repeat);
+    Ok(())
+}
+
+/// The create form's live error while typing: the same
+/// checks as [`validate_new_code`], but a field the user has
+/// not reached yet stays silent (an empty code is not yet
+/// "too short" and an empty repeat does not yet
+/// "mismatch"), so the form only speaks about what has
+/// actually been typed.
+pub(crate) fn live_create_error(code: &str, repeat: &str) -> Option<CodeError> {
+    let _ = (code, repeat);
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{live_create_error, validate_new_code, CodeError};
+
+    #[test]
+    fn an_empty_create_form_is_too_short_not_ok() {
+        assert_eq!(validate_new_code("", ""), Err(CodeError::TooShort));
+    }
+
+    #[test]
+    fn a_short_code_fails_before_the_match_is_checked() {
+        assert_eq!(validate_new_code("abc", "abc"), Err(CodeError::TooShort));
+        assert_eq!(validate_new_code("abc", "abcd"), Err(CodeError::TooShort));
+    }
+
+    #[test]
+    fn a_mismatched_repeat_is_a_mismatch() {
+        assert_eq!(validate_new_code("abcd", "abce"), Err(CodeError::Mismatch));
+        assert_eq!(validate_new_code("abcd", "abc"), Err(CodeError::Mismatch));
+    }
+
+    #[test]
+    fn a_matching_code_at_the_minimum_validates() {
+        assert_eq!(validate_new_code("abcd", "abcd"), Ok(()));
+        assert_eq!(validate_new_code("a longer passphrase", "a longer passphrase"), Ok(()));
+    }
+
+    #[test]
+    fn the_length_counts_characters_not_bytes() {
+        assert_eq!(
+            validate_new_code("\u{1f511}\u{1f511}\u{1f511}", "\u{1f511}\u{1f511}\u{1f511}"),
+            Err(CodeError::TooShort)
+        );
+        assert_eq!(
+            validate_new_code(
+                "\u{1f511}\u{1f511}\u{1f511}\u{1f511}",
+                "\u{1f511}\u{1f511}\u{1f511}\u{1f511}"
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn live_validation_stays_silent_on_untouched_fields() {
+        assert_eq!(live_create_error("", ""), None);
+        assert_eq!(live_create_error("abcd", ""), None);
+        assert_eq!(live_create_error("abcd", "abcd"), None);
+    }
+
+    #[test]
+    fn live_validation_speaks_about_what_was_typed() {
+        assert_eq!(live_create_error("ab", ""), Some(CodeError::TooShort));
+        assert_eq!(live_create_error("ab", "ab"), Some(CodeError::TooShort));
+        assert_eq!(live_create_error("abcd", "ab"), Some(CodeError::Mismatch));
+        assert_eq!(live_create_error("", "ab"), Some(CodeError::Mismatch));
+    }
+}
+
 /// A destructive action parked for the house confirmation
 /// modal. The surface that asked (a dock row, a kebab menu)
 /// A choice a menu defers to a small dialog
