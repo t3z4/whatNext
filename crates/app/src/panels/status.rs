@@ -1402,9 +1402,7 @@ impl App {
             {
                 back = true;
             }
-            ui.label(
-                RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_TITLE)),
-            );
+            ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_TITLE)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if crate::widgets::icon_button(
                     ui,

@@ -41,6 +41,7 @@ flags = [
     "--media-hub-select", "--picker", "--stage", "--editor",
     "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--privacy-page",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
+    "--status-privacy-page", "--status-privacy-picker",
 ]
 
 # Treatment sweep flags: restamp the surface treatment for one run.
@@ -255,6 +256,20 @@ group = "panels"
 mode = "demo"
 args = ["--screen", "updates"]
 notes = "The Updates (status) screen."
+
+[[scenario]]
+name = "status-privacy"
+group = "panels"
+mode = "fake"
+args = ["--screen", "updates", "--status-privacy-page", "except"]
+notes = "The Status panel's Status privacy page, opened from the Privacy pill, with the except audience selected and its count and Edit line."
+
+[[scenario]]
+name = "status-privacy-picker"
+group = "panels"
+mode = "fake"
+args = ["--screen", "updates", "--status-privacy-picker", "except"]
+notes = "The Status privacy contact picker for the except audience, against the fake backend's contacts."
 
 [[scenario]]
 name = "communities"

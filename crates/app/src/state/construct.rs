@@ -315,10 +315,15 @@ impl App {
                     muted_expanded: false,
                     portrait_search_open: false,
                     portrait_search: String::new(),
-                    status_privacy_mode: "contacts".to_owned(),
+                    status_privacy_mode: args
+                        .status_privacy_picker
+                        .or(args.status_privacy_page)
+                        .unwrap_or("contacts")
+                        .to_owned(),
                     status_privacy_list: Vec::new(),
-                    privacy_open: false,
-                    privacy_picker: None,
+                    privacy_open: args.status_privacy_page.is_some()
+                        || args.status_privacy_picker.is_some(),
+                    privacy_picker: args.status_privacy_picker.map(str::to_owned),
                     privacy_picker_draft: Vec::new(),
                     status_privacy_synced: false,
                     viewer: None,
