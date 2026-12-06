@@ -2785,11 +2785,7 @@ pub(crate) fn presentation_engages(at_bottom: bool, window_focused: bool) -> boo
 /// encryption notice, so the two are indistinguishable; when
 /// the loaded window carries the stored one, this synthetic
 /// card stands down (see the stream's `stored_e2e_notice`).
-/// The body is the owner's shortened form (7 Dec 2026): one
-/// line, no explainer tail and no learn-more span, a
-/// deliberate deviation from the native long form; the stored
-/// notice carries the same short body, so the two stay
-/// indistinguishable.
+/// The body is the owner's shortened form (7 Dec 2026).
 fn encryption_notice(ui: &mut egui::Ui, t: Tokens) {
     let label = crate::i18n::t("conversation.encryption_notice");
     notice_card(ui, t, core::model::NoticeKind::Encryption, &label);
@@ -2881,11 +2877,10 @@ pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::Notic
 /// the icon font, at the family size), the body follows in
 /// the proportional face, and the trailing learn-more span
 /// rides in the bold face. The business and Meta AI bodies
-/// the backend composes end with that span ("Click to learn
-/// more", "Tap to learn more", "Click for more info.", or a
-/// longer "Click to learn ..." sentence); a body without
-/// one (the no-longer-a-business notice, and the encryption
-/// notices since the owner's short form) renders plain.
+/// the backend composes end with that span ("Click to learn more",
+/// "Tap to learn more", "Click for more info.", or a longer
+/// "Click to learn ..." sentence); a body without one (the
+/// encryption and no-longer-a-business notices) renders plain.
 fn notice_job(
     body: &str,
     ink: Color32,
