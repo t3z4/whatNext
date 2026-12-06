@@ -1356,3 +1356,71 @@ pub(super) fn call_history_is_reloaded_from_the_archive_by_a_new_session() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// A call recorded while no archive was available lives
+/// only in memory, under a synthetic entry ID, with its
+/// call ID already in the recorded set. A later call
+/// history load must merge the archive snapshot with that
+/// entry instead of replacing the list: the entry was
+/// never archived, so the replace loses it for the whole
+/// session, and the recorded set blocks any re-entry.
+#[test]
+pub(super) fn unarchived_live_call_survives_a_call_history_load() {
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    app.session.live.as_mut().unwrap().store = None;
+    tx.send(BackendEvent::CallMissed {
+        call_id: "unarchived-1".to_owned(),
+        chat_jid: CHAT_JID.to_owned(),
+        at: BASE_TS,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(app.calls.live_entries.len(), 1);
+    let unarchived_id = jid_id("unarchived-1");
+    assert_eq!(app.calls.live_entries[0].id, unarchived_id);
+    assert!(app.calls.recorded_ids.contains("unarchived-1"));
+    // The archive arrives (empty of the unarchived call);
+    // a synced history record for another call triggers
+    // the reload from it.
+    app.session.live.as_mut().unwrap().store =
+        Some(store::Store::open_in_memory().unwrap());
+    tx.send(BackendEvent::CallHistoryRecord {
+        record: backend::CallRecord {
+            id: 0,
+            call_id: "archived-2".to_owned(),
+            chat_jid: CHAT_JID.to_owned(),
+            video: false,
+            outgoing: false,
+            missed: false,
+            duration_secs: 30,
+            started_at: BASE_TS - 3_600,
+        },
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(
+        app.calls.live_entries.len(),
+        2,
+        "the archived record and the unarchived live entry both survive the load"
+    );
+    assert!(
+        app.calls.live_entries.iter().any(|e| e.id == unarchived_id),
+        "the unarchived in-memory entry survives the load"
+    );
+    assert!(
+        app.calls.live_entries.iter().any(|e| e.duration_secs == 30),
+        "the archived record lands in the list"
+    );
+    assert!(app.calls.recorded_ids.contains("unarchived-1"));
+    assert!(app.calls.recorded_ids.contains("archived-2"));
+    // A replay of the unarchived call still adds nothing:
+    // its recorded ID survived the load with the entry.
+    tx.send(BackendEvent::CallMissed {
+        call_id: "unarchived-1".to_owned(),
+        chat_jid: CHAT_JID.to_owned(),
+        at: BASE_TS,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert_eq!(app.calls.live_entries.len(), 2, "one call, one entry");
+}
+
