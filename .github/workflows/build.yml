@@ -47,6 +47,26 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
+      # The CI helper scripts are workflow tooling kept on
+      # the launching ref (the pushed ref, or the default
+      # branch for a dispatch). The checkout above is the
+      # tree being built, which for a dispatch is a tag that
+      # may predate scripts/ci entirely, so fetch the
+      # scripts from the launching ref and stage them into
+      # the checkout. The scripts resolve the repo root from
+      # their own path, so the staged copies operate on the
+      # checked-out tree.
+      - name: Check out CI scripts (launching ref)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          path: .ci
+
+      - name: Stage CI scripts into the checkout
+        run: |
+          mkdir -p scripts/ci
+          cp -p .ci/scripts/ci/*.sh scripts/ci/
+
       # The workflow file comes from the default branch, but a
       # dispatch checks out the named tag's tree. Refuse a
       # checkout whose app crate builds a differently named
@@ -96,6 +116,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      # Same CI script staging as the Linux job: the
+      # scripts come from the launching ref, not from the
+      # checked-out tree, which may predate scripts/ci.
+      - name: Check out CI scripts (launching ref)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          path: .ci
+
+      - name: Stage CI scripts into the checkout
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force scripts/ci | Out-Null
+          Copy-Item .ci/scripts/ci/*.sh scripts/ci/
 
       # Same guard as the Linux job: refuse a checkout whose
       # app crate builds a differently named binary instead
@@ -238,6 +273,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      # Same CI script staging as the Linux job: the
+      # scripts come from the launching ref, not from the
+      # checked-out tree, which may predate scripts/ci.
+      - name: Check out CI scripts (launching ref)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          path: .ci
+
+      - name: Stage CI scripts into the checkout
+        run: |
+          mkdir -p scripts/ci
+          cp -p .ci/scripts/ci/*.sh scripts/ci/
 
       # Same guard as the Linux and Windows jobs: refuse a
       # checkout whose app crate builds a differently named
