@@ -15,8 +15,9 @@ name: Build
 # SHA256SUMS, signs it with the RELEASE_SIGNING_KEY secret
 # (an Ed25519 key whose public half must match the pubkey
 # pinned in crates/core/src/update.rs, enforced by a guard
-# step), and creates the GitHub Release. It refuses to
-# overwrite an existing release.
+# step), and creates the GitHub Release. It never overwrites
+# an existing release: if the tag's release already exists,
+# the publish step skips and the run still succeeds.
 
 on:
   push:
@@ -497,9 +498,12 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
+          # An already published release is never overwritten,
+          # and re-running a build for its tag is not an error:
+          # skip the publish and let the run succeed.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "release $TAG already exists; refusing to overwrite" >&2
-            exit 1
+            echo "release $TAG already exists; skipping publish (an existing release is never overwritten)"
+            exit 0
           fi
           find artifacts -type f -print
           mkdir -p release
