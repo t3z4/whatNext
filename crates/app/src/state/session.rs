@@ -272,12 +272,6 @@ pub(crate) struct SessionState {
     pub(crate) code_entry: String,
     /// The repeat field of the prompt's create form.
     pub(crate) code_entry_repeat: String,
-    /// Whether the code prompt's first field is shown
-    /// unmasked (its show/hide toggle); reset on open and
-    /// close so a revealed code never outlives its prompt.
-    pub(crate) code_reveal: bool,
-    /// The repeat field's own show/hide toggle state.
-    pub(crate) code_reveal_repeat: bool,
     /// The code prompt's inline failure, if the last submit
     /// failed.
     pub(crate) code_error: Option<CodeError>,

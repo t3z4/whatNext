@@ -316,18 +316,10 @@ impl Args {
                 "--calls-picker" => {
                     args.calls_picker = true;
                 }
-                "--lock-prompt" => {
-                    args.lock_prompt = true;
-                }
-                "--lock-create" => {
-                    args.lock_create = true;
-                }
-                "--lock-create-mismatch" => {
-                    args.lock_create_mismatch = true;
-                }
-                "--locked-open" => {
-                    args.locked_open = true;
-                }
+                "--lock-prompt" => args.lock_prompt = true,
+                "--lock-create" => args.lock_create = true,
+                "--lock-create-mismatch" => args.lock_create_mismatch = true,
+                "--locked-open" => args.locked_open = true,
                 "--blocked" => {
                     args.blocked_page = true;
                 }

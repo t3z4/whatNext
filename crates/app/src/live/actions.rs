@@ -297,13 +297,11 @@ impl crate::state::App {
     }
 
     /// Opens the code prompt fresh: empty fields, no stale
-    /// error, both fields masked again.
+    /// error.
     pub(crate) fn open_code_prompt(&mut self, prompt: crate::state::CodePrompt) {
         self.session.code_prompt = Some(prompt);
         self.session.code_entry.clear();
         self.session.code_entry_repeat.clear();
-        self.session.code_reveal = false;
-        self.session.code_reveal_repeat = false;
         self.session.code_error = None;
     }
 
@@ -312,8 +310,6 @@ impl crate::state::App {
         self.session.code_prompt = None;
         self.session.code_entry.clear();
         self.session.code_entry_repeat.clear();
-        self.session.code_reveal = false;
-        self.session.code_reveal_repeat = false;
         self.session.code_error = None;
     }
 

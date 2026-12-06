@@ -71,6 +71,31 @@ pub(crate) fn live_create_error(code: &str, repeat: &str) -> Option<CodeError> {
     None
 }
 
+/// The code prompt a QA rig flag opens at startup, if any:
+/// --lock-prompt opens the locked folder's gate, the
+/// --lock-create flags open the create form (screenshots).
+pub(crate) fn qa_code_prompt(args: &Args) -> Option<CodePrompt> {
+    if args.lock_prompt {
+        Some(CodePrompt::OpenFolder)
+    } else if args.lock_create || args.lock_create_mismatch {
+        Some(CodePrompt::CreateThenFolder)
+    } else {
+        None
+    }
+}
+
+/// The first field's QA seed: the mismatch rig state types
+/// a valid-length code so only the mismatch can fire.
+pub(crate) fn qa_code_entry(args: &Args) -> String {
+    if args.lock_create_mismatch { "2468".to_owned() } else { String::new() }
+}
+
+/// The repeat field's QA seed: one digit off the first
+/// field's seed, so the pair mismatches.
+pub(crate) fn qa_code_repeat(args: &Args) -> String {
+    if args.lock_create_mismatch { "2469".to_owned() } else { String::new() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{live_create_error, validate_new_code, CodeError};
