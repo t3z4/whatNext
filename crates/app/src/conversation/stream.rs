@@ -271,7 +271,12 @@ impl App {
                 } = prepass;
                 // The identity key of one message's sender,
                 // resolved per message in the loop below.
-                let key_of = |m: &Message| sender_key(live_now, &self.session.sender_jids, m);
+                // Owned snapshot: the GIF pump inside the
+                // loop below starts fetches and players
+                // through &mut self, which a closure borrowing
+                // the live map would forbid.
+                let sender_jids_owned = self.session.sender_jids.clone();
+                let key_of = |m: &Message| sender_key(live_now, &sender_jids_owned, m);
                 let divider_before = |i: usize| {
                     divider
                         .is_some_and(|d| d.first_unread_id == self.conversation.conversation[i].id)

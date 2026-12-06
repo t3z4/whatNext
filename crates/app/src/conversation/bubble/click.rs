@@ -103,7 +103,7 @@ pub(super) fn click_action(
         }
         MessageKind::Image { view_once: false, .. } => Some(BubbleAction::OpenPhoto(msg.id)),
         MessageKind::Video { view_once: false, .. } => Some(BubbleAction::OpenPhoto(msg.id)),
-        MessageKind::Contact { name, phone } => {
+        MessageKind::Contact { ref name, ref phone } => {
             // Zones follow the paint pass: the head and the
             // first action row message the contact, the second
             // row saves them.
@@ -305,7 +305,7 @@ pub(super) fn click_action(
                 let desc_h = event_desc_h(ui, description, inner_w, text_color);
                 let show_guests = event_show_guests(extra_guests, my_rsvp, canceled);
                 let when = frame.derived.event_when.as_deref().unwrap_or("");
-                let when_h = event_row_h(ui, when, inner_w - 20.0, text_color);
+                let when_h = event_row_h(ui, when, inner_w - EVENT_TILE - 8.0, text_color);
                 let mut y = content_top + event_head_h(body_galley.size().y, when_h);
                 if !location.is_empty() {
                     y += 6.0 + event_row_h(ui, location, inner_w - 20.0, text_color);
