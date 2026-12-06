@@ -394,7 +394,7 @@ impl App {
     /// the profile's own name once seeded, else the account
     /// read-back's name, else the signed-in session's label,
     /// else the demo account's name (the same fallback chain
-    /// the account modal's header uses).
+    /// the account popup's header uses).
     pub(super) fn settings_account_name(&self) -> String {
         let own = self.panels.my_profile.name.trim();
         if !own.is_empty() {
@@ -533,7 +533,7 @@ impl App {
     /// the profile's about line (the existing status text)
     /// when one is set, and the native placeholder line
     /// otherwise. The whole block is the account surface's
-    /// entry point: it opens the account modal (My Profile,
+    /// entry point: it opens the account popup (My Profile,
     /// connection, log out, quit), the door the old profile
     /// header row carried, so every account action stays
     /// reachable from the panel. The opening frame is

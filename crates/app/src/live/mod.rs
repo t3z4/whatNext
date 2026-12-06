@@ -120,7 +120,7 @@ pub(crate) fn unix_now_secs() -> u64 {
 }
 
 /// Where the link flow currently stands (drives the connect screen's
-/// status line and the account modal).
+/// status line and the account popup).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum LinkStatus {
     /// Backend started, nothing heard yet.

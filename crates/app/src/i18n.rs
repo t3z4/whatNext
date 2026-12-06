@@ -538,7 +538,7 @@ mod tests {
         );
     }
 
-    /// The connect flow's account modal header: when a live
+    /// The connect flow's account popup header: when a live
     /// session has no account name, the header falls back to
     /// the same generic live account label as the settings
     /// shell. That label must be referenced by an actual `t`
