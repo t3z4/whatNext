@@ -759,13 +759,20 @@ impl App {
                     egui::Frame::new().inner_margin(Margin::symmetric(24, 0)).show(ui, |ui| {
                         match self.settings.settings_tab {
                             "Account" => self.page_account(ui, t),
-                            "Appearance" => self.page_appearance(ui, t),
                             "Chats" => self.page_chats(ui, t),
                             "Notifications" => self.page_notifications(ui, t),
                             "Privacy & Security" => self.page_privacy(ui, t),
                             "Shortcuts" => self.page_shortcuts(ui, t),
                             "Help" => self.page_help(ui, t),
-                            _ => self.page_about(ui, t),
+                            "About" => self.page_about(ui, t),
+                            // Any other tab value is stale
+                            // (the removed Appearance page is
+                            // the one a stored or launched
+                            // state can still name): it lands
+                            // on the Chats page, the theme
+                            // row's native home, never on a
+                            // page it did not ask for.
+                            _ => self.page_chats(ui, t),
                         }
                     });
                 }

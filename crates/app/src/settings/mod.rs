@@ -21,8 +21,9 @@
 //! never renders a second copy of a control.
 //!
 //! Everything here is built into the app; there is no plugin
-//! system. The page modules are account, appearance, chats,
-//! notifications, privacy, shortcuts, about and help.
+//! system. The page modules are account, appearance (the
+//! theme chooser dialog only; there is no Appearance page),
+//! chats, notifications, privacy, shortcuts, about and help.
 
 mod about;
 mod account;
@@ -64,30 +65,6 @@ pub(crate) struct SettingEntry {
 
 const SETTINGS_REGISTRY: &[SettingEntry] = &[
     SettingEntry {
-        id: "appearance.theme",
-        tab: "Appearance",
-        title_en: "Theme",
-        keywords: "dark light auto mode nord monokai gray whatsapp preset palette",
-    },
-    SettingEntry {
-        id: "appearance.font_size",
-        tab: "Appearance",
-        title_en: "Font size",
-        keywords: "zoom interface size scale text",
-    },
-    SettingEntry {
-        id: "appearance.motion",
-        tab: "Appearance",
-        title_en: "Motion",
-        keywords: "animations reduced off",
-    },
-    SettingEntry {
-        id: "appearance.doodle",
-        tab: "Appearance",
-        title_en: "Chat doodle background",
-        keywords: "wallpaper pattern background chat doodle",
-    },
-    SettingEntry {
         id: "chats.theme",
         tab: "Chats",
         title_en: "Theme",
@@ -97,7 +74,13 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         id: "chats.chat_background",
         tab: "Chats",
         title_en: "Default chat theme",
-        keywords: "wallpaper doodle pattern background",
+        keywords: "theme chat default",
+    },
+    SettingEntry {
+        id: "chats.doodle",
+        tab: "Chats",
+        title_en: "Chat doodle background",
+        keywords: "wallpaper pattern background chat doodle",
     },
     SettingEntry {
         id: "chats.spell_check",
@@ -122,12 +105,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         tab: "Chats",
         title_en: "Autoplay animated images",
         keywords: "gif animation move automatically emoji",
-    },
-    SettingEntry {
-        id: "chats.resync_app_state",
-        tab: "Chats",
-        title_en: "Resync app state",
-        keywords: "sync repair resync drift favorites labels privacy out of date sinkronkan sinkronisasi ulang perbaiki data akun favorit label privasi",
     },
     SettingEntry {
         id: "notifications.messages",
@@ -206,25 +183,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         tab: "Privacy & Security",
         title_en: "Status",
         keywords: "status privacy audience except share with story",
-    },
-    // The row (and its search hit) exists only where a tray
-    // backend exists (Linux ksni, Windows and macOS tray-icon),
-    // so the toggle can never look functional while doing nothing.
-    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-    SettingEntry {
-        id: "notifications.tray",
-        tab: "Notifications",
-        title_en: "Keep in system tray",
-        keywords: "tray minimize close hide",
-    },
-    // Autostart exists on all three platforms (XDG entry,
-    // Run key, LaunchAgent), so this entry is not cfg-gated
-    // the way the tray entry above is.
-    SettingEntry {
-        id: "notifications.autostart",
-        tab: "Notifications",
-        title_en: "Start at login",
-        keywords: "autostart startup login launch boot",
     },
     SettingEntry {
         id: "privacy.blocked",
@@ -407,24 +365,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "keyboard shortcut ctrl alt w call end",
     },
     SettingEntry {
-        id: "account.name",
-        tab: "Account",
-        title_en: "Name",
-        keywords: "account info profile name",
-    },
-    SettingEntry {
-        id: "account.phone",
-        tab: "Account",
-        title_en: "Phone number",
-        keywords: "account info jid number",
-    },
-    SettingEntry {
-        id: "account.about",
-        tab: "Account",
-        title_en: "About",
-        keywords: "account info status text",
-    },
-    SettingEntry {
         id: "account.security_notifications",
         tab: "Account",
         title_en: "Security notifications",
@@ -435,6 +375,24 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         tab: "Account",
         title_en: "Two-step verification",
         keywords: "two step verification pin security",
+    },
+    SettingEntry {
+        id: "account.change_number",
+        tab: "Account",
+        title_en: "Change number",
+        keywords: "change number phone account",
+    },
+    SettingEntry {
+        id: "account.request_info",
+        tab: "Account",
+        title_en: "Request account info",
+        keywords: "request account info report download",
+    },
+    SettingEntry {
+        id: "account.delete_account",
+        tab: "Account",
+        title_en: "Delete account",
+        keywords: "delete account remove account",
     },
     SettingEntry {
         id: "help.help_center",
@@ -466,6 +424,18 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         tab: "About",
         title_en: "Repository",
         keywords: "github source code",
+    },
+    SettingEntry {
+        id: "about.autostart",
+        tab: "About",
+        title_en: "Start at login",
+        keywords: "start at login autostart launch sign in",
+    },
+    SettingEntry {
+        id: "about.tray",
+        tab: "About",
+        title_en: "Keep whatNext in the system tray",
+        keywords: "system tray close hide quit residence",
     },
     SettingEntry {
         id: "about.status",
@@ -768,19 +738,13 @@ pub(crate) const SETTINGS_PANEL_ROWS: &[SettingsPanelRow] = &[
 /// query appears in its title or subtitle (the localized
 /// strings the panel paints). An empty query keeps them all.
 /// The panel row a settings page belongs to in the search
-/// grouping: a page the panel opens maps to its own row;
-/// the two pages with no panel row of their own fold under
-/// the row whose native destination carries their content
-/// (Appearance under Chats, whose native page carries the
-/// theme and wallpaper rows; About under Help and feedback,
-/// where the native client keeps its app info).
+/// grouping: a page the panel opens maps to its own row,
+/// and a page with no panel row of its own (About, which
+/// the panel never opens) groups under nothing, so its
+/// rows do not surface in search results. There is no
+/// Appearance page to group.
 fn panel_row_for_tab(tab: &str) -> Option<&'static SettingsPanelRow> {
-    let id = match tab {
-        "Appearance" => "chats",
-        "About" => "help",
-        _ => return SETTINGS_PANEL_ROWS.iter().find(|r| r.tab == Some(tab)),
-    };
-    SETTINGS_PANEL_ROWS.iter().find(|r| r.id == id)
+    SETTINGS_PANEL_ROWS.iter().find(|r| r.tab == Some(tab))
 }
 
 fn panel_rows_for_query(query: &str) -> Vec<&'static SettingsPanelRow> {
@@ -904,7 +868,6 @@ pub(crate) fn version_label() -> String {
 /// internally; only the rendering is localized).
 fn tab_label(item: &str) -> String {
     match item {
-        "Appearance" => crate::i18n::t("settings.appearance"),
         "Chats" => crate::i18n::t("settings.chats"),
         "Notifications" => crate::i18n::t("settings.notifications"),
         "Privacy & Security" => crate::i18n::t("settings.privacy"),
@@ -1447,12 +1410,11 @@ pub(super) fn choice_row(
 pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
     match title {
         // Every page the settings shell can render: the
-        // panel rows' destinations, plus Appearance and
-        // About, which stay reachable through settings
-        // search (grouped under Chats and Help there).
+        // panel rows' destinations, plus About, which
+        // stays reachable through the shell's own dispatch
+        // (it has no panel row and no search grouping).
         "Settings" => vec![
             "Account",
-            "Appearance",
             "Chats",
             "Notifications",
             "Privacy & Security",
@@ -1515,30 +1477,71 @@ mod tests {
 
     #[test]
     fn search_finds_the_theme_row_by_its_indonesian_name() {
-        // The Appearance page paints this row through the
-        // locale system (`appearance.theme` = "Tema" in the
-        // Indonesian catalog), so on an Indonesian system
-        // searching that painted name must find the row, the
-        // way the panel-row search already matches localized
-        // titles. On the unmodified base the haystack is the
-        // English title plus keywords only, so "tema" finds
-        // nothing.
-        assert!(result_ids("tema").contains(&("Appearance", "appearance.theme")));
+        // The Chats page paints this row through the locale
+        // system (`chats.theme` = "Tema" in the Indonesian
+        // catalog), so on an Indonesian system searching
+        // that painted name must find the row, the way the
+        // panel-row search already matches localized titles.
+        assert!(result_ids("tema").contains(&("Chats", "chats.theme")));
     }
 
     #[test]
-    fn search_finds_the_resync_action_by_its_indonesian_name() {
-        assert!(result_ids("sinkronkan").contains(&("Chats", "chats.resync_app_state")));
+    fn removed_appearance_page_and_resync_row_are_not_searchable() {
+        // The Appearance page is gone (the theme choice is
+        // the Chats page's row now) and the Chats page's
+        // Sync / Resync group went with its invented
+        // anatomy: no result names the removed page, and
+        // the resync queries surface nothing.
+        for query in ["font size", "motion", "sinkronkan", "resync app state"] {
+            assert!(
+                settings_search_results(query).iter().all(|(tab, _, _)| *tab != "Appearance"),
+                "the removed page surfaces for {query:?}"
+            );
+        }
+        assert!(settings_search_results("sinkronkan").is_empty());
+        assert!(settings_search_results("resync app state").is_empty());
+    }
+
+    #[test]
+    fn desktop_rows_live_on_the_about_page_not_notifications() {
+        // Keep in system tray and Start at login are desktop
+        // behaviour, not WhatsApp notifications: their rows
+        // left the Notifications page, so no result carries
+        // the old Notifications ids. Their home now is the
+        // About page's App group, and search finds them
+        // there under the About ids the page paints.
+        for query in ["system tray", "start at login", "autostart"] {
+            assert!(
+                !result_ids(query)
+                    .iter()
+                    .any(|(_, id)| *id == "notifications.tray" || *id == "notifications.autostart"),
+                "a removed desktop row surfaces for {query:?}"
+            );
+        }
+        assert!(result_ids("system tray").contains(&("About", "about.tray")));
+        assert!(result_ids("start at login").contains(&("About", "about.autostart")));
+        assert!(result_ids("autostart").contains(&("About", "about.autostart")));
+    }
+
+    #[test]
+    fn search_finds_the_new_account_rows() {
+        // The native Account page's remaining rows (change
+        // number, request account info, delete account)
+        // render on the Account page, so search finds them
+        // there under the ids the page paints.
+        assert!(result_ids("change number").contains(&("Account", "account.change_number")));
+        assert!(result_ids("request account info").contains(&("Account", "account.request_info")));
+        assert!(result_ids("delete account").contains(&("Account", "account.delete_account")));
     }
 
     #[test]
     fn search_matches_by_title_and_by_haystack_only_keywords() {
-        assert!(result_ids("theme").contains(&("Appearance", "appearance.theme")));
-        // "nord" is in no title; it only exists in the Theme
-        // row's keyword haystack.
-        assert!(result_ids("nord").contains(&("Appearance", "appearance.theme")));
+        assert!(result_ids("theme").contains(&("Chats", "chats.theme")));
+        // "wallpaper" is in no title; it only exists in the
+        // doodle row's keyword haystack.
+        assert!(result_ids("wallpaper").contains(&("Chats", "chats.doodle")));
         // Matching trims the query and ignores case.
-        assert!(result_ids("  NoRd ").contains(&("Appearance", "appearance.theme")));
+        assert!(result_ids("  WaLlPaPeR ").contains(&("Chats", "chats.doodle")));
     }
 
     #[test]
@@ -1649,7 +1652,7 @@ mod tests {
 
     #[test]
     fn search_requires_every_token_to_match() {
-        assert!(result_ids("dark light").contains(&("Appearance", "appearance.theme")));
+        assert!(result_ids("dark light").contains(&("Chats", "chats.theme")));
         assert!(result_ids("dark zzznomatch").is_empty());
         assert!(result_ids("zzznomatch").is_empty());
         assert!(result_ids("").is_empty());
@@ -1685,11 +1688,11 @@ mod tests {
         app.session.live = None;
         app.session.live_mode = false;
         app.settings.settings_search = "gelap".to_owned();
-        app.open_setting("Appearance", "appearance.theme", 2.5);
-        assert_eq!(app.settings.settings_tab, "Appearance");
+        app.open_setting("Chats", "chats.theme", 2.5);
+        assert_eq!(app.settings.settings_tab, "Chats");
         assert!(app.shell.settings_page_open);
         let hl = app.settings.settings_highlight.expect("the jump arms a highlight");
-        assert_eq!(hl.id, "appearance.theme");
+        assert_eq!(hl.id, "chats.theme");
         assert_eq!(hl.started, 2.5);
         assert!(hl.scroll);
         assert!(app.settings.settings_search.is_empty(), "the search field clears after a jump");
@@ -1768,7 +1771,10 @@ mod tests {
         assert_eq!(ids("profile"), ["profile"]);
         // By subtitle only: "blocked" appears in no title.
         assert_eq!(ids("blocked"), ["privacy"]);
-        assert_eq!(ids("wallpaper"), ["chats"]);
+        // The Chats subtitle no longer promises wallpaper:
+        // the native Chat page carries no wallpaper row, so
+        // the subtitle names what the page really holds.
+        assert!(ids("wallpaper").is_empty());
         // Every token must match, and matching ignores case.
         assert_eq!(ids("Help Center"), ["help"]);
         assert!(ids("profile zzznomatch").is_empty());
@@ -1776,19 +1782,22 @@ mod tests {
 
     #[test]
     fn search_groups_pages_under_the_native_panel_rows() {
-        // The search grouping is the panel taxonomy, not
-        // the old full-screen categories: each renderable
-        // page folds under exactly one panel row, with the
-        // two row-less pages under the rows whose native
-        // destinations carry their content.
-        for tab in panel_items("Settings") {
-            assert!(panel_row_for_tab(tab).is_some(), "{tab} groups under no panel row");
+        // The search grouping is the panel taxonomy itself:
+        // a page groups under its own panel row and nowhere
+        // else. Pages with no panel row (About) group under
+        // nothing instead of being folded under an invented
+        // mapping, and there is no Appearance page at all.
+        for row in SETTINGS_PANEL_ROWS {
+            if let Some(tab) = row.tab {
+                assert_eq!(panel_row_for_tab(tab).map(|r| r.id), Some(row.id));
+            }
         }
         assert_eq!(panel_row_for_tab("Account").map(|r| r.id), Some("account"));
         assert_eq!(panel_row_for_tab("Privacy & Security").map(|r| r.id), Some("privacy"));
-        assert_eq!(panel_row_for_tab("Appearance").map(|r| r.id), Some("chats"));
-        assert_eq!(panel_row_for_tab("About").map(|r| r.id), Some("help"));
         assert_eq!(panel_row_for_tab("Help").map(|r| r.id), Some("help"));
+        assert!(panel_row_for_tab("About").is_none(), "About folds under no panel row");
+        assert!(panel_row_for_tab("Appearance").is_none(), "the removed page groups nowhere");
+        assert!(!panel_items("Settings").contains(&"Appearance"));
     }
 
     #[test]

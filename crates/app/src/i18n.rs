@@ -424,7 +424,6 @@ mod tests {
             "about_page.built_keyring",
             "about_page.built_image",
             "about_page.built_ureq",
-            "about_page.built_with_summary",
             "about_page.legal",
             "about_page.unofficial",
             "about_page.unofficial_body",

@@ -2,15 +2,23 @@
 //! panel. Display holds the theme row (a chevron whose
 //! value label names the current choice; the click opens
 //! the native theme chooser dialog, the popup the native
-//! client shows for this choice, not a page) and the
-//! default chat
-//! background row (a chevron onto the Appearance page's
-//! doodle toggle, the conversation background the app
-//! actually has; per-chat themes are not a surface the
-//! app offers). Chat settings holds the toggles: spell
-//! check (with the personal dictionary), replace text
-//! with emoji, enter to send, and autoplay animated
-//! images. Every row is wired to the behavior it names.
+//! client shows for this choice, not a page), the default
+//! chat theme row (a bare chevron onto that same chooser:
+//! this app has no per-chat theme picker, and the app
+//! theme is the only theme a chat can wear, so the row
+//! points at the real theme row's destination instead of
+//! substituting the doodle switch for it), and the chat
+//! doodle switch (the conversation background the app
+//! actually has, kept with the theme row family it
+//! belongs to). Chat settings holds the toggles: spell
+//! check (with the personal dictionary under it while it
+//! is on), replace text with emoji, enter to send, and
+//! autoplay animated images. Every row is wired to the
+//! behavior it names. There is no Appearance page any
+//! more: the theme choice is the row above, and the
+//! font-size and motion controls had no native settings
+//! counterpart (their stored values still load and
+//! apply; see the appearance module).
 //!
 //! Keep chats archived is not on this panel, and it is
 //! not in the Archived panel either: the native Chat
@@ -87,7 +95,6 @@ impl App {
         }
         ui.add_space(SP_4);
         chats_group_label(ui, t, &crate::i18n::t("chats_page.display"));
-        let mut jump: Option<(&'static str, &'static str)> = None;
         let mut open_theme = false;
         chats_group(ui, |ui| {
             let theme_value = match self.shell.theme_choice {
@@ -100,7 +107,7 @@ impl App {
                 self.settings.motion,
                 "chats.theme",
                 t,
-                &crate::i18n::t("appearance.theme"),
+                &crate::i18n::t("chats.theme"),
                 &theme_value,
             ) {
                 // The native client answers this row with
@@ -116,12 +123,36 @@ impl App {
                 t,
                 &crate::i18n::t("chats_page.chat_background"),
                 // The native row is a bare title plus
-                // chevron, with no second line: the doodle
-                // caption stays on the Appearance page the
-                // row jumps to, not on this row.
+                // chevron, with no second line. It points
+                // at the real theme row's destination (the
+                // theme chooser above): the app theme is
+                // the only theme a chat can wear in this
+                // app, so the chooser is the honest
+                // destination, not the doodle switch.
                 "",
             ) {
-                jump = Some(("Appearance", "appearance.doodle"));
+                open_theme = true;
+            }
+            divider(ui, t);
+            // The doodle switch lives here, with the theme
+            // row family: it is the conversation background
+            // the app actually has, and the Chat settings
+            // Display group is its native home now that the
+            // Appearance page is gone.
+            let mut doodle = self.settings.chat_doodle;
+            switch_row_hl(
+                ui,
+                &mut self.settings.settings_highlight,
+                self.settings.motion,
+                "chats.doodle",
+                t,
+                &crate::i18n::t("appearance.doodle"),
+                &crate::i18n::t("appearance.doodle_caption"),
+                &mut doodle,
+            );
+            if doodle != self.settings.chat_doodle {
+                self.settings.chat_doodle = doodle;
+                let _ = self.persist_settings();
             }
         });
         ui.add_space(SP_4);
@@ -177,110 +208,35 @@ impl App {
                 let _ = self.persist_settings();
             }
         });
-        self.resync_app_state_card(ui, t);
         if open_theme {
             self.open_theme_dialog();
         }
-        if let Some((tab, id)) = jump {
-            let now = ui.ctx().input(|i| i.time);
-            self.open_setting(tab, id, now);
-        }
     }
 
-    /// The Sync group on the Chats page: the repair action
-    /// for synced state that has drifted, shown under its own
-    /// group label below the chat settings card.
-    fn resync_app_state_card(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        chats_group_label(ui, t, &crate::i18n::t("chats_page.sync"));
-        chats_group(ui, |ui| {
-            // The repair action for synced state that has
-            // drifted: the button is live only while a linked
-            // session can act and no resync is already running,
-            // and a run in flight reads as waiting through the
-            // shared loading row like every other wait in the
-            // app. The outcome lands as a notice (the trigger
-            // leaves a Busy one standing), so the result is
-            // visible wherever the user has navigated to by the
-            // time the run finishes.
-            let running = self.session.live.as_ref().is_some_and(|s| s.app_state_resyncing);
-            let can_resync = self.can_resync_app_state();
-            let mut resync = false;
-            if running {
-                row_hl(
-                    ui,
-                    &mut self.settings.settings_highlight,
-                    self.settings.motion,
-                    "chats.resync_app_state",
-                    t,
-                    &crate::i18n::t("chats_page.resync_app_state"),
-                    &crate::i18n::t("chats_page.resync_app_state_caption"),
-                    |ui| {
-                        crate::widgets::loading_row(
-                            ui,
-                            &crate::i18n::t("chats_page.resyncing"),
-                            14.0,
-                            t.text_secondary,
-                        );
-                    },
-                );
-            } else {
-                row_hl(
-                    ui,
-                    &mut self.settings.settings_highlight,
-                    self.settings.motion,
-                    "chats.resync_app_state",
-                    t,
-                    &crate::i18n::t("chats_page.resync_app_state"),
-                    &crate::i18n::t("chats_page.resync_app_state_caption"),
-                    |ui| {
-                        if crate::widgets::button_enabled(
-                            ui,
-                            t,
-                            &crate::i18n::t("chats_page.resync"),
-                            crate::widgets::Btn::Secondary,
-                            can_resync,
-                        )
-                        .clicked()
-                        {
-                            resync = true;
-                        }
-                    },
-                );
-            }
-            if resync {
-                self.start_app_state_resync();
-            }
-        });
-    }
-
-    /// The spell check row and, behind its expansion
-    /// affordance, the personal dictionary editor.
+    /// The spell check row and, under it while spell
+    /// check is on, the personal dictionary editor. The
+    /// row is the plain shared switch row: the custom
+    /// expansion chevron it used to carry is gone, so the
+    /// four toggle rows read as one native family, and
+    /// the dictionary is simply there while the feature
+    /// it belongs to is on.
     fn spell_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let mut v = self.settings.spell_check;
-        let mut expanded = self.settings.spell_dict_expanded;
-        spell_row(
+        switch_row_hl(
             ui,
             &mut self.settings.settings_highlight,
             self.settings.motion,
+            "chats.spell_check",
             t,
             &crate::i18n::t("chats_page.spell_check"),
             &crate::i18n::t("chats_page.spell_check_caption"),
             &mut v,
-            &mut expanded,
         );
-        if expanded != self.settings.spell_dict_expanded {
-            self.settings.spell_dict_expanded = expanded;
-        }
         if v != self.settings.spell_check {
             self.settings.spell_check = v;
             let _ = self.persist_settings();
         }
-        // The personal dictionary lives behind the spell
-        // row's own expansion affordance: hidden by
-        // default, so the panel's four toggle rows stay
-        // contiguous as native has them, and revealed
-        // only when the user expands the spell row.
-        if self.settings.spell_check && self.settings.spell_dict_expanded {
+        if self.settings.spell_check {
             divider(ui, t);
             ui.label(
                 egui::RichText::new(crate::i18n::t("chats_page.spell_personal"))
@@ -342,95 +298,6 @@ fn chats_group(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
     ui.add_space(SP_4);
 }
 
-/// The spell check toggle row: the shared switch row's
-/// grammar plus the personal dictionary's expansion
-/// affordance on the row itself. While spell check is on,
-/// a chevron sits left of the switch; a click on the
-/// chevron's zone expands or collapses the dictionary
-/// editor under the row, and a click anywhere else on the
-/// row toggles the switch, exactly like the other rows.
-/// While spell check is off there is no dictionary to
-/// expand, so the row is the plain switch row.
-#[allow(clippy::too_many_arguments)]
-fn spell_row(
-    ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
-    t: core::theme::Tokens,
-    title: &str,
-    desc: &str,
-    on: &mut bool,
-    expanded: &mut bool,
-) {
-    let id = "chats.spell_check";
-    let width = ui.available_width();
-    let label_w = (width - 208.0).max(120.0);
-    let height = row_height(ui, title, desc, label_w);
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("switch_row", id), response.hovered());
-    let press =
-        crate::anim::press_factor(ui, ("switch_row", id), response.is_pointer_button_down_on());
-    if press > 0.001 {
-        let fill =
-            core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
-        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
-    }
-    let label_rect =
-        egui::Rect::from_min_max(rect.min, Pos2::new(rect.left() + label_w, rect.bottom()));
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(label_rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        |ui| {
-            label_column(ui, t, title, desc);
-        },
-    );
-    let expand_rect = egui::Rect::from_min_size(
-        Pos2::new(rect.right() - crate::widgets::SWITCH_W - 8.0 - 32.0, rect.center().y - 16.0),
-        Vec2::new(32.0, 32.0),
-    );
-    if *on {
-        crate::icons::draw(
-            ui.painter(),
-            if *expanded { crate::icons::Icon::ChevronUp } else { crate::icons::Icon::ChevronDown },
-            expand_rect.center(),
-            crate::icons::SIZE_TAB,
-            rgb(t.text_secondary),
-            rgb(t.bg_panel),
-        );
-    }
-    let srect = egui::Rect::from_min_size(
-        Pos2::new(
-            rect.right() - crate::widgets::SWITCH_W,
-            rect.center().y - crate::widgets::SWITCH_H / 2.0,
-        ),
-        Vec2::new(crate::widgets::SWITCH_W, crate::widgets::SWITCH_H),
-    );
-    crate::widgets::switch_hosted(
-        ui,
-        srect,
-        t,
-        *on,
-        response.id,
-        response.hovered(),
-        response.is_pointer_button_down_on(),
-        response.has_focus(),
-    );
-    let pointer_pos = response.interact_pointer_pos();
-    if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-        let on_expand = *on && pointer_pos.is_some_and(|pos| expand_rect.contains(pos));
-        if on_expand {
-            *expanded = !*expanded;
-        } else {
-            *on = !*on;
-        }
-    }
-    paint_highlight(ui, hl, motion, id, rect, t);
-}
-
 #[cfg(test)]
 mod tests {
     /// The demo dataset in the state a `--demo` launch
@@ -461,12 +328,24 @@ mod tests {
     }
 
     #[test]
-    fn personal_dictionary_starts_collapsed() {
-        // The dictionary is hidden behind the spell row's
-        // expansion affordance by default, so a fresh panel
-        // shows the four native toggle rows contiguous.
-        let ctx = egui::Context::default();
-        let app = demo_app(&ctx);
-        assert!(!app.settings.spell_dict_expanded);
+    fn spell_row_carries_no_expansion_chevron() {
+        // The spell row is the plain shared switch row:
+        // the custom expansion chevron (and the row built
+        // to carry it) is gone from this page's source.
+        let src = include_str!("chats.rs");
+        assert!(!src.contains(concat!("fn spell", "_row(")), "the custom spell row is gone");
+        assert!(!src.contains(concat!("Chevron", "Down")), "no expansion chevron remains");
+        assert!(!src.contains(concat!("Chevron", "Up")), "no collapse chevron remains");
+    }
+
+    #[test]
+    fn chats_page_has_no_resync_group() {
+        // The Sync / Resync app state group was invented
+        // chrome with no native counterpart: the page no
+        // longer renders it (the resync behaviour itself
+        // stays in the session layer, unrendered here).
+        let src = include_str!("chats.rs");
+        assert!(!src.contains(concat!("resync_app_state", "_card")), "the Sync group is gone");
+        assert!(!src.contains(concat!("chats_page", ".sync")), "the Sync group label is gone");
     }
 }

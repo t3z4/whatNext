@@ -71,7 +71,11 @@ impl App {
                     Some("account") => "Account",
                     Some("help") => "Help",
                     Some("about") => "About",
-                    _ => "Appearance",
+                    // The Appearance page is gone; its tab
+                    // name (and the no-flag default, which
+                    // used to land there) now lands on the
+                    // Chats page, where the theme row lives.
+                    _ => "Chats",
                 },
                 notify_messages: true,
                 notify_groups: true,
