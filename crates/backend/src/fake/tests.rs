@@ -2364,3 +2364,119 @@ fn business_fixture_gate_survives_concurrent_profile_and_category_runs() {
         profile.join().expect("the profile scenario runs to its assertions");
     }
 }
+
+/// Audit B Minor 2: Disconnect must stop the fake run, like
+/// the real backend: after LoggedOut, later commands are
+/// not executed.
+#[test]
+fn disconnect_stops_the_fake_run() {
+    let ch = start(FakeBackend::auto());
+    linked(&ch);
+    ch.commands.send(BackendCommand::Disconnect).unwrap();
+    let events = collect_until(&ch, &|e| matches!(e, BackendEvent::LoggedOut));
+    assert!(
+        events.iter().any(|e| matches!(e, BackendEvent::LoggedOut)),
+        "disconnect answers LoggedOut: {events:?}"
+    );
+    let _ = ch.commands.send(BackendCommand::SendText {
+        chat_jid: FAKE_DM_JID.to_owned(),
+        send_id: Some("fake-after-disconnect-1".to_owned()),
+        body: "after disconnect".to_owned(),
+        quoted: None,
+        ephemeral_secs: 0,
+    });
+    let deadline = std::time::Instant::now() + Duration::from_millis(700);
+    let mut leaked = Vec::new();
+    while std::time::Instant::now() < deadline {
+        if let Ok(event) = ch.events.recv_timeout(Duration::from_millis(100)) {
+            if matches!(
+                event,
+                BackendEvent::MessageSent { .. }
+                    | BackendEvent::MessageUpsert(_)
+                    | BackendEvent::Receipt { .. }
+            ) {
+                leaked.push(event);
+            }
+        }
+    }
+    assert!(leaked.is_empty(), "no send may be executed after Disconnect: {leaked:?}");
+}
+
+/// Audit B Minor 3: a deferred Read receipt must not land
+/// after Shutdown has ended the run.
+#[test]
+fn deferred_read_receipt_does_not_land_after_shutdown() {
+    let ch = start(FakeBackend::auto());
+    linked(&ch);
+    ch.commands
+        .send(BackendCommand::SendText {
+            chat_jid: FAKE_GROUP_JID.to_owned(),
+            send_id: Some("fake-bfake-read-1".to_owned()),
+            body: "read receipt probe".to_owned(),
+            quoted: None,
+            ephemeral_secs: 0,
+        })
+        .unwrap();
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_millis(2_500);
+    let mut leaked = Vec::new();
+    while std::time::Instant::now() < deadline {
+        match ch.events.recv_timeout(Duration::from_millis(200)) {
+            Ok(event) => {
+                if matches!(
+                    event,
+                    BackendEvent::Receipt { kind: crate::ReceiptKind::Read, ref message_ids, .. }
+                        if message_ids.iter().any(|id| id == "fake-bfake-read-1")
+                ) {
+                    leaked.push(event);
+                }
+            }
+            Err(_) => {}
+        }
+    }
+    assert!(leaked.is_empty(), "no Read receipt may land after Shutdown: {leaked:?}");
+}
+
+/// Audit B Minor 5: SendText with a quoted message echoes
+/// with the quote linkage (sender and excerpt) attached.
+#[test]
+fn send_text_echo_carries_the_quoted_message() {
+    let ch = start(FakeBackend::auto());
+    linked(&ch);
+    ch.commands
+        .send(BackendCommand::SendText {
+            chat_jid: FAKE_DM_JID.to_owned(),
+            send_id: Some("fake-bfake-quote-1".to_owned()),
+            body: "replying to you".to_owned(),
+            quoted: Some(crate::QuotedRef {
+                message_id: "fake-1".to_owned(),
+                sender_jid: Some(FAKE_DM_JID.to_owned()),
+                excerpt: "Hello! This is a message from test mode, not real WhatsApp.".to_owned(),
+                remote_jid: None,
+            }),
+            ephemeral_secs: 0,
+        })
+        .unwrap();
+    let events = collect_until(&ch, &|e| {
+        matches!(e, BackendEvent::MessageUpsert(m) if m.id == "fake-bfake-quote-1")
+    });
+    let echo = events
+        .iter()
+        .find_map(|e| match e {
+            BackendEvent::MessageUpsert(m) if m.id == "fake-bfake-quote-1" => Some(m),
+            _ => None,
+        })
+        .expect("the echo upsert lands");
+    assert_eq!(
+        echo.quoted_body.as_deref(),
+        Some("Hello! This is a message from test mode, not real WhatsApp."),
+        "the echo carries the quoted excerpt: {echo:?}"
+    );
+    assert_eq!(
+        echo.quoted_sender.as_deref(),
+        Some("Sarah Miller"),
+        "the echo carries the quoted sender: {echo:?}"
+    );
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
