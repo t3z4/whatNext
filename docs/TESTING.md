@@ -162,3 +162,28 @@ shape: when the chunked run and the plain run disagree, the
 plain run's extra failures are the venue population the chunking
 exists to expose, and each such name can be confirmed by an
 isolation re-run.
+
+## Performance tooling
+
+The stress-test tooling (wave 0.7.0, Pillar 4) lives in
+`tools/perf/` and is documented there, not in this file:
+
+- `tools/perf/synthgen.py` generates seeded synthetic datasets
+  at the 10k, 100k and 1m message tiers (see
+  `tools/perf/synthgen.md` for the schema and the determinism
+  rule).
+- `tools/perf/stress-catalog.md` is the six-scenario catalog:
+  what each scenario measures and the pass threshold it is
+  judged against.
+- `tools/perf/run_stress.sh` drives the store-level scenarios
+  in one command on a worker box and writes
+  `stress-summary.json`.
+- `crates/store/tests/perf_synthgen.rs` loads a generated
+  dataset into a real store and measures ingest, reopen, search
+  and heaviest-chat load. It is an ignored bench test; run it
+  explicitly through the driver, never as part of the suite.
+
+Performance claims follow the expectation format documented in
+the program evidence folder under evidence/dx-perf: measured
+before, stated target, measured after, same box class and same
+dataset seed. A claim without that pair is UNVERIFIED.
