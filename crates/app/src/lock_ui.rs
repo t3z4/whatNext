@@ -521,7 +521,9 @@ mod tests {
             collect_card_bounds(&clipped.shape, &mut candidates);
         }
         let card = candidates.iter().find(|rect| {
-            (320.0..=380.0).contains(&rect.width())
+            // The 400 pt dialog class (RIF-76 shell migration):
+            // 352 of content inside the frame's 24 pt padding.
+            (380.0..=420.0).contains(&rect.width())
                 && height.contains(&rect.height())
                 && bounds.iter().all(|b| rect.contains_rect(*b))
         });
