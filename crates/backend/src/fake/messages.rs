@@ -1753,17 +1753,45 @@ pub fn demo_script() -> Vec<DemoStep> {
 /// Defers a Read receipt for a fake send: a send is
 /// acknowledged Delivered at once, but Read is a separate,
 /// later stage, exactly as on the wire.
-pub(super) fn defer_read_receipt(events: EventSink, chat_jid: String, message_id: String, at: i64) {
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(1_500));
-        events.emit(BackendEvent::Receipt {
-            chat_jid,
-            message_ids: vec![message_id],
-            kind: crate::ReceiptKind::Read,
-            at,
-            actor: None,
-        });
-    });
+pub(super) fn defer_read_receipt(
+    events: EventSink,
+    alive: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    chat_jid: String,
+    message_id: String,
+    at: i64,
+) {
+    // Gated on the session's shared alive flag like every
+    // other fake side thread (call ticker, demo ticker,
+    // history page): the wait runs in short slices so a
+    // Shutdown (or Disconnect) that drops the flag stops
+    // this receipt instead of letting it land up to 1.5 s
+    // after the run has ended.
+    std::thread::Builder::new()
+        .name("whatNext-fake-read-receipt".to_owned())
+        .spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_millis(1_500);
+            loop {
+                if !alive.load(std::sync::atomic::Ordering::Relaxed) {
+                    return;
+                }
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                std::thread::sleep(remaining.min(Duration::from_millis(100)));
+            }
+            if !alive.load(std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
+            events.emit(BackendEvent::Receipt {
+                chat_jid,
+                message_ids: vec![message_id],
+                kind: crate::ReceiptKind::Read,
+                at,
+                actor: None,
+            });
+        })
+        .ok();
 }
 
 /// Plays [`demo_script`] on its own thread, one event at a time,
@@ -2067,7 +2095,7 @@ pub(super) fn try_handle_messages(
                 at: ts,
                 actor: None,
             });
-            defer_read_receipt(ctx.events.clone(), chat_jid.clone(), id, ts);
+            defer_read_receipt(ctx.events.clone(), ctx.call_alive.clone(), chat_jid.clone(), id, ts);
             if chat_jid == FAKE_META_AI_JID {
                 // The assistant's streamed answer, the way the
                 // real backend files it: one message ID, one
@@ -2266,7 +2294,7 @@ pub(super) fn try_handle_messages(
                 at: ts,
                 actor: None,
             });
-            defer_read_receipt(ctx.events.clone(), chat_jid.clone(), id, ts);
+            defer_read_receipt(ctx.events.clone(), ctx.call_alive.clone(), chat_jid.clone(), id, ts);
         }
         BackendCommand::SendLocation {
             chat_jid,
@@ -2303,7 +2331,7 @@ pub(super) fn try_handle_messages(
                 at: ts,
                 actor: None,
             });
-            defer_read_receipt(ctx.events.clone(), chat_jid.clone(), id, ts);
+            defer_read_receipt(ctx.events.clone(), ctx.call_alive.clone(), chat_jid.clone(), id, ts);
         }
         BackendCommand::CreateEvent {
             chat_jid,
