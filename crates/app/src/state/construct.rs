@@ -432,7 +432,6 @@ impl App {
                 channel_edit_seed_name: String::new(),
                 channel_edit_seed_desc: String::new(),
                 channel_admin_target: String::new(),
-                channel_info_for: None,
                 channel_poll_for: None,
                 channel_poll_question: String::new(),
                 channel_poll_options: vec![String::new(), String::new()],
@@ -829,16 +828,22 @@ impl App {
             app.panels.contact_picker_open = true;
         }
         if args.channel_info || args.channel_poll {
-            // QA hooks: open the channel dialogs on the first
-            // channel chat in the list.
-            if let Some(chat) =
-                app.chatlist.chats.iter().find(|c| c.kind == core::model::ChatKind::Channel)
-            {
+            // QA hooks: open the channel surfaces on the first
+            // channel chat in the list. The id is copied out
+            // first: opening the info surface borrows the app
+            // mutably, which the live chat borrow would forbid.
+            let channel_id = app
+                .chatlist
+                .chats
+                .iter()
+                .find(|c| c.kind == core::model::ChatKind::Channel)
+                .map(|c| c.id);
+            if let Some(chat_id) = channel_id {
                 if args.channel_info {
-                    app.panels.channel_info_for = Some(chat.id);
+                    app.open_channel_info(chat_id);
                 }
                 if args.channel_poll {
-                    app.panels.channel_poll_for = Some(chat.id);
+                    app.panels.channel_poll_for = Some(chat_id);
                 }
             }
         }

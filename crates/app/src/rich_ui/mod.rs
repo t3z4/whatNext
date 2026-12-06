@@ -750,7 +750,6 @@ impl App {
     /// pair of pages inside the new-chat panel, so it renders
     /// with no conversation open too.)
     pub(crate) fn draw_conversation_popups(&mut self, ctx: &egui::Context) {
-        self.draw_channel_info_dialog(ctx);
         self.draw_channel_poll_composer(ctx);
         self.draw_join_group_dialog(ctx);
         self.draw_ui_confirm(ctx);
