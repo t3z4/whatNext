@@ -118,6 +118,28 @@ pub(crate) enum NoticeKind {
     Error,
 }
 
+/// The one action a notice can carry, offered as a button in
+/// the notice bar when present (the native snackbar's single
+/// action). The set is closed: an action is only offered where
+/// the failed operation genuinely supports it, never as
+/// decoration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NoticeAction {
+    /// Resend the failed message echo with this local id
+    /// (the message send failure's retry: the echo keeps its
+    /// protocol id bound, so the resend is the same send).
+    ResendFailedMessage(u64),
+}
+
+/// How long a transient notice stays before it dismisses
+/// itself, the WA Web snackbar behaviour: an Info result
+/// stays 5 seconds, an Error stays 10 (longer, because the
+/// banner now carries the full message and its actions). A
+/// Busy notice never expires: it is in flight and is replaced
+/// or cleared by the result that ends it.
+pub(crate) const NOTICE_INFO_TTL: std::time::Duration = std::time::Duration::from_secs(5);
+pub(crate) const NOTICE_ERROR_TTL: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// A transient user-facing notice: its text and its kind.
 /// Built through the named constructors so every assignment
 /// site declares which voice it means.
@@ -125,6 +147,13 @@ pub(crate) enum NoticeKind {
 pub(crate) struct Notice {
     pub text: String,
     pub kind: NoticeKind,
+    /// When this notice was raised. Transient kinds dismiss
+    /// themselves once their TTL (see [`Notice::ttl`]) has
+    /// elapsed since this instant.
+    pub created_at: std::time::Instant,
+    /// The notice's one action, when the operation behind it
+    /// supports one (see [`NoticeAction`]).
+    pub action: Option<NoticeAction>,
     /// For an Error notice: the underlying source detail, when
     /// the caller has one, carried so the banner's auditable
     /// error report can include it. Never displayed directly.
@@ -146,6 +175,8 @@ impl Notice {
         Self {
             text: text.into(),
             kind: NoticeKind::Info,
+            created_at: std::time::Instant::now(),
+            action: None,
             source: None,
             context: None,
             report_text: None,
@@ -156,6 +187,8 @@ impl Notice {
         Self {
             text: text.into(),
             kind: NoticeKind::Busy,
+            created_at: std::time::Instant::now(),
+            action: None,
             source: None,
             context: None,
             report_text: None,
@@ -166,6 +199,8 @@ impl Notice {
         Self {
             text: text.into(),
             kind: NoticeKind::Error,
+            created_at: std::time::Instant::now(),
+            action: None,
             source: None,
             context: None,
             report_text: None,
@@ -179,6 +214,34 @@ impl Notice {
         self.report_text.as_deref().unwrap_or(&self.text)
     }
 
+    /// This notice with its one action attached (see
+    /// [`NoticeAction`]): the builder the few call sites whose
+    /// operation supports an action use.
+    pub(crate) fn with_action(mut self, action: NoticeAction) -> Self {
+        self.action = Some(action);
+        self
+    }
+
+    /// How long this notice stays before it dismisses itself,
+    /// by kind (see the TTL constants); a Busy notice has no
+    /// TTL and never dismisses itself.
+    pub(crate) fn ttl(&self) -> Option<std::time::Duration> {
+        match self.kind {
+            NoticeKind::Info => Some(NOTICE_INFO_TTL),
+            NoticeKind::Error => Some(NOTICE_ERROR_TTL),
+            NoticeKind::Busy => None,
+        }
+    }
+
+    /// Whether this notice's TTL has elapsed by `now`, so the
+    /// banner pass can clear it instead of painting it again.
+    pub(crate) fn is_expired_at(&self, now: std::time::Instant) -> bool {
+        match self.ttl() {
+            Some(ttl) => now.duration_since(self.created_at) >= ttl,
+            None => false,
+        }
+    }
+
     /// An Error notice with its source detail and context, for
     /// callers that hold an underlying error worth reporting.
     pub(crate) fn error_detailed(
@@ -189,6 +252,8 @@ impl Notice {
         Self {
             text: text.into(),
             kind: NoticeKind::Error,
+            created_at: std::time::Instant::now(),
+            action: None,
             source: Some(source.into()),
             context: Some(context.into()),
             report_text: None,
@@ -257,5 +322,48 @@ impl App {
         if self.shell.notice.as_ref().is_some_and(|n| n.kind == NoticeKind::Busy) {
             self.shell.notice = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod notice_tests {
+    use super::{Notice, NoticeAction, NOTICE_ERROR_TTL, NOTICE_INFO_TTL};
+
+    /// The transient contract: an Info notice dismisses
+    /// itself once its TTL elapses, and not a moment before.
+    #[test]
+    fn an_info_notice_expires_only_after_its_ttl() {
+        let notice = Notice::info("Saved.");
+        assert!(!notice.is_expired_at(notice.created_at));
+        assert!(!notice.is_expired_at(notice.created_at + NOTICE_INFO_TTL - std::time::Duration::from_millis(1)));
+        assert!(notice.is_expired_at(notice.created_at + NOTICE_INFO_TTL));
+    }
+
+    /// An Error notice outlives an Info one (its banner
+    /// carries the full message and its actions), then also
+    /// dismisses itself.
+    #[test]
+    fn an_error_notice_lives_longer_than_an_info_notice() {
+        let notice = Notice::error("Export failed: disk full");
+        assert!(!notice.is_expired_at(notice.created_at + NOTICE_INFO_TTL));
+        assert!(notice.is_expired_at(notice.created_at + NOTICE_ERROR_TTL));
+    }
+
+    /// A Busy notice is in flight: it never expires on its
+    /// own, however long the operation runs.
+    #[test]
+    fn a_busy_notice_never_expires() {
+        let notice = Notice::busy("Sending...");
+        assert_eq!(notice.ttl(), None);
+        assert!(!notice.is_expired_at(notice.created_at + std::time::Duration::from_secs(3600)));
+    }
+
+    /// A notice carries no action unless a call site attaches
+    /// one, and the builder attaches exactly the action given.
+    #[test]
+    fn an_action_is_carried_only_when_attached() {
+        assert_eq!(Notice::error("Sending failed.").action, None);
+        let notice = Notice::error("Sending failed.").with_action(NoticeAction::ResendFailedMessage(42));
+        assert_eq!(notice.action, Some(NoticeAction::ResendFailedMessage(42)));
     }
 }
