@@ -121,6 +121,78 @@ pub(super) fn avatar_outcomes_clear_the_in_flight_mark() {
     assert!(session.avatar_missing.contains_key(CHAT_JID), "the miss is remembered");
 }
 
+/// Avatar bytes that do not decode must record a
+/// negative, like the unavailable and staged-bytes paths:
+/// otherwise the in-flight mark clears with no negative
+/// anywhere and every later paint re-sends FetchAvatar,
+/// an unbounded re-request loop for the whole session.
+/// The negative is the rate-limited form (backdated like
+/// AvatarUnavailable), so a picture change, which drops
+/// the negative through drop_avatar, still lets the next
+/// paint fetch again, and a later decodable answer still
+/// lands and clears the negative.
+#[test]
+pub(super) fn undecodable_avatar_bytes_record_a_negative_and_do_not_refetch() {
+    let (mut app, tx, ctx, cmd_rx) = live_app();
+    {
+        let session = app.session.live.as_mut().unwrap();
+        session.avatar_requested.insert(CHAT_JID.to_owned());
+    }
+    tx.send(BackendEvent::AvatarBytes {
+        jid: CHAT_JID.to_owned(),
+        picture_id: None,
+        bytes: b"not an image".to_vec(),
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    {
+        let session = app.session.live.as_ref().unwrap();
+        assert!(!session.avatar_requested.contains(CHAT_JID), "the answer clears the mark");
+        assert!(
+            session.avatar_missing.contains_key(CHAT_JID),
+            "the undecodable answer records a negative"
+        );
+        assert!(
+            app.media
+                .avatar_decode_failed
+                .contains(&(CHAT_JID.to_owned(), crate::media::byte_fingerprint(b"not an image"))),
+            "the decode failure is recorded against the bytes that failed"
+        );
+        assert!(!session.avatar_bytes.contains_key(CHAT_JID), "bad bytes are never staged");
+    }
+    // Repeated paints dispatch no further fetch.
+    app.ensure_avatar(&ctx, CHAT_JID);
+    app.ensure_avatar(&ctx, CHAT_JID);
+    let fetches = cmd_rx
+        .try_iter()
+        .filter(|cmd| matches!(cmd, BackendCommand::FetchAvatar { .. }))
+        .count();
+    assert_eq!(fetches, 0, "no FetchAvatar is re-sent while the negative stands");
+    // A picture change drops the negative: the next paint
+    // fetches exactly once, and the in-flight mark then
+    // suppresses further paints.
+    tx.send(BackendEvent::AvatarChanged { jid: CHAT_JID.to_owned() }).unwrap();
+    drain_all(&mut app, &ctx);
+    app.ensure_avatar(&ctx, CHAT_JID);
+    app.ensure_avatar(&ctx, CHAT_JID);
+    let fetches = cmd_rx
+        .try_iter()
+        .filter(|cmd| matches!(cmd, BackendCommand::FetchAvatar { .. }))
+        .count();
+    assert_eq!(fetches, 1, "a picture change lets exactly one refetch through");
+    // A later decodable answer lands and clears the negative.
+    tx.send(BackendEvent::AvatarBytes {
+        jid: CHAT_JID.to_owned(),
+        picture_id: Some("pic-2".to_owned()),
+        bytes: png_bytes(),
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    let session = app.session.live.as_ref().unwrap();
+    assert!(!session.avatar_missing.contains_key(CHAT_JID), "a good answer clears the negative");
+    assert!(session.avatar_bytes.contains_key(CHAT_JID), "the good bytes are staged");
+}
+
 /// A generic backend error must not mark an in-flight
 /// send failed: the error arm carries every remaining
 /// failure, and an unrelated one (a rename, a lookup) says
