@@ -2374,6 +2374,20 @@ mod tests {
     }
 
     #[test]
+    fn media_quote_fixtures_sit_at_the_rig_locate() {
+        // The rig's conversation-media-quote scenario locates
+        // the 24th message (1-based, the same N `--scroll-to N`
+        // names): the photo quote, id 127, quoting the album
+        // photo 108, with the video quote, id 128, quoting the
+        // video 121, directly after it.
+        let msgs = demo_conversation();
+        assert_eq!(msgs[23].id, 127, "the 24th message is the photo quote");
+        assert_eq!(msgs[23].quoted_id, Some(108));
+        assert_eq!(msgs[24].id, 128, "the 25th message is the video quote");
+        assert_eq!(msgs[24].quoted_id, Some(121));
+    }
+
+    #[test]
     fn flatten_preview_collapses_a_multiline_body_to_one_line() {
         // A bot post with newlines painted as overlapping
         // lines in the
