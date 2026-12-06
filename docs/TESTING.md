@@ -1,0 +1,163 @@
+# Testing
+
+How the workspace test suites are run, and how a failure is read.
+The short version: use the repo runner.
+
+```bash
+scripts/test-app.sh
+```
+
+The runner is `scripts/test_app.py` behind the `scripts/test-app.sh`
+wrapper, the same pair shape as `scripts/check-modules.sh` and
+`scripts/check_modules.py`. It wraps the test leg of the gate in
+CONTRIBUTING.md section 4; it does not replace or weaken any other
+leg (fmt, check, clippy, the standalone backend and store checks,
+the module fences), and it never ignores, deletes, or loosens a
+test.
+
+## Why not plain `cargo test --workspace`
+
+The non-app suites are stable in a single process. The app suite
+is not, on constrained venues: the worker boxes cap `pids.max` at
+512, and one long-lived test process for the whole app suite
+starves threads under that cap. The result is a venue-shaped
+failure population, dozens of names in `live::events` panicking in
+shared test helpers, that appears and disappears with the machine
+rather than the tree. The gate records established the proof
+method below during modularization; this document and the runner
+are that method, written into the repo.
+
+## The method
+
+1. Non-app suites run directly. One subtlety: a plain workspace
+   run unifies in the features the app crate enables, so the
+   runner runs `cargo test -p backend --features calls` and
+   `cargo test -p core --features keyring-store` on their own,
+   and the remaining non-app crates as
+   `cargo test --workspace --exclude app --exclude backend
+   --exclude core --no-fail-fast`. Anything less silently drops
+   the feature-gated tests of those two crates from the total
+   (28 backend calls tests and 3 core keyring tests on this
+   tree).
+2. The app suite runs in fresh-process chunks. The runner takes
+   the sorted inventory from `cargo test -p app -- --list`, splits
+   it into chunks (default 50 names, `--chunk-size N`, the proven
+   band is 30 to 100), and runs each chunk as its own
+   `cargo test -p app -- --exact <names>` invocation, so each
+   process's thread demand stays far below the venue cap.
+3. Every failed app name is re-run alone (single isolation), and
+   classified (next section).
+4. The report header records the tree HEAD and the venue's
+   `pids.max` when readable, so a starvation-shaped run says so
+   on its face. `--threads N` passes `--test-threads N` through
+   when a venue needs a tighter cap.
+
+Totals are printed per part and combined: non-app, app, and the
+workspace total in the gate's own terms (passed / failed /
+ignored). On the tree this runner landed on, a plain
+`cargo test --workspace --no-fail-fast` run and the runner agree
+exactly: 2123 passed, 2 failed, 10 ignored, where the 2 failures
+are the recorded baseline pair below. The app inventory on that
+tree is 1314 tests, SHA-256
+`4f257e3e2cf22f75d14a0d85f3a71b146a9b4263bdc44ec031772095b40e644e`.
+On a `pids.max`-capped box a plain run may show extra venue
+failures the chunked run does not; that difference is the venue,
+and the isolation step is how a name is proven to belong to it.
+
+## Classification
+
+A failure is printed with exactly one of these labels:
+
+- `known baseline`: the name is on the recorded baseline list
+  below. Baseline failures do not fail the run.
+- `suspected flake (needs a base control run)`: the name is on
+  the known-flake list below. This still fails the run. Only a
+  control run of the same name on the unmodified base tree,
+  failing identically, clears it; the runner never passes it
+  silently.
+- `venue population (passes in isolation)`: the name failed in
+  its chunk and passed alone. This still fails the run; it tells
+  the reader the failure is venue-shaped, not that it is free.
+- `real failure`: the name failed in its chunk and in isolation,
+  and is on neither list. This is the tree, until proven
+  otherwise.
+
+Exit code is 0 only when the sole failures are known-baseline
+names. Any other failure, and any cargo invocation that fails
+without producing test results (a compile error, for example),
+exits nonzero.
+
+## The recorded baseline
+
+Two app tests fail identically on the unmodified base tree. They
+are pre-existing failures, recorded here so a gate run can tell
+them apart from new breakage:
+
+- `live::events::chat_state_routing_tests::found_channel_card_truncates_a_long_name_before_the_verified_badge`
+- `rich_ui::pickers::tests::demo_sticker_files_as_a_sticker_bubble`
+
+The baseline list lives in two places that must agree:
+this section, and `BASELINE_FAILURES` in `scripts/test_app.py`.
+It may only shrink, and only by a named commit that fixes or
+root-causes an entry. Adding a name to make a run green is
+forbidden; a new failure is investigated, not recorded away.
+
+## The known flake
+
+- `state::tests::theme_choice_round_trips_through_the_settings_document`
+
+This test reads the machine's ambient settings file, so its
+result depends on state outside the tree. On some boxes it fails
+identically on the unmodified base tree. The mechanism, measured
+on a worker box: `App::new` loads the ambient settings document,
+and when that document's motion setting is `full`, the theme
+apply starts a crossfade instead of snapping the token set, so
+the test's token assertion sees the old (dark) set; with motion
+`off` in the ambient document, or in a full-suite process where
+another test's state masks the load, the same name passes. The
+runner reports it as a suspected flake and fails the run (see
+Classification); clearing it takes a base control run, for
+example:
+
+```bash
+git worktree add ../whatNext-base <base-ref>
+cd ../whatNext-base
+cargo test -p app -- --exact state::tests::theme_choice_round_trips_through_the_settings_document
+```
+
+If the name fails there too, the failure is environmental; note
+it in the gate evidence as such. If it passes there, the failure
+on your tree is real.
+
+## Inventory
+
+Gate evidence reconciles test inventories by name, not by count.
+The runner prints the sorted app inventory's SHA-256 in every
+run, and can print, save, and diff inventories:
+
+```bash
+scripts/test-app.sh --inventory
+scripts/test-app.sh --inventory --inventory-out inventory.txt
+scripts/test-app.sh --inventory-diff inventory.txt
+```
+
+`--inventory-diff` exits nonzero and prints the differing names
+(`+` only in the current tree, `-` only in the saved file). To
+diff two refs, save the inventory at each ref and diff the second
+run against the first file. Because the runner keys on test
+names, it keeps working when test files are split or tests move
+between files, as long as the names themselves are unchanged.
+
+## Plain mode (control runs)
+
+```bash
+scripts/test-app.sh --plain
+```
+
+runs exactly one `cargo test --workspace --no-fail-fast` pass and
+classifies its failures against the same baseline and flake
+lists, without chunking or isolation. It exists as the control
+shape: when the chunked run and the plain run disagree, the
+plain run's extra failures are the venue population the chunking
+exists to expose, and each such name can be confirmed by an
+isolation re-run.

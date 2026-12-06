@@ -261,9 +261,12 @@ are provably identical with debug on or off.
 ## Verification
 
 Gates: `cargo fmt --all` clean, `cargo clippy --workspace
---all-targets -- -D warnings`, `cargo test --workspace`, and a
+--all-targets -- -D warnings`, the workspace tests, and a
 release build, on Linux locally; Windows/macOS are covered by the
-CI matrix (build + test). The workspace also cross-checks for
+CI matrix (build + test). The test leg runs through
+`scripts/test-app.sh`, which chunks the app suite into
+fresh-process runs and classifies every failure against the
+recorded baseline; see docs/TESTING.md for the method. The workspace also cross-checks for
 `x86_64-pc-windows-gnu` from a Linux host (`cargo check
 --workspace --target x86_64-pc-windows-gnu`, see the Windows
 section of CONTRIBUTING.md); that GNU cross-check is compile-only

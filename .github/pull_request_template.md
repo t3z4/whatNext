@@ -13,7 +13,7 @@
 - [ ] `cargo fmt --all -- --check`
 - [ ] `cargo check --workspace --all-targets`
 - [ ] `cargo clippy --workspace --all-targets --all-features -- -D warnings`
-- [ ] `cargo test --workspace`
+- [ ] `scripts/test-app.sh` (chunked test runner, see docs/TESTING.md; a plain `cargo test --workspace` is the control shape)
 - [ ] `cargo check -p backend`
 - [ ] `cargo check -p backend --features calls`
 
