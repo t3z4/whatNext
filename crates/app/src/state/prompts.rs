@@ -207,3 +207,125 @@ pub(crate) enum UiConfirm {
     /// actions, never run from the panel button directly.
     StartFresh,
 }
+
+impl UiConfirm {
+    /// Whether the native treatment paints this confirmation's
+    /// confirm button in the danger (red) treatment. Native
+    /// reserves red for the actions that delete, remove, clear,
+    /// leave, unfollow, cancel or deactivate something the user
+    /// has: the message, chat, member, picture, label, pack,
+    /// status or community goes away. The eight remaining
+    /// variants confirm with the accent primary instead,
+    /// because nothing is destroyed by the act itself: a
+    /// privacy list is replaced, a report is sent, a channel
+    /// ownership transfer or admin demote changes roles, a
+    /// group is unlinked (it keeps its members and messages),
+    /// a log out ends only this linked session, and a start
+    /// fresh sets the old data aside in a backup folder rather
+    /// than deleting it. The renderer reads this flag so the
+    /// classification lives with the variant, not at a call
+    /// site.
+    pub(crate) fn is_destructive(&self) -> bool {
+        !matches!(
+            self,
+            UiConfirm::ReplaceExceptionList { .. }
+                | UiConfirm::TransferChannelOwnership { .. }
+                | UiConfirm::DemoteChannelAdmin { .. }
+                | UiConfirm::UnlinkCommunityGroup { .. }
+                | UiConfirm::ReportSpam { .. }
+                | UiConfirm::ReportToAdmins { .. }
+                | UiConfirm::LogOut
+                | UiConfirm::StartFresh
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UiConfirm;
+
+    fn s(v: &str) -> String {
+        v.to_owned()
+    }
+
+    /// One instance of every variant, in enum order.
+    fn all_variants() -> Vec<UiConfirm> {
+        vec![
+            UiConfirm::RemoveMember { chat_id: 1, address: s("a"), name: s("n") },
+            UiConfirm::RemoveGroupPhoto { chat_id: 1, name: s("n") },
+            UiConfirm::LeaveGroup { chat_id: 1, name: s("n") },
+            UiConfirm::ReplaceExceptionList { category: s("c"), label: s("l"), target: None },
+            UiConfirm::ClearChat { chat_id: 1, name: s("n") },
+            UiConfirm::DeleteChat { chat_id: 1, name: s("n") },
+            UiConfirm::RemoveContact { chat_id: 1, name: s("n") },
+            UiConfirm::UnfollowChannel { chat_id: 1, name: s("n") },
+            UiConfirm::TransferChannelOwnership { chat_id: 1, user_jid: s("j"), name: s("n") },
+            UiConfirm::DemoteChannelAdmin { chat_id: 1, user_jid: s("j"), name: s("n") },
+            UiConfirm::RemoveChannelPicture { chat_id: 1, name: s("n") },
+            UiConfirm::CancelEvent { chat_id: 1, msg_id: 1, name: s("n") },
+            UiConfirm::UnlinkCommunityGroup { parent_id: 1, group_id: 2, name: s("n") },
+            UiConfirm::RemoveCommunityMember { parent_id: 1, address: s("a"), name: s("n") },
+            UiConfirm::DeactivateCommunity { parent_id: 1, name: s("n") },
+            UiConfirm::ReportSpam { chat_id: 1, msg_id: 1, name: s("n") },
+            UiConfirm::ReportToAdmins { chat_id: 1, msg_id: 1, name: s("n") },
+            UiConfirm::DeleteStickerPack { dir: std::path::PathBuf::from("p"), name: s("n") },
+            UiConfirm::DeleteStatus { message_id: s("m") },
+            UiConfirm::DeleteMessageEveryone { msg_id: 1 },
+            UiConfirm::DeleteMessageForMe { msg_id: 1 },
+            UiConfirm::LogOut,
+            UiConfirm::DeleteLabel { label_id: s("l"), name: s("n") },
+            UiConfirm::StartFresh,
+        ]
+    }
+
+    #[test]
+    fn destructive_classification_covers_all_24_variants() {
+        let all = all_variants();
+        assert_eq!(all.len(), 24, "the UiConfirm family has 24 variants");
+        let accent: Vec<&UiConfirm> = all.iter().filter(|c| !c.is_destructive()).collect();
+        assert_eq!(accent.len(), 8, "exactly the eight non-destructive variants take the accent");
+        let destructive: Vec<&UiConfirm> = all.iter().filter(|c| c.is_destructive()).collect();
+        assert_eq!(destructive.len(), 16);
+    }
+
+    #[test]
+    fn destructive_classification_names_the_accent_eight() {
+        let all = all_variants();
+        let accent_names: Vec<String> = all
+            .iter()
+            .filter(|c| !c.is_destructive())
+            .map(|c| format!("{c:?}").split([' ', '{']).next().unwrap_or("").to_owned())
+            .collect();
+        assert_eq!(
+            accent_names,
+            [
+                "ReplaceExceptionList",
+                "TransferChannelOwnership",
+                "DemoteChannelAdmin",
+                "UnlinkCommunityGroup",
+                "ReportSpam",
+                "ReportToAdmins",
+                "LogOut",
+                "StartFresh",
+            ]
+        );
+    }
+
+    #[test]
+    fn deletes_removes_and_leaves_are_destructive() {
+        for c in all_variants() {
+            let name = format!("{c:?}");
+            let verb = name.split([' ', '{']).next().unwrap_or("");
+            if verb.starts_with("Delete")
+                || verb.starts_with("Remove")
+                || verb == "LeaveGroup"
+                || verb == "ClearChat"
+                || verb == "UnfollowChannel"
+                || verb == "CancelEvent"
+                || verb == "DeactivateCommunity"
+            {
+                assert!(c.is_destructive(), "{verb} must take the danger treatment");
+            }
+        }
+    }
+}

@@ -21,7 +21,7 @@ use core::model::{Message, MessageKind};
 use eframe::egui::{self, Align2, CornerRadius, Margin, RichText, Vec2};
 
 use crate::state::{App, Notice, UiConfirm};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_6};
 
 /// The six quick reactions offered by the picker (WhatsApp's set).
 pub(crate) const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
@@ -937,14 +937,20 @@ impl App {
         }
     }
 
-    /// The house confirmation modal for destructive actions
-    /// parked in `ui_confirm` (removing a group member, leaving
-    /// a group, replacing a privacy exception list): a centered glass card over the unified dim,
-    /// naming its target, the safe action first and the
-    /// destructive action last. Escape or a click on the dim
-    /// cancels; only the confirm button performs the action, so
-    /// the click that asked (a dock row, a kebab menu item) can
-    /// never be the click that fires it.
+    /// The house confirmation modal for actions parked in
+    /// `ui_confirm` (removing a group member, leaving a group,
+    /// replacing a privacy exception list): a centered opaque
+    /// dialog at the WDS dialog radius and padding over the
+    /// tinted modal backdrop, naming its target, the safe
+    /// action first and the confirming action last. The
+    /// confirming button takes the danger treatment only when
+    /// the variant is destructive
+    /// ([`UiConfirm::is_destructive`]); the rest confirm with
+    /// the accent primary. Escape or a click on the backdrop
+    /// cancels, Enter confirms, and the safe action takes the
+    /// initial focus; only the confirm action performs the
+    /// parked action, so the click that asked (a dock row, a
+    /// kebab menu item) can never be the click that fires it.
     pub(crate) fn draw_ui_confirm(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
         // Snapshot the parked action while it exists, like the
@@ -1056,9 +1062,25 @@ impl App {
             ),
             _ => channel_confirm::pre_confirm_text(&confirm).unwrap(),
         };
+        // Initial-focus bookkeeping: the safe action is
+        // focused on the first frame the modal is open, and
+        // Enter only confirms from the second frame on, so
+        // the keystroke (or click) that opened the dialog can
+        // never be the one that confirms it.
+        let focus_id = egui::Id::unique("ui_confirm_focus_armed");
+        let focus_was_armed = ctx.data(|d| d.get_temp::<bool>(focus_id).unwrap_or(false));
+        if self.shell.ui_confirm.is_none() {
+            ctx.data_mut(|d| d.insert_temp(focus_id, false));
+        }
         let mut decision: Option<bool> = None;
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             decision = Some(false);
+        }
+        if !exiting
+            && focus_was_armed
+            && ctx.input(|i| i.key_pressed(egui::Key::Enter))
+        {
+            decision = Some(true);
         }
         egui::Area::new(egui::Id::unique("ui_confirm_dim"))
             .order(egui::Order::Foreground)
@@ -1066,7 +1088,7 @@ impl App {
             .show(ctx, |ui| {
                 let screen = ui.ctx().content_rect();
                 let resp = ui.allocate_rect(screen, egui::Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(p));
+                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_backdrop(t, p));
                 if resp.clicked() && !exiting {
                     decision = Some(false);
                 }
@@ -1079,56 +1101,65 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                // A destructive decision gets an opaque card:
-                // the glass fill lets a bright surface behind
-                // ghost through, and nothing behind a Remove or
-                // Leave question may compete with its text.
-                let frame = self.popup_frame().fill(crate::theme::popup_fill(t));
+                // A decision gets an opaque card: a translucent
+                // fill lets a bright surface behind ghost
+                // through, and nothing behind a Remove or Leave
+                // question may compete with its text. The frame
+                // is the dialog frame (WDS radius 32, 24 pt
+                // padding), and the content width makes the
+                // whole dialog 400 pt, the native dialog class.
+                let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
                 show_popup(frame, t, ui, |ui| {
-                    ui.set_width(320.0);
+                    ui.set_width(352.0);
                     ui.add_enabled_ui(!exiting, |ui| {
-                        ui.label(RichText::new(&title).size(15.0).strong());
-                        ui.add_space(SP_1);
-                        ui.label(RichText::new(&body).size(12.0).color(rgb(t.text_secondary)));
+                        ui.label(RichText::new(&title).size(20.0).strong());
+                        ui.add_space(SP_2);
+                        ui.label(RichText::new(&body).size(15.0).color(rgb(t.text_secondary)));
                         if matches!(confirm, UiConfirm::ClearChat { .. }) {
                             // The keep-starred choice the wire
-                            // supports (section 24), defaulting
-                            // to keeping them: clearing is the
-                            // destructive act, the stars are a
-                            // separate decision the user makes
-                            // here, not a default taken for them.
+                            // supports (section 24): it opens at
+                            // the user's last choice, default
+                            // OFF, the native dialog's unmade
+                            // choice; no open site re-arms it.
                             ui.add_space(SP_1_5);
                             ui.checkbox(
                                 &mut self.shell.clear_keep_starred,
                                 crate::i18n::t("chat.keep_starred"),
                             );
                         }
-                        ui.add_space(SP_2_5);
+                        ui.add_space(SP_6);
                         // Dialog convention: the safe action
-                        // first (left), the destructive action
+                        // first (left), the confirming action
                         // last (right), never adjacent to the
-                        // surface that asked for it.
+                        // surface that asked for it. Cancel is
+                        // the native quiet outline, and it takes
+                        // the initial focus on the opening frame
+                        // so the keyboard lands on the safe
+                        // action, not the destructive one.
                         ui.horizontal(|ui| {
-                            if crate::widgets::button(
+                            let cancel_resp = crate::widgets::button(
                                 ui,
                                 t,
                                 &crate::i18n::t("common.cancel"),
-                                crate::widgets::Btn::Secondary,
-                            )
-                            .clicked()
-                            {
+                                crate::widgets::Btn::Quiet,
+                            );
+                            if !exiting && !focus_was_armed {
+                                cancel_resp.request_focus();
+                                ui.ctx().data_mut(|d| d.insert_temp(focus_id, true));
+                            }
+                            if cancel_resp.clicked() {
                                 decision = Some(false);
                             }
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if crate::widgets::button(
-                                        ui,
-                                        t,
-                                        &confirm_label,
-                                        crate::widgets::Btn::Danger,
-                                    )
-                                    .clicked()
+                                    let confirm_kind = if confirm.is_destructive() {
+                                        crate::widgets::Btn::Danger
+                                    } else {
+                                        crate::widgets::Btn::Primary
+                                    };
+                                    if crate::widgets::button(ui, t, &confirm_label, confirm_kind)
+                                        .clicked()
                                     {
                                         decision = Some(true);
                                     }
