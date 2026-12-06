@@ -1186,7 +1186,7 @@ mod tests {
         // the triangle, or a notch of background opens
         // between the tail and the bubble along the diagonal.
         let rect = Rect::from_min_size(Pos2::new(100.0, 50.0), Vec2::new(220.0, 60.0));
-        let inset = BUBBLE_RADIUS * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
+        let inset = BUBBLE_RADIUS as f32 * (1.0 - std::f32::consts::FRAC_1_SQRT_2);
         let inside = |p: Pos2, tri: [Pos2; 3]| {
             let sign =
                 |a: Pos2, b: Pos2, c: Pos2| (a.x - c.x) * (b.y - c.y) - (b.x - c.x) * (a.y - c.y);

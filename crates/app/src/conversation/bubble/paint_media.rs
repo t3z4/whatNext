@@ -104,7 +104,7 @@ pub(super) fn paint_media(
                     );
                 }
                 crate::conversation::selection::register(ui, msg.id, &g, Pos2::new(x, y), body_text);
-                painter.galley(Pos2::new(x, y), g, text_color);
+                painter.galley(Pos2::new(x, y), g.clone(), text_color);
                 // Links take the pointing hand: hovering a
                 // URL span shows the click affordance the
                 // native client gives its links. The span
