@@ -183,7 +183,7 @@ fn id_map() -> &'static HashMap<String, String> {
 /// Looks up a UI string in one locale, falling back to
 /// English and finally to the key itself (visible in
 /// development, never a panic).
-fn t_in(locale: Locale, key: &str) -> String {
+pub(crate) fn t_in(locale: Locale, key: &str) -> String {
     if locale == Locale::Id {
         if let Some(value) = id_map().get(key) {
             return value.clone();
