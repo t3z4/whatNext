@@ -2206,11 +2206,8 @@ mod meta_ai_row_tests {
     }
 
     /// Drives the chat list panel for a few frames and
-    /// returns the last frame's painted shapes.
-    fn drive_chat_list(
-        app: &mut crate::state::App,
-        ctx: &egui::Context,
-    ) -> Vec<egui::ClippedShape> {
+    /// returns the last frame's painted texts.
+    fn drive_chat_list(app: &mut crate::state::App, ctx: &egui::Context) -> Vec<String> {
         let mut time = 0.0f64;
         let mut shapes = Vec::new();
         for _ in 0..3 {
@@ -2238,10 +2235,6 @@ mod meta_ai_row_tests {
             shapes = out.shapes;
         }
         shapes
-    }
-
-    fn texts(shapes: &[egui::ClippedShape]) -> Vec<String> {
-        shapes
             .iter()
             .filter_map(|clipped| match &clipped.shape {
                 egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
@@ -2262,8 +2255,7 @@ mod meta_ai_row_tests {
     #[test]
     fn meta_ai_row_paints_no_ai_chip_but_keeps_the_verified_badge() {
         let (mut app, ctx) = app_with_meta_ai(true);
-        let shapes = drive_chat_list(&mut app, &ctx);
-        let painted = texts(&shapes);
+        let painted = drive_chat_list(&mut app, &ctx);
         assert!(
             painted.iter().any(|text| text == "Meta AI"),
             "the assistant's row paints its name: {painted:?}"
@@ -2278,8 +2270,7 @@ mod meta_ai_row_tests {
             .filter(|text| text.contains(check))
             .count();
         let (mut plain_app, plain_ctx) = app_with_meta_ai(false);
-        let plain_shapes = drive_chat_list(&mut plain_app, &plain_ctx);
-        let without_badge = texts(&plain_shapes)
+        let without_badge = drive_chat_list(&mut plain_app, &plain_ctx)
             .iter()
             .filter(|text| text.contains(check))
             .count();
