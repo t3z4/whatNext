@@ -150,6 +150,41 @@ fn staged_apply_matches_the_retention_window_end_state() {
     assert_eq!(app.conversation.conversation.len(), SMALL_COUNT, "the open conversation is synced");
 }
 
+/// The wholesale replace at stage 0 is safe only because
+/// the roster it replaces is the empty one `start_live`
+/// cleared (event application is held for the whole load,
+/// so nothing can file a chat into it first). The window
+/// where the roster IS populated while the apply is still
+/// running is the staging itself: the list is usable from
+/// stage 0, so a roster field mutation made between slices
+/// (the writes the roster actions perform) must survive
+/// the finish, not be overwritten by a later slice.
+#[test]
+fn roster_mutation_during_staging_survives_the_finish() {
+    let big_count = ARCHIVE_SLICE_MESSAGE_CAP + 10;
+    let (mut app, _ctx, _cmd_rx) = app_with_snapshot(snapshot(big_count));
+    app.poll_archive_load();
+    assert!(
+        app.session.live.as_ref().is_some_and(|s| s.pending_archive.is_some()),
+        "the apply is still staging after stage 0"
+    );
+    let small_id = jid_id(CHAT_JID);
+    let big_id = jid_id(BIG_CHAT_JID);
+    for chat in &mut app.chatlist.chats {
+        if chat.id == small_id {
+            chat.unread = 7;
+        }
+        if chat.id == big_id {
+            chat.pinned = true;
+        }
+    }
+    drive_apply(&mut app);
+    let small = app.chatlist.chats.iter().find(|c| c.id == small_id).expect("small chat listed");
+    assert_eq!(small.unread, 7, "a mid-staging roster write survives the finish");
+    let big = app.chatlist.chats.iter().find(|c| c.id == big_id).expect("big chat listed");
+    assert!(big.pinned, "a mid-staging roster write survives the finish");
+}
+
 /// M-1: the archive-side expiry pass runs when the
 /// staged apply finishes, so a restart purges a row whose
 /// timer ran out while the app was away, with no sync
