@@ -1122,12 +1122,7 @@ impl App {
             // The plain All list names no filter, so it
             // keeps the legacy label too.
             let label_name = self.panels.business.label_filter.as_ref().and_then(|id| {
-                self.panels
-                    .business
-                    .labels
-                    .iter()
-                    .find(|l| &l.id == id)
-                    .map(|l| l.name.clone())
+                self.panels.business.labels.iter().find(|l| &l.id == id).map(|l| l.name.clone())
             });
             let filter_name =
                 filters::filter_empty_name(self.chatlist.filter, label_name.as_deref());

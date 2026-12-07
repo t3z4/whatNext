@@ -1119,14 +1119,8 @@ mod filter_row_tests {
             super::filter_empty_name(ChatFilter::Favorites, None).as_deref(),
             Some("Favorites")
         );
-        assert_eq!(
-            super::filter_empty_name(ChatFilter::Unread, None).as_deref(),
-            Some("Unread")
-        );
-        assert_eq!(
-            super::filter_empty_name(ChatFilter::Groups, None).as_deref(),
-            Some("Groups")
-        );
+        assert_eq!(super::filter_empty_name(ChatFilter::Unread, None).as_deref(), Some("Unread"));
+        assert_eq!(super::filter_empty_name(ChatFilter::Groups, None).as_deref(), Some("Groups"));
         assert_eq!(
             super::filter_empty_name(ChatFilter::Archived, None).as_deref(),
             Some("Archived")
