@@ -522,9 +522,58 @@ fn report_bug_on_github(app: &mut App, index: usize, entries: &[BugEntry], root:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Args;
+    use eframe::egui::{Pos2, Vec2};
 
     fn notice(text: &str) -> Notice {
         Notice::error(text.to_owned())
+    }
+
+    /// The crash banner test's demo-app shape: a fresh App whose
+    /// session is cleared to demo state, so the test owns the
+    /// shell from here.
+    fn demo_app(ctx: &egui::Context) -> App {
+        let mut app = App::new(Args::parse(), ctx);
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.shell.notice = None;
+        app
+    }
+
+    fn draw_banners_frame(app: &mut App, ctx: &egui::Context) {
+        let screen = egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("bug_center_banner_test_root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.draw_banners(&mut root);
+        });
+        out.textures_delta.clear();
+    }
+
+    /// The log hook's contract, end to end: an Error notice
+    /// standing when the banner pass runs lands in the bug log
+    /// once, classified, and a second frame does not log it
+    /// again. (On the pre-feature tree this test cannot even
+    /// compile: there is no bug log to read. That is the red.)
+    #[test]
+    fn an_error_notice_is_logged_once_by_the_banner_pass() {
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        app.shell.notice = Some(notice("Export failed: the export worker stopped."));
+        draw_banners_frame(&mut app, &ctx);
+        let errors: Vec<&BugEntry> =
+            app.shell.bug_log.entries.iter().filter(|e| e.kind == BugKind::Error).collect();
+        assert_eq!(errors.len(), 1, "the standing error is logged");
+        assert_eq!(errors[0].area, BugArea::Export);
+        assert_eq!(errors[0].cause, LikelyCause::Unknown);
+        draw_banners_frame(&mut app, &ctx);
+        let errors: Vec<&BugEntry> =
+            app.shell.bug_log.entries.iter().filter(|e| e.kind == BugKind::Error).collect();
+        assert_eq!(errors.len(), 1, "a second frame must not log it again");
     }
 
     #[test]
