@@ -80,6 +80,8 @@
 "channels.follow" = "Follow"
 "channels.following" = "Following"
 "channels.unfollow" = "Unfollow"
+"channels.block_channel" = "Block channel"
+"channels.unblock_channel" = "Unblock channel"
 "channels.followers" = "{count} followers"
 "channels.followers_one" = "1 follower"
 "channels.role_owner" = "Your channel"
