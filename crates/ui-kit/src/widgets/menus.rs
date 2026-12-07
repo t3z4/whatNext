@@ -495,10 +495,7 @@ pub fn menu_popup<R>(
         // content's return in their own response, so the
         // content value sits two inners down from the
         // frame's response.
-        crate::theme::popup_frame(t)
-            .show(ui, |ui| ui.add_enabled_ui(!exiting, add))
-            .inner
-            .inner
+        crate::theme::popup_frame(t).show(ui, |ui| ui.add_enabled_ui(!exiting, add)).inner.inner
     });
     menu_transform(ctx, egui::Id::unique(key), transform_origin, phase);
     (out.inner, MenuPopup { rect: out.response.rect, dismissed })
