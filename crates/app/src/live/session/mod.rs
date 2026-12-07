@@ -84,6 +84,9 @@ mod teardown;
 #[cfg(test)]
 mod start_fresh_tests;
 
+#[cfg(test)]
+mod session_isolation_tests;
+
 pub(super) use archive_load::{archive_slice_len, load_archive_snapshot};
 
 /// One archive snapshot's staged apply, in flight on the
