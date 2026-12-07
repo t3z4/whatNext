@@ -6,7 +6,9 @@ pub(super) use super::util;
 
 mod calls;
 mod groups;
-mod messages;
+// Crate-visible so the fake backend's scripted channel history
+// can run through the production translate (RIF-243).
+pub(crate) mod messages;
 mod preview;
 mod profile;
 

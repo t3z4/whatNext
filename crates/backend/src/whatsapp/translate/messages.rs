@@ -1715,7 +1715,7 @@ pub(in super::super) fn translate_message(
 /// An entry whose body the server withheld (a revoked update
 /// keeps its envelope and loses its payload) renders as a
 /// deleted-update placeholder, never as a blank bubble.
-pub(in super::super) fn translate_newsletter_message(
+pub(crate) fn translate_newsletter_message(
     channel_jid: &str,
     entry: &whatsapp_rust::NewsletterMessage,
 ) -> LiveMessage {

@@ -45,7 +45,9 @@ mod send_queue;
 mod session;
 mod session_helpers;
 mod status_privacy;
-mod translate;
+// Crate-visible so the fake backend's scripted channel history
+// can run through the production translate (RIF-243).
+pub(crate) mod translate;
 mod util;
 
 /// Budget for the runtime's own teardown once the session has
