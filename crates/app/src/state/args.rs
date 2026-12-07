@@ -166,6 +166,14 @@ pub(crate) struct Args {
     /// QA hook (--lock-prompt): open the locked-folder code
     /// prompt over the chat list (screenshots).
     pub(crate) lock_prompt: bool,
+    /// QA hook (--lock-create): open the code prompt in its
+    /// create form (no code set), for screenshots of the
+    /// create flow.
+    pub(crate) lock_create: bool,
+    /// QA hook (--lock-create-mismatch): the create form with
+    /// two different codes typed and the mismatch stated, the
+    /// create flow's error state (screenshots).
+    pub(crate) lock_create_mismatch: bool,
     /// QA hook (--locked-open): start with the locked
     /// folder's gate passed (screenshots; the folder still
     /// needs a lock code to exist in the data home).
@@ -173,6 +181,12 @@ pub(crate) struct Args {
     /// QA hook (--blocked): open Settings on the
     /// blocked-contacts page (screenshots).
     pub(crate) blocked_page: bool,
+    /// QA hook (--help-page): open Settings with the Help
+    /// and feedback page presented (screenshots).
+    pub(crate) help_page: bool,
+    /// QA hook (--help-sub <key>): open the Help page on
+    /// one of its sub-pages (screenshots).
+    pub(crate) help_sub: Option<&'static str>,
     /// QA hook (--privacy-page <key>): open Settings >
     /// Privacy on one of its sub-pages (screenshots).
     pub(crate) privacy_page: Option<&'static str>,
@@ -210,6 +224,17 @@ pub(crate) struct Args {
     /// URL), captured raw; the link parser validates it at the
     /// point of use.
     pub(crate) deep_link: Option<String>,
+}
+
+/// The Help page's sub-page keys the `--help-sub` QA hook
+/// accepts; anything else is ignored, like every QA hook.
+fn help_sub_key(v: &str) -> Option<&'static str> {
+    match v {
+        "about" => Some("about"),
+        "github" => Some("github"),
+        "whatsapp" => Some("whatsapp"),
+        _ => None,
+    }
 }
 
 impl Args {
@@ -275,8 +300,12 @@ impl Args {
             calls_join_link: false,
             calls_join_link_preview: false,
             lock_prompt: false,
+            lock_create: false,
+            lock_create_mismatch: false,
             locked_open: false,
             blocked_page: false,
+            help_page: false,
+            help_sub: None,
             privacy_page: None,
             new_chat_open: false,
             new_contact_form: false,
@@ -364,14 +393,23 @@ impl Args {
                 }
                 "--calls-join-link" => args.calls_join_link = true,
                 "--calls-join-link-preview" => args.calls_join_link_preview = true,
-                "--lock-prompt" => {
-                    args.lock_prompt = true;
-                }
-                "--locked-open" => {
-                    args.locked_open = true;
-                }
+                "--lock-prompt" => args.lock_prompt = true,
+                "--lock-create" => args.lock_create = true,
+                "--lock-create-mismatch" => args.lock_create_mismatch = true,
+                "--locked-open" => args.locked_open = true,
                 "--blocked" => {
                     args.blocked_page = true;
+                }
+                "--help-page" => {
+                    args.help_page = true;
+                }
+                "--help-sub" => {
+                    // QA hook: open the Help page on the
+                    // named sub-page (screenshots). Unknown
+                    // keys are ignored, like every QA hook.
+                    if let Some(v) = argv.get(i + 1) {
+                        args.help_sub = help_sub_key(v);
+                    }
                 }
                 "--privacy-page" => {
                     // QA hook: open Settings > Privacy on the

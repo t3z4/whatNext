@@ -339,6 +339,8 @@
 "locked.mismatch" = "The two codes do not match."
 "locked.too_short" = "Use at least 4 characters."
 "locked.unlock" = "Unlock"
+"locked.show_code" = "Show code"
+"locked.hide_code" = "Hide code"
 
 # ---- business (P10) ----
 "business.view_catalog" = "View catalog"

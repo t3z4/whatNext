@@ -31,14 +31,13 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--new-chat", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt", "--confirm",
+    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--new-chat", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt", "--lock-create", "--lock-create-mismatch", "--confirm",
     "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
-    "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
-    "--calls-join-link-preview", "--profile",
+    "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",    "--calls-join-link-preview", "--profile",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--gallery", "--media-hub", "--media-hub-search",
     "--media-hub-select", "--picker", "--stage", "--editor",
-    "--open-viewonce", "--demo-draft", "--blocked", "--privacy-page",
+    "--open-viewonce", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
 ]
 
@@ -220,6 +219,20 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--lock-prompt"]
 notes = "The locked-folder code prompt over the chat list."
+
+[[scenario]]
+name = "lock-create"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--lock-create"]
+notes = "The create-a-lock-code prompt (no code set) over the chat list: labeled fields, show/hide toggles, the requirement line, the disabled-until-valid Create button."
+
+[[scenario]]
+name = "lock-create-mismatch"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--lock-create-mismatch"]
+notes = "The create form's mismatch state: two different codes typed, the mismatch stated under the repeat field."
 
 [[scenario]]
 name = "locked-open"
@@ -500,6 +513,33 @@ args = ["--screen", "settings", "--blocked"]
 notes = "Settings on the blocked-contacts page."
 
 [[scenario]]
+name = "settings-help"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page"]
+notes = "Settings with the Help and feedback page presented in the content area."
+
+[[scenario]]
+name = "settings-help-about"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "about"]
+notes = "Settings > Help and feedback on the About sub-page."
+
+[[scenario]]
+name = "settings-help-github"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "github"]
+notes = "Settings > Help and feedback on the whatNext project sub-page."
+
+[[scenario]]
+name = "settings-help-whatsapp"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--help-page", "--help-sub", "whatsapp"]
+notes = "Settings > Help and feedback on the WhatsApp help sub-page."
+
 name = "privacy-last-seen"
 group = "settings"
 mode = "demo"
