@@ -192,6 +192,7 @@ version = "0.3.0"
 dependencies = [
  "backend",
  "base64 0.22.1",
+ "camera",
  "core",
  "cpal",
  "directories",
