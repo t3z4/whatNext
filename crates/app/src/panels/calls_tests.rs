@@ -732,11 +732,8 @@ fn missed_row_date_sits_in_the_subtitle_line() {
     app.shell.portrait = false;
     app.chatlist.chats = core::model::demo_chats();
     let log = super::demo_call_log(crate::state::now_unix() as i64);
-    let mut dates: Vec<String> = log
-        .iter()
-        .filter(|e| e.missed)
-        .map(|e| missed_date_label(e.timestamp))
-        .collect();
+    let mut dates: Vec<String> =
+        log.iter().filter(|e| e.missed).map(|e| missed_date_label(e.timestamp)).collect();
     dates.sort();
     dates.dedup();
     assert!(!dates.is_empty(), "the demo log carries missed entries");
@@ -763,9 +760,7 @@ fn missed_row_date_sits_in_the_subtitle_line() {
             .map(|(pos, _)| *pos)
             .unwrap_or_else(|| panic!("the missed subtitle carries {date}"));
         assert!(
-            texts.iter().any(|(pos, t)| t == "Missed"
-                && pos.y == date_pos.y
-                && pos.x < date_pos.x),
+            texts.iter().any(|(pos, t)| t == "Missed" && pos.y == date_pos.y && pos.x < date_pos.x),
             "the {date} text shares the Missed label's subtitle line"
         );
     }
