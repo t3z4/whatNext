@@ -126,6 +126,13 @@ it adds no QA hooks to the app.
   login page the screen relinks to on its own. Neither state
   is reachable from a clean fake start, which is why the seeds
   exist.
+- `connect-start-fresh-dialog` is the Start fresh confirmation
+  dialog over the failed-start retry prompt: the fake backend
+  with `WHATNEXT_FAKE_START_ERROR=1` plus
+  `WHATNEXT_FAKE_START_FRESH_DIALOG=1` parks the
+  `UiConfirm::StartFresh` the prompt's Start fresh button parks
+  on a real click, so the shot records the dialog (title, body,
+  Cancel / Start fresh) over the connect card.
 - Fake scenarios carry `dismiss_call = true`: the fake script rings
   a voice call a few seconds after linking, and the rig declines it
   (a click on the Decline button's fixed spot in the fixed viewport)

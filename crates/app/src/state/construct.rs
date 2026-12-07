@@ -689,6 +689,19 @@ impl App {
                 app.session.live_start_error = Some(message.clone());
                 app.shell.notice = Some(crate::state::Notice::error(message));
             }
+            if std::env::var_os("WHATNEXT_FAKE_START_FRESH_DIALOG").is_some()
+                && app.session.live_start_error.is_some()
+            {
+                // The dialog the failed-start prompt's Start
+                // fresh button parks (rig scenario
+                // `connect-start-fresh-dialog`): exactly the
+                // parked confirm the real button click leaves
+                // behind, so the capture shows the dialog over
+                // the retry prompt. Inert unless the toggle is
+                // set, and only on top of a seeded start
+                // failure, never on a clean start.
+                app.shell.ui_confirm = Some(crate::state::UiConfirm::StartFresh);
+            }
             if std::env::var_os("WHATNEXT_FAKE_LOGGED_OUT").is_some() {
                 // The state the logout path leaves behind: no
                 // session, the logged-out flag set. The connect
