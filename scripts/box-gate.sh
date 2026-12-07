@@ -144,6 +144,7 @@ run_step backend-no-default cargo check -p backend --no-default-features
 run_step store-standalone cargo check -p store
 run_step fences scripts/check-modules.sh
 run_step fences-ratchet scripts/check-modules.sh --ratchet "origin/$base"
+run_step token-fence scripts/check-tokens.sh
 cargo test --workspace -- --list 2>/dev/null | grep ': test\$' | sed 's/: test\$//' | sort > "\$OUT/inventory.txt" || true
 sha256sum "\$OUT/inventory.txt" > "\$OUT/inventory.sha256" || true
 echo "\$overall" > "\$OUT/exit-code"

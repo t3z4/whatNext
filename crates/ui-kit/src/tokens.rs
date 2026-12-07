@@ -1,0 +1,78 @@
+//! Design tokens: the single entry point for every UI structure
+//! value in the app (wave 0.5.0, T1 / RIF-242).
+//!
+//! The values already lived in three settled homes; this module
+//! unifies them behind one import instead of duplicating them:
+//!
+//! * palette: [`core::theme::Tokens`] and its derivations
+//!   (`mix`, `hover_step`, `pressed_step`, `elevated_step`,
+//!   `on_color`), the native dark table (pixel-measured) and the
+//!   WDS light table (PR #168), in `crates/core/src/theme.rs`;
+//! * structure: radii, the spacing ladder, the WDS type ladder
+//!   and line-heights, fills, shadows, scrollbar metrics, in
+//!   [`crate::theme`];
+//! * motion: durations and scales in [`crate::motion`];
+//! * icon sizes: the size grid in [`crate::icons`].
+//!
+//! New values land here too, never as literals at call sites:
+//! [`RADIUS_HAIRLINE`] and [`TEXT_MICRO`] below. Surface-specific
+//! shipped values (viewer stage, status stage, connect shell,
+//! channels, community, chat list) live in the app-side facade
+//! (`crates/app/src/tokens.rs`), grouped per surface with their
+//! provenance; this crate cannot host them (it knows nothing
+//! about app surfaces, per the module fences).
+//!
+//! Rule: a token pins the exact shipped value. Off-ladder sizes
+//! (see [`TEXT_MICRO`]) are named as shipped and never silently
+//! ladder-adjusted; changing a value is a parity decision, not a
+//! refactor step.
+
+pub use crate::icons::{
+    SIZE_BADGE, SIZE_CONTROL, SIZE_DISPLAY, SIZE_LARGE, SIZE_MENU, SIZE_ROW, SIZE_TAB,
+};
+pub use crate::motion::*;
+pub use crate::theme::*;
+pub use core::theme::{
+    elevated_step, hover_step, label_tag_color, mix, on_color, pressed_step, raised_edge,
+    EmbossStrength, Rgb, ThemeId, Tokens, Treatment, Warmth, LABEL_PALETTE,
+};
+
+/// The hairline radius (2 px): progress and segment tracks,
+/// hairline bars. Not a WDS step; the tracks that wear it are
+/// 3-4 px tall, so a full micro radius (8) would round them
+/// into pills.
+pub const RADIUS_HAIRLINE: u8 = 2;
+
+/// The shipped micro-caption size (10 pt): demo notes, tiny
+/// captions, emoji-button labels. Off the WDS type ladder
+/// (P7 T1: the ladder has no 10), named as shipped, parity
+/// UNVERIFIED. Do not use for new text; prefer [`TEXT_CAPTION`].
+pub const TEXT_MICRO: f32 = 10.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_tokens_pin_their_shipped_values() {
+        assert_eq!(RADIUS_HAIRLINE, 2);
+        assert_eq!(TEXT_MICRO, 10.0);
+    }
+
+    #[test]
+    fn re_exported_tokens_are_the_settled_values() {
+        assert_eq!(RADIUS_PANEL, 16, "WDS card radius (RIF-235)");
+        assert_eq!(RADIUS_DIALOG, 32, "WDS dialog radius");
+        assert_eq!(RADIUS_SMALL, 12);
+        assert_eq!(RADIUS_MICRO, 8);
+        assert_eq!(SP_1, 4.0);
+        assert_eq!(TEXT_BODY, 16.0);
+        assert_eq!(TEXT_TITLE, 28.0);
+        assert_eq!(dur::FADE, 200.0);
+        assert_eq!(dur::MODAL, 300.0);
+        assert_eq!(SIZE_TAB, 20.0);
+        assert_eq!(SIZE_DISPLAY, 40.0);
+        assert_eq!(Tokens::dark().bg_panel, Rgb(0x16, 0x17, 0x17));
+        assert_eq!(Tokens::light().bg_panel, Rgb(0xFF, 0xFF, 0xFF));
+    }
+}

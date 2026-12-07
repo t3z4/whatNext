@@ -169,7 +169,10 @@ pub(super) fn try_apply(
         }
         BackendEvent::CallLinkCreated { url, video } => {
             app.calls.link_busy = false;
-            app.calls.link_created = Some((url, video));
+            app.calls.link_created = Some((url.clone(), video));
+            // The create dialog's approval choice rides with
+            // the link until this device joins it.
+            app.calls.pending_link_approval = Some((url, app.calls.link_create_approval));
         }
         BackendEvent::CallLinkPreview { url, creator_jid, video, waiting_room } => {
             apply_call_link_preview(app, url, creator_jid, video, waiting_room);

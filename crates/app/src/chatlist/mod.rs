@@ -3,6 +3,7 @@
 
 use crate::state::App;
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_6, SP_HALF};
+use crate::tokens;
 use crate::widgets::chip;
 use core::filter::ChatFilter;
 use core::model::ChatKind;
@@ -146,7 +147,7 @@ impl App {
                 }
                 ui.label(
                     RichText::new(crate::i18n::t(self.shell.screen.filtered_title_key()))
-                        .font(crate::theme::medium(15.0))
+                        .font(crate::theme::medium(tokens::chatlist::FILTERED_TITLE_SIZE))
                         .color(rgb(t.text_primary)),
                 );
             });
@@ -265,21 +266,21 @@ impl App {
                 // of leaving the list silently stale.
                 ui.label(
                     RichText::new(crate::i18n::t("chats.connection_stopped"))
-                        .size(12.0)
+                        .size(tokens::TEXT_LABEL)
                         .color(rgb(t.danger)),
                 );
                 ui.add_space(SP_2);
             } else if matches!(session.status, crate::live::LinkStatus::Banned(_)) {
                 ui.label(
                     RichText::new(crate::i18n::t("chats.account_banned"))
-                        .size(12.0)
+                        .size(tokens::TEXT_LABEL)
                         .color(rgb(t.danger)),
                 );
                 ui.add_space(SP_2);
             } else if matches!(session.status, crate::live::LinkStatus::Lost(_)) {
                 ui.label(
                     RichText::new(crate::i18n::t("chats.connection_lost"))
-                        .size(12.0)
+                        .size(tokens::TEXT_LABEL)
                         .color(rgb(t.text_secondary)),
                 );
                 ui.add_space(SP_2);
@@ -334,7 +335,7 @@ impl App {
                 }
                 ui.label(
                     RichText::new(crate::i18n::tf("chats.sync_complete", "percent", "100"))
-                        .size(12.0)
+                        .size(tokens::TEXT_LABEL)
                         .color(rgb(t.text_secondary)),
                 );
                 ui.add_space(SP_2);
@@ -556,7 +557,7 @@ impl App {
                     }
                     ui.label(
                         RichText::new(crate::i18n::t("labels.clear_filter"))
-                            .size(12.0)
+                            .size(tokens::TEXT_LABEL)
                             .color(rgb(t.text_faint)),
                     );
                 });
@@ -612,7 +613,7 @@ impl App {
             ui.add_space(SP_1);
             ui.label(
                 RichText::new(crate::i18n::t("chats.archived_explainer"))
-                    .size(13.0)
+                    .size(tokens::chatlist::META_SIZE)
                     .color(rgb(t.text_secondary)),
             );
             ui.add_space(SP_1);
@@ -1135,14 +1136,14 @@ impl App {
                 ui.painter(),
                 crate::icons::Icon::Lock,
                 rect.center(),
-                40.0,
+                crate::icons::SIZE_DISPLAY,
                 rgb(t.text_secondary),
                 rgb(t.bg_panel),
             );
             ui.add_space(16.0);
             ui.label(
                 RichText::new(crate::i18n::t("nav.locked"))
-                    .font(crate::theme::semibold(19.0))
+                    .font(crate::theme::semibold(tokens::chatlist::HEADING_SIZE))
                     .color(rgb(t.text_primary)),
             );
             ui.add_space(6.0);
@@ -1479,7 +1480,7 @@ impl App {
         ui.add_space(SP_2_5);
         ui.label(
             RichText::new(crate::i18n::t("search.messages"))
-                .font(crate::theme::semibold(12.0))
+                .font(crate::theme::semibold(tokens::TEXT_LABEL))
                 .color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_1);
@@ -1520,7 +1521,7 @@ impl App {
                         );
                     }
                     let text_left = row.text_left();
-                    let date_font = FontId::proportional(12.0);
+                    let date_font = FontId::proportional(tokens::TEXT_LABEL);
                     let date_w = ui.ctx().fonts_mut(|f| {
                         f.layout_no_wrap(hit.when.clone(), date_font.clone(), rgb(t.text_faint))
                             .size()
@@ -1538,7 +1539,7 @@ impl App {
                         ui,
                         &row,
                         &hit.chat_title,
-                        crate::theme::medium(17.0),
+                        crate::theme::medium(tokens::chatlist::TITLE_SIZE),
                         rgb(t.text_primary),
                         title_budget,
                     );
@@ -1550,7 +1551,7 @@ impl App {
                         ui,
                         &row,
                         &line,
-                        FontId::proportional(14.0),
+                        FontId::proportional(tokens::TEXT_BODY2),
                         rgb(t.text_secondary),
                         rect.right() - 14.0,
                     );

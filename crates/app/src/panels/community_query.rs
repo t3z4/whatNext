@@ -7,6 +7,7 @@
 
 use crate::state::{App, MemberRow, Notice};
 use crate::theme::{rgb, SP_1};
+use crate::tokens;
 use core::model::{Chat, Community};
 use core::theme::Tokens;
 use eframe::egui::{self, FontId, RichText};
@@ -188,7 +189,11 @@ pub(crate) fn ensure_demo_cover(app: &mut App, ctx: &egui::Context) {
 /// "Groups you're in"). Moved unchanged from
 /// `panels/communities.rs`.
 pub(crate) fn section_label(ui: &mut egui::Ui, t: Tokens, text: &str) {
-    ui.label(RichText::new(text).font(FontId::proportional(14.0)).color(rgb(t.text_secondary)));
+    ui.label(
+        RichText::new(text)
+            .font(FontId::proportional(tokens::TEXT_BODY2))
+            .color(rgb(t.text_secondary)),
+    );
     ui.add_space(SP_1);
 }
 

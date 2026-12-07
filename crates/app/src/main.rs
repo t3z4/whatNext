@@ -102,6 +102,7 @@ mod stream_profile;
 #[cfg(test)]
 mod text_probe;
 mod theme;
+mod tokens;
 mod tray;
 mod update;
 #[path = "panels/status.rs"]

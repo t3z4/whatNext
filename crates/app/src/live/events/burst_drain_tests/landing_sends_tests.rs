@@ -423,6 +423,51 @@ pub(super) fn resend_redispatches_a_failed_text_echo_only() {
     assert!(cmd_rx.try_recv().is_err(), "the refused resends sent nothing");
 }
 
+/// A resend whose dispatch fails (the backend worker is
+/// gone) reports failure, not success: the echo stays
+/// Failed, nothing leaves, and the dispatch error notice
+/// `send_backend_outcome` installed stands, so the banner
+/// that offered Retry keeps its error (and its Retry)
+/// instead of vanishing on a click that sent nothing.
+#[test]
+pub(super) fn resend_reports_failure_when_the_dispatch_fails() {
+    let (mut app, tx, ctx, cmd_rx) = live_app();
+    tx.send(dm_upsert(CHAT_JID)).unwrap();
+    drain_all(&mut app, &ctx);
+    let chat_id = jid_id(CHAT_JID);
+    app.chatlist.selected_chat = chat_id;
+    {
+        let session = app.session.live.as_mut().unwrap();
+        let failed = Message {
+            delivery: Some(Delivery::Failed),
+            ..Message::mine(9_000_008, "retry me".to_owned(), "…")
+        };
+        session.messages.entry(chat_id).or_default().push((BASE_TS, failed));
+    }
+    app.session.protocol_ids.insert(9_000_008, "3EB0RESEND000000000002".to_owned());
+    // The backend dies before the retry's dispatch: the
+    // send fails at the channel and flows through
+    // `send_backend_outcome`'s real error path.
+    crate::live::session::fail_backend_send_after(0);
+    assert!(
+        !app.resend_failed_message(9_000_008),
+        "a resend that never left reports failure"
+    );
+    assert!(cmd_rx.try_recv().is_err(), "the failed dispatch sent nothing");
+    let session = app.session.live.as_ref().unwrap();
+    assert_eq!(
+        session.messages[&chat_id][0].1.delivery,
+        Some(Delivery::Failed),
+        "the echo stays Failed, so it can be resent again"
+    );
+    let notice = app.shell.notice.as_ref().expect("the dispatch error notice stands");
+    assert_eq!(
+        notice.text,
+        crate::i18n::t("notice.dispatch_failed"),
+        "the error the banner shows is the dispatch failure"
+    );
+}
+
 /// A Failed echo is unconfirmed, not dead.
 /// When the backend's own upsert for the same protocol ID
 /// lands later (the send had in fact reached the server),
