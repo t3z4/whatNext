@@ -1700,7 +1700,7 @@ fn share_oval(
     let resp = ui.interact(rect, egui::Id::unique(("status_share_oval", id)), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("status_share_oval_hov", id), resp.hovered());
     let fill = rgb(core::theme::mix(t.bg_search, t.text_primary, 0.07 * hov));
-    ui.painter().rect_filled(rect, CornerRadius::same(23), fill);
+    ui.painter().rect_filled(rect, CornerRadius::same(tokens::status::SHARE_OVAL_RADIUS), fill);
     crate::icons::draw(
         ui.painter(),
         icon,
@@ -1713,7 +1713,7 @@ fn share_oval(
         Pos2::new(rect.center().x, rect.bottom() + 12.0),
         Align2::CENTER_TOP,
         label,
-        FontId::proportional(12.5),
+        FontId::proportional(tokens::status::SHARE_OVAL_LABEL_SIZE),
         rgb(t.text_primary),
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
