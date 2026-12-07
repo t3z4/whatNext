@@ -132,6 +132,114 @@ pub(super) fn channels_from_directory(data: &serde_json::Value) -> Vec<LiveChann
         .unwrap_or_default()
 }
 
+/// The reason a directory fetch failed, in user words, and
+/// the technical detail the error report carries. The
+/// library's `MexError` is matched by variant, not by words:
+/// the `Display` of the `Request` variant is only `IQ request
+/// failed`, so the shared word classifier would flatten a
+/// timeout, a 429, and a server 500 into the same `it failed;
+/// try again` (the 0.4.6 banner). The typed match keeps them
+/// apart the way [`super::util::send_failure`] does for send
+/// errors.
+fn directory_failure(error: &whatsapp_rust::MexError) -> (String, String) {
+    use whatsapp_rust::MexError;
+    tracing::warn!("backend error at the boundary: {error}");
+    match error {
+        MexError::GraphQl { code, message, .. } => graphql_failure(*code, message),
+        MexError::Request(iq) => iq_failure(iq),
+        MexError::PayloadParsing(message) => (
+            "WhatsApp sent a reply that could not be read".to_owned(),
+            format!("MEX payload parsing error: {message}"),
+        ),
+        MexError::Json(inner) => (
+            "the request could not be completed".to_owned(),
+            format!("JSON error: {inner}"),
+        ),
+        MexError::InvalidJid(_) => ("the address was not accepted".to_owned(), error.to_string()),
+        _ => ("the request could not be completed".to_owned(), error.to_string()),
+    }
+}
+
+/// A fatal GraphQL answer for the directory query: the code
+/// decides the reason, the message stays in the detail. A 404
+/// is the server saying there is nothing here (the username
+/// read treats it the same way); a stale persisted-query id
+/// is the request itself no longer recognised, matching the
+/// library's own stale-query heuristic; anything else the
+/// server refused is said as a refusal, never as the generic
+/// fallback, with the code and message kept for the report.
+fn graphql_failure(code: i32, message: &str) -> (String, String) {
+    let detail = format!("MEX GraphQL error: code={code}, message='{message}'");
+    let m = message.to_lowercase();
+    if code == 404 {
+        ("WhatsApp has no recommended channels for this account".to_owned(), detail)
+    } else if m.contains("doc_id")
+        || m.contains("persistedquery")
+        || m.contains("persisted query")
+        || m.contains("document not found")
+        || m.contains("unknown query")
+    {
+        ("WhatsApp no longer recognises this directory request".to_owned(), detail)
+    } else if (m.contains("rate") && m.contains("limit"))
+        || m.contains("too many requests")
+        || m.contains("429")
+    {
+        ("WhatsApp is rate limiting this account; wait a while and try again".to_owned(), detail)
+    } else if m.contains("timed out") || m.contains("timeout") || m.contains("deadline") {
+        ("it took too long; check the connection and try again".to_owned(), detail)
+    } else if m.contains("connection")
+        || m.contains("network")
+        || m.contains("socket")
+        || m.contains("dns")
+        || m.contains("broken pipe")
+        || m.contains("stream closed")
+    {
+        ("the connection had a problem; check the internet and try again".to_owned(), detail)
+    } else if m.contains("not authorized")
+        || m.contains("forbidden")
+        || m.contains("401")
+        || m.contains("403")
+    {
+        ("WhatsApp refused it for this account".to_owned(), detail)
+    } else {
+        ("WhatsApp refused the directory request".to_owned(), detail)
+    }
+}
+
+/// An IQ-level failure of the directory query, matched by
+/// variant like `send_failure`: a timeout is a timeout, a
+/// dropped connection is a connection problem, and a server
+/// error is a refusal whose code the report keeps. Anything
+/// unclassified says only that the request could not be
+/// completed, never a cause the error does not prove.
+fn iq_failure(iq: &whatsapp_rust::request::IqError) -> (String, String) {
+    use whatsapp_rust::request::IqError;
+    let detail = iq.to_string();
+    match iq {
+        IqError::Timeout => (
+            "it took too long; check the connection and try again".to_owned(),
+            detail,
+        ),
+        IqError::NotConnected | IqError::Socket(_) | IqError::Disconnected(_) => (
+            "the connection had a problem; check the internet and try again".to_owned(),
+            detail,
+        ),
+        IqError::ServerError { code, .. } => (server_error_reason(*code).to_owned(), detail),
+        _ => ("the request could not be completed".to_owned(), detail),
+    }
+}
+
+/// The reason for a server IQ error, by code only: 429 is
+/// rate limiting, 401/403 are a refusal for this account,
+/// anything else is a refusal of this request.
+fn server_error_reason(code: u16) -> &'static str {
+    match code {
+        429 => "WhatsApp is rate limiting this account; wait a while and try again",
+        401 | 403 => "WhatsApp refused it for this account",
+        _ => "WhatsApp refused the directory request",
+    }
+}
+
 /// Answers [`BackendCommand::FetchChannelDirectory`]: the
 /// recommended feed the native client's discovery surfaces
 /// show. The library's typed newsletter facade has no
@@ -140,8 +248,11 @@ pub(super) fn channels_from_directory(data: &serde_json::Value) -> Vec<LiveChann
 /// [`channels_from_directory`].
 pub(super) async fn fetch_channel_directory(client: &whatsapp_rust::Client, events: &EventSink) {
     use whatsapp_rust::wacore::iq::mex_operations::fetch_recommended_newsletters;
-    let fail = |message: String| {
-        events.emit(BackendEvent::ChannelDirectoryFailed { message });
+    let fail = |reason: String, detail: String| {
+        events.emit(BackendEvent::ChannelDirectoryFailed {
+            message: format!("Loading the channel directory failed: {reason}"),
+            detail,
+        });
     };
     let mut input = fetch_recommended_newsletters::Input::default();
     input.limit = Some(30);
@@ -155,7 +266,8 @@ pub(super) async fn fetch_channel_directory(client: &whatsapp_rust::Client, even
     {
         Ok(response) => response,
         Err(e) => {
-            fail(format!("Loading the channel directory failed: {}", error_words(&e)));
+            let (reason, detail) = directory_failure(&e);
+            fail(reason, detail);
             return;
         }
     };
@@ -165,13 +277,16 @@ pub(super) async fn fetch_channel_directory(client: &whatsapp_rust::Client, even
                 channels: channels_from_directory(&data),
             });
         }
-        None => fail(format!(
-            "Loading the channel directory failed: {}",
-            match response.fatal_error() {
-                Some(fatal) => error_words(&fatal.message),
-                None => "the server sent no answer",
-            }
-        )),
+        None => {
+            let (reason, detail) = match response.fatal_error() {
+                Some(fatal) => graphql_failure(fatal.error_code().unwrap_or(500), &fatal.message),
+                None => (
+                    "the server sent no answer".to_owned(),
+                    "the server sent no answer".to_owned(),
+                ),
+            };
+            fail(reason, detail);
+        }
     }
 }
 
@@ -255,6 +370,117 @@ mod tests {
         assert!(channel_from_node(&node).is_none());
         assert!(channel_from_node(&serde_json::json!({ "id": null })).is_none());
         assert!(channel_from_node(&serde_json::json!({})).is_none());
+    }
+
+    /// A directory fetch failure names its cause instead of
+    /// the generic fallback (RIF-249): the 0.4.6 banner read
+    /// `Loading the channel directory failed: it failed; try
+    /// again` for every MEX failure, because `error_words`
+    /// matches the error's `Display` and the `Request`
+    /// variant displays only as `IQ request failed`.
+    #[test]
+    fn a_timed_out_directory_request_says_it_took_too_long() {
+        use whatsapp_rust::request::IqError;
+        use whatsapp_rust::MexError;
+        let (reason, detail) = super::directory_failure(&MexError::Request(IqError::Timeout));
+        assert_eq!(reason, "it took too long; check the connection and try again");
+        assert!(detail.contains("timed out"), "{detail}");
+        assert!(!reason.contains("it failed"), "{reason}");
+    }
+
+    #[test]
+    fn a_dropped_connection_says_the_connection_had_a_problem() {
+        use whatsapp_rust::request::IqError;
+        use whatsapp_rust::MexError;
+        let (reason, detail) =
+            super::directory_failure(&MexError::Request(IqError::NotConnected));
+        assert_eq!(reason, "the connection had a problem; check the internet and try again");
+        assert!(detail.contains("not connected"), "{detail}");
+    }
+
+    #[test]
+    fn a_server_429_says_rate_limiting_not_a_generic_failure() {
+        assert_eq!(
+            super::server_error_reason(429),
+            "WhatsApp is rate limiting this account; wait a while and try again"
+        );
+        assert_eq!(
+            super::server_error_reason(401),
+            "WhatsApp refused it for this account"
+        );
+        assert_eq!(
+            super::server_error_reason(500),
+            "WhatsApp refused the directory request"
+        );
+    }
+
+    /// The owner's exact 0.4.6 shape: a fatal GraphQL error
+    /// the word classifier cannot read (code 500, a message
+    /// with no keyword) used to render as `it failed; try
+    /// again`. It now reads as a refusal, and the detail keeps
+    /// the code and message that settle what the server did.
+    #[test]
+    fn an_unreadable_graphql_refusal_is_a_refusal_not_a_generic_failure() {
+        use whatsapp_rust::MexError;
+        let error = MexError::GraphQl {
+            code: 500,
+            message: "Fatal server error".to_owned(),
+            source: Box::new(std::io::Error::new(std::io::ErrorKind::Other, "boom")),
+        };
+        let (reason, detail) = super::directory_failure(&error);
+        assert_eq!(reason, "WhatsApp refused the directory request");
+        assert!(detail.contains("code=500"), "{detail}");
+        assert!(detail.contains("Fatal server error"), "{detail}");
+    }
+
+    #[test]
+    fn a_graphql_404_says_there_are_no_recommended_channels() {
+        use whatsapp_rust::MexError;
+        let error = MexError::GraphQl {
+            code: 404,
+            message: "no username".to_owned(),
+            source: Box::new(std::io::Error::new(std::io::ErrorKind::Other, "boom")),
+        };
+        let (reason, detail) = super::directory_failure(&error);
+        assert_eq!(reason, "WhatsApp has no recommended channels for this account");
+        assert!(detail.contains("code=404"), "{detail}");
+    }
+
+    #[test]
+    fn a_stale_persisted_query_id_says_the_request_is_no_longer_recognised() {
+        let (reason, detail) =
+            super::graphql_failure(400, "PersistedQueryNotFound for doc_id 25806748772361516");
+        assert_eq!(reason, "WhatsApp no longer recognises this directory request");
+        assert!(detail.contains("code=400"), "{detail}");
+    }
+
+    #[test]
+    fn a_graphql_rate_limit_message_says_rate_limiting() {
+        let (reason, _) = super::graphql_failure(500, "too many requests from this account");
+        assert_eq!(
+            reason,
+            "WhatsApp is rate limiting this account; wait a while and try again"
+        );
+    }
+
+    #[test]
+    fn an_unreadable_reply_says_so_and_a_bad_request_says_it_could_not_complete() {
+        use whatsapp_rust::MexError;
+        let (reason, detail) =
+            super::directory_failure(&MexError::PayloadParsing("missing data".to_owned()));
+        assert_eq!(reason, "WhatsApp sent a reply that could not be read");
+        assert!(detail.contains("missing data"), "{detail}");
+        let json = serde_json::from_str::<serde_json::Value>("not json").unwrap_err();
+        let (reason, _) = super::directory_failure(&MexError::Json(json));
+        assert_eq!(reason, "the request could not be completed");
+    }
+
+    #[test]
+    fn an_invalid_jid_says_the_address_was_not_accepted() {
+        use whatsapp_rust::MexError;
+        let bad_jid = "not-a-valid-jid".parse::<whatsapp_rust::Jid>().unwrap_err();
+        let (reason, _) = super::directory_failure(&MexError::InvalidJid(bad_jid));
+        assert_eq!(reason, "the address was not accepted");
     }
 
     #[test]

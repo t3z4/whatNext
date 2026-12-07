@@ -360,6 +360,11 @@ pub enum BackendEvent {
     ChannelDirectoryFailed {
         /// Why the directory fetch failed, in user words.
         message: String,
+        /// The technical cause behind the failure (the library
+        /// error kind and the server's own words), carried so
+        /// the notice banner's error report can show it as its
+        /// Details instead of none. Never displayed directly.
+        detail: String,
     },
     /// A channel lookup by invite code landed (answering [`BackendCommand::LookupChannel`]).
     ChannelFound {
