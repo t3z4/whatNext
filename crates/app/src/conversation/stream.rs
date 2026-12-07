@@ -2486,7 +2486,8 @@ fn encryption_notice(ui: &mut egui::Ui, t: Tokens) {
 /// span's native destination (the service's help page) has
 /// no counterpart in this client, so the span renders in
 /// its native styled form and nothing more: a named gap,
-/// never a fake page.pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::NoticeKind, body: &str) {
+/// never a fake page.
+pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::NoticeKind, body: &str) {
     use core::model::NoticeKind;
     let (fill, ink, icon) = match kind {
         NoticeKind::Encryption => {
