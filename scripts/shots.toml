@@ -373,9 +373,9 @@ notes = "The chat list narrowed to archived chats."
 [[scenario]]
 name = "filter-favorites-empty"
 group = "chatlist"
-mode = "demo"
+mode = "fake"
 args = ["--screen", "chats", "--filter", "favorites"]
-notes = "The Favorites chip filter on the demo dataset, which carries no favorite chats: the filter empty state (RIF-251)."
+notes = "The Favorites chip filter with no favorite chats: the filter empty state (RIF-251). Fake mode because the demo set carries one favorite (a pinned group maps to favorite), while the fake backend syncs an empty favorites set, so the filter is empty here."
 
 [[scenario]]
 name = "labels"

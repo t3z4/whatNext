@@ -1636,6 +1636,35 @@ mod search_tests {
         assert_eq!(search_snippet("nothing here", "zzz"), "nothing here");
     }
 
+    /// RIF-251: the Favorites filter with no favorite chats
+    /// paints the native empty state (the message naming the
+    /// filter, plus the link back to All), not the legacy
+    /// top-left "No chats match this filter." The demo set
+    /// carries one favorite (a pinned group maps to
+    /// favorite), so the test clears the flags first.
+    #[test]
+    fn favorites_filter_empty_state_names_the_filter_and_offers_all() {
+        use core::filter::ChatFilter;
+        let (mut app, ctx) = app();
+        for chat in &mut app.chatlist.chats {
+            chat.favorite = false;
+        }
+        app.chatlist.filter = ChatFilter::Favorites;
+        let painted = drive_chat_list(&mut app, &ctx);
+        assert!(
+            painted.iter().any(|text| text == "No chats in Favorites"),
+            "the empty state names the filter: {painted:?}"
+        );
+        assert!(
+            painted.iter().any(|text| text == "View all chats"),
+            "the link back to All paints: {painted:?}"
+        );
+        assert!(
+            !painted.iter().any(|text| text == "No chats match this filter."),
+            "the legacy label is gone: {painted:?}"
+        );
+    }
+
     #[test]
     fn snippet_window_survives_lowercase_expansion_before_the_match() {
         // U+0130 (Latin capital I with dot above) lowercases
