@@ -387,23 +387,15 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
                 }
                 return;
             }
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                for (i, entry) in entries.iter().enumerate() {
-                    bug_entry_row(
-                        app,
-                        ui,
-                        entry,
-                        i,
-                        &mut copy_idx,
-                        &mut report_idx,
-                        &mut dismiss_idx,
-                        t,
-                    );
-                    if i + 1 < entries.len() {
-                        ui.add_space(SP_3);
-                    }
-                }
-            });
+            bug_entry_list(
+                app,
+                ui,
+                &entries,
+                &mut copy_idx,
+                &mut report_idx,
+                &mut dismiss_idx,
+                t,
+            );
         });
     if back {
         app.shell.screen = crate::state::Screen::Chats;
@@ -425,6 +417,31 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
         let url = core::crash::bug_issue_url();
         crate::crash_ui::open_or_copy(app, root, &url);
     }
+}
+
+/// The entry list itself, split out of the panel paint so the
+/// panel stays under the module fence's 100-line function limit:
+/// the scroll area plus one row per entry, with the action
+/// indices written back through the slots the panel reads after
+/// the paint.
+#[allow(clippy::too_many_arguments)]
+fn bug_entry_list(
+    app: &App,
+    ui: &mut egui::Ui,
+    entries: &[BugEntry],
+    copy_idx: &mut Option<usize>,
+    report_idx: &mut Option<usize>,
+    dismiss_idx: &mut Option<usize>,
+    t: core::theme::Tokens,
+) {
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        for (i, entry) in entries.iter().enumerate() {
+            bug_entry_row(app, ui, entry, i, copy_idx, report_idx, dismiss_idx, t);
+            if i + 1 < entries.len() {
+                ui.add_space(SP_3);
+            }
+        }
+    });
 }
 
 /// One entry's rows: the message itself, the meta line
