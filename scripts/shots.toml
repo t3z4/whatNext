@@ -404,6 +404,7 @@ name = "status-privacy"
 group = "panels"
 mode = "fake"
 args = ["--screen", "updates", "--status-privacy-page", "except"]
+dismiss_call = true
 notes = "The Status panel's Status privacy page, opened from the header kebab, with the except audience selected and its count subline and Edit action."
 
 [[scenario]]
@@ -418,6 +419,7 @@ name = "privacy-status-live"
 group = "settings"
 mode = "fake"
 args = ["--screen", "settings", "--tab", "privacy", "--privacy-page", "status", "--status-privacy-page", "except"]
+dismiss_call = true
 notes = "Settings > Privacy on the status sub-page against the fake backend, with the except audience selected: the page carries the audience rows with their count sublines and Edit actions, never the contact list itself."
 
 [[scenario]]
