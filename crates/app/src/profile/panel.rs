@@ -914,19 +914,6 @@ impl App {
                             }
                             super::dock::media_thumb_strip(ui, t, &strip_tiles, &mut intents);
                             dock_separator(ui, t);
-                            if dock_info_row(
-                                ui,
-                                t,
-                                Some((Icon::Star, t.text_secondary)),
-                                &crate::i18n::t("profile.starred_messages"),
-                                None,
-                                None,
-                                t.text_primary,
-                            )
-                            .clicked()
-                            {
-                                intents.open_starred = true;
-                            }
                             // The native group order lives in
                             // group_settings_rows: Starred,
                             // Notification settings, Encryption,
