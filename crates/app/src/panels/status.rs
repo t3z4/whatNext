@@ -34,7 +34,7 @@
 
 use crate::state::upsert_status;
 use crate::state::{App, Notice, PhotoFetchState, StagedStatusMedia, StatusEntry, StatusViewer};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_4};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_4, SP_6};
 use crate::tokens;
 use eframe::egui::{self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
