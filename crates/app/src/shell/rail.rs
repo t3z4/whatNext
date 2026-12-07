@@ -142,19 +142,10 @@ impl App {
     /// and is a no-op otherwise (see `meta_ai_chat_id`).
     fn rail_meta_ai_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let selected = self.meta_ai_chat_id().is_some_and(|meta_id| {
-            self.shell.screen == Screen::Chats
-                && self.chatlist.selected_chat == meta_id
+            self.shell.screen == Screen::Chats && self.chatlist.selected_chat == meta_id
         });
         let label = crate::i18n::t("nav.meta_ai");
-        if rail_button(
-            ui,
-            crate::icons::Icon::MetaAi,
-            &label,
-            selected,
-            0,
-            false,
-            t,
-        ) {
+        if rail_button(ui, crate::icons::Icon::MetaAi, &label, selected, 0, false, t) {
             self.open_meta_ai_chat();
         }
     }
@@ -166,15 +157,7 @@ impl App {
     /// account.
     fn rail_swap_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let label = crate::i18n::t("nav.account");
-        if rail_button(
-            ui,
-            crate::icons::Icon::SwapHoriz,
-            &label,
-            false,
-            0,
-            false,
-            t,
-        ) {
+        if rail_button(ui, crate::icons::Icon::SwapHoriz, &label, false, 0, false, t) {
             self.toggle_account_menu(ui.ctx());
         }
     }
