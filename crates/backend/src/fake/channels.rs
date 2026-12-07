@@ -108,11 +108,89 @@ pub fn scripted_directory_channels() -> Vec<LiveChannel> {
     ]
 }
 
+/// One followed-channel text post, built the way the server
+/// builds it: a newsletter history entry run through the
+/// production translate, not a hand-built `LiveMessage`. The
+/// hand-built scripted history used to carry the channel name
+/// as the sender by construction, which masked RIF-243: the
+/// real translate dropped the sender for posts without an
+/// admin profile, so every channel post rendered as the owner's
+/// own bubble. Building the fixture through the translate keeps
+/// the fake honest about what the server actually sends. The
+/// photo, poll and own-channel posts stay hand-built: their
+/// protos (image, poll creation) are fiddly to construct and
+/// they are not the shape the defect takes.
+#[cfg(feature = "whatsapp")]
+fn channel_text_post(
+    id: &str,
+    server_id: u64,
+    timestamp: i64,
+    body: &str,
+    reactions: &[(&str, u32)],
+) -> LiveMessage {
+    let mut proto = whatsapp_rust::prelude::wa::Message::default();
+    proto.conversation = Some(body.to_owned());
+    let entry = whatsapp_rust::NewsletterMessage::builder()
+        .message_id(whatsapp_rust::MessageId::new(id).expect("fixture message id"))
+        .server_id(server_id)
+        .timestamp(u64::try_from(timestamp).unwrap_or(0))
+        .message_type(whatsapp_rust::NewsletterMessageType::Text)
+        .edit(whatsapp_rust::wacore::types::message::EditAttribute::Empty)
+        .is_sender(false)
+        .message(proto)
+        .reactions(
+            reactions
+                .iter()
+                .map(|(code, count)| {
+                    whatsapp_rust::NewsletterReactionCount::builder()
+                        .code((*code).to_owned())
+                        .count(u64::from(*count))
+                        .build()
+                })
+                .collect(),
+        )
+        .is_wamo_sub(false)
+        .build();
+    crate::whatsapp::translate::messages::translate_newsletter_message(
+        FAKE_CHANNEL_JID,
+        "City News",
+        &entry,
+    )
+}
+
+/// The same post without the whatsapp feature: the fake-only
+/// build has no translate to run, so the post is hand-built
+/// with the channel name as its sender, as before.
+#[cfg(not(feature = "whatsapp"))]
+fn channel_text_post(
+    id: &str,
+    server_id: u64,
+    timestamp: i64,
+    body: &str,
+    reactions: &[(&str, u32)],
+) -> LiveMessage {
+    let mut msg = LiveMessage::text(
+        id,
+        FAKE_CHANNEL_JID,
+        Some("City News".to_owned()),
+        body,
+        timestamp,
+        false,
+    );
+    msg.server_id = Some(server_id);
+    msg.reactions = reactions.iter().map(|(code, count)| ((*code).to_owned(), *count)).collect();
+    msg
+}
+
 /// The scripted channel history: the updates a history fetch
 /// serves, carrying the server IDs channel reactions and
 /// votes key on. City News gets a text/photo/poll run plus
 /// the announcement the roster preview quotes; the owned
 /// channel gets two own posts, the edit and revoke targets.
+/// The text posts are built through the production newsletter
+/// translate (see `channel_text_post`), so the fake serves what
+/// the server actually sends instead of hand-built data that
+/// masked the dropped sender in RIF-243.
 #[must_use]
 pub fn scripted_channel_history() -> Vec<LiveMessage> {
     let mut photo = LiveMessage::text(
@@ -147,35 +225,27 @@ pub fn scripted_channel_history() -> Vec<LiveMessage> {
         my_votes: Vec::new(),
         correct: None,
     };
-    let mut first = LiveMessage::text(
+    let first = channel_text_post(
         "fake-ch-1",
-        FAKE_CHANNEL_JID,
-        Some("City News".to_owned()),
-        "Morning briefing: roadworks on Harbor Avenue start Monday",
+        101,
         1_699_900_000,
-        false,
+        "Morning briefing: roadworks on Harbor Avenue start Monday",
+        &[("👍", 14)],
     );
-    first.server_id = Some(101);
-    first.reactions = vec![("👍".to_owned(), 14)];
-    let mut third = LiveMessage::text(
+    let third = channel_text_post(
         "fake-ch-3",
-        FAKE_CHANNEL_JID,
-        Some("City News".to_owned()),
-        "City council approves the night market permit",
+        103,
         1_699_990_000,
-        false,
+        "City council approves the night market permit",
+        &[],
     );
-    third.server_id = Some(103);
-    let mut fifth = LiveMessage::text(
+    let fifth = channel_text_post(
         "fake-ch-5",
-        FAKE_CHANNEL_JID,
-        Some("City News".to_owned()),
-        "Announcement: the holiday events schedule is out",
+        105,
         1_700_000_100,
-        false,
+        "Announcement: the holiday events schedule is out",
+        &[("👍", 58), ("🎉", 9)],
     );
-    fifth.server_id = Some(105);
-    fifth.reactions = vec![("👍".to_owned(), 58), ("🎉".to_owned(), 9)];
     let mut own_first = LiveMessage::text(
         "fake-own-1",
         FAKE_OWN_CHANNEL_JID,
@@ -406,7 +476,9 @@ pub(super) fn try_handle_channels(
                 ctx.events.emit(BackendEvent::ChannelCreated { channel });
             }
         }
-        BackendCommand::FetchChannelHistory { jid, count, before } => {
+        // The scripted history is pre-built, so the channel name
+        // the command carries is not needed here.
+        BackendCommand::FetchChannelHistory { jid, count, before, channel_name: _ } => {
             if take_failure(&mut ctx.fail_next, "FetchChannelHistory") {
                 ctx.events.emit(BackendEvent::ChannelHistoryFailed {
                     jid: jid.clone(),
