@@ -126,6 +126,10 @@ pub(crate) enum BubbleAction {
     CopyText(String),
     /// Secondary click: open the message context menu.
     ContextMenu(u64),
+    /// The failed-send error disc beside this outgoing
+    /// bubble was clicked: open the Resend/Delete menu in
+    /// place (RIF-100).
+    FailedDisc(u64),
     /// Start a chat with this contact card's person (the
     /// card's Message row, or the card head itself).
     ContactMessage(String, String),
@@ -221,6 +225,25 @@ const AVATAR_SLOT: f32 = 36.0;
 /// rounded-modern exception is retired). The typing indicator
 /// bubble in conversation.rs uses the same constant.
 pub(crate) const BUBBLE_RADIUS: u8 = 12;
+
+/// The failed-send error disc (RIF-100): the red disc native
+/// WhatsApp paints beside a failed outgoing bubble, its click
+/// opening Resend/Delete in place. 20 px is the control icon
+/// grid size; the 8 px gap is the bubble padding grammar, so
+/// the disc reads as part of the bubble's own spacing.
+pub(crate) const FAILED_DISC_D: f32 = 20.0;
+const FAILED_DISC_GAP: f32 = 8.0;
+
+/// The error disc's rect for a bubble rect: immediately left
+/// of the bubble with the disc gap, vertically centred on it.
+/// Pure geometry so the regression test can pin it without a
+/// frame.
+pub(crate) fn failed_disc_rect(bubble: Rect) -> Rect {
+    Rect::from_center_size(
+        Pos2::new(bubble.left() - FAILED_DISC_GAP - FAILED_DISC_D / 2.0, bubble.center().y),
+        Vec2::new(FAILED_DISC_D, FAILED_DISC_D),
+    )
+}
 
 /// The vertical gap under the forwarded line inside the
 /// bubble head.
@@ -1022,25 +1045,46 @@ pub(crate) fn message_bubble(
     // Rows the reaction strip wraps into, learned by the
     // paint pass; extra rows reserve their height below.
     let mut reaction_rows = 1usize;
+    // A failed own message reserves the error disc's slot
+    // left of the bubble (RIF-100): the disc paints outside
+    // the bubble, so the bubble's own width is untouched and
+    // its right edge stays on the column line.
+    let disc_slot = if mine && failed { FAILED_DISC_D + FAILED_DISC_GAP } else { 0.0 };
     ui.with_layout(align_layout, |ui| {
         // Every bubble senses clicks: primary drives voice /
         // view-once / poll voting, secondary opens the context menu.
-        // The allocation covers the avatar column too; the bubble
-        // itself starts after it, and every paint/hit coordinate
+        // The allocation covers the avatar column too (and the
+        // failed-send disc slot, when one is reserved); the bubble
+        // itself starts after them, and every paint/hit coordinate
         // below is relative to the bubble rect.
-        let (alloc, response) =
-            ui.allocate_exact_size(Vec2::new(avatar_slot + bubble_w, bubble_h), Sense::click());
+        let (alloc, response) = ui.allocate_exact_size(
+            Vec2::new(avatar_slot + disc_slot + bubble_w, bubble_h),
+            Sense::click(),
+        );
         let rect = Rect::from_min_size(
-            Pos2::new(alloc.left() + avatar_slot, alloc.top()),
+            Pos2::new(alloc.left() + avatar_slot + disc_slot, alloc.top()),
             Vec2::new(bubble_w, bubble_h),
         );
         if response.secondary_clicked() && msg.kind != MessageKind::System {
             action = Some(BubbleAction::ContextMenu(msg.id));
         } else if response.clicked() {
+            // The failed-send disc, left of an outgoing failed
+            // bubble: its click opens Resend/Delete in place,
+            // and it wins over the bubble's own click targets
+            // (the disc sits outside the bubble, so it cannot
+            // collide with them, but the check reads first).
+            if mine && failed {
+                let disc = failed_disc_rect(rect);
+                if response.interact_pointer_pos().is_some_and(|p| disc.contains(p)) {
+                    action = Some(BubbleAction::FailedDisc(msg.id));
+                }
+            }
             // The hover chevron in the bubble's top-right corner
             // opens the context menu, like the secondary click;
             // it wins over the kind-specific click targets.
-            if response.interact_pointer_pos().is_some_and(|p| chevron_rect(rect).contains(p)) {
+            if action.is_none()
+                && response.interact_pointer_pos().is_some_and(|p| chevron_rect(rect).contains(p))
+            {
                 action = Some(BubbleAction::ContextMenu(msg.id));
             }
             if action.is_none() {
@@ -1069,6 +1113,30 @@ pub(crate) fn message_bubble(
         // grow a tail from.
         if layout.group_first && msg.kind != MessageKind::Sticker {
             paint_bubble_tail(painter, rect, mine, bubble_color);
+        }
+        // The failed-send error disc (RIF-100): a danger-red
+        // disc with a white exclamation, beside the bubble on
+        // its speaker-opposite side, centred on the bubble.
+        // No new font glyph: no Error icon exists in the
+        // registry and Material `error` is not in the subset
+        // font, so the mark is the UI font's own "!" (the
+        // unread badges paint their numerals the same way).
+        // The rect is recorded in temp data, keyed by the
+        // message, so the disc menu anchors to it while the
+        // menu is open.
+        if mine && failed {
+            let disc = failed_disc_rect(rect);
+            painter.circle_filled(disc.center(), FAILED_DISC_D / 2.0, rgb(t.danger));
+            painter.text(
+                disc.center(),
+                egui::Align2::CENTER_CENTER,
+                "!",
+                crate::theme::semibold(13.0),
+                Color32::WHITE,
+            );
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(egui::Id::new("failed_disc_anchor").with(msg.id), disc);
+            });
         }
 
         // Group sender avatar: the column is reserved for every
@@ -1138,12 +1206,12 @@ pub(crate) fn message_bubble(
 mod tests {
     use super::{
         album_grid, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, doc_card_h,
-        doc_dl_rect, human_size, is_placeholder_time, meta_display_text,
+        doc_dl_rect, failed_disc_rect, human_size, is_placeholder_time, meta_display_text,
         meta_glyph_reserve,
         poll_option_row_h, preview_site, reaction_strip_layout, tail_points, tick_span,
         view_once_special_size, voice_dl_rect, voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H,
         ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE, CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X,
-        DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, MAX_BUBBLE_W, META_GLYPH_SIZE,
+        DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, FAILED_DISC_D, MAX_BUBBLE_W, META_GLYPH_SIZE,
     };
     use eframe::egui::{Pos2, Rect, Vec2};
 
@@ -1240,6 +1308,22 @@ mod tests {
         let row = doc_dl_rect(DOC_CARD_PAD_X, DOC_CARD_PAD_Y, 300.0 - 2.0 * DOC_CARD_PAD_X);
         assert_eq!(row.right(), 300.0 - DOC_CARD_PAD_X);
         assert!(row.top() >= DOC_CARD_PAD_Y && row.bottom() <= DOC_CARD_PAD_Y + DOC_ROW_H);
+    }
+
+    #[test]
+    fn failed_disc_sits_left_of_the_bubble_centred_on_it() {
+        // RIF-100: the error disc hangs off the bubble's
+        // speaker-opposite side, never inside it and never
+        // touching it: one disc gap of clear space, centred
+        // on the bubble's height, at the control icon size.
+        let bubble = Rect::from_min_size(Pos2::new(500.0, 100.0), Vec2::new(300.0, 60.0));
+        let disc = failed_disc_rect(bubble);
+        assert_eq!(FAILED_DISC_D, 20.0);
+        assert_eq!(disc.width(), FAILED_DISC_D);
+        assert_eq!(disc.height(), FAILED_DISC_D);
+        assert_eq!(disc.right(), bubble.left() - 8.0);
+        assert_eq!(disc.center().y, bubble.center().y);
+        assert!(disc.left() >= 0.0, "the disc stays inside the stream column");
     }
 
     #[test]

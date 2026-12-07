@@ -148,6 +148,15 @@ pub(crate) struct Args {
     /// menu on the open conversation's last message
     /// (screenshots; the rig cannot right-click).
     pub(crate) message_menu: bool,
+    /// QA hook (--failed-message): mark the open
+    /// conversation's last own message Failed, the state a
+    /// real send failure lands in (screenshots; the rig
+    /// cannot fail a send).
+    pub(crate) failed_message: bool,
+    /// QA hook (--failed-menu): open the failed-send disc
+    /// menu on that message (screenshots; the rig cannot
+    /// click the disc). Pairs with --failed-message.
+    pub(crate) failed_menu: bool,
     /// QA hook (--viewer-photo): open the media viewer on the
     /// open conversation's first regular photo (screenshots).
     pub(crate) viewer_photo: bool,
@@ -357,6 +366,8 @@ impl Args {
             reaction_picker: false,
             message_info: false,
             message_menu: false,
+            failed_message: false,
+            failed_menu: false,
             viewer_photo: false,
             community: None,
             create_community: false,
@@ -765,6 +776,12 @@ impl Args {
                 }
                 "--message-menu" => {
                     args.message_menu = true;
+                }
+                "--failed-message" => {
+                    args.failed_message = true;
+                }
+                "--failed-menu" => {
+                    args.failed_menu = true;
                 }
                 "--viewer-photo" => {
                     args.viewer_photo = true;
