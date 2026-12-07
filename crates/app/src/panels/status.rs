@@ -169,6 +169,131 @@ pub(crate) fn status_create_menu(
     );
 }
 
+/// What a tap on one status-audience row means: nothing, a
+/// tap on the row body (select that audience), or a tap on
+/// the row's Edit subline (open the picker for that row's
+/// audience, selected or not).
+pub(crate) enum AudienceRowAction {
+    None,
+    Select,
+    OpenPicker,
+}
+
+/// One row of the Status privacy audience list, the native
+/// anatomy (owner's native shot): a 64 pt row, a 40 pt disc
+/// at left+24 with a 20 pt glyph, the 15 pt label at left+56,
+/// and a radio at right-14. A subline under the label reads
+/// the list's size (or the picker invitation) with an "Edit"
+/// action and a chevron; the whole subline is its own hit
+/// area and opens the picker for this row's audience. The
+/// share-with disc composes the person glyph with a small
+/// check badge, like the My Status add badge. The rows are
+/// shared by the panel's Status privacy page and the
+/// Settings status section, so both pages read identical.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn status_audience_row(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    icon: crate::icons::Icon,
+    check_badge: bool,
+    glyph_color: Option<egui::Color32>,
+    label: &str,
+    subline: Option<&str>,
+    selected: bool,
+) -> AudienceRowAction {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
+    let painter = ui.painter();
+    let disc_center = Pos2::new(rect.left() + 24.0, rect.center().y);
+    painter.circle_filled(disc_center, 20.0, rgb(t.bg_search));
+    let glyph = glyph_color.unwrap_or(rgb(t.text_primary));
+    crate::icons::draw(painter, icon, disc_center, crate::icons::SIZE_MENU, glyph, rgb(t.bg_search));
+    if check_badge {
+        // The person-plus-check disc: the small check badge
+        // rides at the disc's lower right, the My Status
+        // add badge's composition in miniature.
+        painter.circle_filled(
+            disc_center + Vec2::new(11.0, 11.0),
+            6.0,
+            rgb(t.text_primary),
+        );
+        crate::icons::draw(
+            painter,
+            crate::icons::Icon::Check,
+            disc_center + Vec2::new(11.0, 11.0),
+            11.0,
+            rgb(t.bg_search),
+            rgb(t.text_primary),
+        );
+    }
+    let cy = rect.center().y;
+    let text_left = rect.left() + 56.0;
+    let label_dy = if subline.is_some() { cy - 11.0 } else { cy };
+    painter.text(
+        Pos2::new(text_left, label_dy),
+        Align2::LEFT_CENTER,
+        label,
+        crate::theme::regular(tokens::TEXT_BODY),
+        rgb(t.text_primary),
+    );
+    let mut action = AudienceRowAction::None;
+    if let Some(subline) = subline {
+        // The subline is its own hit area: "N included ·
+        // Edit" with a chevron, the native row's Edit action.
+        // It is painted as one galley so its width is exact,
+        // then registered after the row's own interact so the
+        // subline tap wins the click.
+        let sub = format!(
+            "{subline} · {}",
+            crate::i18n::t("common.edit"),
+        );
+        let galley = painter.layout_no_wrap(
+            sub,
+            FontId::proportional(tokens::status::META_SIZE),
+            rgb(t.accent),
+        );
+        let sub_y = cy + 11.0;
+        painter.galley(
+            Pos2::new(text_left, sub_y - galley.size().y / 2.0),
+            galley.clone(),
+            rgb(t.accent),
+        );
+        let sub_rect = egui::Rect::from_min_size(
+            Pos2::new(text_left, sub_y - galley.size().y / 2.0),
+            Vec2::new(galley.size().x + 16.0, galley.size().y),
+        );
+        crate::icons::draw(
+            painter,
+            crate::icons::Icon::ChevronRight,
+            Pos2::new(text_left + galley.size().x + 8.0, sub_y),
+            12.0,
+            rgb(t.accent),
+            rgb(t.bg_panel),
+        );
+        let sub_resp = ui.interact(sub_rect, egui::Id::unique(("status_audience_edit", label)), Sense::click());
+        if sub_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            action = AudienceRowAction::OpenPicker;
+        }
+    }
+    // The radio at the row's right edge, the ui-kit radio
+    // shape: an 8 pt ring, a 1.6 pt accent stroke, a 4.5 pt
+    // filled centre when selected.
+    let radio_center = Pos2::new(rect.right() - 14.0, cy);
+    painter.circle_stroke(
+        radio_center,
+        8.0,
+        egui::Stroke::new(1.6, rgb(if selected { t.accent } else { t.text_faint })),
+    );
+    if selected {
+        painter.circle_filled(radio_center, 4.5, rgb(t.accent));
+    }
+    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        if matches!(action, AudienceRowAction::None) {
+            action = AudienceRowAction::Select;
+        }
+    }
+    action
+}
+
 impl App {
     /// The Updates screen: a left list panel with the
     /// conversation placeholder beside it in two-pane mode,
@@ -1279,131 +1404,6 @@ impl App {
     /// switch, so this page has no Allow sharing row, and
     /// cross-posting stays with the account's Meta settings,
     /// as on the reference screen.
-/// What a tap on one status-audience row means: nothing, a
-/// tap on the row body (select that audience), or a tap on
-/// the row's Edit subline (open the picker for that row's
-/// audience, selected or not).
-pub(crate) enum AudienceRowAction {
-    None,
-    Select,
-    OpenPicker,
-}
-
-/// One row of the Status privacy audience list, the native
-/// anatomy (owner's native shot): a 64 pt row, a 40 pt disc
-/// at left+24 with a 20 pt glyph, the 15 pt label at left+56,
-/// and a radio at right-14. A subline under the label reads
-/// the list's size (or the picker invitation) with an "Edit"
-/// action and a chevron; the whole subline is its own hit
-/// area and opens the picker for this row's audience. The
-/// share-with disc composes the person glyph with a small
-/// check badge, like the My Status add badge. The rows are
-/// shared by the panel's Status privacy page and the
-/// Settings status section, so both pages read identical.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn status_audience_row(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    icon: crate::icons::Icon,
-    check_badge: bool,
-    glyph_color: Option<egui::Color32>,
-    label: &str,
-    subline: Option<&str>,
-    selected: bool,
-) -> AudienceRowAction {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::click());
-    let painter = ui.painter();
-    let disc_center = Pos2::new(rect.left() + 24.0, rect.center().y);
-    painter.circle_filled(disc_center, 20.0, rgb(t.bg_search));
-    let glyph = glyph_color.unwrap_or(rgb(t.text_primary));
-    crate::icons::draw(painter, icon, disc_center, crate::icons::SIZE_MENU, glyph, rgb(t.bg_search));
-    if check_badge {
-        // The person-plus-check disc: the small check badge
-        // rides at the disc's lower right, the My Status
-        // add badge's composition in miniature.
-        painter.circle_filled(
-            disc_center + Vec2::new(11.0, 11.0),
-            6.0,
-            rgb(t.text_primary),
-        );
-        crate::icons::draw(
-            painter,
-            crate::icons::Icon::Check,
-            disc_center + Vec2::new(11.0, 11.0),
-            11.0,
-            rgb(t.bg_search),
-            rgb(t.text_primary),
-        );
-    }
-    let cy = rect.center().y;
-    let text_left = rect.left() + 56.0;
-    let label_dy = if subline.is_some() { cy - 11.0 } else { cy };
-    painter.text(
-        Pos2::new(text_left, label_dy),
-        Align2::LEFT_CENTER,
-        label,
-        crate::theme::regular(tokens::TEXT_BODY),
-        rgb(t.text_primary),
-    );
-    let mut action = AudienceRowAction::None;
-    if let Some(subline) = subline {
-        // The subline is its own hit area: "N included ·
-        // Edit" with a chevron, the native row's Edit action.
-        // It is painted as one galley so its width is exact,
-        // then registered after the row's own interact so the
-        // subline tap wins the click.
-        let sub = format!(
-            "{subline} · {}",
-            crate::i18n::t("common.edit"),
-        );
-        let galley = painter.layout_no_wrap(
-            sub,
-            FontId::proportional(tokens::status::META_SIZE),
-            rgb(t.accent),
-        );
-        let sub_y = cy + 11.0;
-        painter.galley(
-            Pos2::new(text_left, sub_y - galley.size().y / 2.0),
-            galley.clone(),
-            rgb(t.accent),
-        );
-        let sub_rect = egui::Rect::from_min_size(
-            Pos2::new(text_left, sub_y - galley.size().y / 2.0),
-            Vec2::new(galley.size().x + 16.0, galley.size().y),
-        );
-        crate::icons::draw(
-            painter,
-            crate::icons::Icon::ChevronRight,
-            Pos2::new(text_left + galley.size().x + 8.0, sub_y),
-            12.0,
-            rgb(t.accent),
-            rgb(t.bg_panel),
-        );
-        let sub_resp = ui.interact(sub_rect, egui::Id::unique(("status_audience_edit", label)), Sense::click());
-        if sub_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            action = AudienceRowAction::OpenPicker;
-        }
-    }
-    // The radio at the row's right edge, the ui-kit radio
-    // shape: an 8 pt ring, a 1.6 pt accent stroke, a 4.5 pt
-    // filled centre when selected.
-    let radio_center = Pos2::new(rect.right() - 14.0, cy);
-    painter.circle_stroke(
-        radio_center,
-        8.0,
-        egui::Stroke::new(1.6, rgb(if selected { t.accent } else { t.text_faint })),
-    );
-    if selected {
-        painter.circle_filled(radio_center, 4.5, rgb(t.accent));
-    }
-    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-        if matches!(action, AudienceRowAction::None) {
-            action = AudienceRowAction::Select;
-        }
-    }
-    action
-}
-
     fn status_privacy_page(&mut self, ui: &mut egui::Ui) {
         let t = self.tokens();
         let mut back = false;
