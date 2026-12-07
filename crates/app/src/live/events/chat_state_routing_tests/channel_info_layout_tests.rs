@@ -815,6 +815,118 @@ pub(super) fn channel_info_dock_invite_link_copies_on_click() {
     assert!(app.shell.notice.is_some(), "the copy is confirmed by a notice");
 }
 
+/// Clicking the channel info dock's Block channel row
+/// blocks the channel: the row used to be absent
+/// (RIF-157), so a channel could only be unfollowed,
+/// never blocked, from its info surface. The click
+/// flips the blocked set and sends the block command
+/// for the newsletter JID, and the row then reads
+/// Unblock channel.
+#[test]
+pub(super) fn channel_info_dock_block_row_blocks_the_channel_on_click() {
+    const CHANNEL_JID: &str = "120363000000000003@newsletter";
+    const NAME: &str = "City News";
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    tx.send(BackendEvent::ChatUpsert(LiveChat {
+        jid: CHANNEL_JID.to_owned(),
+        title: NAME.to_owned(),
+        kind: LiveChatKind::Channel,
+        preview: String::new(),
+        preview_sender: None,
+        timestamp: BASE_TS,
+        unread: 0,
+        unread_reported: false,
+        archived: false,
+        locked: false,
+        pinned: false,
+        ephemeral_secs: 0,
+        muted: false,
+        mute_until: 0,
+        parent_jid: None,
+        is_parent: false,
+        from_history: false,
+    }))
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    let chat_id = jid_id(CHANNEL_JID);
+    app.session.live.as_mut().unwrap().channel_meta.insert(
+        CHANNEL_JID.to_owned(),
+        backend::LiveChannel {
+            jid: CHANNEL_JID.to_owned(),
+            name: NAME.to_owned(),
+            description: String::new(),
+            followers: 42,
+            verified: true,
+            role: backend::LiveChannelRole::Guest,
+            muted: false,
+            follower_muted: false,
+            invite_code: None,
+            created_at: 0,
+        },
+    );
+    app.open_channel_info(chat_id);
+    let mut out = None;
+    for _ in 0..4 {
+        out = Some(run_channel_info_dock(&mut app, &ctx, 800.0, Vec::new()));
+    }
+    let out = out.expect("the info dock pass paints");
+    // The close glyph paints as a control, and the Block
+    // row paints its label inside the 408-wide dock.
+    let close = painted_text_rect(&out, "\u{e5cd}").expect("control: the close button paints");
+    let block = clipped_text_rect(&out, "Block channel").expect("the Block channel row paints");
+    assert!(
+        close.right() <= 408.0,
+        "control: the close glyph ends at {:.1}, past the right edge of the 408-wide dock",
+        close.right()
+    );
+    assert!(
+        block.min.x >= 0.0 && block.right() <= 408.0,
+        "the Block channel row paints at {:.1}..{:.1}, outside the 408-wide dock",
+        block.min.x,
+        block.right()
+    );
+    assert!(!app.session.blocked_chats.contains(&chat_id), "control: the channel starts unblocked");
+    // The settle passes may have filed commands (the info
+    // fetch on open); only the click's command counts.
+    while cmd_rx.try_recv().is_ok() {}
+    let at = block.center();
+    let press = vec![egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    }];
+    run_channel_info_dock(&mut app, &ctx, 800.0, press);
+    let release = vec![egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    }];
+    run_channel_info_dock(&mut app, &ctx, 800.0, release);
+    assert!(app.session.blocked_chats.contains(&chat_id), "the click blocks the channel");
+    // The block command left for the newsletter JID.
+    match cmd_rx.try_recv() {
+        Ok(backend::BackendCommand::BlockContact { chat_jid, block }) => {
+            assert_eq!(chat_jid, CHANNEL_JID, "the block names the channel JID");
+            assert!(block, "the block turns blocking on");
+        }
+        Ok(other) => panic!("the click sent {other:?}, not the block command"),
+        Err(_) => panic!("the click sent no backend command"),
+    }
+    // The flip is the feedback: the row now reads
+    // Unblock channel.
+    let mut out = None;
+    for _ in 0..2 {
+        out = Some(run_channel_info_dock(&mut app, &ctx, 800.0, Vec::new()));
+    }
+    let out = out.expect("the info dock pass paints after the block");
+    assert!(
+        clipped_text_rect(&out, "Unblock channel").is_some(),
+        "the row reads Unblock channel once the channel is blocked"
+    );
+}
+
 
 /// The Updates feed row ellipsizes
 /// the status preview to the FULL row budget and then
