@@ -147,6 +147,8 @@ pub(crate) struct PickerTab {
     pub(crate) tab_id: String,
     /// Tab label shown in the picker strip.
     pub(crate) label: String,
+    /// Tab icon for the picker's icon tab row (RIF-195).
+    pub(crate) icon: crate::icons::Icon,
 }
 
 /// The pure core of the guarded expiry clock: the
@@ -166,7 +168,11 @@ impl App {
     /// by tab id; the tab is always present (the feature is
     /// built in, with no switch).
     pub(crate) fn picker_tabs() -> Vec<PickerTab> {
-        vec![PickerTab { tab_id: stickers::TAB_ID.to_owned(), label: "Stickers".to_owned() }]
+        vec![PickerTab {
+            tab_id: stickers::TAB_ID.to_owned(),
+            label: "Stickers".to_owned(),
+            icon: crate::icons::Icon::Sticker,
+        }]
     }
 
     /// Loads persisted settings + feature state from the data dir.

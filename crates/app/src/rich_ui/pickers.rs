@@ -21,6 +21,12 @@ impl App {
         // Motion: the picker fades/rises in when it opens and
         // plays the same run back, shorter, when it closes.
         let now = ctx.input(|i| i.time);
+        // The click-away rule below only fires on a click that
+        // lands while the picker was already open: the click
+        // that opens it (the composer emoji button, drawn
+        // before this popup) must not dismiss it in the same
+        // frame.
+        let was_open = self.shell.anim.picker_was_open;
         if self.conversation.picker.open && !self.shell.anim.picker_was_open {
             self.shell.anim.picker = Some(self.fresh_anim(crate::motion::dur::SLIDE, ctx));
             self.shell.anim.picker_closing = false;
@@ -70,6 +76,12 @@ impl App {
         // which made the whole picker feel sticky.
         let screen = ctx.content_rect();
         let t = self.shell.tokens;
+        // The panel anchors to the composer's left edge (the
+        // conversation column's left edge, never a hard-coded
+        // screen offset: RIF-195); the vertical slot is
+        // unchanged (bottom-470, 340 panel).
+        let left =
+            crate::state::composer_left(screen, self.shell.single_pane, self.shell.portrait);
         // Fake-frost underlay behind the panel: the panel's outer
         // size is its 340 px content plus the popup frame's
         // margins, and the underlay rect pads it a little on every
@@ -78,10 +90,7 @@ impl App {
         // stops bleeding through in two layers; it slides with
         // the panel so the two never separate mid-animation.
         let underlay = egui::Rect::from_min_size(
-            egui::Pos2::new(
-                screen.left() + 430.0 - 10.0,
-                screen.bottom() - 470.0 + picker_slide - 10.0,
-            ),
+            egui::Pos2::new(left - 10.0, screen.bottom() - 470.0 + picker_slide - 10.0),
             Vec2::new(364.0 + 20.0, 360.0 + 20.0),
         );
         ctx.layer_painter(egui::LayerId::background()).rect_filled(
@@ -89,11 +98,8 @@ impl App {
             CornerRadius::same(crate::theme::RADIUS_PANEL),
             crate::theme::glass_underlay(t),
         );
-        egui::Area::new(egui::Id::unique("media_picker"))
-            .fixed_pos(egui::Pos2::new(
-                screen.left() + 430.0,
-                screen.bottom() - 470.0 + picker_slide,
-            ))
+        let panel_resp = egui::Area::new(egui::Id::unique("media_picker"))
+            .fixed_pos(egui::Pos2::new(left, screen.bottom() - 470.0 + picker_slide))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
@@ -114,39 +120,66 @@ impl App {
                     self.picker_tab_row(ui, t, &active);
                 });
             });
+        // Dismissal without a close button (RIF-195): Escape
+        // closes, and a primary click outside the panel
+        // closes it (the panel rect is the Area's own record
+        // from this frame, the same pattern the menus use for
+        // outside dismissal). The composer emoji button
+        // toggle still closes it too.
+        if self.conversation.picker.open {
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.conversation.picker.open = false;
+            } else if was_open && ctx.input(|i| i.pointer.primary_clicked()) {
+                let outside = ctx.input(|i| {
+                    i.pointer.interact_pos().is_some_and(|pos| !panel_resp.response.rect.contains(pos))
+                });
+                if outside {
+                    self.conversation.picker.open = false;
+                }
+            }
+        }
     }
 
     /// The one tab row for the whole picker, along the bottom
-    /// for every tab: Emoji (always present) plus the
-    /// feature-owned tabs as shared chips (one tab treatment,
-    /// the pill family's Chip size), with the close button
-    /// pinned right.
+    /// for every tab: icon tabs, no close button (RIF-195).
+    /// Emoji (always present) plus the feature-owned tabs
+    /// declare their own tab icon; the active tab reads in
+    /// the accent, the rest in the secondary text colour.
+    /// Dismissal is the composer emoji button toggle, a
+    /// primary click outside the panel, or Escape (see
+    /// draw_picker).
     fn picker_tab_row(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, active: &str) {
         ui.horizontal(|ui| {
-            if crate::widgets::chip(ui, &crate::i18n::t("emoji.tab"), active == "emoji", t)
-                .clicked()
+            let tab_size = crate::tokens::pickers::TAB_BUTTON_SIZE;
+            let fg = |tab: &str| {
+                if active == tab { Some(t.accent) } else { Some(t.text_secondary) }
+            };
+            if crate::widgets::icon_button(
+                ui,
+                t,
+                crate::icons::Icon::Smile,
+                tab_size,
+                &crate::i18n::t("emoji.tab"),
+                fg("emoji"),
+            )
+            .clicked()
             {
                 self.conversation.picker.tab = "emoji".to_owned();
             }
             for tab in Self::picker_tabs() {
-                if crate::widgets::chip(ui, &tab.label, active == tab.tab_id, t).clicked() {
-                    self.conversation.picker.tab = tab.tab_id.clone();
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if crate::widgets::icon_button(
                     ui,
                     t,
-                    crate::icons::Icon::X,
-                    26.0,
-                    &crate::i18n::t("common.close"),
-                    None,
+                    tab.icon,
+                    tab_size,
+                    &tab.label,
+                    fg(&tab.tab_id),
                 )
                 .clicked()
                 {
-                    self.conversation.picker.open = false;
+                    self.conversation.picker.tab = tab.tab_id.clone();
                 }
-            });
+            }
         });
     }
 

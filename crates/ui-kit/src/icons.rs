@@ -141,6 +141,8 @@ pub enum Icon {
     MetaAi,
     Verified,
     Update,
+    Sticker,
+    Headphones,
 }
 
 /// The icon size grid (design standard, icon discipline):
@@ -286,6 +288,8 @@ pub fn glyph(icon: Icon) -> char {
         Icon::MetaAi => '\u{e65f}',              // auto_awesome (WDS in draw)
         Icon::Verified => '\u{ef76}',            // verified (WDS in draw)
         Icon::Update => '\u{e923}',              // update
+        Icon::Sticker => '\u{e707}',             // sticker
+        Icon::Headphones => '\u{f01f}',          // headphones
     }
 }
 
