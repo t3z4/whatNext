@@ -146,7 +146,6 @@ pub(crate) struct Args {
     /// QA hook (--viewer-photo): open the media viewer on the
     /// open conversation's first regular photo (screenshots).
     pub(crate) viewer_photo: bool,
->>>>>>> e307170 (Merge remote-tracking branch 'origin/t3z4/slicing-message-menu' into nightly)
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
     pub(crate) community: Option<u64>,
@@ -734,7 +733,6 @@ impl Args {
                 }
                 "--viewer-photo" => {
                     args.viewer_photo = true;
-                }
                 }
                 "--disappearing" => {
                     args.disappearing = true;
