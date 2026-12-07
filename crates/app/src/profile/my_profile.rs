@@ -987,7 +987,7 @@ fn profile_row(
         RowTrailing::Pencil | RowTrailing::Copy => {
             let (icon, tip) = match trailing {
                 RowTrailing::Pencil => (Icon::Edit, crate::i18n::t("common.edit")),
-                _ => (Icon::Copy, crate::i18n::t("crash.copy")),
+                _ => (Icon::Copy, crate::i18n::t("common.copy")),
             };
             let slot = egui::Rect::from_min_size(
                 egui::Pos2::new(rect.right() - 40.0, cy - 14.0),

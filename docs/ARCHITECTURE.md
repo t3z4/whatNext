@@ -192,10 +192,11 @@ not cover the WhatsApp connection.
 - A global panic hook (installed first in `main`) writes a
   structured, redacted crash report (JSON) to
   `<data dir>/crashes/`, never message bodies, credentials, or
-  phone numbers; home paths are reduced to `~`.
-- On the next start, an unseen report produces the "crashed
-  last time" banner with [Report on GitHub] [View details]
-  [Dismiss]. The issue flow uses one repo constant
+  phone numbers; home paths are reduced to `~`. The report
+  stays on disk for diagnosis: nothing about a previous crash
+  is shown on the next start, the native behaviour (there is
+  no crash banner or crash details modal). The report flow
+  for a manual bug report uses one repo constant
   (`core::crash::GITHUB_REPO` = `t3z4/whatNext`, the official
   public repo) and the `open` crate with a clipboard fallback.
 - The workspace keeps `panic = "unwind"` (never `abort`) so

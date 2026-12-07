@@ -292,9 +292,6 @@ the store, and the clock are not root fields: they live inside
 | `app.profile_anchor` | `app.shell.profile_anchor` |
 | `app.notice` | `app.shell.notice` |
 | `app.error_copied_at` | `app.shell.error_copied_at` |
-| `app.crash_report` | `app.shell.crash_report` |
-| `app.crash_details_open` | `app.shell.crash_details_open` |
-| `app.crash_copied` | `app.shell.crash_copied` |
 | `app.ui_confirm` | `app.shell.ui_confirm` |
 | `app.clear_keep_starred` | `app.shell.clear_keep_starred` |
 | `app.anim` | `app.shell.anim` |

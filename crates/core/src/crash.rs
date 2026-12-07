@@ -2,8 +2,10 @@
 //!
 //! When the app panics, the panic hook (installed in the app's
 //! `main`) builds a [`CrashReport`] and writes it as JSON into
-//! `<data dir>/crashes/`. On the next start the app offers to show
-//! and report it.
+//! `<data dir>/crashes/`. The report stays on disk for
+//! diagnosis; nothing about a previous crash is shown on the
+//! next start (there is no crash banner or crash details
+//! modal, the native behaviour).
 //!
 //! **What a report contains:** app version, OS/arch, timestamp, the
 //! panic message, the panic location, and a backtrace.
