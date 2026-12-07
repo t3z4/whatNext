@@ -387,15 +387,7 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
                 }
                 return;
             }
-            bug_entry_list(
-                app,
-                ui,
-                &entries,
-                &mut copy_idx,
-                &mut report_idx,
-                &mut dismiss_idx,
-                t,
-            );
+            bug_entry_list(app, ui, &entries, &mut copy_idx, &mut report_idx, &mut dismiss_idx, t);
         });
     if back {
         app.shell.screen = crate::state::Screen::Chats;
