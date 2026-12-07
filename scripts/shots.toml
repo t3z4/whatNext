@@ -741,6 +741,22 @@ settle_seconds = 3.0
 notes = "The connect screen stopped at the passkey gate: the fake demo arms its passkey fixture from WHATNEXT_FAKE_PASSKEY, so pairing halts at the assertion stage and the card shows the passkey panel (security key or phone chooser). The ceremony itself needs a real authenticator, so the capture records the gate surface, not a completed check."
 
 [[scenario]]
+name = "connect-start-failed"
+group = "connect"
+mode = "fake"
+env = { WHATNEXT_FAKE_START_ERROR = "1" }
+args = ["--screen", "connect"]
+notes = "The connect screen after a failed live start: the seed drops the session and parks the key-read failure, so the card shows the inline retry prompt (the reason, Try again, Start fresh) in the QR slot with the steps beside it. No error-report rig: WA Web's failure is a retry prompt, not a bug-report form."
+
+[[scenario]]
+name = "connect-logged-out"
+group = "connect"
+mode = "fake"
+env = { WHATNEXT_FAKE_LOGGED_OUT = "1" }
+args = ["--screen", "connect"]
+notes = "The connect screen after a logout: the seed leaves no session and the logged-out flag set, and the screen starts a fresh fake link on its own, so the capture shows the plain login page waiting for its QR instead of a Link again panel."
+
+[[scenario]]
 name = "connect-country-picker"
 group = "connect"
 mode = "demo"
