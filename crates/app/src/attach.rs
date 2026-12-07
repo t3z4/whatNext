@@ -8,7 +8,7 @@ use super::*;
 use crate::theme::{rgb, SP_2, SP_2_5, SP_3};
 use core::model::{Message, MessageKind};
 use core::theme::Tokens;
-use eframe::egui::{Align, CornerRadius, Layout, Pos2, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{Align, CornerRadius, Layout, Pos2, Sense, Stroke, Vec2};
 use state::{now_unix, Notice, StagedKind, StagedMedia, StagedSendState};
 use std::io::Read as _;
 
@@ -1017,18 +1017,11 @@ impl App {
         let mut apply = false;
         let mut rotate = false;
         let screen = ctx.content_rect();
-        // Scrim: the modal owns the pointer while it is up.
-        egui::Area::new(egui::Id::unique("photo_editor_scrim"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(Pos2::ZERO)
-            .show(ctx, |ui| {
-                let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click());
-                ui.painter().rect_filled(
-                    rect,
-                    CornerRadius::ZERO,
-                    egui::Color32::from_rgba_unmultiplied(0, 0, 0, 150),
-                );
-            });
+        // Scrim: the shared tinted dialog scrim. Its click is
+        // ignored on purpose: a stray click must not discard
+        // an in-progress crop; only Esc, the X, Cancel or
+        // Apply closes the editor.
+        let _ = crate::widgets::dialog_backdrop(ctx, "photo_editor", t, 1.0);
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;
         }
@@ -1037,14 +1030,10 @@ impl App {
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                crate::theme::popup_frame(t).show(ui, |ui| {
+                crate::widgets::dialog_frame(t).show(ui, |ui| {
                     ui.set_width(panel_w - 24.0);
                     ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(crate::i18n::t("editor.title"))
-                                .font(crate::theme::semibold(15.0))
-                                .color(rgb(t.text_primary)),
-                        );
+                        crate::widgets::dialog_title(ui, &crate::i18n::t("editor.title"));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if crate::widgets::icon_button(
                                 ui,
@@ -1116,7 +1105,7 @@ impl App {
                             ui,
                             t,
                             &crate::i18n::t("common.cancel"),
-                            crate::widgets::Btn::Secondary,
+                            crate::widgets::Btn::Quiet,
                         )
                         .clicked()
                         {
