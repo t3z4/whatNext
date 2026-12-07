@@ -2203,7 +2203,7 @@ mod tests {
         app.panels.channel_create_name = "Weekend Builds".to_owned();
         let tex = ctx.load_texture(
             "test_channel_photo",
-            egui::ColorImage::new([2, 2], egui::Color32::RED),
+            egui::ColorImage::filled([2, 2], egui::Color32::RED),
             egui::TextureOptions::default(),
         );
         app.panels.channel_create_picture = Some((vec![1, 2, 3], tex));
