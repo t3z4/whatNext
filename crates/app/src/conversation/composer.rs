@@ -1,7 +1,7 @@
-//! The composer: the floating glass pill (Composer B: attach
+//! The composer: the floating solid pill (Composer B: attach
 //! and emoji buttons plus the text input, with the
-//! send/microphone morph in its own always-reserved slot
-//! outside the pill), the accessory lines above it, and the
+//! send/microphone morph in its own always-reserved slot at
+//! the pill's right end), the accessory lines above it, and the
 //! send path.
 
 use super::*;
@@ -254,40 +254,20 @@ impl App {
                 state.store(&ctx, composer_input_id());
             }
         }
-        // Composer: a FLOATING pill (the 2026 "liquid glass" chat
-        // bar), detached from every edge, flat fill with one
-        // uniform hairline edge, messages scroll underneath it.
-        // egui has no backdrop blur, so the glass feel is a
-        // slightly translucent elevated fill.
+        // Composer: a FLOATING pill, detached from every
+        // edge, flat solid fill with one uniform hairline
+        // edge, messages scroll underneath it. The fill is
+        // the native solid surface, one step lighter than
+        // the chat ground (#242626 dark, white light),
+        // never a translucent glass tint: the pill is
+        // opaque, so nothing scrolling underneath shows
+        // through it.
         let fmargin = side_margin(full_rect.width());
-        // Fake-frost underlay for the composer zone: a
-        // soft chat-background rect under the whole
-        // floating stack deepens the frosted read where
-        // messages scroll beneath it. Sized from last
-        // frame's measured stack height, like the
-        // clearance the stream reserves.
-        // The pill's radius derives from the morph disc's
-        // diameter, so the pill and the disc stay concentric
-        // at every font scale: half the disc is the pill's
-        // corner radius, and the underlay under it sits one
-        // concentric step (6 px) further out.
-        let disc_d = morph_disc_d(composer_line_height(ui));
-        let pill_r = (disc_d / 2.0).round() as u8;
-        let underlay = egui::Rect::from_min_max(
-            Pos2::new(
-                full_rect.left() + fmargin - 6.0,
-                full_rect.bottom() - (COMPOSER_LIFT + 6.0) - self.conversation.composer.stack_h,
-            ),
-            Pos2::new(
-                full_rect.right() - fmargin + 6.0,
-                full_rect.bottom() - (COMPOSER_LIFT - 6.0),
-            ),
-        );
-        ui.painter().rect_filled(
-            underlay,
-            CornerRadius::same(pill_r + 6),
-            crate::theme::glass_underlay(t),
-        );
+        // The pill's radius is half the one-line pill's
+        // height, so the pill stays a full pill shape at
+        // every font scale.
+        let pill_h = one_line_pill_h(composer_line_height(ui));
+        let pill_r = (pill_h / 2.0).round() as u8;
         // The unknown-business safety card rides at the top
         // of the composer stack when its trigger holds (see
         // unknown_business_safety_card); its action is
@@ -320,42 +300,42 @@ impl App {
                     // input's state; the focus ring is
                     // painted after the row, below, and the
                     // send runs there too, because the
-                    // morph button lives outside the pill.
+                    // morph button lives at the pill's
+                    // right end.
                     let mut input_focused = false;
                     let mut enter_send = false;
                     let mut input_changed = false;
                     let mut has_text = false;
                     let mut send_clicked = false;
                     // Composer B: one horizontal row. The
-                    // glass pill (the attach and emoji
-                    // buttons and
-                    // the text input, with the reply and
-                    // editing bars above the input) takes
-                    // the width left after the external
-                    // button's slot. The slot is ALWAYS
-                    // reserved at the morph disc's diameter
-                    // plus its gap, so
-                    // the pill's width never changes when
-                    // the button morphs between microphone
-                    // and send: zero reflow. The floor is the
-                    // pill's own hard parts (its margins, the
-                    // two icon buttons, and a minimal field),
-                    // not 160: with the info dock inline at
-                    // the zone minimum the conversation
-                    // column is 190 wide, and a 160 floor
-                    // plus the slot would paint the morph
-                    // disc into the dock.
-                    let pill_w = (ui.available_width() - (disc_d + 8.0)).max(120.0);
+                    // solid pill (the attach and emoji
+                    // buttons, the text input, and the
+                    // send/mic slot at its right end, with
+                    // the reply and editing bars above the
+                    // input) takes the full width. The slot
+                    // is ALWAYS reserved at the morph
+                    // disc's diameter plus its gap, so the
+                    // pill's width never changes when the
+                    // button morphs between microphone
+                    // and send: zero reflow. The floor is
+                    // the pill's own hard parts (its
+                    // margins, the two icon buttons, the
+                    // slot, and a minimal field), not 160:
+                    // with the info dock inline at the zone
+                    // minimum the conversation column is 190
+                    // wide, and a 160 floor plus the slot
+                    // would paint the morph disc into the
+                    // dock.
+                    let pill_w = ui.available_width().max(120.0);
                     let pill_rect = {
-                        // The pill is the flagship glass
-                        // surface: the panel-alt base
-                        // tinted toward the seed at the
-                        // text-bearing glass alpha, so the
-                        // messages scrolling underneath
-                        // tint it faintly without staying
-                        // legible through it.
+                        // The pill is the native solid
+                        // surface: bg_panel_alt is the
+                        // measured composer step (#242626
+                        // dark, white light), opaque, so
+                        // the messages scrolling underneath
+                        // never show through it.
                         let pill = egui::Frame::new()
-                            .fill(crate::theme::glass_text_tint(t, t.bg_panel_alt))
+                            .fill(rgb(t.bg_panel_alt))
                             .corner_radius(CornerRadius::same(pill_r))
                             .stroke(Stroke::new(1.0_f32, rgb(t.border)))
                             .inner_margin(Margin::symmetric(12, 6))
@@ -803,6 +783,15 @@ impl App {
                                 // the same spacing.
                                 ui.spacing_mut().item_spacing.x = 4.0;
                                 let line_height = composer_line_height(ui);
+                                // The send/mic slot at the pill's
+                                // right end is one row tall, like
+                                // the icon buttons: the disc fits
+                                // inside the pill with the pill's
+                                // own margins around it, instead
+                                // of spanning the pill edge to
+                                // edge the way the old outside
+                                // slot did.
+                                let slot_d = composer_row_height(1, line_height);
                                 let (field_rows, field_h) = if rec_p > 0.001 {
                                     (1, composer_field_height(1, line_height))
                                 } else {
@@ -816,12 +805,15 @@ impl App {
                                     // the row's width minus the
                                     // icon buttons ahead of it
                                     // (36 px each plus one item
-                                    // spacing each) and the
-                                    // field's own 8 px reserve,
-                                    // mirroring the desired_width
-                                    // call below.
+                                    // spacing each), the slot at
+                                    // the row's end (one disc
+                                    // plus one item spacing),
+                                    // and the field's own 8 px
+                                    // reserve, mirroring the
+                                    // desired_width call below.
                                     let icons = 2.0;
-                                    let consumed = icons * (36.0 + ui.spacing().item_spacing.x);
+                                    let consumed = icons * (36.0 + ui.spacing().item_spacing.x)
+                                        + (slot_d + ui.spacing().item_spacing.x);
                                     // The 80 floor yields at
                                     // narrow columns (the
                                     // dock-inline minimum
@@ -845,9 +837,10 @@ impl App {
                                 // the field grows line by line, the
                                 // attach and emoji buttons stay on
                                 // the pill's bottom line with the
-                                // morph slot outside, instead of
-                                // riding up half a line per added
-                                // line while the slot stays put.
+                                // morph slot at its right end,
+                                // instead of riding up half a line
+                                // per added line while the slot
+                                // stays put.
                                 ui.allocate_ui_with_layout(
                                     Vec2::new(ui.available_width(), row_h),
                                     Layout::left_to_right(Align::Max),
@@ -921,7 +914,11 @@ impl App {
                                                 })
                                                 .desired_rows(clamped_composer_rows(field_rows))
                                                 .desired_width(
-                                                    (ui.available_width() - 8.0).max(24.0),
+                                                    (ui.available_width()
+                                                        - slot_d
+                                                        - ui.spacing().item_spacing.x
+                                                        - 8.0)
+                                                        .max(24.0),
                                                 )
                                                 .frame(
                                                     egui::Frame::NONE
@@ -1061,204 +1058,150 @@ impl App {
                                             };
                                             input_changed = response.changed();
                                         }
+                                        // The send/mic slot at the
+                                        // pill's right end: the
+                                        // row's last item, bottom-
+                                        // aligned with the field
+                                        // however tall the pill
+                                        // grows (reply bar,
+                                        // multi-line draft).
+                                        // While a recording runs
+                                        // the slot stays out: the
+                                        // recording bar carries
+                                        // its own stop disc and
+                                        // trash, and a second stop
+                                        // disc beside them would
+                                        // duplicate the control.
+                                        if rec_p <= 0.001 {
+                                            // No send pulse (RIF-159): the button
+                                            // keeps its resting radius on send,
+                                            // like native.
+                                            let slot_r = slot_d / 2.0;
+                                            let (srect, sresp) = ui.allocate_exact_size(
+                                                Vec2::splat(slot_d),
+                                                Sense::click(),
+                                            );
+                                            let sresp = sresp
+                                                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                            let sc = srect.center();
+                                            let pulse_r = slot_r;
+                                            // The microphone and the send
+                                            // button morph into each other
+                                            // instead of swapping in one
+                                            // frame: the accent disc grows out
+                                            // of (or shrinks back into) the
+                                            // mic while the two glyphs
+                                            // crossfade and counter-scale.
+                                            // The morph target is the
+                                            // composer's one rule: an empty
+                                            // draft shows the mic, focused
+                                            // or not, and the send disc appears
+                                            // only when there is something to
+                                            // send. Focus alone never morphs
+                                            // the slot, because the field
+                                            // autofocuses on every chat open:
+                                            // a focus-driven morph would hide
+                                            // the mic in exactly the state it
+                                            // exists for.
+                                            let swap = crate::anim::swap_factor(
+                                                ui,
+                                                "composer_send_swap",
+                                                has_text,
+                                            );
+                                            if swap < 0.999 {
+                                                let mic_a = 1.0 - swap;
+                                                // The mic is a bare glyph on
+                                                // the pill, native-shaped: no
+                                                // disc, no edge, just the
+                                                // glyph in the secondary text
+                                                // colour. The whole glyph
+                                                // fades with the send morph.
+                                                let mic_col = rgb(t.text_secondary);
+                                                crate::icons::draw(
+                                                    ui.painter(),
+                                                    crate::icons::Icon::Mic,
+                                                    sc,
+                                                    crate::icons::SIZE_CONTROL
+                                                        * (slot_d / 38.0)
+                                                        * (1.0 - 0.25 * swap),
+                                                    Color32::from_rgba_unmultiplied(
+                                                        mic_col.r(),
+                                                        mic_col.g(),
+                                                        mic_col.b(),
+                                                        (255.0 * mic_a) as u8,
+                                                    ),
+                                                    rgb(t.bg_panel_alt),
+                                                );
+                                            }
+                                            if swap > 0.001 {
+                                                // The send disc answers the
+                                                // pointer like the mic it morphs
+                                                // with: the accent crossfades to
+                                                // its hover step under the
+                                                // pointer and to its pressed step
+                                                // while held, through the same
+                                                // shared factors.
+                                                let hov = crate::anim::hover_factor(
+                                                    ui,
+                                                    ("composer_slot", sresp.id),
+                                                    sresp.hovered(),
+                                                );
+                                                let press = crate::anim::press_factor(
+                                                    ui,
+                                                    ("composer_slot", sresp.id),
+                                                    sresp.is_pointer_button_down_on(),
+                                                );
+                                                let send_fill = core::theme::mix(
+                                                    core::theme::mix(
+                                                        t.accent,
+                                                        core::theme::hover_step(t.accent),
+                                                        hov,
+                                                    ),
+                                                    core::theme::pressed_step(t.accent),
+                                                    press,
+                                                );
+                                                ui.painter().circle_filled(
+                                                    sc,
+                                                    pulse_r * swap,
+                                                    rgb(send_fill),
+                                                );
+                                                // The send glyph is the paper
+                                                // plane, the native WhatsApp
+                                                // send shape, sized at the
+                                                // proportion the arrow held
+                                                // in the old disc; it scales up
+                                                // from three-quarter size as it
+                                                // fades in.
+                                                let gs = 0.7 + 0.3 * swap;
+                                                let plane = Color32::from_rgba_unmultiplied(
+                                                    255,
+                                                    255,
+                                                    255,
+                                                    (255.0 * swap) as u8,
+                                                );
+                                                crate::icons::draw(
+                                                    ui.painter(),
+                                                    crate::icons::Icon::Send,
+                                                    sc,
+                                                    21.0 * (slot_d / 38.0) * gs,
+                                                    plane,
+                                                    rgb(send_fill),
+                                                );
+                                            }
+                                            send_clicked = sresp.clicked();
+                                        }
                                     },
                                 );
                             });
                         pill.response.rect
                     };
-                    // The morph button gets its own small Area in
-                    // the reserved slot: bottom-aligned with the
-                    // pill however tall the pill grows (reply
-                    // bar, multi-line draft), and the pill never
-                    // moves because its width already excludes
-                    // the slot.
+                    // The slot lives inside the pill now, at
+                    // the input row's right end (drawn there,
+                    // above); while a recording runs it stays
+                    // out, and the recording bar's own stop
+                    // disc ends the note, so a click here can
+                    // only arrive outside a recording.
                     let recording = self.media.recorder.is_some();
-                    egui::Area::new(egui::Id::unique("composer_action"))
-                        .fixed_pos(Pos2::new(pill_rect.right() + 8.0, pill_rect.bottom() - disc_d))
-                        .order(egui::Order::Foreground)
-                        .show(ui.ctx(), |ui| {
-                            // The slot's disc is exactly as tall
-                            // as the one-line pill (see
-                            // morph_disc_d), so its top and
-                            // bottom edges meet the pill's, and
-                            // its centre sits on the pill's
-                            // centreline; when the pill grows,
-                            // the disc stays on the bottom line.
-                            // Send: a round accent button with an
-                            // up-arrow glyph (the owner's choice,
-                            // replacing the paper plane). Empty
-                            // draft: a plain microphone in a
-                            // hover circle. While a recording
-                            // runs the slot shows the red stop
-                            // disc instead.
-                            let disc_r = disc_d / 2.0;
-                            let (srect, sresp) =
-                                ui.allocate_exact_size(Vec2::splat(disc_d), Sense::click());
-                            let sresp = sresp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                            let sc = srect.center();
-                            // No send pulse (RIF-159): the button
-                            // keeps its resting radius on send,
-                            // like native.
-                            let pulse_r = disc_r;
-                            if recording {
-                                ui.painter().circle_filled(
-                                    sc,
-                                    disc_r,
-                                    rgb(if sresp.is_pointer_button_down_on() {
-                                        core::theme::pressed_step(t.danger)
-                                    } else {
-                                        t.danger
-                                    }),
-                                );
-                                crate::icons::draw(
-                                    ui.painter(),
-                                    crate::icons::Icon::Stop,
-                                    sc,
-                                    crate::icons::SIZE_CONTROL * (disc_d / 38.0),
-                                    rgb(t.on_danger()),
-                                    rgb(t.danger),
-                                );
-                            } else {
-                                // The microphone and the send
-                                // button morph into each other
-                                // instead of swapping in one
-                                // frame: the accent disc grows out
-                                // of (or shrinks back into) the
-                                // mic's hover circle while the two
-                                // glyphs crossfade and
-                                // counter-scale. The morph target
-                                // is the composer's one rule: an
-                                // empty draft shows the mic, focused
-                                // or not, and the send disc appears
-                                // only when there is something to
-                                // send. Focus alone never morphs
-                                // the slot, because the field
-                                // autofocuses on every chat open:
-                                // a focus-driven morph would hide
-                                // the mic in exactly the state it
-                                // exists for.
-                                let swap = crate::anim::swap_factor(
-                                    ui,
-                                    "composer_send_swap",
-                                    has_text,
-                                );
-                                if swap < 0.999 {
-                                    let mic_a = 1.0 - swap;
-                                    // The mic is a real button, not a
-                                    // bare glyph on the chat
-                                    // background: it rests on the same
-                                    // filled disc surface as the
-                                    // app's other round icon buttons
-                                    // (a panel-alt fill with a
-                                    // hairline edge), crossfading to
-                                    // the hover and pressed fills
-                                    // under the pointer through the
-                                    // shared factors like every other
-                                    // control. The whole surface
-                                    // fades with the send morph.
-                                    let hov = crate::anim::hover_factor(
-                                        ui,
-                                        ("composer_slot", sresp.id),
-                                        sresp.hovered(),
-                                    );
-                                    let press = crate::anim::press_factor(
-                                        ui,
-                                        ("composer_slot", sresp.id),
-                                        sresp.is_pointer_button_down_on(),
-                                    );
-                                    let mic_fill = core::theme::mix(
-                                        core::theme::mix(
-                                            t.bg_panel_alt,
-                                            core::theme::hover_step(t.bg_panel_alt),
-                                            hov,
-                                        ),
-                                        core::theme::pressed_step(t.bg_panel_alt),
-                                        press,
-                                    );
-                                    ui.painter().circle_filled(
-                                        sc,
-                                        disc_r,
-                                        fade(rgb(mic_fill), mic_a),
-                                    );
-                                    ui.painter().circle_stroke(
-                                        sc,
-                                        disc_r,
-                                        Stroke::new(1.0_f32, fade(rgb(t.border), mic_a)),
-                                    );
-                                    let mic_col = rgb(t.text_secondary);
-                                    crate::icons::draw(
-                                        ui.painter(),
-                                        crate::icons::Icon::Mic,
-                                        sc,
-                                        crate::icons::SIZE_CONTROL
-                                            * (disc_d / 38.0)
-                                            * (1.0 - 0.25 * swap),
-                                        Color32::from_rgba_unmultiplied(
-                                            mic_col.r(),
-                                            mic_col.g(),
-                                            mic_col.b(),
-                                            (255.0 * mic_a) as u8,
-                                        ),
-                                        rgb(t.bg_panel_alt),
-                                    );
-                                }
-                                if swap > 0.001 {
-                                    // The send disc answers the
-                                    // pointer like the mic it morphs
-                                    // with: the accent crossfades to
-                                    // its hover step under the
-                                    // pointer and to its pressed step
-                                    // while held, through the same
-                                    // shared factors.
-                                    let hov = crate::anim::hover_factor(
-                                        ui,
-                                        ("composer_slot", sresp.id),
-                                        sresp.hovered(),
-                                    );
-                                    let press = crate::anim::press_factor(
-                                        ui,
-                                        ("composer_slot", sresp.id),
-                                        sresp.is_pointer_button_down_on(),
-                                    );
-                                    let send_fill = core::theme::mix(
-                                        core::theme::mix(
-                                            t.accent,
-                                            core::theme::hover_step(t.accent),
-                                            hov,
-                                        ),
-                                        core::theme::pressed_step(t.accent),
-                                        press,
-                                    );
-                                    ui.painter().circle_filled(sc, pulse_r * swap, rgb(send_fill));
-                                    // The send glyph is the icon
-                                    // font's up arrow (the owner's
-                                    // choice over the reference
-                                    // client's paper plane), the
-                                    // same family as the mic it
-                                    // morphs with, sized at the
-                                    // proportion the plane held in
-                                    // the old disc; it scales up
-                                    // from three-quarter size as it
-                                    // fades in.
-                                    let gs = 0.7 + 0.3 * swap;
-                                    let arrow = Color32::from_rgba_unmultiplied(
-                                        255,
-                                        255,
-                                        255,
-                                        (255.0 * swap) as u8,
-                                    );
-                                    crate::icons::draw(
-                                        ui.painter(),
-                                        crate::icons::Icon::ArrowUp,
-                                        sc,
-                                        21.0 * (disc_d / 38.0) * gs,
-                                        arrow,
-                                        rgb(send_fill),
-                                    );
-                                }
-                            }
-                            send_clicked = sresp.clicked();
-                        });
                     if send_clicked && recording {
                         // The stop disc ends and sends the note.
                         self.finish_recording(engaged);
@@ -1834,16 +1777,16 @@ pub(crate) fn composer_open_transition(
     }
 }
 
-/// The morph slot's disc diameter: exactly the one-line
-/// pill's height, computed from the same values that size
-/// the pill (the one-line row height plus the pill's own
-/// vertical margins), so the disc and the pill cannot drift
-/// apart. The owner's ruling: the old 38 px disc floated
-/// inside the 52 px pill's height, visibly smaller than the
-/// surface it belongs to; at this diameter the disc's edges
-/// meet the pill's and its centre sits on the pill's
-/// centreline at every font size.
-fn morph_disc_d(line_height: f32) -> f32 {
+/// The one-line pill's height, computed from the same
+/// values that size the pill (the one-line row height plus
+/// the pill's own vertical margins). Half of it is the
+/// pill's corner radius, so the radius tracks the pill's
+/// height at every font size. The send/mic slot inside
+/// the pill is one row tall, not this tall: the disc that
+/// used to sit outside the pill spanned the pill edge to
+/// edge, and the inside slot keeps the pill's own margins
+/// around it instead.
+fn one_line_pill_h(line_height: f32) -> f32 {
     composer_row_height(1, line_height) + COMPOSER_PILL_MARGIN_Y
 }
 
