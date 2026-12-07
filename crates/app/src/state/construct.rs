@@ -63,7 +63,6 @@ impl App {
                 spell_check: true,
                 spell_personal: Vec::new(),
                 spell_personal_text: String::new(),
-                spell_dict_expanded: false,
                 spell_checker: None,
                 spell_names_chat: None,
                 replace_emoticons: true,

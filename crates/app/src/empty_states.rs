@@ -55,10 +55,6 @@ enum EmptyAction {
     CallNumber,
     /// Open the call-link creation dialog.
     NewCallLink,
-    /// Open the status text composer.
-    TextStatus,
-    /// Open the system picker for a photo or video status.
-    MediaStatus,
 }
 
 /// The bare pictogram a destination's empty state carries,
@@ -625,13 +621,6 @@ impl App {
             Some(EmptyAction::NewCallLink) => {
                 self.calls.link_create_open = true;
                 self.calls.link_created = None;
-            }
-            Some(EmptyAction::TextStatus) => {
-                self.panels.updates.composer_open = true;
-                self.panels.updates.error = None;
-            }
-            Some(EmptyAction::MediaStatus) => {
-                self.pick_status_media();
             }
             None => {}
         }
