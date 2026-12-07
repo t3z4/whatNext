@@ -10,6 +10,7 @@
 use crate::icons::{draw as draw_icon, Icon};
 use crate::state::{App, Notice, PairMode, Screen};
 use crate::theme::{rgb, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_4_5, SP_6, SP_HALF};
+use crate::tokens;
 use core::theme::Tokens;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Stroke, Vec2,
@@ -167,12 +168,7 @@ impl App {
         let card = egui::Frame::new()
             .fill(rgb(crate::connect_shell::CARD))
             .corner_radius(egui::CornerRadius::same(crate::connect_shell::CARD_RADIUS))
-            .shadow(egui::Shadow {
-                offset: [0, 2],
-                blur: 16,
-                spread: 0,
-                color: Color32::from_rgba_unmultiplied(17, 27, 33, 20),
-            })
+            .shadow(tokens::connect::CARD_SHADOW)
             .inner_margin(Margin::symmetric(
                 crate::connect_shell::CARD_PAD_X as i8,
                 crate::connect_shell::CARD_PAD_Y as i8,
@@ -227,7 +223,7 @@ impl App {
         ];
         let complete = self.stepper_complete();
         let title = RichText::new(crate::i18n::t("connect.title"))
-            .font(FontId::proportional(30.0))
+            .font(FontId::proportional(tokens::connect::TITLE_SIZE))
             .color(rgb(crate::connect_shell::INK));
         if crate::connect_shell::two_column(card_w) {
             let left_w = card_w - 2.0 * crate::connect_shell::CARD_PAD_X - QR_SLOT - 48.0;
@@ -364,7 +360,7 @@ impl App {
         if self.session.live_start_error.is_some() {
             slot.label(
                 RichText::new(crate::i18n::t("connect.could_not_connect_dot"))
-                    .size(12.0)
+                    .size(tokens::TEXT_LABEL)
                     .color(rgb(t.danger)),
             );
             return;
@@ -419,8 +415,10 @@ impl App {
                     slot.add_space(SP_1_5);
                 }
                 slot.add(
-                    egui::Label::new(RichText::new(status_text).size(12.0).color(rgb(color)))
-                        .wrap_mode(egui::TextWrapMode::Truncate),
+                    egui::Label::new(
+                        RichText::new(status_text).size(tokens::TEXT_LABEL).color(rgb(color)),
+                    )
+                    .wrap_mode(egui::TextWrapMode::Truncate),
                 );
             }
             return;
@@ -430,7 +428,7 @@ impl App {
                 slot.add(
                     egui::Label::new(
                         RichText::new(crate::i18n::t("connect.demo_no_code"))
-                            .size(12.0)
+                            .size(tokens::TEXT_LABEL)
                             .color(rgb(t.text_secondary)),
                     )
                     .wrap_mode(egui::TextWrapMode::Truncate),
@@ -442,7 +440,7 @@ impl App {
                 slot.add(
                     egui::Label::new(
                         RichText::new(crate::i18n::t("connect.waiting_code_entry"))
-                            .size(12.0)
+                            .size(tokens::TEXT_LABEL)
                             .color(rgb(t.text_secondary)),
                     )
                     .wrap_mode(egui::TextWrapMode::Truncate),
@@ -452,7 +450,7 @@ impl App {
                 slot.add(
                     egui::Label::new(
                         RichText::new(crate::i18n::t("connect.enter_number_for_code"))
-                            .size(12.0)
+                            .size(tokens::TEXT_LABEL)
                             .color(rgb(t.text_secondary)),
                     )
                     .wrap_mode(egui::TextWrapMode::Truncate),
@@ -503,15 +501,21 @@ impl App {
             }
             Slot::Unavailable(label) => {
                 slot.add_space(96.0);
-                slot.label(RichText::new(label).size(12.0).color(rgb(t.text_secondary)));
+                slot.label(
+                    RichText::new(label).size(tokens::TEXT_LABEL).color(rgb(t.text_secondary)),
+                );
             }
             Slot::Demo => {
                 slot.add_space(84.0);
-                slot.label(RichText::new(crate::i18n::t("connect.demo_title")).size(15.0).strong());
+                slot.label(
+                    RichText::new(crate::i18n::t("connect.demo_title"))
+                        .size(tokens::connect::NOTICE_TITLE_SIZE)
+                        .strong(),
+                );
                 slot.add_space(SP_2);
                 slot.label(
                     RichText::new(crate::i18n::t("connect.demo_body"))
-                        .size(12.0)
+                        .size(tokens::TEXT_LABEL)
                         .color(rgb(t.text_secondary)),
                 );
             }
@@ -533,7 +537,7 @@ impl App {
     /// the pairing-code panel, so both pair modes present
     /// exactly the same prompt.
     fn connect_start_retry_prompt(&mut self, ui: &mut egui::Ui, t: Tokens, message: &str) {
-        ui.label(RichText::new(message).size(12.0).color(rgb(t.text_secondary)));
+        ui.label(RichText::new(message).size(tokens::TEXT_LABEL).color(rgb(t.text_secondary)));
         ui.add_space(SP_2);
         ui.horizontal(|ui| {
             if crate::widgets::button(
@@ -578,7 +582,9 @@ impl App {
             self.connect_start_retry_prompt(ui, t, &message);
         } else if self.session.pair_code_shown {
             ui.label(
-                RichText::new(crate::i18n::t("connect.enter_code_on_phone")).size(15.0).strong(),
+                RichText::new(crate::i18n::t("connect.enter_code_on_phone"))
+                    .size(tokens::connect::NOTICE_TITLE_SIZE)
+                    .strong(),
             );
             ui.add_space(SP_3);
             // The tiles show a code only when a real one
@@ -613,20 +619,20 @@ impl App {
             if waiting_code {
                 crate::widgets::loading_row(ui, &caption, 14.0, t.text_faint);
             } else {
-                ui.label(RichText::new(caption).size(10.0).color(rgb(t.text_faint)));
+                ui.label(RichText::new(caption).size(tokens::TEXT_MICRO).color(rgb(t.text_faint)));
             }
         } else {
             // The native page's form header: the heading and
             // its one instruction line, centred over the form.
             ui.label(
                 RichText::new(crate::i18n::t("connect.enter_phone_number"))
-                    .font(FontId::proportional(27.0))
+                    .font(FontId::proportional(tokens::connect::PHONE_TITLE_SIZE))
                     .color(rgb(crate::connect_shell::INK)),
             );
             ui.add_space(SP_2);
             ui.label(
                 RichText::new(crate::i18n::t("connect.phone_subtitle"))
-                    .size(14.5)
+                    .size(tokens::connect::SUBTITLE_SIZE)
                     .color(rgb(crate::connect_shell::INK_SECONDARY)),
             );
             ui.add_space(SP_4_5);
@@ -703,16 +709,21 @@ impl App {
         ui: &mut egui::Ui,
         country: &'static crate::countries::Country,
     ) -> bool {
-        let (rect, resp) = ui.allocate_exact_size(Vec2::new(FIELD_W, 52.0), Sense::click());
+        let (rect, resp) =
+            ui.allocate_exact_size(Vec2::new(FIELD_W, tokens::connect::FIELD_H), Sense::click());
         // The picker anchors to this rect (see
         // draw_country_picker), so it is remembered each frame.
         self.session.country_anchor = Some(rect);
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         let painter = ui.painter();
-        painter.rect_filled(rect, CornerRadius::same(26), rgb(crate::connect_shell::CARD));
+        painter.rect_filled(
+            rect,
+            CornerRadius::same(tokens::connect::FIELD_RADIUS),
+            rgb(crate::connect_shell::CARD),
+        );
         painter.rect_stroke(
             rect,
-            CornerRadius::same(26),
+            CornerRadius::same(tokens::connect::FIELD_RADIUS),
             Stroke::new(
                 1.0_f32,
                 rgb(if resp.hovered() {
@@ -727,7 +738,7 @@ impl App {
             Pos2::new(rect.left() + 18.0, rect.center().y),
             Align2::LEFT_CENTER,
             crate::countries::flag_emoji(country.iso),
-            FontId::proportional(20.0),
+            FontId::proportional(tokens::connect::FLAG_SIZE),
             rgb(crate::connect_shell::INK),
         );
         // The name truncates before the chevron: at the
@@ -765,17 +776,22 @@ impl App {
         ui: &mut egui::Ui,
         country: &'static crate::countries::Country,
     ) -> bool {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(FIELD_W, 52.0), Sense::hover());
+        let (rect, _) =
+            ui.allocate_exact_size(Vec2::new(FIELD_W, tokens::connect::FIELD_H), Sense::hover());
         let painter = ui.painter();
-        painter.rect_filled(rect, CornerRadius::same(26), rgb(crate::connect_shell::CARD));
+        painter.rect_filled(
+            rect,
+            CornerRadius::same(tokens::connect::FIELD_RADIUS),
+            rgb(crate::connect_shell::CARD),
+        );
         painter.rect_stroke(
             rect,
-            CornerRadius::same(26),
+            CornerRadius::same(tokens::connect::FIELD_RADIUS),
             Stroke::new(1.0_f32, rgb(crate::connect_shell::HAIRLINE)),
             egui::StrokeKind::Inside,
         );
         let prefix = format!("+{}", country.dial);
-        let prefix_font = FontId::proportional(15.5);
+        let prefix_font = FontId::proportional(tokens::connect::PREFIX_SIZE);
         let prefix_w = painter
             .layout_no_wrap(prefix.clone(), prefix_font.clone(), rgb(crate::connect_shell::INK))
             .size()
@@ -799,7 +815,7 @@ impl App {
         let resp = slot.add(
             egui::TextEdit::singleline(&mut self.session.pair_national)
                 .frame(egui::Frame::NONE)
-                .font(FontId::proportional(15.5))
+                .font(FontId::proportional(tokens::connect::PREFIX_SIZE))
                 .text_color(rgb(crate::connect_shell::INK))
                 .hint_text("812 3456 7890")
                 .desired_width(edit_rect.width()),
@@ -807,7 +823,7 @@ impl App {
         if resp.has_focus() {
             ui.painter().rect_stroke(
                 rect,
-                CornerRadius::same(26),
+                CornerRadius::same(tokens::connect::FIELD_RADIUS),
                 Stroke::new(1.5_f32, rgb(crate::connect_shell::BUTTON_GREEN)),
                 egui::StrokeKind::Inside,
             );
@@ -910,7 +926,7 @@ impl App {
                                 if resp.hovered() {
                                     ui.painter().rect_filled(
                                         row,
-                                        CornerRadius::same(8),
+                                        CornerRadius::same(tokens::RADIUS_MICRO),
                                         rgb(t.bg_panel_alt),
                                     );
                                 }
@@ -918,7 +934,7 @@ impl App {
                                     Pos2::new(row.left() + 8.0, row.center().y),
                                     Align2::LEFT_CENTER,
                                     crate::countries::flag_emoji(country.iso),
-                                    FontId::proportional(19.0),
+                                    FontId::proportional(tokens::connect::PICKER_FLAG_SIZE),
                                     rgb(t.text_primary),
                                 );
                                 let dial_text = format!("+{}", country.dial);
@@ -926,7 +942,7 @@ impl App {
                                     .painter()
                                     .layout_no_wrap(
                                         dial_text.clone(),
-                                        FontId::proportional(12.0),
+                                        FontId::proportional(tokens::TEXT_LABEL),
                                         rgb(t.text_faint),
                                     )
                                     .size()
@@ -955,7 +971,7 @@ impl App {
                                     Pos2::new(row.right() - 8.0, row.center().y),
                                     Align2::RIGHT_CENTER,
                                     dial_text,
-                                    FontId::proportional(12.0),
+                                    FontId::proportional(tokens::TEXT_LABEL),
                                     rgb(t.text_faint),
                                 );
                                 if resp.clicked() {
@@ -1034,7 +1050,7 @@ impl App {
                     ui.set_width(size.x - 24.0);
                     egui::Frame::new()
                         .fill(rgb(t.bg_panel_alt))
-                        .corner_radius(CornerRadius::same(12))
+                        .corner_radius(CornerRadius::same(tokens::RADIUS_SMALL))
                         .inner_margin(Margin::symmetric(10, 8))
                         .show(ui, |ui| {
                             ui.set_width(size.x - 48.0);
@@ -1120,9 +1136,15 @@ impl App {
                                     } else {
                                         ("t3z4".to_owned(), "Demo account, not linked".to_owned())
                                     };
-                                    ui.label(RichText::new(name).size(15.0).strong());
                                     ui.label(
-                                        RichText::new(sub).size(12.0).color(rgb(t.text_secondary)),
+                                        RichText::new(name)
+                                            .size(tokens::connect::ROW_LABEL_SIZE)
+                                            .strong(),
+                                    );
+                                    ui.label(
+                                        RichText::new(sub)
+                                            .size(tokens::TEXT_LABEL)
+                                            .color(rgb(t.text_secondary)),
                                     );
                                 });
                                 ui.with_layout(
@@ -1154,7 +1176,7 @@ impl App {
                         if rresp.hovered() {
                             ui.painter().rect_filled(
                                 rrect,
-                                CornerRadius::same(12),
+                                CornerRadius::same(tokens::RADIUS_SMALL),
                                 rgb(t.bg_panel_alt),
                             );
                         }
@@ -1162,7 +1184,7 @@ impl App {
                             Pos2::new(rrect.left() + 52.0, rrect.center().y),
                             Align2::LEFT_CENTER,
                             label,
-                            FontId::proportional(15.0),
+                            FontId::proportional(tokens::connect::ROW_LABEL_SIZE),
                             rgb(if danger { t.danger } else { t.text_primary }),
                         );
                         (Pos2::new(rrect.left() + 26.0, rrect.center().y), rresp.clicked())
@@ -1319,7 +1341,11 @@ pub(crate) fn draw_pair_code_tiles(ui: &mut egui::Ui, t: Tokens, tiles: [Option<
                 for i in 0..4 {
                     let ch = tiles[row * 4 + i];
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
-                    ui.painter().rect_filled(rect, CornerRadius::same(12), rgb(t.bg_panel_alt));
+                    ui.painter().rect_filled(
+                        rect,
+                        CornerRadius::same(tokens::RADIUS_SMALL),
+                        rgb(t.bg_panel_alt),
+                    );
                     // The tiles sit inside one flat card, so
                     // their frame takes the softened inset form
                     // (the border token at the shared separator
@@ -1328,7 +1354,7 @@ pub(crate) fn draw_pair_code_tiles(ui: &mut egui::Ui, t: Tokens, tiles: [Option<
                     let bc = rgb(t.border);
                     ui.painter().rect_stroke(
                         rect,
-                        CornerRadius::same(12),
+                        CornerRadius::same(tokens::RADIUS_SMALL),
                         Stroke::new(
                             1.0_f32,
                             Color32::from_rgba_unmultiplied(bc.r(), bc.g(), bc.b(), 100),
@@ -1340,7 +1366,7 @@ pub(crate) fn draw_pair_code_tiles(ui: &mut egui::Ui, t: Tokens, tiles: [Option<
                             rect.center(),
                             Align2::CENTER_CENTER,
                             ch.to_string(),
-                            FontId::proportional(23.0),
+                            FontId::proportional(tokens::connect::TILE_SIZE),
                             rgb(t.text_primary),
                         );
                     }
@@ -1391,7 +1417,11 @@ fn country_name_galley(
 ) -> std::sync::Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::single_section(
         name.to_owned(),
-        egui::TextFormat { font_id: FontId::proportional(15.0), color, ..Default::default() },
+        egui::TextFormat {
+            font_id: FontId::proportional(tokens::connect::PICKER_NAME_SIZE),
+            color,
+            ..Default::default()
+        },
     );
     job.wrap.max_width = max_w.max(0.0);
     job.wrap.max_rows = 1;
@@ -1569,7 +1599,10 @@ mod connect_flow_tests {
     fn picker_drops_from_the_selector_at_the_form_width() {
         let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(1440.0, 900.0));
         let card = Rect::from_min_size(Pos2::new(190.0, 200.0), Vec2::new(1060.0, 400.0));
-        let selector = Rect::from_min_size(Pos2::new(520.0, 300.0), Vec2::new(FIELD_W, 52.0));
+        let selector = Rect::from_min_size(
+            Pos2::new(520.0, 300.0),
+            Vec2::new(FIELD_W, crate::tokens::connect::FIELD_H),
+        );
         let rect = country_picker_rect(area, Some(card), Some(selector));
         // The picker wears the form's width and the selector's
         // left edge, not the card's: it belongs to the field

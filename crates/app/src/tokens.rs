@@ -1,0 +1,275 @@
+//! Design tokens, app side: the single import surface code
+//! uses for UI structure values (wave 0.5.0, T1 / RIF-242).
+//!
+//! Everything from [`ui_kit::tokens`] is re-exported here (palette,
+//! radii, spacing, type ladder, motion, icon sizes), plus the
+//! per-surface groups below. Each group pins the exact shipped
+//! values of one settled surface; a value's comment states its
+//! provenance (WDS step / measured native / shipped, parity
+//! UNVERIFIED where the P7 audit says so). Migration is
+//! literal-for-literal: no numeric value changes in this lane.
+//!
+//! Values that already had a named home stay there and are NOT
+//! duplicated here: the layout widths (`state::layout`,
+//! `RAIL_WIDTH` 64 / `LIST_PANEL_WIDTH` 440), the bubble metrics
+//! (`bubble::BUBBLE_RADIUS` 12, pinned `== RADIUS_SMALL` by
+//! test), the status card radius (`panels::status`,
+//! `STATUS_CARD_RADIUS` 16.0), and the connect shell palette and
+//! card geometry (`connect_shell::CARD`, `CARD_RADIUS` 24,
+//! `CARD_PAD_*`, `FORM_W`). Those homes are the token; this module
+//! only gathers the still-scattered tail.
+
+pub use ui_kit::tokens::*;
+
+/// Media viewer (`shell/viewer.rs`, `shell/viewer_helpers.rs`):
+/// the fixed dark stage (WhatsApp viewer convention). Its greys
+/// do not come from the theme tokens; they are named once here.
+/// `viewer_helpers.rs` re-exports the palette so existing
+/// import paths keep working.
+pub mod viewer {
+    use egui::Color32;
+
+    /// The stage backdrop: near-black at 242 alpha.
+    pub(crate) fn viewer_backdrop() -> Color32 {
+        Color32::from_rgba_unmultiplied_const(8, 10, 12, 242)
+    }
+
+    /// Primary text on the viewer stage.
+    pub const VIEWER_TEXT: Color32 = Color32::from_rgb(234, 238, 241);
+
+    /// Secondary text on the viewer stage.
+    pub const VIEWER_TEXT_SECONDARY: Color32 = Color32::from_rgb(200, 208, 214);
+
+    /// Starred-state glyph (amber).
+    pub const STAR_GLYPH: Color32 = Color32::from_rgb(255, 199, 64);
+
+    /// Sender name and caption text (15 pt, shipped; off the
+    /// WDS ladder, parity UNVERIFIED).
+    pub const CAPTION_SIZE: f32 = 15.0;
+    /// Overflow menu row labels (13 pt, shipped; off-ladder).
+    pub const ROW_LABEL_SIZE: f32 = 13.0;
+    /// Viewer icon buttons (22 pt; off the icon grid, which
+    /// steps 20 then 32 — the stage buttons are drawn, not
+    /// snapped).
+    pub const ICON_SIZE: f32 = 22.0;
+    /// Icon-button hover wash disc radius (20 pt; the wash is
+    /// a 40 pt disc behind a 22 pt glyph).
+    pub const WASH_RADIUS: f32 = 20.0;
+    /// Icon-button hover wash (white at 22 alpha).
+    pub const WASH: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 22);
+    /// Caption text on the dark stage.
+    pub const CAPTION_TEXT: Color32 = Color32::from_rgb(230, 235, 240);
+    /// Caption code-block background on the dark stage.
+    pub const CAPTION_CODE_BG: Color32 = Color32::from_rgb(38, 42, 46);
+    /// Overflow menu fill (same triple as the code background,
+    /// a different surface: the menu sheet).
+    pub const OVERFLOW_MENU_FILL: Color32 = Color32::from_rgb(38, 42, 46);
+    /// Overflow menu row hover wash (white at 14 alpha).
+    pub const OVERFLOW_ROW_HOVER: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 14);
+    /// Seek-bar track (white at 60 alpha).
+    pub const SEEK_TRACK: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 60);
+}
+
+/// Status viewer (`panels/status.rs`): the feed, the stage, the
+/// privacy sheet. The card radius (`STATUS_CARD_RADIUS` 16.0)
+/// stays in `panels::status`.
+pub mod status {
+    use egui::Color32;
+
+    /// Add-status badge disc: near-white, measured native
+    /// (#FAFAFA).
+    pub const ADD_BADGE_DISC: Color32 = Color32::from_rgb(250, 250, 250);
+    /// Add-status badge glyph: near-black, measured native.
+    pub const ADD_BADGE_GLYPH: Color32 = Color32::from_rgb(18, 18, 18);
+    /// Privacy pill radius (14 pt; the pill is 28 pt tall).
+    pub const PRIVACY_PILL_RADIUS: u8 = 14;
+    /// Card scrim alpha (black at 110 over a photo cover).
+    pub const SCRIM_ALPHA: u8 = 110;
+    /// Meta text (13 pt, shipped; off-ladder).
+    pub const META_SIZE: f32 = 13.0;
+    /// Feed row titles (17 pt, shipped; off-ladder).
+    pub const TITLE_SIZE: f32 = 17.0;
+    /// Section headings (19 pt, shipped; off-ladder).
+    pub const HEADING_SIZE: f32 = 19.0;
+    /// Stage text-post size (23 pt, shipped; off-ladder).
+    pub const STAGE_TEXT_SIZE: f32 = 23.0;
+    /// Status text-preview size (15 pt, shipped; off-ladder).
+    pub const PREVIEW_SIZE: f32 = 15.0;
+    /// Composer sheet title (15 pt, shipped; off-ladder).
+    pub const COMPOSER_TITLE_SIZE: f32 = 15.0;
+    /// Viewers sheet fill (26,26,26).
+    pub const VIEWERS_SHEET_FILL: Color32 = Color32::from_rgb(26, 26, 26);
+    /// Stage fill behind failed / unloaded media (32,32,32).
+    pub const STAGE_FILL: Color32 = Color32::from_rgb(32, 32, 32);
+    /// Progress segment track (white at 60 alpha).
+    pub const SEGMENT_TRACK: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 60);
+
+    /// The stage scrim: near-black (10,10,10) at 235 times the
+    /// stage phase `p`, the dim behind the viewer chrome.
+    pub(crate) fn stage_scrim(p: f32) -> Color32 {
+        Color32::from_rgba_unmultiplied_const(10, 10, 10, (235.0 * p) as u8)
+    }
+}
+
+/// QR login (`connect.rs`, `connect_shell.rs`): the WA Web link
+/// page shell. The shell palette and card geometry stay in
+/// `connect_shell.rs` (`CARD`, `CARD_RADIUS` 24, `CARD_PAD_*`,
+/// `FORM_W`); these are the remaining scattered values.
+pub mod connect {
+    use egui::{Color32, Shadow};
+
+    /// Field pill radius (26 pt; the fields are 52 pt tall).
+    pub const FIELD_RADIUS: u8 = 26;
+    /// Field height (52 pt; pairs with `FIELD_W` in
+    /// `connect.rs`).
+    pub const FIELD_H: f32 = 52.0;
+    /// Page title (30 pt, shipped; off-ladder).
+    pub const TITLE_SIZE: f32 = 30.0;
+    /// Phone form heading (27 pt, shipped; off-ladder).
+    pub const PHONE_TITLE_SIZE: f32 = 27.0;
+    /// Country flag glyph in the selector (20 pt).
+    pub const FLAG_SIZE: f32 = 20.0;
+    /// Country flag glyph in the picker rows (19 pt, shipped;
+    /// off-ladder).
+    pub const PICKER_FLAG_SIZE: f32 = 19.0;
+    /// Dial-code prefix and number field text (15.5 pt, shipped;
+    /// off-ladder).
+    pub const PREFIX_SIZE: f32 = 15.5;
+    /// Account picker row label (15 pt, shipped; off-ladder).
+    pub const ROW_LABEL_SIZE: f32 = 15.0;
+    /// Notice titles: demo / logged-out / error / code-on-phone
+    /// sheets (15 pt, shipped; off-ladder).
+    pub const NOTICE_TITLE_SIZE: f32 = 15.0;
+    /// Pair-code tiles (23 pt, shipped; off-ladder).
+    pub const TILE_SIZE: f32 = 23.0;
+    /// Phone form subtitle (14.5 pt, shipped; off-ladder).
+    pub const SUBTITLE_SIZE: f32 = 14.5;
+    /// Truncated country name in the picker (15 pt, shipped;
+    /// off-ladder).
+    pub const PICKER_NAME_SIZE: f32 = 15.0;
+    /// Primary button label (15 pt, the native page's label
+    /// size, not the app button's 12 pt).
+    pub const BUTTON_LABEL_SIZE: f32 = 15.0;
+    /// "whatNext" wordmark (19 pt semibold, shipped;
+    /// off-ladder).
+    pub const WORDMARK_SIZE: f32 = 19.0;
+    /// Step list text (16.5 pt, shipped; off-ladder).
+    pub const STEP_SIZE: f32 = 16.5;
+    /// Step disc numbers (14.5 pt, shipped; off-ladder).
+    pub const STEP_NUM_SIZE: f32 = 14.5;
+    /// Footer line under the card (15 pt, shipped; off-ladder).
+    pub const FOOTER_LINE_SIZE: f32 = 15.0;
+    /// Terms line (12.5 pt, shipped; off-ladder).
+    pub const TERMS_SIZE: f32 = 12.5;
+    /// Footnote line (11.5 pt, shipped; off-ladder).
+    pub const FOOTNOTE_SIZE: f32 = 11.5;
+    /// Card shadow: offset [0, 2], blur 16, the link page's own
+    /// tinted shadow color (17,27,33 at 20 alpha), deeper than
+    /// the shared overlay shadow.
+    pub const CARD_SHADOW: Shadow = Shadow {
+        offset: [0, 2],
+        blur: 16,
+        spread: 0,
+        color: Color32::from_rgba_unmultiplied_const(17, 27, 33, 20),
+    };
+}
+
+/// Channel dock (`panels/channels.rs`).
+pub mod channels {
+    /// Followers count (12.5 pt, shipped; off-ladder).
+    pub const FOLLOWERS_SIZE: f32 = 12.5;
+    /// Follow pill radius (21 pt; the pill is 42 pt tall).
+    pub const FOLLOW_PILL_RADIUS: u8 = 21;
+    /// Skeleton section bar radius (7 pt; the bar is 14 pt tall).
+    pub const SKELETON_SECTION_RADIUS: u8 = 7;
+    /// Skeleton row bar radius (6 pt; the bars are 12 pt tall).
+    pub const SKELETON_ROW_RADIUS: u8 = 6;
+    /// Follow pill label (13.5 pt, shipped; off-ladder).
+    pub const FOLLOW_LABEL_SIZE: f32 = 13.5;
+    /// Channel name (15.5 pt, shipped; off-ladder).
+    pub const NAME_SIZE: f32 = 15.5;
+    /// Channel search pill label (14.5 pt, shipped; off-ladder).
+    pub const SEARCH_PILL_LABEL_SIZE: f32 = 14.5;
+    /// Found-channel card name (15 pt, shipped; off-ladder).
+    pub const FOUND_NAME_SIZE: f32 = 15.0;
+    /// Discover subtitle (13.5 pt, shipped; off-ladder).
+    pub const DISCOVER_SUB_SIZE: f32 = 13.5;
+    /// Section headings (19 pt, shipped; off-ladder).
+    pub const HEADING_SIZE: f32 = 19.0;
+    /// Emoji picker button glyphs (19 pt).
+    pub const EMOJI_SIZE: f32 = 19.0;
+}
+
+/// Community home (`panels/communities.rs`, `community_query.rs`).
+pub mod community {
+    /// Body and link text (14.5 pt, shipped; off-ladder).
+    pub const BODY_SIZE: f32 = 14.5;
+    /// Meta text (13.5 pt, shipped; off-ladder).
+    pub const META_SIZE: f32 = 13.5;
+    /// Caption text (12.5 pt, shipped; off-ladder).
+    pub const CAPTION_SIZE: f32 = 12.5;
+    /// Row titles (17 pt, shipped; off-ladder).
+    pub const TITLE_SIZE: f32 = 17.0;
+    /// Section headings (19 pt, shipped; off-ladder).
+    pub const HEADING_SIZE: f32 = 19.0;
+    /// Empty-state title (20 pt, shipped; off-ladder).
+    pub const EMPTY_TITLE_SIZE: f32 = 20.0;
+    /// Community row names (15 pt, shipped; off-ladder).
+    pub const ROW_NAME_SIZE: f32 = 15.0;
+}
+
+/// Chat list (`chatlist/*`).
+pub mod chatlist {
+    use egui::Color32;
+
+    /// Row titles (17 pt, shipped; off-ladder).
+    pub const TITLE_SIZE: f32 = 17.0;
+    /// Lock-gate heading (19 pt, shipped; off-ladder).
+    pub const HEADING_SIZE: f32 = 19.0;
+    /// List row titles in pickers (15 pt, shipped; off-ladder).
+    pub const ROW_SIZE: f32 = 15.0;
+    /// Filtered-list title (15 pt, shipped; off-ladder).
+    pub const FILTERED_TITLE_SIZE: f32 = 15.0;
+    /// Lists intro title (20 pt, shipped; off-ladder).
+    pub const INTRO_TITLE_SIZE: f32 = 20.0;
+    /// Meta text (13 pt, shipped; off-ladder).
+    pub const META_SIZE: f32 = 13.0;
+    /// Emoji picker button glyphs (19 pt).
+    pub const EMOJI_SIZE: f32 = 19.0;
+    /// Glyph on a community composite avatar disc (white at
+    /// 235 alpha).
+    pub const AVATAR_GLYPH: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 235);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn surface_tokens_pin_their_shipped_values() {
+        assert_eq!(viewer::CAPTION_SIZE, 15.0);
+        assert_eq!(viewer::ICON_SIZE, 22.0);
+        assert_eq!(viewer::VIEWER_TEXT, egui::Color32::from_rgb(234, 238, 241));
+        assert_eq!(viewer::STAR_GLYPH, egui::Color32::from_rgb(255, 199, 64));
+        assert_eq!(
+            status::stage_scrim(1.0),
+            egui::Color32::from_rgba_unmultiplied_const(10, 10, 10, 235)
+        );
+        assert_eq!(status::stage_scrim(0.0).a(), 0);
+        assert_eq!(status::PRIVACY_PILL_RADIUS, 14);
+        assert_eq!(status::META_SIZE, 13.0);
+        assert_eq!(status::TITLE_SIZE, 17.0);
+        assert_eq!(connect::FIELD_RADIUS, 26);
+        assert_eq!(connect::FIELD_H, 52.0);
+        assert_eq!(connect::TITLE_SIZE, 30.0);
+        assert_eq!(channels::FOLLOW_PILL_RADIUS, 21);
+        assert_eq!(channels::NAME_SIZE, 15.5);
+        assert_eq!(community::BODY_SIZE, 14.5);
+        assert_eq!(chatlist::TITLE_SIZE, 17.0);
+        assert_eq!(RADIUS_PANEL, 16);
+        assert_eq!(TEXT_BODY2, 14.0);
+        assert_eq!(TEXT_MICRO, 10.0);
+        assert_eq!(SIZE_TAB, 20.0);
+    }
+}

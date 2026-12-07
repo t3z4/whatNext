@@ -1,6 +1,7 @@
 use super::*;
 use crate::state::App;
 use crate::theme::rgb;
+use crate::tokens;
 use core::model::{Chat, ChatKind};
 use core::theme::Tokens;
 use eframe::egui::{self, FontId, Pos2, Sense};
@@ -452,7 +453,7 @@ pub(crate) fn chat_row(
             icon,
             center,
             side * 0.58,
-            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 235),
+            tokens::chatlist::AVATAR_GLYPH,
             disc,
         );
     } else if let (Some(_), Some((community_seed, community_photo))) = (parent, community_avatar) {
@@ -504,7 +505,7 @@ pub(crate) fn chat_row(
     // one weight, read or unread (WhatsApp's rule): unread is
     // carried by the timestamp's colour and the count badge.
     let text_left = rect.left() + TEXT_X;
-    let time_font = FontId::proportional(12.0);
+    let time_font = FontId::proportional(tokens::TEXT_LABEL);
     let time_w = ui.ctx().fonts_mut(|f| {
         f.layout_no_wrap(chat.time.clone(), time_font.clone(), rgb(t.text_faint)).size().x
     });
@@ -518,7 +519,7 @@ pub(crate) fn chat_row(
         } else {
             0.0
         };
-    let title_font = crate::theme::medium(17.0);
+    let title_font = crate::theme::medium(tokens::chatlist::TITLE_SIZE);
     let title_budget = if parent.is_some() {
         (rect.right() - 6.0 - stack_w - badges_w - text_left).max(0.0)
     } else {
@@ -590,14 +591,14 @@ pub(crate) fn chat_row(
         let shown = core::bidi::display(&crate::widgets::ellipsize(
             ui,
             name,
-            FontId::proportional(14.0),
+            FontId::proportional(tokens::TEXT_BODY2),
             (time_right - 8.0 - text_left).max(0.0),
         ));
         painter.text(
             Pos2::new(text_left, rect.top() + parent_dy),
             egui::Align2::LEFT_CENTER,
             shown,
-            FontId::proportional(14.0),
+            FontId::proportional(tokens::TEXT_BODY2),
             rgb(t.text_secondary),
         );
     }
@@ -610,7 +611,7 @@ pub(crate) fn chat_row(
     // left after the prefix, measured, never counted. On a
     // parent-line row the badge stack sits on the title line,
     // so the snippet keeps the full width there.
-    let snippet_font = FontId::proportional(14.0);
+    let snippet_font = FontId::proportional(tokens::TEXT_BODY2);
     let line_y = rect.top() + snippet_dy;
     let badge_y = rect.top() + badge_dy;
     let mut right_limit = rect.right() - 6.0;
@@ -647,15 +648,19 @@ pub(crate) fn chat_row(
         Some(RowState::Draft(draft)) => {
             let prefix = crate::i18n::t("chats.draft");
             let prefix_w = ui.ctx().fonts_mut(|f| {
-                f.layout_no_wrap(prefix.clone(), crate::theme::semibold(14.0), rgb(t.accent))
-                    .size()
-                    .x
+                f.layout_no_wrap(
+                    prefix.clone(),
+                    crate::theme::semibold(tokens::TEXT_BODY2),
+                    rgb(t.accent),
+                )
+                .size()
+                .x
             });
             painter.text(
                 Pos2::new(text_left, line_y),
                 egui::Align2::LEFT_CENTER,
                 prefix,
-                crate::theme::semibold(14.0),
+                crate::theme::semibold(tokens::TEXT_BODY2),
                 rgb(t.accent),
             );
             let body = core::bidi::display(&crate::widgets::ellipsize(
