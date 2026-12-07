@@ -1,0 +1,29 @@
+# Red run (before the fix): the leak reproduced
+
+Box: folk-upstash-rif245 (pumped-oriole-70178), rustc 1.93.1.
+Branch: t3z4/RIF-245-session-isolation at 52757a5 (test only, no fix).
+Command: `cargo test -p app -- --exact live::session::session_isolation_tests::session_starts_empty_after_logout --nocapture`
+
+```
+running 1 test
+
+thread 'live::session::session_isolation_tests::session_starts_empty_after_logout' (15623) panicked at crates/app/src/live/session/session_isolation_tests.rs:150:5:
+the archive file is gone at logout
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test live::session::session_isolation_tests::session_starts_empty_after_logout ... FAILED
+
+failures:
+
+failures:
+    live::session::session_isolation_tests::session_starts_empty_after_logout
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1457 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p app --bin whatNext`
+exit=101
+```
+
+The seeded archive (`archive.db`, one chat + one message) survives the
+logout through the real end-of-run path, so the next `start_live`
+would reload it. This is the reported defect, reproduced at the
+session/store level with local sessions (no live pairing).

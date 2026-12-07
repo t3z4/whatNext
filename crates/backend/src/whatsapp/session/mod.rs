@@ -137,9 +137,9 @@ where
 /// A logout unlinks the device, but unlinking is protocol-level: without this, the encrypted
 /// session store (the device identity keys and protocol state) would sit in `accounts/<id>/`
 /// forever, an identity a later local attacker or a copied directory could still pick up. The chat
-/// archive is a separate, deliberate local store at the data-dir root and is NOT removed: logging
-/// out ends the link, it does not erase the user's saved chats, which stay readable (and deletable)
-/// as a local archive.
+/// archive is a separate store at the data-dir root and is NOT removed here: the app removes it
+/// at logout (see `App::end_live_session`, RIF-245), so a later session starts empty instead of
+/// reloading the unlinked account's history.
 ///
 /// The caller runs this only after the session has fully ended (the runtime is down, the store's
 /// connections are closed), so nothing can recreate the directory behind the removal. Best-effort:
