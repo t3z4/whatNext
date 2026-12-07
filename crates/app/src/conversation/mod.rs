@@ -147,36 +147,25 @@ impl App {
         // and unfollow as the destructive action.
         let is_channel = chat.kind == core::model::ChatKind::Channel;
         let channel_meta = if is_channel { self.channel_meta_for(chat.id) } else { None };
-        let mut close = false;
         let mut action: Option<&'static str> = None;
-
-        if !exiting {
-            egui::Area::new(egui::Id::unique("header_menu_catcher"))
-                .order(egui::Order::Foreground)
-                .fixed_pos(Pos2::ZERO)
-                .show(ctx, |ui| {
-                    let screen = ui.ctx().content_rect();
-                    if ui.allocate_rect(screen, Sense::click()).clicked() {
-                        close = true;
-                    }
-                });
-            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-                close = true;
-            }
-        }
         let screen = ctx.content_rect();
-        // Fade in while the menu's layer scales from 0.95 around
-        // the overflow button that opened it, on the house circ
-        // curve; the exit is the same motion, shorter, reversed.
-        egui::Area::new(egui::Id::unique("header_menu"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(Pos2::new(screen.right() - 252.0, 58.0))
-            .show(ctx, |ui| {
-                if menu_p < 0.999 {
-                    ui.set_opacity(menu_p);
-                }
-                let _menu_frame = crate::theme::popup_frame(t).show(ui, |ui| {
-                    ui.set_width(220.0);
+        // The one menu popup shell draws the menu (anchored
+        // top-right under the overflow button, fading and
+        // scaling in from it on the house circ curve; the
+        // exit is the same motion, shorter, reversed) and
+        // reports Escape / outside-click dismissal; the rows
+        // below only record the pick. The shell sizes the
+        // menu to its content (A1-18), no fixed width.
+        let ((), shown) = crate::widgets::menu_popup(
+            ctx,
+            t,
+            "header_menu",
+            menu_p,
+            exiting,
+            crate::widgets::MenuAnchor::At(Pos2::new(screen.right() - 252.0, 58.0)),
+            Pos2::new(screen.right() - 24.0, 44.0),
+            crate::widgets::MenuDismiss::Catcher,
+            |ui| {
                     // The rows are the shared menu-item
                     // components: one row anatomy
                     // for every menu in the app, instead of
@@ -185,8 +174,11 @@ impl App {
                                    icon: crate::icons::Icon,
                                    label: &str,
                                    key: &'static str| {
+                        // No exit guard on the pick: the
+                        // shell draws the rows disabled
+                        // while the menu exits, so a row
+                        // cannot be clicked through it.
                         if crate::widgets::menu_item_icon(ui, t, Some(icon), label, None).clicked()
-                            && !exiting
                         {
                             action = Some(key);
                         }
@@ -305,14 +297,9 @@ impl App {
                             "delete",
                         );
                     }
-                });
-            });
-        crate::anim::menu_transform(
-            ctx,
-            egui::Id::unique("header_menu"),
-            Pos2::new(screen.right() - 24.0, 44.0),
-            menu_p,
+            },
         );
+        let mut close = shown.dismissed;
         match action {
             Some("profile") => {
                 if is_channel {
