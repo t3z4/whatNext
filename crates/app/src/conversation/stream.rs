@@ -1292,8 +1292,11 @@ impl App {
                         poll_voters,
                         poll_votes_open: self.conversation.poll_votes_open.contains(&msg.id),
                         location_thumb: location_thumb_pair.map(|(id, _)| id),
+                        location_thumb_aspect: location_thumb_pair.map(|(_, a)| a),
                         document_thumb: document_thumb_pair.map(|(id, _)| id),
+                        document_thumb_aspect: document_thumb_pair.map(|(_, a)| a),
                         preview_thumb: preview_thumb_pair.map(|(id, _)| id),
+                        preview_thumb_aspect: preview_thumb_pair.map(|(_, a)| a),
                         tags: self.message_tags(self.chatlist.selected_chat, msg.id),
                         view_once: msg.is_view_once()
                             || self

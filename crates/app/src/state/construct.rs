@@ -1005,6 +1005,13 @@ impl App {
             // composer.
             app.stage_files(egui_ctx, vec![std::path::PathBuf::from(path)]);
         }
+        if args.send_staged {
+            // QA hook: send whatever --stage staged, so the
+            // staged photo lands in the stream as a sent
+            // message (screenshots; pairs with --stage).
+            let mut engaged = false;
+            app.send_staged(&mut engaged);
+        }
         if args.editor {
             // QA hook: open the photo editor on the first
             // staged photo.

@@ -68,10 +68,31 @@ pub(super) fn carousel_block_h(n: usize) -> f32 {
     }
 }
 
-pub(crate) fn photo_tile_h(aspect: Option<f32>, w: f32) -> f32 {
+/// The tallest a photo or video tile may stand: a tile
+/// taller than this narrows instead of growing, so a portrait
+/// photo keeps its own aspect instead of squashing into the
+/// cap (RIF-253).
+pub(super) const PHOTO_TILE_MAX_H: f32 = 340.0;
+
+/// A photo or video tile's size at width `max_w`: the photo's
+/// own aspect, fitted inside (`max_w`, `PHOTO_TILE_MAX_H`).
+/// A portrait tile narrows (its bubble narrows with it)
+/// instead of squashing into the height cap, and an ultra-wide
+/// tile is an honest short strip, never lifted by a height
+/// floor. With no known aspect the tile keeps the long-standing
+/// 300 by 200 card proportion until the bytes land.
+pub(crate) fn photo_tile_size(aspect: Option<f32>, max_w: f32) -> Vec2 {
     match aspect {
-        Some(a) if a > 0.05 && a < 20.0 => (w / a).clamp(90.0, 340.0),
-        _ => PHOTO_TILE_FALLBACK_H,
+        Some(a) if a > 0.05 && a < 20.0 => {
+            let mut w = max_w;
+            let mut h = w / a;
+            if h > PHOTO_TILE_MAX_H {
+                h = PHOTO_TILE_MAX_H;
+                w = h * a;
+            }
+            Vec2::new(w, h)
+        }
+        _ => Vec2::new(max_w, PHOTO_TILE_FALLBACK_H),
     }
 }
 
@@ -229,12 +250,26 @@ pub(crate) struct MediaCtx {
     /// This location's decoded map snapshot, when the payload
     /// embedded one.
     pub(crate) location_thumb: Option<egui::TextureId>,
+    /// Aspect ratio (width over height) of `location_thumb`:
+    /// the map banner cover-crops from it (RIF-253). `None`
+    /// exactly when the thumb is.
+    pub(crate) location_thumb_aspect: Option<f32>,
     /// This document's decoded preview image, when the payload
     /// embedded one.
     pub(crate) document_thumb: Option<egui::TextureId>,
+    /// Aspect ratio (width over height) of `document_thumb`:
+    /// the preview banner cover-crops from it, so a preview
+    /// that is not the banner's shape is cropped, never
+    /// stretched (RIF-253). `None` exactly when the thumb is.
+    pub(crate) document_thumb_aspect: Option<f32>,
     /// This link preview's decoded picture, when the sender's
     /// client embedded one.
     pub(crate) preview_thumb: Option<egui::TextureId>,
+    /// Aspect ratio (width over height) of `preview_thumb`,
+    /// for the embed's image band and thumb (RIF-253). `None`
+    /// exactly when the thumb is; the demo-photo fallback
+    /// paints at `DEMO_PHOTO_ASPECT` instead.
+    pub(crate) preview_thumb_aspect: Option<f32>,
     /// This message is view-once, for the kinds whose kind
     /// carries no view-once flag of its own (voice notes,
     /// documents, stickers): the card says so and offers no
@@ -398,7 +433,10 @@ pub(super) const VIEW_ONCE_THUMB: f32 = 52.0;
 /// the message's own wire thumbnail under a wash of the
 /// bubble's fill: egui has no blur pass, so the frosted wash
 /// is what keeps the media unreadable while still showing it
-/// is there. With no thumbnail texture at paint time the same
+/// is there. The thumbnail slot is square, so a thumbnail
+/// that is not square cover-crops into it from `tex_aspect`,
+/// never stretches (RIF-253); with no known aspect the full
+/// window stands, as before. With no thumbnail texture at paint time the same
 /// footprint paints as a plain inner-card block, so the row's
 /// geometry never depends on whether the texture has landed.
 /// The sealed live path never reaches this row: it paints
@@ -413,18 +451,18 @@ pub(super) fn paint_view_once_row(
     t: Tokens,
     mine: bool,
     tex: Option<egui::TextureId>,
+    tex_aspect: Option<f32>,
     label: &str,
     opened: bool,
 ) {
     let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(VIEW_ONCE_THUMB));
     painter.rect_filled(thumb, CornerRadius::same(8), inner_card_fill(t, mine));
     if let Some(tex) = tex {
-        painter.image(
-            tex,
-            thumb,
+        let uv = tex_aspect.map_or(
             Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            Color32::WHITE,
+            |a| cover_uv(thumb.size(), Vec2::new(a, 1.0)),
         );
+        painter.image(tex, thumb, uv, Color32::WHITE);
         let bubble = if mine { t.bubble_out } else { t.bubble_in };
         painter.rect_filled(
             thumb,

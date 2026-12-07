@@ -38,7 +38,8 @@ mod voice;
 
 use media::{
     carousel_block_h, carousel_card_h, cover_uv, doc_card_h, doc_dl_rect, doc_dl_w, paint_opened_receipt,
-    paint_tile_badge, paint_view_once_row, paint_view_once_special_row, photo_tile_h, sticker_dims,
+    paint_tile_badge, paint_view_once_row, paint_view_once_special_row, photo_tile_size,
+    sticker_dims,
     view_once_special_size, CAROUSEL_CARDS_PER_ROW, CAROUSEL_MAX_BUTTONS_PER_CARD,
     CAROUSEL_MAX_CARDS, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_DISC, DOC_DL, DOC_GAP, DOC_ROW_H,
     DOC_THUMB_H, VIEW_ONCE_THUMB,
@@ -585,12 +586,18 @@ fn paint_embed(
             inner_card_fill(t, mine),
         );
         if let Some(tex) = media.preview_thumb.or(media.photo) {
-            painter.image(
-                tex,
-                img,
-                Rect::from_min_max(Pos2::new(0.0, 0.30), Pos2::new(1.0, 0.70)),
-                Color32::WHITE,
+            // The band is a fixed shape: the picture
+            // cover-crops into it from its own aspect, never
+            // stretches (RIF-253). The demo fixture paints at
+            // its own aspect when no preview thumb landed.
+            let aspect = media.preview_thumb_aspect.or_else(|| {
+                media.photo.map(|_| crate::media::DEMO_PHOTO_ASPECT)
+            });
+            let uv = aspect.map_or(
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                |a| cover_uv(img.size(), Vec2::new(a, 1.0)),
             );
+            painter.image(tex, img, uv, Color32::WHITE);
         }
         ty += EMBED_WIDE_IMG_H;
     }
@@ -607,12 +614,17 @@ fn paint_embed(
             inner_card_fill(t, mine),
         );
         if let Some(tex) = media.preview_thumb.or(media.photo) {
-            painter.image(
-                tex,
-                thumb,
+            // The thumb is a square slot: the picture
+            // cover-crops into it from its own aspect, never
+            // stretches (RIF-253).
+            let aspect = media.preview_thumb_aspect.or_else(|| {
+                media.photo.map(|_| crate::media::DEMO_PHOTO_ASPECT)
+            });
+            let uv = aspect.map_or(
                 Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                Color32::WHITE,
+                |a| cover_uv(thumb.size(), Vec2::new(a, 1.0)),
             );
+            painter.image(tex, thumb, uv, Color32::WHITE);
         }
         x + e.thumb_side + 10.0
     } else {
@@ -1006,7 +1018,7 @@ pub(crate) fn message_bubble(
             .size()
             .y + 4.0
         };
-        kind_h = photo_tile_h(aspect, inner_w) + caption_h;
+        kind_h = photo_tile_size(aspect, inner_w).y + caption_h;
     }
 
     let meta_h = if meta_inline { 3.0 } else { 16.0 };
@@ -1137,9 +1149,9 @@ pub(crate) fn message_bubble(
 #[cfg(test)]
 mod tests {
     use super::{
-        album_grid, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, doc_card_h,
-        doc_dl_rect, human_size, is_placeholder_time, meta_display_text,
-        meta_glyph_reserve, photo_tile_h,
+        album_grid, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, cover_uv,
+        doc_card_h, doc_dl_rect, human_size, is_placeholder_time, meta_display_text,
+        meta_glyph_reserve, photo_tile_size,
         poll_option_row_h, preview_site, reaction_strip_layout, tail_points, tick_span,
         view_once_special_size, voice_dl_rect, voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H,
         ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE, CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X,
@@ -1223,18 +1235,41 @@ mod tests {
         // RIF-253: the tile the bubble paints must keep the
         // photo's own aspect. A portrait photo squashed into
         // the height cap reads as a flattened image, not the
-        // photo; a panorama lifted by the height floor stretches
-        // the other way. The tile is 300 px wide, so its height
-        // must be the width over the aspect for every aspect
-        // the wire can state.
+        // photo; a panorama lifted by a height floor stretches
+        // the other way. The tile fits its aspect inside 300 px
+        // wide and 340 tall: a portrait narrows, a panorama is
+        // a short strip, and the rendered aspect always matches
+        // the source.
         for aspect in [0.5625, 0.75, 1.0, 1.5, 1.78, 4.0] {
-            let h = photo_tile_h(Some(aspect), 300.0);
-            let rendered = 300.0 / h;
+            let tile = photo_tile_size(Some(aspect), 300.0);
+            let rendered = tile.x / tile.y;
             assert!(
                 (rendered - aspect).abs() < 0.01,
-                "aspect {aspect}: tile 300x{h} renders {rendered}"
+                "aspect {aspect}: tile {}x{} renders {rendered}",
+                tile.x, tile.y
             );
+            assert!(tile.x <= 300.01, "aspect {aspect}: tile {} wide", tile.x);
+            assert!(tile.y <= 340.01, "aspect {aspect}: tile {} tall", tile.y);
         }
+        // The portrait case narrows instead of squashing: a 9:16
+        // photo at 300 px wide stands 191 px wide and 340 tall.
+        let portrait = photo_tile_size(Some(0.5625), 300.0);
+        assert!((portrait.x - 191.25).abs() < 0.01);
+        assert_eq!(portrait.y, 340.0);
+        // With no known aspect the tile keeps the long-standing
+        // 300 by 200 card until the bytes land.
+        assert_eq!(photo_tile_size(None, 300.0), Vec2::new(300.0, 200.0));
+    }
+
+    #[test]
+    fn square_thumb_crops_a_portrait_instead_of_stretching_it() {
+        // RIF-253: the view-once row's 52 px square paints a
+        // portrait thumbnail through its centered crop, never
+        // stretched into the square.
+        let uv = cover_uv(Vec2::splat(52.0), Vec2::new(0.5625, 1.0));
+        assert_eq!(uv.width(), 1.0);
+        assert!(uv.height() < 1.0);
+        assert!((uv.center().y - 0.5).abs() < 0.001);
     }
 
     #[test]

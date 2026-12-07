@@ -49,12 +49,15 @@ pub(super) fn paint_cards(
                     CornerRadius { nw: INNER_CARD_RADIUS, ne: INNER_CARD_RADIUS, se: 0, sw: 0 },
                     inner_card_fill(t, mine),
                 );
-                painter.image(
-                    tex,
-                    banner,
+                // The banner is a fixed shape: the preview
+                // cover-crops into it from its own aspect,
+                // never stretches (RIF-253). With no known
+                // aspect the full window stands, as before.
+                let uv = media.document_thumb_aspect.map_or(
                     Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
-                    Color32::WHITE,
+                    |a| cover_uv(banner.size(), Vec2::new(a, 1.0)),
                 );
+                painter.image(tex, banner, uv, Color32::WHITE);
             }
             let row_x = x + DOC_CARD_PAD_X;
             let row_w = inner_w - 2.0 * DOC_CARD_PAD_X;
@@ -630,12 +633,15 @@ pub(super) fn paint_cards(
                     CornerRadius::same(INNER_CARD_RADIUS),
                     rgb(t.bg_panel_alt),
                 );
-                painter.image(
-                    tex,
-                    banner,
+                // The banner is a fixed shape: the map snapshot
+                // cover-crops into it from its own aspect, never
+                // stretches (RIF-253). With no known aspect the
+                // full window stands, as before.
+                let uv = media.location_thumb_aspect.map_or(
                     Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
-                    Color32::WHITE,
+                    |a| cover_uv(banner.size(), Vec2::new(a, 1.0)),
                 );
+                painter.image(tex, banner, uv, Color32::WHITE);
                 row_y += 106.0;
             }
             let cy = row_y + 21.0;

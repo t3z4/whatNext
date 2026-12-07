@@ -147,8 +147,12 @@ pub(super) fn measure_kind(
         }
         MessageKind::Image { caption, view_once: false } => {
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
-            let tile_w = 300.0_f32.min(inner_max);
-            content_w = content_w.max(tile_w);
+            // The tile fits its aspect inside 300 px wide and
+            // 340 tall (RIF-253): a portrait photo narrows the
+            // bubble instead of squashing, so the content width
+            // is the fitted tile's width, not the cap.
+            let tile = photo_tile_size(media.photo_aspect, 300.0_f32.min(inner_max));
+            content_w = content_w.max(tile.x);
             media_caption = Some((core::bidi::display(caption), false));
             kind_h = 0.0;
         }
@@ -180,14 +184,14 @@ pub(super) fn measure_kind(
                 kind_h = VIEW_ONCE_THUMB;
             } else {
                 body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
-                let tile_w = 300.0_f32.min(inner_max);
-                content_w = content_w.max(tile_w);
                 // The tile's height follows the frame's own
                 // aspect (from its poster), exactly like a
-                // photo's: a fixed height stretched any frame
-                // that was not the card's shape into a smear.
-                // Both are settled at the final inner width
+                // photo's: a portrait frame narrows the bubble
+                // instead of squashing into the height cap
+                // (RIF-253). Both are settled at the final inner width
                 // below, the width the paint pass draws at.
+                let tile = photo_tile_size(media.video_aspect, 300.0_f32.min(inner_max));
+                content_w = content_w.max(tile.x);
                 media_caption = Some((core::bidi::display(caption), true));
                 kind_h = 0.0;
             }

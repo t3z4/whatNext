@@ -183,13 +183,18 @@ pub(super) fn paint_media(
                 t,
                 mine,
                 tex,
+                // The thumbnail's own aspect, or the demo
+                // fixture's when the row paints that (RIF-253).
+                media
+                    .photo_aspect
+                    .or_else(|| media.photo.map(|_| crate::media::DEMO_PHOTO_ASPECT)),
                 if opened { "Opened" } else { "Photo" },
                 opened,
             );
         }
         MessageKind::Image { caption, view_once: false } => {
-            let tile_h = photo_tile_h(media.photo_aspect, inner_w);
-            let img_rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(inner_w, tile_h));
+            let tile = photo_tile_size(media.photo_aspect, inner_w);
+            let img_rect = Rect::from_min_size(Pos2::new(x, y), tile);
             // The tile paints the photo itself when its bytes
             // are here (or the demo fixture, where that is the
             // disclosed content). Until then it paints the
@@ -272,7 +277,7 @@ pub(super) fn paint_media(
                     painter,
                     msg.id,
                     &g,
-                    Pos2::new(x, y + tile_h + 4.0),
+                    Pos2::new(x, y + tile.y + 4.0),
                     &caption_display,
                     text_color,
                     &t,
@@ -358,12 +363,13 @@ pub(super) fn paint_media(
                     t,
                     mine,
                     tex,
+                    media.video_aspect,
                     if opened { "Opened" } else { "Video" },
                     opened,
                 );
             } else {
-                let tile_h = photo_tile_h(media.video_aspect, inner_w);
-                let img_rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(inner_w, tile_h));
+                let tile = photo_tile_size(media.video_aspect, inner_w);
+                let img_rect = Rect::from_min_size(Pos2::new(x, y), tile);
                 painter.rect_filled(
                     img_rect,
                     CornerRadius::same(INNER_CARD_RADIUS),
@@ -401,7 +407,7 @@ pub(super) fn paint_media(
                 let dur = format!("{}:{:02}", secs / 60, secs % 60);
                 let g = layout_text(ui, &dur, FontId::proportional(10.0), Color32::WHITE, 60.0);
                 let chip = Rect::from_min_size(
-                    Pos2::new(x + 6.0, y + tile_h - 22.0),
+                    Pos2::new(x + 6.0, y + tile.y - 22.0),
                     Vec2::new(g.size().x + 10.0, 16.0),
                 );
                 painter.rect_filled(
@@ -451,7 +457,7 @@ pub(super) fn paint_media(
                         painter,
                         msg.id,
                         &g,
-                        Pos2::new(x, y + tile_h + 4.0),
+                        Pos2::new(x, y + tile.y + 4.0),
                         &caption_display,
                         text_color,
                         &t,
