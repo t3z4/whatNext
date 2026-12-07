@@ -1906,8 +1906,7 @@ mod tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let t = core::theme::Tokens::dark();
-        let screen =
-            egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(440.0, 900.0));
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(440.0, 900.0));
         let mut out = ctx.run_pass(
             egui::RawInput { screen_rect: Some(screen), ..Default::default() },
             |ctx| {
