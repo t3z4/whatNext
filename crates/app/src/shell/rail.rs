@@ -93,52 +93,9 @@ impl App {
                         }
                         ui.add_space(SP_1);
                     }
-                    // The Meta AI flower, directly after
-                    // Communities: the reference shows it
-                    // unconditionally in the top set (REPORT
-                    // section 2.1; RIF-184). Its click opens the
-                    // bot chat when one is offered, and is a
-                    // no-op otherwise (see `meta_ai_chat_id`).
-                    {
-                        let selected = self.meta_ai_chat_id().is_some_and(|meta_id| {
-                            self.shell.screen == Screen::Chats
-                                && self.chatlist.selected_chat == meta_id
-                        });
-                        let label = crate::i18n::t("nav.meta_ai");
-                        if rail_button(
-                            ui,
-                            crate::icons::Icon::MetaAi,
-                            &label,
-                            selected,
-                            0,
-                            false,
-                            t,
-                        ) {
-                            self.open_meta_ai_chat();
-                        }
-                    }
+                    self.rail_meta_ai_entry(ui, t);
                     ui.add_space(SP_1);
-                    // The account-swap icon, directly after Meta
-                    // AI (REPORT section 2.1). It opens the
-                    // account popup, this app's account surface
-                    // (RIF-184): true multi-account switching is
-                    // not available on linked devices, so the
-                    // entry is labelled Account, not Switch
-                    // account.
-                    {
-                        let label = crate::i18n::t("nav.account");
-                        if rail_button(
-                            ui,
-                            crate::icons::Icon::SwapHoriz,
-                            &label,
-                            false,
-                            0,
-                            false,
-                            t,
-                        ) {
-                            self.toggle_account_menu(ui.ctx());
-                        }
-                    }
+                    self.rail_swap_entry(ui, t);
                     ui.add_space(SP_1);
                     ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
                         ui.add_space(SP_2);
@@ -177,6 +134,49 @@ impl App {
         // crisp column line closes the step so the boundary
         // reads as a deliberate line.
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
+    }
+
+    /// The Meta AI flower, directly after Communities: the reference
+    /// shows it unconditionally in the top set (REPORT section 2.1;
+    /// RIF-184). Its click opens the bot chat when one is offered,
+    /// and is a no-op otherwise (see `meta_ai_chat_id`).
+    fn rail_meta_ai_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
+        let selected = self.meta_ai_chat_id().is_some_and(|meta_id| {
+            self.shell.screen == Screen::Chats
+                && self.chatlist.selected_chat == meta_id
+        });
+        let label = crate::i18n::t("nav.meta_ai");
+        if rail_button(
+            ui,
+            crate::icons::Icon::MetaAi,
+            &label,
+            selected,
+            0,
+            false,
+            t,
+        ) {
+            self.open_meta_ai_chat();
+        }
+    }
+
+    /// The account-swap icon, directly after Meta AI (REPORT section
+    /// 2.1). It opens the account popup, this app's account surface
+    /// (RIF-184): true multi-account switching is not available on
+    /// linked devices, so the entry is labelled Account, not Switch
+    /// account.
+    fn rail_swap_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
+        let label = crate::i18n::t("nav.account");
+        if rail_button(
+            ui,
+            crate::icons::Icon::SwapHoriz,
+            &label,
+            false,
+            0,
+            false,
+            t,
+        ) {
+            self.toggle_account_menu(ui.ctx());
+        }
     }
 
     /// The profile entry at the rail's bottom: the own
