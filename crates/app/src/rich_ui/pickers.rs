@@ -776,6 +776,7 @@ impl App {
             .filter(|(_, title, _, _, _)| forward_target_matches(title, &query))
             .collect();
         let searching = !query.trim().is_empty();
+        let list_h = forward_target_list_height(shown.len(), searching);
         let mut toggled: Option<u64> = None;
         let mut cap_hit = false;
         let mut removed: Option<u64> = None;
@@ -828,9 +829,12 @@ impl App {
                                         removed = Some(id);
                                     }
                                 }
-                                if let Some(id) =
-                                    forward_target_list(ui, t, &shown, &picked, searching)
-                                {
+                                let list_out = ui.allocate_ui_with_layout(
+                                    egui::vec2(crate::widgets::dialog_content_width(ctx), list_h),
+                                    egui::Layout::top_down(egui::Align::LEFT),
+                                    |ui| forward_target_list(ui, t, &shown, &picked, searching),
+                                );
+                                if let Some(id) = list_out.inner {
                                     toggled = Some(id);
                                 }
                             });
@@ -1345,6 +1349,27 @@ fn forward_target_row(
         );
     }
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// The forward picker's list height: the scroll area's
+/// viewport, sized to its content up to the 320 pt cap, so
+/// the dialog shows eight rows when the roster is long and
+/// stays compact when it is short. The Area sizes itself
+/// to its content, so without this fixed allocation the
+/// viewport collapses to whatever height the area happens
+/// to converge on (about four rows in an 800 px window).
+/// The pitch is the row height (36) plus the layout's row
+/// gap, measured at 38.7 in the headless harness; the
+/// section header and the empty state are one spaced label
+/// each (SP_2 + a 13 pt line + SP_1).
+fn forward_target_list_height(shown: usize, searching: bool) -> f32 {
+    const ROW_PITCH: f32 = 39.0;
+    const LABEL_BLOCK: f32 = SP_2 + 17.0 + SP_1;
+    if shown == 0 {
+        return LABEL_BLOCK;
+    }
+    let header = if searching { 0.0 } else { LABEL_BLOCK };
+    (header + shown as f32 * ROW_PITCH).min(320.0)
 }
 
 /// The forward picker's target list: the scroll area with
