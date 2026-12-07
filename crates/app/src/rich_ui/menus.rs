@@ -1358,12 +1358,11 @@ MenuChoice::ListPick { .. } => {
                     // dialog dispatches. A prefilled
                     // coordinate pair would send a place
                     // the user never chose.
-                    self.conversation.composer.location_draft =
-                        Some(crate::state::LocationDraft {
-                            name: String::new(),
-                            latitude: String::new(),
-                            longitude: String::new(),
-                        });
+                    self.conversation.composer.location_draft = Some(crate::state::LocationDraft {
+                        name: String::new(),
+                        latitude: String::new(),
+                        longitude: String::new(),
+                    });
                     close = true;
                 }
                 if !in_channel
@@ -1394,12 +1393,10 @@ MenuChoice::ListPick { .. } => {
                         // its own composer.
                         self.panels.channel_poll_for = Some(self.chatlist.selected_chat);
                         self.panels.channel_poll_question.clear();
-                        self.panels.channel_poll_options =
-                            vec![String::new(), String::new()];
+                        self.panels.channel_poll_options = vec![String::new(), String::new()];
                         self.panels.channel_poll_multiple = false;
                     } else {
-                        self.conversation.composer.poll_draft =
-                            Some(super::poll::new_poll_draft());
+                        self.conversation.composer.poll_draft = Some(super::poll::new_poll_draft());
                     }
                     close = true;
                 }
@@ -1417,12 +1414,11 @@ MenuChoice::ListPick { .. } => {
                     // channels have no library event
                     // support, so the item is not offered
                     // there (no dead controls).
-                    self.conversation.composer.event_draft =
-                        Some(crate::state::EventDraft {
-                            date: crate::state::today_string(),
-                            start_time: "19:00".to_owned(),
-                            ..Default::default()
-                        });
+                    self.conversation.composer.event_draft = Some(crate::state::EventDraft {
+                        date: crate::state::today_string(),
+                        start_time: "19:00".to_owned(),
+                        ..Default::default()
+                    });
                     close = true;
                 }
             },
