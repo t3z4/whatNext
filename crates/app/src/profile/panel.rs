@@ -775,9 +775,9 @@ impl App {
                         &subtitle,
                         header_photo,
                     ),
-                    None => profile_header(
-                        ui, t, &chat, &header_title, &subtitle, header_photo, own,
-                    ),
+                    None => {
+                        profile_header(ui, t, &chat, &header_title, &subtitle, header_photo, own)
+                    }
                 }
                 // Mute as a body row for the AI variant only:
                 // the native contact panel has no mute row (its
