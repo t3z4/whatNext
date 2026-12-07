@@ -386,12 +386,8 @@ mod tests {
         // debug_assert on unapplied deltas fails the test (the
         // shell tests do the same).
         out.textures_delta.clear();
-        let names: Vec<String> = ctx
-            .tex_manager()
-            .read()
-            .allocated()
-            .map(|(_, meta)| meta.name.clone())
-            .collect();
+        let names: Vec<String> =
+            ctx.tex_manager().read().allocated().map(|(_, meta)| meta.name.clone()).collect();
         assert!(
             names.iter().any(|name| name == "whatNext-brand"),
             "the QR centre paints the shared whatNext brand texture, got: {names:?}"
