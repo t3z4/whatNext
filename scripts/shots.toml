@@ -177,6 +177,13 @@ args = ["--screen", "chats", "--select-chat", "1", "--header-menu"]
 notes = "The conversation header menu open."
 
 [[scenario]]
+name = "header-menu-dm"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "2", "--header-menu"]
+notes = "The header menu open on a DM, where the DM-only rows show."
+
+[[scenario]]
 name = "confirm-delete-chat"
 group = "conversation"
 mode = "demo"

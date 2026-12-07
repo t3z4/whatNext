@@ -749,12 +749,12 @@ pub(super) fn connection_loss_drops_reported_presence() {
     assert!(app.session.live_presence.is_empty());
 }
 
-/// A live group's header line is the real member
-/// count from the fetched member list. Opening the group
-/// asks for the list once; before it arrives the line is
-/// empty.
+/// A live group's header line is the fetched member
+/// names, comma-separated, in the fetched order.
+/// Opening the group asks for the list once; before it
+/// arrives the line is empty.
 #[test]
-pub(super) fn group_header_line_counts_the_fetched_members() {
+pub(super) fn group_header_line_lists_the_fetched_member_names() {
     const GROUP_JID: &str = "120207777777777777@g.us";
     let (mut app, tx, ctx, cmd_rx) = live_app();
     tx.send(BackendEvent::ChatUpsert(LiveChat {
@@ -787,7 +787,7 @@ pub(super) fn group_header_line_counts_the_fetched_members() {
         "opening the group asks for its member list"
     );
     let chat = chat_of(&app, group_id);
-    assert_eq!(app.header_subtitle(&chat), "", "no count before the list arrives");
+    assert_eq!(app.header_subtitle(&chat), "", "no names before the list arrives");
     tx.send(BackendEvent::GroupMembers {
         chat_jid: GROUP_JID.to_owned(),
         members: vec![
@@ -800,7 +800,11 @@ pub(super) fn group_header_line_counts_the_fetched_members() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    assert_eq!(app.header_subtitle(&chat), "3 members");
+    assert_eq!(
+        app.header_subtitle(&chat),
+        "Alice Johnson, Bob Carter, Carol Danvers",
+        "the line names the fetched members, not their count"
+    );
 }
 
 /// The last-seen label names today and yesterday
