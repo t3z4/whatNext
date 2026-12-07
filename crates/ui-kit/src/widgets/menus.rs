@@ -17,6 +17,7 @@
 //! sheet (the caller set an explicit width) a row fills that
 //! width, exactly as before.
 
+use crate::anim::menu_transform;
 use crate::theme::rgb;
 use core::theme::{Rgb, Tokens};
 use egui::{self, FontId};
@@ -386,6 +387,117 @@ fn menu_item_row(
         );
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Where an anchored menu popup hangs from.
+#[derive(Clone, Copy, Debug)]
+pub enum MenuAnchor {
+    /// Fixed top-left position (the header kebab's menu,
+    /// the attach menu by the composer button).
+    At(egui::Pos2),
+    /// Pivot + fixed position (the message menu: flips
+    /// above or below its anchor bubble).
+    Pivot(egui::Align2, egui::Pos2),
+}
+
+/// How an anchored menu popup dismisses on a click
+/// outside it. Escape always dismisses; the caller owns
+/// the open flag and closes on the shell's report.
+#[derive(Clone, Copy, Debug)]
+pub enum MenuDismiss {
+    /// No outside-click dismissal: the caller closes the
+    /// menu itself (the attach menu: Escape + row picks).
+    None,
+    /// A full-screen catcher under the menu: any click
+    /// outside it closes the menu (the header menu).
+    Catcher,
+    /// A primary press outside the menu's last painted
+    /// rect closes it (the message menu: the rect is its
+    /// own record from the previous frame).
+    OutsideRect(egui::Rect),
+}
+
+/// What the menu popup shell reports back: the menu's
+/// painted rect this frame (the caller's placement and
+/// dismissal record) and whether Escape or an outside
+/// click dismissed the menu.
+pub struct MenuPopup {
+    pub rect: egui::Rect,
+    pub dismissed: bool,
+}
+
+/// The one anchored menu popup shell: an `Area` at the
+/// anchor wearing the shared `popup_frame`, fading and
+/// scaling in on the caller's popup phase and out on the
+/// same motion reversed, its rows disabled while it
+/// exits, and dismissed by Escape or the caller's
+/// outside-click rule. The menu sizes to its content
+/// (the row width rule, COVERAGE A1-18): the shell sets
+/// no width of its own, so a menu is as wide as its
+/// longest row, clamped to the native range. The caller
+/// owns the phase and the open state, like the dialog
+/// shell's callers own theirs: run `popup_phase` first,
+/// return early when it runs out, and close on
+/// `dismissed` or on a row pick.
+pub fn menu_popup<R>(
+    ctx: &egui::Context,
+    t: Tokens,
+    key: &str,
+    phase: f32,
+    exiting: bool,
+    anchor: MenuAnchor,
+    transform_origin: egui::Pos2,
+    dismiss: MenuDismiss,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> (R, MenuPopup) {
+    let mut dismissed = false;
+    if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        dismissed = true;
+    }
+    match dismiss {
+        MenuDismiss::None => {}
+        MenuDismiss::Catcher => {
+            if !exiting {
+                egui::Area::new(egui::Id::unique(("menu_catcher", key)))
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(egui::Pos2::ZERO)
+                    .show(ctx, |ui| {
+                        let screen = ui.ctx().content_rect();
+                        if ui.allocate_rect(screen, egui::Sense::click()).clicked() {
+                            dismissed = true;
+                        }
+                    });
+            }
+        }
+        MenuDismiss::OutsideRect(rect) => {
+            if !exiting {
+                let pressed_outside = ctx.input(|i| {
+                    i.pointer.primary_pressed()
+                        && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p))
+                });
+                if pressed_outside {
+                    dismissed = true;
+                }
+            }
+        }
+    }
+    let mut area = egui::Area::new(egui::Id::unique(key)).order(egui::Order::Foreground);
+    area = match anchor {
+        MenuAnchor::At(pos) => area.fixed_pos(pos),
+        MenuAnchor::Pivot(pivot, pos) => area.pivot(pivot).fixed_pos(pos),
+    };
+    let out = area.show(ctx, |ui| {
+        if phase < 0.999 {
+            ui.set_opacity(phase);
+        }
+        // The frame and the disabled scope each wrap the
+        // content's return in their own response, so the
+        // content value sits two inners down from the
+        // frame's response.
+        crate::theme::popup_frame(t).show(ui, |ui| ui.add_enabled_ui(!exiting, add)).inner.inner
+    });
+    menu_transform(ctx, egui::Id::unique(key), transform_origin, phase);
+    (out.inner, MenuPopup { rect: out.response.rect, dismissed })
 }
 
 #[cfg(test)]

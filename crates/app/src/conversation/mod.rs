@@ -145,172 +145,155 @@ impl App {
         // and unfollow as the destructive action.
         let is_channel = chat.kind == core::model::ChatKind::Channel;
         let channel_meta = if is_channel { self.channel_meta_for(chat.id) } else { None };
-        let mut close = false;
         let mut action: Option<&'static str> = None;
-
-        if !exiting {
-            egui::Area::new(egui::Id::unique("header_menu_catcher"))
-                .order(egui::Order::Foreground)
-                .fixed_pos(Pos2::ZERO)
-                .show(ctx, |ui| {
-                    let screen = ui.ctx().content_rect();
-                    if ui.allocate_rect(screen, Sense::click()).clicked() {
-                        close = true;
-                    }
-                });
-            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-                close = true;
-            }
-        }
         let screen = ctx.content_rect();
-        // Fade in while the menu's layer scales from 0.95 around
-        // the overflow button that opened it, on the house circ
-        // curve; the exit is the same motion, shorter, reversed.
-        egui::Area::new(egui::Id::unique("header_menu"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(Pos2::new(screen.right() - 252.0, 58.0))
-            .show(ctx, |ui| {
-                if menu_p < 0.999 {
-                    ui.set_opacity(menu_p);
-                }
-                let _menu_frame = crate::theme::popup_frame(t).show(ui, |ui| {
-                    ui.set_width(220.0);
-                    // The rows are the shared menu-item
-                    // components: one row anatomy
-                    // for every menu in the app, instead of
-                    // a hand-rolled painter here.
-                    let mut row = |ui: &mut egui::Ui,
-                                   icon: crate::icons::Icon,
-                                   label: &str,
-                                   key: &'static str| {
-                        if crate::widgets::menu_item_icon(ui, t, Some(icon), label, None).clicked()
-                            && !exiting
-                        {
-                            action = Some(key);
-                        }
-                    };
-                    // Every row in this menu is the neutral
-                    // row, Clear and Delete included: the
-                    // native menu paints all of its rows in
-                    // the primary text colour, so the danger
-                    // treatment stays in the info panels,
-                    // where native carries it.
-                    // Membership and order follow the native
-                    // menu (strict re-audit P1-9, the owner's
-                    // screenshot): Contact info, Select
-                    // messages, Mute notifications,
-                    // Disappearing messages, Add to favorites,
-                    // Clear chat, Delete chat.
-                    // Select messages is the one member not
-                    // drawn: this client has no message
-                    // multi-select mode for it to enter, so
-                    // the row is omitted instead of shown dead
-                    // (the named gap is recorded in the
-                    // re-audit fix report). Search is not a
-                    // row: it is the header's own icon. Close
-                    // chat, Send call link and New group call
-                    // are not members of this menu in the
-                    // reference and are gone.
-                    row(
-                        ui,
-                        crate::icons::Icon::Info,
-                        &crate::i18n::t("conversation.contact_info"),
-                        "profile",
-                    );
-                    if is_channel {
-                        let muted = channel_meta.as_ref().is_some_and(|m| m.muted);
-                        if muted {
-                            row(
-                                ui,
-                                crate::icons::Icon::Bell,
-                                &crate::i18n::t("channels.unmute"),
-                                "channelmute",
-                            );
-                        } else {
-                            row(
-                                ui,
-                                crate::icons::Icon::BellOff,
-                                &crate::i18n::t("channels.mute"),
-                                "channelmute",
-                            );
-                        }
-                    } else if chat.muted {
+        // The one menu popup shell draws the menu (anchored
+        // top-right under the overflow button, fading and
+        // scaling in from it on the house circ curve; the
+        // exit is the same motion, shorter, reversed) and
+        // reports Escape / outside-click dismissal; the rows
+        // below only record the pick. The shell sizes the
+        // menu to its content (A1-18), no fixed width.
+        let ((), shown) = crate::widgets::menu_popup(
+            ctx,
+            t,
+            "header_menu",
+            menu_p,
+            exiting,
+            crate::widgets::MenuAnchor::At(Pos2::new(screen.right() - 252.0, 58.0)),
+            Pos2::new(screen.right() - 24.0, 44.0),
+            crate::widgets::MenuDismiss::Catcher,
+            |ui| {
+                // The rows are the shared menu-item
+                // components: one row anatomy
+                // for every menu in the app, instead of
+                // a hand-rolled painter here.
+                let mut row = |ui: &mut egui::Ui,
+                               icon: crate::icons::Icon,
+                               label: &str,
+                               key: &'static str| {
+                    // No exit guard on the pick: the
+                    // shell draws the rows disabled
+                    // while the menu exits, so a row
+                    // cannot be clicked through it.
+                    if crate::widgets::menu_item_icon(ui, t, Some(icon), label, None).clicked() {
+                        action = Some(key);
+                    }
+                };
+                // Every row in this menu is the neutral
+                // row, Clear and Delete included: the
+                // native menu paints all of its rows in
+                // the primary text colour, so the danger
+                // treatment stays in the info panels,
+                // where native carries it.
+                // Membership and order follow the native
+                // menu (strict re-audit P1-9, the owner's
+                // screenshot): Contact info, Select
+                // messages, Mute notifications,
+                // Disappearing messages, Add to favorites,
+                // Clear chat, Delete chat.
+                // Select messages is the one member not
+                // drawn: this client has no message
+                // multi-select mode for it to enter, so
+                // the row is omitted instead of shown dead
+                // (the named gap is recorded in the
+                // re-audit fix report). Search is not a
+                // row: it is the header's own icon. Close
+                // chat, Send call link and New group call
+                // are not members of this menu in the
+                // reference and are gone.
+                row(
+                    ui,
+                    crate::icons::Icon::Info,
+                    &crate::i18n::t("conversation.contact_info"),
+                    "profile",
+                );
+                if is_channel {
+                    let muted = channel_meta.as_ref().is_some_and(|m| m.muted);
+                    if muted {
                         row(
                             ui,
                             crate::icons::Icon::Bell,
-                            &crate::i18n::t("conversation.unmute_notifications"),
-                            "mute",
+                            &crate::i18n::t("channels.unmute"),
+                            "channelmute",
                         );
                     } else {
                         row(
                             ui,
                             crate::icons::Icon::BellOff,
-                            &crate::i18n::t("conversation.mute_notifications"),
-                            "mute",
+                            &crate::i18n::t("channels.mute"),
+                            "channelmute",
                         );
                     }
-                    if !is_channel {
-                        row(
-                            ui,
-                            crate::icons::Icon::Timer,
-                            &crate::i18n::t("profile.disappearing"),
-                            "disappearing",
-                        );
-                        let fav_label = if chat.favorite {
-                            crate::i18n::t("conversation.remove_from_favorites")
-                        } else {
-                            crate::i18n::t("conversation.add_to_favorites")
-                        };
-                        row(ui, crate::icons::Icon::Heart, &fav_label, "favorite");
-                    }
-                    // The destructive rows are neutral here
-                    // too (see the row note above): Clear
-                    // carries the circled-minus glyph, Delete
-                    // the trash glyph, and a channel's
-                    // unfollow reads like every other row.
-                    if is_channel {
-                        // A channel's destructive action
-                        // is leaving it: unfollow, behind
-                        // the confirmation modal. The
-                        // owner cannot unfollow their own
-                        // channel, and a guest has nothing
-                        // to leave.
-                        if matches!(
-                            channel_meta.as_ref().map(|m| m.role),
-                            Some(
-                                backend::LiveChannelRole::Follower
-                                    | backend::LiveChannelRole::Admin
-                            )
-                        ) {
-                            row(
-                                ui,
-                                crate::icons::Icon::Delete,
-                                &crate::i18n::t("channels.unfollow"),
-                                "unfollow",
-                            );
-                        }
+                } else if chat.muted {
+                    row(
+                        ui,
+                        crate::icons::Icon::Bell,
+                        &crate::i18n::t("conversation.unmute_notifications"),
+                        "mute",
+                    );
+                } else {
+                    row(
+                        ui,
+                        crate::icons::Icon::BellOff,
+                        &crate::i18n::t("conversation.mute_notifications"),
+                        "mute",
+                    );
+                }
+                if !is_channel {
+                    row(
+                        ui,
+                        crate::icons::Icon::Timer,
+                        &crate::i18n::t("profile.disappearing"),
+                        "disappearing",
+                    );
+                    let fav_label = if chat.favorite {
+                        crate::i18n::t("conversation.remove_from_favorites")
                     } else {
-                        row(
-                            ui,
-                            crate::icons::Icon::RemoveCircleOutline,
-                            &crate::i18n::t("chat.clear_title"),
-                            "clear",
-                        );
+                        crate::i18n::t("conversation.add_to_favorites")
+                    };
+                    row(ui, crate::icons::Icon::Heart, &fav_label, "favorite");
+                }
+                // The destructive rows are neutral here
+                // too (see the row note above): Clear
+                // carries the circled-minus glyph, Delete
+                // the trash glyph, and a channel's
+                // unfollow reads like every other row.
+                if is_channel {
+                    // A channel's destructive action
+                    // is leaving it: unfollow, behind
+                    // the confirmation modal. The
+                    // owner cannot unfollow their own
+                    // channel, and a guest has nothing
+                    // to leave.
+                    if matches!(
+                        channel_meta.as_ref().map(|m| m.role),
+                        Some(backend::LiveChannelRole::Follower | backend::LiveChannelRole::Admin)
+                    ) {
                         row(
                             ui,
                             crate::icons::Icon::Delete,
-                            &crate::i18n::t("chat.delete_title"),
-                            "delete",
+                            &crate::i18n::t("channels.unfollow"),
+                            "unfollow",
                         );
                     }
-                });
-            });
-        crate::anim::menu_transform(
-            ctx,
-            egui::Id::unique("header_menu"),
-            Pos2::new(screen.right() - 24.0, 44.0),
-            menu_p,
+                } else {
+                    row(
+                        ui,
+                        crate::icons::Icon::RemoveCircleOutline,
+                        &crate::i18n::t("chat.clear_title"),
+                        "clear",
+                    );
+                    row(
+                        ui,
+                        crate::icons::Icon::Delete,
+                        &crate::i18n::t("chat.delete_title"),
+                        "delete",
+                    );
+                }
+            },
         );
+        let mut close = shown.dismissed;
         match action {
             Some("profile") => {
                 if is_channel {
