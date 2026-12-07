@@ -127,6 +127,21 @@ pub(super) fn try_apply_mute(app: &mut App, event: BackendEvent) -> Option<Backe
     None
 }
 
+/// Sends a picture picked on the channel create page to
+/// the new channel now that its JID has landed: creation
+/// itself carries no picture, so the pending bytes are set
+/// on the channel here (the community create's
+/// pending-picture pattern). A failure to set it answers
+/// through the ChannelPictureFailed notice, never here.
+pub(super) fn set_created_channel_picture(app: &mut App, jid: &str) {
+    if let Some(picture) = app.panels.pending_channel_create_picture.take() {
+        app.send_backend(BackendCommand::SetChannelPicture {
+            jid: jid.to_owned(),
+            image: Some(picture),
+        });
+    }
+}
+
 /// The channel fixture the follower-sample routing test
 /// paints the info dialog from: an owned channel with no
 /// invite code and no description.

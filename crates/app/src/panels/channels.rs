@@ -1170,11 +1170,7 @@ impl App {
                             );
                         }
                         None => {
-                            ui.painter().circle_filled(
-                                rect.center(),
-                                d * 0.5,
-                                rgb(t.bg_panel_alt),
-                            );
+                            ui.painter().circle_filled(rect.center(), d * 0.5, rgb(t.bg_panel_alt));
                             crate::icons::draw(
                                 ui.painter(),
                                 crate::icons::Icon::PhotoCamera,
@@ -1257,11 +1253,8 @@ impl App {
                 // event: the preview stays for a retry after
                 // a failure, so the bytes are cloned into
                 // the pending slot rather than taken.
-                self.panels.pending_channel_create_picture = self
-                    .panels
-                    .channel_create_picture
-                    .as_ref()
-                    .map(|(bytes, _)| bytes.clone());
+                self.panels.pending_channel_create_picture =
+                    self.panels.channel_create_picture.as_ref().map(|(bytes, _)| bytes.clone());
                 self.send_backend(BackendCommand::CreateChannel {
                     name,
                     description: self.panels.channel_create_desc.trim().to_owned(),
