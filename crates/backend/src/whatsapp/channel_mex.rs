@@ -151,10 +151,9 @@ fn directory_failure(error: &whatsapp_rust::MexError) -> (String, String) {
             "WhatsApp sent a reply that could not be read".to_owned(),
             format!("MEX payload parsing error: {message}"),
         ),
-        MexError::Json(inner) => (
-            "the request could not be completed".to_owned(),
-            format!("JSON error: {inner}"),
-        ),
+        MexError::Json(inner) => {
+            ("the request could not be completed".to_owned(), format!("JSON error: {inner}"))
+        }
         MexError::InvalidJid(_) => ("the address was not accepted".to_owned(), error.to_string()),
         _ => ("the request could not be completed".to_owned(), error.to_string()),
     }
@@ -216,14 +215,12 @@ fn iq_failure(iq: &whatsapp_rust::request::IqError) -> (String, String) {
     use whatsapp_rust::request::IqError;
     let detail = iq.to_string();
     match iq {
-        IqError::Timeout => (
-            "it took too long; check the connection and try again".to_owned(),
-            detail,
-        ),
-        IqError::NotConnected | IqError::Socket(_) | IqError::Disconnected(_) => (
-            "the connection had a problem; check the internet and try again".to_owned(),
-            detail,
-        ),
+        IqError::Timeout => {
+            ("it took too long; check the connection and try again".to_owned(), detail)
+        }
+        IqError::NotConnected | IqError::Socket(_) | IqError::Disconnected(_) => {
+            ("the connection had a problem; check the internet and try again".to_owned(), detail)
+        }
         IqError::ServerError { code, .. } => (server_error_reason(*code).to_owned(), detail),
         _ => ("the request could not be completed".to_owned(), detail),
     }
@@ -280,10 +277,9 @@ pub(super) async fn fetch_channel_directory(client: &whatsapp_rust::Client, even
         None => {
             let (reason, detail) = match response.fatal_error() {
                 Some(fatal) => graphql_failure(fatal.error_code().unwrap_or(500), &fatal.message),
-                None => (
-                    "the server sent no answer".to_owned(),
-                    "the server sent no answer".to_owned(),
-                ),
+                None => {
+                    ("the server sent no answer".to_owned(), "the server sent no answer".to_owned())
+                }
             };
             fail(reason, detail);
         }
@@ -392,8 +388,7 @@ mod tests {
     fn a_dropped_connection_says_the_connection_had_a_problem() {
         use whatsapp_rust::request::IqError;
         use whatsapp_rust::MexError;
-        let (reason, detail) =
-            super::directory_failure(&MexError::Request(IqError::NotConnected));
+        let (reason, detail) = super::directory_failure(&MexError::Request(IqError::NotConnected));
         assert_eq!(reason, "the connection had a problem; check the internet and try again");
         assert!(detail.contains("not connected"), "{detail}");
     }
@@ -404,14 +399,8 @@ mod tests {
             super::server_error_reason(429),
             "WhatsApp is rate limiting this account; wait a while and try again"
         );
-        assert_eq!(
-            super::server_error_reason(401),
-            "WhatsApp refused it for this account"
-        );
-        assert_eq!(
-            super::server_error_reason(500),
-            "WhatsApp refused the directory request"
-        );
+        assert_eq!(super::server_error_reason(401), "WhatsApp refused it for this account");
+        assert_eq!(super::server_error_reason(500), "WhatsApp refused the directory request");
     }
 
     /// The owner's exact 0.4.6 shape: a fatal GraphQL error
@@ -457,10 +446,7 @@ mod tests {
     #[test]
     fn a_graphql_rate_limit_message_says_rate_limiting() {
         let (reason, _) = super::graphql_failure(500, "too many requests from this account");
-        assert_eq!(
-            reason,
-            "WhatsApp is rate limiting this account; wait a while and try again"
-        );
+        assert_eq!(reason, "WhatsApp is rate limiting this account; wait a while and try again");
     }
 
     #[test]

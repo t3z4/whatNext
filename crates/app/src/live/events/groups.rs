@@ -13,12 +13,11 @@ pub(super) mod channel_admin;
 /// older backend's wording still names the failure instead
 /// of rendering a hollow sentence.
 fn directory_failure_notice(message: &str) -> String {
-    let reason = message
-        .strip_prefix("Loading the channel directory failed: ")
-        .unwrap_or(message)
-        .trim();
+    let reason =
+        message.strip_prefix("Loading the channel directory failed: ").unwrap_or(message).trim();
     if reason.is_empty() {
-        return "Could not load the recommended channels. Open the Channels tab again to retry.".to_owned();
+        return "Could not load the recommended channels. Open the Channels tab again to retry."
+            .to_owned();
     }
     let reason = match reason.chars().next() {
         Some(first) => first.to_uppercase().collect::<String>() + &reason[first.len_utf8()..],
