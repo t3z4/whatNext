@@ -116,7 +116,8 @@ fn field_of_tag(tag: u8) -> Option<OwnBusinessField> {
 /// Which field's inline editor is open, if any.
 fn editing_field(ui: &egui::Ui) -> Option<OwnBusinessField> {
     field_of_tag(
-        ui.data_mut(|d| d.get_persisted::<u8>(egui::Id::unique("own_business_editing"))).unwrap_or(0),
+        ui.data_mut(|d| d.get_persisted::<u8>(egui::Id::unique("own_business_editing")))
+            .unwrap_or(0),
     )
 }
 
