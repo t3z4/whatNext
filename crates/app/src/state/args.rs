@@ -2,11 +2,11 @@
 
 use super::*;
 
-/// The QA treatment overrides: hidden flags
-/// that restamp the surface-vitality treatment for one run so
-/// candidate captures can sweep emboss strength, ladder
-/// separation, and neutral warmth. All unset is the shipped
-/// treatment.
+/// The QA treatment overrides: hidden flags kept for
+/// capture-script compatibility. Since wave 0.6.0 (RIF-227)
+/// the shipped treatment is flat and every override resolves
+/// to it, so the flags parse as before but can no longer
+/// raise a surface, widen the ladder, or tint the neutrals.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct TreatmentOverride {
     /// QA hook (--emboss off|subtle|light|medium).
@@ -18,20 +18,12 @@ pub(crate) struct TreatmentOverride {
 }
 
 impl TreatmentOverride {
-    /// The effective treatment for a scheme: the shipped
-    /// treatment with this run's overrides applied.
+    /// The effective treatment for a scheme: always the flat
+    /// shipped treatment (RIF-227). The parsed overrides are
+    /// intentionally unused.
     fn effective(self, dark: bool) -> core::theme::Treatment {
-        let mut treatment = core::theme::Treatment::for_scheme(dark);
-        if let Some(strength) = self.emboss {
-            treatment = treatment.with_strength(strength, dark);
-        }
-        if let Some(ladder_x100) = self.ladder_x100 {
-            treatment.ladder_separation_x100 = ladder_x100;
-        }
-        if let Some(warmth) = self.warmth {
-            treatment.warmth = warmth;
-        }
-        treatment
+        let _ = (self.emboss, self.ladder_x100, self.warmth);
+        core::theme::Treatment::for_scheme(dark)
     }
 }
 
@@ -64,6 +56,10 @@ pub(crate) struct Args {
     /// QA hook (--community-scroll <px>): vertical scroll offset
     /// for the community home (screenshots of its lower sections).
     pub(crate) community_scroll: f32,
+    /// QA hook (--new-chat-scroll <px>): vertical scroll offset
+    /// for the new-chat picker's contact list (screenshots of the
+    /// list at a scrolled position).
+    pub(crate) new_chat_scroll: f32,
     pub(crate) pair_code: bool,
     /// QA hook (--country-picker): open the connect form's
     /// country picker (screenshots).
@@ -85,9 +81,6 @@ pub(crate) struct Args {
     /// QA hook (--gallery media|links|docs): open the profile
     /// dock on a gallery section (screenshots).
     pub(crate) gallery: Option<String>,
-    /// QA hooks (--media-hub, --media-hub-search, --media-hub-select):
-    /// open the global media hub overlay (0 closed, 1 open, 2 search, 3 select).
-    pub(crate) media_hub_state: u8,
     /// QA hook (--disappearing): open the profile dock on the
     /// disappearing-messages panel (screenshots).
     pub(crate) disappearing: bool,
@@ -119,6 +112,9 @@ pub(crate) struct Args {
     pub(crate) select_chat: Option<u64>,
     pub(crate) scroll_to: Option<usize>,
     pub(crate) picker: Option<String>,
+    /// QA hook (--sticker-pack): open the sticker pack view on
+    /// the first local pack (screenshots).
+    pub(crate) sticker_pack: bool,
     pub(crate) profile: bool,
     /// QA hook (--verify): open the profile dock on the
     /// verify-security-code panel (screenshots).
@@ -143,6 +139,9 @@ pub(crate) struct Args {
     /// on the open conversation's last own message
     /// (screenshots).
     pub(crate) message_info: bool,
+    /// QA hook (--viewer-photo): open the media viewer on the
+    /// open conversation's first regular photo (screenshots).
+    pub(crate) viewer_photo: bool,
     /// QA hook (--community <id>): open this community's home, so
     /// a screenshot can show it without clicking through.
     pub(crate) community: Option<u64>,
@@ -163,6 +162,38 @@ pub(crate) struct Args {
     /// resolution dispatched, so the preview state is captured
     /// once the fake backend answers (screenshots).
     pub(crate) calls_join_link_preview: bool,
+    /// QA hook (--call-link-create): open the Calls panel's
+    /// Create call link dialog (screenshots).
+    pub(crate) call_link_create: bool,
+    /// QA hook (--poll-builder): open the poll builder over
+    /// the selected chat with a seeded draft (screenshots).
+    pub(crate) poll_builder: bool,
+    /// QA hook (--event-builder): open the event builder over
+    /// the selected chat with a seeded draft (screenshots).
+    pub(crate) event_builder: bool,
+    /// QA hook (--location-dialog): open the location dialog
+    /// over the selected chat with a seeded draft
+    /// (screenshots).
+    pub(crate) location_dialog: bool,
+    /// QA hook (--forward-picker): open the forward picker
+    /// over the selected chat's first message (screenshots).
+    pub(crate) forward_picker: bool,
+    /// QA hook (--menu-choice): open the delete-forms choice
+    /// sheet over the selected chat's first message
+    /// (screenshots).
+    pub(crate) menu_choice: bool,
+    /// QA hook (--join-group): open the join-group-via-link
+    /// dialog (screenshots).
+    pub(crate) join_group: bool,
+    /// QA hook (--contact-picker): open the contact-share
+    /// picker over the selected chat (screenshots).
+    pub(crate) contact_picker: bool,
+    /// QA hook (--channel-info): open the channel info dialog
+    /// on the first channel chat (screenshots).
+    pub(crate) channel_info: bool,
+    /// QA hook (--channel-poll): open the channel poll
+    /// composer on the first channel chat (screenshots).
+    pub(crate) channel_poll: bool,
     /// QA hook (--lock-prompt): open the locked-folder code
     /// prompt over the chat list (screenshots).
     pub(crate) lock_prompt: bool,
@@ -190,7 +221,17 @@ pub(crate) struct Args {
     /// QA hook (--privacy-page <key>): open Settings >
     /// Privacy on one of its sub-pages (screenshots).
     pub(crate) privacy_page: Option<&'static str>,
-    /// QA hook (--new-chat): open the unified new-chat popup
+    /// QA hook (--status-privacy-page <mode>): open the
+    /// Status panel's Status privacy page with the named
+    /// audience mode seeded (screenshots).
+    pub(crate) status_privacy_page: Option<&'static str>,
+    /// QA hook (--status-viewer): seed a two-item demo
+    /// status run and open the viewer on it (screenshots).
+    pub(crate) status_viewer: bool,
+    /// QA hook (--status-privacy-picker <mode>): open the
+    /// Status privacy page's contact picker for the named
+    /// list audience (screenshots).
+    pub(crate) status_privacy_picker: Option<&'static str>,    /// QA hook (--new-chat): open the unified new-chat popup
     /// on its contact picker step (screenshots).
     pub(crate) new_chat_open: bool,
     /// QA hook (--new-contact): open the unified new-chat
@@ -216,6 +257,10 @@ pub(crate) struct Args {
     /// is the destructive variant, report the accent one,
     /// clear carries the keep-starred checkbox).
     pub(crate) confirm: Option<&'static str>,
+    /// QA hook (--delete-forms): park the DeleteForms choice
+    /// dialog over the selected chat's first own message at
+    /// startup (screenshots of the delete choice sheet).
+    pub(crate) delete_forms: bool,
     /// QA hook (--empty-communities): report no communities
     /// at all (screenshots of the Communities empty state).
     pub(crate) empty_communities: bool,
@@ -259,6 +304,7 @@ impl Args {
             settings_search: None,
             scroll_top: false,
             community_scroll: 0.0,
+            new_chat_scroll: 0.0,
             pair_code: false,
             country_picker: false,
             pair_form: false,
@@ -267,7 +313,6 @@ impl Args {
             search: None,
             chat_search: None,
             gallery: None,
-            media_hub_state: 0,
             disappearing: false,
             catalog: false,
             own_business_editor: false,
@@ -284,6 +329,7 @@ impl Args {
             select_chat: None,
             scroll_to: None,
             picker: None,
+            sticker_pack: false,
             profile: false,
             verify: false,
             dock_starred: false,
@@ -293,12 +339,23 @@ impl Args {
             list_menu: false,
             reaction_picker: false,
             message_info: false,
+            viewer_photo: false,
             community: None,
             create_community: false,
             calls_missed: false,
             calls_picker: false,
             calls_join_link: false,
             calls_join_link_preview: false,
+            call_link_create: false,
+            poll_builder: false,
+            event_builder: false,
+            location_dialog: false,
+            forward_picker: false,
+            menu_choice: false,
+            join_group: false,
+            contact_picker: false,
+            channel_info: false,
+            channel_poll: false,
             lock_prompt: false,
             lock_create: false,
             lock_create_mismatch: false,
@@ -307,12 +364,15 @@ impl Args {
             help_page: false,
             help_sub: None,
             privacy_page: None,
-            new_chat_open: false,
+            status_privacy_page: None,
+            status_viewer: false,
+            status_privacy_picker: None,            new_chat_open: false,
             new_contact_form: false,
             new_group: false,
             new_group_info: false,
             error_notice: false,
             info_notice: false,
+            delete_forms: false,
             confirm: None,
             empty_communities: false,
             deep_link: None,
@@ -393,6 +453,16 @@ impl Args {
                 }
                 "--calls-join-link" => args.calls_join_link = true,
                 "--calls-join-link-preview" => args.calls_join_link_preview = true,
+                "--call-link-create" => args.call_link_create = true,
+                "--poll-builder" => args.poll_builder = true,
+                "--event-builder" => args.event_builder = true,
+                "--location-dialog" => args.location_dialog = true,
+                "--forward-picker" => args.forward_picker = true,
+                "--menu-choice" => args.menu_choice = true,
+                "--join-group" => args.join_group = true,
+                "--contact-picker" => args.contact_picker = true,
+                "--channel-info" => args.channel_info = true,
+                "--channel-poll" => args.channel_poll = true,
                 "--lock-prompt" => args.lock_prompt = true,
                 "--lock-create" => args.lock_create = true,
                 "--lock-create-mismatch" => args.lock_create_mismatch = true,
@@ -429,7 +499,37 @@ impl Args {
                         };
                     }
                 }
-                "--new-chat" => {
+                "--status-privacy-page" => {
+                    // QA hook: open the Status panel's Status
+                    // privacy page with the named audience
+                    // mode seeded (screenshots). Unknown keys
+                    // are ignored, like every QA hook.
+                    if let Some(v) = argv.get(i + 1) {
+                        args.status_privacy_page = match v.as_str() {
+                            "contacts" => Some("contacts"),
+                            "except" => Some("except"),
+                            "share_with" => Some("share_with"),
+                            "close_friends" => Some("close_friends"),
+                            _ => None,
+                        };
+                    }
+                }
+                "--status-viewer" => {
+                    args.status_viewer = true;
+                }
+                "--status-privacy-picker" => {
+                    // QA hook: open the Status privacy page's
+                    // contact picker for the named list
+                    // audience (screenshots).
+                    if let Some(v) = argv.get(i + 1) {
+                        args.status_privacy_picker = match v.as_str() {
+                            "except" => Some("except"),
+                            "share_with" => Some("share_with"),
+                            "close_friends" => Some("close_friends"),
+                            _ => None,
+                        };
+                    }
+                }                "--new-chat" => {
                     args.new_chat_open = true;
                 }
                 "--new-contact" => {
@@ -446,6 +546,9 @@ impl Args {
                 }
                 "--info-notice" => {
                     args.info_notice = true;
+                }
+                "--delete-forms" => {
+                    args.delete_forms = true;
                 }
                 "--confirm" => {
                     if let Some(v) = argv.get(i + 1) {
@@ -484,6 +587,15 @@ impl Args {
                         i += 1;
                     }
                 }
+                "--new-chat-scroll" => {
+                    // QA hook: open the new-chat picker with its
+                    // list scrolled (screenshots of the list at a
+                    // scrolled position).
+                    if let Some(v) = argv.get(i + 1) {
+                        args.new_chat_scroll = v.parse().unwrap_or(0.0);
+                        i += 1;
+                    }
+                }
                 "--settings-search" => {
                     // Seed the Settings search field (screenshots).
                     if let Some(v) = argv.get(i + 1) {
@@ -515,9 +627,6 @@ impl Args {
                         i += 1;
                     }
                 }
-                "--media-hub" => args.media_hub_state = 1,
-                "--media-hub-search" => args.media_hub_state = 2,
-                "--media-hub-select" => args.media_hub_state = 3,
                 "--stage" => {
                     // Stage a file in the selected chat's
                     // composer (screenshots).
@@ -614,6 +723,9 @@ impl Args {
                 "--message-info" => {
                     args.message_info = true;
                 }
+                "--viewer-photo" => {
+                    args.viewer_photo = true;
+                }
                 "--disappearing" => {
                     args.disappearing = true;
                     args.profile = true;
@@ -624,6 +736,9 @@ impl Args {
                         args.picker = Some(v.clone());
                         i += 1;
                     }
+                }
+                "--sticker-pack" => {
+                    args.sticker_pack = true;
                 }
                 "--debug" => {
                     // Opt-in debug mode: banner + inspector +

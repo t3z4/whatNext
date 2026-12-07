@@ -44,15 +44,13 @@ pub(super) fn baseline_own_profile() -> OwnProfile {
 /// The fake's scripted About for one contact: the scripted
 /// direct-chat partners carry an About; anyone else answers
 /// empty, the same shape as a real contact with none set.
-/// The two easter-egg partners carry their own.
+/// The two friend-DM partners carry their own.
 fn scripted_about(ctx: &FakeCtx<'_>, chat_jid: &str) -> String {
     let known_dm = ctx.chat_state.get(chat_jid).is_some_and(|c| c.kind == LiveChatKind::Dm);
-    if chat_jid == FAKE_DEXTER_JID {
-        "Blood spatter analyst, Miami Metro PD. \
-         Out on the water most weekends."
-            .to_owned()
-    } else if chat_jid == FAKE_MALVO_JID {
-        "I help people with problems. Risk, insurance, that sort of thing.".to_owned()
+    if chat_jid == FAKE_LIAM_JID {
+        "Out on the water most weekends. Home for Christmas.".to_owned()
+    } else if chat_jid == FAKE_ETHAN_JID {
+        "Back in town for the holidays.".to_owned()
     } else if known_dm {
         "Available (test contact)".to_owned()
     } else {
@@ -171,11 +169,16 @@ pub(super) fn try_handle_profile(
                 }
                 return Ok(ArmFlow::Continue);
             }
-            // The demo world has pictures for everyone;
-            // the deterministic test world has none, so
-            // tests see the honest negative path.
+            // The demo world has a picture for everyone, and
+            // that picture is the native default avatar: the
+            // deterministic disc carrying the person
+            // silhouette, never the bare disc the fixture
+            // used to serve (a bare colored circle reads as
+            // a broken placeholder). The deterministic test
+            // world has none, so tests see the honest
+            // negative path.
             if ctx.demo_script {
-                let bytes = fixture_png(&jid);
+                let bytes = default_avatar_png(&jid);
                 ctx.events.emit(BackendEvent::AvatarBytes {
                     jid,
                     picture_id: Some("fake-picture".to_owned()),

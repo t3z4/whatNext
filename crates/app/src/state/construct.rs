@@ -85,15 +85,11 @@ impl App {
                 treatment_override: args.treatment_override,
                 link_previews: true,
                 link_previews_synced: None,
-                motion: crate::motion::MotionSetting::Full,
                 notify_snapshot: None,
             },
             shell: ShellState {
                 screen: args.screen,
                 theme_choice: args.theme,
-                theme_fade_from: None,
-                theme_fade_target: None,
-                theme_fade_start: None,
                 tokens: resolve_tokens(
                     args.theme.resolve(true) == ThemeId::Dark,
                     args.saturation,
@@ -132,16 +128,11 @@ impl App {
                 clear_keep_starred: false,
                 anim: AnimState {
                     picker: None,
-                    chat_fade: None,
-                    send_pulse: None,
                     picker_was_open: false,
                     picker_tab_was: String::new(),
                     picker_closing: false,
-                    chat_fade_pending: false,
                     started: 0,
                     viewer_reveal: None,
-                    screen_fade: None,
-                    screen_key: None,
                     settings_fade: None,
                     settings_key: None,
                     panel_slide: None,
@@ -201,7 +192,9 @@ impl App {
                 filter_memo: std::cell::RefCell::new(None),
                 header_menu_open: args.header_menu,
                 labels_menu_open: args.labels_menu,
+                qa_row_menu: args.row_menu,
                 qa_list_menu: args.list_menu,
+                row_menu: None,
             },
             conversation: ConversationState {
                 conversation,
@@ -281,6 +274,8 @@ impl App {
                     ),
                     synced_sticker_fetching: std::collections::HashSet::new(),
                     synced_sticker_failed: std::collections::HashSet::new(),
+                    sticker_pack_view: None,
+                    sticker_pack_arg: args.sticker_pack,
                 },
                 message_info_id: None,
                 reaction_picker_id: None,
@@ -306,7 +301,6 @@ impl App {
                 selection_chat: None,
                 selection_drag: false,
                 forward_from: None,
-                forward_source_chat: None,
                 typing_sent_for: None,
                 recording_sent_for: None,
             },
@@ -339,6 +333,7 @@ impl App {
                     clock_anchor: None,
                 },
                 qa_community_scroll: args.community_scroll,
+                qa_new_chat_scroll: args.new_chat_scroll,
                 groups: GroupsState {
                     live_members: std::collections::HashMap::new(),
                     own_admin: std::collections::HashMap::new(),
@@ -399,7 +394,6 @@ impl App {
                 community_home_from_overview: false,
                 global_search: GlobalSearch::default(),
                 gallery_section: None,
-                media_hub: MediaHubState::default(),
                 community_origin: None,
                 channel_find_page_open: false,
                 channel_find_query: String::new(),
@@ -421,7 +415,6 @@ impl App {
                 channel_edit_seed_name: String::new(),
                 channel_edit_seed_desc: String::new(),
                 channel_admin_target: String::new(),
-                channel_info_for: None,
                 channel_poll_for: None,
                 channel_poll_question: String::new(),
                 channel_poll_options: vec![String::new(), String::new()],
@@ -456,7 +449,7 @@ impl App {
                 dial: CallDialState::default(),
                 active: None,
                 pending_incoming: None,
-                link_create_open: false,
+                link_create_open: args.call_link_create,
                 link_create_video: true,
                 link_created: None,
                 link_join_open: args.calls_join_link || args.calls_join_link_preview,
@@ -534,8 +527,6 @@ impl App {
                 lock_form_error: None,
                 synced_sticker_favorites: std::collections::HashSet::new(),
                 synced_recent_sticker_removals: std::collections::HashMap::new(),
-                zip_gather: None,
-                zip_export_rx: None,
                 session_communities: Vec::new(),
                 participating_communities: Vec::new(),
                 participating_loaded: false,
@@ -550,7 +541,6 @@ impl App {
                 pending_notifications: Vec::new(),
                 event_queue: std::collections::VecDeque::new(),
                 event_batch: crate::live::EventBatch::default(),
-                export_rx: None,
             },
             services: Services {
                 egui_ctx: Some(egui_ctx.clone()),
@@ -659,6 +649,40 @@ impl App {
             // state once the backend's answer lands.
             app.start_call_link_preview();
         }
+        if args.status_viewer && !app.session.live_mode {
+            // QA hook: seed a two-item demo run from one
+            // author and open the viewer on its first item,
+            // so screenshots can reach the viewer without
+            // clicking through the panel. Demo mode only:
+            // the seeded statuses are rig fixtures and never
+            // enter a live session.
+            let now = now_unix() as i64;
+            for (id, body, ago) in [
+                ("qa-status-1", "First seeded status", 900),
+                ("qa-status-2", "Second seeded status", 300),
+            ] {
+                app.apply_status_received(backend::LiveStatus {
+                    id: id.to_owned(),
+                    author_jid: "628111@s.whatsapp.net".to_owned(),
+                    author_name: Some("Sarah".to_owned()),
+                    body: body.to_owned(),
+                    timestamp: now - ago,
+                    from_me: false,
+                    kind: backend::LiveMessageKind::Text,
+                    background_argb: Some(0xFF00_A884),
+                    reactions: Vec::new(),
+                    my_reaction: None,
+                    photo_ref: None,
+                    photo_thumbnail: None,
+                    video_ref: None,
+                    video_thumbnail: None,
+                    poster_ref: None,
+                    video_width: None,
+                    video_height: None,
+                });
+            }
+            app.open_status_viewer(Some("628111@s.whatsapp.net".to_owned()), false, 0);
+        }
         if let Some(id) = args.select_chat {
             // The demo announcement chat can be selected directly (screenshots,
             // debugging): it takes the detached slot, never a chat-list place.
@@ -707,6 +731,107 @@ impl App {
                 });
             }
         }
+        if args.delete_forms {
+            // QA hook: park the DeleteForms choice dialog over
+            // the selected chat's first own message, so the rig
+            // can capture the delete choice sheet (both forms,
+            // only the everyone form danger-styled) without
+            // clicking through the bubble menu.
+            let chat_id = app.chatlist.selected_chat;
+            if let Some(msg) =
+                app.conversation.conversation.iter().find(|m| m.sender.is_none()).map(|m| m.id)
+            {
+                app.conversation.menu_choice = Some(crate::state::MenuChoice::DeleteForms {
+                    msg_id: msg,
+                    chat_id,
+                    everyone: true,
+                    for_me: true,
+                });
+            }
+        }
+        if args.poll_builder || args.event_builder || args.location_dialog {
+            // QA hooks: open the composer builders over the
+            // selected chat with seeded drafts, so the rig can
+            // capture the dialog shells without clicking
+            // through the attach menu.
+            if args.poll_builder {
+                app.conversation.composer.poll_draft = Some(crate::state::PollDraft {
+                    question: "Lunch?".to_owned(),
+                    options: vec!["Yes".to_owned(), "No".to_owned()],
+                    multiple: false,
+                    quiz: false,
+                    correct: None,
+                });
+            }
+            if args.event_builder {
+                app.conversation.composer.event_draft = Some(crate::state::EventDraft {
+                    name: "Team sync".to_owned(),
+                    description: String::new(),
+                    date: "2026-12-12".to_owned(),
+                    start_time: "10:00".to_owned(),
+                    end_time: String::new(),
+                    location: String::new(),
+                    link: String::new(),
+                    scheduled_call: false,
+                    extra_guests: false,
+                    error: None,
+                });
+            }
+            if args.location_dialog {
+                app.conversation.composer.location_draft = Some(crate::state::LocationDraft {
+                    name: "Office".to_owned(),
+                    latitude: "0".to_owned(),
+                    longitude: "0".to_owned(),
+                });
+            }
+        }
+        if args.forward_picker || args.menu_choice {
+            // QA hooks: open the forward picker / the
+            // delete-forms sheet over the open conversation's
+            // first message.
+            if let Some(msg) = app.conversation.conversation.first() {
+                let msg_id = msg.id;
+                if args.forward_picker {
+                    app.conversation.forward_from = Some(msg_id);
+                }
+                if args.menu_choice {
+                    app.conversation.menu_choice = Some(crate::state::MenuChoice::DeleteForms {
+                        msg_id,
+                        chat_id: app.chatlist.selected_chat,
+                        everyone: true,
+                        for_me: true,
+                    });
+                }
+            }
+        }
+        if args.join_group {
+            // QA hook: open the join-group-via-link dialog.
+            app.panels.groups.join_link_open = true;
+        }
+        if args.contact_picker {
+            // QA hook: open the contact-share picker.
+            app.panels.contact_picker_open = true;
+        }
+        if args.channel_info || args.channel_poll {
+            // QA hooks: open the channel surfaces on the first
+            // channel chat in the list. The id is copied out
+            // first: opening the info surface borrows the app
+            // mutably, which the live chat borrow would forbid.
+            let channel_id = app
+                .chatlist
+                .chats
+                .iter()
+                .find(|c| c.kind == core::model::ChatKind::Channel)
+                .map(|c| c.id);
+            if let Some(chat_id) = channel_id {
+                if args.channel_info {
+                    app.open_channel_info(chat_id);
+                }
+                if args.channel_poll {
+                    app.panels.channel_poll_for = Some(chat_id);
+                }
+            }
+        }
         if let Some(query) = &args.search {
             // QA hook: seed the chat list's search field.
             app.chatlist.search = query.clone();
@@ -739,6 +864,28 @@ impl App {
                 app.open_message_info(id);
             }
         }
+        if args.viewer_photo {
+            // QA hook: open the media viewer on the open
+            // conversation's first regular photo (the rig
+            // cannot click a bubble's media); a view-once
+            // photo is the fallback so the hook still opens
+            // the viewer in a chat that carries only one.
+            let photo = app
+                .conversation
+                .conversation
+                .iter()
+                .find(|m| {
+                    matches!(&m.kind, core::model::MessageKind::Image { view_once: false, .. })
+                })
+                .or_else(|| {
+                    app.conversation.conversation.iter().find(|m| {
+                        matches!(&m.kind, core::model::MessageKind::Image { .. })
+                    })
+                });
+            if let Some(msg) = photo {
+                app.media.viewing_photo = Some(msg.id);
+            }
+        }
         if args.catalog {
             // QA hook: stage the business catalog open in the
             // profile dock (performed on its first draw).
@@ -759,7 +906,6 @@ impl App {
             });
             app.panels.profile_open = true;
         }
-        app.apply_media_hub_args(args.media_hub_state);
         if args.help_page {
             // QA hook: open Settings on the Help and feedback
             // page, the state the panel row's click produces.
@@ -992,9 +1138,6 @@ impl App {
     /// `note_read_engagement`. The `mark_selected_chat_read` call
     /// below is gate-safe: without engagement it sends nothing.
     pub(crate) fn select_chat_now(&mut self, id: u64) {
-        // The switch fade is armed here; the conversation draw
-        // starts it on the next frame (it owns the egui clock).
-        self.shell.anim.chat_fade_pending = true;
         // Selecting a chat opens it: in the single-pane layout
         // this is what brings the conversation on screen over
         // the list (the two-pane layout ignores the flag).
@@ -1126,53 +1269,12 @@ impl App {
     }
 
     pub(crate) fn apply_theme_choice(&mut self, ctx: &egui::Context) {
-        let target = self.base_tokens();
-        // The change crossfades over the canonical theme span
-        // (design standard): the shell blends tokens from the
-        // current set to the target across frames. Motion Off
-        // snaps, as it does for every animation.
-        if self.settings.motion == crate::motion::MotionSetting::Off {
-            self.shell.tokens = target;
-            self.shell.theme_fade_from = None;
-            self.shell.theme_fade_target = None;
-            self.shell.theme_fade_start = None;
-        } else {
-            self.shell.theme_fade_from = Some(self.shell.tokens);
-            self.shell.theme_fade_target = Some(target);
-            self.shell.theme_fade_start = Some(std::time::Instant::now());
-            ctx.request_repaint();
-        }
+        // Theme changes apply instantly, like native (RIF-174):
+        // the 450 ms crossfade and the Motion setting that gated
+        // it are both removed, so the new scheme is the token set
+        // from this frame on.
+        self.shell.tokens = self.base_tokens();
         apply_visuals(ctx, self.shell.tokens);
-    }
-
-    /// Advances the theme crossfade by one frame, called from
-    /// the shell before anything paints. Returns nothing; at
-    /// rest it is a no-op.
-    pub(crate) fn step_theme_fade(&mut self, ctx: &egui::Context) {
-        let (Some(from), Some(target), Some(start)) =
-            (self.shell.theme_fade_from, self.shell.theme_fade_target, self.shell.theme_fade_start)
-        else {
-            return;
-        };
-        // The span runs through the motion setting, so Reduced
-        // shortens the crossfade and Off finishes it at once,
-        // like every other duration in the app.
-        let span = self.settings.motion.duration(crate::motion::dur::THEME) / 1000.0;
-        let p = if span <= 0.0 {
-            1.0
-        } else {
-            (start.elapsed().as_secs_f64() / span).clamp(0.0, 1.0) as f32
-        };
-        if p >= 1.0 {
-            self.shell.tokens = target;
-            self.shell.theme_fade_from = None;
-            self.shell.theme_fade_target = None;
-            self.shell.theme_fade_start = None;
-        } else {
-            self.shell.tokens =
-                from.blend(&target, crate::motion::ease_out_cubic(f64::from(p)) as f32);
-            ctx.request_repaint();
-        }
     }
 
     pub(crate) fn selected(&self) -> &Chat {

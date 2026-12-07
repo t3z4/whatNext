@@ -7,6 +7,7 @@
 
 mod channel_confirm;
 mod contact_confirm;
+mod cross_chat;
 pub(crate) mod emoji;
 mod event;
 pub(crate) mod group_create;
@@ -15,6 +16,7 @@ mod interactive;
 mod menus;
 mod pickers;
 mod poll;
+mod sticker_pack;
 
 use backend::BackendCommand;
 use core::model::{Message, MessageKind};
@@ -371,21 +373,6 @@ impl App {
                 }
             }
         }
-    }
-
-    /// Parks a message deletion in the house confirmation
-    /// modal: the context menu's single-form delete rows ask
-    /// here, and only the modal's confirm button performs the
-    /// deletion, so the click that asked can never be the
-    /// click that fires it. (The both-forms case never lands
-    /// here: its choice dialog performs the picked form
-    /// itself, like the official client's delete dialog.)
-    pub(crate) fn request_delete_message(&mut self, msg_id: u64, everyone: bool) {
-        self.shell.ui_confirm = Some(if everyone {
-            UiConfirm::DeleteMessageEveryone { msg_id }
-        } else {
-            UiConfirm::DeleteMessageForMe { msg_id }
-        });
     }
 
     /// Deletes one of my messages for everyone (local state +
@@ -767,7 +754,6 @@ impl App {
     /// pair of pages inside the new-chat panel, so it renders
     /// with no conversation open too.)
     pub(crate) fn draw_conversation_popups(&mut self, ctx: &egui::Context) {
-        self.draw_channel_info_dialog(ctx);
         self.draw_channel_poll_composer(ctx);
         self.draw_join_group_dialog(ctx);
         self.draw_ui_confirm(ctx);
@@ -776,6 +762,7 @@ impl App {
         self.draw_forward_picker(ctx);
         self.draw_reaction_picker(ctx);
         self.draw_message_info(ctx);
+        self.draw_sticker_pack_view(ctx);
         self.draw_rich_menu(ctx);
         self.draw_poll_builder(ctx);
         self.draw_event_builder(ctx);
@@ -785,31 +772,39 @@ impl App {
     }
 
     /// The attach-menu location form: place name plus editable
-    /// coordinates, centered like the poll builder it sits next to.
+    /// coordinates, on the shared dialog shell (tinted scrim,
+    /// dialog frame, dialog title and action row) like every
+    /// centered dialog.
     fn draw_location_dialog(&mut self, ctx: &egui::Context) {
         let open = self.conversation.composer.location_draft.is_some();
-        let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open, self.settings.motion)
+        let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open)
         else {
             return;
         };
         let t = self.shell.tokens;
+        if open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.conversation.composer.location_draft = None;
+        }
+        if crate::widgets::dialog_backdrop(ctx, "location_dialog", t, p) && open {
+            self.conversation.composer.location_draft = None;
+        }
+        let mut cancel = false;
+        let mut send = false;
         egui::Area::new(egui::Id::unique("location_dialog"))
-            .anchor(Align2::CENTER_CENTER, Vec2::new(0.0, -40.0))
+            .pivot(Align2::CENTER_CENTER)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                show_popup(self.popup_frame(), t, ui, |ui| {
-                    ui.set_width(280.0);
+                show_popup(self.dialog_frame(), t, ui, |ui| {
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
                     let Some(draft) = self.conversation.composer.location_draft.as_mut() else {
                         return;
                     };
-                    ui.label(
-                        RichText::new(crate::i18n::t("attach.location"))
-                            .font(crate::theme::semibold(15.0)),
-                    );
-                    ui.add_space(SP_1_5);
+                    crate::widgets::dialog_title(ui, &crate::i18n::t("attach.location"));
+                    ui.add_space(SP_2);
                     ui.label(
                         RichText::new(crate::i18n::t("attach.location_name"))
                             .font(crate::theme::medium(12.0)),
@@ -839,31 +834,23 @@ impl App {
                             crate::widgets::text_field(ui, t, &mut draft.longitude, "106.8", half);
                         });
                     });
-                    ui.add_space(SP_2);
-                    ui.horizontal(|ui| {
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("common.cancel"),
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            self.conversation.composer.location_draft = None;
-                        }
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("attach.location_send"),
-                            crate::widgets::Btn::Primary,
-                        )
-                        .clicked()
-                        {
-                            self.send_location_draft();
-                        }
-                    });
+                    let (c, s) = crate::widgets::dialog_actions(
+                        ui,
+                        t,
+                        &crate::i18n::t("common.cancel"),
+                        &crate::i18n::t("attach.location_send"),
+                        crate::widgets::Btn::Primary,
+                    );
+                    cancel |= c;
+                    send |= s;
                 });
             });
+        if cancel {
+            self.conversation.composer.location_draft = None;
+        }
+        if send {
+            self.send_location_draft();
+        }
     }
 
     /// The attach menu's contact picker (design standard
@@ -879,7 +866,6 @@ impl App {
             ctx,
             "contact_picker",
             self.panels.contact_picker_open,
-            self.settings.motion,
         ) else {
             return;
         };
@@ -906,21 +892,22 @@ impl App {
             })
             .collect();
         let mut picked: Option<(String, String)> = None;
+        if crate::widgets::dialog_backdrop(ctx, "contact_picker", t, p) && !exiting {
+            self.panels.contact_picker_open = false;
+        }
         egui::Area::new(egui::Id::unique("contact_picker"))
-            .anchor(Align2::CENTER_CENTER, Vec2::new(0.0, -40.0))
+            .pivot(Align2::CENTER_CENTER)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                show_popup(self.popup_frame(), t, ui, |ui| {
-                    ui.set_width(280.0);
+                show_popup(self.dialog_frame(), t, ui, |ui| {
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
-                        ui.label(
-                            RichText::new(crate::i18n::t("attach.contact"))
-                                .font(crate::theme::semibold(15.0)),
-                        );
-                        ui.add_space(SP_1_5);
+                        crate::widgets::dialog_title(ui, &crate::i18n::t("attach.contact"));
+                        ui.add_space(SP_2);
                         if contacts.is_empty() {
                             ui.label(
                                 RichText::new(crate::i18n::t("attach.contact_empty"))
@@ -940,17 +927,6 @@ impl App {
                             {
                                 picked = Some((name.clone(), phone.clone()));
                             }
-                        }
-                        ui.add_space(SP_1_5);
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("common.cancel"),
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            self.panels.contact_picker_open = false;
                         }
                     });
                 });
@@ -1002,7 +978,6 @@ impl App {
             ctx,
             "ui_confirm",
             self.shell.ui_confirm.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
@@ -1013,24 +988,25 @@ impl App {
             return;
         };
         let (title, body, confirm_label) = match &confirm {
-            UiConfirm::RemoveMember { name, .. } => (
-                crate::i18n::t("profile.remove_member_title"),
-                crate::i18n::tf("profile.remove_member_body", "name", name),
+            UiConfirm::RemoveMember { name, group, .. } => (
+                crate::i18n::tf("profile.remove_member_title", "name", name)
+                    .replace("{group}", group),
+                String::new(),
                 crate::i18n::t("common.remove"),
             ),
-            UiConfirm::RemoveGroupPhoto { name, .. } => (
+            UiConfirm::RemoveGroupPhoto { .. } => (
                 crate::i18n::t("profile.remove_group_photo_title"),
-                crate::i18n::tf("profile.remove_group_photo_body", "name", name),
+                String::new(),
                 crate::i18n::t("common.remove"),
             ),
             UiConfirm::LeaveGroup { name, .. } => (
-                crate::i18n::t("profile.leave_group"),
-                crate::i18n::tf("profile.leave_group_body", "name", name),
-                crate::i18n::t("profile.leave_group"),
+                crate::i18n::tf("profile.leave_group_title", "name", name),
+                crate::i18n::t("profile.leave_group_body"),
+                crate::i18n::t("profile.exit_confirm"),
             ),
-            UiConfirm::ReplaceExceptionList { label, .. } => (
+            UiConfirm::ReplaceExceptionList { .. } => (
                 crate::i18n::t("privacy.exceptions_title"),
-                crate::i18n::tf("privacy.exceptions_body", "name", label),
+                String::new(),
                 crate::i18n::t("privacy.exceptions_confirm"),
             ),
             UiConfirm::LogOut => (
@@ -1045,19 +1021,20 @@ impl App {
             ),
             UiConfirm::RemoveContact { name, .. } => contact_confirm::remove_contact_texts(name),
             UiConfirm::UnlinkCommunityGroup { name, .. } => (
-                crate::i18n::t("community.unlink_title"),
-                crate::i18n::tf("community.unlink_body", "name", name),
+                crate::i18n::tf("community.unlink_title", "name", name),
+                String::new(),
                 crate::i18n::t("community.unlink_confirm"),
             ),
-            UiConfirm::RemoveCommunityMember { name, .. } => (
-                crate::i18n::t("community.remove_member_title"),
-                crate::i18n::tf("community.remove_member_body", "name", name),
+            UiConfirm::RemoveCommunityMember { name, group, .. } => (
+                crate::i18n::tf("community.remove_member_title", "name", name)
+                    .replace("{group}", group),
+                String::new(),
                 crate::i18n::t("common.remove"),
             ),
             UiConfirm::DeactivateCommunity { name, .. } => (
-                crate::i18n::t("community.deactivate_title"),
-                crate::i18n::tf("community.deactivate_body", "name", name),
-                crate::i18n::t("community.deactivate"),
+                crate::i18n::tf("community.deactivate_title", "name", name),
+                crate::i18n::t("community.deactivate_body"),
+                crate::i18n::t("community.deactivate_confirm"),
             ),
             UiConfirm::ReportSpam { name, .. } => (
                 crate::i18n::t("chat.report_title"),
@@ -1069,9 +1046,9 @@ impl App {
                 crate::i18n::tf("group.report_admins_body", "name", name),
                 crate::i18n::t("group.report_admins_confirm"),
             ),
-            UiConfirm::DeleteStickerPack { name, .. } => (
+            UiConfirm::DeleteStickerPack { .. } => (
                 crate::i18n::t("stickers.delete_pack_title"),
-                crate::i18n::tf("stickers.delete_pack_body", "name", name),
+                String::new(),
                 crate::i18n::t("common.delete"),
             ),
             UiConfirm::DeleteStatus { .. } => (
@@ -1079,24 +1056,14 @@ impl App {
                 crate::i18n::t("updates.delete_body"),
                 crate::i18n::t("common.delete"),
             ),
-            UiConfirm::DeleteMessageEveryone { .. } => (
-                crate::i18n::t("chat.delete_message_everyone_title"),
-                crate::i18n::t("chat.delete_message_everyone_body"),
-                crate::i18n::t("common.delete"),
-            ),
-            UiConfirm::DeleteMessageForMe { .. } => (
-                crate::i18n::t("chat.delete_message_for_me_title"),
-                crate::i18n::t("chat.delete_message_for_me_body"),
-                crate::i18n::t("common.delete"),
-            ),
-            UiConfirm::DeleteLabel { name, .. } => (
+            UiConfirm::DeleteLabel { .. } => (
                 crate::i18n::t("labels.delete_title"),
-                crate::i18n::tf("labels.delete_body", "name", name),
+                String::new(),
                 crate::i18n::t("common.delete"),
             ),
-            UiConfirm::CancelEvent { name, .. } => (
+            UiConfirm::CancelEvent { .. } => (
                 crate::i18n::t("event.cancel_title"),
-                crate::i18n::tf("event.cancel_body", "name", name),
+                String::new(),
                 crate::i18n::t("event.cancel_confirm"),
             ),
             _ => channel_confirm::pre_confirm_text(&confirm).unwrap(),
@@ -1143,11 +1110,17 @@ impl App {
                 // whole dialog 400 pt, the native dialog class.
                 let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
                 show_popup(frame, t, ui, |ui| {
-                    ui.set_width(352.0);
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
                         ui.label(RichText::new(&title).size(20.0).strong());
-                        ui.add_space(SP_2);
-                        ui.label(RichText::new(&body).size(15.0).color(rgb(t.text_secondary)));
+                        if !body.is_empty() {
+                            // Dialogs whose native form carries
+                            // no body render the title alone; an
+                            // empty label would leave a phantom
+                            // gap under it.
+                            ui.add_space(SP_2);
+                            ui.label(RichText::new(&body).size(15.0).color(rgb(t.text_secondary)));
+                        }
                         if matches!(confirm, UiConfirm::ClearChat { .. }) {
                             // The keep-starred choice the wire
                             // supports (section 24): it opens at
@@ -1303,12 +1276,6 @@ impl App {
                     }
                 }
             }
-            Some(UiConfirm::DeleteMessageEveryone { msg_id }) => {
-                self.delete_for_everyone(msg_id);
-            }
-            Some(UiConfirm::DeleteMessageForMe { msg_id }) => {
-                self.delete_for_me(msg_id);
-            }
             Some(UiConfirm::UnfollowChannel { .. })
             | Some(UiConfirm::TransferChannelOwnership { .. })
             | Some(UiConfirm::DemoteChannelAdmin { .. })
@@ -1323,6 +1290,13 @@ impl App {
         // The one shared frame lives in theme.rs so dialogs
         // outside this module frame identically.
         crate::theme::popup_frame(self.shell.tokens)
+    }
+
+    fn dialog_frame(&self) -> egui::Frame {
+        // The centered-dialog frame (ui-kit widgets::dialog):
+        // the WDS dialog radius and padding, for the centered
+        // modals that are dialogs, not menus or popovers.
+        crate::widgets::dialog_frame(self.shell.tokens)
     }
 }
 

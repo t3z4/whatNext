@@ -636,7 +636,11 @@ pub(super) fn history_notice_message(
 /// the wording is the native client's own for each type
 /// (the texts WA Web composes for the same stub subtypes in
 /// its notification-template formatters), never a local
-/// paraphrase. A stub type outside the table carries no
+/// paraphrase. One exception, by the owner's order
+/// (7 Dec 2026): the two encryption rows carry his shortened
+/// form, a deliberate deviation from the native long text,
+/// the same class as the removed E2EE panel footer. A stub
+/// type outside the table carries no
 /// notice this client renders and returns `None`: the
 /// business transition matrix beyond the rows below (whose
 /// texts branch on the client's displayed-name state) and
@@ -650,17 +654,12 @@ pub(super) fn notice_for_stub(
 ) -> Option<(LiveNoticeKind, String)> {
     use whatsapp_rust::prelude::wa::web_message_info::StubType as Stub;
     let (kind, body) = match stub {
-        Stub::E2eEncrypted => (
-            LiveNoticeKind::Encryption,
-            "Messages and calls are end-to-end encrypted. Only people in this chat can read, \
-             listen to, or share them. Click to learn more"
-                .to_owned(),
-        ),
+        Stub::E2eEncrypted => {
+            (LiveNoticeKind::Encryption, "Messages and calls are end-to-end encrypted.".to_owned())
+        }
         Stub::E2eEncryptedNow => (
             LiveNoticeKind::Encryption,
-            "Messages and calls are now end-to-end encrypted. Only people in this chat can \
-             read, listen to, or share them. Click to learn more"
-                .to_owned(),
+            "Messages and calls are now end-to-end encrypted.".to_owned(),
         ),
         Stub::BizBot1pMessagingEnabled => (
             LiveNoticeKind::MetaAi,

@@ -20,7 +20,6 @@ impl App {
             row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "account.name",
                 t,
                 &crate::i18n::t("account_page.name"),
@@ -34,7 +33,6 @@ impl App {
             row_hl_wrapped_text(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "account.phone",
                 t,
                 &crate::i18n::t("account_page.phone"),
@@ -49,7 +47,6 @@ impl App {
                 row_hl_wrapped_text(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "account.about",
                     t,
                     &crate::i18n::t("account_page.about"),
@@ -85,7 +82,6 @@ impl App {
         paint_highlight(
             ui,
             &mut self.settings.settings_highlight,
-            self.settings.motion,
             "account.security_notifications",
             scoped.response.rect,
             t,
@@ -104,7 +100,6 @@ impl App {
         paint_highlight(
             ui,
             &mut self.settings.settings_highlight,
-            self.settings.motion,
             "account.two_step",
             scoped.response.rect,
             t,

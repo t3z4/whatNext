@@ -15,8 +15,12 @@
 "nav.account" = "Akun"
 "nav.calls" = "Panggilan"
 "nav.updates" = "Status"
-"nav.media" = "Media"
 "sync.finishing" = "Menyelesaikan sinkronisasi"
+
+# ---- connect ----
+"connect.step_open_phone" = "Buka WhatsApp di telepon Anda"
+"connect.step_linked_devices" = "Ketuk Menu atau Pengaturan dan pilih Perangkat tertaut"
+"connect.step_point_phone" = "Arahkan telepon Anda ke layar ini untuk menangkap kode"
 
 # ---- account session (log out) ----
 "account.log_out" = "Logout"
@@ -25,7 +29,7 @@
 "account.connection" = "Koneksi"
 "account.manage_profiles" = "Kelola profil"
 "account.log_out_title" = "Logout?"
-"account.log_out_body" = "Komputer ini akan dibatalkan tautannya dari akun WhatsApp Anda dan data masuknya akan dihapus. Chat yang disimpan di komputer ini tetap berada di arsip lokal, dan Anda dapat menautkan lagi kapan saja."
+"account.log_out_body" = "Anda ingin logout?"
 "lockscreen.body" = "Masukkan kode kunci Anda untuk membuka whatNext."
 "lockscreen.forgot" = "Lupa kode Anda? Logout akan membatalkan tautan perangkat ini dan menghapus kode. Chat Anda di telepon tidak terpengaruh."
 "lockscreen.logout_confirm" = "Logout dan batalkan tautan"

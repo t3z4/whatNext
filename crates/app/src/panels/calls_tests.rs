@@ -523,9 +523,9 @@ fn favorites_section_honors_search_lock_and_channel_rules() {
     let locked_id = chats[1].id;
     chats[1].favorite = true;
     chats[1].locked = true;
-    let found = favorite_chats(&chats, "dexter");
+    let found = favorite_chats(&chats, "liam");
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].title, "Dexter Morgan");
+    assert_eq!(found[0].title, "Liam Walker");
     assert!(favorite_chats(&chats, "").iter().all(|c| c.id != locked_id));
     assert!(favorite_chats(&chats, "nobody").is_empty());
 }
@@ -1026,6 +1026,11 @@ fn join_dialog_preview_places_the_join_action_at_the_right() {
             }
             _ => None,
         })
+        // The dialog backdrop scrim spans the whole window, so
+        // it would win "largest rect" by area; skip any rect
+        // that touches a screen edge and keep the largest one
+        // fully inside the window, which is the dialog frame.
+        .filter(|rect| rect.left() > 0.0 && rect.right() < 1180.0)
         .max_by(|a, b| a.area().partial_cmp(&b.area()).unwrap_or(std::cmp::Ordering::Equal))
         .expect("the dialog frame paints around the action");
     assert!(

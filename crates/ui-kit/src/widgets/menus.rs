@@ -61,6 +61,102 @@ pub fn menu_item_icon_tinted(
     menu_item_row(ui, t, Some((icon, color)), label, None, false)
 }
 
+/// A popup menu row with no icon at all: the label starts at
+/// the row's text inset, with no gutter reserved for a glyph.
+/// Other menus (message rows, header overflow) use this form.
+/// The chat-row menu does NOT: every native S7 row carries an
+/// icon, so its rows use [`menu_item_context`] instead.
+pub fn menu_item_text(ui: &mut egui::Ui, t: Tokens, label: &str) -> egui::Response {
+    menu_item_text_row(ui, t, label, false)
+}
+
+/// Like [`menu_item_text`], with the label in the danger
+/// colour: the destructive tail of a text-only menu.
+pub fn menu_item_text_danger(ui: &mut egui::Ui, t: Tokens, label: &str) -> egui::Response {
+    menu_item_text_row(ui, t, label, true)
+}
+
+fn menu_item_text_row(ui: &mut egui::Ui, t: Tokens, label: &str, danger: bool) -> egui::Response {
+    // The row fills the width the popup settled on, like every
+    // other menu row here; the label sits at the text inset
+    // (16 pt) with no icon gutter reserved. The content-sized
+    // width rule lives in the menu-width work, which is not
+    // part of this tree.
+    let width = ui.available_width().max(120.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 32.0), menu_sense(ui));
+    menu_wash(ui, t, rect, &resp, label);
+    ui.painter().text(
+        egui::pos2(rect.left() + 16.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        crate::theme::medium(12.0),
+        if danger { rgb(t.danger) } else { rgb(t.text_primary) },
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// One row of the chat-row context menu, at the native menu's
+/// own metrics (owner frame S7, measured): a 41 pt row, a 20 pt
+/// icon centred 30 pt from the menu's left edge, and the label
+/// at 52 pt in regular 14 pt. Every native row carries an icon,
+/// the destructive tail included; `danger` paints icon and
+/// label in the menu's danger ink. The wash is mixed off the
+/// menu fill itself, so it lightens the surface the row
+/// actually sits on instead of borrowing a panel tone.
+pub fn menu_item_context(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    icon: crate::icons::Icon,
+    label: &str,
+    danger: bool,
+) -> egui::Response {
+    let width = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 41.0), menu_sense(ui));
+    context_wash(ui, t, rect, &resp, label);
+    let ink = if danger { crate::theme::context_menu_danger(t) } else { rgb(t.text_primary) };
+    crate::icons::draw(
+        ui.painter(),
+        icon,
+        egui::pos2(rect.left() + 30.0, rect.center().y),
+        crate::icons::SIZE_MENU,
+        ink,
+        crate::theme::context_menu_fill(t),
+    );
+    ui.painter().text(
+        egui::pos2(rect.left() + 52.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(14.0),
+        ink,
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The context menu rows' hover and pressed wash: the shared
+/// animation factors over the menu fill, lightened toward
+/// white in the dark scheme (the fill is a mid rung; a panel
+/// step would darken it) and stepped toward the panel alt in
+/// the light scheme. The wash insets 6 pt at each side with
+/// the micro radius, the flyout rhythm.
+fn context_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Response, key: &str) {
+    let hov = crate::anim::hover_factor(ui, ("context_menu_row", key), resp.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("context_menu_row", key), resp.is_pointer_button_down_on());
+    let fill = crate::theme::context_menu_fill_rgb(t);
+    let wash = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + 6.0, rect.top()),
+        egui::pos2(rect.right() - 6.0, rect.bottom()),
+    );
+    if press > 0.001 {
+        let target = if t.is_light() { t.bg_panel_alt } else { Rgb(0xFF, 0xFF, 0xFF) };
+        let fill_now = core::theme::mix(fill, target, 0.14 * press);
+        ui.painter().rect_filled(wash, egui::CornerRadius::same(8), rgb(fill_now));
+    } else if hov > 0.001 {
+        let target = if t.is_light() { t.bg_panel_alt } else { Rgb(0xFF, 0xFF, 0xFF) };
+        let fill_now = core::theme::mix(fill, target, 0.08 * hov);
+        ui.painter().rect_filled(wash, egui::CornerRadius::same(8), rgb(fill_now));
+    }
+}
 /// A destructive popup menu row: icon and label in the danger
 /// colour, same gutter anatomy as [`menu_item_icon`].
 pub fn menu_item_danger(

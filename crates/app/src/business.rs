@@ -6,7 +6,7 @@
 
 use crate::state::{App, OrderDialogState};
 use crate::theme::{rgb, SP_1, SP_3};
-use eframe::egui::{self, Pos2, RichText, Sense, Vec2};
+use eframe::egui::{self, RichText, Vec2};
 
 /// The order status's display word for a wire spelling.
 pub(crate) fn order_status_word(status: &str) -> Option<String> {
@@ -50,29 +50,20 @@ impl App {
         let mut close = false;
         let mut copy_report = false;
         let mut send_report = false;
-        egui::Area::new(egui::Id::unique("order_dialog_dim"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(Pos2::ZERO)
-            .show(ctx, |ui| {
-                let screen = ui.ctx().content_rect();
-                let resp = ui.allocate_rect(screen, Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(1.0));
-                if resp.clicked() {
-                    close = true;
-                }
-            });
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            close = true;
+        }
+        if crate::widgets::dialog_backdrop(ctx, "order_dialog", t, 1.0) {
+            close = true;
+        }
         egui::Area::new(egui::Id::unique("order_dialog"))
             .pivot(egui::Align2::CENTER_CENTER)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                crate::theme::popup_frame(t).show(ui, |ui| {
-                    ui.set_width(300.0);
-                    ui.label(
-                        RichText::new(crate::i18n::t("business.order_details"))
-                            .font(crate::theme::semibold(15.0))
-                            .color(rgb(t.text_primary)),
-                    );
+                crate::widgets::dialog_frame(t).show(ui, |ui| {
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
+                    crate::widgets::dialog_title(ui, &crate::i18n::t("business.order_details"));
                     ui.add_space(SP_1);
                     let mut summary = format!("{summary_items} · {summary_total}");
                     if let Some(word) = &status_word {

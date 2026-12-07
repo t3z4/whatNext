@@ -171,15 +171,18 @@ mod tests {
 /// performs it. Stored in `App::menu_choice`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MenuChoice {
-    /// Both delete forms apply to this message (mine, or a
+    /// A delete form applies to this message (mine, or a
     /// group admin on another member's message): the dialog
-    /// offers Delete for everyone and Delete for me. The
+    /// offers each applicable form (Delete for everyone and
+    /// Delete for me, or the single one that applies), and it
+    /// is the message deletion's only confirmation step, the
+    /// native shape. The
     /// chat is bound at open time: a pick only dispatches
     /// while that chat is still the selected one, so a
     /// chat switch behind the dialog (the next/previous
     /// chat shortcuts stay live) can never aim the delete
     /// at another chat's JID with this message's id.
-    DeleteForms { msg_id: u64, chat_id: u64 },
+    DeleteForms { msg_id: u64, chat_id: u64, everyone: bool, for_me: bool },
     /// Pin this message: the dialog offers the three durations
     /// the wire carries (24 hours, 7 days, 30 days). The
     /// intent is fixed to pinning, and the chat is bound the
@@ -206,7 +209,9 @@ pub(crate) enum MenuChoice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum UiConfirm {
     /// Remove one member from a group (live participant op).
-    RemoveMember { chat_id: u64, address: String, name: String },
+    /// The group name rides along because the native title
+    /// names both: "Remove {name} from {group}?".
+    RemoveMember { chat_id: u64, address: String, name: String, group: String },
     /// Remove a group's profile picture (design standard
     /// section 23): destructive in effect (the picture is gone
     /// for every member), so it confirms like the other
@@ -272,7 +277,7 @@ pub(crate) enum UiConfirm {
     /// Remove a member from a community entirely: the parent
     /// group and every linked subgroup lose them at once, so it
     /// confirms like the other destructive actions.
-    RemoveCommunityMember { parent_id: u64, address: String, name: String },
+    RemoveCommunityMember { parent_id: u64, address: String, name: String, group: String },
     /// Deactivate a community: the community and its
     /// announcement group go away for every member; subgroups
     /// survive as ordinary groups. Nothing about it is
@@ -302,16 +307,6 @@ pub(crate) enum UiConfirm {
     /// protocol ID; the modal's body is generic because a
     /// status has no title.
     DeleteStatus { message_id: String },
-    /// Delete one message for everyone (design standard
-    /// section 24): the revoke cannot be undone, so the
-    /// context menu's delete row parks it here and only the
-    /// modal's confirm button performs it.
-    DeleteMessageEveryone { msg_id: u64 },
-    /// Delete one message for me only (design standard
-    /// section 24): the message leaves this account on every
-    /// device and this client cannot restore it, so it
-    /// confirms like the other destructive actions.
-    DeleteMessageForMe { msg_id: u64 },
     /// Log out: unlink this device from the account. Confirming
     /// sends the backend's disconnect command; the local chats
     /// stay in the archive on this computer.
@@ -424,7 +419,7 @@ mod confirm_tests {
     /// One instance of every variant, in enum order.
     fn all_variants() -> Vec<UiConfirm> {
         vec![
-            UiConfirm::RemoveMember { chat_id: 1, address: s("a"), name: s("n") },
+            UiConfirm::RemoveMember { chat_id: 1, address: s("a"), name: s("n"), group: s("g") },
             UiConfirm::RemoveGroupPhoto { chat_id: 1, name: s("n") },
             UiConfirm::LeaveGroup { chat_id: 1, name: s("n") },
             UiConfirm::ReplaceExceptionList { category: s("c"), label: s("l"), target: None },
@@ -437,14 +432,17 @@ mod confirm_tests {
             UiConfirm::RemoveChannelPicture { chat_id: 1, name: s("n") },
             UiConfirm::CancelEvent { chat_id: 1, msg_id: 1, name: s("n") },
             UiConfirm::UnlinkCommunityGroup { parent_id: 1, group_id: 2, name: s("n") },
-            UiConfirm::RemoveCommunityMember { parent_id: 1, address: s("a"), name: s("n") },
+            UiConfirm::RemoveCommunityMember {
+                parent_id: 1,
+                address: s("a"),
+                name: s("n"),
+                group: s("g"),
+            },
             UiConfirm::DeactivateCommunity { parent_id: 1, name: s("n") },
             UiConfirm::ReportSpam { chat_id: 1, msg_id: 1, name: s("n") },
             UiConfirm::ReportToAdmins { chat_id: 1, msg_id: 1, name: s("n") },
             UiConfirm::DeleteStickerPack { dir: std::path::PathBuf::from("p"), name: s("n") },
             UiConfirm::DeleteStatus { message_id: s("m") },
-            UiConfirm::DeleteMessageEveryone { msg_id: 1 },
-            UiConfirm::DeleteMessageForMe { msg_id: 1 },
             UiConfirm::LogOut,
             UiConfirm::DeleteLabel { label_id: s("l"), name: s("n") },
             UiConfirm::StartFresh,
@@ -452,13 +450,13 @@ mod confirm_tests {
     }
 
     #[test]
-    fn destructive_classification_covers_all_24_variants() {
+    fn destructive_classification_covers_all_22_variants() {
         let all = all_variants();
-        assert_eq!(all.len(), 24, "the UiConfirm family has 24 variants");
+        assert_eq!(all.len(), 22, "the UiConfirm family has 22 variants");
         let accent: Vec<&UiConfirm> = all.iter().filter(|c| !c.is_destructive()).collect();
         assert_eq!(accent.len(), 8, "exactly the eight non-destructive variants take the accent");
         let destructive: Vec<&UiConfirm> = all.iter().filter(|c| c.is_destructive()).collect();
-        assert_eq!(destructive.len(), 16);
+        assert_eq!(destructive.len(), 14);
     }
 
     #[test]

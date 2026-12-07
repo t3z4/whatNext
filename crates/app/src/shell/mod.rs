@@ -10,10 +10,11 @@ mod rail;
 mod router;
 mod titlebar;
 mod viewer;
+mod viewer_helpers;
 
 pub(crate) use layout::panel_key_str;
 use titlebar::TITLEBAR_H;
-pub(crate) use viewer::{video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
+pub(crate) use viewer_helpers::{video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 
 /// How long the session-restore gate may hold the first paint
 /// before it yields to the connect flow. A
@@ -65,11 +66,9 @@ impl eframe::App for App {
         self.draw_titlebar(ui);
         self.paint_resize_borders(&ctx);
         self.step_restore_gate();
-        self.step_theme_fade(&ctx);
         apply_visuals(&ctx, self.shell.tokens);
         // The shared wash helpers read the Motion setting from
         // the frame (they are free functions without App access).
-        crate::anim::publish_motion(&ctx, self.settings.motion);
         // The layout mode follows the window size in the
         // points the width budget spends: below the breakpoint
         // the panes take turns (single-pane), above it they
@@ -197,20 +196,17 @@ impl eframe::App for App {
             // overview); the conversation on the right stays in
             // place either way (the owner's left-panel rule).
             // In single-pane mode only one of the two is drawn:
-            // the list, or the open conversation (or community
-            // home) over it, never both squeezed side by side.
-            let show_list = !self.shell.single_pane || !self.content_visible();
-            let show_content = !self.shell.single_pane || self.content_visible();
+            // the panel, or the open conversation over it, never
+            // both squeezed side by side. An open community home
+            // wins the panel slot even over an open conversation
+            // (it is a panel page, so the phone shows it full
+            // width), while the content area keeps the
+            // conversation in two-pane mode.
+            let home_open = self.panels.open_community.is_some();
+            let show_list = !self.shell.single_pane || !self.content_visible() || home_open;
+            let show_content = !self.shell.single_pane || (self.content_visible() && !home_open);
             if show_list {
-                match self.shell.screen {
-                    Screen::Starred => self.draw_starred_panel(ui),
-                    Screen::Labels => self.draw_labels_panel(ui),
-                    Screen::Calls => self.draw_calls_panel(ui),
-                    Screen::Channels => self.draw_channels_panel(ui),
-                    Screen::Communities => self.draw_communities_panel(ui),
-                    _ if self.panels.new_chat.open => self.draw_new_chat_panel(ui),
-                    _ => self.draw_chat_list(ui),
-                }
+                self.draw_left_panel(ui, home_open);
             }
             if show_content {
                 self.draw_content(ui);
@@ -241,7 +237,6 @@ impl eframe::App for App {
         if self.bottom_nav_visible() {
             self.draw_bottom_nav(ui);
         }
-        self.paint_screen_fade(&ctx);
         // The account surfaces paint the signed-in user's photo
         // from the same state the profile editor maintains; keep
         // its texture current even while the editor is closed.
@@ -255,7 +250,6 @@ impl eframe::App for App {
         self.draw_status_viewer(&ctx);
         self.draw_photo_viewer(ui);
         self.draw_photo_editor(&ctx);
-        self.draw_media_hub(ui);
         self.draw_call_overlay(&ctx);
         self.draw_invite_picker(&ctx);
         self.draw_link_dialogs(&ctx);
@@ -386,7 +380,6 @@ mod tests {
         app.session.live = None;
         app.session.live_mode = false;
         app.shell.screen = crate::state::Screen::Chats;
-        app.settings.motion = crate::motion::MotionSetting::Off;
         app.shell.account_menu_open = false;
         (app, guard)
     }
@@ -700,28 +693,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(crate::deep_link::inbox_dir(&home));
     }
 
-    /// The media hub overlay, driven through the FULL shell
-    /// frame: at 1180x760 the panel is 1084x688 centred, so
-    /// its header spans y 36..100, the close button centres
-    /// at (1104, 68) and the Docs tab at (590, 68). The hub
-    /// in isolation answers clicks (media_hub_tests); this
-    /// pins the same behaviour with every other shell
-    /// surface drawn around it.
-    #[test]
-    fn media_hub_responds_through_the_full_shell() {
-        let ctx = egui::Context::default();
-        let (mut app, _data_dir_guard) = shell_app(&ctx);
-        let mut time = 0.0;
-        app.open_media_hub();
-        run_empty(&mut app, &ctx, 3, &mut time);
-        assert!(app.panels.media_hub.open, "precondition: the hub is open");
-        click_at(&mut app, &ctx, egui::pos2(590.0, 68.0), &mut time);
-        assert_eq!(
-            app.panels.media_hub.section,
-            crate::state::GallerySection::Docs,
-            "the Docs tab answers through the full shell"
-        );
-        click_at(&mut app, &ctx, egui::pos2(1104.0, 68.0), &mut time);
-        assert!(!app.panels.media_hub.open, "the close button answers through the full shell");
-    }
 }

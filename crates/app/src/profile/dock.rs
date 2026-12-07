@@ -749,7 +749,7 @@ pub(crate) struct ContactRows {
 /// The bottom action group of the native info panels, in
 /// native order: favorites, Add to list (contacts only: the
 /// label checklist, this client's list flow, the same picker
-/// the chat row menu opens), export, then the red rows:
+/// the chat row menu opens), then the red rows:
 /// Clear chat, Block and Report (contacts only, each
 /// carrying the contact's name), and the trailing danger row
 /// the caller picks (Delete chat for a contact, Exit group
@@ -791,19 +791,6 @@ pub(super) fn info_bottom_rows(
         .clicked()
     {
         intents.open_labels = true;
-    }
-    if dock_info_row(
-        ui,
-        t,
-        Some((Icon::Download, t.text_secondary)),
-        &crate::i18n::t("common.export_chat"),
-        None,
-        None,
-        t.text_primary,
-    )
-    .clicked()
-    {
-        intents.export = true;
     }
     if dock_info_row(
         ui,

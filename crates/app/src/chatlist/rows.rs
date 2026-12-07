@@ -25,29 +25,24 @@ pub(crate) fn window_visible(ctx: &egui::Context) -> bool {
 /// drawn from has been released.
 #[derive(Clone, Copy)]
 pub(super) enum RowPick {
-    /// Set the chat's archived state.
-    SetArchived(bool),
-    /// Set the chat's locked state.
-    SetLocked(bool),
-    /// Set the chat's favorite state.
-    SetFavorite(bool),
+    /// Open the chat's profile dock (the native row menu's
+    /// first item, S7).
+    ViewProfile,
     /// Set the chat's pinned state.
     SetPinned(bool),
-    /// Set the chat's muted state (an indefinite mute, the
-    /// row menu's one-step form of the header menu's choice).
-    SetMuted(bool),
+    /// Set the chat's locked state.
+    SetLocked(bool),
+    /// Open the label checklist for the chat.
+    LabelPicker,
+    /// Mute the chat for the chosen duration, through the
+    /// real mute path (`apply_mute_for`).
+    Mute(crate::live::MuteChoice),
     /// Mark the chat as unread (section 24).
     MarkUnread,
-    /// Mark the chat as read (section 24): the state inverse
-    /// of [`RowPick::MarkUnread`], offered while the chat
-    /// stands unread.
-    MarkRead,
     /// Open the clear-chat confirmation for the chat.
     ClearChat,
     /// Open the delete-chat confirmation for the chat.
     DeleteChat,
-    /// Open the label checklist for the chat.
-    LabelPicker,
 }
 
 pub(crate) fn chat_preview_line(chat: &Chat) -> String {
@@ -121,9 +116,6 @@ pub(crate) fn preview_sender_for_label(
         _ => Some(label),
     }
 }
-
-/// Minimum width of a chat row's context menu.
-pub(super) const ROW_MENU_MIN_W: f32 = 170.0;
 
 /// A transient state that takes over a chat row's snippet
 /// slot: someone typing in the chat, or a saved composer
@@ -438,15 +430,9 @@ pub(crate) fn chat_row(
     let response = &row.response;
     let painter = ui.painter();
     let center = row.avatar_center();
-    // A whisper of avatar growth while the row is hovered (about
-    // 1 px of radius, eased as a scalar), so rows feel tactile
-    // without anything else in the row moving.
-    let lift = crate::anim::scalar(
-        ui,
-        ("chat_row_lift", chat.id),
-        if response.hovered() { 1.0 } else { 0.0 },
-        0.15,
-    );
+    // The avatar is static on hover, like native (RIF-180 /
+    // RIF-233): hover changes only the row wash, the avatar
+    // never grows.
     if let Some(icon) = avatar_icon {
         // Avatar override (the community announcement row): the
         // announcement group wears the community's rounded-square
@@ -455,7 +441,7 @@ pub(crate) fn chat_row(
         // announcement tile square while the groups around it are
         // circles); the same chat in the plain chat list renders
         // through the normal group dispatch instead, a circle.
-        let r = AVATAR_R + 1.0 * lift;
+        let r = AVATAR_R;
         let side = r * 1.9;
         let corner = (side * 0.22).round() as u8;
         let disc = crate::widgets::avatar_color(chat.avatar_seed);
@@ -480,7 +466,7 @@ pub(crate) fn chat_row(
         crate::widgets::paint_community_composite(
             ui,
             center,
-            AVATAR_R + 1.0 * lift,
+            AVATAR_R,
             chat,
             photo,
             community_seed,
@@ -491,7 +477,7 @@ pub(crate) fn chat_row(
         crate::widgets::paint_chat_avatar_photo_own(
             painter,
             center,
-            AVATAR_R + 1.0 * lift,
+            AVATAR_R,
             chat,
             photo,
         );
@@ -499,7 +485,7 @@ pub(crate) fn chat_row(
         crate::widgets::paint_chat_avatar_photo(
             painter,
             center,
-            AVATAR_R + 1.0 * lift,
+            AVATAR_R,
             chat,
             photo,
         );
@@ -749,13 +735,11 @@ pub(crate) fn chat_row(
     let mut unread_w = 0.0;
     if chat.unread > 0 {
         // The unread badge, painted by the shared badge
-        // component, with a short pop (scale to about 1.3 and
-        // back over 300 ms) on the frame the count changes, so
-        // a new message arriving in a closed chat visibly
-        // lands. Muted chats wear the component's grey variant:
+        // component. Muted chats wear the component's grey variant:
         // the count is still there, it just does not shout in
         // the accent.
-        let scale = crate::anim::pop_scale(ui, ("unread_badge", chat.id), chat.unread);
+        // No badge pop (RIF-164): the count swaps directly.
+        let scale = 1.0;
         let label = core::filter::format_count(u64::from(chat.unread));
         let size = crate::widgets::badge_size(ui, &label, scale);
         unread_w = size.x;
@@ -792,7 +776,9 @@ pub(crate) fn chat_row(
             rgb(t.bg_panel),
         );
     }
-    row.response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    // The row keeps the default arrow cursor, like native
+    // (RIF-180): no pointing hand on list rows.
+    row.response
 }
 
 #[cfg(test)]
