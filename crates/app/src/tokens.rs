@@ -260,10 +260,7 @@ mod tests {
             egui::Color32::from_rgba_unmultiplied_const(10, 10, 10, 235)
         );
         assert_eq!(status::stage_scrim(0.0).a(), 0);
-        assert_eq!(
-            status::CLOSE_FRIENDS_PURPLE,
-            egui::Color32::from_rgb(0xC1, 0x5A, 0xDD)
-        );
+        assert_eq!(status::CLOSE_FRIENDS_PURPLE, egui::Color32::from_rgb(0xC1, 0x5A, 0xDD));
         assert_eq!(status::META_SIZE, 13.0);
         assert_eq!(status::TITLE_SIZE, 17.0);
         assert_eq!(connect::FIELD_RADIUS, 26);

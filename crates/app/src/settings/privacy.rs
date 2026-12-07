@@ -636,46 +636,13 @@ impl App {
                 );
                 ui.add_space(SP_1);
                 let excluded = self.panels.updates.status_privacy_list.len();
-                for (i, (value, key, icon, check_badge, glyph, subline)) in [
-                    (
-                        "contacts",
-                        "privacy.status_contacts",
-                        crate::icons::Icon::Person,
-                        false,
-                        None,
-                        None,
-                    ),
-                    (
-                        "except",
-                        "privacy.status_except",
-                        crate::icons::Icon::PersonRemove,
-                        false,
-                        None,
-                        Some(crate::i18n::tf(
-                            "privacy.status_excluded_short",
-                            "count",
-                            &excluded.to_string(),
-                        )),
-                    ),
-                    (
-                        "share_with",
-                        "privacy.status_share_with",
-                        crate::icons::Icon::Person,
-                        true,
-                        None,
-                        Some(self.status_audience_label()),
-                    ),
-                    (
-                        "close_friends",
-                        "privacy.status_close_friends",
-                        crate::icons::Icon::Heart,
-                        false,
-                        Some(crate::tokens::status::CLOSE_FRIENDS_PURPLE),
-                        Some(crate::i18n::t("privacy.status_close_friends_include")),
-                    ),
-                ]
-                .into_iter()
-                .enumerate()
+                for (i, (value, key, icon, check_badge, glyph, subline)) in
+                    crate::updates::status_audience_rows(
+                        excluded,
+                        self.status_audience_label(),
+                    )
+                    .into_iter()
+                    .enumerate()
                 {
                     if i > 0 {
                         divider_inset(ui, t, 34.0);
