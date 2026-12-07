@@ -1996,168 +1996,168 @@ impl App {
                         // instead would leak into the
                         // area's own rows.)
                         ui.add_space(-ui.spacing().item_spacing.y);
-                        // The reaction row, while the call
-                        // is live.
-                        if call.phase == CallUiPhase::Active {
-                            ui.add_space(SP_SECTION);
-                            ui.horizontal(|ui| {
-                                ui.add_space(18.0);
-                                for emoji in REACTIONS {
-                                    let mine = call.my_reaction.as_deref() == Some(emoji);
-                                    let mut button = egui::Button::new(
-                                        RichText::new(emoji).size(crate::theme::TEXT_HEADING),
-                                    )
-                                    .corner_radius(18.0);
-                                    button = if mine {
-                                        button.fill(rgb(t.bg_panel_alt))
-                                    } else {
-                                        button.frame(false)
-                                    };
-                                    if ui.add(button).clicked() {
-                                        action = Some(format!("react:{emoji}"));
-                                    }
-                                }
-                            });
-                        }
-                        ui.add_space(SP_SECTION);
-                        // The actions, on the one center
-                        // axis: a row of unlabeled discs,
-                        // as on native. Decline and End
-                        // wear the danger fill, Accept
-                        // the accent, and a toggle that is
-                        // on wears the accent too.
-                        match call.phase {
-                            CallUiPhase::Incoming => {
-                                let discs = [
-                                    (
-                                        Icon::CallEnd,
-                                        rgb(t.danger),
-                                        rgb(t.on_danger()),
-                                        crate::i18n::t("call.decline"),
-                                        "reject",
-                                    ),
-                                    (
-                                        Icon::Phone,
-                                        rgb(t.accent),
-                                        rgb(t.on_accent()),
-                                        crate::i18n::t("call.accept"),
-                                        "accept",
-                                    ),
-                                ];
-                                if let Some(hit) = call_disc_row(ui, &discs, t, call.action_pending)
-                                {
-                                    action = Some(hit.to_owned());
-                                }
-                            }
-                            _ => {
-                                // Windows has no camera capture
-                                // (the camera crate is a no-op
-                                // there), so the row is 3 discs
-                                // and the video toggle is not
-                                // offered; other platforms keep 4.
-                                let mute_icon = if call.muted { Icon::MicOff } else { Icon::Mic };
-                                let (speaker_bg, speaker_glyph) = if call.speaker {
-                                    (rgb(t.accent), rgb(t.on_accent()))
-                                } else {
-                                    (rgb(t.bg_panel_alt), rgb(t.text_primary))
-                                };
-                                let mut discs = vec![
-                                    (
-                                        mute_icon,
-                                        rgb(t.bg_panel_alt),
-                                        rgb(t.text_primary),
-                                        crate::i18n::t(if call.muted {
-                                            "common.unmute"
-                                        } else {
-                                            "common.mute"
-                                        }),
-                                        "mute",
-                                    ),
-                                    (
-                                        Icon::VolumeUp,
-                                        speaker_bg,
-                                        speaker_glyph,
-                                        crate::i18n::t("call.speaker"),
-                                        "speaker",
-                                    ),
-                                ];
-                                // Windows has no camera
-                                // capture, so no video toggle
-                                // is offered: the toggle would
-                                // promise a camera that can
-                                // never open. A video call on
-                                // Windows stays receive-only
-                                // (see the camera note under
-                                // the status line).
-                                #[cfg(not(target_os = "windows"))]
-                                {
-                                    let (video_bg, video_glyph) = if call.video_local {
-                                        (rgb(t.accent), rgb(t.on_accent()))
-                                    } else {
-                                        (rgb(t.bg_panel_alt), rgb(t.text_primary))
-                                    };
-                                    discs.push((
-                                        if call.video_local {
-                                            Icon::Videocam
-                                        } else {
-                                            Icon::VideocamOff
-                                        },
-                                        video_bg,
-                                        video_glyph,
-                                        crate::i18n::t("call.video"),
-                                        "video",
-                                    ));
-                                }
-                                discs.push((
-                                    Icon::CallEnd,
-                                    rgb(t.danger),
-                                    rgb(t.on_danger()),
-                                    crate::i18n::t("call.end"),
-                                    "end",
-                                ));
-                                if let Some(hit) = call_disc_row(ui, &discs, t, call.action_pending)
-                                {
-                                    action = Some(hit.to_owned());
-                                }
-                                if call.group
-                                    && (call.phase == CallUiPhase::Connecting
-                                        || call.phase == CallUiPhase::Active)
-                                {
-                                    ui.add_space(SP_2);
-                                    let (hand_bg, hand_glyph) = if call.hand_raised {
-                                        (rgb(t.accent), rgb(t.on_accent()))
-                                    } else {
-                                        (rgb(t.bg_panel_alt), rgb(t.text_primary))
-                                    };
-                                    let group_discs = [
-                                        (
-                                            Icon::BackHand,
-                                            hand_bg,
-                                            hand_glyph,
-                                            crate::i18n::t(if call.hand_raised {
-                                                "call.lower_hand"
-                                            } else {
-                                                "call.raise_hand"
-                                            }),
-                                            "hand",
-                                        ),
-                                        (
-                                            Icon::GroupAdd,
-                                            rgb(t.bg_panel_alt),
-                                            rgb(t.text_primary),
-                                            crate::i18n::t("call.add_people"),
-                                            "invite",
-                                        ),
-                                    ];
-                                    if let Some(hit) =
-                                        call_disc_row(ui, &group_discs, t, call.action_pending)
-                                    {
-                                        action = Some(hit.to_owned());
-                                    }
-                                }
+                    });
+                // The reaction row, while the call
+                // is live.
+                if call.phase == CallUiPhase::Active {
+                    ui.add_space(SP_SECTION);
+                    ui.horizontal(|ui| {
+                        ui.add_space(18.0);
+                        for emoji in REACTIONS {
+                            let mine = call.my_reaction.as_deref() == Some(emoji);
+                            let mut button = egui::Button::new(
+                                RichText::new(emoji).size(crate::theme::TEXT_HEADING),
+                            )
+                            .corner_radius(18.0);
+                            button = if mine {
+                                button.fill(rgb(t.bg_panel_alt))
+                            } else {
+                                button.frame(false)
+                            };
+                            if ui.add(button).clicked() {
+                                action = Some(format!("react:{emoji}"));
                             }
                         }
                     });
+                }
+                ui.add_space(SP_SECTION);
+                // The actions, on the one center
+                // axis: a row of unlabeled discs,
+                // as on native. Decline and End
+                // wear the danger fill, Accept
+                // the accent, and a toggle that is
+                // on wears the accent too.
+                match call.phase {
+                    CallUiPhase::Incoming => {
+                        let discs = [
+                            (
+                                Icon::CallEnd,
+                                rgb(t.danger),
+                                rgb(t.on_danger()),
+                                crate::i18n::t("call.decline"),
+                                "reject",
+                            ),
+                            (
+                                Icon::Phone,
+                                rgb(t.accent),
+                                rgb(t.on_accent()),
+                                crate::i18n::t("call.accept"),
+                                "accept",
+                            ),
+                        ];
+                        if let Some(hit) = call_disc_row(ui, &discs, t, call.action_pending)
+                        {
+                            action = Some(hit.to_owned());
+                        }
+                    }
+                    _ => {
+                        // Windows has no camera capture
+                        // (the camera crate is a no-op
+                        // there), so the row is 3 discs
+                        // and the video toggle is not
+                        // offered; other platforms keep 4.
+                        let mute_icon = if call.muted { Icon::MicOff } else { Icon::Mic };
+                        let (speaker_bg, speaker_glyph) = if call.speaker {
+                            (rgb(t.accent), rgb(t.on_accent()))
+                        } else {
+                            (rgb(t.bg_panel_alt), rgb(t.text_primary))
+                        };
+                        let mut discs = vec![
+                            (
+                                mute_icon,
+                                rgb(t.bg_panel_alt),
+                                rgb(t.text_primary),
+                                crate::i18n::t(if call.muted {
+                                    "common.unmute"
+                                } else {
+                                    "common.mute"
+                                }),
+                                "mute",
+                            ),
+                            (
+                                Icon::VolumeUp,
+                                speaker_bg,
+                                speaker_glyph,
+                                crate::i18n::t("call.speaker"),
+                                "speaker",
+                            ),
+                        ];
+                        // Windows has no camera
+                        // capture, so no video toggle
+                        // is offered: the toggle would
+                        // promise a camera that can
+                        // never open. A video call on
+                        // Windows stays receive-only
+                        // (see the camera note under
+                        // the status line).
+                        #[cfg(not(target_os = "windows"))]
+                        {
+                            let (video_bg, video_glyph) = if call.video_local {
+                                (rgb(t.accent), rgb(t.on_accent()))
+                            } else {
+                                (rgb(t.bg_panel_alt), rgb(t.text_primary))
+                            };
+                            discs.push((
+                                if call.video_local {
+                                    Icon::Videocam
+                                } else {
+                                    Icon::VideocamOff
+                                },
+                                video_bg,
+                                video_glyph,
+                                crate::i18n::t("call.video"),
+                                "video",
+                            ));
+                        }
+                        discs.push((
+                            Icon::CallEnd,
+                            rgb(t.danger),
+                            rgb(t.on_danger()),
+                            crate::i18n::t("call.end"),
+                            "end",
+                        ));
+                        if let Some(hit) = call_disc_row(ui, &discs, t, call.action_pending)
+                        {
+                            action = Some(hit.to_owned());
+                        }
+                        if call.group
+                            && (call.phase == CallUiPhase::Connecting
+                                || call.phase == CallUiPhase::Active)
+                        {
+                            ui.add_space(SP_2);
+                            let (hand_bg, hand_glyph) = if call.hand_raised {
+                                (rgb(t.accent), rgb(t.on_accent()))
+                            } else {
+                                (rgb(t.bg_panel_alt), rgb(t.text_primary))
+                            };
+                            let group_discs = [
+                                (
+                                    Icon::BackHand,
+                                    hand_bg,
+                                    hand_glyph,
+                                    crate::i18n::t(if call.hand_raised {
+                                        "call.lower_hand"
+                                    } else {
+                                        "call.raise_hand"
+                                    }),
+                                    "hand",
+                                ),
+                                (
+                                    Icon::GroupAdd,
+                                    rgb(t.bg_panel_alt),
+                                    rgb(t.text_primary),
+                                    crate::i18n::t("call.add_people"),
+                                    "invite",
+                                ),
+                            ];
+                            if let Some(hit) =
+                                call_disc_row(ui, &group_discs, t, call.action_pending)
+                            {
+                                action = Some(hit.to_owned());
+                            }
+                        }
+                    }
+                }
             });
         match action.as_deref() {
             Some("accept") => self.accept_active_call(),
@@ -2659,7 +2659,7 @@ mod tests {
     /// roster at its six-row cap) at the given window
     /// size and returns the frame's lowest painted point
     /// and the action discs' centers.
-    fn paint_group_call(width: f32, height: f32) -> (f32, Vec<(f32, f32)>, f32) {
+    fn paint_group_call(width: f32, height: f32) -> (f32, Vec<(f32, f32)>) {
         let ctx = eframe::egui::Context::default();
         let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
         let mut call = CallUi::fresh(
@@ -2698,12 +2698,8 @@ mod tests {
         }
         let out = out.unwrap();
         let mut max_bottom = 0.0_f32;
-        let mut text_bottom = 0.0_f32;
         let mut discs = Vec::new();
         for clipped in &out.shapes {
-            if let eframe::egui::Shape::Text(_) = &clipped.shape {
-                text_bottom = text_bottom.max(clipped.shape.visual_bounding_rect().bottom());
-            }
             // What reaches the screen is the shape cut by
             // its clip rect: the overlay's backdrop bleeds
             // past the window on purpose and is clipped back
@@ -2718,7 +2714,7 @@ mod tests {
             }
         }
         discs.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
-        (max_bottom, discs, text_bottom)
+        (max_bottom, discs)
     }
 
     fn paint_call_variant(
@@ -3057,13 +3053,13 @@ mod tests {
         // At the 320x480 minimum the roster scrolls
         // inside its budget: nothing the stage paints
         // passes the window's bottom edge, and all six
-        // action discs are on screen.
-        let (max_bottom, discs, text_bottom) = paint_group_call(320.0, 480.0);
+        // action discs are on screen. There is no text
+        // assertion here: the roster's unclipped text
+        // runs below the fold by design (it scrolls),
+        // so only the clipped paint and the discs
+        // are meaningful guards.
+        let (max_bottom, discs) = paint_group_call(320.0, 480.0);
         assert!(max_bottom <= 480.0, "the stage paints to {max_bottom:.0}px in a 480px window");
-        assert!(
-            text_bottom <= 480.0,
-            "no text paints past the window's bottom edge ({text_bottom:.0}px)"
-        );
         assert_eq!(discs.len(), 6, "four primary actions and the group row's two");
         for (x, y) in &discs {
             assert!(
@@ -3078,7 +3074,7 @@ mod tests {
         // screen. Positions are asserted by shape, not
         // pinned, so the layout can move without the
         // test pretending the layout is frozen.
-        let (max_bottom, discs, _text_bottom) = paint_group_call(1440.0, 900.0);
+        let (max_bottom, discs) = paint_group_call(1440.0, 900.0);
         assert!(max_bottom <= 900.0);
         assert_eq!(discs.len(), 6, "four primary actions and the group row's two");
         let primary_y = discs[0].1;
