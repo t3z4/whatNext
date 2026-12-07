@@ -16,6 +16,7 @@
 
 use crate::icons::{draw as draw_icon, Icon};
 use crate::theme::rgb;
+use crate::tokens;
 use core::theme::{Rgb, Tokens};
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2,
@@ -87,7 +88,11 @@ pub(crate) fn brand_row(ui: &mut egui::Ui) {
         );
     }
     ui.add_space(8.0);
-    ui.label(RichText::new("whatNext").font(crate::theme::semibold(19.0)).color(rgb(INK)));
+    ui.label(
+        RichText::new("whatNext")
+            .font(crate::theme::semibold(tokens::connect::WORDMARK_SIZE))
+            .color(rgb(INK)),
+    );
 }
 
 /// One underlined link in the native page's voice: ink text,
@@ -152,7 +157,7 @@ fn link_impl(
 /// shared app button) so its fill is the measured green and
 /// its label the page's 15pt, not the app button's 12pt.
 pub(crate) fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    let font = crate::theme::medium(15.0);
+    let font = crate::theme::medium(tokens::connect::BUTTON_LABEL_SIZE);
     let text_w = ui
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size().x);
@@ -206,7 +211,7 @@ pub(crate) fn steps(ui: &mut egui::Ui, items: &[String], complete: bool) {
     let marks = step_marks(complete);
     let width = ui.available_width();
     let text_x = 44.0;
-    let font = FontId::proportional(16.5);
+    let font = FontId::proportional(tokens::connect::STEP_SIZE);
     let galleys: Vec<_> = items
         .iter()
         .map(|text| {
@@ -248,7 +253,7 @@ pub(crate) fn steps(ui: &mut egui::Ui, items: &[String], complete: bool) {
                 *center,
                 Align2::CENTER_CENTER,
                 format!("{}", i + 1),
-                FontId::proportional(14.5),
+                FontId::proportional(tokens::connect::STEP_NUM_SIZE),
                 rgb(INK),
             );
         }
@@ -281,7 +286,7 @@ pub(crate) fn footer(ui: &mut egui::Ui) {
             .max_rect(row1)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    line1.label(RichText::new(no_account).size(15.0).color(rgb(INK)));
+    line1.label(RichText::new(no_account).size(tokens::connect::FOOTER_LINE_SIZE).color(rgb(INK)));
     line1.add_space(6.0);
     link_text(&mut line1, &get_started);
     ui.add_space(16.0);
@@ -303,13 +308,17 @@ pub(crate) fn footer(ui: &mut egui::Ui) {
         rgb(WASH),
     );
     line2.add_space(6.0);
-    line2.label(RichText::new(encrypted).size(14.0).color(rgb(INK_SECONDARY)));
+    line2.label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(INK_SECONDARY)));
     ui.add_space(12.0);
-    ui.label(RichText::new(crate::i18n::t("connect.terms_privacy")).size(12.5).color(rgb(INK_FAINT)));
+    ui.label(
+        RichText::new(crate::i18n::t("connect.terms_privacy"))
+            .size(tokens::connect::TERMS_SIZE)
+            .color(rgb(INK_FAINT)),
+    );
     ui.add_space(8.0);
     ui.label(
         RichText::new(crate::i18n::t("connect.disclaimer"))
-            .size(11.5)
+            .size(tokens::connect::FOOTNOTE_SIZE)
             .color(rgb(Tokens::native_light().text_faint)),
     );
 }

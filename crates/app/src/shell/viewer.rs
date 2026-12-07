@@ -4,6 +4,7 @@ use super::viewer_helpers::{
 };
 use crate::state::App;
 use crate::theme::rgb;
+use crate::tokens;
 use eframe::egui::{self};
 
 impl App {
@@ -279,7 +280,7 @@ impl App {
                         egui::Pos2::new(rect.center().x, rect.center().y - 24.0),
                         egui::Align2::CENTER_CENTER,
                         crate::i18n::t("viewer.photo_failed"),
-                        egui::FontId::proportional(15.0),
+                        egui::FontId::proportional(tokens::viewer::CAPTION_SIZE),
                         VIEWER_TEXT_SECONDARY,
                     );
                 }
@@ -301,15 +302,15 @@ impl App {
                         ui,
                         &core::bidi::display(&caption),
                         crate::theme::TEXT_BODY,
-                        egui::Color32::from_rgb(230, 235, 240),
-                        egui::Color32::from_rgb(38, 42, 46),
+                        tokens::viewer::CAPTION_TEXT,
+                        tokens::viewer::CAPTION_CODE_BG,
                         rgb(t.tick_read),
                         (rect.width() - 120.0).clamp(80.0, 860.0),
                     );
                     ui.painter().galley(
                         egui::Pos2::new(rect.center().x - galley.size().x / 2.0, cap_y),
                         galley,
-                        egui::Color32::from_rgb(230, 235, 240),
+                        tokens::viewer::CAPTION_TEXT,
                     );
                     ui.set_opacity(view_p);
                 }
@@ -340,7 +341,7 @@ impl App {
                         egui::Pos2::new(bar.left() + 20.0, bar.top() + 12.0),
                         egui::Align2::LEFT_TOP,
                         sender_name.clone(),
-                        egui::FontId::proportional(15.0),
+                        egui::FontId::proportional(tokens::viewer::CAPTION_SIZE),
                         VIEWER_TEXT,
                     );
                     if !meta_parts.is_empty() {
@@ -348,7 +349,7 @@ impl App {
                             egui::Pos2::new(bar.left() + 20.0, bar.top() + 36.0),
                             egui::Align2::LEFT_TOP,
                             meta_parts.join("  \u{00b7}  "),
-                            egui::FontId::proportional(12.0),
+                            egui::FontId::proportional(tokens::TEXT_LABEL),
                             VIEWER_TEXT_SECONDARY,
                         );
                     }
@@ -432,7 +433,7 @@ impl App {
                         ui.painter().rect_filled(
                             menu_rect,
                             egui::CornerRadius::same(crate::theme::RADIUS_MICRO),
-                            egui::Color32::from_rgb(38, 42, 46),
+                            tokens::viewer::OVERFLOW_MENU_FILL,
                         );
                         let info_label = crate::i18n::t("menu.message_info");
                         let delete_label = crate::i18n::t("menu.delete_for_me");
@@ -451,14 +452,14 @@ impl App {
                                 ui.painter().rect_filled(
                                     row,
                                     egui::CornerRadius::same(crate::theme::RADIUS_MICRO),
-                                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 14),
+                                    tokens::viewer::OVERFLOW_ROW_HOVER,
                                 );
                             }
                             ui.painter().text(
                                 egui::Pos2::new(row.left() + 14.0, row.center().y),
                                 egui::Align2::LEFT_CENTER,
                                 label,
-                                egui::FontId::proportional(13.0),
+                                egui::FontId::proportional(tokens::viewer::ROW_LABEL_SIZE),
                                 VIEWER_TEXT,
                             );
                             if resp.clicked() {
@@ -724,7 +725,11 @@ impl App {
             );
         }
         let painter = ui.painter().clone();
-        painter.rect_filled(frame_rect, egui::CornerRadius::same(8), rgb(t.bg_panel_alt));
+        painter.rect_filled(
+            frame_rect,
+            egui::CornerRadius::same(tokens::RADIUS_MICRO),
+            rgb(t.bg_panel_alt),
+        );
         let mut content_a = 0.0;
         // A decoded frame wins; the thumbnail is the poster
         // until (and unless) the player presents.
@@ -773,7 +778,7 @@ impl App {
                 frame_rect.center() + egui::Vec2::new(0.0, 44.0),
                 egui::Align2::CENTER_CENTER,
                 message,
-                egui::FontId::proportional(12.0),
+                egui::FontId::proportional(tokens::TEXT_LABEL),
                 note_color,
             );
         } else if player_waiting_frame {
@@ -798,7 +803,7 @@ impl App {
                 frame_rect.left_bottom() + egui::Vec2::new(10.0, -8.0),
                 egui::Align2::LEFT_BOTTOM,
                 "GIF",
-                egui::FontId::proportional(12.0),
+                egui::FontId::proportional(tokens::TEXT_LABEL),
                 note_color,
             );
         } else if has_player {
@@ -830,14 +835,18 @@ impl App {
             );
             painter.rect_filled(
                 bar,
-                egui::CornerRadius::same(2),
-                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 60),
+                egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
+                tokens::viewer::SEEK_TRACK,
             );
             if duration > 0.0 {
                 let frac = (position / duration).clamp(0.0, 1.0) as f32;
                 let filled =
                     egui::Rect::from_min_size(bar.min, egui::Vec2::new(bar.width() * frac, 4.0));
-                painter.rect_filled(filled, egui::CornerRadius::same(2), rgb(t.accent));
+                painter.rect_filled(
+                    filled,
+                    egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
+                    rgb(t.accent),
+                );
             }
             let bar_resp = ui
                 .interact(
@@ -857,7 +866,7 @@ impl App {
                 egui::Pos2::new(bar.left(), bar.bottom() + 8.0),
                 egui::Align2::LEFT_TOP,
                 format!("{} / {}", video_clock(position), video_clock(duration)),
-                egui::FontId::proportional(12.0),
+                egui::FontId::proportional(tokens::TEXT_LABEL),
                 note_color,
             );
             if let Some(note) = &audio_note {
@@ -869,7 +878,7 @@ impl App {
                     egui::Pos2::new(bar.left(), bar.bottom() + 26.0),
                     egui::Align2::LEFT_TOP,
                     note,
-                    egui::FontId::proportional(12.0),
+                    egui::FontId::proportional(tokens::TEXT_LABEL),
                     note_color,
                 );
             }
@@ -880,7 +889,7 @@ impl App {
                         frame_rect.center() + egui::Vec2::new(0.0, 44.0),
                         egui::Align2::CENTER_CENTER,
                         crate::i18n::t("video.demo_unavailable"),
-                        egui::FontId::proportional(12.0),
+                        egui::FontId::proportional(tokens::TEXT_LABEL),
                         note_color,
                     );
                 }
@@ -889,7 +898,7 @@ impl App {
                         frame_rect.center() + egui::Vec2::new(0.0, 44.0),
                         egui::Align2::CENTER_CENTER,
                         crate::i18n::t("viewer.video_failed"),
-                        egui::FontId::proportional(12.0),
+                        egui::FontId::proportional(tokens::TEXT_LABEL),
                         note_color,
                     );
                     // Clicking the tile retries the fetch.
@@ -935,7 +944,7 @@ impl App {
                 egui::Pos2::new(frame_rect.center().x, frame_rect.bottom() + 12.0),
                 egui::Align2::CENTER_TOP,
                 facts,
-                egui::FontId::proportional(12.0),
+                egui::FontId::proportional(tokens::TEXT_LABEL),
                 note_color,
             );
         }

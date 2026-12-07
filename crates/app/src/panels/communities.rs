@@ -35,6 +35,7 @@
 
 use crate::state::{App, Notice};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_SECTION};
+use crate::tokens;
 use crate::widgets::icon_button;
 use core::model::{
     demo_announcement_chat, demo_announcement_messages, demo_communities,
@@ -172,7 +173,7 @@ fn other_group_row(
     // The Join pill occupies a right slot; the title and snippet
     // are ellipsized to the width left of it.
     let join_label = crate::i18n::t(pill_key);
-    let join_font = crate::theme::medium(14.0);
+    let join_font = crate::theme::medium(tokens::TEXT_BODY2);
     let join_w = ui.ctx().fonts_mut(|f| {
         f.layout_no_wrap(join_label.clone(), join_font.clone(), rgb(t.badge_text)).size().x
     }) + 24.0;
@@ -182,7 +183,7 @@ fn other_group_row(
     );
     let text_left = rect.left() + crate::chat_list::TEXT_X;
     let budget = (pill.left() - 10.0 - text_left).max(0.0);
-    let title_font = crate::theme::medium(17.0);
+    let title_font = crate::theme::medium(tokens::community::TITLE_SIZE);
     let title = crate::widgets::ellipsize(ui, &chat.title, title_font.clone(), budget);
     painter.text(
         Pos2::new(text_left, rect.top() + crate::chat_list::TITLE_DY),
@@ -192,7 +193,7 @@ fn other_group_row(
         rgb(t.text_primary),
     );
     let preview = crate::chat_list::chat_preview_line(chat);
-    let snippet_font = FontId::proportional(14.0);
+    let snippet_font = FontId::proportional(tokens::TEXT_BODY2);
     let preview = crate::widgets::ellipsize(ui, &preview, snippet_font.clone(), budget);
     if !preview.is_empty() {
         painter.text(
@@ -294,7 +295,7 @@ fn managed_group_row(
     );
     let text_left = rect.left() + crate::chat_list::TEXT_X;
     let budget = (kebab_rect.left() - 10.0 - text_left).max(0.0);
-    let title_font = crate::theme::medium(17.0);
+    let title_font = crate::theme::medium(tokens::community::TITLE_SIZE);
     let title = crate::widgets::ellipsize(ui, &chat.title, title_font.clone(), budget);
     painter.text(
         Pos2::new(text_left, rect.top() + crate::chat_list::TITLE_DY),
@@ -304,7 +305,7 @@ fn managed_group_row(
         rgb(t.text_primary),
     );
     let preview = crate::chat_list::chat_preview_line(chat);
-    let snippet_font = FontId::proportional(14.0);
+    let snippet_font = FontId::proportional(tokens::TEXT_BODY2);
     let preview = crate::widgets::ellipsize(ui, &preview, snippet_font.clone(), budget);
     if !preview.is_empty() {
         painter.text(
@@ -437,7 +438,7 @@ fn draw_community_admin_sections(
         if admin.members.len() > shown {
             ui.label(
                 RichText::new(format!("... and {} more", admin.members.len() - shown))
-                    .size(12.0)
+                    .size(tokens::TEXT_LABEL)
                     .color(rgb(t.text_faint)),
             );
         }
@@ -451,7 +452,7 @@ fn draw_community_admin_sections(
     community_query::section_label(ui, t, &crate::i18n::t("community.invite"));
     match admin.invite_link {
         Some(link) => {
-            ui.label(RichText::new(link).size(10.0).color(rgb(t.text_faint)));
+            ui.label(RichText::new(link).size(tokens::TEXT_MICRO).color(rgb(t.text_faint)));
             ui.horizontal(|ui| {
                 if crate::widgets::button(
                     ui,
@@ -510,7 +511,7 @@ fn draw_community_admin_sections(
             if admin.link_candidates.is_empty() {
                 ui.label(
                     RichText::new(crate::i18n::t("community.no_link_candidates"))
-                        .size(12.0)
+                        .size(tokens::TEXT_LABEL)
                         .color(rgb(t.text_faint)),
                 );
             }
@@ -523,7 +524,7 @@ fn draw_community_admin_sections(
         ui.add_space(SP_3);
         ui.label(
             RichText::new(crate::i18n::t("community.new_subgroup"))
-                .size(12.0)
+                .size(tokens::TEXT_LABEL)
                 .color(rgb(t.text_secondary)),
         );
         ui.horizontal(|ui| {
@@ -675,7 +676,7 @@ pub fn community_home(
                     ui.add_space(2.0);
                     ui.label(
                         RichText::new(&community.name)
-                            .font(crate::theme::semibold(19.0))
+                            .font(crate::theme::semibold(tokens::community::HEADING_SIZE))
                             .color(rgb(t.text_primary)),
                     );
                     ui.label(
@@ -684,7 +685,7 @@ pub fn community_home(
                             "count",
                             &total_groups.to_string(),
                         ))
-                        .size(13.5)
+                        .size(tokens::community::META_SIZE)
                         .color(rgb(t.text_faint)),
                     );
                 });
@@ -714,7 +715,7 @@ pub fn community_home(
                             &shown,
                             0.0,
                             egui::TextFormat {
-                                font_id: FontId::proportional(14.0),
+                                font_id: FontId::proportional(tokens::TEXT_BODY2),
                                 color: rgb(t.text_secondary),
                                 ..Default::default()
                             },
@@ -729,7 +730,7 @@ pub fn community_home(
                                 &format!(" {label}"),
                                 0.0,
                                 egui::TextFormat {
-                                    font_id: FontId::proportional(14.0),
+                                    font_id: FontId::proportional(tokens::TEXT_BODY2),
                                     color: rgb(t.accent),
                                     ..Default::default()
                                 },
@@ -758,7 +759,7 @@ pub fn community_home(
                     );
                     ui.label(
                         RichText::new(crate::i18n::t("community.shown_in_chat_list"))
-                            .size(12.5)
+                            .size(tokens::community::CAPTION_SIZE)
                             .color(rgb(t.text_faint)),
                     );
                     ui.add_space(SP_1);
@@ -807,7 +808,7 @@ pub fn community_home(
                             Pos2::new(rect.left() + 36.0, rect.center().y),
                             egui::Align2::LEFT_CENTER,
                             crate::i18n::t("community.see_archive"),
-                            FontId::proportional(14.5),
+                            FontId::proportional(tokens::community::BODY_SIZE),
                             rgb(t.text_secondary),
                         );
                         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -954,7 +955,7 @@ fn panel_children(
                     } else {
                         "community.see_all"
                     }),
-                    FontId::proportional(14.5),
+                    FontId::proportional(tokens::community::BODY_SIZE),
                     rgb(t.accent),
                 );
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -1483,7 +1484,7 @@ impl App {
         // Wrap it by hand with measured word widths: the
         // centered LayoutJob galley does not report the
         // wrapped width reliably in this egui version.
-        let body_font = egui::FontId::proportional(14.5);
+        let body_font = egui::FontId::proportional(tokens::community::BODY_SIZE);
         let mut body_lines: Vec<std::sync::Arc<egui::Galley>> = Vec::new();
         let mut current = String::new();
         for word in crate::i18n::t("communities.empty_body").split(' ') {
@@ -1512,7 +1513,7 @@ impl App {
         let body_h = body_line_h * body_lines.len() as f32;
         let link_galley = painter.layout_no_wrap(
             crate::i18n::t("communities.see_examples"),
-            crate::theme::medium(14.5),
+            crate::theme::medium(tokens::community::BODY_SIZE),
             rgb(t.accent),
         );
         // Illustration, heading, paragraph, link, with the gaps
@@ -1546,7 +1547,7 @@ impl App {
             Pos2::new(cx, y + 13.0),
             egui::Align2::CENTER_CENTER,
             crate::i18n::t("communities.empty_title"),
-            crate::theme::semibold(20.0),
+            crate::theme::semibold(tokens::community::EMPTY_TITLE_SIZE),
             rgb(t.text_primary),
         );
         y += 26.0 + 8.0;
@@ -1721,7 +1722,7 @@ impl App {
                             );
                             ui.painter().rect_filled(
                                 thumb,
-                                CornerRadius::same(12),
+                                CornerRadius::same(tokens::RADIUS_SMALL),
                                 rgb(t.accent),
                             );
                             // The trio's ink spans 0.87 of its draw
@@ -1739,7 +1740,7 @@ impl App {
                                 Pos2::new(thumb.right() + 12.0, rect.center().y),
                                 egui::Align2::LEFT_CENTER,
                                 crate::i18n::t("community.new"),
-                                crate::theme::medium(17.0),
+                                crate::theme::medium(tokens::community::TITLE_SIZE),
                                 rgb(t.text_primary),
                             );
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -1790,14 +1791,14 @@ impl App {
                             let name_text = crate::widgets::ellipsize(
                                 ui,
                                 &community.name,
-                                crate::theme::semibold(15.0),
+                                crate::theme::semibold(tokens::community::ROW_NAME_SIZE),
                                 name_budget,
                             );
                             ui.painter().text(
                                 Pos2::new(text_left, rect.center().y),
                                 egui::Align2::LEFT_CENTER,
                                 name_text,
-                                crate::theme::semibold(15.0),
+                                crate::theme::semibold(tokens::community::ROW_NAME_SIZE),
                                 rgb(t.text_primary),
                             );
                             // The header row opens the

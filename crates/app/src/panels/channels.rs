@@ -25,6 +25,7 @@
 
 use crate::state::{App, Notice, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_4, SP_6};
+use crate::tokens;
 use backend::BackendCommand;
 use core::model::{Chat, ChatKind};
 use core::theme::Tokens;
@@ -52,7 +53,7 @@ fn channel_emoji_pick(t: Tokens, anchor: &egui::Response, ctx: &egui::Context) -
             for group in crate::rich_ui::emoji::GROUPS {
                 ui.label(
                     RichText::new(crate::i18n::t(group.label_key))
-                        .size(10.0)
+                        .size(tokens::TEXT_MICRO)
                         .strong()
                         .color(rgb(t.text_secondary)),
                 );
@@ -60,7 +61,10 @@ fn channel_emoji_pick(t: Tokens, anchor: &egui::Response, ctx: &egui::Context) -
                     ui.spacing_mut().item_spacing = Vec2::splat(2.0);
                     for (emoji, _) in group.emoji {
                         let cell = ui.add(
-                            egui::Button::new(RichText::new(*emoji).size(19.0))
+                            egui::Button::new(
+                                egui::RichText::new(*emoji)
+                                    .size(tokens::channels::EMOJI_SIZE),
+                            )
                                 .frame(false)
                                 .min_size(Vec2::splat(33.0)),
                         );
@@ -257,7 +261,7 @@ impl App {
         let t = self.tokens();
         ui.label(
             RichText::new(crate::i18n::t("nav.channels"))
-                .font(crate::theme::semibold(19.0))
+                .font(crate::theme::semibold(tokens::channels::HEADING_SIZE))
                 .color(rgb(t.text_primary)),
         );
         ui.add_space(SP_2);
@@ -488,13 +492,13 @@ impl App {
         ui.add_space(SP_6);
         ui.label(
             RichText::new(crate::i18n::t("channels.discover_title"))
-                .font(crate::theme::semibold(19.0))
+                .font(crate::theme::semibold(tokens::channels::HEADING_SIZE))
                 .color(rgb(t.text_primary)),
         );
         ui.add_space(SP_1);
         ui.label(
             RichText::new(crate::i18n::t("channels.discover_sub"))
-                .size(13.5)
+                .size(tokens::channels::DISCOVER_SUB_SIZE)
                 .color(rgb(t.text_secondary)),
         );
         if !suggestions.is_empty() {
@@ -660,7 +664,7 @@ impl App {
         let follow_label = crate::i18n::t("channels.follow");
         let follow_galley = ui.painter().layout_no_wrap(
             follow_label,
-            crate::theme::medium(13.5),
+            crate::theme::medium(tokens::channels::FOLLOW_LABEL_SIZE),
             rgb(t.text_primary),
         );
         let pill = egui::Rect::from_min_size(
@@ -678,7 +682,7 @@ impl App {
         let mut name_job = egui::text::LayoutJob::single_section(
             channel.name.clone(),
             egui::TextFormat {
-                font_id: crate::theme::medium(15.5),
+                font_id: crate::theme::medium(tokens::channels::NAME_SIZE),
                 color: rgb(t.text_primary),
                 ..Default::default()
             },
@@ -702,7 +706,7 @@ impl App {
             Pos2::new(text_x, rect.center().y + 8.0),
             egui::Align2::LEFT_TOP,
             followers_text(channel.followers),
-            egui::FontId::proportional(12.5),
+            egui::FontId::proportional(tokens::channels::FOLLOWERS_SIZE),
             rgb(t.text_secondary),
         );
         // The Follow pill at the row's right edge. While a
@@ -716,7 +720,11 @@ impl App {
             egui::Id::unique(("channel_follow", channel.jid.as_str())),
             if pending { Sense::hover() } else { Sense::click() },
         );
-        ui.painter().rect_filled(pill, egui::CornerRadius::same(16), rgb(t.bg_search));
+        ui.painter().rect_filled(
+            pill,
+            egui::CornerRadius::same((pill.height() / 2.0) as u8),
+            rgb(t.bg_search),
+        );
         let label_color = if pending { rgb(t.text_faint) } else { rgb(t.text_primary) };
         ui.painter().galley(
             Pos2::new(
@@ -743,17 +751,21 @@ impl App {
             ui.allocate_exact_size(Vec2::new(ui.available_width(), 42.0), Sense::click());
         let ring = core::theme::mix(t.border, t.text_faint, 0.5);
         if resp.hovered() {
-            ui.painter().rect_filled(rect, egui::CornerRadius::same(21), rgb(t.bg_panel_alt));
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(tokens::channels::FOLLOW_PILL_RADIUS),
+                rgb(t.bg_panel_alt),
+            );
         }
         ui.painter().rect_stroke(
             rect,
-            egui::CornerRadius::same(21),
+            egui::CornerRadius::same(tokens::channels::FOLLOW_PILL_RADIUS),
             egui::Stroke::new(1.0, rgb(ring)),
             egui::StrokeKind::Inside,
         );
         let galley = ui.painter().layout_no_wrap(
             label.to_owned(),
-            crate::theme::medium(14.5),
+            crate::theme::medium(tokens::channels::SEARCH_PILL_LABEL_SIZE),
             rgb(t.accent),
         );
         let group_w = 22.0 + 8.0 + galley.size().x;
@@ -980,7 +992,11 @@ impl App {
         let w = ui.available_width();
         let section = |ui: &mut egui::Ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 14.0), Sense::hover());
-            ui.painter().rect_filled(rect, egui::CornerRadius::same(7), bar);
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(tokens::channels::SKELETON_SECTION_RADIUS),
+                bar,
+            );
             ui.add_space(10.0);
         };
         let row = |ui: &mut egui::Ui| {
@@ -990,12 +1006,20 @@ impl App {
                 Pos2::new(rect.left() + 68.0, rect.center().y - 14.0),
                 Vec2::new((w - 68.0) * 0.62, 12.0),
             );
-            ui.painter().rect_filled(bar1, egui::CornerRadius::same(6), bar);
+            ui.painter().rect_filled(
+                bar1,
+                egui::CornerRadius::same(tokens::channels::SKELETON_ROW_RADIUS),
+                bar,
+            );
             let bar2 = egui::Rect::from_min_size(
                 Pos2::new(rect.left() + 68.0, rect.center().y + 4.0),
                 Vec2::new((w - 68.0) * 0.38, 12.0),
             );
-            ui.painter().rect_filled(bar2, egui::CornerRadius::same(6), bar);
+            ui.painter().rect_filled(
+                bar2,
+                egui::CornerRadius::same(tokens::channels::SKELETON_ROW_RADIUS),
+                bar,
+            );
         };
         section(ui);
         for _ in 0..3 {
@@ -1084,7 +1108,11 @@ impl App {
                 self.draw_channel_create_desc_field(ui, t);
                 if let Some(error) = self.panels.channel_create_error.clone() {
                     ui.add_space(SP_3);
-                    ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+                    ui.label(
+                        RichText::new(error.clone())
+                            .size(tokens::TEXT_LABEL)
+                            .color(rgb(t.danger)),
+                    );
                     if self.panels.channel_create_error_reportable {
                         self.draw_error_actions(ui, &error, None, "channels: create channel");
                     }
@@ -1190,7 +1218,7 @@ impl App {
                     .frame(egui::Frame::NONE)
                     .hint_text(crate::i18n::t("channels.name_placeholder"))
                     .desired_width(field_w)
-                    .font(egui::FontId::proportional(16.0))
+                    .font(egui::FontId::proportional(tokens::TEXT_BODY))
                     .margin(Margin::symmetric(0, 6)),
             );
             let smile = crate::widgets::icon_button(
@@ -1233,7 +1261,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(crate::i18n::t("channels.desc_label"))
-                            .size(12.0)
+                            .size(tokens::TEXT_LABEL)
                             .color(rgb(t.text_secondary)),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1255,7 +1283,7 @@ impl App {
                         .hint_text(crate::i18n::t("channels.desc_hint"))
                         .desired_width(ui.available_width())
                         .desired_rows(4)
-                        .font(egui::FontId::proportional(14.0)),
+                        .font(egui::FontId::proportional(tokens::TEXT_BODY2)),
                 );
             });
         if let Some(emoji) = picked {
@@ -1278,7 +1306,7 @@ impl App {
         let mut open = false;
         egui::Frame::new()
             .fill(rgb(t.bg_panel_alt))
-            .corner_radius(egui::CornerRadius::same(12))
+            .corner_radius(egui::CornerRadius::same(tokens::RADIUS_SMALL))
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -1293,7 +1321,7 @@ impl App {
                     let mut job = egui::text::LayoutJob::single_section(
                         found.name.clone(),
                         egui::TextFormat {
-                            font_id: crate::theme::semibold(15.0),
+                            font_id: crate::theme::semibold(tokens::channels::FOUND_NAME_SIZE),
                             color: rgb(t.text_primary),
                             ..Default::default()
                         },
@@ -1313,13 +1341,15 @@ impl App {
                 });
                 ui.label(
                     RichText::new(followers_text(found.followers))
-                        .size(12.0)
+                        .size(tokens::TEXT_LABEL)
                         .color(rgb(t.text_secondary)),
                 );
                 if !found.description.is_empty() {
                     ui.add_space(SP_1);
                     ui.label(
-                        RichText::new(&found.description).size(12.0).color(rgb(t.text_secondary)),
+                        RichText::new(&found.description)
+                            .size(tokens::TEXT_LABEL)
+                            .color(rgb(t.text_secondary)),
                     );
                 }
                 ui.add_space(SP_2);
@@ -1338,7 +1368,7 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(crate::i18n::t("channels.following"))
-                                .size(12.0)
+                                .size(tokens::TEXT_LABEL)
                                 .color(rgb(t.accent)),
                         );
                         ui.add_space(SP_2);
@@ -1485,7 +1515,11 @@ impl crate::state::App {
                     // the button stack, both centered, so
                     // neither clips at the window's edge.
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new(text).size(12.0).color(rgb(t.text_secondary)));
+                        ui.label(
+                            RichText::new(text)
+                                .size(tokens::TEXT_LABEL)
+                                .color(rgb(t.text_secondary)),
+                        );
                         ui.add_space(SP_2);
                         if crate::widgets::button(
                             ui,
@@ -1501,7 +1535,11 @@ impl crate::state::App {
                     return;
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(text).size(12.0).color(rgb(t.text_secondary)));
+                    ui.label(
+                        RichText::new(text)
+                            .size(tokens::TEXT_LABEL)
+                            .color(rgb(t.text_secondary)),
+                    );
                     if guest {
                         ui.add_space(SP_3);
                         if crate::widgets::button(
