@@ -22,6 +22,7 @@ partitions land.
 | `app.live_mode` | `app.session.live_mode` |
 | `app.live` | `app.session.live` |
 | `app.live_start_error` | `app.session.live_start_error` |
+| `app.live_fake` | `app.session.live_fake` |
 | `app.logged_out` | `app.session.logged_out` |
 | `app.stored_session` | `app.session.stored_session` |
 | `app.restore_gate` | `app.session.restore_gate` |
