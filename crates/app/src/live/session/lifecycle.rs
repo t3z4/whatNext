@@ -421,13 +421,15 @@ impl crate::state::App {
     /// Ends the current live session for good after a logout:
     /// the session object is dropped, the live data mirrors are
     /// cleared so nothing from the unlinked account is presented
-    /// as current, and the app lands on the connect screen's
-    /// logged-out state, from which a fresh link can start. The
-    /// ended account's archive goes with it: logging out ends
-    /// the link and the local archive with it, so the next start
-    /// mints a fresh empty archive instead of reloading the
-    /// unlinked account's history (RIF-245). A fake session owns
-    /// no archive and leaves the file alone.
+    /// as current, and the app lands on the connect screen, from
+    /// which a fresh link starts on its own (see
+    /// `draw_connect`): a logged-out device returns to the plain
+    /// login page, not to a panel. The ended account's archive
+    /// goes with it: logging out ends the link and the local
+    /// archive with it, so the next start mints a fresh empty
+    /// archive instead of reloading the unlinked account's
+    /// history (RIF-245). A fake session owns no archive and
+    /// leaves the file alone.
     pub(crate) fn end_live_session(&mut self) {
         // The live call's history entry is written before the
         // session (and its archive handle) goes: no end event

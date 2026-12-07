@@ -52,6 +52,13 @@ impl App {
     /// frame's visuals are set to the native light set here;
     /// the shell reapplies the app visuals next frame.
     ///
+    /// A logged-out device returns to the plain login page:
+    /// a fresh link starts here on its own, the way a first
+    /// run does, instead of parking on a "Link again" panel
+    /// (P6-02). The guard fires once per logout: a started
+    /// session clears the flag, and a failed start parks the
+    /// error, so neither path can loop.
+    ///
     /// The screen is a gate, not a place with an exit: while
     /// no session is linked there is no cancel, skip or back
     /// on it (the screen-switching chords are gated in
@@ -64,6 +71,15 @@ impl App {
     /// the CLI entry points (`--demo`, `--live
     /// --fake-backend`), never through this screen.
     pub(crate) fn draw_connect(&mut self, root: &mut egui::Ui) {
+        if self.session.logged_out
+            && self.session.live_mode
+            && self.session.live.is_none()
+            && self.session.live_start_error.is_none()
+        {
+            let fake = self.session.live_fake;
+            let ctx = root.ctx().clone();
+            self.start_live(&ctx, fake, false);
+        }
         let t = Tokens::native_light();
         crate::theme::apply_visuals(root.ctx(), t);
         egui::CentralPanel::default()
@@ -190,10 +206,13 @@ impl App {
     /// and no caption under the code, so neither does this
     /// card; the pairing-code mode keeps its own status line.
     /// A card too narrow for two columns stacks the same
-    /// parts in one column. Two states own the whole card
+    /// parts in one column. One state owns the whole card
     /// instead: the passkey gate (it replaces the flow until
-    /// it resolves) and a failed live start (its panel sizes
-    /// by its wrapped reason).
+    /// it resolves). A failed live start does not: it renders
+    /// as an inline retry prompt in the QR slot, the steps
+    /// staying on the card, because WA Web's failure is a
+    /// retry prompt on the login card, not a panel of its own
+    /// (P6-02).
     fn connect_qr_card(&mut self, ui: &mut egui::Ui, t: Tokens, card_w: f32) {
         if self.session.live.as_ref().and_then(|s| s.passkey.clone()).is_some() {
             ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
@@ -201,59 +220,52 @@ impl App {
             });
             return;
         }
-        if matches!(self.connect_qr(), crate::live::ConnectQr::StartFailed(_)) {
+        let steps = [
+            crate::i18n::t("connect.step_open_phone"),
+            crate::i18n::t("connect.step_linked_devices"),
+            crate::i18n::t("connect.step_point_phone"),
+        ];
+        let complete = self.stepper_complete();
+        let title = RichText::new(crate::i18n::t("connect.title"))
+            .font(FontId::proportional(30.0))
+            .color(rgb(crate::connect_shell::INK));
+        if crate::connect_shell::two_column(card_w) {
+            let left_w = card_w - 2.0 * crate::connect_shell::CARD_PAD_X - QR_SLOT - 48.0;
+            let inner_w = card_w - 2.0 * crate::connect_shell::CARD_PAD_X;
+            let (row_rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 304.0), Sense::hover());
+            let left_rect = egui::Rect::from_min_size(row_rect.min, Vec2::new(left_w, 304.0));
+            let mut left = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(left_rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            left.label(title);
+            left.add_space(26.0);
+            crate::connect_shell::steps(&mut left, &steps, complete);
+            left.add_space(16.0);
+            self.connect_help_link(&mut left);
+            let qr_rect = egui::Rect::from_min_size(
+                Pos2::new(row_rect.left() + left_w + 48.0, row_rect.top()),
+                Vec2::new(QR_SLOT, QR_SLOT + 34.0),
+            );
+            let mut qr_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(qr_rect)
+                    .layout(egui::Layout::top_down(egui::Align::Center)),
+            );
+            self.connect_card_main(&mut qr_ui, t);
+        } else {
+            ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                ui.label(title);
+            });
+            ui.add_space(22.0);
+            crate::connect_shell::steps(ui, &steps, complete);
+            ui.add_space(16.0);
             ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
                 self.connect_card_main(ui, t);
             });
-        } else {
-            let steps = [
-                crate::i18n::t("connect.step_open_phone"),
-                crate::i18n::t("connect.step_linked_devices"),
-                crate::i18n::t("connect.step_point_phone"),
-            ];
-            let complete = self.stepper_complete();
-            let title = RichText::new(crate::i18n::t("connect.title"))
-                .font(FontId::proportional(30.0))
-                .color(rgb(crate::connect_shell::INK));
-            if crate::connect_shell::two_column(card_w) {
-                let left_w = card_w - 2.0 * crate::connect_shell::CARD_PAD_X - QR_SLOT - 48.0;
-                let inner_w = card_w - 2.0 * crate::connect_shell::CARD_PAD_X;
-                let (row_rect, _) =
-                    ui.allocate_exact_size(Vec2::new(inner_w, 304.0), Sense::hover());
-                let left_rect = egui::Rect::from_min_size(row_rect.min, Vec2::new(left_w, 304.0));
-                let mut left = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(left_rect)
-                        .layout(egui::Layout::top_down(egui::Align::Min)),
-                );
-                left.label(title);
-                left.add_space(26.0);
-                crate::connect_shell::steps(&mut left, &steps, complete);
-                left.add_space(16.0);
-                self.connect_help_link(&mut left);
-                let qr_rect = egui::Rect::from_min_size(
-                    Pos2::new(row_rect.left() + left_w + 48.0, row_rect.top()),
-                    Vec2::new(QR_SLOT, QR_SLOT + 34.0),
-                );
-                let mut qr_ui = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(qr_rect)
-                        .layout(egui::Layout::top_down(egui::Align::Center)),
-                );
-                self.connect_card_main(&mut qr_ui, t);
-            } else {
-                ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                    ui.label(title);
-                });
-                ui.add_space(22.0);
-                crate::connect_shell::steps(ui, &steps, complete);
-                ui.add_space(16.0);
-                ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                    self.connect_card_main(ui, t);
-                });
-                ui.add_space(14.0);
-                self.connect_help_link(ui);
-            }
+            ui.add_space(14.0);
+            self.connect_help_link(ui);
         }
         ui.add_space(24.0);
         // The switch row gets an explicit height: a
@@ -316,28 +328,20 @@ impl App {
         }
         match self.session.pair_mode {
             PairMode::Qr => {
-                // The failed-start panel sizes by its content
-                // (the wrapped reason runs long), so it flows in
-                // the card instead of the fixed square slot:
-                // inside the slot its buttons spilled over the
-                // stepper below.
-                if let crate::live::ConnectQr::StartFailed(message) = self.connect_qr() {
-                    let message = message.to_owned();
-                    self.connect_start_failed_panel(ui, t, &message);
-                } else {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(QR_SLOT), Sense::hover());
-                    // The pairing gate (live.rs): a matrix is
-                    // painted only for the Live state, which
-                    // requires a pairable session holding a
-                    // current server-issued payload. Every other
-                    // state renders words in this slot, never a
-                    // code-shaped graphic.
-                    match self.connect_qr() {
-                        crate::live::ConnectQr::Live(matrix) => {
-                            draw_qr_matrix(ui.painter(), rect, matrix);
-                        }
-                        _ => self.connect_qr_placeholder(ui, rect, t),
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(QR_SLOT), Sense::hover());
+                // The pairing gate (live.rs): a matrix is
+                // painted only for the Live state, which
+                // requires a pairable session holding a
+                // current server-issued payload. Every other
+                // state renders words in this slot, never a
+                // code-shaped graphic; a failed start renders
+                // its inline retry prompt here too, in the
+                // slot, instead of owning the card (P6-02).
+                match self.connect_qr() {
+                    crate::live::ConnectQr::Live(matrix) => {
+                        draw_qr_matrix(ui.painter(), rect, matrix);
                     }
+                    _ => self.connect_qr_placeholder(ui, rect, t),
                 }
             }
             PairMode::Code => self.connect_code_panel(ui, t),
@@ -418,15 +422,6 @@ impl App {
                     egui::Label::new(RichText::new(status_text).size(12.0).color(rgb(color)))
                         .wrap_mode(egui::TextWrapMode::Truncate),
                 );
-            } else if self.session.logged_out {
-                slot.add(
-                    egui::Label::new(
-                        RichText::new(crate::i18n::t("connect.logged_out_line"))
-                            .size(12.0)
-                            .color(rgb(t.accent)),
-                    )
-                    .wrap_mode(egui::TextWrapMode::Truncate),
-                );
             }
             return;
         }
@@ -471,20 +466,25 @@ impl App {
     /// in the slot, so the eye lands on the state, not on a
     /// graphic that looks scannable but is not.
     fn connect_qr_placeholder(&mut self, ui: &mut egui::Ui, rect: egui::Rect, t: Tokens) {
-        // The StartFailed state never reaches this slot: the
-        // caller renders its panel in flow (see draw_connect).
         enum Slot {
             Connecting,
             Unavailable(String),
             Demo,
-            LoggedOut,
+            StartFailed(String),
         }
         let state = match self.connect_qr() {
-            crate::live::ConnectQr::Live(_) | crate::live::ConnectQr::StartFailed(_) => return,
+            crate::live::ConnectQr::Live(_) => return,
+            crate::live::ConnectQr::StartFailed(message) => Slot::StartFailed(message.to_owned()),
             crate::live::ConnectQr::Connecting => Slot::Connecting,
             crate::live::ConnectQr::Unavailable(status) => Slot::Unavailable(status.label()),
             crate::live::ConnectQr::Demo => Slot::Demo,
-            crate::live::ConnectQr::LoggedOut => Slot::LoggedOut,
+            // Logged out never paints here: draw_connect
+            // starts a fresh link the moment it sees the
+            // logged-out state, so by paint time the slot is
+            // Connecting (or StartFailed, when that start
+            // fails). The waiting words are the fallback if
+            // that start has not run yet.
+            crate::live::ConnectQr::LoggedOut => Slot::Connecting,
         };
         let mut slot = ui.new_child(
             egui::UiBuilder::new()
@@ -515,53 +515,26 @@ impl App {
                         .color(rgb(t.text_secondary)),
                 );
             }
-            Slot::LoggedOut => {
+            Slot::StartFailed(message) => {
                 slot.add_space(28.0);
-                self.connect_logged_out_panel(&mut slot, t);
+                self.connect_start_retry_prompt(&mut slot, t, &message);
             }
         }
     }
 
-    /// The logged-out panel shared by the QR slot and the
-    /// pairing-code panel: the state in plain words and the way
-    /// back in (a fresh link, which starts a new session).
-    fn connect_logged_out_panel(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        ui.label(RichText::new(crate::i18n::t("connect.logged_out_title")).size(15.0).strong());
-        ui.add_space(SP_2);
-        ui.label(
-            RichText::new(crate::i18n::t("connect.logged_out_body"))
-                .size(12.0)
-                .color(rgb(t.text_secondary)),
-        );
-        ui.add_space(SP_3);
-        if crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("connect.link_again"),
-            crate::widgets::Btn::Primary,
-        )
-        .clicked()
-        {
-            let ctx = ui.ctx().clone();
-            self.start_live(&ctx, false, false);
-        }
-    }
-
-    /// The failed-live-start panel shared by both pair modes:
-    /// the plain-language reason, wrapped in the card (never a
-    /// clipped strip), and the two ways out:
-    /// retry the start, or start fresh (the stranded data is set
-    /// aside; that path is destructive, so its button only parks
-    /// the house confirmation). This panel is what stays on the
-    /// connect screen itself for as long as no session exists;
-    /// the same text is not repeated as a banner over it.
-    fn connect_start_failed_panel(&mut self, ui: &mut egui::Ui, t: Tokens, message: &str) {
-        ui.label(RichText::new(crate::i18n::t("connect.could_not_connect")).size(15.0).strong());
-        ui.add_space(SP_2);
+    /// The failed-live-start prompt, inline on the login card:
+    /// the plain-language reason and the two ways out: retry
+    /// the start, or start fresh (the stranded data is set
+    /// aside; that path is destructive, so its button only
+    /// parks the house confirmation). WA Web's failure is a
+    /// retry prompt, not a bug-report form, so there is no
+    /// error-report rig here: no Copy error details, no
+    /// Report on GitHub (P6-02). Shared by the QR slot and
+    /// the pairing-code panel, so both pair modes present
+    /// exactly the same prompt.
+    fn connect_start_retry_prompt(&mut self, ui: &mut egui::Ui, t: Tokens, message: &str) {
         ui.label(RichText::new(message).size(12.0).color(rgb(t.text_secondary)));
         ui.add_space(SP_2);
-        self.draw_error_actions(ui, message, None, "connect: start live session");
-        ui.add_space(SP_3);
         ui.horizontal(|ui| {
             if crate::widgets::button(
                 ui,
@@ -572,7 +545,8 @@ impl App {
             .clicked()
             {
                 let ctx = ui.ctx().clone();
-                self.start_live(&ctx, false, false);
+                let fake = self.session.live_fake;
+                self.start_live(&ctx, fake, false);
             }
             if crate::widgets::button(
                 ui,
@@ -591,17 +565,17 @@ impl App {
     /// phone field, then the eight code boxes, centered in the
     /// column like everything else on this screen.
     fn connect_code_panel(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        // A failed live start owns the whole card: the demo code
-        // path below must never present itself as the real flow
-        // to a user whose live start just failed. A logged-out
-        // device owns the card the same way: there is no
-        // session to pair against until a fresh link starts.
-        // Either way the mode switch below still renders, as
-        // it did when it sat under the old card.
+        // A failed live start owns the card's main area: the demo code
+        // path below must never present itself as the real flow to a
+        // user whose live start just failed. It renders as the same
+        // inline retry prompt the QR slot shows, not a panel of its own
+        // (P6-02). A logged-out device needs no branch here: draw_connect
+        // starts a fresh link on its own, so by paint time a session is
+        // starting (or the start failed, which the branch above covers).
+        // Either way the mode switch below still renders, as it did
+        // when it sat under the old card.
         if let Some(message) = self.session.live_start_error.clone() {
-            self.connect_start_failed_panel(ui, t, &message);
-        } else if self.session.logged_out && self.session.live.is_none() {
-            self.connect_logged_out_panel(ui, t);
+            self.connect_start_retry_prompt(ui, t, &message);
         } else if self.session.pair_code_shown {
             ui.label(
                 RichText::new(crate::i18n::t("connect.enter_code_on_phone")).size(15.0).strong(),

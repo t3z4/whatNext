@@ -309,3 +309,63 @@ pub(super) fn new_group_chord_is_held_by_the_connect_gate_until_linked() {
     assert!(app.panels.new_chat.open);
     assert_eq!(app.panels.new_chat.step, crate::state::NewChatStep::GroupParticipants);
 }
+
+/// Runs one headless frame of the connect screen at the
+/// rig viewport, so the screen's frame-driven behaviour
+/// (the logged-out relink) is observable without a window.
+fn draw_connect_once(app: &mut App, ctx: &egui::Context) {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))),
+        ..Default::default()
+    };
+    let mut out = ctx.run_ui(input, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
+            app.draw_connect(ui);
+        });
+    });
+    out.textures_delta.clear();
+}
+
+/// A logged-out device returns to the plain login page: one
+/// frame of the connect screen starts a fresh link on its
+/// own, under the same backend kind the ended session used,
+/// instead of parking on a "Link again" panel (P6-02).
+#[test]
+pub(super) fn logged_out_connect_screen_starts_a_fresh_link() {
+    let (mut app, ctx) = app();
+    app.session.live_mode = true;
+    app.session.live_fake = true;
+    app.session.live = None;
+    app.session.logged_out = true;
+    app.session.live_start_error = None;
+    app.shell.screen = crate::state::Screen::Connect;
+    draw_connect_once(&mut app, &ctx);
+    let live = app.session.live.as_ref().expect("a fresh link starts");
+    assert!(live.fake, "the relink restarts the fake backend");
+    assert!(app.session.live_fake, "the backend kind is recorded");
+    assert!(!app.session.logged_out, "the fresh link clears the flag");
+    assert!(
+        matches!(app.connect_qr(), ConnectQr::Connecting),
+        "the plain login page waits for its QR, it shows no panel"
+    );
+}
+
+/// The relink guard never loops: when the fresh start fails,
+/// the error parks and the screen shows the retry prompt
+/// instead of starting again every frame.
+#[test]
+pub(super) fn failed_relink_parks_instead_of_looping() {
+    let (mut app, ctx) = app();
+    app.session.live_mode = true;
+    app.session.live_fake = true;
+    app.session.live = None;
+    app.session.logged_out = true;
+    app.session.live_start_error = Some("the database key could not be read".to_owned());
+    app.shell.screen = crate::state::Screen::Connect;
+    draw_connect_once(&mut app, &ctx);
+    assert!(app.session.live.is_none(), "no start is attempted over the parked error");
+    assert!(
+        matches!(app.connect_qr(), ConnectQr::StartFailed(_)),
+        "the retry prompt owns the screen"
+    );
+}

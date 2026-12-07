@@ -82,10 +82,17 @@ pub(crate) struct SessionState {
     /// session must not present a scannable-looking code or a
     /// waiting-for-scan status. Cleared by the next start attempt.
     pub(crate) live_start_error: Option<String>,
+    /// Whether the most recent live start ran the fake backend.
+    /// The retry and relink paths restart under the same backend
+    /// kind the session they replace used, so a QA fake session
+    /// never relinks as a real one. Set by `start_live`.
+    pub(crate) live_fake: bool,
     /// A live session ended by logging out and no new session
-    /// has started since. The connect screen renders its
-    /// logged-out state (not the demo panel) while this is set;
-    /// cleared when a fresh session starts.
+    /// has started since. The connect screen starts a fresh
+    /// link on its own while this is set (see `draw_connect`),
+    /// so a logged-out device returns to the plain login page
+    /// instead of parking on a panel; cleared when a fresh
+    /// session starts.
     pub(crate) logged_out: bool,
     /// Whether the backend's session store held a saved session
     /// when the current live start began (the

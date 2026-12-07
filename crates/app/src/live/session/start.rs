@@ -41,6 +41,12 @@ impl crate::state::App {
         if self.session.live.is_some() {
             return;
         }
+        // Remember the backend kind: the retry and relink paths
+        // restart under it, so a fake session never relinks as
+        // a real one. Recorded before any failure return, so a
+        // start that aborts still leaves the kind behind for
+        // the retry prompt.
+        self.session.live_fake = fake;
         let data_dir = backend::data_dir();
         // Both local databases are encrypted under one key from
         // the app key file (SEC-F01; see store::dbkey). Without the key neither can
