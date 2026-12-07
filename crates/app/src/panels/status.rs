@@ -1475,7 +1475,7 @@ impl App {
                 "privacy.status_close_friends",
                 crate::icons::Icon::Heart,
                 false,
-                Some(tokens::status::CLOSE_FRIENDS_PURPLE)),
+                Some(tokens::status::CLOSE_FRIENDS_PURPLE),
                 Some(crate::i18n::t("privacy.status_close_friends_include")),
             ),
         ] {
