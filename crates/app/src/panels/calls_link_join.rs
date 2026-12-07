@@ -381,8 +381,12 @@ pub(super) fn draw_link_join_dialog(app: &mut crate::state::App, ctx: &egui::Con
             }
             let (preview_join, preview_share) =
                 join_preview_outcome(ui, t, preview_state.as_ref(), creator.as_ref());
-            join = preview_join.or(join);
-            share = preview_share.or(share);
+            if preview_join.is_some() {
+                join = preview_join;
+            }
+            if preview_share.is_some() {
+                share = preview_share;
+            }
         });
     finish_link_join_dialog(app, close, clear, resolve, join, share);
 }
