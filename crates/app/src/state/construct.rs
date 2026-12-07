@@ -750,6 +750,14 @@ impl App {
             }
             app.open_status_viewer(Some("628111@s.whatsapp.net".to_owned()), false, 0);
         }
+        if args.status_composer && !app.session.live_mode {
+            // QA hook: open the status composer on a seeded
+            // text draft, so screenshots can reach the
+            // composer without clicking through the panel.
+            // Demo mode only: the draft is a rig fixture.
+            app.panels.updates.composer_open = true;
+            app.panels.updates.draft = "A quiet Sunday morning".to_owned();
+        }
         if let Some(id) = args.select_chat {
             // The demo announcement chat can be selected directly (screenshots,
             // debugging): it takes the detached slot, never a chat-list place.
