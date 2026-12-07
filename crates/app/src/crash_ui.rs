@@ -307,7 +307,8 @@ impl App {
         let banner_p =
             crate::anim::popup_phase(root.ctx(), "notice_banner", true)?;
         let slide = (1.0 - banner_p) * 10.0;
-        let mut flags = (false, false, false, false);        let mut strip_h = 0.0;
+        let mut flags = (false, false, false);
+        let mut strip_h = 0.0;
         egui::Area::new(egui::Id::unique("notice_strip"))
             .fixed_pos(Pos2::new(card_x, y - slide))
             .order(egui::Order::Foreground)

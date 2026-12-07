@@ -86,7 +86,9 @@ impl App {
             return;
         }
         ui.add_space(SP_4);
-        group_label(ui, t, &crate::i18n::t("chats_page.display"));        let mut open_theme = false;
+        group_label(ui, t, &crate::i18n::t("chats_page.display"));
+        let mut jump: Option<(&'static str, &'static str)> = None;
+        let mut open_theme = false;
         settings_card(ui, t, |ui| {
             let theme_value = match self.shell.theme_choice {
                 ThemeId::Auto => crate::i18n::t("chats_page.theme_system_default"),
@@ -407,7 +409,7 @@ fn spell_row(
             *on = !*on;
         }
     }
-    paint_highlight(ui, hl, motion, id, rect, t);
+    paint_highlight(ui, hl, id, rect, t);
 }
 #[cfg(test)]
 mod tests {

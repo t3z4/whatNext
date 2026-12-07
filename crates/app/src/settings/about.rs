@@ -255,6 +255,18 @@ impl App {
         }
     }
 
+    /// Applies a tray-residence flip from the About page's
+    /// switch: stores the choice and persists it, so the
+    /// stamped settings document carries it and the choice
+    /// wins on the next launch (see the loader's stamp rule
+    /// in extras.rs). The shell's per-frame tray step reads
+    /// the field every frame, so the tray starts or stops
+    /// to match on the next frame with no further wiring.
+    pub(crate) fn apply_tray_residence(&mut self, v: bool) {
+        self.services.tray_residence = v;
+        let _ = self.persist_settings();
+    }
+
     pub(crate) fn page_about(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         page_header(ui, &crate::i18n::t("settings.about"));
         let repo = core::crash::GITHUB_REPO;
