@@ -2026,12 +2026,15 @@ mod tests {
     }
 
     /// The centre of the send button's disc in a frame's
-    /// output shapes: the only 48 px disc (24 px radius) the
-    /// picker paints; the check discs are 11 px and the
-    /// avatars 13 px.
+    /// output shapes: the only disc above 20 px the picker
+    /// paints (the check discs are 11 px and the avatars
+    /// 13 px). The radius is matched loosely, not exactly:
+    /// the popup's enter scale shrinks every painted radius
+    /// a little while the dialog fades in, so the 24 px disc
+    /// reads a touch under 24 in a mid-animation frame.
     fn fab_centre(out: &egui::FullOutput) -> Option<egui::Pos2> {
         out.shapes.iter().find_map(|clipped| match &clipped.shape {
-            egui::Shape::Circle(c) if c.radius == 24.0 => Some(c.center),
+            egui::Shape::Circle(c) if c.radius > 20.0 => Some(c.center),
             _ => None,
         })
     }
@@ -2162,21 +2165,28 @@ mod tests {
     }
 
     /// The sixth pick is refused at the cap: the list
-    /// stays at five and the picker reports it.
+    /// stays at five and the picker reports it. The five
+    /// picks are the later chats, so the first rows stay
+    /// unpicked: the headless viewport shows only the
+    /// first few rows, and a row below the fold is painted
+    /// but not clickable, so the refused pick has to target
+    /// a visible row.
     #[test]
     fn forward_cap_refuses_the_sixth_pick() {
         let ctx = egui::Context::default();
         let mut app = picker_app(&ctx);
         app.conversation.forward_from = Some(9001);
-        // Five picks, in chat-list order minus the open chat.
-        app.conversation.forward_targets = vec![13, 17, 3, 2, 4];
+        // Five picks: City News Daily, Maple Street
+        // Neighbors, Emma Wilson, Downtown Book Club, Rust
+        // Weekly. Liam Walker stays unpicked and visible.
+        app.conversation.forward_targets = vec![5, 6, 7, 8, 9];
         let _ = run_picker(&mut app, &ctx, Vec::new(), 0.0);
         let painted = run_picker(&mut app, &ctx, Vec::new(), 0.05);
-        let at = row_label_centre(&painted, "City News Daily").expect("the next row paints");
+        let at = row_label_centre(&painted, "Liam Walker").expect("the next row paints");
         click(&mut app, &ctx, at, 0.10);
         assert_eq!(
             app.conversation.forward_targets,
-            vec![13, 17, 3, 2, 4],
+            vec![5, 6, 7, 8, 9],
             "the sixth pick is refused"
         );
         assert!(app.shell.notice.is_some(), "the refusal is reported");
