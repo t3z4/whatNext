@@ -87,6 +87,47 @@ fn channel_emoji_pick(t: Tokens, anchor: &egui::Response, ctx: &egui::Context) -
     picked
 }
 
+/// Picks the new channel's picture: a blocking OS file
+/// dialog, then the own-profile preparation (square 640
+/// JPEG). A file that cannot be read or is not an image is
+/// an honest error before anything is stored, in the
+/// preparation's own words. The bytes ride the pending
+/// create and are sent as the channel's picture once the
+/// creation lands; the dialog previews the decoded pick.
+/// The community create's picker, same preparation.
+fn pick_channel_create_picture(app: &mut App, ctx: &egui::Context) {
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp"])
+        .set_title(crate::i18n::t("channels.add_photo"))
+        .pick_file()
+    else {
+        return;
+    };
+    let prepared = std::fs::read(&path)
+        .map_err(|e| format!("Could not read that file: {e}"))
+        .and_then(|bytes| crate::profile::prepare_profile_jpeg(&bytes));
+    match prepared {
+        Ok(jpeg) => match image::load_from_memory(&jpeg) {
+            Ok(img) => {
+                let rgba = img.to_rgba8();
+                let size = [rgba.width() as usize, rgba.height() as usize];
+                let tex = ctx.load_texture(
+                    "channel_create_photo",
+                    egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
+                    egui::TextureOptions::default(),
+                );
+                app.panels.channel_create_picture = Some((jpeg, tex));
+            }
+            Err(e) => {
+                app.shell.notice = Some(Notice::error(format!("That image cannot be used: {e}")));
+            }
+        },
+        Err(e) => {
+            app.shell.notice = Some(Notice::error(e));
+        }
+    }
+}
+
 impl App {
     /// This chat's channel metadata, when the live session
     /// has it (the roster alone cannot say the role).
@@ -124,10 +165,18 @@ impl App {
     }
 
     /// The Channels left panel: header with the panel's
-    /// actions, the find form, the found channel's preview
-    /// card, the panel notice, and the channel rows. While
-    /// the create page is open it replaces the list
-    /// wholesale (see [`App::draw_channel_create_page`]).
+    /// actions, the search pill, and the channel rows. The
+    /// pill sits directly below the header, the native S12
+    /// construction, and filters the followed rows by
+    /// title; while its text is non-empty the matching
+    /// directory suggestions show under the rows. The
+    /// panel carries no discovery block: the native panel
+    /// is rows only, and the WA Web block that used to sit
+    /// under them is gone (the portrait Updates section
+    /// keeps its own block; the Find page stays reachable
+    /// from there). While the create page is open it
+    /// replaces the list wholesale (see
+    /// [`App::draw_channel_create_page`]).
     pub(crate) fn draw_channels_panel(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         self.channels_request_list();
@@ -140,7 +189,7 @@ impl App {
         }
         // The Find channels page likewise replaces the list
         // while it is open (the native discovery page the
-        // panel's Explore more button opens).
+        // portrait section's Explore more button opens).
         if self.panels.channel_find_page_open {
             self.draw_channel_find_page(root);
             return;
@@ -158,11 +207,9 @@ impl App {
                 // at semibold 22 and the outline plus circle that opens the
                 // create page, the reference panel's construction (the
                 // plus is the header's only action; discovery lives in
-                // the block under the rows). The actions render in every
-                // mode: the surfaces they open are local state, and only a
-                // submission needs the live backend. Navigation between
-                // destinations is the rail's job, so no back
-                // chevron rides here.
+                // the Find page and the portrait section, not in this
+                // panel). Navigation between destinations is the rail's
+                // job, so no back chevron rides here.
                 ui.horizontal(|ui| {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.channels"));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -177,38 +224,52 @@ impl App {
                     });
                 });
                 ui.add_space(SP_2);
+                // Search owns its own row below the title: the
+                // field sizes from the full row width now that the
+                // title row no longer shares it. The pill itself
+                // is the shared list-panel search component, the
+                // native pill directly below the header.
+                crate::widgets::search_pill(
+                    ui,
+                    t,
+                    egui::Id::unique("channel_panel_search"),
+                    &crate::i18n::t("channels.search_hint"),
+                    &mut self.panels.channel_panel_query,
+                );
+                ui.add_space(SP_2);
                 // Rows: the roster's channel chats, newest
-                // first like the chat list. The row is the
-                // shared chat row; its context menu carries
-                // the channel actions. Under the rows (or
-                // alone, when nothing is followed yet) sits
-                // the native discovery block: the headline,
-                // the suggested rows for channels the session
-                // knows but does not follow, and the Explore
-                // more and Create channel outline buttons.
+                // first like the chat list, filtered by the
+                // pill's text. While the text is non-empty
+                // the matching directory suggestions show
+                // under the rows, the portrait section's
+                // search behavior; with no text the panel
+                // is rows only, the native S12 shape.
+                let query = self.panels.channel_panel_query.trim().to_lowercase();
                 let rows: Vec<Chat> = self
                     .chatlist
                     .chats
                     .iter()
                     .filter(|c| c.kind == ChatKind::Channel && !c.archived)
+                    .filter(|c| query.is_empty() || c.title.to_lowercase().contains(&query))
                     .cloned()
                     .collect();
                 let mut clicked: Option<u64> = None;
                 let mut row_pick: Option<(u64, ChannelPick)> = None;
                 let mut follow_jid: Option<String> = None;
-                let mut explore_more = false;
-                let mut create_new = false;
                 crate::widgets::show_scroll_area_at_panel_edge(
                     ui,
                     "channels_list",
                     egui::ScrollArea::vertical().auto_shrink([false, false]),
                     |ui| {
                         (clicked, row_pick) = self.channels_row_list(ui, &rows);
-                        (follow_jid, explore_more, create_new) =
-                            self.channels_discovery_block(ui, t);
+                        if !query.is_empty() {
+                            follow_jid = self.channels_search_suggestions(ui, &query);
+                        }
                     },
                 );
-                self.apply_channel_discovery_outcome(follow_jid, explore_more, create_new);
+                if let Some(jid) = follow_jid {
+                    self.follow_channel(jid);
+                }
                 self.apply_channel_row_pick(clicked, row_pick);
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
@@ -472,13 +533,15 @@ impl App {
         }
     }
 
-    /// The discovery block under the rows: headline,
-    /// sub-line, the suggested rows for channels the
-    /// session knows but does not follow, and the Explore
-    /// more and Create channel outline buttons, the native
-    /// anatomy. Returns what the block asked for (a follow,
-    /// the find page, the create page) for the caller to
-    /// apply.
+    /// The discovery block the portrait Updates section
+    /// renders under its rows: headline, sub-line, the
+    /// suggested rows for channels the session knows but
+    /// does not follow, and the Explore more and Create
+    /// channel outline buttons. The desktop panel no longer
+    /// draws it: the native S12 panel is rows only, and
+    /// this block is the WA Web pattern. Returns what the
+    /// block asked for (a follow, the find page, the create
+    /// page) for the caller to apply.
     fn channels_discovery_block(
         &mut self,
         ui: &mut egui::Ui,
@@ -611,8 +674,9 @@ impl App {
     /// photo when the avatar pipeline has one for its JID,
     /// else the alt disc with the channel glyph, the native
     /// photo-less channel avatar), the name with the
-    /// verified badge where the metadata carries one, the
-    /// follower-count line, and the Follow pill at the
+    /// verified badge where the metadata carries one (the
+    /// fallback label where it carries no name at all),
+    /// the follower-count line, and the Follow pill at the
     /// right (the native pill: the search surface fill with
     /// primary text). Returns true when Follow was clicked.
     fn draw_channel_suggestion_row(
@@ -675,11 +739,18 @@ impl App {
         // reserve: an unbounded no-wrap layout lets a long
         // server name paint under the pill and push the
         // badge off the row (the found card bounds its name
-        // the same way).
+        // the same way). A channel the directory carries
+        // without a name shows the fallback label, never a
+        // blank row.
         let badge_reserve = if channel.verified { 25.0 } else { 0.0 };
         let name_max = (pill.left() - 8.0 - badge_reserve - text_x).max(0.0);
+        let name = if channel.name.trim().is_empty() {
+            crate::i18n::t("channels.unnamed")
+        } else {
+            channel.name.clone()
+        };
         let mut name_job = egui::text::LayoutJob::single_section(
-            channel.name.clone(),
+            name,
             egui::TextFormat {
                 font_id: crate::theme::medium(tokens::channels::NAME_SIZE),
                 color: rgb(t.text_primary),
@@ -1034,8 +1105,10 @@ impl App {
     /// The create channel page: a dedicated page in the
     /// left panel, the native construction. The header is a
     /// back chevron and the page title; the photo picker is
-    /// a large centred disc carrying the camera glyph; the
-    /// name is a borderless field over a full-width
+    /// a large centred disc carrying the camera glyph, and
+    /// the whole disc is the picker: a click opens the file
+    /// dialog and the picked picture previews in the disc.
+    /// The name is a borderless field over a full-width
     /// underline, the accent while it has focus, with the
     /// emoji button at its right end; the description is a
     /// boxed multiline field with its label inside the box;
@@ -1044,16 +1117,21 @@ impl App {
     /// unchanged from the panel form this replaces: the same
     /// backend command, the same required-name rule, and the
     /// backend's failure answered in place (with the report
-    /// actions when it is reportable).
-    ///
-    /// The photo disc is the page's structure only: the
-    /// create command carries no photo, so there is nothing
-    /// to pick into yet.
+    /// actions when it is reportable). The picked picture
+    /// rides the creation: the create command carries no
+    /// photo, so the bytes wait in
+    /// `pending_channel_create_picture` and are sent as a
+    /// SetChannelPicture once the ChannelCreated event
+    /// lands with the new channel's JID (the community
+    /// create's pending-picture pattern). In demo mode
+    /// there is no backend to set the picture on, so the
+    /// pick is dropped when the local channel lands.
     pub(crate) fn draw_channel_create_page(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let nav_inset = self.nav_scroll_inset();
         let mut back = false;
         let mut create = false;
+        let mut pick_photo = false;
         let panel = self
             .list_panel(root)
             .frame(
@@ -1081,25 +1159,43 @@ impl App {
                 ui.add_space(SP_6);
                 ui.vertical_centered(|ui| {
                     let d = 120.0;
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::hover());
-                    resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                    ui.painter().circle_filled(rect.center(), d * 0.5, rgb(t.bg_panel_alt));
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::PhotoCamera,
-                        rect.center(),
-                        44.0,
-                        rgb(t.text_secondary),
-                        rgb(t.bg_panel_alt),
-                    );
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::Plus,
-                        rect.center() + Vec2::new(16.0, -16.0),
-                        16.0,
-                        rgb(t.text_secondary),
-                        rgb(t.bg_panel_alt),
-                    );
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(d), Sense::click());
+                    match &self.panels.channel_create_picture {
+                        Some((_, tex)) => {
+                            crate::widgets::paint_photo_avatar(
+                                ui.painter(),
+                                rect.center(),
+                                d * 0.5,
+                                tex.id(),
+                            );
+                        }
+                        None => {
+                            ui.painter().circle_filled(
+                                rect.center(),
+                                d * 0.5,
+                                rgb(t.bg_panel_alt),
+                            );
+                            crate::icons::draw(
+                                ui.painter(),
+                                crate::icons::Icon::PhotoCamera,
+                                rect.center(),
+                                44.0,
+                                rgb(t.text_secondary),
+                                rgb(t.bg_panel_alt),
+                            );
+                            crate::icons::draw(
+                                ui.painter(),
+                                crate::icons::Icon::Plus,
+                                rect.center() + Vec2::new(16.0, -16.0),
+                                16.0,
+                                rgb(t.text_secondary),
+                                rgb(t.bg_panel_alt),
+                            );
+                        }
+                    }
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        pick_photo = true;
+                    }
                 });
                 ui.add_space(SP_6);
                 self.draw_channel_create_name_field(ui, t);
@@ -1137,9 +1233,17 @@ impl App {
                 });
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
+        if pick_photo {
+            pick_channel_create_picture(self, root.ctx());
+        }
         if back {
             self.panels.channel_create_open = false;
             self.panels.channel_create_error = None;
+            // Leaving mid-flight abandons the picture send:
+            // the pending bytes must not ride a later
+            // channel. The preview itself stays, a draft
+            // like the name and description.
+            self.panels.pending_channel_create_picture = None;
         }
         if create {
             let name = self.panels.channel_create_name.trim().to_owned();
@@ -1149,6 +1253,15 @@ impl App {
             } else if self.session.live.is_some() {
                 self.panels.channel_create_error = None;
                 self.panels.channel_create_error_reportable = false;
+                // The picked picture waits for the created
+                // event: the preview stays for a retry after
+                // a failure, so the bytes are cloned into
+                // the pending slot rather than taken.
+                self.panels.pending_channel_create_picture = self
+                    .panels
+                    .channel_create_picture
+                    .as_ref()
+                    .map(|(bytes, _)| bytes.clone());
                 self.send_backend(BackendCommand::CreateChannel {
                     name,
                     description: self.panels.channel_create_desc.trim().to_owned(),
@@ -1161,9 +1274,12 @@ impl App {
                 // event lands it, and the new channel opens.
                 // The silent no-op this replaces left the
                 // submit looking accepted while nothing was
-                // created anywhere.
+                // created anywhere. The picked picture is
+                // dropped with the form: demo rows carry no
+                // per-chat photo store to set it on.
                 self.panels.channel_create_error = None;
                 self.panels.channel_create_error_reportable = false;
+                self.panels.channel_create_picture = None;
                 let id = self.chatlist.chats.iter().map(|c| c.id).max().unwrap_or(0) + 1;
                 let mut chat = core::model::Chat {
                     id,
@@ -1918,5 +2034,206 @@ mod tests {
         assert!(!guest_notice_stacks(344.0));
         assert!(!guest_notice_stacks(550.0));
         assert!(!guest_notice_stacks(1440.0));
+    }
+
+    /// One headless frame of the Channels panel at a
+    /// fixed screen size.
+    fn run_channels_panel(
+        app: &mut crate::state::App,
+        ctx: &egui::Context,
+        frame: &mut u32,
+        events: Vec<egui::Event>,
+    ) -> egui::FullOutput {
+        *frame += 1;
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(f64::from(*frame) * 0.05),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("channels_panel_test_root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.draw_channels_panel(&mut root);
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    fn seed_demo_chats(app: &mut crate::state::App) {
+        let mut chats = core::model::demo_chats();
+        for chat in &mut chats {
+            chat.messages = core::model::demo_messages_for(chat.id);
+            chat.sync_preview_from_last();
+        }
+        app.chatlist.chats = chats;
+    }
+
+    /// The panel's search pill filters the followed rows
+    /// by title: a query matching one demo channel hides
+    /// the other, the native S12 pill's job.
+    #[test]
+    fn panel_search_filters_the_followed_rows() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
+        assert!(app.session.live.is_none(), "the test constructor starts no live session");
+        app.session.live = None;
+        app.session.live_mode = false;
+        seed_demo_chats(&mut app);
+        let mut frame = 0;
+        let out = run_channels_panel(&mut app, &ctx, &mut frame, Vec::new());
+        let painted = painted_texts(&out);
+        assert!(
+            painted.iter().any(|text| text.contains("City News Daily")),
+            "control: City News Daily paints with no query: {painted:?}"
+        );
+        assert!(
+            painted.iter().any(|text| text.contains("Rust Weekly")),
+            "control: Rust Weekly paints with no query: {painted:?}"
+        );
+        app.panels.channel_panel_query = "rust".to_owned();
+        let out = run_channels_panel(&mut app, &ctx, &mut frame, Vec::new());
+        let painted = painted_texts(&out);
+        assert!(
+            painted.iter().any(|text| text.contains("Rust Weekly")),
+            "the matching channel paints: {painted:?}"
+        );
+        assert!(
+            painted.iter().all(|text| !text.contains("City News Daily")),
+            "the other channel is filtered out: {painted:?}"
+        );
+    }
+
+    /// The desktop panel carries no discovery block: the
+    /// WA Web headline, sub-line and Explore more button
+    /// are gone, and the search pill paints under the
+    /// header instead.
+    #[test]
+    fn panel_has_no_discovery_block() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
+        assert!(app.session.live.is_none(), "the test constructor starts no live session");
+        app.session.live = None;
+        app.session.live_mode = false;
+        seed_demo_chats(&mut app);
+        let mut frame = 0;
+        let out = run_channels_panel(&mut app, &ctx, &mut frame, Vec::new());
+        let painted = painted_texts(&out);
+        for banned in [
+            "Stay updated on your favorite topics",
+            "Find channels to follow below",
+            "Explore more",
+        ] {
+            assert!(
+                painted.iter().all(|text| !text.contains(banned)),
+                "the discovery block is gone from the panel: {painted:?}"
+            );
+        }
+        assert!(
+            painted.iter().any(|text| text.contains("Search")),
+            "the search pill paints under the header: {painted:?}"
+        );
+    }
+
+    /// A suggestion whose directory entry carries no name
+    /// shows the fallback label instead of a blank row.
+    #[test]
+    fn suggestion_row_falls_back_when_the_name_is_empty() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
+        assert!(app.session.live.is_none(), "the test constructor starts no live session");
+        app.session.live = None;
+        app.session.live_mode = false;
+        let channel = backend::LiveChannel {
+            jid: "123@newsletter".to_owned(),
+            name: String::new(),
+            description: String::new(),
+            followers: 42,
+            verified: false,
+            role: backend::LiveChannelRole::Guest,
+            muted: false,
+            follower_muted: false,
+            invite_code: None,
+            created_at: 0,
+        };
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("channel_suggestion_test_root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            let t = app.tokens();
+            app.draw_channel_suggestion_row(&mut root, t, &channel);
+        });
+        out.textures_delta.clear();
+        let painted = painted_texts(&out);
+        assert!(
+            painted.iter().any(|text| text == "Channel"),
+            "a nameless suggestion shows the fallback label: {painted:?}"
+        );
+        assert!(
+            painted.iter().any(|text| text.contains("Follow")),
+            "the Follow pill still paints: {painted:?}"
+        );
+    }
+
+    /// A demo-mode channel submit drops the picked picture
+    /// with the form: demo rows carry no per-chat photo
+    /// store to set it on. The channel itself still lands.
+    #[test]
+    fn demo_create_drops_the_picked_picture() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
+        assert!(
+            app.session.live.is_none(),
+            "the offline constructor must not start a live session"
+        );
+        app.session.live_mode = false;
+        app.panels.channel_create_open = true;
+        app.panels.channel_create_name = "Weekend Builds".to_owned();
+        let tex = ctx.load_texture(
+            "test_channel_photo",
+            egui::ColorImage::new([2, 2], egui::Color32::RED),
+            egui::TextureOptions::default(),
+        );
+        app.panels.channel_create_picture = Some((vec![1, 2, 3], tex));
+        let mut frame = 0;
+        let mut out = run_create_page(&mut app, &ctx, &mut frame, Vec::new());
+        for _ in 0..3 {
+            out = run_create_page(&mut app, &ctx, &mut frame, Vec::new());
+        }
+        let action = painted_rect(&out, "Create channel").expect("the create action paints");
+        let at = action.center();
+        run_create_page(&mut app, &ctx, &mut frame, vec![egui::Event::PointerMoved(at)]);
+        let event = |pressed: bool| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run_create_page(&mut app, &ctx, &mut frame, vec![event(true)]);
+        run_create_page(&mut app, &ctx, &mut frame, vec![event(false)]);
+        run_create_page(&mut app, &ctx, &mut frame, Vec::new());
+        let created = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.title == "Weekend Builds")
+            .expect("the channel exists in the roster");
+        assert_eq!(created.kind, core::model::ChatKind::Channel);
+        assert!(
+            app.panels.channel_create_picture.is_none(),
+            "the demo create drops the picked picture"
+        );
     }
 }

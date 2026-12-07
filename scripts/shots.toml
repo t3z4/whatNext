@@ -872,7 +872,7 @@ mode = "fake"
 args = ["--screen", "channels"]
 settle_seconds = 3.0
 dismiss_call = true
-notes = "The Channels panel against the fake backend: the followed rows, then the discovery block fed by the scripted directory (named channels with their follower counts and Follow pills)."
+notes = "The Channels panel against the fake backend: the followed rows under the search pill (no discovery block: the native panel is rows only)."
 
 [[scenario]]
 name = "channel-view-fake"

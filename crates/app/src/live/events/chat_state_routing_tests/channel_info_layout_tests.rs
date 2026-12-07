@@ -496,6 +496,52 @@ pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge
     );
 }
 
+/// A picture picked on the channel create page is set on
+/// the new channel once its ChannelCreated event lands
+/// with the JID: creation itself carries no photo, so the
+/// pending bytes ride the event.
+#[test]
+pub(super) fn a_picked_create_picture_is_set_on_the_created_channel() {
+    const JID: &str = "123456789@newsletter";
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    drain_all(&mut app, &ctx);
+    while cmd_rx.try_recv().is_ok() {}
+    let picture = vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+    app.panels.pending_channel_create_picture = Some(picture.clone());
+    tx.send(BackendEvent::ChannelCreated {
+        channel: backend::LiveChannel {
+            jid: JID.to_owned(),
+            name: "Weekend Builds".to_owned(),
+            description: String::new(),
+            followers: 0,
+            verified: false,
+            role: backend::LiveChannelRole::Owner,
+            muted: false,
+            follower_muted: false,
+            invite_code: None,
+            created_at: 0,
+        },
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    let mut commands = Vec::new();
+    while let Ok(cmd) = cmd_rx.try_recv() {
+        commands.push(cmd);
+    }
+    assert!(
+        commands.iter().any(|cmd| matches!(
+            cmd,
+            BackendCommand::SetChannelPicture { jid, image }
+                if jid == JID && image.as_deref() == Some(picture.as_slice())
+        )),
+        "the created channel gets its picked picture: {commands:?}"
+    );
+    assert!(
+        app.panels.pending_channel_create_picture.is_none(),
+        "the pending picture is consumed by the created event"
+    );
+}
+
 
 /// One headless pass of the profile dock at the dock's
 /// real width (408) on a screen of the given height: the

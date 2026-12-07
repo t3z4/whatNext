@@ -195,8 +195,8 @@ pub(crate) struct PanelState {
     /// belongs to the community.
     pub(crate) community_origin: Option<u64>,
     /// The Find channels page is open in the Channels panel:
-    /// the native discovery page the panel's Explore more
-    /// button opens.
+    /// the native discovery page the portrait section's
+    /// Explore more button opens.
     pub(crate) channel_find_page_open: bool,
     /// The Find channels page's search text: it filters the
     /// suggested rows by name; a channel link or code runs
@@ -232,10 +232,29 @@ pub(crate) struct PanelState {
     pub(crate) channel_lookup_submitted: Option<String>,
     /// The "New channel" form is open.
     pub(crate) channel_create_open: bool,
+    /// The Channels panel's search text: it filters the
+    /// followed rows by title, and while it is non-empty
+    /// the matching directory suggestions show under them
+    /// (the native S12 pill, directly below the header).
+    pub(crate) channel_panel_query: String,
     /// The "New channel" form's name field.
     pub(crate) channel_create_name: String,
     /// The "New channel" form's description field.
     pub(crate) channel_create_desc: String,
+    /// The "New channel" form's picked picture: the prepared
+    /// square JPEG bytes plus the decoded preview texture.
+    /// Only collectable against a backend session: creation
+    /// itself carries no picture, so the bytes are sent as a
+    /// SetChannelPicture for the new channel once its
+    /// ChannelCreated event lands (see
+    /// `pending_channel_create_picture`).
+    pub(crate) channel_create_picture: Option<(Vec<u8>, egui::TextureHandle)>,
+    /// A create dispatched to the backend whose ChannelCreated
+    /// event has not landed yet: the picture to set on the
+    /// new channel. Cleared when the creation fails or the
+    /// form is left before the event lands, so a stale pick
+    /// never rides a later channel.
+    pub(crate) pending_channel_create_picture: Option<Vec<u8>>,
     /// The "New channel" form's inline error: local
     /// validation or a backend failure.
     pub(crate) channel_create_error: Option<String>,
