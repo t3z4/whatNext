@@ -304,7 +304,14 @@ name = "locked-open"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "locked", "--locked-open"]
-notes = "The locked folder with its gate passed. Needs a lock code in the data home; on a fresh rig HOME the folder is empty."
+notes = "The locked folder, unlocked. Needs a lock code in the data home; on a fresh rig HOME the folder is empty."
+
+[[scenario]]
+name = "locked-closed"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "locked"]
+notes = "The locked folder while still locked, with no prompt open: the gate page is gone, so the list steps back to the chat list instead of painting a landing page in front of the code prompt."
 
 [[scenario]]
 name = "error-notice"

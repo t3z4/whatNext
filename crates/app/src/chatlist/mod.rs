@@ -733,12 +733,19 @@ impl App {
             }
         }
         ui.ctx().data_mut(|d| d.insert_temp(badge_id, memo));
-        // The locked folder's gate: until the code
-        // passes, the panel shows the gate state and
-        // none of the folder's rows (their titles and
-        // previews are exactly what the code protects).
+        // The locked folder shows no rows until the code
+        // passes: the prompt opens over the chat list
+        // instead (see `request_locked_folder`), so a
+        // Locked screen reached while still locked can
+        // only come from a stale QA flag or a deep link.
+        // Step back to the chat list rather than paint
+        // titles the code protects; while a prompt is
+        // open the panel stays empty behind it.
         if self.shell.screen == crate::state::Screen::Locked && !self.session.folder_unlocked {
-            self.draw_locked_gate(ui, t);
+            if self.session.code_prompt.is_none() {
+                self.shell.screen = crate::state::Screen::Chats;
+                self.chatlist.filter = ChatFilter::All;
+            }
             return;
         }
         let visible = self.visible_chats();
@@ -1122,58 +1129,6 @@ impl App {
         if searching {
             self.draw_global_search_results(ui, t);
         }
-    }
-}
-
-impl App {
-    /// The locked folder's gate body: shown in place of the
-    /// folder's rows until the code prompt passes. It names
-    /// what the folder holds in count only and offers the one
-    /// action that opens it.
-    fn draw_locked_gate(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        let has_code = self.session.lock_code.is_some();
-        ui.vertical_centered(|ui| {
-            ui.add_space(72.0);
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
-            crate::icons::draw(
-                ui.painter(),
-                crate::icons::Icon::Lock,
-                rect.center(),
-                crate::icons::SIZE_DISPLAY,
-                rgb(t.text_secondary),
-                rgb(t.bg_panel),
-            );
-            ui.add_space(16.0);
-            ui.label(
-                RichText::new(crate::i18n::t("nav.locked"))
-                    .font(crate::theme::semibold(tokens::chatlist::HEADING_SIZE))
-                    .color(rgb(t.text_primary)),
-            );
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new(crate::i18n::t(if has_code {
-                    "locked.gate_body"
-                } else {
-                    "locked.gate_create_body"
-                }))
-                .color(rgb(t.text_secondary)),
-            );
-            ui.add_space(16.0);
-            if crate::widgets::button(
-                ui,
-                t,
-                &crate::i18n::t(if has_code { "locked.enter_code" } else { "locked.create_code" }),
-                crate::widgets::Btn::Primary,
-            )
-            .clicked()
-            {
-                self.open_code_prompt(if has_code {
-                    crate::state::CodePrompt::OpenFolder
-                } else {
-                    crate::state::CodePrompt::CreateThenFolder
-                });
-            }
-        });
     }
 }
 

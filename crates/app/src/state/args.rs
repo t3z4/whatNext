@@ -215,7 +215,7 @@ pub(crate) struct Args {
     /// create flow's error state (screenshots).
     pub(crate) lock_create_mismatch: bool,
     /// QA hook (--locked-open): start with the locked
-    /// folder's gate passed (screenshots; the folder still
+    /// folder unlocked (screenshots; the folder still
     /// needs a lock code to exist in the data home).
     pub(crate) locked_open: bool,
     /// QA hook (--blocked): open Settings on the
