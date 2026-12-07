@@ -1,5 +1,6 @@
 use crate::state::{App, Screen, RAIL_WIDTH};
 use crate::theme::{rgb, SP_1, SP_2};
+use crate::tokens;
 use crate::widgets::rail_button;
 use core::filter::total_unread;
 use core::theme::Tokens;
@@ -11,23 +12,25 @@ impl App {
     // rail at all (the bottom bar takes its place); every
     // other mode draws it, single-pane included.
     //
-    // Lower-rail disposition: the reference rail's lower set is
-    // not shipped as dead buttons. Its gallery icon opened the
-    // cross-chat Media hub, an invented composite with no
-    // native counterpart (WhatsApp galleries are per chat);
-    // the hub was removed (RIF-86), so the entry does not ship.
-    // The account-swap icon's function is not available on
-    // linked devices (account switching is a phone-side
-    // feature), so it does not ship until it can do its real
-    // work. The Meta AI flower sits in the lower set above the
-    // avatar, and only while the server offers this
-    // account the bot (see `meta_ai_chat_id`): no offer, no
-    // entry, never a dead button.
+    // Order follows the reference rail (REPORT section 2.1):
+    // Chats, Calls, Status, Channels, Communities, Meta AI,
+    // swap, then the lower set: the BETA label and the own
+    // avatar at the bottom. The gallery icon between swap and
+    // BETA does not ship: it opened the cross-chat Media hub,
+    // an invented composite with no native counterpart
+    // (WhatsApp galleries are per chat), removed in RIF-86.
+    // The swap icon opens the account popup, this app's
+    // account surface: true multi-account switching is not
+    // available on linked devices, so the entry is labelled
+    // Account rather than Switch account, and it is never a
+    // dead button. The Meta AI flower always shows; its click
+    // still needs an offered bot (see `meta_ai_chat_id`),
+    // otherwise it is a no-op. The update entry (owner order,
+    // RIF-77) sits above the BETA label.
     pub(crate) fn draw_rail(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let unread = total_unread(&self.chatlist.chats);
         let status_unviewed = self.updates_has_unviewed();
-        let channels_unread = core::filter::channels_has_unread(&self.chatlist.chats);
         let panel = egui::Panel::left("rail")
             .exact_size(RAIL_WIDTH)
             .resizable(false)
@@ -65,16 +68,15 @@ impl App {
                         // The badge language: Chats carries the
                         // total unread count pill; Status carries
                         // the plain accent dot while an unviewed
-                        // update exists, and Channels carries the
-                        // same dot while a followed channel has
-                        // unread posts (the reference marks both);
-                        // no marker anywhere else.
+                        // update exists. Channels carries no
+                        // marker: the corpus documents the dot
+                        // for Status only (REPORT section 2.1;
+                        // RIF-184).
                         let count = match screen {
                             Screen::Chats => unread,
                             _ => 0,
                         };
-                        let dot = (screen == Screen::Updates && status_unviewed)
-                            || (screen == Screen::Channels && channels_unread);
+                        let dot = screen == Screen::Updates && status_unviewed;
                         if rail_button(ui, *icon, label, self.shell.screen == screen, count, dot, t)
                         {
                             self.shell.screen = screen;
@@ -91,12 +93,70 @@ impl App {
                         }
                         ui.add_space(SP_1);
                     }
+                    // The Meta AI flower, directly after
+                    // Communities: the reference shows it
+                    // unconditionally in the top set (REPORT
+                    // section 2.1; RIF-184). Its click opens the
+                    // bot chat when one is offered, and is a
+                    // no-op otherwise (see `meta_ai_chat_id`).
+                    {
+                        let selected = self.meta_ai_chat_id().is_some_and(|meta_id| {
+                            self.shell.screen == Screen::Chats
+                                && self.chatlist.selected_chat == meta_id
+                        });
+                        let label = crate::i18n::t("nav.meta_ai");
+                        if rail_button(
+                            ui,
+                            crate::icons::Icon::MetaAi,
+                            &label,
+                            selected,
+                            0,
+                            false,
+                            t,
+                        ) {
+                            self.open_meta_ai_chat();
+                        }
+                    }
+                    ui.add_space(SP_1);
+                    // The account-swap icon, directly after Meta
+                    // AI (REPORT section 2.1). It opens the
+                    // account popup, this app's account surface
+                    // (RIF-184): true multi-account switching is
+                    // not available on linked devices, so the
+                    // entry is labelled Account, not Switch
+                    // account.
+                    {
+                        let label = crate::i18n::t("nav.account");
+                        if rail_button(
+                            ui,
+                            crate::icons::Icon::SwapHoriz,
+                            &label,
+                            false,
+                            0,
+                            false,
+                            t,
+                        ) {
+                            self.toggle_account_menu(ui.ctx());
+                        }
+                    }
+                    ui.add_space(SP_1);
                     ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
                         ui.add_space(SP_2);
                         self.rail_profile_entry(ui, t);
                         ui.add_space(SP_1);
+                        // The BETA label, directly above the avatar
+                        // as in the reference rail (REPORT section
+                        // 2.1; RIF-184). Its size and shade are not
+                        // measured in the corpus: micro type in the
+                        // secondary tone.
+                        ui.label(
+                            egui::RichText::new("BETA")
+                                .size(tokens::TEXT_MICRO)
+                                .color(rgb(t.text_secondary)),
+                        );
+                        ui.add_space(SP_1);
                         // The update entry, directly above the
-                        // profile avatar: a click opens the update
+                        // BETA label: a click opens the update
                         // dialog (and starts a manual check when
                         // nothing stands); the dot is the standing
                         // offer or staged restart, the same signal
@@ -108,27 +168,6 @@ impl App {
                             {
                                 let ctx = ui.ctx().clone();
                                 self.open_update_dialog(&ctx);
-                            }
-                        }
-                        ui.add_space(SP_1);
-                        // The Meta AI entry in the lower set, present only
-                        // while the bot is offered (or its chat
-                        // already stands in the roster).
-                        if let Some(meta_id) = self.meta_ai_chat_id() {
-                            ui.add_space(SP_1);
-                            let selected = self.shell.screen == Screen::Chats
-                                && self.chatlist.selected_chat == meta_id;
-                            let label = crate::i18n::t("nav.meta_ai");
-                            if rail_button(
-                                ui,
-                                crate::icons::Icon::MetaAi,
-                                &label,
-                                selected,
-                                0,
-                                false,
-                                t,
-                            ) {
-                                self.open_meta_ai_chat();
                             }
                         }
                     });
@@ -196,20 +235,22 @@ impl App {
             // The avatar is the account popup's
             // door (owner's ruling, 6 Dec 2026:
             // the switcher lives in the sidebar,
-            // not riding through Settings). The
-            // click toggles the popup; the
-            // opening frame is recorded because
-            // the popup is drawn later in this
-            // same frame and its outside-click
-            // check must not read this click as
-            // a dismissal.
-            self.shell.account_menu_open = !self.shell.account_menu_open;
-            if self.shell.account_menu_open {
-                self.shell.account_menu_open_frame =
-                    Some(ui.ctx().cumulative_frame_nr());
-            }
+            // not riding through Settings).
+            self.toggle_account_menu(ui.ctx());
         }
         resp.on_hover_text(crate::i18n::t("nav.account"));
+    }
+
+    /// Toggles the account popup. The opening frame is recorded
+    /// because the popup is drawn later in this same frame and
+    /// its outside-click check must not read this click as a
+    /// dismissal. Shared by the avatar entry and the swap icon
+    /// (RIF-184).
+    fn toggle_account_menu(&mut self, ctx: &egui::Context) {
+        self.shell.account_menu_open = !self.shell.account_menu_open;
+        if self.shell.account_menu_open {
+            self.shell.account_menu_open_frame = Some(ctx.cumulative_frame_nr());
+        }
     }
 
     /// The Meta AI chat's ID when the entry may show: the bot
@@ -217,7 +258,8 @@ impl App {
     /// bot chat already standing in the roster (an account with
     /// history with the assistant keeps its entry even before a
     /// fresh directory answer lands). No offer and no chat: no
-    /// entry.
+    /// entry (the rail flower still shows; its click is then a
+    /// no-op, see `open_meta_ai_chat`).
     pub(crate) fn meta_ai_chat_id(&self) -> Option<u64> {
         if let Some(session) = &self.session.live {
             if let Some(jid) = &session.meta_ai_jid {
