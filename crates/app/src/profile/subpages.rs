@@ -3,9 +3,11 @@
 //! page. Native drills both inside the dock (a back arrow
 //! returns to the info body); they used to leave the dock
 //! entirely (the global starred screen) or flip in place
-//! with no page at all (chat lock).
+//! with no page at all (chat lock). The group info panel's
+//! settings rows live here too, as `group_settings_rows`,
+//! so the dock draw stays under its legacy line ceiling.
 
-use super::dock::{dock_prose, dock_separator, dock_toggle_row};
+use super::dock::{dock_info_row, dock_prose, dock_separator, dock_toggle_row, ephemeral_value, on_off};
 use crate::icons::Icon;
 use crate::theme::{rgb, SP_2, SP_3, SP_SECTION, TEXT_BODY};
 use core::theme::Tokens;
@@ -140,6 +142,89 @@ pub(super) fn chat_lock_body(
         locked,
     ) {
         intents.toggle_lock = true;
+    }
+}
+
+/// The group info panel's settings rows, in native order:
+/// Starred messages, Notification settings, Encryption,
+/// Disappearing messages, Chat lock. The chat theme row
+/// native puts second is deferred by the owner, so it stays
+/// absent. The notification entry is a settings row, not a
+/// switch: it opens the notifications page, and the mute
+/// toggle lives on that page.
+pub(super) fn group_settings_rows(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    ephemeral_secs: u32,
+    locked: bool,
+    muted: bool,
+    intents: &mut super::ProfileIntents,
+) {
+    if dock_info_row(
+        ui,
+        t,
+        Some((Icon::Star, t.text_secondary)),
+        &crate::i18n::t("profile.starred_messages"),
+        None,
+        None,
+        t.text_primary,
+    )
+    .clicked()
+    {
+        intents.open_starred = true;
+    }
+    let bell_icon = if muted { Icon::BellOff } else { Icon::Bell };
+    if dock_info_row(
+        ui,
+        t,
+        Some((bell_icon, t.text_secondary)),
+        &crate::i18n::t("profile.notification_settings"),
+        None,
+        None,
+        t.text_primary,
+    )
+    .clicked()
+    {
+        intents.open_notifications = true;
+    }
+    if dock_info_row(
+        ui,
+        t,
+        Some((Icon::Lock, t.text_secondary)),
+        &crate::i18n::t("profile.encryption"),
+        Some(&crate::i18n::t("profile.encryption_more")),
+        None,
+        t.text_primary,
+    )
+    .clicked()
+    {
+        intents.open_verify = true;
+    }
+    if dock_info_row(
+        ui,
+        t,
+        Some((Icon::Schedule, t.text_secondary)),
+        &crate::i18n::t("profile.disappearing"),
+        Some(&ephemeral_value(ephemeral_secs)),
+        None,
+        t.text_primary,
+    )
+    .clicked()
+    {
+        intents.open_disappearing = true;
+    }
+    if dock_info_row(
+        ui,
+        t,
+        Some((Icon::Shield, t.text_secondary)),
+        &crate::i18n::t("profile.chat_lock"),
+        Some(&on_off(locked)),
+        None,
+        t.text_primary,
+    )
+    .clicked()
+    {
+        intents.open_chat_lock = true;
     }
 }
 

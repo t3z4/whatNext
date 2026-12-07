@@ -4,8 +4,8 @@
 //! dock gathers (group edits, participant ops, block toggles).
 
 use super::dock::{
-    dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator, ephemeral_value,
-    info_bottom_rows, on_off, profile_ai_body, profile_header, profile_user_body, InfoDanger,
+    dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator,
+    info_bottom_rows, profile_ai_body, profile_header, profile_user_body, InfoDanger,
     DOCK_LABEL_X,
 };
 use super::{
@@ -928,69 +928,18 @@ impl App {
                             {
                                 intents.open_starred = true;
                             }
-                            // The native group order, top to
-                            // bottom: Starred, Notification
-                            // settings, Encryption, Disappearing
-                            // messages, Chat lock. The chat theme
-                            // row native puts second is deferred
-                            // by the owner, so it stays absent.
-                            // The notification entry is a settings
-                            // row, not a switch: it opens the
-                            // notifications page, and the mute
-                            // toggle lives on that page.
-                            let bell_icon = if chat.muted { Icon::BellOff } else { Icon::Bell };
-                            if dock_info_row(
+                            // The native group order lives in
+                            // group_settings_rows: Starred,
+                            // Notification settings, Encryption,
+                            // Disappearing messages, Chat lock.
+                            super::subpages::group_settings_rows(
                                 ui,
                                 t,
-                                Some((bell_icon, t.text_secondary)),
-                                &crate::i18n::t("profile.notification_settings"),
-                                None,
-                                None,
-                                t.text_primary,
-                            )
-                            .clicked()
-                            {
-                                intents.open_notifications = true;
-                            }
-                            if dock_info_row(
-                                ui,
-                                t,
-                                Some((Icon::Lock, t.text_secondary)),
-                                &crate::i18n::t("profile.encryption"),
-                                Some(&crate::i18n::t("profile.encryption_more")),
-                                None,
-                                t.text_primary,
-                            )
-                            .clicked()
-                            {
-                                intents.open_verify = true;
-                            }
-                            if dock_info_row(
-                                ui,
-                                t,
-                                Some((Icon::Schedule, t.text_secondary)),
-                                &crate::i18n::t("profile.disappearing"),
-                                Some(&ephemeral_value(chat.ephemeral_secs)),
-                                None,
-                                t.text_primary,
-                            )
-                            .clicked()
-                            {
-                                intents.open_disappearing = true;
-                            }
-                            if dock_info_row(
-                                ui,
-                                t,
-                                Some((Icon::Shield, t.text_secondary)),
-                                &crate::i18n::t("profile.chat_lock"),
-                                Some(&on_off(chat.locked)),
-                                None,
-                                t.text_primary,
-                            )
-                            .clicked()
-                            {
-                                intents.open_chat_lock = true;
-                            }
+                                chat.ephemeral_secs,
+                                chat.locked,
+                                chat.muted,
+                                &mut intents,
+                            );
                             dock_separator(ui, t);
                         }
 
