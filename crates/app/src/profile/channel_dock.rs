@@ -263,21 +263,10 @@ pub(crate) fn channel_dock_actions(
     // The flip rides the same toggle the contact row uses:
     // the block command is JID-generic, so a newsletter JID
     // blocks the same way a contact JID does.
-    let block_label = crate::i18n::t(if blocked {
-        "channels.unblock_channel"
-    } else {
-        "channels.block_channel"
-    });
-    if dock_info_row(
-        ui,
-        t,
-        Some((Icon::Cancel, t.danger)),
-        &block_label,
-        None,
-        None,
-        t.danger,
-    )
-    .clicked()
+    let block_label =
+        crate::i18n::t(if blocked { "channels.unblock_channel" } else { "channels.block_channel" });
+    if dock_info_row(ui, t, Some((Icon::Cancel, t.danger)), &block_label, None, None, t.danger)
+        .clicked()
     {
         intents.toggle_block = true;
     }

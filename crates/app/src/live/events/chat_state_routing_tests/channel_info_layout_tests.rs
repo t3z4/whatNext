@@ -815,18 +815,16 @@ pub(super) fn channel_info_dock_invite_link_copies_on_click() {
     assert!(app.shell.notice.is_some(), "the copy is confirmed by a notice");
 }
 
-/// Clicking the channel info dock's Block channel row
-/// blocks the channel: the row used to be absent
-/// (RIF-157), so a channel could only be unfollowed,
-/// never blocked, from its info surface. The click
-/// flips the blocked set and sends the block command
-/// for the newsletter JID, and the row then reads
-/// Unblock channel.
-#[test]
-pub(super) fn channel_info_dock_block_row_blocks_the_channel_on_click() {
+/// Seeds the City News channel chat with its metadata and
+/// opens its info dock, returning the chat id. The setup
+/// the channel dock click tests share.
+fn seed_city_news_channel_info(
+    app: &mut crate::state::App,
+    tx: &std::sync::mpsc::Sender<BackendEvent>,
+    ctx: &egui::Context,
+) -> u64 {
     const CHANNEL_JID: &str = "120363000000000003@newsletter";
     const NAME: &str = "City News";
-    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::ChatUpsert(LiveChat {
         jid: CHANNEL_JID.to_owned(),
         title: NAME.to_owned(),
@@ -847,7 +845,7 @@ pub(super) fn channel_info_dock_block_row_blocks_the_channel_on_click() {
         from_history: false,
     }))
     .unwrap();
-    drain_all(&mut app, &ctx);
+    drain_all(app, ctx);
     let chat_id = jid_id(CHANNEL_JID);
     app.session.live.as_mut().unwrap().channel_meta.insert(
         CHANNEL_JID.to_owned(),
@@ -865,6 +863,20 @@ pub(super) fn channel_info_dock_block_row_blocks_the_channel_on_click() {
         },
     );
     app.open_channel_info(chat_id);
+    chat_id
+}
+
+/// Clicking the channel info dock's Block channel row
+/// blocks the channel: the row used to be absent
+/// (RIF-157), so a channel could only be unfollowed,
+/// never blocked, from its info surface. The click
+/// flips the blocked set and sends the block command
+/// for the newsletter JID, and the row then reads
+/// Unblock channel.
+#[test]
+pub(super) fn channel_info_dock_block_row_blocks_the_channel_on_click() {
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    let chat_id = seed_city_news_channel_info(&mut app, &tx, &ctx);
     let mut out = None;
     for _ in 0..4 {
         out = Some(run_channel_info_dock(&mut app, &ctx, 800.0, Vec::new()));
@@ -908,7 +920,7 @@ pub(super) fn channel_info_dock_block_row_blocks_the_channel_on_click() {
     // The block command left for the newsletter JID.
     match cmd_rx.try_recv() {
         Ok(backend::BackendCommand::BlockContact { chat_jid, block }) => {
-            assert_eq!(chat_jid, CHANNEL_JID, "the block names the channel JID");
+            assert_eq!(chat_jid, "120363000000000003@newsletter", "the block names the channel JID");
             assert!(block, "the block turns blocking on");
         }
         Ok(other) => panic!("the click sent {other:?}, not the block command"),
