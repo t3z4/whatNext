@@ -117,6 +117,15 @@ it adds no QA hooks to the app.
   the shot records the gate panel; the ceremony itself needs a
   real authenticator and is not part of the capture (the
   pattern is documented in `docs/PLATFORM-FEATURES.md`).
+- `connect-start-failed` and `connect-logged-out` are the
+  connect screen's failure and logged-out states: the fake
+  backend, with `WHATNEXT_FAKE_START_ERROR=1` or
+  `WHATNEXT_FAKE_LOGGED_OUT=1` seeding the state at startup
+  (see `App::new`). The failed shot records the inline retry
+  prompt in the QR slot; the logged-out shot records the plain
+  login page the screen relinks to on its own. Neither state
+  is reachable from a clean fake start, which is why the seeds
+  exist.
 - Fake scenarios carry `dismiss_call = true`: the fake script rings
   a voice call a few seconds after linking, and the rig declines it
   (a click on the Decline button's fixed spot in the fixed viewport)

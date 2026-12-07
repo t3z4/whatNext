@@ -421,13 +421,15 @@ impl crate::state::App {
     /// Ends the current live session for good after a logout:
     /// the session object is dropped, the live data mirrors are
     /// cleared so nothing from the unlinked account is presented
-    /// as current, and the app lands on the connect screen's
-    /// logged-out state, from which a fresh link can start. The
-    /// ended account's archive goes with it: logging out ends
-    /// the link and the local archive with it, so the next start
-    /// mints a fresh empty archive instead of reloading the
-    /// unlinked account's history (RIF-245). A fake session owns
-    /// no archive and leaves the file alone.
+    /// as current, and the app lands on the connect screen, from
+    /// which a fresh link starts on its own (see
+    /// `draw_connect`): a logged-out device returns to the plain
+    /// login page, not to a panel. The ended account's archive
+    /// goes with it: logging out ends the link and the local
+    /// archive with it, so the next start mints a fresh empty
+    /// archive instead of reloading the unlinked account's
+    /// history (RIF-245). A fake session owns no archive and
+    /// leaves the file alone.
     pub(crate) fn end_live_session(&mut self) {
         // The live call's history entry is written before the
         // session (and its archive handle) goes: no end event
@@ -610,7 +612,7 @@ impl crate::state::App {
     /// chats carry their own (presence text for DMs, member
     /// names for groups). For live chats the line is derived
     /// from live state only: the watched contact's presence for
-    /// a DM, the fetched member count for a group, and nothing
+    /// a DM, the fetched member names for a group, and nothing
     /// for a channel (the backend surfaces no channel counts).
     /// A live chat whose state has not arrived gets an empty
     /// line, never a placeholder.
@@ -630,7 +632,37 @@ impl crate::state::App {
                 .live_members
                 .get(&chat.id)
                 .map(|rows| {
-                    crate::i18n::tf("conversation.member_count", "count", &rows.len().to_string())
+                    // The native group line is the member
+                    // names, comma-separated, in the fetched
+                    // order; the account's own row reads
+                    // "You", like the member list in the
+                    // info dock. The header ellipsizes a
+                    // long list, so no cap is applied here.
+                    // Self is matched on the full address
+                    // or the user part alone, the same
+                    // comparison the member list uses.
+                    let own = self.own_jids();
+                    let own_users: Vec<&str> = own
+                        .iter()
+                        .map(|j| j.split(['@', ':']).next().unwrap_or(j.as_str()))
+                        .collect();
+                    rows.iter()
+                        .map(|row| {
+                            let user = row
+                                .address
+                                .split(['@', ':'])
+                                .next()
+                                .unwrap_or(row.address.as_str());
+                            let is_self =
+                                own.iter().any(|j| j == &row.address) || own_users.contains(&user);
+                            if is_self {
+                                crate::i18n::t("profile.you")
+                            } else {
+                                row.label.clone()
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 })
                 .unwrap_or_default(),
             ChatKind::Channel => String::new(),

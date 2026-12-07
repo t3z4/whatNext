@@ -31,7 +31,7 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt", "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
+    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt", "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",    "--calls-join-link-preview", "--profile",
     "--call-link-create", "--poll-builder", "--event-builder", "--location-dialog",
@@ -157,6 +157,13 @@ args = ["--screen", "chats", "--select-chat", "1", "--header-menu"]
 notes = "The conversation header menu open."
 
 [[scenario]]
+name = "header-menu-dm"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "2", "--header-menu"]
+notes = "The header menu open on a DM, where the DM-only rows show."
+
+[[scenario]]
 name = "confirm-delete-chat"
 group = "conversation"
 mode = "demo"
@@ -182,7 +189,7 @@ name = "delete-message-forms"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--delete-forms"]
-notes = "The Delete message? choice sheet over the first demo chat: Delete for everyone danger-styled, Delete for me plain, and the Cancel row; picking a form is the deletion's only confirmation step."
+notes = "The Delete message? alert over the first demo chat: Delete for everyone, Delete for me and Cancel stacked as plain text buttons, only the for-everyone form danger-styled; picking a form is the deletion's only confirmation step."
 
 [[scenario]]
 name = "labels-menu"
@@ -200,6 +207,13 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--reaction-picker"]
 notes = "The reaction pill open above the open conversation's last bubble."
+
+[[scenario]]
+name = "message-menu"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--message-menu"]
+notes = "The message context menu staged open on the open conversation's last message by the --message-menu QA hook (the rig cannot right-click): the reaction strip at the top, then the native text-only rows in order (Reply, React, Copy, Forward, Star, Pin, Delete last)."
 
 [[scenario]]
 name = "message-info"
@@ -649,6 +663,22 @@ env = { WHATNEXT_FAKE_PASSKEY = "1" }
 args = ["--screen", "connect"]
 settle_seconds = 3.0
 notes = "The connect screen stopped at the passkey gate: the fake demo arms its passkey fixture from WHATNEXT_FAKE_PASSKEY, so pairing halts at the assertion stage and the card shows the passkey panel (security key or phone chooser). The ceremony itself needs a real authenticator, so the capture records the gate surface, not a completed check."
+
+[[scenario]]
+name = "connect-start-failed"
+group = "connect"
+mode = "fake"
+env = { WHATNEXT_FAKE_START_ERROR = "1" }
+args = ["--screen", "connect"]
+notes = "The connect screen after a failed live start: the seed drops the session and parks the key-read failure, so the card shows the inline retry prompt (the reason, Try again, Start fresh) in the QR slot with the steps beside it. No error-report rig: WA Web's failure is a retry prompt, not a bug-report form."
+
+[[scenario]]
+name = "connect-logged-out"
+group = "connect"
+mode = "fake"
+env = { WHATNEXT_FAKE_LOGGED_OUT = "1" }
+args = ["--screen", "connect"]
+notes = "The connect screen after a logout: the seed leaves no session and the logged-out flag set, and the screen starts a fresh fake link on its own, so the capture shows the plain login page waiting for its QR instead of a Link again panel."
 
 [[scenario]]
 name = "connect-country-picker"

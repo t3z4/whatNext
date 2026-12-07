@@ -485,6 +485,7 @@ impl App {
                 live_mode: false,
                 live: None,
                 live_start_error: None,
+                live_fake: false,
                 logged_out: false,
                 stored_session: false,
                 restore_gate: None,
@@ -641,6 +642,42 @@ impl App {
                 {
                     app.session.restore_gate = Some(std::time::Instant::now());
                 }
+            }
+        }
+        if args.fake_backend {
+            // QA seeds for the connect screen's failure and
+            // logged-out states (rig scenarios
+            // `connect-start-failed` and `connect-logged-out`):
+            // neither state is reachable from a clean fake
+            // start, so the rig asks for them by name. Both
+            // seed exactly the state the real paths produce, and
+            // both are inert unless the toggle is set.
+            if std::env::var_os("WHATNEXT_FAKE_START_ERROR").is_some() {
+                // The key failure a real start reports, with a
+                // fixed detail so the capture is deterministic.
+                // No session exists behind it, and the notice
+                // matches it, so the connect screen suppresses
+                // the banner over the prompt exactly as it does
+                // for a real failure. The spawned fake backend
+                // is shut down first, so no orphan keeps
+                // running behind the seeded state.
+                let message = "whatNext could not unlock your saved chats, so it did not connect. The unlock key stored on this device could not be read (the key file could not be read). Nothing was changed. Make the key available again (the key file in the app data folder, or unlock your keyring) and try connecting again.".to_owned();
+                app.send_backend(backend::BackendCommand::Shutdown);
+                app.session.live = None;
+                app.session.live_start_error = Some(message.clone());
+                app.shell.notice = Some(crate::state::Notice::error(message));
+            }
+            if std::env::var_os("WHATNEXT_FAKE_LOGGED_OUT").is_some() {
+                // The state the logout path leaves behind: no
+                // session, the logged-out flag set. The connect
+                // screen starts a fresh link from here on its
+                // own, so the capture shows the plain login
+                // page the relink lands on. The spawned fake
+                // backend is shut down first, like a real
+                // logout does.
+                app.send_backend(backend::BackendCommand::Shutdown);
+                app.session.live = None;
+                app.session.logged_out = true;
             }
         }
         if args.calls_join_link_preview {
@@ -851,6 +888,14 @@ impl App {
             // picker adopts it.
             if let Some(msg) = app.conversation.conversation.last() {
                 app.conversation.reaction_picker_id = Some(msg.id);
+            }
+        }
+        if args.message_menu {
+            // QA hook: stage the message context menu open
+            // on the open conversation's last message (the
+            // rig cannot right-click a bubble).
+            if let Some(msg) = app.conversation.conversation.last() {
+                app.conversation.bubble_menu = Some(msg.id);
             }
         }
         if args.message_info {

@@ -1749,8 +1749,6 @@ impl App {
                             }
                         }
                         for (community, rows) in communities.iter().zip(inline.iter()) {
-                            let total =
-                                community.group_chat_ids.len() + community.other_group_ids.len();
                             let (rect, resp) = ui.allocate_exact_size(
                                 Vec2::new(ui.available_width(), 62.0),
                                 Sense::click(),
@@ -1798,22 +1796,11 @@ impl App {
                                 name_budget,
                             );
                             ui.painter().text(
-                                Pos2::new(text_left, rect.center().y - 10.0),
+                                Pos2::new(text_left, rect.center().y),
                                 egui::Align2::LEFT_CENTER,
                                 name_text,
                                 crate::theme::semibold(15.0),
                                 rgb(t.text_primary),
-                            );
-                            ui.painter().text(
-                                Pos2::new(text_left, rect.center().y + 12.0),
-                                egui::Align2::LEFT_CENTER,
-                                crate::i18n::tf(
-                                    "community.groups_count",
-                                    "count",
-                                    &total.to_string(),
-                                ),
-                                FontId::proportional(12.0),
-                                rgb(t.text_faint),
                             );
                             // The header row opens the
                             // community's home in the content

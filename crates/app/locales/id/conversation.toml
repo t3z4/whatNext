@@ -10,7 +10,6 @@
 "chat.loading_older" = "Memuat pesan lama..."
 "chat.you_suffix" = "(Anda)"
 "conversation.typing" = "sedang mengetik..."
-"conversation.member_count" = "{count} anggota"
 "conversation.blocked_note" = "Anda memblokir kontak ini"
 "conversation.unread_one" = "1 pesan belum dibaca"
 "conversation.unread_messages" = "{count} pesan belum dibaca"
@@ -50,10 +49,8 @@
 "menu.message_info" = "Info pesan"
 "menu.message_info_live_only" = "Peristiwa laporan terperinci muncul di sini dalam mode live."
 "menu.reply" = "Balas"
-"menu.comment" = "Komentar"
 "composer.commenting_on" = "Mengomentari {name}"
-"menu.resend" = "Kirim ulang"
-"menu.react" = "Beri reaksi…"
+"menu.react" = "Bereaksi"
 "menu.react_more" = "Reaksi lainnya"
 "menu.status_sent" = "Terkirim"
 "menu.status_delivered" = "Tersampaikan"
@@ -71,8 +68,6 @@
 "menu.forward" = "Teruskan…"
 "menu.star" = "Bintangi"
 "menu.unstar" = "Batalkan bintang"
-"menu.keep_in_chat" = "Simpan di chat"
-"menu.stop_keeping" = "Berhenti menyimpan"
 "menu.unpin_message" = "Lepas sematan pesan"
 "menu.pin_message" = "Sematkan pesan"
 "menu.pin_24h" = "Sematkan selama 24 jam"
@@ -81,7 +76,6 @@
 "menu.report" = "Laporkan"
 "menu.save_to_device" = "Unduh"
 "menu.this_contact" = "kontak ini"
-"menu.report_to_admins" = "Kirim untuk ditinjau admin"
 
 
 # ---- notices + safety card + mark read (post-catalog additions) ----
