@@ -55,6 +55,14 @@ pub(super) fn profile_header(
             paint_chat_avatar_photo(ui.painter(), rect.center(), 48.0, chat, photo);
         }
     });
+    profile_title_block(ui, t, chat, title, subtitle);
+}
+
+/// The centred name + subtitle block both headers share: the
+/// name row measured and centred as one unit (badges included),
+/// scrolling inside the title margin when it overflows, and one
+/// subtitle line under it.
+fn profile_title_block(ui: &mut egui::Ui, t: Tokens, chat: &Chat, title: &str, subtitle: &str) {
     ui.add_space(SP_2);
     // The name row is painted on one measured line. egui has no
     // primitive that centres a row of siblings as a group
@@ -129,6 +137,29 @@ pub(super) fn profile_header(
     ui.vertical_centered(|ui| {
         ui.label(RichText::new(subtitle).size(12.0).color(rgb(t.text_secondary)));
     });
+}
+
+/// The community info header: the community's rounded tile
+/// (never a round avatar: the tile is the community's shape
+/// everywhere, home header and panel rows included), then the
+/// shared centred name + subtitle block. `chat` is the
+/// announcement chat, carried for the title treatment's badge
+/// and scroll identity; the tile seed and photo are the
+/// community's own.
+pub(super) fn profile_community_header(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    chat: &Chat,
+    avatar_seed: u8,
+    title: &str,
+    subtitle: &str,
+    photo: Option<egui::TextureId>,
+) {
+    ui.vertical_centered(|ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(96.0, 96.0), egui::Sense::hover());
+        crate::widgets::paint_community_tile(ui, rect, avatar_seed, photo);
+    });
+    profile_title_block(ui, t, chat, title, subtitle);
 }
 
 /// The margin the header title keeps from the dock's edges:
@@ -854,6 +885,21 @@ pub(super) fn info_bottom_rows(
                 intents.exit_group = true;
             }
         }
+        InfoDanger::ExitCommunity => {
+            if dock_info_row(
+                ui,
+                t,
+                Some((Icon::LogOut, t.danger)),
+                &crate::i18n::t("profile.exit_community"),
+                None,
+                None,
+                t.danger,
+            )
+            .clicked()
+            {
+                intents.exit_group = true;
+            }
+        }
     }
 }
 
@@ -866,6 +912,11 @@ pub(super) enum InfoDanger {
     /// native Report group row is absent: reports in this
     /// client are per message, there is no group report.)
     ExitGroup,
+    /// A community panel: Exit community under Clear chat.
+    /// Leaving the announcement group is leaving the
+    /// community, so the row reuses the leave-group confirm
+    /// with the community's name.
+    ExitCommunity,
 }
 
 /// The user (DM contact) body in the native contact-info

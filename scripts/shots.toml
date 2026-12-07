@@ -488,6 +488,13 @@ args = ["--screen", "chats", "--select-chat", "1", "--profile"]
 notes = "The profile dock open for the selected chat."
 
 [[scenario]]
+name = "community-info"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "14", "--profile"]
+notes = "The community info dock for the demo community, opened on its announcement chat (id 14, detached slot): the community name, description, announcement group and member groups, mute and media rows, Exit community (RIF-153)."
+
+[[scenario]]
 name = "profile-verify"
 group = "profile"
 mode = "demo"

@@ -5,8 +5,8 @@
 
 use super::dock::{
     dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator, ephemeral_value,
-    info_bottom_rows, on_off, profile_ai_body, profile_header, profile_user_body, InfoDanger,
-    DOCK_LABEL_X,
+    info_bottom_rows, on_off, profile_ai_body, profile_community_header, profile_header,
+    profile_user_body, InfoDanger, DOCK_LABEL_X,
 };
 use super::{
     group_permissions::{draw_group_mode_rows, draw_group_permission_rows},
@@ -117,8 +117,33 @@ impl App {
     /// gathers is discarded, the same contract the old popup
     /// exit used.
     pub(crate) fn draw_profile_dock(&mut self, ui: &mut egui::Ui, exiting: bool) {
-        let Some(chat) =
-            self.chatlist.chats.iter().find(|c| c.id == self.chatlist.selected_chat).cloned()
+        // The communities on hand, resolved once: the kind
+        // classification and the detached-slot lookup below
+        // both key off them.
+        let communities = self.communities();
+        let Some(chat) = self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == self.chatlist.selected_chat)
+            .cloned()
+            .or_else(|| {
+                // The community announcement chat never joins
+                // the chat list: it lives in the detached slot.
+                // Resolve it there, but only when the selected
+                // chat is a known community's announcement chat,
+                // so no other detached chat (the offered Meta AI
+                // chat uses the same slot) gains a dock it never
+                // had.
+                let id = self.chatlist.selected_chat;
+                self.conversation
+                    .detached_chat
+                    .as_ref()
+                    .filter(|c| {
+                        c.id == id && communities.iter().any(|cm| cm.announcement_chat_id == id)
+                    })
+                    .cloned()
+            })
         else {
             self.panels.profile_open = false;
             return;
@@ -132,7 +157,16 @@ impl App {
             self.page_chat_fully(chat.id);
         }
         let t = self.tokens();
-        let kind = profile_kind(&chat);
+        let kind = profile_kind(&chat, &communities);
+        // The community this dock describes, when the selected
+        // chat is a community's announcement chat: the body
+        // below and the leave confirm both read it. It is Some
+        // exactly when the kind is Community, by the
+        // classification above.
+        let community = communities
+            .iter()
+            .find(|c| c.announcement_chat_id == chat.id)
+            .cloned();
         // A failed-fetch latch belongs to the chat the dock
         // shows: painting the dock for another chat ends the
         // latched chat's visit, so its latch releases here,
@@ -146,7 +180,11 @@ impl App {
         let ctx = ui.ctx().clone();
         let header_photo = self.chat_avatar_photo(&ctx, &chat);
         // Live group: fetch the real member list once per opening.
+        // The community arm shows no member list, so it fetches
+        // none: the announcement chat's members are the
+        // community's, not a list this dock renders.
         if chat.kind == ChatKind::Group
+            && kind != ProfileKind::Community
             && self.session.live.is_some()
             && !self.panels.groups.members_requested.contains(&chat.id)
         {
@@ -337,6 +375,17 @@ impl App {
             if kind == ProfileKind::User { self.live_jid(chat.id) } else { None };
         // Header status line + variant inputs, resolved per kind.
         let subtitle = match kind {
+            ProfileKind::Community => {
+                // The community home's own subtitle line: the
+                // community's group count, joined plus
+                // not-yet-joined, the same count the home header
+                // carries.
+                let total = community
+                    .as_ref()
+                    .map(|c| c.group_chat_ids.len() + c.other_group_ids.len())
+                    .unwrap_or(0);
+                crate::i18n::tf("community.subtitle", "count", &total.to_string())
+            }
             ProfileKind::Group => {
                 let n = members.len() + extra_members;
                 if n > 0 {
@@ -475,6 +524,7 @@ impl App {
         // below, where the dock's other settings live.
         let info_title = match kind {
             ProfileKind::Group => crate::i18n::t("profile.group_info"),
+            ProfileKind::Community => crate::i18n::t("profile.community_info"),
             ProfileKind::Channel => crate::i18n::t("profile.channel_info"),
             ProfileKind::User | ProfileKind::Ai => crate::i18n::t("profile.contact_info"),
         };
@@ -712,17 +762,49 @@ impl App {
                 }
                 // The header paints the shared display title,
                 // not the stored one, so the self chat reads
-                // the same here as in the list.
-                let header_title = self.display_chat_title(&chat);
-                profile_header(
-                    ui,
-                    t,
-                    &chat,
-                    &header_title,
-                    &subtitle,
-                    header_photo,
-                    self.is_own_chat(&chat),
-                );
+                // the same here as in the list. The community
+                // header names the community instead: the
+                // announcement chat's own title
+                // ("Announcements") is not the community's name.
+                let header_title = match &community {
+                    Some(community) if kind == ProfileKind::Community => {
+                        community.name.clone()
+                    }
+                    _ => self.display_chat_title(&chat),
+                };
+                if kind == ProfileKind::Community {
+                    if let Some(community) = &community {
+                        profile_community_header(
+                            ui,
+                            t,
+                            &chat,
+                            community.avatar_seed,
+                            &header_title,
+                            &subtitle,
+                            header_photo,
+                        );
+                    } else {
+                        profile_header(
+                            ui,
+                            t,
+                            &chat,
+                            &header_title,
+                            &subtitle,
+                            header_photo,
+                            self.is_own_chat(&chat),
+                        );
+                    }
+                } else {
+                    profile_header(
+                        ui,
+                        t,
+                        &chat,
+                        &header_title,
+                        &subtitle,
+                        header_photo,
+                        self.is_own_chat(&chat),
+                    );
+                }
                 // Mute as a body row for the AI variant only:
                 // the native contact panel has no mute row (its
                 // settings rows carry the state), the native
@@ -755,6 +837,123 @@ impl App {
                 match kind {
                     ProfileKind::Ai => {
                         profile_ai_body(ui, t, &ai_description, &ai_suggestions, &mut intents);
+                    }
+                    ProfileKind::Community => {
+                        // The community info surface, top to
+                        // bottom: the community description, the
+                        // single Media row with its thumbnail
+                        // strip, the mute row, the announcement
+                        // group first and then the groups the
+                        // user is in, and the bottom action
+                        // group. The announcement chat has no
+                        // member list, settings rows or group
+                        // management to show: this dock describes
+                        // the community, not the chat as an
+                        // ordinary group. Groups the user has
+                        // not joined are not listed: they have no
+                        // open action here, and the join surface
+                        // belongs to RIF-232.
+                        if let Some(community) = &community {
+                            ui.add_space(SP_3);
+                            let desc = community
+                                .description
+                                .as_deref()
+                                .filter(|d| !d.trim().is_empty())
+                                .unwrap_or_else(|| crate::i18n::t("profile.no_description"));
+                            dock_prose(ui, |ui| {
+                                ui.label(
+                                    RichText::new(desc).size(13.0).color(rgb(t.text_primary)),
+                                );
+                            });
+                            ui.add_space(SP_2);
+                            dock_separator(ui, t);
+                            let total = media_count + link_count + doc_count;
+                            if dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Image, t.text_secondary)),
+                                &crate::i18n::t("profile.media"),
+                                None,
+                                Some(&total.to_string()),
+                                t.text_primary,
+                            )
+                            .clicked()
+                            {
+                                intents.gallery = Some(crate::state::GallerySection::Media);
+                            }
+                            super::dock::media_thumb_strip(ui, t, &strip_tiles, &mut intents);
+                            dock_separator(ui, t);
+                            let bell_icon = if chat.muted { Icon::BellOff } else { Icon::Bell };
+                            if super::dock::dock_toggle_row(
+                                ui,
+                                t,
+                                Some((bell_icon, t.text_secondary)),
+                                &crate::i18n::t("profile.mute_notifications"),
+                                chat.muted,
+                            ) && !exiting
+                            {
+                                toggle_mute = true;
+                            }
+                            dock_separator(ui, t);
+                            // The announcement group opens the
+                            // section, the way the community home
+                            // files it first among the user's
+                            // groups, then the joined groups.
+                            // Every row opens its chat and closes
+                            // the dock onto it, the same contract
+                            // the Group arm's sibling rows keep.
+                            let mut rows: Vec<(u64, String, Icon)> = vec![(
+                                chat.id,
+                                crate::i18n::t("community.announcements"),
+                                Icon::Megaphone,
+                            )];
+                            rows.extend(
+                                siblings
+                                    .iter()
+                                    .map(|(id, title)| (*id, title.clone(), Icon::Group)),
+                            );
+                            dock_card_section(
+                                ui,
+                                t,
+                                &crate::i18n::t("community.your_groups"),
+                                None,
+                                |ui| {
+                                    for (i, (id, title, icon)) in rows.iter().enumerate() {
+                                        if i > 0 {
+                                            dock_separator(ui, t);
+                                        }
+                                        if dock_row(
+                                            ui,
+                                            t,
+                                            Some((*icon, t.text_secondary)),
+                                            title,
+                                            t.text_primary,
+                                            true,
+                                        )
+                                        .clicked()
+                                        {
+                                            open_sibling = Some(*id);
+                                        }
+                                    }
+                                },
+                            );
+                            // The bottom action group: favorite
+                            // and clear act on the announcement
+                            // chat; exit leaves the community
+                            // (leaving the announcement group is
+                            // leaving the community), through the
+                            // shared leave confirm with the
+                            // community's name.
+                            dock_separator(ui, t);
+                            info_bottom_rows(
+                                ui,
+                                t,
+                                chat.favorite,
+                                InfoDanger::ExitCommunity,
+                                None,
+                                &mut intents,
+                            );
+                        }
                     }
                     ProfileKind::User => {
                         // The business surfaces lead the panel,
@@ -1804,8 +2003,14 @@ impl App {
                 Some(UiConfirm::DeleteChat { chat_id: chat.id, name: chat.title.clone() });
         }
         if intents.exit_group {
-            self.shell.ui_confirm =
-                Some(UiConfirm::LeaveGroup { chat_id: chat.id, name: chat.title.clone() });
+            // The community dock leaves under the community's
+            // name ("Exit Downtown Community?"), not the
+            // announcement chat's title ("Announcements").
+            let name = match &community {
+                Some(community) if kind == ProfileKind::Community => community.name.clone(),
+                _ => chat.title.clone(),
+            };
+            self.shell.ui_confirm = Some(UiConfirm::LeaveGroup { chat_id: chat.id, name });
         }
         if intents.remove_contact {
             self.shell.ui_confirm = Some(UiConfirm::RemoveContact {
