@@ -140,11 +140,8 @@ impl App {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.conversation.picker.open = false;
         } else if was_open && ctx.input(|i| i.pointer.primary_clicked()) {
-            let outside = ctx.input(|i| {
-                i.pointer
-                    .interact_pos()
-                    .is_some_and(|pos| !panel.contains(pos))
-            });
+            let outside =
+                ctx.input(|i| i.pointer.interact_pos().is_some_and(|pos| !panel.contains(pos)));
             if outside {
                 self.conversation.picker.open = false;
             }

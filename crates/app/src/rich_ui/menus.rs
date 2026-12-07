@@ -1310,18 +1310,8 @@ MenuChoice::ListPick { .. } => {
             "attach.camera",
             true,
         ),
-        (
-            crate::icons::Icon::Headphones,
-            crate::tokens::attach::AUDIO_DISC,
-            "attach.audio",
-            true,
-        ),
-        (
-            crate::icons::Icon::Person,
-            crate::tokens::attach::CONTACT_DISC,
-            "attach.contact",
-            false,
-        ),
+        (crate::icons::Icon::Headphones, crate::tokens::attach::AUDIO_DISC, "attach.audio", true),
+        (crate::icons::Icon::Person, crate::tokens::attach::CONTACT_DISC, "attach.contact", false),
         (crate::icons::Icon::Poll, crate::tokens::attach::POLL_DISC, "attach.poll", true),
         (
             crate::icons::Icon::CalendarMonth,
