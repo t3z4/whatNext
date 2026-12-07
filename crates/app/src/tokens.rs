@@ -82,8 +82,8 @@ pub mod status {
     pub const ADD_BADGE_DISC: Color32 = Color32::from_rgb(250, 250, 250);
     /// Add-status badge glyph: near-black, measured native.
     pub const ADD_BADGE_GLYPH: Color32 = Color32::from_rgb(18, 18, 18);
-    /// Privacy pill radius (14 pt; the pill is 28 pt tall).
-    pub const PRIVACY_PILL_RADIUS: u8 = 14;
+    /// Close-friends heart glyph: the WDS purple (#C15ADD).
+    pub const CLOSE_FRIENDS_PURPLE: Color32 = Color32::from_rgb(0xC1, 0x5A, 0xDD);
     /// Card scrim alpha (black at 110 over a photo cover).
     pub const SCRIM_ALPHA: u8 = 110;
     /// Meta text (13 pt, shipped; off-ladder).
@@ -96,8 +96,11 @@ pub mod status {
     pub const STAGE_TEXT_SIZE: f32 = 23.0;
     /// Status text-preview size (15 pt, shipped; off-ladder).
     pub const PREVIEW_SIZE: f32 = 15.0;
-    /// Composer sheet title (15 pt, shipped; off-ladder).
-    pub const COMPOSER_TITLE_SIZE: f32 = 15.0;
+    /// Share-oval corner radius (23, half the 47 pt oval
+    /// height, measured native S11).
+    pub const SHARE_OVAL_RADIUS: u8 = 23;
+    /// Share-oval label size (12.5 pt, shipped; off-ladder).
+    pub const SHARE_OVAL_LABEL_SIZE: f32 = 12.5;
     /// Viewers sheet fill (26,26,26).
     pub const VIEWERS_SHEET_FILL: Color32 = Color32::from_rgb(26, 26, 26);
     /// Stage fill behind failed / unloaded media (32,32,32).
@@ -257,7 +260,7 @@ mod tests {
             egui::Color32::from_rgba_unmultiplied_const(10, 10, 10, 235)
         );
         assert_eq!(status::stage_scrim(0.0).a(), 0);
-        assert_eq!(status::PRIVACY_PILL_RADIUS, 14);
+        assert_eq!(status::CLOSE_FRIENDS_PURPLE, egui::Color32::from_rgb(0xC1, 0x5A, 0xDD));
         assert_eq!(status::META_SIZE, 13.0);
         assert_eq!(status::TITLE_SIZE, 17.0);
         assert_eq!(connect::FIELD_RADIUS, 26);

@@ -393,11 +393,19 @@ args = ["--screen", "updates"]
 notes = "The Updates (status) screen."
 
 [[scenario]]
+name = "status-composer"
+group = "panels"
+mode = "demo"
+args = ["--screen", "updates", "--status-composer"]
+notes = "The status composer on the shared centered-dialog shell, opened over the Updates screen with a seeded text draft."
+
+[[scenario]]
 name = "status-privacy"
 group = "panels"
 mode = "fake"
 args = ["--screen", "updates", "--status-privacy-page", "except"]
-notes = "The Status panel's Status privacy page, opened from the Privacy pill, with the except audience selected and its count and Edit line."
+dismiss_call = true
+notes = "The Status panel's Status privacy page, opened from the header kebab, with the except audience selected and its count subline and Edit action."
 
 [[scenario]]
 name = "status-privacy-picker"
@@ -411,7 +419,8 @@ name = "privacy-status-live"
 group = "settings"
 mode = "fake"
 args = ["--screen", "settings", "--tab", "privacy", "--privacy-page", "status", "--status-privacy-page", "except"]
-notes = "Settings > Privacy on the status sub-page against the fake backend, with the except audience selected: the page carries the radios, the live count and the Edit action, never the contact list itself."
+dismiss_call = true
+notes = "Settings > Privacy on the status sub-page against the fake backend, with the except audience selected: the page carries the audience rows with their count sublines and Edit actions, never the contact list itself."
 
 [[scenario]]
 name = "privacy-status-picker"
