@@ -9,7 +9,7 @@ use crate::theme::{rgb, SP_2, SP_2_5, SP_3};
 use core::model::{Message, MessageKind};
 use core::theme::Tokens;
 use eframe::egui::{Align, CornerRadius, Layout, Pos2, Sense, Stroke, Vec2};
-use state::{now_unix, Notice, StagedKind, StagedMedia, StagedSendState};
+use state::{now_unix, CameraCapture, Notice, StagedKind, StagedMedia, StagedSendState};
 use std::io::Read as _;
 
 /// Photo extensions the picker accepts and the stager recognizes.
@@ -251,6 +251,87 @@ impl App {
         let Some(path) = rfd::FileDialog::new().pick_file() else {
             return;
         };
+        self.stage_files(ctx, vec![path]);
+    }
+
+    /// Opens the portal file dialog for audio files and stages
+    /// them (RIF-195). The staged flow has no audio-message
+    /// kind, so an audio file stages as a document, exactly
+    /// like picking an mp3 through the Document row today.
+    pub(crate) fn pick_audio(&mut self, ctx: &egui::Context) {
+        self.conversation.composer.rich_menu_open = false;
+        let Some(paths) = rfd::FileDialog::new()
+            .add_filter(
+                crate::i18n::t("attach.filter_audio").as_str(),
+                &["mp3", "m4a", "ogg", "opus", "wav", "flac", "aac"],
+            )
+            .pick_files()
+        else {
+            return;
+        };
+        self.stage_files(ctx, paths);
+    }
+
+    /// Opens the attach Camera row's capture dialog (RIF-195):
+    /// a worker thread opens the first camera and posts preview
+    /// frames; the dialog paints them live. When no camera can
+    /// be opened the dialog says so honestly and opens nothing
+    /// (a headless machine, a permission denial, or a device
+    /// already in use all land here). The previous session, if
+    /// any, is dropped first, so at most one capture thread
+    /// runs.
+    pub(crate) fn open_camera_capture(&mut self, _ctx: &egui::Context) {
+        self.conversation.composer.rich_menu_open = false;
+        let (frame_tx, frame_rx) = std::sync::mpsc::sync_channel::<(Vec<u8>, u32, u32)>(1);
+        let (setup_tx, setup_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
+        let spawned = std::thread::Builder::new()
+            .name("camera_capture".to_owned())
+            .spawn(move || camera_capture_thread(frame_tx, setup_tx, stop_rx))
+            .is_ok();
+        let mut capture = CameraCapture {
+            frame_rx,
+            setup_rx,
+            stop_tx,
+            ready: false,
+            error: None,
+            preview_texture: None,
+            preview_size: (0, 0),
+            last_frame: None,
+        };
+        if !spawned {
+            capture.error = Some("could not start the capture thread".to_owned());
+        }
+        self.conversation.composer.camera_capture = Some(capture);
+    }
+
+    /// Takes the photo from the capture dialog's latest preview
+    /// frame: writes it as a PNG into the pasted temp dir (the
+    /// one staged file the app creates itself, same lifecycle
+    /// as a pasted image) and stages it as a photo, then closes
+    /// the dialog. No frame yet means no photo: the button is
+    /// only enabled once the preview is live.
+    pub(crate) fn take_camera_photo(&mut self, ctx: &egui::Context) {
+        let Some((rgba, width, height)) = self
+            .conversation
+            .composer
+            .camera_capture
+            .as_ref()
+            .and_then(|c| c.last_frame.clone())
+        else {
+            return;
+        };
+        let Some(image) = image::RgbaImage::from_raw(width, height, rgba) else {
+            return;
+        };
+        let dir = pasted_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let path = pasted_image_path_in(&dir);
+        if image.save(&path).is_err() {
+            self.shell.notice = Some(Notice::error("Could not save the photo.".to_owned()));
+            return;
+        }
+        self.conversation.composer.camera_capture = None;
         self.stage_files(ctx, vec![path]);
     }
 
@@ -1334,13 +1415,102 @@ impl App {
     }
 }
 
+/// The capture size the Camera dialog negotiates: the same
+/// 640x480 the call camera uses, so one camera serves both
+/// callers at one shape.
+const CAPTURE_W: u32 = 640;
+const CAPTURE_H: u32 = 480;
+
+/// The capture thread behind the Camera dialog: opens the
+/// first camera, then loops dequeue, convert, post until told
+/// to stop (the dialog's Drop sends the stop). The setup
+/// result goes out before the loop; a device error mid-loop
+/// just ends the thread, and the dialog keeps its last frame
+/// with the preview frozen (the close button is always there).
+/// Frames post at most 10 per second: the preview is a
+/// viewfinder, not a recording.
+fn camera_capture_thread(
+    frame_tx: std::sync::mpsc::SyncSender<(Vec<u8>, u32, u32)>,
+    setup_tx: std::sync::mpsc::Sender<Result<(), String>>,
+    stop_rx: std::sync::mpsc::Receiver<()>,
+) {
+    let mut camera = match camera::Camera::open_first(CAPTURE_W, CAPTURE_H) {
+        Ok(c) => c,
+        Err(note) => {
+            let _ = setup_tx.send(Err(note));
+            return;
+        }
+    };
+    if stop_rx.try_recv().is_ok() {
+        return;
+    }
+    let _ = setup_tx.send(Ok(()));
+    let (width, height) = (camera.width(), camera.height());
+    let frame_interval = std::time::Duration::from_millis(100);
+    let mut last_post: Option<std::time::Instant> = None;
+    loop {
+        if stop_rx.try_recv().is_ok() {
+            return;
+        }
+        match camera.next_frame(std::time::Duration::from_millis(200)) {
+            camera::FrameOutcome::Timeout => {}
+            camera::FrameOutcome::Failed => return,
+            camera::FrameOutcome::Frame(frame) => {
+                let pace_ok = last_post.is_none_or(|at| at.elapsed() >= frame_interval);
+                if pace_ok {
+                    last_post = Some(std::time::Instant::now());
+                    if let Some(rgba) = yuyv_to_rgba(frame.data(), width, height) {
+                        // Drop rather than queue stale video:
+                        // the channel is shallow on purpose.
+                        let _ = frame_tx.try_send((rgba, width, height));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Converts one YUYV frame to RGBA pixels (BT.601, the same
+/// coefficients the call preview uses): two pixels share one
+/// U/V pair, so each pair converts together. None for a short
+/// buffer, an odd width, or a zero dimension.
+fn yuyv_to_rgba(raw: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 || w % 2 != 0 || raw.len() < w * h * 2 {
+        return None;
+    }
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in (0..w).step_by(2) {
+            let at = (y * w + x) * 2;
+            let y0 = f32::from(raw[at]);
+            let u = f32::from(raw[at + 1]) - 128.0;
+            let y1 = f32::from(raw[at + 2]);
+            let v = f32::from(raw[at + 3]) - 128.0;
+            for (px, yy) in [(x, y0), (x + 1, y1)] {
+                let base = (y * w + px) * 4;
+                rgba[base] = clamp_u8(1.164 * (yy - 16.0) + 1.596 * v);
+                rgba[base + 1] = clamp_u8(1.164 * (yy - 16.0) - 0.813 * v - 0.391 * u);
+                rgba[base + 2] = clamp_u8(1.164 * (yy - 16.0) + 2.018 * u);
+                rgba[base + 3] = 255;
+            }
+        }
+    }
+    Some(rgba)
+}
+
+/// Rounds and clamps a color channel to a byte.
+fn clamp_u8(v: f32) -> u8 {
+    v.round().clamp(0.0, 255.0) as u8
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         clamped_crop, discard_pasted_temp_in, ext_png_jpeg, pasted_image_path_in, read_staged_file,
         reframed_crop, run_staged_reads, staged_from_path, staged_photo_editable,
-        staged_send_summary, staged_size_problem, sweep_stale_pasted_images_in, StagedReadJob,
-        MAX_SEND_BYTES,
+        staged_send_summary, staged_size_problem, sweep_stale_pasted_images_in, yuyv_to_rgba,
+        StagedReadJob, MAX_SEND_BYTES,
     };
     /// Writes a small temp file for the read tests and returns
     /// its path.
@@ -1362,6 +1532,29 @@ mod tests {
         assert_eq!(staged_size_problem(MAX_SEND_BYTES), None);
         assert!(staged_size_problem(0).unwrap().contains("empty"));
         assert!(staged_size_problem(MAX_SEND_BYTES + 1).unwrap().contains("send limit"));
+    }
+
+    #[test]
+    fn yuyv_converts_black_white_and_red_frames() {
+        // Y=16, U=V=128 is black; Y=235 is white; Y=81,
+        // U=90, V=240 is red (BT.601). Each pair shares one
+        // U/V, so a 2x2 frame is two 4-byte rows.
+        let black = yuyv_to_rgba(&[16, 128, 16, 128, 16, 128, 16, 128], 2, 2)
+            .expect("a 2x2 frame converts");
+        assert_eq!(black, vec![0, 0, 0, 255].repeat(4));
+        let white = yuyv_to_rgba(&[235, 128, 235, 128, 235, 128, 235, 128], 2, 2)
+            .expect("a 2x2 frame converts");
+        assert_eq!(white, vec![255, 255, 255, 255].repeat(4));
+        let red = yuyv_to_rgba(&[81, 90, 81, 240, 81, 90, 81, 240], 2, 2)
+            .expect("a 2x2 frame converts");
+        assert!(red[0] > 200 && red[1] < 10 && red[2] < 10, "red pixel: {:?}", &red[0..4]);
+    }
+
+    #[test]
+    fn yuyv_rejects_degenerate_frames() {
+        assert!(yuyv_to_rgba(&[0u8; 4], 2, 2).is_none());
+        assert!(yuyv_to_rgba(&[0u8; 6], 3, 1).is_none());
+        assert!(yuyv_to_rgba(&[], 0, 0).is_none());
     }
 
     #[test]

@@ -21,6 +21,8 @@ impl App {
     pub(crate) fn close_composer_surfaces(&mut self) {
         self.conversation.picker.open = false;
         self.conversation.composer.rich_menu_open = false;
+        // Dropping the session stops its capture thread.
+        self.conversation.composer.camera_capture = None;
     }
 
     /// Whether the unknown-business safety card belongs

@@ -760,6 +760,7 @@ impl App {
         self.draw_message_info(ctx);
         self.draw_sticker_pack_view(ctx);
         self.draw_rich_menu(ctx);
+        self.draw_camera_capture(ctx);
         self.draw_poll_builder(ctx);
         self.draw_event_builder(ctx);
         self.draw_location_dialog(ctx);
@@ -846,6 +847,116 @@ impl App {
         }
         if send {
             self.send_location_draft();
+        }
+    }
+
+    /// The attach Camera row's capture dialog (RIF-195): a
+    /// live preview from the capture session, Take photo to
+    /// stage the frame as a photo, Cancel (or Escape, or a
+    /// click on the scrim) to close without staging. While the
+    /// camera is still opening it says so; when no camera
+    /// could be opened it says so and offers nothing to take.
+    /// The preview is the session's texture, rebuilt on each
+    /// new frame (the call preview's load_texture per frame).
+    fn draw_camera_capture(&mut self, ctx: &egui::Context) {
+        let open = self.conversation.composer.camera_capture.is_some();
+        let Some(p) = crate::anim::popup_phase(ctx, "camera_dialog", open) else {
+            return;
+        };
+        let t = self.shell.tokens;
+        if open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.conversation.composer.camera_capture = None;
+        }
+        if crate::widgets::dialog_backdrop(ctx, "camera_dialog", t, p) && open {
+            self.conversation.composer.camera_capture = None;
+        }
+        // Drain the frame channel before painting: the latest
+        // frame wins, and the texture is rebuilt from it.
+        if let Some(capture) = self.conversation.composer.camera_capture.as_mut() {
+            if let Ok(result) = capture.setup_rx.try_recv() {
+                match result {
+                    Ok(()) => capture.ready = true,
+                    Err(note) => capture.error = Some(note),
+                }
+            }
+            while let Ok(frame) = capture.frame_rx.try_recv() {
+                capture.preview_size = (frame.1, frame.2);
+                capture.last_frame = Some(frame.clone());
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [frame.1 as usize, frame.2 as usize],
+                    &frame.0,
+                );
+                capture.preview_texture =
+                    Some(ctx.load_texture("camera_preview", image, egui::TextureOptions::LINEAR));
+            }
+        }
+        let mut cancel = false;
+        let mut take = false;
+        egui::Area::new(egui::Id::unique("camera_dialog"))
+            .pivot(Align2::CENTER_CENTER)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                if p < 0.999 {
+                    ui.set_opacity(p);
+                }
+                show_popup(self.dialog_frame(), t, ui, |ui| {
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
+                    let Some(capture) = self.conversation.composer.camera_capture.as_ref() else {
+                        return;
+                    };
+                    crate::widgets::dialog_title(ui, &crate::i18n::t("camera.title"));
+                    ui.add_space(SP_2);
+                    if let Some(error) = &capture.error {
+                        ui.label(error);
+                    } else if !capture.ready {
+                        ui.label(crate::i18n::t("camera.starting"));
+                    } else if let Some(texture) = &capture.preview_texture {
+                        let (w, h) = capture.preview_size;
+                        // The preview keeps the frame's aspect
+                        // at the dialog width.
+                        let width = ui.available_width();
+                        let height = width * h as f32 / w as f32;
+                        ui.add(egui::Image::new((texture.id(), Vec2::new(width, height))));
+                    }
+                    ui.add_space(SP_6);
+                    ui.horizontal(|ui| {
+                        if crate::widgets::button(
+                            ui,
+                            t,
+                            &crate::i18n::t("common.cancel"),
+                            crate::widgets::Btn::Quiet,
+                        )
+                        .clicked()
+                        {
+                            cancel = true;
+                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            // No frame yet means no photo: the
+                            // button stays disabled until the
+                            // preview is live.
+                            let enabled =
+                                capture.ready && capture.last_frame.is_some();
+                            if crate::widgets::button_enabled(
+                                ui,
+                                t,
+                                &crate::i18n::t("camera.take_photo"),
+                                crate::widgets::Btn::Primary,
+                                enabled,
+                            )
+                            .clicked()
+                            {
+                                take = true;
+                            }
+                        });
+                    });
+                });
+            });
+        if cancel {
+            self.conversation.composer.camera_capture = None;
+        }
+        if take {
+            self.take_camera_photo(ctx);
         }
     }
 
