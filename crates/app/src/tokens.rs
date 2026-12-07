@@ -49,7 +49,7 @@ pub mod viewer {
     /// Overflow menu row labels (13 pt, shipped; off-ladder).
     pub const ROW_LABEL_SIZE: f32 = 13.0;
     /// Viewer icon buttons (22 pt; off the icon grid, which
-    /// steps 20 then 32 — the stage buttons are drawn, not
+    /// steps 20 then 32, so the stage buttons are drawn, not
     /// snapped).
     pub const ICON_SIZE: f32 = 22.0;
     /// Icon-button hover wash disc radius (20 pt; the wash is
