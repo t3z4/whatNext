@@ -176,6 +176,8 @@ the store, and the clock are not root fields: they live inside
 | `app.selection_chat` | `app.conversation.selection_chat` |
 | `app.selection_drag` | `app.conversation.selection_drag` |
 | `app.forward_from` | `app.conversation.forward_from` |
+| `app.forward_targets` | `app.conversation.forward_targets` |
+| `app.forward_search` | `app.conversation.forward_search` |
 | `app.typing_sent_for` | `app.conversation.typing_sent_for` |
 
 ### `app.panels` (PanelState, `crates/app/src/state/panels.rs`)

@@ -814,10 +814,7 @@ impl App {
                             }
                             ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
                                 ui.set_width(crate::widgets::dialog_content_width(ctx));
-                                crate::widgets::dialog_title(
-                                    ui,
-                                    &crate::i18n::t("forward.title"),
-                                );
+                                crate::widgets::dialog_title(ui, &crate::i18n::t("forward.title"));
                                 ui.add_space(SP_2);
                                 crate::widgets::search_pill(
                                     ui,
@@ -827,173 +824,15 @@ impl App {
                                     &mut query,
                                 );
                                 if !picked_rows.is_empty() {
-                                    ui.add_space(SP_2);
-                                    let mut remove: Option<u64> = None;
-                                    ui.horizontal_wrapped(|ui| {
-                                        for (id, title, seed, group, photo) in &picked_rows {
-                                            if forward_target_chip(
-                                                ui, t, title, *seed, *group, *photo,
-                                            ) {
-                                                remove = Some(*id);
-                                            }
-                                        }
-                                    });
-                                    if let Some(id) = remove {
+                                    if let Some(id) = forward_picked_chips(ui, t, &picked_rows) {
                                         removed = Some(id);
                                     }
                                 }
-                                crate::widgets::show_scroll_area(
-                                    ui,
-                                    "forward_targets",
-                                    egui::ScrollArea::vertical()
-                                        .max_height(320.0)
-                                        .auto_shrink([false, true]),
-                                    |ui| {
-                                        if shown.is_empty() {
-                                            ui.add_space(SP_2);
-                                            ui.label(
-                                                RichText::new(crate::i18n::t(
-                                                    "chats.no_match",
-                                                ))
-                                                .size(13.0)
-                                                .color(rgb(t.text_faint)),
-                                            );
-                                            ui.add_space(SP_1);
-                                            return;
-                                        }
-                                        // The section header
-                                        // only labels the
-                                        // unfiltered list:
-                                        // a search shows its
-                                        // matches flat, with
-                                        // no section to name.
-                                        if !searching {
-                                            ui.add_space(SP_2);
-                                            ui.label(
-                                                RichText::new(crate::i18n::t(
-                                                    "forward.recent_chats",
-                                                ))
-                                                .size(13.0)
-                                                .color(rgb(t.text_secondary)),
-                                            );
-                                            ui.add_space(SP_1);
-                                        }
-                                        for (id, display_title, seed, group, photo) in shown {
-                                            let selected = picked.contains(id);
-                                            // One row, one
-                                            // click target: the
-                                            // avatar slot is
-                                            // part of the row
-                                            // itself, covered by
-                                            // its wash and click.
-                                            // A click toggles
-                                            // the pick; nothing
-                                            // forwards here.
-                                            let row = crate::widgets::list_row(
-                                                ui,
-                                                t,
-                                                ("forward_target", *id),
-                                                36.0,
-                                                selected,
-                                                egui::Sense::click(),
-                                            );
-                                            let center = egui::pos2(
-                                                row.rect.left() + 13.0,
-                                                row.rect.center().y,
-                                            );
-                                            // A chat with a
-                                            // resolved photo
-                                            // wears it, clipped
-                                            // to the disc the
-                                            // same way the chat
-                                            // list's photo branch
-                                            // paints it. The
-                                            // rest keep the same
-                                            // no-photo avatar
-                                            // the chat list
-                                            // paints for this
-                                            // chat (the initial
-                                            // in the identity's
-                                            // tint pair, the
-                                            // group tile for
-                                            // groups).
-                                            if let Some(tex) = photo {
-                                                crate::widgets::paint_photo_avatar(
-                                                    ui.painter(),
-                                                    center,
-                                                    13.0,
-                                                    *tex,
-                                                );
-                                            } else {
-                                                crate::widgets::paint_avatar(
-                                                    ui.painter(),
-                                                    center,
-                                                    13.0,
-                                                    display_title,
-                                                    *group,
-                                                    *seed,
-                                                );
-                                            }
-                                            // The title stops
-                                            // short of the
-                                            // check disc's
-                                            // zone at the right
-                                            // edge, so a long
-                                            // name never runs
-                                            // under it.
-                                            ui.painter().text(
-                                                egui::pos2(
-                                                    row.rect.left() + 36.0,
-                                                    row.rect.center().y,
-                                                ),
-                                                egui::Align2::LEFT_CENTER,
-                                                crate::widgets::ellipsize(
-                                                    ui,
-                                                    display_title,
-                                                    crate::theme::medium(12.0),
-                                                    (row.rect.right()
-                                                        - 52.0
-                                                        - (row.rect.left() + 36.0))
-                                                        .max(0.0),
-                                                ),
-                                                crate::theme::medium(12.0),
-                                                rgb(t.text_primary),
-                                            );
-                                            // WhatsApp paints
-                                            // the accent disc
-                                            // with its check on
-                                            // a picked row and
-                                            // nothing at all on
-                                            // an unpicked one.
-                                            if selected {
-                                                let disc = egui::pos2(
-                                                    row.rect.right() - 26.0,
-                                                    row.rect.center().y,
-                                                );
-                                                ui.painter().circle_filled(
-                                                    disc,
-                                                    11.0,
-                                                    rgb(t.accent),
-                                                );
-                                                crate::icons::draw(
-                                                    ui.painter(),
-                                                    crate::icons::Icon::Check,
-                                                    disc,
-                                                    crate::icons::SIZE_ROW,
-                                                    rgb(t.on_accent()),
-                                                    rgb(t.accent),
-                                                );
-                                            }
-                                            if row
-                                                .response
-                                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                                .clicked()
-                                            {
-                                                toggled = Some(*id);
-                                            }
-                                        }
-                                    },
-                                );
+                                if let Some(id) =
+                                    forward_target_list(ui, t, &shown, &picked, searching)
+                                {
+                                    toggled = Some(id);
+                                }
                             });
                         });
                     });
@@ -1443,12 +1282,155 @@ fn forward_send_button(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
+/// One forward target row: the avatar slot is part of the
+/// row itself, covered by its wash and click, with the
+/// accent check disc on a picked row and nothing at all on
+/// an unpicked one. Returns true when clicked (a click
+/// toggles the pick; nothing forwards here).
+fn forward_target_row(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    id: u64,
+    title: &str,
+    seed: u8,
+    group: bool,
+    photo: Option<egui::TextureId>,
+    selected: bool,
+) -> bool {
+    let row = crate::widgets::list_row(
+        ui,
+        t,
+        ("forward_target", id),
+        36.0,
+        selected,
+        egui::Sense::click(),
+    );
+    let center = egui::pos2(row.rect.left() + 13.0, row.rect.center().y);
+    // A chat with a resolved photo wears it, clipped to
+    // the disc the same way the chat list's photo branch
+    // paints it. The rest keep the same no-photo avatar the
+    // chat list paints for this chat (the initial in the
+    // identity's tint pair, the group tile for groups).
+    if let Some(tex) = photo {
+        crate::widgets::paint_photo_avatar(ui.painter(), center, 13.0, tex);
+    } else {
+        crate::widgets::paint_avatar(ui.painter(), center, 13.0, title, group, seed);
+    }
+    // The title stops short of the check disc's zone at
+    // the right edge, so a long name never runs under it.
+    ui.painter().text(
+        egui::pos2(row.rect.left() + 36.0, row.rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        crate::widgets::ellipsize(
+            ui,
+            title,
+            crate::theme::medium(12.0),
+            (row.rect.right() - 52.0 - (row.rect.left() + 36.0)).max(0.0),
+        ),
+        crate::theme::medium(12.0),
+        rgb(t.text_primary),
+    );
+    // WhatsApp paints the accent disc with its check on a
+    // picked row and nothing at all on an unpicked one.
+    if selected {
+        let disc = egui::pos2(row.rect.right() - 26.0, row.rect.center().y);
+        ui.painter().circle_filled(disc, 11.0, rgb(t.accent));
+        crate::icons::draw(
+            ui.painter(),
+            crate::icons::Icon::Check,
+            disc,
+            crate::icons::SIZE_ROW,
+            rgb(t.on_accent()),
+            rgb(t.accent),
+        );
+    }
+    row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// The forward picker's target list: the scroll area with
+/// the Recent chats section over the unfiltered list (a
+/// search shows its matches flat, with no section to
+/// name), or the no-match line when the filter is empty.
+/// Returns the toggled target, if a row was clicked.
+fn forward_target_list(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    shown: &[&(u64, String, u8, bool, Option<egui::TextureId>)],
+    picked: &[u64],
+    searching: bool,
+) -> Option<u64> {
+    let mut toggled = None;
+    crate::widgets::show_scroll_area(
+        ui,
+        "forward_targets",
+        egui::ScrollArea::vertical().max_height(320.0).auto_shrink([false, true]),
+        |ui| {
+            if shown.is_empty() {
+                ui.add_space(SP_2);
+                ui.label(
+                    RichText::new(crate::i18n::t("chats.no_match"))
+                        .size(13.0)
+                        .color(rgb(t.text_faint)),
+                );
+                ui.add_space(SP_1);
+                return;
+            }
+            if !searching {
+                ui.add_space(SP_2);
+                ui.label(
+                    RichText::new(crate::i18n::t("forward.recent_chats"))
+                        .size(13.0)
+                        .color(rgb(t.text_secondary)),
+                );
+                ui.add_space(SP_1);
+            }
+            for target in shown {
+                let id = target.0;
+                if forward_target_row(
+                    ui,
+                    t,
+                    id,
+                    &target.1,
+                    target.2,
+                    target.3,
+                    target.4,
+                    picked.contains(&id),
+                ) {
+                    toggled = Some(id);
+                }
+            }
+        },
+    );
+    toggled
+}
+
+/// The forward picker's picked-chips strip: one removable
+/// chip per picked chat, above the target list. Returns the
+/// removed target, if a chip's x was clicked.
+fn forward_picked_chips(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    picked_rows: &[(u64, String, u8, bool, Option<egui::TextureId>)],
+) -> Option<u64> {
+    let mut remove = None;
+    ui.add_space(SP_2);
+    ui.horizontal_wrapped(|ui| {
+        for target in picked_rows {
+            if forward_target_chip(ui, t, &target.1, target.2, target.3, target.4) {
+                remove = Some(target.0);
+            }
+        }
+    });
+    remove
+}
+
 #[cfg(test)]
 mod tests {
     use super::forward_target_matches;
     use super::sticker_webp;
     use super::synced_sticker_fetch_plan;
     use super::toggle_forward_target;
+    use super::Message;
     use super::MessageKind;
     use super::SYNCED_STICKER_FETCH_BUDGET;
 
@@ -2124,8 +2106,7 @@ mod tests {
             .find(|c| c.title == "Liam Walker")
             .expect("the demo set carries Liam")
             .id;
-        let before: Vec<usize> =
-            app.chatlist.chats.iter().map(|c| c.messages.len()).collect();
+        let before: Vec<usize> = app.chatlist.chats.iter().map(|c| c.messages.len()).collect();
         let _ = run_picker(&mut app, &ctx, Vec::new(), 0.0);
         let painted = run_picker(&mut app, &ctx, Vec::new(), 0.05);
         let at = row_label_centre(&painted, "Liam Walker").expect("the picker painted its rows");
@@ -2175,8 +2156,7 @@ mod tests {
         assert_eq!(app.conversation.forward_from, None, "the send closes the picker");
         assert!(app.conversation.forward_targets.is_empty(), "the draft clears on send");
         for title in ["Liam Walker", "Ethan Brooks"] {
-            let chat =
-                app.chatlist.chats.iter().find(|c| c.title == title).expect("demo chat");
+            let chat = app.chatlist.chats.iter().find(|c| c.title == title).expect("demo chat");
             assert!(chat.messages.iter().any(|m| m.forwarded), "the copy landed in {title}");
         }
     }
