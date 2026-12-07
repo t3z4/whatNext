@@ -886,87 +886,6 @@ fn settings_card(ui: &mut egui::Ui, _t: core::theme::Tokens, body: impl FnOnce(&
     ui.add_space(SP_4);
 }
 
-/// The canonical segmented toggle (DESIGN.md): a surface-2
-/// track, the active segment a surface pill. Selection is tone
-/// alone: no border, no accent fill. Returns the clicked
-/// segment's index. Segment geometry follows the shared chip
-/// (label plus (28, 12) padding) so a row keeps its height
-/// when it converts.
-fn segmented(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    id: &str,
-    options: &[&str],
-    selected: usize,
-) -> Option<usize> {
-    let font = egui::FontId::proportional(crate::theme::TEXT_LABEL);
-    let widths: Vec<f32> = options
-        .iter()
-        .map(|label| {
-            ui.ctx().fonts_mut(|f| {
-                f.layout_no_wrap((*label).to_owned(), font.clone(), egui::Color32::WHITE).size().x
-            }) + 28.0
-        })
-        .collect();
-    let text_h = ui.ctx().fonts_mut(|f| f.row_height(&font));
-    let seg_h = text_h + 12.0;
-    let inset = 2.0;
-    let track_w = widths.iter().sum::<f32>() + inset * 2.0;
-    let track_h = seg_h + inset * 2.0;
-    let (track, _) = ui.allocate_exact_size(egui::vec2(track_w, track_h), egui::Sense::hover());
-    let radius = egui::CornerRadius::same((track_h / 2.0).round() as u8);
-    ui.painter().rect_filled(track, radius, rgb(t.bg_panel_alt));
-    let mut clicked = None;
-    let mut x = track.left() + inset;
-    for (i, label) in options.iter().enumerate() {
-        let rect = egui::Rect::from_min_size(
-            egui::pos2(x, track.top() + inset),
-            egui::vec2(widths[i], seg_h),
-        );
-        x += widths[i];
-        let resp = ui.interact(rect, egui::Id::unique((id, i)), egui::Sense::click());
-        let seg_radius = egui::CornerRadius::same((seg_h / 2.0).round() as u8);
-        if i == selected {
-            ui.painter().rect_filled(rect, seg_radius, rgb(t.bg_panel));
-        } else {
-            let hov = crate::anim::hover_factor(ui, ("segmented", id, i), resp.hovered());
-            let press = crate::anim::press_factor(
-                ui,
-                ("segmented", id, i),
-                resp.is_pointer_button_down_on(),
-            );
-            if hov > 0.001 || press > 0.001 {
-                let fill = core::theme::mix(
-                    core::theme::mix(t.bg_panel_alt, t.bg_panel, hov * 0.55),
-                    core::theme::pressed_step(t.bg_panel),
-                    press,
-                );
-                ui.painter().rect_filled(rect, seg_radius, rgb(fill));
-            }
-        }
-        if resp.has_focus() {
-            ui.painter().rect_stroke(
-                rect,
-                seg_radius,
-                egui::Stroke::new(1.5_f32, rgb(t.accent)),
-                egui::StrokeKind::Inside,
-            );
-        }
-        let color = if i == selected { t.text_primary } else { t.text_secondary };
-        ui.painter().text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            font.clone(),
-            rgb(color),
-        );
-        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            clicked = Some(i);
-        }
-    }
-    clicked
-}
-
 /// Break between rows inside one group: air alone, the
 /// reference client's settings rhythm (rows in a section
 /// carry no hairlines, and neither do the sections
@@ -1367,86 +1286,6 @@ pub(super) fn switch_row_hl(
     paint_highlight(ui, hl, id, rect, t);
 }
 
-/// Whether a choice row of this width must stack its
-/// segmented track under the label: the side-by-side split
-/// floors the label column at 120 next to a 216 reserve,
-/// and below 336 the two no longer fit without the track
-/// painting over the label text.
-fn choice_row_stacks(width: f32) -> bool {
-    width < 336.0
-}
-
-/// A choice row: the label column on the left, the canonical
-/// segmented toggle on the shared right edge. Returns the
-/// clicked segment's index and the row's rect (for the search
-/// highlight), so a choice inside a card reads as a settings
-/// row instead of a control floating in an empty card.
-pub(super) fn choice_row(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    title: &str,
-    desc: &str,
-    id: &str,
-    options: &[&str],
-    selected: usize,
-) -> (Option<usize>, egui::Rect) {
-    let width = ui.available_width();
-    let label_w = (width - 216.0).max(120.0);
-    // Side by side only while the label column keeps its
-    // floored width next to the track's reserve: below that
-    // the track would paint over the label text, so it
-    // stacks under the label instead, right-aligned.
-    let stacked = choice_row_stacks(width);
-    let label_h = row_height(ui, title, desc, if stacked { width } else { label_w });
-    let track_h =
-        ui.ctx().fonts_mut(|f| f.row_height(&egui::FontId::proportional(crate::theme::TEXT_LABEL)))
-            + 14.0;
-    let height = if stacked { label_h + SP_2 + track_h } else { label_h.max(48.0) };
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    // The label scope runs invisibly (see paint_label_column)
-    // over the label band: the band itself when stacked, the
-    // row's label column when side by side. The track scopes
-    // into the row's right portion at full height and centres
-    // itself in its own right-to-left layout, as it always has.
-    let (label_rect, seg_rect) = if stacked {
-        (
-            egui::Rect::from_min_max(rect.min, Pos2::new(rect.right(), rect.top() + label_h)),
-            egui::Rect::from_min_max(Pos2::new(rect.left(), rect.top() + label_h + SP_2), rect.max),
-        )
-    } else {
-        (
-            egui::Rect::from_min_max(rect.min, Pos2::new(rect.left() + label_w, rect.bottom())),
-            egui::Rect::from_min_max(Pos2::new(rect.right() - 216.0, rect.top()), rect.max),
-        )
-    };
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(label_rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        |ui| {
-            ui.set_opacity(0.0);
-            label_column(ui, t, title, desc);
-        },
-    );
-    paint_label_column(
-        ui,
-        t,
-        if stacked { label_rect } else { rect },
-        if stacked { width } else { label_w },
-        title,
-        desc,
-    );
-    let clicked = ui
-        .scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(seg_rect)
-                .layout(egui::Layout::right_to_left(egui::Align::Center)),
-            |ui| segmented(ui, t, id, options, selected),
-        )
-        .inner;
-    (clicked, rect)
-}
-
 pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
     match title {
         // Every page the settings shell can render: the
@@ -1476,15 +1315,6 @@ mod tests {
         let wide = egui::Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(680.0, 80.0));
         let label_w = (wide.width() - 208.0).max(120.0);
         assert_eq!(switch_label_rect(wide, label_w).width(), 472.0);
-    }
-
-    #[test]
-    fn choice_row_stacks_below_the_side_by_side_fit() {
-        assert!(choice_row_stacks(232.0));
-        assert!(choice_row_stacks(335.0));
-        assert!(!choice_row_stacks(336.0));
-        assert!(!choice_row_stacks(550.0));
-        assert!(!choice_row_stacks(1440.0));
     }
 
     #[test]
