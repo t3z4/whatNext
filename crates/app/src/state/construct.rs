@@ -376,6 +376,7 @@ impl App {
                 business: BusinessState::new(),
                 settings_blocked_open: args.blocked_page,
                 privacy_subpage: args.privacy_page,
+                help_subpage: args.help_sub,
                 block_picker_open: false,
                 profile_form_for: None,
                 contact_picker_open: false,
@@ -524,9 +525,9 @@ impl App {
                 app_locked_now: false,
                 lock_logout_armed: false,
                 folder_unlocked: args.locked_open,
-                code_prompt: if args.lock_prompt { Some(CodePrompt::OpenFolder) } else { None },
-                code_entry: String::new(),
-                code_entry_repeat: String::new(),
+                code_prompt: crate::state::qa_code_prompt(&args),
+                code_entry: crate::state::qa_code_entry(&args),
+                code_entry_repeat: crate::state::qa_code_repeat(&args),
                 code_error: None,
                 lock_current_entry: String::new(),
                 lock_new_entry: String::new(),
@@ -759,6 +760,13 @@ impl App {
             app.panels.profile_open = true;
         }
         app.apply_media_hub_args(args.media_hub_state);
+        if args.help_page {
+            // QA hook: open Settings on the Help and feedback
+            // page, the state the panel row's click produces.
+            app.settings.settings_tab = "Help";
+            app.shell.settings_dest_open = true;
+            app.shell.settings_page_open = true;
+        }
         if args.disappearing {
             // QA hook: open the profile dock on the
             // disappearing-messages panel.
