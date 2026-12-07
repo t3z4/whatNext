@@ -254,6 +254,62 @@ pub(super) fn the_block_picker_row_fits_the_minimum_window() {
     );
 }
 
+/// The blocked-contacts row offers Unblock directly: the
+/// action paints as text on the row itself, the native
+/// affordance, not hidden in a per-row kebab menu whose
+/// single item only appears once the menu opens.
+#[test]
+pub(super) fn the_blocked_row_offers_unblock_directly() {
+    const BLOCKED_JID: &str = "6287777777778@s.whatsapp.net";
+    const BLOCKED_NAME: &str = "Blocked Contact";
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
+    tx.send(super::burst_drain_tests::dm_upsert_titled(BLOCKED_JID, BLOCKED_NAME)).unwrap();
+    drain_all(&mut app, &ctx);
+    let chat_id = jid_id(BLOCKED_JID);
+    assert!(
+        app.chatlist.chats.iter().any(|c| c.id == chat_id),
+        "control: the blocked chat is on the roster"
+    );
+    app.session.blocked_chats.insert(chat_id);
+    app.shell.single_pane = true;
+    app.shell.settings_page_open = true;
+    app.settings.settings_tab = "Privacy & Security";
+    app.panels.settings_blocked_open = true;
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    let mut out = None;
+    for _ in 0..4 {
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut pass = ctx.run_pass(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("blocked-row-c20-root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.draw_settings(&mut root);
+        });
+        pass.textures_delta.clear();
+        out = Some(pass);
+    }
+    let out = out.expect("the settings pass paints");
+    // The native row action: the contact name paints, and
+    // the Unblock text paints on the same row band, so the
+    // action is on the row itself, not in a menu. On the
+    // pre-fix code the text lives inside the closed kebab
+    // popup, so it never paints and this fails.
+    let name = painted_text_rect(&out, BLOCKED_NAME)
+        .expect("the blocked contact name paints");
+    let unblock = painted_text_rect(&out, "Unblock")
+        .expect("the blocked row paints its Unblock action directly");
+    assert!(
+        unblock.top() <= name.bottom() && name.top() <= unblock.bottom(),
+        "Unblock at {:.1}..{:.1} shares no band with the contact row {:.1}..{:.1}",
+        unblock.top(),
+        unblock.bottom(),
+        name.top(),
+        name.bottom()
+    );
+}
+
 /// Group join-request rows put an
 /// unbounded requester name beside two fixed buttons in a
 /// 288 px dock row, so the Reject button paints off the
