@@ -699,13 +699,9 @@ pub(super) fn product_detail_body(
                 rgb(t.bg_panel),
             );
             ui.label(
-                RichText::new(crate::i18n::tf(
-                    "business.product_sold_by",
-                    "name",
-                    business_name,
-                ))
-                .size(14.0)
-                .color(rgb(t.text_secondary)),
+                RichText::new(crate::i18n::tf("business.product_sold_by", "name", business_name))
+                    .size(14.0)
+                    .color(rgb(t.text_secondary)),
             );
         });
     });
@@ -717,10 +713,32 @@ pub(super) fn product_detail_body(
 /// catalog state, so the detail view does not borrow the
 /// catalog it draws from.
 fn open_product_detail(business: &mut BusinessState, jid: &str, product: &LiveProduct) {
-    business.product_detail = Some(crate::state::ProductDetail {
-        jid: jid.to_owned(),
-        product: product.clone(),
-    });
+    business.product_detail =
+        Some(crate::state::ProductDetail { jid: jid.to_owned(), product: product.clone() });
+}
+
+/// The catalog takes the dock body over while it is open
+/// for this chat, like the gallery. True when it drew the
+/// body, so the caller returns from its scroll closure.
+pub(crate) fn draw_catalog_when_open(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    business: &mut BusinessState,
+    kind: super::ProfileKind,
+    user_id_line: &Option<String>,
+    business_name: &str,
+    commands: &mut Vec<BackendCommand>,
+) -> bool {
+    if kind != super::ProfileKind::User {
+        return false;
+    }
+    let Some(jid) = user_id_line else { return false };
+    if business.catalog_open_for.as_deref() != Some(jid.as_str()) {
+        return false;
+    }
+    let jid = jid.clone();
+    catalog_body(ui, t, business, &jid, business_name, commands);
+    true
 }
 
 /// The catalog sub-view: collections as sections when the

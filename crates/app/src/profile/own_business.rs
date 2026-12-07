@@ -116,8 +116,7 @@ fn field_of_tag(tag: u8) -> Option<OwnBusinessField> {
 /// Which field's inline editor is open, if any.
 fn editing_field(ui: &egui::Ui) -> Option<OwnBusinessField> {
     field_of_tag(
-        ui.data(|d| d.get_persisted::<u8>(egui::Id::unique("own_business_editing")))
-            .unwrap_or(0),
+        ui.data(|d| d.get_persisted::<u8>(egui::Id::unique("own_business_editing"))).unwrap_or(0),
     )
 }
 
@@ -180,7 +179,10 @@ fn field_label(field: OwnBusinessField) -> &'static str {
 
 /// One field's read-only summary lines, from the fetched
 /// profile: the values the pencil next to them edits.
-fn field_summary_lines(field: OwnBusinessField, profile: &backend::LiveBusinessProfile) -> Vec<String> {
+fn field_summary_lines(
+    field: OwnBusinessField,
+    profile: &backend::LiveBusinessProfile,
+) -> Vec<String> {
     match field {
         OwnBusinessField::Description => vec![profile.description.clone()],
         OwnBusinessField::Email => vec![profile.email.clone().unwrap_or_default()],
@@ -205,13 +207,9 @@ fn hours_summary_lines(profile: &backend::LiveBusinessProfile) -> Vec<String> {
     for day in &profile.hours {
         let hours = match day.mode.as_str() {
             "specific_hours" => match (day.open_minutes, day.close_minutes) {
-                (Some(o), Some(c)) => format!(
-                    "{:02}:{:02} - {:02}:{:02}",
-                    o / 60,
-                    o % 60,
-                    c / 60,
-                    c % 60
-                ),
+                (Some(o), Some(c)) => {
+                    format!("{:02}:{:02} - {:02}:{:02}", o / 60, o % 60, c / 60, c % 60)
+                }
                 _ => mode_label(&day.mode),
             },
             _ => mode_label(&day.mode),

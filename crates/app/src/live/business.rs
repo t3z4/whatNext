@@ -974,9 +974,9 @@ impl crate::state::App {
         {
             return;
         }
-        if self.send_backend_outcome(backend::BackendCommand::FetchBusinessCategories {
-            query: None,
-        }) {
+        if self
+            .send_backend_outcome(backend::BackendCommand::FetchBusinessCategories { query: None })
+        {
             self.panels.business.business_categories_fetching = true;
             self.panels.business.business_categories_failed = None;
         } else {
@@ -997,8 +997,7 @@ impl crate::state::App {
         self.panels.business.own_save_failed = None;
         if let Some(Some(profile)) = &self.panels.business.own_profile {
             let profile = profile.clone();
-            self.panels.business.own_editor =
-                Some(crate::state::OwnBusinessForm::seed(&profile));
+            self.panels.business.own_editor = Some(crate::state::OwnBusinessForm::seed(&profile));
         } else {
             self.ensure_own_business_profile();
         }
@@ -1025,10 +1024,9 @@ impl crate::state::App {
     /// open while the save is in flight; the save's
     /// landing closes it (see `apply_own_business_saved`).
     pub(crate) fn commit_own_business_field(&mut self, field: crate::state::OwnBusinessField) {
-        let (Some(form), Some(Some(profile))) = (
-            self.panels.business.own_editor.clone(),
-            self.panels.business.own_profile.clone(),
-        ) else {
+        let (Some(form), Some(Some(profile))) =
+            (self.panels.business.own_editor.clone(), self.panels.business.own_profile.clone())
+        else {
             return;
         };
         let update = match form.build_field_update(field, &profile) {
@@ -1043,13 +1041,11 @@ impl crate::state::App {
                 return;
             }
         };
-        if self.send_backend_outcome(backend::BackendCommand::UpdateOwnBusinessProfile { update })
-        {
+        if self.send_backend_outcome(backend::BackendCommand::UpdateOwnBusinessProfile { update }) {
             self.panels.business.own_saving = true;
             self.panels.business.own_save_failed = None;
         } else {
-            self.panels.business.own_save_failed =
-                Some(crate::i18n::t("notice.dispatch_failed"));
+            self.panels.business.own_save_failed = Some(crate::i18n::t("notice.dispatch_failed"));
         }
     }
 

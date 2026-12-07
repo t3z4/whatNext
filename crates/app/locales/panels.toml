@@ -356,7 +356,6 @@
 "business.day_specific" = "Specific hours"
 "business.own_title" = "Your business profile"
 "business.own_not_business" = "This account has no business profile."
-"business.own_edit" = "Edit business profile"
 "business.own_failed" = "Your business profile could not be loaded."
 "business.open_24h" = "Open 24 hours"
 "business.appointment_only" = "Appointment only"
