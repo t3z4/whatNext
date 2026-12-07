@@ -1139,7 +1139,7 @@ mod tests {
     use super::{
         album_grid, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, doc_card_h,
         doc_dl_rect, human_size, is_placeholder_time, meta_display_text,
-        meta_glyph_reserve,
+        meta_glyph_reserve, photo_tile_h,
         poll_option_row_h, preview_site, reaction_strip_layout, tail_points, tick_span,
         view_once_special_size, voice_dl_rect, voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H,
         ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE, CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X,
@@ -1215,6 +1215,25 @@ mod tests {
             assert!(grid_w <= avail * BUBBLE_SHARE + 0.01, "avail {avail}: grid {grid_w}");
             assert!(grid_w <= MAX_BUBBLE_W, "avail {avail}: grid {grid_w}");
             assert!(grid_w <= avail, "avail {avail}: grid {grid_w}");
+        }
+    }
+
+    #[test]
+    fn photo_tile_keeps_its_aspect() {
+        // RIF-253: the tile the bubble paints must keep the
+        // photo's own aspect. A portrait photo squashed into
+        // the height cap reads as a flattened image, not the
+        // photo; a panorama lifted by the height floor stretches
+        // the other way. The tile is 300 px wide, so its height
+        // must be the width over the aspect for every aspect
+        // the wire can state.
+        for aspect in [0.5625, 0.75, 1.0, 1.5, 1.78, 4.0] {
+            let h = photo_tile_h(Some(aspect), 300.0);
+            let rendered = 300.0 / h;
+            assert!(
+                (rendered - aspect).abs() < 0.01,
+                "aspect {aspect}: tile 300x{h} renders {rendered}"
+            );
         }
     }
 
