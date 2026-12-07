@@ -240,6 +240,18 @@ fn show_at_panel_edge<R>(
 /// inset from the surface edge itself and its rows would
 /// run one inset too wide. The widening is this area's
 /// alone.
+///
+/// The child's clip rect is grown with it: a child
+/// inherits its parent's clip, and a panel slide narrows
+/// that clip to the frame's content rect, one inset
+/// inside the surface edge, so egui clamps the floating
+/// bar back to the clip and the bar floats inside the
+/// edge (RIF-248: the Settings and chat-list bars sat
+/// one inset inside the panel). Growing the clip's right
+/// edge to the widened rect, never past it and never
+/// past the inherited clip plus the inset, puts the bar
+/// on the surface edge; content stays inside the area's
+/// own viewport, so nothing paints past the surface.
 fn show_at_right_edge<R>(
     ui: &mut egui::Ui,
     right_inset: f32,
@@ -249,6 +261,10 @@ fn show_at_right_edge<R>(
     let mut wide = avail;
     wide.max.x += right_inset;
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(wide).layout(*ui.layout()));
+    let clip = child.clip_rect();
+    let mut grown = clip;
+    grown.max.x = (clip.max.x + right_inset).min(wide.max.x);
+    child.set_clip_rect(grown);
     let out = show(&mut child);
     let mut placed = child.min_rect();
     placed.max.x = avail.max.x;
@@ -341,6 +357,7 @@ fn show_boosted<R>(
     }
     out
 }
+
 #[cfg(test)]
 mod tests {
     use super::show_scroll_area_at_panel_edge;

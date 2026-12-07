@@ -728,7 +728,9 @@ impl App {
     /// case: the page's bar then hugs the left panel's right
     /// edge (see `show_scroll_area_at_panel_edge`); the
     /// single-pane page sits in its own wider frame, where
-    /// the plain area stands.
+    /// the bar hugs the window edge through
+    /// `show_scroll_area_at_right_edge` with the frame's
+    /// 28 px inset.
     fn settings_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, at_panel_edge: bool) {
         // A tab switch (or the blocked page opening or closing)
         // crossfades the page in on the motion system's SWITCH
@@ -812,7 +814,17 @@ impl App {
                 page_body,
             );
         } else {
-            crate::widgets::show_scroll_area(ui, "settings_page", page_area, page_body);
+            // The single-pane page's frame insets its content
+            // by 28 px on the sides, so the plain area's bar
+            // would float one inset inside the window edge;
+            // the right-edge variant docks it instead.
+            crate::widgets::show_scroll_area_at_right_edge(
+                ui,
+                "settings_page",
+                page_area,
+                28.0,
+                page_body,
+            );
         }
     }
 
