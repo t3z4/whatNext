@@ -101,13 +101,20 @@ At `end_live_session`, after the session (and its store handle) is
 dropped and the pending archive load is discarded: remove
 `archive.db` and its `-wal`/`-shm` sidecars, best effort, so the
 next `start_live` mints a fresh empty archive; clear the in-memory
-`blocked_chats` and the stale `archive_reopen` coordinates. Fake
-sessions are exempt: a fake backend never linked a real account, so
-its logout must not delete the on-disk archive. `start_live`
-retries the removal when it starts after a logout
-(`session.logged_out`), covering the narrow race where the previous
-load worker still held the file open on a platform that refuses to
-remove an open file. The two doc comments that asserted the archive
-survives logout are updated to the new behavior. Regression test:
-`session_starts_empty_after_logout` in
+`blocked_chats` and the stale `archive_reopen` coordinates
+(`teardown::clear_ended_session_store`). Fake sessions are exempt:
+a fake backend never linked a real account, so its logout must not
+delete the on-disk archive (this also keeps the existing logout
+tests, which run fake sessions against the machine data dir, from
+ever touching a real archive). The two doc comments that asserted
+the archive survives logout are updated to the new behavior
+(`lifecycle.rs`, backend `remove_account_dir_after_logout`).
+Regression test: `session_starts_empty_after_logout` in
 `crates/app/src/live/session/session_isolation_tests.rs`.
+
+Residual, not fixed here: if the platform refuses to remove an
+open file (possible on Windows when logout lands while the archive
+load worker still holds the file), the removal fails silently and
+a later start would reload the file. On Linux (the owner's
+platform, and the gate platform) removing an open file succeeds,
+so the teardown always lands there.
