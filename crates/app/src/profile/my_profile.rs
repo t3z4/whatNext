@@ -1010,6 +1010,12 @@ fn profile_row(
             );
         }
     }
+    // The slot scope re-advances the page cursor to the
+    // slot's bottom, 9 px above this row's bottom, so the
+    // row pins the cursor back to its own rect (the
+    // settings rows' RIF-247 defect in miniature: a scope
+    // shorter than its row drags every following row up).
+    ui.advance_cursor_after_rect(rect);
     // A click anywhere on an editable row opens its editor,
     // like the pencil; the other rows' bodies are inert, and
     // only the acting body earns the pointing hand (the copy

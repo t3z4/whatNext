@@ -592,17 +592,10 @@ pub(super) fn nav_row(
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
         ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
     }
-    let label_rect =
-        egui::Rect::from_min_max(rect.min, Pos2::new(rect.left() + label_w, rect.bottom()));
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(label_rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        |ui| {
-            ui.set_opacity(0.0);
-            label_column(ui, t, title, value);
-        },
-    );
+    // No label scope runs here: the glyphs paint below, and
+    // a scope would re-advance the page cursor to the label
+    // block's bottom (see paint_label_column), pulling every
+    // following row up until the rows overlap.
     paint_label_column(ui, t, rect, label_w, title, value);
     crate::icons::draw(
         ui.painter(),
@@ -1174,12 +1167,21 @@ fn label_column(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str, desc: &s
 /// at the row's top while the row's control (chevron,
 /// switch, the choice track) is centred on the row, so the
 /// text sat above the hover wash's centre (owner report,
-/// 6 Dec 2026). The scope itself still runs in every row
-/// that paints this way, at zero opacity: its column is
-/// what the page's cursor advances past, and its extent is
-/// the rows' rhythm (measured on the rig: without it every
-/// row's pitch grows from 51 px to 62 px), so the layout
-/// pass stays and only the visible glyphs move.
+/// 6 Dec 2026). No label scope runs in the rows that paint
+/// this way: the scope the 6 Dec fix kept at zero opacity
+/// "for the rhythm" did the opposite of rhythm, because a
+/// scope re-advances the page cursor to its own min_rect
+/// (egui's scope_builder ends in advance_cursor_after_rect,
+/// which assigns the cursor instead of maxing it), and the
+/// scope's min_rect is the label block centred in the row,
+/// shorter than the row. Every following row then started
+/// too high and consecutive rows' rects overlapped (the
+/// Help index's project and WhatsApp rows overlapped 9 px
+/// on the rig, owner report 7 Dec 2026, RIF-247). The
+/// allocated rect owns the row's advance; the scope is
+/// gone, and the pitch is the row height plus the divider
+/// and the theme's item spacing, the same rhythm the
+/// row_with rows already keep.
 fn paint_label_column(
     ui: &egui::Ui,
     t: core::theme::Tokens,
@@ -1252,16 +1254,9 @@ pub(super) fn switch_row_hl(
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
         ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
     }
-    let label_rect = switch_label_rect(rect, label_w);
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(label_rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        |ui| {
-            ui.set_opacity(0.0);
-            label_column(ui, t, title, desc);
-        },
-    );
+    // No label scope runs here either: the glyphs paint
+    // below, and a scope would drag the page cursor up to
+    // the label block's bottom (see paint_label_column).
     paint_label_column(ui, t, rect, label_w, title, desc);
     let srect = egui::Rect::from_min_size(
         Pos2::new(
@@ -1306,6 +1301,67 @@ pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
 mod tests {
     use super::*;
     use crate::state::Args;
+
+    #[test]
+    fn nav_and_switch_rows_keep_their_allocated_pitch() {
+        // RIF-247: consecutive nav_rows overlapped on the
+        // Help index (the project and WhatsApp rows shared
+        // 9 px) because the invisible label scope re-advanced
+        // the page cursor to the label block's bottom, which
+        // is shorter than the row. A row must consume its
+        // full allocated height plus the theme's item spacing,
+        // so the next row starts exactly one row height and
+        // one divider below: no overlap, no compressed pitch.
+        // The same shape (allocate, then a scope shorter
+        // than the row) lived in switch_row_hl too, so both
+        // are pinned here. choice_row had the same shape
+        // but is gone: RIF-132 deleted it as dead code
+        // (zero callers) before this merge, so no pin for it.
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let t = core::theme::Tokens::dark();
+        let mut steps: Vec<f32> = Vec::new();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.allocate_ui_with_layout(
+                    egui::Vec2::new(720.0, 600.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        let gap = ui.spacing().item_spacing.y;
+                        let mut hl = None;
+                        let y0 = ui.cursor().min.y;
+                        let h_about = row_height(ui, "About", "0.4.3", 512.0);
+                        nav_row(ui, &mut hl, "help.about", t, "About", "0.4.3");
+                        steps.push(ui.cursor().min.y - y0 - h_about - gap);
+                        divider(ui, t);
+                        let y1 = ui.cursor().min.y;
+                        let h_wa = row_height(ui, "WhatsApp help", "", 512.0);
+                        nav_row(ui, &mut hl, "help.whatsapp", t, "WhatsApp help", "");
+                        steps.push(ui.cursor().min.y - y1 - h_wa - gap);
+                        steps.push(y1 - (y0 + h_about + gap + SP_2));
+                        divider(ui, t);
+                        let y2 = ui.cursor().min.y;
+                        let h_sw = row_height(ui, "App lock", "Off", 512.0);
+                        let mut on = false;
+                        switch_row_hl(ui, &mut hl, "privacy.lock", t, "App lock", "Off", &mut on);
+                        steps.push(ui.cursor().min.y - y2 - h_sw - gap);
+                    },
+                );
+            });
+        });
+        out.textures_delta.clear();
+        // Every step is the cursor overshoot past the
+        // row's own advance: zero when the row consumes
+        // exactly its allocated height plus spacing (the
+        // divider step is zero when the divider is exactly
+        // SP_2 after the first row). On the old code the
+        // nav steps read about -11 and -18: the rows sat
+        // that far too high, and consecutive rects
+        // overlapped.
+        for (i, step) in steps.iter().enumerate() {
+            assert!(step.abs() < 0.5, "row step {i} overshoots by {step} px");
+        }
+    }
 
     #[test]
     fn switch_label_rect_uses_the_floored_label_width() {
