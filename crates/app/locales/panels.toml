@@ -208,7 +208,6 @@
 
 # ---- community home ----
 "community.announcements" = "Announcements"
-"community.groups_count" = "{count} groups"
 "community.back" = "Back to community"
 "community.your_groups" = "Groups you're in"
 "community.shown_in_chat_list" = "Shown together in the chat list"
