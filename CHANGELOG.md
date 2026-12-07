@@ -4,6 +4,18 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [0.5.0] - 2026-12-07
+
+### Added
+
+- Calls open on a full-window stage instead of a draggable card, and the invite and new-call pickers gain search
+- The dial is a centered dialog, and creating a call link gains a require-approval switch
+
+### Fixed
+
+- The ended-call summary card is gone
+- Notices share one banner: info dismisses in 5 seconds, errors in 10, and a failed send offers Retry
+
 ## [0.4.6] - 2026-12-07
 
 ### Fixed
