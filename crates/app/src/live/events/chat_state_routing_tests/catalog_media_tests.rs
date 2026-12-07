@@ -142,7 +142,11 @@ fn a_detail_product() -> backend::LiveProduct {
 /// detail assertions.
 fn catalog_texts(app: &mut crate::state::App, ctx: &egui::Context) -> Vec<String> {
     let tokens = app.tokens();
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    // Tall enough for the whole detail page: its 320px
+    // image tile alone is most of a short screen, and
+    // egui skips painting labels below the visible rect,
+    // so a short screen would cull the retailer line.
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 900.0));
     let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
     let mut out = ctx.run_pass(input, |ctx| {
         let mut root = egui::Ui::new(
@@ -200,7 +204,7 @@ pub(super) fn clicking_a_catalog_row_opens_its_product_detail() {
     let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     app.apply_catalog_fetched(CHAT_JID.to_owned(), vec![a_detail_product()], None);
     let tokens = app.tokens();
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 900.0));
     let mut frame = 0;
     let mut draw = |app: &mut crate::state::App, events: Vec<egui::Event>| {
         frame += 1;
@@ -292,7 +296,7 @@ pub(super) fn product_detail_back_row_returns_to_the_catalog() {
     // The back row is the painted "Catalog" label; click
     // its centre the way the row test clicks a row.
     let tokens = app.tokens();
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 900.0));
     let mut frame = 0;
     let mut draw = |app: &mut crate::state::App, events: Vec<egui::Event>| {
         frame += 1;
