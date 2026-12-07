@@ -264,7 +264,9 @@ statefield ConversationState event_edit_draft
 statefield ConversationState event_guests
 statefield ConversationState expiry_anchor
 statefield ConversationState forward_from
+statefield ConversationState forward_search
 statefield ConversationState forward_source_chat
+statefield ConversationState forward_targets
 statefield ConversationState highlight_message
 statefield ConversationState highlight_started
 statefield ConversationState last_expiry_reconcile

@@ -309,6 +309,8 @@ impl App {
                 selection_chat: None,
                 selection_drag: false,
                 forward_from: None,
+                forward_targets: Vec::new(),
+                forward_search: String::new(),
                 typing_sent_for: None,
                 recording_sent_for: None,
             },
@@ -851,7 +853,7 @@ impl App {
             if let Some(msg) = app.conversation.conversation.first() {
                 let msg_id = msg.id;
                 if args.forward_picker {
-                    app.conversation.forward_from = Some(msg_id);
+                    app.open_forward_picker(msg_id);
                 }
                 if args.menu_choice {
                     app.conversation.menu_choice = Some(crate::state::MenuChoice::DeleteForms {

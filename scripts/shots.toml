@@ -933,7 +933,7 @@ name = "modal-forward-picker"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--forward-picker"]
-notes = "The forward picker on the shared dialog shell (RIF-76)."
+notes = "The forward picker as the native Forward message to modal (RIF-193): search, Recent chats section, multi-select with check discs, picked-chips strip, round green send button."
 
 [[scenario]]
 name = "modal-menu-choice"

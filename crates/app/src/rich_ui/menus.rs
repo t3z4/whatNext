@@ -555,7 +555,7 @@ impl App {
                     && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.forward"))
                         .clicked()
                 {
-                    self.conversation.forward_from = Some(msg.id);
+                    self.open_forward_picker(msg.id);
                     close = true;
                 }
                 if !in_channel && msg.starred {

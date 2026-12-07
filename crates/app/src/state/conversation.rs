@@ -295,6 +295,13 @@ pub(crate) struct ConversationState {
     pub(crate) selection_drag: bool,
     /// Message id waiting for a forward target (picker popup).
     pub(crate) forward_from: Option<u64>,
+    /// The forward picker's picked target chats, in pick
+    /// order: the multi-select draft the send button
+    /// forwards to, cleared when the picker opens or closes.
+    pub(crate) forward_targets: Vec<u64>,
+    /// The forward picker's search text, filtering the
+    /// target list by chat title; cleared with the picks.
+    pub(crate) forward_search: String,
     /// The chat a composing chat-state was sent to and not yet
     /// paused, if any (typing-indicator de-duplication). Per-chat:
     /// a single global flag orphaned the composing state on the old
