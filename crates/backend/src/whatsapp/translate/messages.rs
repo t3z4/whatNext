@@ -1719,9 +1719,7 @@ pub(in super::super) fn translate_message(
 /// deleted-update placeholder, never as a blank bubble.
 pub(crate) fn translate_newsletter_message(
     channel_jid: &str,
-    // Threaded through for the sender fix (RIF-243); the
-    // fallback that uses it lands with the fix itself.
-    _channel_name: &str,
+    channel_name: &str,
     entry: &whatsapp_rust::NewsletterMessage,
 ) -> LiveMessage {
     let (mut kind, view_once, body) = match entry.message.as_ref() {
@@ -1762,7 +1760,7 @@ pub(crate) fn translate_newsletter_message(
     let mut msg = LiveMessage::text(
         id,
         channel_jid.to_owned(),
-        entry.admin_profile.as_ref().map(|profile| profile.name.clone()),
+        super::profile::channel_post_sender(channel_jid, channel_name, entry),
         body,
         timestamp,
         entry.is_sender,
