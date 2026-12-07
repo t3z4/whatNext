@@ -368,8 +368,7 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
                 crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.bug_center"));
                 if !entries.is_empty() {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if text_action(ui, &crate::i18n::t("bug_center.clear_all"), rgb(t.accent))
-                        {
+                        if text_action(ui, &crate::i18n::t("bug_center.clear_all"), rgb(t.accent)) {
                             clear = true;
                         }
                     });
@@ -434,7 +433,7 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
 /// crash instead of guessing a cause.
 #[allow(clippy::too_many_arguments)]
 fn bug_entry_row(
-app: &App,
+    app: &App,
     ui: &mut egui::Ui,
     entry: &BugEntry,
     index: usize,
@@ -502,11 +501,7 @@ fn copy_bug_report(app: &mut App, index: usize, entries: &[BugEntry], root: &mut
     let text = match (&entry.kind, &entry.crash) {
         (BugKind::Crash, Some(report)) => report.full_text(),
         _ => app
-            .error_report_for(
-                &entry.message,
-                None,
-                crate::i18n::t(area_key(entry.area)).as_str(),
-            )
+            .error_report_for(&entry.message, None, crate::i18n::t(area_key(entry.area)).as_str())
             .to_text(),
     };
     root.ctx().copy_text(text);
@@ -526,11 +521,7 @@ fn report_bug_on_github(app: &mut App, index: usize, entries: &[BugEntry], root:
     let url = match (&entry.kind, &entry.crash) {
         (BugKind::Crash, Some(report)) => core::crash::crash_issue_url(report),
         _ => app
-            .error_report_for(
-                &entry.message,
-                None,
-                crate::i18n::t(area_key(entry.area)).as_str(),
-            )
+            .error_report_for(&entry.message, None, crate::i18n::t(area_key(entry.area)).as_str())
             .issue_url(),
     };
     crate::crash_ui::open_or_copy(app, root, &url);
@@ -596,19 +587,13 @@ mod tests {
         let mut app = demo_app(&ctx);
         app.shell.notice = Some(notice("Export failed: the export worker stopped."));
         draw_center_frame(&mut app, &ctx);
-        assert!(
-            app.shell.notice.is_some(),
-            "an unlogged notice must survive the first paint"
-        );
+        assert!(app.shell.notice.is_some(), "an unlogged notice must survive the first paint");
         draw_banners_frame(&mut app, &ctx);
         let errors: Vec<&BugEntry> =
             app.shell.bug_log.entries.iter().filter(|e| e.kind == BugKind::Error).collect();
         assert_eq!(errors.len(), 1, "the banner pass logs it");
         draw_center_frame(&mut app, &ctx);
-        assert!(
-            app.shell.notice.is_none(),
-            "a logged notice is dismissed once the center opens"
-        );
+        assert!(app.shell.notice.is_none(), "a logged notice is dismissed once the center opens");
         let errors: Vec<&BugEntry> =
             app.shell.bug_log.entries.iter().filter(|e| e.kind == BugKind::Error).collect();
         assert_eq!(errors.len(), 1, "dismissing the toast keeps the entry");
@@ -642,11 +627,7 @@ mod tests {
         // app actually raises, via human_error or a call site.
         let cases: &[(&str, BugArea, LikelyCause)] = &[
             ("Export failed: the export worker stopped.", BugArea::Export, LikelyCause::Unknown),
-            (
-                "Could not save the pasted image: disk full.",
-                BugArea::Media,
-                LikelyCause::Storage,
-            ),
+            ("Could not save the pasted image: disk full.", BugArea::Media, LikelyCause::Storage),
             (
                 "The connection had a problem. Check your internet and try again.",
                 BugArea::App,
