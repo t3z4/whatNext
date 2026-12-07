@@ -4,7 +4,7 @@ use super::{
     missed_date_label, picker_call_actions, picker_targets, relative_day,
 };
 use crate::state::{App, Args};
-use core::model::{CallDirection, CallEntry, CallKind};
+use core::model::{CallDirection, CallEntry, CallKind, ChatKind};
 
 fn entry(
     id: u64,
@@ -184,10 +184,7 @@ fn picker_targets_include_group_chats() {
     ];
     let targets = picker_targets(&chats, "");
     assert_eq!(targets.len(), 3, "DM and group chats alike are listed");
-    assert!(
-        targets.iter().any(|c| c.kind == ChatKind::Group),
-        "a group chat is among the targets"
-    );
+    assert!(targets.iter().any(|c| c.kind == ChatKind::Group), "a group chat is among the targets");
 }
 
 /// The picker search narrows by name, case-insensitively:

@@ -205,11 +205,7 @@ fn call_dial_keypad(app: &mut crate::state::App, ui: &mut egui::Ui, t: core::the
 
 /// The keypad's backspace key: a tag outline with an X,
 /// painted (no glyph in the icon subset).
-fn paint_dialpad_backspace(
-    painter: &egui::Painter,
-    center: egui::Pos2,
-    color: egui::Color32,
-) {
+fn paint_dialpad_backspace(painter: &egui::Painter, center: egui::Pos2, color: egui::Color32) {
     let outline = egui::Rect::from_center_size(center, Vec2::new(26.0, 18.0));
     let stroke = egui::Stroke::new(1.5, color);
     let tip = egui::pos2(outline.left() - 6.0, center.y);

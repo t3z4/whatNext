@@ -39,10 +39,7 @@ pub(super) fn draw_link_send_picker(app: &mut crate::state::App, ctx: &egui::Con
             // Title row: the dialog title step, shared
             // icon close at the right edge.
             ui.horizontal(|ui| {
-                crate::widgets::dialog_title(
-                    ui,
-                    &crate::i18n::t("call.send_link_via_whatsapp"),
-                );
+                crate::widgets::dialog_title(ui, &crate::i18n::t("call.send_link_via_whatsapp"));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if crate::widgets::icon_button(
                         ui,

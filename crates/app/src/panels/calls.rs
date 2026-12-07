@@ -673,8 +673,7 @@ impl App {
                 // link actions in live mode. Navigation between
                 // destinations is the rail's job, so no back
                 // chevron rides here.
-                let (hdr_new, hdr_create, hdr_join) =
-                    Self::calls_panel_header_row(ui, t);
+                let (hdr_new, hdr_create, hdr_join) = Self::calls_panel_header_row(ui, t);
                 if hdr_new {
                     new_call = true;
                 }
@@ -1270,9 +1269,7 @@ impl App {
                     crate::widgets::show_scroll_area(
                         ui,
                         "calls_picker",
-                        egui::ScrollArea::vertical()
-                            .max_height(320.0)
-                            .auto_shrink([false, true]),
+                        egui::ScrollArea::vertical().max_height(320.0).auto_shrink([false, true]),
                         |ui| {
                             for chat in &targets {
                                 // One row per contact: avatar,
@@ -1302,8 +1299,7 @@ impl App {
                                         rgb(t.bg_panel_alt),
                                     );
                                 }
-                                let avatar_center =
-                                    Pos2::new(rect.left() + 20.0, rect.center().y);
+                                let avatar_center = Pos2::new(rect.left() + 20.0, rect.center().y);
                                 crate::widgets::paint_chat_avatar_photo(
                                     painter,
                                     avatar_center,
@@ -1352,11 +1348,7 @@ impl App {
                                     );
                                     let btn_resp = ui.interact(
                                         btn_rect,
-                                        egui::Id::unique((
-                                            "picker_call",
-                                            chat.id,
-                                            action.video,
-                                        )),
+                                        egui::Id::unique(("picker_call", chat.id, action.video)),
                                         Sense::click(),
                                     );
                                     if btn_resp.hovered() {
@@ -1678,11 +1670,7 @@ fn picker_targets(chats: &[Chat], query: &str) -> Vec<Chat> {
 /// exposes approval only through the live call handle), so
 /// it is remembered with the created link and applied when
 /// this device joins it.
-fn link_create_approval_row(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    approval: &mut bool,
-) {
+fn link_create_approval_row(ui: &mut egui::Ui, t: core::theme::Tokens, approval: &mut bool) {
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(crate::i18n::t("call.require_approval"))
