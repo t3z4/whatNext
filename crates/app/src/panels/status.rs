@@ -2661,6 +2661,64 @@ fn count_status_reactions(
     counts
 }
 
+/// The staged file's chip in the status composer: kind icon, name, size, and the remove
+/// action. Returns true when the remove action was clicked.
+fn status_composer_staged_chip(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    staged: Option<&StagedStatusMedia>,
+) -> bool {
+    let Some(staged) = staged else {
+        return false;
+    };
+    let mut unstage = false;
+    // The staged file's chip: kind icon,
+    // name, size, and the remove action.
+    ui.horizontal(|ui| {
+        let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+        crate::icons::draw(
+            ui.painter(),
+            if matches!(staged.kind, backend::MediaKind::Video) {
+                crate::icons::Icon::Video
+            } else {
+                crate::icons::Icon::Image
+            },
+            icon_rect.center(),
+            crate::icons::SIZE_ROW,
+            rgb(t.text_secondary),
+            rgb(t.bg_panel),
+        );
+        ui.label(
+            RichText::new(crate::widgets::ellipsize(
+                ui,
+                &staged.name,
+                FontId::proportional(tokens::TEXT_LABEL),
+                180.0,
+            ))
+            .size(tokens::TEXT_LABEL),
+        );
+        ui.label(
+            RichText::new(crate::shell::video_size(staged.data.len() as u64))
+                .size(tokens::TEXT_LABEL)
+                .color(rgb(t.text_faint)),
+        );
+        if crate::widgets::icon_button(
+            ui,
+            t,
+            crate::icons::Icon::X,
+            22.0,
+            &crate::i18n::t("common.remove"),
+            None,
+        )
+        .clicked()
+        {
+            unstage = true;
+        }
+    });
+    ui.add_space(SP_1_5);
+    unstage
+}
+
 impl App {
     /// Opens the file picker for a status media post and
     /// stages the picked file in the composer: kind and MIME
@@ -2769,54 +2827,9 @@ impl App {
                     ui.add_enabled_ui(!exiting && !self.panels.updates.posting, |ui| {
                         crate::widgets::dialog_title(ui, &crate::i18n::t("updates.composer_title"));
                         ui.add_space(SP_2);
-                        if let Some(staged) = &self.panels.updates.staged {
-                            // The staged file's chip: kind icon,
-                            // name, size, and the remove action.
-                            ui.horizontal(|ui| {
-                                let (icon_rect, _) =
-                                    ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                                crate::icons::draw(
-                                    ui.painter(),
-                                    if matches!(staged.kind, backend::MediaKind::Video) {
-                                        crate::icons::Icon::Video
-                                    } else {
-                                        crate::icons::Icon::Image
-                                    },
-                                    icon_rect.center(),
-                                    crate::icons::SIZE_ROW,
-                                    rgb(t.text_secondary),
-                                    rgb(t.bg_panel),
-                                );
-                                ui.label(
-                                    RichText::new(crate::widgets::ellipsize(
-                                        ui,
-                                        &staged.name,
-                                        FontId::proportional(tokens::TEXT_LABEL),
-                                        180.0,
-                                    ))
-                                    .size(tokens::TEXT_LABEL),
-                                );
-                                ui.label(
-                                    RichText::new(crate::shell::video_size(
-                                        staged.data.len() as u64
-                                    ))
-                                    .size(tokens::TEXT_LABEL)
-                                    .color(rgb(t.text_faint)),
-                                );
-                                if crate::widgets::icon_button(
-                                    ui,
-                                    t,
-                                    crate::icons::Icon::X,
-                                    22.0,
-                                    &crate::i18n::t("common.remove"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    unstage = true;
-                                }
-                            });
-                            ui.add_space(SP_1_5);
+                        let staged = self.panels.updates.staged.as_ref();
+                        if status_composer_staged_chip(ui, t, staged) {
+                            unstage = true;
                         }
                         crate::widgets::text_field(
                             ui,

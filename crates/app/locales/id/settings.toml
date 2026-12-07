@@ -189,6 +189,7 @@
 "privacy.app_lock" = "Kunci aplikasi"
 "privacy.app_lock_caption" = "Mulai whatNext di balik layar kunci"
 "privacy.lock_now" = "Kunci sekarang"
+"privacy.two_step_note" = "Verifikasi dua langkah dikelola di telepon Anda di WhatsApp > Pengaturan."
 "notifications.autostart_change_failed" = "Tidak dapat mengubah pengaturan mulai saat login: {error}"
 "notifications.autostart_save_failed" = "Tidak dapat menyimpan pengaturan mulai saat login: {error}"
 "notifications.autostart_save_failed_unrestored" = "Tidak dapat menyimpan pengaturan mulai saat login: {error}; entri mulai saat login tidak dapat dipulihkan: {rollback_error}"

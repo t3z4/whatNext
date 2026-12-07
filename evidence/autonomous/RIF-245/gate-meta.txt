@@ -1,0 +1,8 @@
+branch: t3z4/RIF-245-session-isolation
+head: d9b749c24ff93024bcbfc0d4af259dbfdd56a25e
+base: nightly cc84d65
+box host: Linux 12d8172b9f1f 7.0.0-1017-aws #18~24.04.1-Ubuntu SMP PREEMPT Thu Oct 29 18:09:18 UTC 2026 aarch64 GNU/Linux
+rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo: cargo 1.100.1 (3acc79c0c 2026-11-05)
+pids.max: 512
+overlay          30G  9.6G   21G  32% /

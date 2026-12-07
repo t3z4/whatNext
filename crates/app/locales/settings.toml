@@ -189,6 +189,7 @@
 "privacy.app_lock" = "App lock"
 "privacy.app_lock_caption" = "Start whatNext behind the lock screen"
 "privacy.lock_now" = "Lock now"
+"privacy.two_step_note" = "Two-step verification is managed on your phone in WhatsApp > Settings."
 "notifications.autostart_change_failed" = "Could not change the start at login setting: {error}"
 "notifications.autostart_save_failed" = "Could not save the start at login setting: {error}"
 "notifications.autostart_save_failed_unrestored" = "Could not save the start at login setting: {error}; the start at login entry could not be restored: {rollback_error}"
