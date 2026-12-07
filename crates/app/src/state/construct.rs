@@ -471,6 +471,7 @@ impl App {
                 link_created: None,
                 link_send_open: false,
                 link_send_url: String::new(),
+                link_send_from_join: false,
                 link_send_search: String::new(),
                 link_join_open: args.calls_join_link || args.calls_join_link_preview,
                 link_input: if args.calls_join_link_preview {

@@ -305,7 +305,7 @@ grows. `whatsapp/translate/messages.rs` (2,866) splits the
 history-sync payload path from the live-message path if it
 grows. `whatsapp/util.rs` (2,909) and `whatsapp/calls.rs`
 (1,768) predate step 8; WP-24 split them along their own
-seams (below). `panels/calls.rs` (1,700) splits the new-call
+seams (below). `panels/calls.rs` (1,652) splits the new-call
 picker, then the create-link dialog, into their own files if
 it grows past its ceiling.
 

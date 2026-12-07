@@ -445,14 +445,14 @@ name = "calls"
 group = "calls"
 mode = "demo"
 args = ["--screen", "calls"]
-notes = "The Calls panel."
+notes = "The Calls panel: search directly under the header, no chip row, no Call links block."
 
 [[scenario]]
 name = "calls-missed"
 group = "calls"
 mode = "demo"
 args = ["--screen", "calls", "--calls-filter", "missed"]
-notes = "The Calls panel with the Missed chip active."
+notes = "The Calls panel with the Missed filter active via the QA flag; the panel carries no chip row (portrait does)."
 
 [[scenario]]
 name = "calls-picker"
@@ -485,7 +485,7 @@ mode = "fake"
 args = ["--screen", "calls", "--calls-join-link-preview"]
 settle_seconds = 3.0
 dismiss_call = true
-notes = "The Join with a link dialog after the seeded fake link resolves: creator preview with the single Join call action."
+notes = "The Join with a link dialog after the seeded fake link resolves: creator preview with the Share and Join call actions."
 
 [[scenario]]
 name = "profile-dock"
