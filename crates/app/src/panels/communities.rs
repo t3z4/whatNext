@@ -1886,13 +1886,8 @@ impl App {
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 open_home = Some(community.id);
                             }
-                            let children = panel_children(
-                                ui,
-                                t,
-                                community.id,
-                                rows,
-                                thumb.center().x,
-                            );
+                            let children =
+                                panel_children(ui, t, community.id, rows, thumb.center().x);
                             if children.open_chat.is_some() {
                                 open_chat = children.open_chat;
                             }
@@ -2158,14 +2153,23 @@ mod tests {
 
     #[test]
     fn joinable_member_line_uses_the_live_server_count() {
-        let mut chat = group_chat(900, "Some Group", None, 7);
+        // A live subgroup chat carries no subtitle and no
+        // preview sender; the server count sits in the preview
+        // slot. The demo fixture stands in for that shape with
+        // its own fields cleared.
+        let mut chat = core::model::demo_community_other_groups(1).remove(0);
+        chat.subtitle = String::new();
         chat.preview = "267 members".to_owned();
+        chat.preview_sender = None;
         assert_eq!(joinable_member_line(&chat), "267 members");
     }
 
     #[test]
     fn joinable_member_line_is_empty_when_the_count_is_unknown() {
-        let chat = group_chat(901, "Some Group", None, 7);
+        let mut chat = core::model::demo_community_other_groups(1).remove(0);
+        chat.subtitle = String::new();
+        chat.preview = String::new();
+        chat.preview_sender = None;
         assert_eq!(joinable_member_line(&chat), "");
     }
 
