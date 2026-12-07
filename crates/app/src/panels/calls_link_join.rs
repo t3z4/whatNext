@@ -220,17 +220,13 @@ pub(super) fn paint_link_preview(
     join
 }
 
-/// The dialog's title row: the title at the body step and
+/// The dialog's title row: the title at the dialog step and
 /// the shared icon close at the right edge. Returns true
 /// when the close action clicked.
 fn paint_dialog_title(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
     let mut close = false;
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(crate::i18n::t("call.join_link"))
-                .font(crate::theme::semibold(15.0))
-                .color(rgb(t.text_primary)),
-        );
+        crate::widgets::dialog_title(ui, &crate::i18n::t("call.join_link"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if crate::widgets::icon_button(
                 ui,
@@ -278,6 +274,7 @@ pub(super) fn draw_link_join_dialog(app: &mut crate::state::App, ctx: &egui::Con
     // A paste lands in the field this frame: the pasted
     // link resolves at once, no button press in between.
     let pasted = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))));
+    close |= crate::widgets::dialog_dismissed(ctx, "call_link_join", t);
     egui::Window::new(crate::i18n::t("call.join_link"))
         .id(egui::Id::unique(if preview_state.is_some() {
             "call_link_join_preview"
@@ -289,9 +286,9 @@ pub(super) fn draw_link_join_dialog(app: &mut crate::state::App, ctx: &egui::Con
         .resizable(false)
         .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
         .auto_sized()
-        .frame(crate::theme::popup_frame(t))
+        .frame(crate::widgets::dialog_frame(t))
         .show(ctx, |ui| {
-            ui.set_width(316.0);
+            ui.set_width(crate::widgets::dialog_content_width(ctx));
             if paint_dialog_title(ui, t) {
                 close = true;
             }

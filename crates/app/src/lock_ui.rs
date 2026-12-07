@@ -11,7 +11,7 @@
 
 use crate::state::{App, CodeError, CodePrompt};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5};
-use eframe::egui::{self, Align2, Margin, RichText, Vec2};
+use eframe::egui::{self, Align2, RichText, Vec2};
 
 impl App {
     /// The code prompt modal: a centered glass card over the
@@ -34,7 +34,6 @@ impl App {
             ctx,
             "code_prompt",
             self.session.code_prompt.is_some(),
-            self.settings.motion,
         ) else {
             ctx.data_mut(|d| d.remove_temp::<(bool, bool)>(reveal_id));
             return;
@@ -53,17 +52,9 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;
         }
-        egui::Area::new(egui::Id::unique("code_prompt_dim"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(egui::Pos2::ZERO)
-            .show(ctx, |ui| {
-                let screen = ui.ctx().content_rect();
-                let resp = ui.allocate_rect(screen, egui::Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(p));
-                if resp.clicked() && !exiting {
-                    cancel = true;
-                }
-            });
+        if crate::widgets::dialog_backdrop(ctx, "code_prompt", t, p) && !exiting {
+            cancel = true;
+        }
         egui::Area::new(egui::Id::unique("code_prompt"))
             .pivot(Align2::CENTER_CENTER)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -72,11 +63,9 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                let frame = crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL)
-                    .inner_margin(Margin::symmetric(12, 10))
-                    .fill(crate::theme::popup_fill(t));
+                let frame = crate::widgets::dialog_frame(t);
                 frame.show(ui, |ui| {
-                    ui.set_width(320.0);
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
                         let (title, body) = if create {
                             (
@@ -111,7 +100,7 @@ impl App {
                                 ui,
                                 t,
                                 &crate::i18n::t("common.cancel"),
-                                crate::widgets::Btn::Secondary,
+                                crate::widgets::Btn::Quiet,
                             )
                             .clicked()
                             {
@@ -445,15 +434,14 @@ mod tests {
     use super::*;
     use crate::state::Args;
 
-    /// A test app with the popup motion off, so the code
-    /// prompt paints at its final geometry in the first
-    /// frames (the harness shape of the picker tests).
+    /// A test app for the code prompt; the asserted frame
+    /// comes from settled_prompt past the modal span, so
+    /// it paints at its final geometry.
     fn prompt_app(ctx: &egui::Context, prompt: CodePrompt) -> App {
         crate::theme::install_fonts(ctx);
         let mut app = App::new(Args::for_test(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        app.settings.motion = crate::motion::MotionSetting::Off;
         app.session.code_prompt = Some(prompt);
         app
     }
@@ -533,7 +521,9 @@ mod tests {
             collect_card_bounds(&clipped.shape, &mut candidates);
         }
         let card = candidates.iter().find(|rect| {
-            (320.0..=380.0).contains(&rect.width())
+            // The 400 pt dialog class (RIF-76 shell migration):
+            // 352 of content inside the frame's 24 pt padding.
+            (380.0..=420.0).contains(&rect.width())
                 && height.contains(&rect.height())
                 && bounds.iter().all(|b| rect.contains_rect(*b))
         });

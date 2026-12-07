@@ -13,34 +13,34 @@ use crate::state::UiConfirm;
 /// confirmation belongs to another family.
 pub(super) fn pre_confirm_text(confirm: &UiConfirm) -> Option<(String, String, String)> {
     match confirm {
-        UiConfirm::ClearChat { name, .. } => Some((
+        UiConfirm::ClearChat { .. } => Some((
             crate::i18n::t("chat.clear_title"),
-            crate::i18n::tf("chat.clear_body", "name", name),
+            String::new(),
             crate::i18n::t("chat.clear_confirm"),
         )),
         UiConfirm::DeleteChat { name, .. } => Some((
-            crate::i18n::t("chat.delete_title"),
-            crate::i18n::tf("chat.delete_body", "name", name),
+            crate::i18n::tf("chat.delete_title", "name", name),
+            String::new(),
             crate::i18n::t("common.delete"),
         )),
         UiConfirm::UnfollowChannel { name, .. } => Some((
-            crate::i18n::t("channels.unfollow_title"),
-            crate::i18n::tf("channels.unfollow_body", "name", name),
+            crate::i18n::tf("channels.unfollow_title", "name", name),
+            String::new(),
             crate::i18n::t("channels.unfollow_confirm"),
         )),
-        UiConfirm::TransferChannelOwnership { name, .. } => Some((
+        UiConfirm::TransferChannelOwnership { .. } => Some((
             crate::i18n::t("channels.transfer_title"),
-            crate::i18n::tf("channels.transfer_body", "name", name),
+            String::new(),
             crate::i18n::t("channels.transfer_confirm"),
         )),
         UiConfirm::DemoteChannelAdmin { name, .. } => Some((
-            crate::i18n::t("channels.demote_title"),
-            crate::i18n::tf("channels.demote_body", "name", name),
+            crate::i18n::tf("channels.demote_title", "name", name),
+            String::new(),
             crate::i18n::t("channels.demote_confirm"),
         )),
-        UiConfirm::RemoveChannelPicture { name, .. } => Some((
+        UiConfirm::RemoveChannelPicture { .. } => Some((
             crate::i18n::t("channels.remove_picture_title"),
-            crate::i18n::tf("channels.remove_picture_body", "name", name),
+            String::new(),
             crate::i18n::t("common.remove"),
         )),
         _ => None,

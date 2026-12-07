@@ -108,16 +108,17 @@ forbidden; a new failure is investigated, not recorded away.
 
 This test reads the machine's ambient settings file, so its
 result depends on state outside the tree. On some boxes it fails
-identically on the unmodified base tree. The mechanism, measured
-on a worker box: `App::new` loads the ambient settings document,
-and when that document's motion setting is `full`, the theme
-apply starts a crossfade instead of snapping the token set, so
-the test's token assertion sees the old (dark) set; with motion
-`off` in the ambient document, or in a full-suite process where
-another test's state masks the load, the same name passes. The
-runner reports it as a suspected flake and fails the run (see
-Classification); clearing it takes a base control run, for
-example:
+identically on the unmodified base tree. The historical
+mechanism, measured on a worker box: `App::new` loads the
+ambient settings document, and when that document's motion
+setting was `full`, the theme apply started a crossfade instead
+of snapping the token set, so the test's token assertion saw
+the old (dark) set. Wave 0.6.0 removed both the motion setting
+and the theme crossfade (RIF-174), so theme applies snap now
+and that mechanism is gone; any remaining failure is the
+ambient-file dependence itself. The runner reports it as a
+suspected flake and fails the run (see Classification);
+clearing it takes a base control run, for example:
 
 ```bash
 git worktree add ../whatNext-base <base-ref>
@@ -161,3 +162,28 @@ shape: when the chunked run and the plain run disagree, the
 plain run's extra failures are the venue population the chunking
 exists to expose, and each such name can be confirmed by an
 isolation re-run.
+
+## Performance tooling
+
+The stress-test tooling (wave 0.7.0, Pillar 4) lives in
+`tools/perf/` and is documented there, not in this file:
+
+- `tools/perf/synthgen.py` generates seeded synthetic datasets
+  at the 10k, 100k and 1m message tiers (see
+  `tools/perf/synthgen.md` for the schema and the determinism
+  rule).
+- `tools/perf/stress-catalog.md` is the six-scenario catalog:
+  what each scenario measures and the pass threshold it is
+  judged against.
+- `tools/perf/run_stress.sh` drives the store-level scenarios
+  in one command on a worker box and writes
+  `stress-summary.json`.
+- `crates/store/tests/perf_synthgen.rs` loads a generated
+  dataset into a real store and measures ingest, reopen, search
+  and heaviest-chat load. It is an ignored bench test; run it
+  explicitly through the driver, never as part of the suite.
+
+Performance claims follow the expectation format documented in
+the program evidence folder under evidence/dx-perf: measured
+before, stated target, measured after, same box class and same
+dataset seed. A claim without that pair is UNVERIFIED.

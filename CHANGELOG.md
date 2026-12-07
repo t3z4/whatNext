@@ -4,6 +4,28 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [0.4.3] - 2026-12-07
+
+### Fixed
+
+- Clicking a sticker opens its pack in a centered dialog with the real grid
+- Clear-chat confirmation uses the short native wording
+- The new-chat panel's action rows scroll away with the contacts instead of pinning over them
+- Menus, pickers and dialogs open on the shared native modal shell
+- The filter chip row lines up with its chevron
+- The invented chat export is gone
+- The login QR screen follows the native linked-devices wording
+- The demo chats read like a normal December week
+- Settings pages share one section rhythm
+- The chat-row menu is the native one: an icon on every row, in the native order
+- The encryption notice is the short form
+- Panels, type and motion follow the WDS foundation
+- The invented cross-chat Media Hub is gone; galleries stay per chat
+- A community home opens in the left panel, not the content area
+- The status viewer is native: timed segments, native header and footer, viewers in a bottom sheet
+- Channel info opens in the right dock
+- The media viewer uses the native chrome
+
 ## [0.4.2] - 2026-12-07
 
 ### Fixed

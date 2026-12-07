@@ -86,10 +86,10 @@ impl App {
             return;
         }
         ui.add_space(SP_4);
-        chats_group_label(ui, t, &crate::i18n::t("chats_page.display"));
+        group_label(ui, t, &crate::i18n::t("chats_page.display"));
         let mut jump: Option<(&'static str, &'static str)> = None;
         let mut open_theme = false;
-        chats_group(ui, |ui| {
+        settings_card(ui, t, |ui| {
             let theme_value = match self.shell.theme_choice {
                 ThemeId::Auto => crate::i18n::t("chats_page.theme_system_default"),
                 choice => choice.label().to_owned(),
@@ -97,7 +97,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "chats.theme",
                 t,
                 &crate::i18n::t("appearance.theme"),
@@ -111,7 +110,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "chats.chat_background",
                 t,
                 &crate::i18n::t("chats_page.chat_background"),
@@ -121,19 +119,17 @@ impl App {
                 // row jumps to, not on this row.
                 "",
             ) {
-                jump = Some(("Appearance", "appearance.doodle"));
-            }
+                jump = Some(("Appearance", "appearance.doodle"));            }
         });
         ui.add_space(SP_4);
-        chats_group_label(ui, t, &crate::i18n::t("chats_page.chat_settings"));
-        chats_group(ui, |ui| {
+        group_label(ui, t, &crate::i18n::t("chats_page.chat_settings"));
+        settings_card(ui, t, |ui| {
             self.spell_section(ui, t);
             divider(ui, t);
             let mut v = self.settings.replace_emoticons;
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "chats.replace_emoticons",
                 t,
                 &crate::i18n::t("chats_page.replace_emoticons"),
@@ -149,7 +145,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "chats.enter_sends",
                 t,
                 &crate::i18n::t("chats_page.enter_sends"),
@@ -165,7 +160,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "chats.animated_autoplay",
                 t,
                 &crate::i18n::t("chats_page.animated_autoplay"),
@@ -191,8 +185,8 @@ impl App {
     /// for synced state that has drifted, shown under its own
     /// group label below the chat settings card.
     fn resync_app_state_card(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        chats_group_label(ui, t, &crate::i18n::t("chats_page.sync"));
-        chats_group(ui, |ui| {
+        group_label(ui, t, &crate::i18n::t("chats_page.sync"));
+        settings_card(ui, t, |ui| {
             // The repair action for synced state that has
             // drifted: the button is live only while a linked
             // session can act and no resync is already running,
@@ -209,7 +203,6 @@ impl App {
                 row_hl(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "chats.resync_app_state",
                     t,
                     &crate::i18n::t("chats_page.resync_app_state"),
@@ -227,7 +220,6 @@ impl App {
                 row_hl(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "chats.resync_app_state",
                     t,
                     &crate::i18n::t("chats_page.resync_app_state"),
@@ -261,7 +253,6 @@ impl App {
         spell_row(
             ui,
             &mut self.settings.settings_highlight,
-            self.settings.motion,
             t,
             &crate::i18n::t("chats_page.spell_check"),
             &crate::i18n::t("chats_page.spell_check_caption"),
@@ -282,11 +273,26 @@ impl App {
         // only when the user expands the spell row.
         if self.settings.spell_check && self.settings.spell_dict_expanded {
             divider(ui, t);
+            // The personal dictionary rides under the spell
+            // row as a field group: the sub-label, its
+            // explanation as a wrapping caption (the full
+            // sentence truncates inside a single-line field,
+            // which is what made the field read as a cramped
+            // box), then the field itself at full width with
+            // a short hint. The parse and persistence below
+            // are unchanged.
             ui.label(
                 egui::RichText::new(crate::i18n::t("chats_page.spell_personal"))
                     .size(14.0)
                     .color(rgb(t.text_secondary)),
             );
+            ui.add_space(SP_1);
+            ui.label(
+                egui::RichText::new(crate::i18n::t("chats_page.spell_personal_caption"))
+                    .size(12.0)
+                    .color(rgb(t.text_secondary)),
+            );
+            ui.add_space(SP_1);
             let response = crate::widgets::text_field(
                 ui,
                 t,
@@ -318,30 +324,6 @@ impl App {
     }
 }
 
-/// The Chats page's section label: the native panel's
-/// section lines are semibold at the 14 px step in the
-/// secondary tone. The shared group_label paints the
-/// same line in the regular face; this page mirrors the
-/// native weight locally until the settings family
-/// unifies the helper.
-fn chats_group_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: &str) {
-    ui.label(RichText::new(text).font(crate::theme::semibold(14.0)).color(rgb(t.text_secondary)));
-    ui.add_space(SP_2);
-}
-
-/// One group of rows on the Chats page: flat on the
-/// panel, closed by air alone. The native panel carries
-/// no hairline between its sections (the reference frame
-/// shows the next section label after plain space), so
-/// this page does not draw the shared settings_card
-/// closing line; the spacing keeps that helper's rhythm
-/// (SP_4 of air on each side of where the line sat).
-fn chats_group(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
-    body(ui);
-    ui.add_space(SP_4);
-    ui.add_space(SP_4);
-}
-
 /// The spell check toggle row: the shared switch row's
 /// grammar plus the personal dictionary's expansion
 /// affordance on the row itself. While spell check is on,
@@ -355,7 +337,6 @@ fn chats_group(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
 fn spell_row(
     ui: &mut egui::Ui,
     hl: &mut Option<SettingHighlight>,
-    motion: crate::motion::MotionSetting,
     t: core::theme::Tokens,
     title: &str,
     desc: &str,
@@ -428,9 +409,8 @@ fn spell_row(
             *on = !*on;
         }
     }
-    paint_highlight(ui, hl, motion, id, rect, t);
+    paint_highlight(ui, hl, id, rect, t);
 }
-
 #[cfg(test)]
 mod tests {
     /// The demo dataset in the state a `--demo` launch
@@ -468,5 +448,56 @@ mod tests {
         let ctx = egui::Context::default();
         let app = demo_app(&ctx);
         assert!(!app.settings.spell_dict_expanded);
+    }
+
+    #[test]
+    fn chats_page_uses_the_shared_section_system() {
+        // The hierarchy unification (RIF-78): this page's
+        // private section label and group close are gone;
+        // the shared group_label and settings_card carry
+        // the same values for every settings page now.
+        let src = include_str!("chats.rs");
+        assert!(!src.contains(concat!("fn chats", "_group_label")), "no private section label");
+        assert!(!src.contains(concat!("fn chats", "_group(")), "no private group close");
+        assert!(src.contains(concat!("settings", "_card(ui, t")), "the shared card carries them");
+    }
+
+    #[test]
+    fn section_system_is_the_unified_one() {
+        // The shared helpers carry the unified system
+        // (RIF-78): the section label is semibold 14 in
+        // the secondary tone, and the group close is air
+        // alone (SP_4 twice, no hairline), so every page
+        // inherits one rhythm. This test lives here, with
+        // the page that used to carry private copies of
+        // these values, so settings/mod.rs does not grow.
+        let src = include_str!("mod.rs");
+        let label_start = src.find("fn group_label").expect("group_label exists");
+        let card_start = src.find("fn settings_card").expect("settings_card exists");
+        let card_end = card_start + src[card_start..].find("\n}\n").expect("the card fn closes");
+        let label_body = &src[label_start..card_start];
+        assert!(label_body.contains("semibold(14.0)"), "the section label is semibold 14");
+        let card_body = &src[card_start..card_end];
+        assert_eq!(card_body.matches("add_space(SP_4)").count(), 2, "the close is SP_4 twice");
+        assert!(!card_body.contains("border"), "the group close paints no hairline");
+    }
+
+    #[test]
+    fn dictionary_explanation_lives_in_the_caption_not_the_hint() {
+        // The dictionary block's full sentence wraps as a
+        // caption under the sub-label; the field's hint is
+        // the short instruction, so nothing truncates
+        // inside the single-line field. Both locales carry
+        // the split; the rig pair shows the block rendered.
+        let en = include_str!("../../locales/chatlist.toml");
+        assert!(en.contains(
+            "\"chats_page.spell_personal_caption\" = \"Words you use that the dictionary does not know, separated by commas\""
+        ));
+        assert!(en.contains("\"chats_page.spell_personal_hint\" = \"Separate words by commas\""));
+        let id = include_str!("../../locales/id/chatlist.toml");
+        assert!(id.contains(
+            "\"chats_page.spell_personal_caption\" = \"Kata yang Anda gunakan yang tidak dikenal kamus, dipisahkan dengan koma\""
+        ));
+        assert!(id.contains("\"chats_page.spell_personal_hint\" = \"Pisahkan kata dengan koma\""));
     }
 }

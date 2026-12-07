@@ -233,11 +233,10 @@ impl App {
             // through the shared popup frame and dismisses
             // through an icon button.
             let phase =
-                crate::anim::popup_phase(root.ctx(), "notice_banner", true, self.settings.motion);
+                crate::anim::popup_phase(root.ctx(), "notice_banner", true);
             if let Some(banner_p) = phase {
                 let width = (area.width() - 24.0).min(420.0);
-                let slide =
-                    if self.settings.motion.slides() { (1.0 - banner_p) * 10.0 } else { 0.0 };
+                let slide = (1.0 - banner_p) * 10.0;
                 let mut dismiss = false;
                 egui::Area::new(egui::Id::unique("notice_toast"))
                     .pivot(egui::Align2::RIGHT_BOTTOM)
@@ -306,8 +305,8 @@ impl App {
     ) -> Option<f32> {
         let t = self.tokens();
         let banner_p =
-            crate::anim::popup_phase(root.ctx(), "notice_banner", true, self.settings.motion)?;
-        let slide = if self.settings.motion.slides() { (1.0 - banner_p) * 10.0 } else { 0.0 };
+            crate::anim::popup_phase(root.ctx(), "notice_banner", true)?;
+        let slide = (1.0 - banner_p) * 10.0;
         let mut flags = (false, false, false);
         let mut strip_h = 0.0;
         egui::Area::new(egui::Id::unique("notice_strip"))
@@ -508,7 +507,6 @@ impl App {
             root.ctx(),
             "crash_details",
             self.shell.crash_details_open,
-            self.settings.motion,
         ) else {
             return;
         };

@@ -73,6 +73,10 @@
 "about_page.version" = "Version"
 "about_page.license" = "License"
 "about_page.repository" = "Repository"
+"about_page.autostart" = "Start at login"
+"about_page.autostart_caption" = "Launch whatNext automatically when you sign in to this computer"
+"about_page.tray" = "Keep whatNext in the system tray"
+"about_page.tray_caption" = "Closing the window hides whatNext to the tray instead of quitting, while a tray host is running"
 "about_page.people" = "People"
 "about_page.created_by" = "Created by"
 "about_page.report_bug" = "Report a bug"
@@ -117,11 +121,6 @@
 
 # ---- settings: appearance ----
 "appearance.theme" = "Theme"
-"appearance.motion" = "Motion"
-"appearance.motion_caption" = "Animations for panels, the picker and switching chats. Reduced keeps short fades and drops slides; Off is instant."
-"appearance.motion_full" = "Full"
-"appearance.motion_reduced" = "Reduced"
-"appearance.motion_off" = "Off"
 "appearance.font_size" = "Font size"
 "appearance.font_small" = "Small"
 "appearance.font_default" = "Default"
@@ -163,7 +162,6 @@
 "privacy.status_shared_count" = "Only share with {count} contacts"
 "privacy.blocked_none_value" = "None"
 "privacy.exceptions_title" = "Replace the exception list?"
-"privacy.exceptions_body" = "{name} is set to \"My contacts except…\", with a list of people chosen on your phone. Changing it here replaces that list with a plain audience, and whatNext cannot restore the list."
 "privacy.exceptions_confirm" = "Replace"
 
 # ---- settings: plugins ----
@@ -188,10 +186,6 @@
 "privacy.app_lock_caption" = "Start whatNext behind the lock screen"
 "privacy.lock_now" = "Lock now"
 "privacy.two_step_note" = "Two-step verification is managed on your phone in WhatsApp > Settings."
-"notifications.tray" = "Keep whatNext in the system tray"
-"notifications.tray_caption" = "Closing the window hides whatNext to the tray instead of quitting, while a tray host is running"
-"notifications.autostart" = "Start at login"
-"notifications.autostart_caption" = "Launch whatNext automatically when you sign in to this computer"
 "notifications.autostart_change_failed" = "Could not change the start at login setting: {error}"
 "notifications.autostart_save_failed" = "Could not save the start at login setting: {error}"
 "notifications.autostart_save_failed_unrestored" = "Could not save the start at login setting: {error}; the start at login entry could not be restored: {rollback_error}"

@@ -683,10 +683,8 @@ impl App {
     /// the context menu carries the feed row's mute toggle.
     fn status_card(&mut self, ui: &mut egui::Ui, row: &FeedRow) -> FeedRowAction {
         let t = self.tokens();
-        let (rect, resp) = ui.allocate_exact_size(
-            Vec2::new(STATUS_CARD_W, STATUS_CARD_H),
-            Sense::click(),
-        );
+        let (rect, resp) =
+            ui.allocate_exact_size(Vec2::new(STATUS_CARD_W, STATUS_CARD_H), Sense::click());
         let entry = self
             .panels
             .updates
@@ -708,11 +706,7 @@ impl App {
         };
         let painter = ui.painter().with_clip_rect(rect);
         let center = Pos2::new(rect.center().x, rect.top() + 44.0);
-        let ring = if row.unviewed > 0 && !row.muted {
-            rgb(t.accent)
-        } else {
-            rgb(t.text_faint)
-        };
+        let ring = if row.unviewed > 0 && !row.muted { rgb(t.accent) } else { rgb(t.text_faint) };
         painter.circle_stroke(center, STATUS_CARD_AVATAR_R + 3.0, egui::Stroke::new(2.5, ring));
         crate::widgets::paint_avatar(
             &painter,
@@ -722,11 +716,7 @@ impl App {
             false,
             (crate::live::jid_id(&row.author_jid) & 0xff) as u8,
         );
-        let name_color = if dark_cover {
-            egui::Color32::WHITE
-        } else {
-            rgb(t.text_primary)
-        };
+        let name_color = if dark_cover { egui::Color32::WHITE } else { rgb(t.text_primary) };
         let galley = painter.layout(
             row.name.clone(),
             crate::theme::semibold(13.0),
@@ -740,13 +730,8 @@ impl App {
         );
         let mut action = FeedRowAction::None;
         resp.context_menu(|ui| {
-            let label = crate::i18n::t(if row.muted {
-                "updates.unmute"
-            } else {
-                "updates.mute"
-            });
-            if ui.button(label).clicked() {
-                action = FeedRowAction::ToggleMute;
+            let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
+            if crate::widgets::menu_item_text(ui, t, &label).clicked() {                action = FeedRowAction::ToggleMute;
                 ui.close();
             }
         });
@@ -773,10 +758,8 @@ impl App {
     /// card was clicked (the caller opens the viewer).
     fn my_status_card(&mut self, ui: &mut egui::Ui) -> bool {
         let t = self.tokens();
-        let (rect, resp) = ui.allocate_exact_size(
-            Vec2::new(STATUS_CARD_W, STATUS_CARD_H),
-            Sense::click(),
-        );
+        let (rect, resp) =
+            ui.allocate_exact_size(Vec2::new(STATUS_CARD_W, STATUS_CARD_H), Sense::click());
         // The cached poster first: my newest status may
         // carry a whole video file in `local_bytes`, and
         // cloning the entry to paint the card copied that
@@ -816,11 +799,7 @@ impl App {
             &self.panels.my_profile,
             t,
         );
-        let label_color = if dark_cover {
-            egui::Color32::WHITE
-        } else {
-            rgb(t.text_primary)
-        };
+        let label_color = if dark_cover { egui::Color32::WHITE } else { rgb(t.text_primary) };
         let galley = painter.layout(
             crate::i18n::t("updates.my_status"),
             crate::theme::semibold(13.0),
@@ -842,10 +821,8 @@ impl App {
     /// shared create menu; the picks land in the flags.
     fn add_status_card(&mut self, ui: &mut egui::Ui, media: &mut bool, composer: &mut bool) {
         let t = self.tokens();
-        let (rect, resp) = ui.allocate_exact_size(
-            Vec2::new(STATUS_CARD_W, STATUS_CARD_H),
-            Sense::click(),
-        );
+        let (rect, resp) =
+            ui.allocate_exact_size(Vec2::new(STATUS_CARD_W, STATUS_CARD_H), Sense::click());
         let painter = ui.painter();
         painter.rect_filled(
             rect,
@@ -977,10 +954,7 @@ impl App {
         }
         if matches!(
             status.kind,
-            backend::LiveMessageKind::Media {
-                media: backend::MediaKind::Photo,
-                ..
-            }
+            backend::LiveMessageKind::Media { media: backend::MediaKind::Photo, .. }
         ) {
             self.ensure_status_photo_fetch(status);
         }
@@ -1294,6 +1268,8 @@ impl App {
             deleting: false,
             dispatched: None,
             show_viewers: false,
+            started_at: None,
+            held_since: None,
         });
     }
 
@@ -1376,6 +1352,38 @@ fn status_age_label(now: i64, ts: i64) -> String {
     }
 }
 
+/// How long one viewer item plays before the viewer
+/// advances on its own: the native viewer's five seconds
+/// for text and photo statuses. A video status plays for
+/// its own recorded length instead, so the advance never
+/// cuts a video short.
+pub(crate) const STATUS_VIEW_SECONDS: f64 = 5.0;
+
+/// The playback length of one shown status, in seconds:
+/// a video's own duration when the backend recorded one,
+/// the fixed view length for everything else.
+fn status_item_seconds(status: &backend::LiveStatus) -> f64 {
+    match &status.kind {
+        backend::LiveMessageKind::Media { media: backend::MediaKind::Video, seconds, .. }
+            if *seconds > 0 =>
+        {
+            *seconds as f64
+        }
+        _ => STATUS_VIEW_SECONDS,
+    }
+}
+
+/// The shown item's progress as a fraction of its playback
+/// length, clamped to the segment: past items read full,
+/// the shown item reads its elapsed share, later items
+/// read empty.
+fn status_progress(elapsed: f64, seconds: f64) -> f32 {
+    if seconds <= 0.0 {
+        return 1.0;
+    }
+    (elapsed / seconds).clamp(0.0, 1.0) as f32
+}
+
 /// Paints `tex` into `rect` covering it (centre-cropped)
 /// with the status card's rounded corners, through the
 /// image painter's own cover fit.
@@ -1396,16 +1404,10 @@ fn paint_cover_image(ui: &egui::Ui, tex: &egui::TextureHandle, rect: egui::Rect)
 fn cover_uv(aspect: f32, target: f32) -> egui::Rect {
     if aspect > target {
         let w = target / aspect;
-        egui::Rect::from_min_max(
-            Pos2::new((1.0 - w) / 2.0, 0.0),
-            Pos2::new((1.0 + w) / 2.0, 1.0),
-        )
+        egui::Rect::from_min_max(Pos2::new((1.0 - w) / 2.0, 0.0), Pos2::new((1.0 + w) / 2.0, 1.0))
     } else {
         let h = aspect / target;
-        egui::Rect::from_min_max(
-            Pos2::new(0.0, (1.0 - h) / 2.0),
-            Pos2::new(1.0, (1.0 + h) / 2.0),
-        )
+        egui::Rect::from_min_max(Pos2::new(0.0, (1.0 - h) / 2.0), Pos2::new(1.0, (1.0 + h) / 2.0))
     }
 }
 
@@ -1416,12 +1418,7 @@ fn paint_card_scrim(painter: &egui::Painter, rect: egui::Rect) {
     let strip = egui::Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - 46.0), rect.max);
     painter.rect_filled(
         strip,
-        CornerRadius {
-            nw: 0,
-            ne: 0,
-            sw: STATUS_CARD_RADIUS as u8,
-            se: STATUS_CARD_RADIUS as u8,
-        },
+        CornerRadius { nw: 0, ne: 0, sw: STATUS_CARD_RADIUS as u8, se: STATUS_CARD_RADIUS as u8 },
         egui::Color32::from_black_alpha(110),
     );
 }
@@ -2302,7 +2299,6 @@ impl App {
             ctx,
             "status_composer",
             self.panels.updates.composer_open,
-            self.settings.motion,
         ) else {
             return;
         };
@@ -2494,7 +2490,6 @@ impl App {
             ctx,
             "status_viewer",
             self.panels.updates.viewer.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
@@ -2541,7 +2536,68 @@ impl App {
         } else {
             Vec::new()
         };
-        let viewers_shown = if viewer.show_viewers { status_viewers.len().min(8) } else { 0 };
+        // The playback timer: the shown item advances on
+        // its own once its length has played, like the
+        // native viewer, and the segmented progress reads
+        // the same elapsed value. The clock is the egui
+        // frame clock, the one the rig drives. A pause (the
+        // exit animation, a hold on the stage, the viewers
+        // sheet, the header menu, the reply field) freezes
+        // the elapsed reading and shifts the start forward
+        // when it lifts, so a pause never eats the item's
+        // time.
+        let seconds = status_item_seconds(&status);
+        let now_t = ctx.input(|i| i.time);
+        let stage_held = ctx.data(|d| {
+            d.get_temp::<bool>(egui::Id::unique("status_viewer_stage_held")).unwrap_or(false)
+        });
+        let menu_open = ctx.data(|d| {
+            d.get_temp::<bool>(egui::Id::unique("status_viewer_menu_open")).unwrap_or(false)
+        });
+        let reply_focused = ctx.data(|d| {
+            d.get_temp::<bool>(egui::Id::unique("status_viewer_reply_focus")).unwrap_or(false)
+        });
+        let paused = exiting || viewer.show_viewers || menu_open || reply_focused || stage_held;
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::unique("status_viewer_menu_open"), false);
+        });
+        let mut advance = false;
+        let mut elapsed = 0.0f64;
+        if let Some(live_viewer) = &mut self.panels.updates.viewer {
+            if live_viewer.started_at.is_none() {
+                live_viewer.started_at = Some(now_t);
+            }
+            if paused && live_viewer.held_since.is_none() {
+                live_viewer.held_since = Some(now_t);
+            }
+            if !paused {
+                if let Some(since) = live_viewer.held_since.take() {
+                    let started = live_viewer.started_at.unwrap_or(now_t);
+                    live_viewer.started_at = Some(started + (now_t - since).max(0.0));
+                }
+            }
+            let started = live_viewer.started_at.unwrap_or(now_t);
+            let end = live_viewer.held_since.unwrap_or(now_t);
+            elapsed = (end - started).max(0.0);
+            if !paused && elapsed >= seconds {
+                advance = true;
+            }
+        }
+        // The advance frame still wakes the loop: without a
+        // repaint request here the next item never paints and
+        // its timer never starts, so a run that reaches its
+        // first advance freezes on the finished item instead
+        // of walking on (the timer stalled live at its first
+        // advance for exactly this reason). The clamp floors
+        // the wake at 50 ms, so an advance wakes almost at
+        // once while a mid-item frame wakes at the item end.
+        // A pause asks for nothing: the pause lift itself
+        // schedules the next frame.
+        if !paused {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+                (seconds - elapsed).clamp(0.05, seconds),
+            ));
+        }
         let vid = crate::live::message_id(crate::live::STATUS_BROADCAST_JID, &status.id);
         let media = match &status.kind {
             backend::LiveMessageKind::Media { media, seconds, .. } => Some((*media, *seconds)),
@@ -2597,13 +2653,12 @@ impl App {
         let screen = ctx.content_rect();
         let stage_w = (screen.width() - 32.0).clamp(200.0, 430.0);
         let stage_x = screen.center().x - stage_w / 2.0;
-        let bottom_h = if viewer.mine {
-            // The bar grows by the viewers header and the
-            // expanded list's rows when the list is open.
-            76.0 + if viewer.show_viewers { 30.0 + viewers_shown as f32 * 22.0 } else { 0.0 }
-        } else {
-            132.0
-        };
+        // The footer is one row tall in both runs: the
+        // reply pill with its reaction affordance on a feed
+        // run, the viewers row on my own run. The viewers
+        // list itself lives in a bottom sheet over the
+        // stage, never inside this row.
+        let bottom_h = 64.0;
         let header_rect = egui::Rect::from_min_size(
             Pos2::new(stage_x, screen.top() + 10.0),
             Vec2::new(stage_w, 62.0),
@@ -2619,6 +2674,12 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
+        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
+            step = -1;
+        }
+        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
+            step = 1;
+        }
         egui::Area::new(egui::Id::unique("status_viewer"))
             .order(egui::Order::Foreground)
             .fixed_pos(Pos2::ZERO)
@@ -2632,22 +2693,38 @@ impl App {
                     0.0,
                     egui::Color32::from_rgba_unmultiplied(10, 10, 10, (235.0 * p) as u8),
                 );
-                // Progress segments: one per status in the run,
-                // filled up to and including the current one.
+                // Progress segments: one per status in the
+                // run. Played segments read full, the shown
+                // segment fills with the timer's elapsed
+                // share, later segments stay on the track.
                 let seg_gap = 4.0;
                 let seg_w = (stage_w - seg_gap * (run.len() as f32 - 1.0).max(0.0))
                     / run.len().max(1) as f32;
+                let track = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 60);
                 for i in 0..run.len() {
                     let seg = egui::Rect::from_min_size(
                         Pos2::new(stage_x + i as f32 * (seg_w + seg_gap), screen.top() + 10.0),
                         Vec2::new(seg_w, 3.0),
                     );
-                    let fill = if i <= index {
-                        crate::shell::VIEWER_TEXT
+                    painter.rect_filled(seg, CornerRadius::same(2), track);
+                    let frac = if i < index {
+                        1.0
+                    } else if i == index {
+                        status_progress(elapsed, seconds)
                     } else {
-                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 60)
+                        0.0
                     };
-                    painter.rect_filled(seg, CornerRadius::same(2), fill);
+                    if frac > 0.0 {
+                        let filled = egui::Rect::from_min_size(
+                            seg.min,
+                            Vec2::new(seg.width() * frac, seg.height()),
+                        );
+                        painter.rect_filled(
+                            filled,
+                            CornerRadius::same(2),
+                            crate::shell::VIEWER_TEXT,
+                        );
+                    }
                 }
                 // Header: the author's avatar and name, the
                 // post's age, and the close control.
@@ -2692,25 +2769,38 @@ impl App {
                     FontId::proportional(13.0),
                     crate::shell::VIEWER_TEXT_SECONDARY,
                 );
-                let close_rect = egui::Rect::from_center_size(
-                    Pos2::new(header_rect.right() - 18.0, header_rect.center().y + 4.0),
-                    Vec2::splat(32.0),
+                // The header's controls (the kebab and the
+                // close) are real widgets in their own area
+                // below, so the kebab can carry its menu.
+
+                // Stepping is the native viewer's invisible
+                // tap zones: the stage's left third steps
+                // back, the rest steps forward, and nothing
+                // is painted for either. A press-and-hold on
+                // the stage pauses the timer while it lasts.
+                // This interact runs before the stage's own
+                // painting so a failed photo's tap-to-retry
+                // interact, registered during the painting,
+                // keeps the click in that state.
+                let photo_failed =
+                    self.media.photo_fetch.get(&vid).is_some_and(|s| *s == PhotoFetchState::Failed);
+                let stage_resp = ui.interact(
+                    stage_rect,
+                    egui::Id::unique("status_viewer_stage"),
+                    Sense::click_and_drag(),
                 );
-                crate::icons::draw(
-                    &painter,
-                    crate::icons::Icon::X,
-                    close_rect.center(),
-                    crate::icons::SIZE_TAB,
-                    crate::shell::VIEWER_TEXT,
-                    egui::Color32::TRANSPARENT,
-                );
-                if ui
-                    .interact(close_rect, egui::Id::unique("status_viewer_close"), Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                    && !exiting
-                {
-                    close = true;
+                let held = stage_resp.is_pointer_button_down_on();
+                ctx.data_mut(|d| {
+                    d.insert_temp(egui::Id::unique("status_viewer_stage_held"), held);
+                });
+                if stage_resp.clicked() && !exiting && !photo_failed {
+                    if let Some(pos) = stage_resp.interact_pointer_pos() {
+                        step = if pos.x < stage_rect.left() + stage_rect.width() / 3.0 {
+                            -1
+                        } else {
+                            1
+                        };
+                    }
                 }
 
                 // The stage itself, per kind.
@@ -2784,57 +2874,110 @@ impl App {
                         self.paint_status_label(ui, stage_rect, &status);
                     }
                 }
+            });
 
-                // Previous / next controls at the stage's
-                // edges, when the run has somewhere to go.
-                if run.len() > 1 {
-                    for (dx, icon, delta) in [
-                        (-1.0f32, crate::icons::Icon::ChevronLeft, -1i32),
-                        (1.0f32, crate::icons::Icon::ChevronRight, 1i32),
-                    ] {
-                        let center = Pos2::new(
-                            if dx < 0.0 {
-                                stage_rect.left() + 24.0
-                            } else {
-                                stage_rect.right() - 24.0
-                            },
-                            stage_rect.center().y,
-                        );
-                        let zone = egui::Rect::from_center_size(center, Vec2::splat(40.0));
-                        painter.circle_filled(
-                            center,
-                            18.0,
-                            egui::Color32::from_rgba_unmultiplied(0, 0, 0, 90),
-                        );
-                        crate::icons::draw(
-                            &painter,
-                            icon,
-                            center,
-                            crate::icons::SIZE_TAB,
-                            crate::shell::VIEWER_TEXT,
-                            egui::Color32::TRANSPARENT,
-                        );
-                        if ui
-                            .interact(
-                                zone,
-                                egui::Id::unique(format!("status_step_{delta}")),
-                                Sense::click(),
-                            )
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                            && !exiting
-                        {
-                            step = delta;
-                        }
-                    }
+        // The header's controls: the kebab with the run's
+        // real actions and the close, as real widgets in
+        // their own area over the backdrop. The kebab's
+        // actions are the ones a backend path exists for:
+        // mute or unmute the author on a feed run, delete
+        // the status on my own run. There is no status
+        // forward or share command in the backend, so the
+        // menu invents none.
+        let mut ask_delete = false;
+        let mut toggle_mute = false;
+        let author_muted = self.panels.updates.status_muted.contains(&status.author_jid);
+        egui::Area::new(egui::Id::unique("status_viewer_header_actions"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(Pos2::new(header_rect.right() - 84.0, header_rect.center().y - 16.0))
+            .show(ctx, |ui| {
+                if p < 0.999 {
+                    ui.set_opacity(p);
                 }
+                ui.add_enabled_ui(!exiting, |ui| {
+                    ui.horizontal(|ui| {
+                        let t = self.tokens();
+                        let white = core::theme::Rgb(255, 255, 255);
+                        let kebab = crate::widgets::icon_button_on(
+                            ui,
+                            t,
+                            crate::icons::Icon::MoreVert,
+                            32.0,
+                            &crate::i18n::t("updates.viewer_menu"),
+                            Some(white),
+                            core::theme::Rgb(26, 26, 26),
+                            core::theme::Rgb(45, 45, 45),
+                        );
+                        egui::Popup::menu(&kebab)
+                            .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
+                            .width(220.0)
+                            .show(|ui| {
+                                ui.ctx().data_mut(|d| {
+                                    d.insert_temp(
+                                        egui::Id::unique("status_viewer_menu_open"),
+                                        true,
+                                    );
+                                });
+                                if viewer.mine {
+                                    if crate::widgets::menu_item_icon(
+                                        ui,
+                                        t,
+                                        Some(crate::icons::Icon::Delete),
+                                        &crate::i18n::t("updates.delete"),
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        ask_delete = true;
+                                        ui.close();
+                                    }
+                                } else {
+                                    let label = if author_muted {
+                                        crate::i18n::t("updates.unmute")
+                                    } else {
+                                        crate::i18n::t("updates.mute")
+                                    };
+                                    if crate::widgets::menu_item_icon(
+                                        ui,
+                                        t,
+                                        Some(crate::icons::Icon::BellOff),
+                                        &label,
+                                        None,
+                                    )
+                                    .clicked()
+                                    {
+                                        toggle_mute = true;
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        crate::anim::stock_popup_enter(
+                            ui.ctx(),
+                            egui::Popup::default_response_id(&kebab),
+                            kebab.rect.center(),
+                        );
+                        if crate::widgets::icon_button_on(
+                            ui,
+                            t,
+                            crate::icons::Icon::X,
+                            32.0,
+                            &crate::i18n::t("common.close"),
+                            Some(white),
+                            core::theme::Rgb(26, 26, 26),
+                            core::theme::Rgb(45, 45, 45),
+                        )
+                        .clicked()
+                        {
+                            close = true;
+                        }
+                    });
+                });
             });
 
         // The bottom bar: the run's actions, as real widgets
         // in their own area over the stage.
         let mut send_reply = false;
         let mut react: Option<String> = None;
-        let mut ask_delete = false;
         let mut toggle_viewers = false;
         egui::Area::new(egui::Id::unique("status_viewer_bar"))
             .order(egui::Order::Foreground)
@@ -2843,13 +2986,192 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                let frame = egui::Frame::new()
-                    .fill(egui::Color32::from_rgb(26, 26, 26))
-                    .corner_radius(CornerRadius::same(12))
-                    .inner_margin(Margin::symmetric(12, 8));
-                let _ = frame.show(ui, |ui| {
-                    ui.set_width(stage_w - 24.0);
-                    ui.add_enabled_ui(!exiting, |ui| {
+                ui.set_width(stage_w);
+                ui.add_enabled_ui(!exiting, |ui| {
+                    if let Some(error) = &viewer.error {
+                        ui.label(
+                            RichText::new(error.clone())
+                                .size(12.0)
+                                .color(rgb(self.tokens().danger)),
+                        );
+                        ui.add_space(SP_1);
+                    }
+                    if viewer.mine {
+                        // The viewers row: who has seen this
+                        // status, from the read receipts the
+                        // broadcast addresses back to the
+                        // author. The row opens the viewers
+                        // bottom sheet; with no views yet it is
+                        // the honest empty line and inert.
+                        if viewer.deleting {
+                            crate::widgets::loading_row(
+                                ui,
+                                &crate::i18n::t("updates.deleting"),
+                                14.0,
+                                self.tokens().text_secondary,
+                            );
+                        } else if status_viewers.is_empty() {
+                            ui.label(
+                                RichText::new(crate::i18n::t("updates.no_viewers"))
+                                    .size(12.0)
+                                    .color(crate::shell::VIEWER_TEXT_SECONDARY),
+                            );
+                        } else {
+                            ui.horizontal(|ui| {
+                                let (rect, _) =
+                                    ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                                crate::icons::draw(
+                                    ui.painter(),
+                                    crate::icons::Icon::Eye,
+                                    rect.center(),
+                                    16.0,
+                                    crate::shell::VIEWER_TEXT,
+                                    egui::Color32::TRANSPARENT,
+                                );
+                                let header = format!(
+                                    "{}  {}",
+                                    crate::i18n::t("updates.viewed_by"),
+                                    status_viewers.len()
+                                );
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new(header)
+                                                .size(13.0)
+                                                .color(crate::shell::VIEWER_TEXT),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .clicked()
+                                {
+                                    toggle_viewers = true;
+                                }
+                            });
+                        }
+                    } else {
+                        // The native footer: one reply pill
+                        // and one reaction affordance, resting
+                        // on the backdrop with no card and no
+                        // emoji strip. The heart is the
+                        // reaction: a tap files the heart
+                        // reaction on the real reaction path,
+                        // a second tap takes it back.
+                        ui.horizontal(|ui| {
+                            let t = self.tokens();
+                            let heart_active = status
+                                .my_reaction
+                                .as_deref()
+                                .is_some_and(|e| e.starts_with('\u{2764}'));
+                            let has_draft = self
+                                .panels
+                                .updates
+                                .viewer
+                                .as_ref()
+                                .is_some_and(|v| !v.reply.trim().is_empty());
+                            let field_w =
+                                (stage_w - 52.0 - if has_draft { 40.0 } else { 0.0 }).max(80.0);
+                            let mut focused = false;
+                            if let Some(live_viewer) = &mut self.panels.updates.viewer {
+                                let resp = crate::widgets::text_field(
+                                    ui,
+                                    t,
+                                    &mut live_viewer.reply,
+                                    &crate::i18n::t("updates.reply_hint"),
+                                    field_w,
+                                );
+                                focused = resp.has_focus();
+                            }
+                            ui.ctx().data_mut(|d| {
+                                d.insert_temp(
+                                    egui::Id::unique("status_viewer_reply_focus"),
+                                    focused,
+                                );
+                            });
+                            let heart_fg = if heart_active {
+                                Some(self.tokens().danger)
+                            } else {
+                                Some(core::theme::Rgb(255, 255, 255))
+                            };
+                            if crate::widgets::icon_button_on(
+                                ui,
+                                t,
+                                crate::icons::Icon::Heart,
+                                36.0,
+                                &crate::i18n::t("updates.react"),
+                                heart_fg,
+                                core::theme::Rgb(26, 26, 26),
+                                core::theme::Rgb(45, 45, 45),
+                            )
+                            .clicked()
+                            {
+                                react = Some("\u{2764}\u{fe0f}".to_owned());
+                            }
+                            if has_draft
+                                && crate::widgets::icon_button(
+                                    ui,
+                                    t,
+                                    crate::icons::Icon::Send,
+                                    30.0,
+                                    &crate::i18n::t("updates.reply_send"),
+                                    None,
+                                )
+                                .clicked()
+                            {
+                                send_reply = true;
+                            }
+                        });
+                    }
+                });
+            });
+
+        // The viewers bottom sheet (my runs only): the
+        // full recorded list, uncapped, in its own surface
+        // over the stage, opened from the footer's viewers
+        // row and closed from its own header.
+        if viewer.mine && viewer.show_viewers && !exiting {
+            egui::Area::new(egui::Id::unique("status_viewer_sheet"))
+                .order(egui::Order::Foreground)
+                .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -8.0))
+                .show(ctx, |ui| {
+                    if p < 0.999 {
+                        ui.set_opacity(p);
+                    }
+                    let frame = egui::Frame::new()
+                        .fill(egui::Color32::from_rgb(26, 26, 26))
+                        .corner_radius(CornerRadius::same(16))
+                        .inner_margin(Margin::symmetric(16, 12));
+                    let _ = frame.show(ui, |ui| {
+                        ui.set_width(stage_w - 32.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{}  {}",
+                                    crate::i18n::t("updates.viewed_by"),
+                                    status_viewers.len()
+                                ))
+                                .size(14.0)
+                                .color(crate::shell::VIEWER_TEXT),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if crate::widgets::icon_button_on(
+                                        ui,
+                                        self.tokens(),
+                                        crate::icons::Icon::X,
+                                        28.0,
+                                        &crate::i18n::t("common.close"),
+                                        Some(core::theme::Rgb(255, 255, 255)),
+                                        core::theme::Rgb(26, 26, 26),
+                                        core::theme::Rgb(45, 45, 45),
+                                    )
+                                    .clicked()
+                                    {
+                                        toggle_viewers = true;
+                                    }
+                                },
+                            );
+                        });
                         if !status.reactions.is_empty() {
                             let summary = status
                                 .reactions
@@ -2862,150 +3184,36 @@ impl App {
                                     .size(12.0)
                                     .color(crate::shell::VIEWER_TEXT_SECONDARY),
                             );
-                            ui.add_space(SP_1);
                         }
-                        if let Some(error) = &viewer.error {
-                            ui.label(
-                                RichText::new(error.clone())
-                                    .size(12.0)
-                                    .color(rgb(self.tokens().danger)),
-                            );
-                            ui.add_space(SP_1);
-                        }
-                        if viewer.mine {
-                            // The viewers row: who has seen this
-                            // status, from the read receipts the
-                            // broadcast addresses back to the
-                            // author. The header toggles the list;
-                            // with no views yet it is the honest
-                            // empty line and inert.
-                            if status_viewers.is_empty() {
-                                ui.label(
-                                    RichText::new(crate::i18n::t("updates.no_viewers"))
-                                        .size(12.0)
-                                        .color(crate::shell::VIEWER_TEXT_SECONDARY),
-                                );
-                            } else {
-                                ui.horizontal(|ui| {
-                                    let (rect, _) =
-                                        ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                                    crate::icons::draw(
-                                        ui.painter(),
-                                        crate::icons::Icon::Eye,
-                                        rect.center(),
-                                        16.0,
-                                        crate::shell::VIEWER_TEXT,
-                                        egui::Color32::TRANSPARENT,
-                                    );
-                                    let header = format!(
-                                        "{}  {}",
-                                        crate::i18n::t("updates.viewed_by"),
-                                        status_viewers.len()
-                                    );
-                                    if ui
-                                        .add(
-                                            egui::Button::new(
-                                                RichText::new(header)
-                                                    .size(13.0)
-                                                    .color(crate::shell::VIEWER_TEXT),
-                                            )
-                                            .frame(false),
-                                        )
-                                        .clicked()
-                                    {
-                                        toggle_viewers = true;
-                                    }
-                                });
-                            }
-                            if viewer.show_viewers {
-                                // The list scrolls inside the
-                                // bar's bounded growth, so every
-                                // recorded viewer stays reachable
-                                // however long the list gets.
-                                egui::ScrollArea::vertical()
-                                    .max_height(viewers_shown as f32 * 22.0)
-                                    .auto_shrink([false, true])
-                                    .show(ui, |ui| {
-                                        for (name, at) in status_viewers.iter() {
-                                            ui.horizontal(|ui| {
-                                                ui.label(
-                                                    RichText::new(name)
-                                                        .size(13.0)
-                                                        .color(crate::shell::VIEWER_TEXT),
-                                                );
+                        ui.add_space(SP_1);
+                        egui::ScrollArea::vertical()
+                            .max_height(260.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                for (name, at) in status_viewers.iter() {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(name)
+                                                .size(13.0)
+                                                .color(crate::shell::VIEWER_TEXT),
+                                        );
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
                                                 ui.label(
                                                     RichText::new(crate::live::fmt_time(*at))
                                                         .size(12.0)
                                                         .color(crate::shell::VIEWER_TEXT_SECONDARY),
                                                 );
-                                            });
-                                        }
+                                            },
+                                        );
                                     });
-                            }
-                            ui.add_space(SP_1);
-                            if viewer.deleting {
-                                crate::widgets::loading_row(
-                                    ui,
-                                    &crate::i18n::t("updates.deleting"),
-                                    14.0,
-                                    self.tokens().text_secondary,
-                                );
-                            } else if crate::widgets::button(
-                                ui,
-                                self.tokens(),
-                                &crate::i18n::t("updates.delete"),
-                                crate::widgets::Btn::Danger,
-                            )
-                            .clicked()
-                            {
-                                ask_delete = true;
-                            }
-                        } else {
-                            ui.horizontal(|ui| {
-                                for emoji in crate::rich_ui::QUICK_REACTIONS {
-                                    let active = status.my_reaction.as_deref() == Some(emoji);
-                                    let button = if active {
-                                        egui::Button::new(RichText::new(emoji).size(19.0))
-                                            .fill(rgb(self.tokens().accent))
-                                    } else {
-                                        egui::Button::new(RichText::new(emoji).size(19.0))
-                                            .frame(false)
-                                    };
-                                    if ui.add(button).clicked() {
-                                        react = Some(emoji.to_owned());
-                                    }
+                                    ui.add_space(2.0);
                                 }
                             });
-                            ui.add_space(SP_1_5);
-                            ui.horizontal(|ui| {
-                                let field_w = (stage_w - 24.0 - 52.0).max(80.0);
-                                let t = self.tokens();
-                                if let Some(live_viewer) = &mut self.panels.updates.viewer {
-                                    crate::widgets::text_field(
-                                        ui,
-                                        t,
-                                        &mut live_viewer.reply,
-                                        &crate::i18n::t("updates.reply_hint"),
-                                        field_w,
-                                    );
-                                }
-                                if crate::widgets::icon_button(
-                                    ui,
-                                    t,
-                                    crate::icons::Icon::Send,
-                                    30.0,
-                                    &crate::i18n::t("updates.reply_send"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    send_reply = true;
-                                }
-                            });
-                        }
                     });
                 });
-            });
+        }
 
         // Settle the frame's actions against the live state.
         if retry_photo {
@@ -3029,13 +3237,31 @@ impl App {
                 live_viewer.show_viewers = !live_viewer.show_viewers;
             }
         }
+        if toggle_mute {
+            self.set_status_muted(&status.author_jid, !author_muted);
+        }
+        if advance && step == 0 {
+            // The timer played the item out: the next item
+            // takes over, or the run ends and the viewer
+            // closes, like the native viewer walking off
+            // the end of a run.
+            if index + 1 < run.len() {
+                step = 1;
+            } else {
+                close = true;
+            }
+        }
         if step != 0 {
             if let Some(live_viewer) = &mut self.panels.updates.viewer {
                 let next = (index as i32 + step).clamp(0, run.len() as i32 - 1) as usize;
-                live_viewer.index = next;
-                live_viewer.dispatched = None;
-                live_viewer.error = None;
-                live_viewer.show_viewers = false;
+                if next != live_viewer.index {
+                    live_viewer.index = next;
+                    live_viewer.dispatched = None;
+                    live_viewer.error = None;
+                    live_viewer.show_viewers = false;
+                    live_viewer.started_at = None;
+                    live_viewer.held_since = None;
+                }
             }
         }
         if close {
@@ -3127,7 +3353,10 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{status_age_label, status_audience, status_preview};
+    use super::{
+        status_age_label, status_audience, status_item_seconds, status_preview, status_progress,
+        STATUS_VIEW_SECONDS,
+    };
     use crate::state::{App, Args, Screen};
     use eframe::egui::{Pos2, Vec2};
 
@@ -3558,6 +3787,124 @@ mod tests {
         app.panels.updates.composer_open = true;
         app.panels.updates.draft = "draft".to_owned();
         drive(&mut app, &mut time);
+    }
+
+    #[test]
+    fn viewer_timer_uses_the_item_length() {
+        let text = status("s1", SARAH, "Sarah", "hi", 1_000, false);
+        assert_eq!(status_item_seconds(&text), STATUS_VIEW_SECONDS);
+        let mut video = text.clone();
+        video.kind = backend::LiveMessageKind::Media {
+            media: backend::MediaKind::Video,
+            caption: String::new(),
+            seconds: 12,
+            size_bytes: 0,
+        };
+        assert_eq!(status_item_seconds(&video), 12.0);
+        assert_eq!(status_progress(0.0, 5.0), 0.0);
+        assert_eq!(status_progress(2.5, 5.0), 0.5);
+        assert_eq!(status_progress(9.0, 5.0), 1.0);
+        assert_eq!(status_progress(-1.0, 5.0), 0.0);
+    }
+
+    /// The viewer advances on its own when the shown
+    /// item's time plays out, and closes at the end of the
+    /// run: the regression test for the progress that used
+    /// to fill instantly with no timer behind it.
+    #[test]
+    fn viewer_timer_advances_and_closes_the_run() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.apply_status_received(status("s1", SARAH, "Sarah", "one", 1_700_000_000, false));
+        app.apply_status_received(status("s2", SARAH, "Sarah", "two", 1_700_000_100, false));
+        app.open_status_viewer(Some(SARAH.to_owned()), false, 0);
+        let drive = |app: &mut App, time: f64| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1180.0, 760.0))),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ctx| {
+                app.draw_status_viewer(ctx);
+            });
+            out.textures_delta.clear();
+        };
+        drive(&mut app, 0.05);
+        drive(&mut app, 1.0);
+        assert_eq!(
+            app.panels.updates.viewer.as_ref().unwrap().index,
+            0,
+            "one second in, the first item still shows"
+        );
+        drive(&mut app, 6.0);
+        drive(&mut app, 6.05);
+        assert_eq!(
+            app.panels.updates.viewer.as_ref().unwrap().index,
+            1,
+            "past the item length, the timer advanced the run"
+        );
+        drive(&mut app, 12.0);
+        drive(&mut app, 12.05);
+        assert!(app.panels.updates.viewer.is_none(), "past the last item, the viewer closed");
+    }
+
+    /// The timer advances on repaint requests alone, the
+    /// way a real event loop wakes: frames run only when the
+    /// context asked for one, and the run still closes on its
+    /// own. This catches a timer that advances only when the
+    /// harness drives frames by hand: without a repaint
+    /// request on the advance frame, the loop stalls with
+    /// the run still open, and without one on the exit's
+    /// first frame, the run closes in state but stays
+    /// painted on screen.
+    #[test]
+    fn viewer_timer_advances_on_repaint_requests_alone() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.apply_status_received(status("s1", SARAH, "Sarah", "one", 1_700_000_000, false));
+        app.apply_status_received(status("s2", SARAH, "Sarah", "two", 1_700_000_100, false));
+        app.open_status_viewer(Some(SARAH.to_owned()), false, 0);
+        let mut time = 0.05f64;
+        let mut frames = 0;
+        let mut last_painted: Vec<String> = Vec::new();
+        while time < 30.0 && frames < 10_000 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1180.0, 760.0))),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ctx| {
+                app.draw_status_viewer(ctx);
+            });
+            out.textures_delta.clear();
+            frames += 1;
+            last_painted = painted_texts(&out.shapes);
+            let delay = out
+                .viewport_output
+                .values()
+                .map(|viewport| viewport.repaint_delay)
+                .min()
+                .unwrap_or(std::time::Duration::MAX);
+            assert!(
+                app.panels.updates.viewer.is_none() || delay != std::time::Duration::MAX,
+                "frame {frames} at {time:.2}s asked for no repaint, the live loop stalls here"
+            );
+            if delay == std::time::Duration::MAX {
+                // Nothing asked for another frame: the live
+                // loop goes idle here, so this is the last
+                // frame it would ever paint.
+                break;
+            }
+            time += delay.as_secs_f64().max(0.016);
+        }
+        assert!(
+            app.panels.updates.viewer.is_none(),
+            "the run did not close on repaint requests alone after {frames} frames"
+        );
+        assert!(
+            !last_painted.iter().any(|text| text == "one" || text == "two"),
+            "the last painted frame still shows a status after the run closed: {last_painted:?}"
+        );
     }
 
     /// Every text a frame painted, recursively: the

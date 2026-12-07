@@ -23,7 +23,6 @@ pub(crate) mod readmarks;
 mod replay;
 mod restriction;
 mod session;
-mod zip;
 
 pub(crate) use actions::{dialpad_can_submit, dialpad_press, filter_new_chat_contacts};
 pub(crate) use business::{
@@ -36,7 +35,6 @@ pub(crate) use session::passkey_link::{
     answer_passkey_pin, confirm_passkey_link, poll_passkey_ceremony, settle_passkey_failure,
     start_passkey_ceremony,
 };
-pub(crate) use zip::{ZipGather, ZipItem, ZipItemState, ZipPayload};
 
 use std::collections::{HashMap, VecDeque};
 
@@ -336,23 +334,6 @@ mod bot_chat_flag_tests {
         assert!(!neighbor.meta_ai);
         assert!(!neighbor.verified);
     }
-}
-
-/// Which fetch rail one ZIP export attachment rides:
-/// the same fetch the message's own display or
-/// download uses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ZipKind {
-    /// FetchPhoto, answered with photo bytes.
-    Photo,
-    /// FetchVideo, answered with a cache file path.
-    Video,
-    /// FetchVoice, answered with voice bytes.
-    Voice,
-    /// DownloadMedia, answered with a saved file path.
-    Document,
-    /// FetchSticker, answered with sticker bytes.
-    Sticker,
 }
 
 #[cfg(test)]

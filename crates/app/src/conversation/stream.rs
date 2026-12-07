@@ -573,9 +573,8 @@ impl App {
                             chat.id,
                             msg.id,
                             idx + 3 >= total,
-                            self.settings.motion.fades(),
+                            true,
                         );
-                        let rise = if self.settings.motion.slides() { rise } else { 0.0 };
                         iter_rise = rise;
                         if rise > 0.01 {
                             ui.add_space(rise);
@@ -1067,21 +1066,16 @@ impl App {
                             sender_colors.get(key).copied()
                         }),
                     };
-                    // Entrance: a genuinely new arrival near
-                    // the end of the stream fades in and
-                    // rises about 10 px; history opening or
-                    // syncing in never replays (the anim
-                    // helpers track what was already shown).
+                    // No entrance: a new arrival paints at
+                    // rest on the frame it lands (RIF-154);
+                    // message_entrance is the resting stub.
                     let (alpha, rise) = crate::anim::message_entrance(
                         ui,
                         chat.id,
                         msg.id,
                         idx + 3 >= total,
-                        self.settings.motion.fades(),
+                        true,
                     );
-                    // The Motion setting's contract: Reduced
-                    // keeps fades but drops slides.
-                    let rise = if self.settings.motion.slides() { rise } else { 0.0 };
                     iter_rise = rise;
                     if rise > 0.01 {
                         ui.add_space(rise);
@@ -1406,6 +1400,9 @@ impl App {
                 }
                 BubbleAction::RetrySticker(id) => {
                     self.retry_sticker_fetch(id);
+                }
+                BubbleAction::OpenStickerPack(id) => {
+                    self.open_sticker_pack_view(id);
                 }
                 BubbleAction::OpenLocation(latitude, longitude) => {
                     // The card opens the coordinates in the
@@ -2471,6 +2468,7 @@ pub(crate) fn presentation_engages(at_bottom: bool, window_focused: bool) -> boo
 /// encryption notice, so the two are indistinguishable; when
 /// the loaded window carries the stored one, this synthetic
 /// card stands down (see the stream's `stored_e2e_notice`).
+/// The body is the owner's shortened form (7 Dec 2026).
 fn encryption_notice(ui: &mut egui::Ui, t: Tokens) {
     let label = crate::i18n::t("conversation.encryption_notice");
     notice_card(ui, t, core::model::NoticeKind::Encryption, &label);
@@ -2539,11 +2537,11 @@ pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::Notic
 /// The notice card's text job: the kind's glyph leads (in
 /// the icon font, at the family size), the body follows in
 /// the proportional face, and the trailing learn-more span
-/// rides in the bold face. Every notice body the backend
-/// composes ends with that span ("Click to learn more",
+/// rides in the bold face. The business and Meta AI bodies
+/// the backend composes end with that span ("Click to learn more",
 /// "Tap to learn more", "Click for more info.", or a longer
 /// "Click to learn ..." sentence); a body without one (the
-/// no-longer-a-business notice) renders plain.
+/// encryption and no-longer-a-business notices) renders plain.
 fn notice_job(
     body: &str,
     ink: Color32,

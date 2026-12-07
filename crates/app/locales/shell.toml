@@ -16,14 +16,13 @@
 "nav.calls" = "Calls"
 "nav.meta_ai" = "Meta AI"
 "nav.updates" = "Updates"
-"nav.media" = "Media"
 "sync.finishing" = "Finishing sync"
 
 # ---- connect ----
 "connect.title" = "Scan to log in"
-"connect.step_scan_camera" = "Scan the QR code with your phone's camera"
-"connect.step_tap_link" = "Tap the link to open WhatsApp"
-"connect.step_scan_again" = "Scan the QR code again to link it to your account"
+"connect.step_open_phone" = "Open WhatsApp on your phone"
+"connect.step_linked_devices" = "Tap Menu or Settings and select Linked devices"
+"connect.step_point_phone" = "Point your phone to this screen to capture the code"
 "connect.need_help" = "Need help?"
 "connect.phone_subtitle" = "Select your country, then enter your phone number."
 "connect.no_account" = "Don't have a WhatsApp account?"
@@ -40,7 +39,7 @@
 "account.connection" = "Connection"
 "account.manage_profiles" = "Manage profiles"
 "account.log_out_title" = "Log out?"
-"account.log_out_body" = "This computer will be unlinked from your WhatsApp account and its sign-in data will be deleted. The chats saved on this computer stay in the local archive, and you can link again at any time."
+"account.log_out_body" = "Do you want to log out?"
 
 # ---- crash banner ----
 "crash.title" = "whatNext crashed last time"
@@ -57,8 +56,6 @@
 "crash.copied" = "Copied"
 "connect.link_with_number" = "Log in with phone number"
 "connect.link_with_qr" = "Log in with QR code"
-"connect.qr_test_mode" = "Test mode code. WhatsApp cannot scan it."
-"connect.qr_live" = "Live QR. Scan it with your phone."
 "connect.could_not_connect_dot" = "Could not connect."
 "connect.could_not_connect" = "Could not connect"
 "connect.logged_out_line" = "Logged out. Link again to continue."

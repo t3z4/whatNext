@@ -42,7 +42,6 @@ core = { path = "../core", features = ["keyring-store"] }
 ui-kit = { path = "../ui-kit" }
 backend = { path = "../backend", features = ["calls"] }
 store = { path = "../store" }
-export-chat = { path = "../features/export-chat" }
 stickers = { path = "../features/stickers" }
 directories = "6"
 open = "5"
@@ -90,7 +89,6 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # Typeset math for Meta AI answers (see src/latex.rs): pure
 # Rust TeX box model, STIX Two Math embedded, PNG rasterizer.
 latex-rust = { version = "2.1", features = ["png"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
 notify-rust = "4"
 
 tracing = "0.1"

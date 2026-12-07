@@ -89,8 +89,8 @@ Args parser accepts (`crates/app/src/state/args.rs`), grouped as mode
 flags, surface flags, and treatment-sweep modifiers, and one
 `[[scenario]]` entry per named capture, grouped by surface: chatlist,
 conversation, panels, profile, calls, settings, connect. At the
-catalog's landing the parser accepts 53 flags and the catalog carries
-68 scenarios.
+catalog's landing the parser accepts 64 flags and the catalog carries
+85 scenarios.
 
 The catalog cannot drift silently:
 
@@ -128,5 +128,7 @@ it adds no QA hooks to the app.
   shot records the catalog surface as it opens for that chat.
 - `treatment-sweep` exercises the candidate-capture treatment hooks
   (`--emboss`, `--ladder`, `--warmth`, `--saturation`, `--contrast`)
-  in one run. They restamp the treatment for that run only; nothing
-  persists.
+  in one run. Since wave 0.6.0 (RIF-227) the shipped treatment is
+  flat, so the first three hooks parse but resolve to the flat
+  treatment; `--saturation` and `--contrast` still restamp the
+  calibration for that run only. Nothing persists.

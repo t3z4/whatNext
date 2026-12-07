@@ -207,7 +207,6 @@ pub(super) fn the_block_picker_row_fits_the_minimum_window() {
         app.chatlist.chats.iter().any(|c| c.title == CANDIDATE_NAME),
         "control: the candidate chat is on the roster"
     );
-    app.settings.motion = crate::motion::MotionSetting::Off;
     app.shell.single_pane = true;
     app.shell.settings_page_open = true;
     app.settings.settings_tab = "Privacy & Security";
@@ -264,7 +263,6 @@ pub(super) fn join_request_row_buttons_stay_on_screen_at_the_minimum_window() {
     app.panels.groups.join_requests =
         Some((chat_id, vec![(REQUESTER_JID.to_owned(), REQUESTER_NAME.to_owned())]));
     app.chatlist.selected_chat = chat_id;
-    app.settings.motion = crate::motion::MotionSetting::Off;
     let fill = crate::theme::rgb(app.tokens().bg_panel);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -359,7 +357,6 @@ pub(super) fn long_member_label_keeps_a_visible_member_name_in_the_profile_dock(
         );
     }
     app.chatlist.selected_chat = chat_id;
-    app.settings.motion = crate::motion::MotionSetting::Off;
     let fill = crate::theme::rgb(app.tokens().bg_panel);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -453,7 +450,6 @@ pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge
     // paints on the Find channels page (the only place a
     // lookup can start), so the pass opens that page.
     app.panels.channel_find_page_open = true;
-    app.settings.motion = crate::motion::MotionSetting::Off;
     app.shell.single_pane = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -494,15 +490,59 @@ pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge
     );
 }
 
-/// The channel info dialog paints
-/// the channel name as an unbounded horizontal label
-/// beside the verified badge and the close button, so
-/// a 40-char name sizes the dialog's Window to content
-/// and centres it partially off the 320-wide screen
-/// (the name's painted min x measured -4.0 on the
-/// build box).
+
+/// One headless pass of the profile dock at the dock's
+/// real width (408) on a screen of the given height: the
+/// rig the channel info tests share now that the channel
+/// info surface is the dock, not a centered dialog.
+pub(super) fn run_channel_info_dock(
+    app: &mut crate::state::App,
+    ctx: &egui::Context,
+    height: f32,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let fill = crate::theme::rgb(app.tokens().bg_panel);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(408.0, height));
+    let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+    let mut out = ctx.run_pass(input, |ctx| {
+        let mut root = egui::Ui::new(
+            ctx.clone(),
+            egui::Id::unique("channel_info_dock_root"),
+            egui::UiBuilder::new().max_rect(screen),
+        );
+        egui::Panel::right("channel_info_dock")
+            .exact_size(408.0)
+            .resizable(false)
+            .frame(egui::Frame::new().fill(fill).inner_margin(egui::Margin::symmetric(16, 12)))
+            .show(&mut root, |ui| {
+                app.draw_profile_dock(ui, false);
+            });
+    });
+    out.textures_delta.clear();
+    out
+}
+
+/// The visible part of the text shape whose galley
+/// carries exactly `text`: its painted rect intersected
+/// with the clip it was painted under, so a shape held
+/// inside a scroll strip or scroll area is measured by
+/// what a viewer can actually see.
+pub(super) fn clipped_text_rect(out: &egui::FullOutput, text: &str) -> Option<egui::Rect> {
+    out.shapes.iter().find_map(|clipped| match &clipped.shape {
+        egui::Shape::Text(shape) if shape.galley.job.text == text => {
+            Some(clipped.shape.visual_bounding_rect().intersect(clipped.clip_rect))
+        }
+        _ => None,
+    })
+}
+
+/// The channel info surface is the right dock now: a
+/// 40-char channel name in the dock header must stay on
+/// the 408-wide dock (the old centered dialog sized its
+/// Window to the unbounded name and centred it partially
+/// offscreen).
 #[test]
-pub(super) fn channel_info_dialog_keeps_a_long_name_fully_on_screen() {
+pub(super) fn channel_info_dock_keeps_a_long_name_fully_on_screen() {
     const CHANNEL_JID: &str = "120363000000000003@newsletter";
     const NAME: &str = "Alexander Maximilian Christopher Junior";
     let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
@@ -543,56 +583,51 @@ pub(super) fn channel_info_dialog_keeps_a_long_name_fully_on_screen() {
             created_at: 0,
         },
     );
-    app.panels.channel_info_for = Some(chat_id);
-    app.settings.motion = crate::motion::MotionSetting::Off;
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    app.open_channel_info(chat_id);
     let mut out = None;
     for _ in 0..4 {
-        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
-        let mut pass = ctx.run_pass(input, |ctx| {
-            app.draw_channel_info_dialog(ctx);
-        });
-        pass.textures_delta.clear();
-        out = Some(pass);
+        out = Some(run_channel_info_dock(&mut app, &ctx, 800.0, Vec::new()));
     }
-    let out = out.expect("the info dialog pass paints");
+    let out = out.expect("the info dock pass paints");
     // The close button paints its glyph as a text shape
     // (icons::draw, Icon::X, U+E5CD).
     let close = painted_text_rect(&out, "\u{e5cd}").expect("control: the close button paints");
-    let name = painted_text_rect(&out, NAME).expect("the channel name paints");
-    // Discriminating asserts last: the name shape sits
-    // fully on the 320-wide screen, and the close glyph
-    // paints within the screen too.
+    let name = clipped_text_rect(&out, NAME).expect("the channel name paints");
+    // Discriminating asserts last: the visible part of the
+    // name sits fully on the 408-wide dock, and the close
+    // glyph paints within it too.
     assert!(
-        name.min.x >= 0.0,
-        "the channel name starts at {:.1}, off the left edge of the 320-wide screen",
-        name.min.x
-    );
-    assert!(
-        name.max.x <= 320.0,
-        "the channel name ends at {:.1}, past the right edge of the 320-wide screen",
+        name.min.x >= 0.0 && name.max.x <= 408.0,
+        "the channel name is visible at {:.1}..{:.1}, outside the 408-wide dock",
+        name.min.x,
         name.max.x
     );
     assert!(
-        close.min.x >= 0.0 && close.right() <= 320.0,
-        "the close glyph paints at {:.1}..{:.1}, outside the 320-wide screen",
+        name.width() >= 200.0,
+        "the visible channel name is {:.1} wide, not a recognisable fragment (200 or more)",
+        name.width()
+    );
+    assert!(
+        close.min.x >= 0.0 && close.right() <= 408.0,
+        "the close glyph paints at {:.1}..{:.1}, outside the 408-wide dock",
         close.min.x,
         close.right()
     );
 }
 
-/// The channel info dialog
-/// paints the invite-link row as two plain labels in a
-/// horizontal row with no truncation or width budget,
-/// so the value built from the server-supplied
-/// invite_code paints past the dialog and the window.
+
+/// The channel info dock
+/// paints the invite link as a dock row whose
+/// subtitle wraps inside the row, so the value built
+/// from the server-supplied invite_code stays inside
+/// the 408-wide dock.
 /// With the fake backend's own shipped own-channel
 /// invite code ("WeekendBuildsDemo") the value's
 /// painted text ends past the 320-wide screen's right
 /// edge, even though the short channel name and the
 /// close glyph stay fully on screen as controls.
 #[test]
-pub(super) fn channel_info_dialog_keeps_the_invite_link_on_screen() {
+pub(super) fn channel_info_dock_keeps_the_invite_link_on_screen() {
     const CHANNEL_JID: &str = "120363000000000003@newsletter";
     const NAME: &str = "City News";
     let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
@@ -633,19 +668,12 @@ pub(super) fn channel_info_dialog_keeps_the_invite_link_on_screen() {
             created_at: 0,
         },
     );
-    app.panels.channel_info_for = Some(chat_id);
-    app.settings.motion = crate::motion::MotionSetting::Off;
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    app.open_channel_info(chat_id);
     let mut out = None;
     for _ in 0..4 {
-        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
-        let mut pass = ctx.run_pass(input, |ctx| {
-            app.draw_channel_info_dialog(ctx);
-        });
-        pass.textures_delta.clear();
-        out = Some(pass);
+        out = Some(run_channel_info_dock(&mut app, &ctx, 800.0, Vec::new()));
     }
-    let out = out.expect("the info dialog pass paints");
+    let out = out.expect("the info dock pass paints");
     // The close button paints its glyph as a text shape
     // (icons::draw, Icon::X, U+E5CD).
     let close = painted_text_rect(&out, "\u{e5cd}").expect("control: the close button paints");
@@ -657,45 +685,42 @@ pub(super) fn channel_info_dialog_keeps_the_invite_link_on_screen() {
         .iter()
         .find_map(|clipped| match &clipped.shape {
             egui::Shape::Text(shape) if shape.galley.job.text.contains("whatsapp.com/channel/") => {
-                Some(clipped.shape.visual_bounding_rect())
+                Some(clipped.shape.visual_bounding_rect().intersect(clipped.clip_rect))
             }
             _ => None,
         })
         .expect("the invite link paints");
-    // Control first: the close glyph sits fully on
-    // the 320-wide screen.
+    // Control first: the close glyph sits fully on the
+    // 408-wide dock.
     assert!(
-        close.right() <= 320.0,
-        "control: the close glyph ends at {:.1}, past the right edge of the 320-wide screen",
+        close.right() <= 408.0,
+        "control: the close glyph ends at {:.1}, past the right edge of the 408-wide dock",
         close.right()
     );
-    // Discriminating assert: the invite link's painted
-    // text stays on the 320-wide screen. (The name
-    // control from the first construction ran before
-    // this assert and blocked it: the unbounded invite
-    // row widens the dialog and drags the name off the
-    // left edge, so the name check runs after this one;
-    // both must hold once the invite row is bounded.)
+    // Discriminating asserts: the invite link's visible
+    // text stays on the dock, and the name does too.
     assert!(
-        invite.right() <= 320.0,
-        "the invite link ends at {:.1}, past the right edge of the 320-wide screen",
+        invite.min.x >= 0.0 && invite.right() <= 408.0,
+        "the invite link is visible at {:.1}..{:.1}, outside the 408-wide dock",
+        invite.min.x,
         invite.right()
     );
     assert!(
-        name.min.x >= 0.0 && name.max.x <= 320.0,
-        "the channel name paints at {:.1}..{:.1}, outside the 320-wide screen",
+        name.min.x >= 0.0 && name.max.x <= 408.0,
+        "the channel name paints at {:.1}..{:.1}, outside the 408-wide dock",
         name.min.x,
         name.max.x
     );
 }
 
-/// Clicking the channel info dialog's invite link copies
+
+/// Clicking the channel info dock's invite link copies
 /// it: the row used to paint as two plain labels with
 /// hover sense only, so the click the link invites did
 /// nothing. The copy lands in the frame's copied text
 /// and the confirmation notice stands.
 #[test]
-pub(super) fn channel_info_invite_link_copies_on_click() {
+pub(super) fn channel_info_dock_invite_link_copies_on_click() {
     const CHANNEL_JID: &str = "120363000000000003@newsletter";
     const NAME: &str = "City News";
     let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
@@ -736,19 +761,12 @@ pub(super) fn channel_info_invite_link_copies_on_click() {
             created_at: 0,
         },
     );
-    app.panels.channel_info_for = Some(chat_id);
-    app.settings.motion = crate::motion::MotionSetting::Off;
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    app.open_channel_info(chat_id);
     let mut out = None;
     for _ in 0..4 {
-        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
-        let mut pass = ctx.run_pass(input, |ctx| {
-            app.draw_channel_info_dialog(ctx);
-        });
-        pass.textures_delta.clear();
-        out = Some(pass);
+        out = Some(run_channel_info_dock(&mut app, &ctx, 800.0, Vec::new()));
     }
-    let out = out.expect("the info dialog pass paints");
+    let out = out.expect("the info dock pass paints");
     let invite = out
         .shapes
         .iter()
@@ -760,34 +778,20 @@ pub(super) fn channel_info_invite_link_copies_on_click() {
         })
         .expect("the invite link paints");
     let at = invite.center();
-    let press = egui::RawInput {
-        screen_rect: Some(screen),
-        events: vec![egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed: true,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        ..Default::default()
-    };
-    let mut press_out = ctx.run_pass(press, |ctx| {
-        app.draw_channel_info_dialog(ctx);
-    });
-    press_out.textures_delta.clear();
-    let release = egui::RawInput {
-        screen_rect: Some(screen),
-        events: vec![egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        ..Default::default()
-    };
-    let mut release_out = ctx.run_pass(release, |ctx| {
-        app.draw_channel_info_dialog(ctx);
-    });
-    release_out.textures_delta.clear();
+    let press = vec![egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    }];
+    run_channel_info_dock(&mut app, &ctx, 800.0, press);
+    let release = vec![egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    }];
+    let release_out = run_channel_info_dock(&mut app, &ctx, 800.0, release);
     let copied: Vec<&str> = release_out
         .platform_output
         .commands
@@ -804,6 +808,7 @@ pub(super) fn channel_info_invite_link_copies_on_click() {
     );
     assert!(app.shell.notice.is_some(), "the copy is confirmed by a notice");
 }
+
 
 /// The Updates feed row ellipsizes
 /// the status preview to the FULL row budget and then
@@ -842,7 +847,6 @@ pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row(
         3,
         "control: the author's three statuses are in the feed"
     );
-    app.settings.motion = crate::motion::MotionSetting::Off;
     // The feed row under test is the desktop panel's row.
     // Since the portrait Updates composition landed, the
     // single-pane surface paints the phone composition
@@ -899,7 +903,7 @@ pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row(
 /// content centred on the 480 height, with the close
 /// glyph and the tail names offscreen.
 #[test]
-pub(super) fn channel_info_dialog_keeps_the_follower_sample_on_screen() {
+pub(super) fn channel_info_dock_keeps_the_follower_sample_on_screen() {
     const CHANNEL_JID: &str = "120363000000000003@newsletter";
     const NAME: &str = "City News";
     const FIRST_FOLLOWER: &str = "Follower Number 01";
@@ -937,92 +941,69 @@ pub(super) fn channel_info_dialog_keeps_the_follower_sample_on_screen() {
             follower_names: (1..=50).map(|n| format!("Follower Number {n:02}")).collect(),
         },
     );
-    app.panels.channel_info_for = Some(chat_id);
-    app.settings.motion = crate::motion::MotionSetting::Off;
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    app.open_channel_info(chat_id);
     let mut out = None;
     for _ in 0..4 {
-        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
-        let mut pass = ctx.run_pass(input, |ctx| {
-            app.draw_channel_info_dialog(ctx);
-        });
-        pass.textures_delta.clear();
-        out = Some(pass);
+        out = Some(run_channel_info_dock(&mut app, &ctx, 800.0, Vec::new()));
     }
-    let out = out.expect("the info dialog pass paints");
+    let out = out.expect("the info dock pass paints");
     let close = painted_text_rect(&out, "\u{e5cd}").expect("control: the close button paints");
     painted_text_rect(&out, NAME).expect("control: the channel name paints");
-    // Discriminating assert first: the close glyph sits
-    // above the screen on this tree. (The follower
-    // expects below are discriminating too, not
-    // controls: egui's Label paints no shape at all for
-    // a rect outside the clip, so an offscreen follower
-    // name is absent from the output, verified by a
-    // shape dump of this construction: name at -270..-255, close at -264..-255,
-    // followers 01-08 culled, 09-35 painted.)
     assert!(
-        close.top() >= 0.0 && close.bottom() <= 480.0,
-        "the close glyph paints at {:.1}..{:.1} vertically, outside the 480 height",
+        close.top() >= 0.0 && close.bottom() <= 800.0,
+        "the close glyph paints at {:.1}..{:.1} vertically, outside the 800 height",
         close.top(),
         close.bottom()
     );
-    let first = painted_text_rect(&out, FIRST_FOLLOWER).expect("the first follower name paints");
+    let first = clipped_text_rect(&out, FIRST_FOLLOWER).expect("the first follower name paints");
     assert!(
-        first.top() >= 0.0 && first.bottom() <= 480.0,
-        "the first follower name paints at {:.1}..{:.1} vertically, outside the 480 height",
+        first.top() >= 0.0 && first.bottom() <= 800.0,
+        "the first follower name paints at {:.1}..{:.1} vertically, outside the 800 height",
         first.top(),
         first.bottom()
     );
     // The tail of the sample is reachable by scrolling
-    // no bounded dialog can paint
-    // the 50th name in the initial pass, since egui's
-    // Label emits no shape outside the clip, so this leg
-    // wheels the dialog to the bottom and then holds
-    // the last name to the same on-screen bounds.
+    // the dock body: no 800-tall first frame can paint
+    // the 50th name, so this leg wheels the dock to the
+    // bottom and then holds the last name to the same
+    // on-screen bounds.
     let mut last = None;
-    for frame in 1..=40u32 {
-        let input = egui::RawInput {
-            screen_rect: Some(screen),
-            time: Some(f64::from(frame) * 0.05),
-            events: vec![
-                egui::Event::PointerMoved(egui::pos2(160.0, 240.0)),
-                egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Line,
-                    delta: egui::vec2(0.0, -3.0),
-                    modifiers: egui::Modifiers::NONE,
-                    phase: egui::TouchPhase::Move,
-                    source: egui::MouseWheelSource::Unknown,
-                },
-            ],
-            ..Default::default()
-        };
-        let mut pass = ctx.run_pass(input, |ctx| {
-            app.draw_channel_info_dialog(ctx);
-        });
-        pass.textures_delta.clear();
-        last = painted_text_rect(&pass, LAST_FOLLOWER);
+    for _frame in 1..=40u32 {
+        let events = vec![
+            egui::Event::PointerMoved(egui::pos2(204.0, 400.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, -3.0),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+            },
+        ];
+        let pass = run_channel_info_dock(&mut app, &ctx, 800.0, events);
+        last = clipped_text_rect(&pass, LAST_FOLLOWER)
+            .filter(|rect| rect.height() >= 5.0 && rect.top() >= 0.0 && rect.bottom() <= 800.0);
         if last.is_some() {
             break;
         }
     }
     let last = last.expect("the last follower name paints after scrolling");
     assert!(
-        last.top() >= 0.0 && last.bottom() <= 480.0,
-        "the last follower name paints at {:.1}..{:.1} vertically, outside the 480 height",
+        last.top() >= 0.0 && last.bottom() <= 800.0,
+        "the last follower name paints at {:.1}..{:.1} vertically, outside the 800 height",
         last.top(),
         last.bottom()
     );
 }
 
-/// The guest view of the channel info dialog carries
+
+/// The guest view of the channel info dock carries
 /// no admin section, so its scroll body holds only the
-/// fact rows and the follower sample: with the body
-/// shrunk to the widest fact row, a wheel over the
-/// rest of the dialog never reaches the scroll area,
-/// and the tail of the sample stays offscreen no
-/// matter how long the user scrolls.
+/// fact rows and the follower sample: the dock body
+/// fills the panel width, so a wheel anywhere over
+/// the dock reaches the scroll area and the tail of
+/// the sample stays reachable.
 #[test]
-pub(super) fn channel_info_dialog_keeps_the_follower_sample_on_screen_for_a_guest() {
+pub(super) fn channel_info_dock_keeps_the_follower_sample_on_screen_for_a_guest() {
     const CHANNEL_JID: &str = "120363000000000003@newsletter";
     const NAME: &str = "City News";
     const FIRST_FOLLOWER: &str = "Follower Number 01";
@@ -1061,82 +1042,60 @@ pub(super) fn channel_info_dialog_keeps_the_follower_sample_on_screen_for_a_gues
             follower_names: (1..=50).map(|n| format!("Follower Number {n:02}")).collect(),
         },
     );
-    app.panels.channel_info_for = Some(chat_id);
-    app.settings.motion = crate::motion::MotionSetting::Off;
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    app.open_channel_info(chat_id);
     let mut out = None;
     for _ in 0..4 {
-        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
-        let mut pass = ctx.run_pass(input, |ctx| {
-            app.draw_channel_info_dialog(ctx);
-        });
-        pass.textures_delta.clear();
-        out = Some(pass);
+        out = Some(run_channel_info_dock(&mut app, &ctx, 800.0, Vec::new()));
     }
-    let out = out.expect("the info dialog pass paints");
+    let out = out.expect("the info dock pass paints");
     let close = painted_text_rect(&out, "\u{e5cd}").expect("control: the close button paints");
     painted_text_rect(&out, NAME).expect("control: the channel name paints");
-    // Discriminating assert first: the close glyph sits
-    // above the screen on this tree. (The follower
-    // expects below are discriminating too, not
-    // controls: egui's Label paints no shape at all for
-    // a rect outside the clip, so an offscreen follower
-    // name is absent from the output, verified by a
-    // shape dump of this construction: name at -270..-255, close at -264..-255,
-    // followers 01-08 culled, 09-35 painted.)
     assert!(
-        close.top() >= 0.0 && close.bottom() <= 480.0,
-        "the close glyph paints at {:.1}..{:.1} vertically, outside the 480 height",
+        close.top() >= 0.0 && close.bottom() <= 800.0,
+        "the close glyph paints at {:.1}..{:.1} vertically, outside the 800 height",
         close.top(),
         close.bottom()
     );
-    let first = painted_text_rect(&out, FIRST_FOLLOWER).expect("the first follower name paints");
+    let first = clipped_text_rect(&out, FIRST_FOLLOWER).expect("the first follower name paints");
     assert!(
-        first.top() >= 0.0 && first.bottom() <= 480.0,
-        "the first follower name paints at {:.1}..{:.1} vertically, outside the 480 height",
+        first.top() >= 0.0 && first.bottom() <= 800.0,
+        "the first follower name paints at {:.1}..{:.1} vertically, outside the 800 height",
         first.top(),
         first.bottom()
     );
     // The tail of the sample is reachable by scrolling
-    // no bounded dialog can paint
-    // the 50th name in the initial pass, since egui's
-    // Label emits no shape outside the clip, so this leg
-    // wheels the dialog to the bottom and then holds
-    // the last name to the same on-screen bounds.
+    // the dock body: no 800-tall first frame can paint
+    // the 50th name, so this leg wheels the dock to the
+    // bottom and then holds the last name to the same
+    // on-screen bounds.
     let mut last = None;
-    for frame in 1..=40u32 {
-        let input = egui::RawInput {
-            screen_rect: Some(screen),
-            time: Some(f64::from(frame) * 0.05),
-            events: vec![
-                egui::Event::PointerMoved(egui::pos2(160.0, 240.0)),
-                egui::Event::MouseWheel {
-                    unit: egui::MouseWheelUnit::Line,
-                    delta: egui::vec2(0.0, -3.0),
-                    modifiers: egui::Modifiers::NONE,
-                    phase: egui::TouchPhase::Move,
-                    source: egui::MouseWheelSource::Unknown,
-                },
-            ],
-            ..Default::default()
-        };
-        let mut pass = ctx.run_pass(input, |ctx| {
-            app.draw_channel_info_dialog(ctx);
-        });
-        pass.textures_delta.clear();
-        last = painted_text_rect(&pass, LAST_FOLLOWER);
+    for _frame in 1..=40u32 {
+        let events = vec![
+            egui::Event::PointerMoved(egui::pos2(204.0, 400.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, -3.0),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+            },
+        ];
+        let pass = run_channel_info_dock(&mut app, &ctx, 800.0, events);
+        last = clipped_text_rect(&pass, LAST_FOLLOWER)
+            .filter(|rect| rect.height() >= 5.0 && rect.top() >= 0.0 && rect.bottom() <= 800.0);
         if last.is_some() {
             break;
         }
     }
     let last = last.expect("the last follower name paints after scrolling");
     assert!(
-        last.top() >= 0.0 && last.bottom() <= 480.0,
-        "the last follower name paints at {:.1}..{:.1} vertically, outside the 480 height",
+        last.top() >= 0.0 && last.bottom() <= 800.0,
+        "the last follower name paints at {:.1}..{:.1} vertically, outside the 800 height",
         last.top(),
         last.bottom()
     );
 }
+
 
 /// The channel poll
 /// composer paints the question field, one field row
@@ -1174,7 +1133,6 @@ pub(super) fn channel_poll_composer_keeps_cancel_and_send_on_screen_at_twelve_op
     app.panels.channel_poll_for = Some(chat_id);
     app.panels.channel_poll_question = "Lunch?".to_owned();
     app.panels.channel_poll_options = (1..=12).map(|n| format!("Option {n:02}")).collect();
-    app.settings.motion = crate::motion::MotionSetting::Off;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {

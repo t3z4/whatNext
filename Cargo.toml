@@ -12,13 +12,12 @@ members = [
     "crates/store",
     "crates/ui-kit",
     "crates/app",
-    "crates/features/export-chat",
     "crates/features/stickers",
 ]
 
 [workspace.package]
 edition = "2021"
-version = "0.4.2"
+version = "0.4.3"
 rust-version = "1.85"
 license = "MIT"
 authors = ["t3z4"]

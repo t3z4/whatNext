@@ -57,7 +57,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.last_seen",
                 t,
                 &crate::i18n::t("privacy.last_seen"),
@@ -69,7 +68,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.profile_photo",
                 t,
                 &crate::i18n::t("privacy.profile_photo"),
@@ -81,7 +79,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.about_row",
                 t,
                 &crate::i18n::t("privacy.about_row"),
@@ -93,7 +90,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.status_privacy",
                 t,
                 &crate::i18n::t("privacy.status_row"),
@@ -106,7 +102,6 @@ impl App {
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.read_receipts",
                 t,
                 &crate::i18n::t("privacy.read_receipts"),
@@ -117,7 +112,6 @@ impl App {
                 self.set_read_receipts(v);
             }
         });
-        ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("privacy.disappearing_group"));
         settings_card(ui, t, |ui| {
             let timer_value =
@@ -125,7 +119,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.default_timer",
                 t,
                 &crate::i18n::t("privacy.default_timer"),
@@ -134,13 +127,11 @@ impl App {
                 open = Some("timer");
             }
         });
-        ui.add_space(SP_4);
         let mut open_blocked = false;
         settings_card(ui, t, |ui| {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.groups",
                 t,
                 &crate::i18n::t("privacy.groups_row"),
@@ -152,7 +143,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.call_adds",
                 t,
                 &crate::i18n::t("privacy.calls_row"),
@@ -170,7 +160,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.blocked",
                 t,
                 &crate::i18n::t("privacy.blocked"),
@@ -182,7 +171,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "privacy.app_lock",
                 t,
                 &crate::i18n::t("privacy.app_lock"),
@@ -191,7 +179,6 @@ impl App {
                 open = Some("app_lock");
             }
         });
-        ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("privacy.advanced_group"));
         settings_card(ui, t, |ui| {
             self.disable_link_previews_row(ui, t);
@@ -301,7 +288,6 @@ impl App {
         paint_highlight(
             ui,
             &mut self.settings.settings_highlight,
-            self.settings.motion,
             id,
             rect,
             t,
@@ -349,7 +335,7 @@ impl App {
             {
                 back = true;
             }
-            ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_TITLE)));
+            ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_HEADING)));
         });
         ui.add_space(SP_4);
         back
@@ -595,7 +581,6 @@ impl App {
         paint_highlight(
             ui,
             &mut self.settings.settings_highlight,
-            self.settings.motion,
             "privacy.lock_code",
             scoped.response.rect,
             t,
@@ -663,7 +648,6 @@ impl App {
         paint_highlight(
             ui,
             &mut self.settings.settings_highlight,
-            self.settings.motion,
             "privacy.status_privacy",
             scoped.response.rect,
             t,
@@ -751,7 +735,6 @@ impl App {
                 switch_row_hl(
                     ui,
                     &mut self.settings.settings_highlight,
-                    self.settings.motion,
                     "privacy.app_lock",
                     t,
                     &crate::i18n::t("privacy.app_lock"),

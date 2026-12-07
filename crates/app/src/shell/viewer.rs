@@ -1,24 +1,10 @@
+use super::viewer_helpers::{
+    video_clock, video_size, viewer_backdrop, viewer_icon_button, VIEWER_TEXT,
+    VIEWER_TEXT_SECONDARY,
+};
 use crate::state::App;
 use crate::theme::rgb;
 use eframe::egui::{self};
-
-/// The media viewer's stage palette: the viewer is a
-/// fixed dark stage in both themes (the WhatsApp viewer
-/// convention), so its greys do not come from the theme
-/// tokens; they are named once here instead of scattered as
-/// literals across the paint code.
-fn viewer_backdrop() -> egui::Color32 {
-    egui::Color32::from_rgba_unmultiplied(8, 10, 12, 242)
-}
-
-/// Primary text on the viewer stage.
-pub(crate) const VIEWER_TEXT: egui::Color32 = egui::Color32::from_rgb(234, 238, 241);
-
-/// Secondary text on the viewer stage.
-pub(crate) const VIEWER_TEXT_SECONDARY: egui::Color32 = egui::Color32::from_rgb(200, 208, 214);
-
-/// Faint text on the viewer stage.
-pub(crate) const VIEWER_TEXT_FAINT: egui::Color32 = egui::Color32::from_rgb(160, 170, 178);
 
 impl App {
     /// Full-screen photo viewer. Regular photos open freely; a
@@ -38,7 +24,6 @@ impl App {
             root.ctx(),
             "photo_viewer",
             self.media.viewing_photo.is_some(),
-            self.settings.motion,
         ) else {
             return;
         };
@@ -71,7 +56,7 @@ impl App {
         let now = root.ctx().input(|i| i.time);
         let reveal_p =
             crate::motion::Anim::drive(&mut self.shell.anim.viewer_reveal, root.ctx(), now);
-        let (caption, view_once, is_photo, video_secs, sender_name, day_label, time_label) = self
+        let (caption, view_once, is_photo, video_secs, sender_name, day_label, time_label, starred) = self
             .conversation
             .conversation
             .iter()
@@ -98,6 +83,7 @@ impl App {
                     sender_name,
                     m.day.clone(),
                     m.time.clone(),
+                    m.starred,
                 )
             })
             .unwrap_or_default();
@@ -173,17 +159,6 @@ impl App {
         if tile == crate::media::PhotoTile::Demo && self.media.photo_texture.is_none() {
             self.media.photo_texture = Some(crate::media::demo_photo(root.ctx()));
         }
-        let header = if is_photo {
-            if view_once {
-                crate::i18n::t("viewer.view_once")
-            } else {
-                crate::i18n::t("viewer.photo")
-            }
-        } else if view_once {
-            crate::i18n::t("viewer.view_once_video")
-        } else {
-            crate::i18n::t("viewer.video")
-        };
         let screen_rect = root.ctx().content_rect();
         let mut close = !exiting && root.ctx().input(|i| i.key_pressed(egui::Key::Escape));
         // Keyboard navigation rides the same focus the Escape
@@ -191,6 +166,15 @@ impl App {
         // arrow keys step through the conversation's media.
         let mut nav_to: Option<u64> = None;
         let mut download_clicked = false;
+        let mut star_clicked = false;
+        let mut forward_clicked = false;
+        let mut info_clicked = false;
+        let mut delete_clicked = false;
+        // The overflow menu's open state rides the frame's temp
+        // data, like the viewer's other cross-frame state.
+        let overflow_id = egui::Id::unique("viewer_overflow_open");
+        let mut overflow_open: bool =
+            root.ctx().data(|d| d.get_temp(overflow_id)).unwrap_or(false);
         if open_now {
             if root.ctx().input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
                 nav_to = prev_id.or(nav_to);
@@ -253,7 +237,7 @@ impl App {
                             // view, recorded for the close path.
                             self.media.view_once_shown = Some(id);
                         }
-                        let max_w = (rect.width() - 120.0).min(620.0);
+                        let max_w = (rect.width() - 48.0).max(80.0);
                         let scale = crate::motion::MODAL_SCALE
                             + (1.0 - crate::motion::MODAL_SCALE) * photo_a;
                         // Fit the texture's real aspect inside
@@ -266,14 +250,14 @@ impl App {
                         } else {
                             1.0
                         };
-                        let max_h = (rect.height() - 180.0).max(80.0);
+                        let max_h = (rect.height() - 150.0).max(80.0);
                         let mut size = egui::Vec2::new(max_w, max_w / aspect);
                         if size.y > max_h {
                             size = egui::Vec2::new(max_h * aspect, max_h);
                         }
                         size *= scale;
                         let img_rect = egui::Rect::from_center_size(
-                            egui::Pos2::new(rect.center().x, rect.center().y - 24.0),
+                            egui::Pos2::new(rect.center().x, rect.center().y + 16.0),
                             size,
                         );
                         photo_bottom = Some(img_rect.bottom());
@@ -320,7 +304,7 @@ impl App {
                         egui::Color32::from_rgb(230, 235, 240),
                         egui::Color32::from_rgb(38, 42, 46),
                         rgb(t.tick_read),
-                        (rect.width() - 120.0).clamp(80.0, 620.0),
+                        (rect.width() - 120.0).clamp(80.0, 860.0),
                     );
                     ui.painter().galley(
                         egui::Pos2::new(rect.center().x - galley.size().x / 2.0, cap_y),
@@ -329,25 +313,23 @@ impl App {
                     );
                     ui.set_opacity(view_p);
                 }
-                ui.painter().text(
-                    egui::Pos2::new(rect.center().x, rect.top() + 18.0),
-                    egui::Align2::CENTER_TOP,
-                    header,
-                    egui::FontId::proportional(12.0),
-                    VIEWER_TEXT_FAINT,
-                );
-                // The metadata row: who sent this, and when, in
-                // the stage's secondary voice, under the kind
-                // header. The size joins when the session holds
-                // the bytes (see size_label); the media kinds
-                // carry no file name, so none is shown.
+                // Top bar, the native anatomy: the sender and
+                // the date on the LEFT, the actions on the RIGHT,
+                // over the black stage. There is no centred kind
+                // header, no filmstrip and no bottom chrome row,
+                // and closing is the bar's close icon (or Escape),
+                // never a Close pill.
                 if !exiting {
-                    let mut meta_parts = vec![sender_name.clone()];
+                    let bar = egui::Rect::from_min_size(
+                        rect.min,
+                        egui::Vec2::new(rect.width(), 64.0),
+                    );
                     let when = if day_label.is_empty() {
                         time_label.clone()
                     } else {
                         format!("{} {time_label}", crate::live::day_label_display(&day_label))
                     };
+                    let mut meta_parts: Vec<String> = Vec::new();
                     if !when.trim().is_empty() {
                         meta_parts.push(when);
                     }
@@ -355,212 +337,200 @@ impl App {
                         meta_parts.push(size.clone());
                     }
                     ui.painter().text(
-                        egui::Pos2::new(rect.center().x, rect.top() + 38.0),
-                        egui::Align2::CENTER_TOP,
-                        meta_parts.join("  ·  "),
-                        egui::FontId::proportional(12.0),
-                        VIEWER_TEXT_SECONDARY,
+                        egui::Pos2::new(bar.left() + 20.0, bar.top() + 12.0),
+                        egui::Align2::LEFT_TOP,
+                        sender_name.clone(),
+                        egui::FontId::proportional(15.0),
+                        VIEWER_TEXT,
                     );
-                }
-                // Filmstrip: one thumbnail per media item in
-                // the conversation, windowed around the current
-                // position, each thumb a click target that steps
-                // the viewer to it. The current thumb rides at
-                // full strength with an accent bar under it; the
-                // rest are dimmed, so the position reads without
-                // a frame stroke (section 8: tone, not lines).
-                if !exiting && media_ids.len() > 1 {
-                    const THUMB: f32 = 40.0;
-                    const THUMB_GAP: f32 = 6.0;
-                    let idx = media_index.unwrap_or(0);
-                    let visible = media_ids.len().min(11);
-                    let start = idx.saturating_sub(visible / 2).min(media_ids.len() - visible);
-                    let strip_w = visible as f32 * THUMB + (visible - 1) as f32 * THUMB_GAP;
-                    let mut x = rect.center().x - strip_w / 2.0;
-                    let strip_y = rect.bottom() - 108.0;
-                    for (off, mid) in media_ids.iter().skip(start).take(visible).enumerate() {
-                        let thumb_rect = egui::Rect::from_min_size(
-                            egui::Pos2::new(x, strip_y),
-                            egui::Vec2::splat(THUMB),
+                    if !meta_parts.is_empty() {
+                        ui.painter().text(
+                            egui::Pos2::new(bar.left() + 20.0, bar.top() + 36.0),
+                            egui::Align2::LEFT_TOP,
+                            meta_parts.join("  \u{00b7}  "),
+                            egui::FontId::proportional(12.0),
+                            VIEWER_TEXT_SECONDARY,
                         );
-                        x += THUMB + THUMB_GAP;
-                        let current = start + off == idx;
-                        // The best pixels already on hand for
-                        // this item: its decoded texture, its
-                        // wire thumbnail or poster, or the demo
-                        // fixture in demo mode. Nothing is
-                        // fetched for the strip's sake.
-                        let tex_id = self
-                            .media
-                            .textures
-                            .get(mid)
-                            .or_else(|| self.media.photo_thumb_textures.get(mid))
-                            .or_else(|| self.media.video_textures.get(mid))
-                            .map(|h| h.id())
-                            .or_else(|| {
-                                if self.photo_tile(*mid) == crate::media::PhotoTile::Demo {
-                                    self.media.photo_texture.as_ref().map(|h| h.id())
-                                } else {
-                                    None
-                                }
-                            });
+                    }
+                    // The right-hand action set, laid out from the
+                    // bar's right edge: close, overflow, download,
+                    // forward, star. View-once media offers none of
+                    // star / forward / download (it is viewed once,
+                    // in place, and never kept or relayed; the
+                    // actions refuse as a backstop too).
+                    let mut bx = bar.right() - 12.0;
+                    let mut slot = || {
+                        bx -= 40.0;
+                        egui::Rect::from_min_size(
+                            egui::Pos2::new(bx, bar.top() + 12.0),
+                            egui::Vec2::splat(40.0),
+                        )
+                    };
+                    let close_rect = slot();
+                    if viewer_icon_button(
+                        ui,
+                        close_rect,
+                        crate::icons::Icon::Cancel,
+                        &crate::i18n::t("common.close"),
+                        false,
+                    ) {
+                        close = true;
+                    }
+                    let overflow_rect = slot();
+                    if viewer_icon_button(
+                        ui,
+                        overflow_rect,
+                        crate::icons::Icon::MoreVert,
+                        &crate::i18n::t("conversation.more_options"),
+                        overflow_open,
+                    ) {
+                        overflow_open = !overflow_open;
+                    }
+                    if !view_once {
+                        let dl_rect = slot();
+                        if viewer_icon_button(
+                            ui,
+                            dl_rect,
+                            crate::icons::Icon::Download,
+                            &crate::i18n::t("viewer.download"),
+                            false,
+                        ) {
+                            download_clicked = true;
+                        }
+                        let fwd_rect = slot();
+                        if viewer_icon_button(
+                            ui,
+                            fwd_rect,
+                            crate::icons::Icon::Forward,
+                            &crate::i18n::t("menu.forward"),
+                            false,
+                        ) {
+                            forward_clicked = true;
+                        }
+                        let star_rect = slot();
+                        if viewer_icon_button(
+                            ui,
+                            star_rect,
+                            crate::icons::Icon::Star,
+                            &crate::i18n::t(if starred { "menu.unstar" } else { "menu.star" }),
+                            starred,
+                        ) {
+                            star_clicked = true;
+                        }
+                    }
+                    // The overflow menu: the viewer's remaining
+                    // real per-message actions (message info and
+                    // delete for me, both owned by the same menu
+                    // code as the bubble's context menu). Choosing
+                    // one closes the viewer onto that surface.
+                    if overflow_open {
+                        let menu_w = 208.0;
+                        let menu_rect = egui::Rect::from_min_size(
+                            egui::Pos2::new(bar.right() - 12.0 - menu_w, bar.bottom() + 4.0),
+                            egui::Vec2::new(menu_w, 84.0),
+                        );
                         ui.painter().rect_filled(
-                            thumb_rect,
+                            menu_rect,
                             egui::CornerRadius::same(crate::theme::RADIUS_MICRO),
                             egui::Color32::from_rgb(38, 42, 46),
                         );
-                        if let Some(tex) = tex_id {
-                            let tint = if current {
-                                egui::Color32::WHITE
-                            } else {
-                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 150)
-                            };
-                            ui.painter().image(
-                                tex,
-                                thumb_rect,
-                                egui::Rect::from_min_max(
-                                    egui::Pos2::new(0.0, 0.0),
-                                    egui::Pos2::new(1.0, 1.0),
-                                ),
-                                tint,
+                        let info_label = crate::i18n::t("menu.message_info");
+                        let delete_label = crate::i18n::t("menu.delete_for_me");
+                        let rows: [(&str, u8); 2] = [(&info_label, 0), (&delete_label, 1)];
+                        for (label, which) in rows {
+                            let row = egui::Rect::from_min_size(
+                                egui::Pos2::new(menu_rect.left(), menu_rect.top() + f32::from(which) * 42.0),
+                                egui::Vec2::new(menu_w, 42.0),
                             );
-                        }
-                        if current {
-                            ui.painter().rect_filled(
-                                egui::Rect::from_min_size(
-                                    egui::Pos2::new(thumb_rect.left(), thumb_rect.bottom() + 4.0),
-                                    egui::Vec2::new(THUMB, 3.0),
-                                ),
-                                egui::CornerRadius::same(2),
-                                rgb(t.accent),
-                            );
-                        }
-                        let resp = ui
-                            .interact(
-                                thumb_rect,
-                                egui::Id::unique(("viewer_thumb", *mid)),
+                            let resp = ui.interact(
+                                row,
+                                egui::Id::unique(("viewer_overflow_row", which)),
                                 egui::Sense::click(),
-                            )
-                            .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        if resp.clicked() && !current {
-                            nav_to = Some(*mid);
+                            );
+                            if resp.hovered() {
+                                ui.painter().rect_filled(
+                                    row,
+                                    egui::CornerRadius::same(crate::theme::RADIUS_MICRO),
+                                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 14),
+                                );
+                            }
+                            ui.painter().text(
+                                egui::Pos2::new(row.left() + 14.0, row.center().y),
+                                egui::Align2::LEFT_CENTER,
+                                label,
+                                egui::FontId::proportional(13.0),
+                                VIEWER_TEXT,
+                            );
+                            if resp.clicked() {
+                                overflow_open = false;
+                                if which == 0 {
+                                    info_clicked = true;
+                                } else {
+                                    delete_clicked = true;
+                                }
+                            }
                         }
                     }
-                }
-                // Chrome row (bottom centre): the shared button
-                // components, hosted in child Uis at absolute
-                // rects because the stage paints in absolute
-                // coordinates. Previous and next are the shared
-                // icon button (absent at the ends of the media
-                // list, never painted dead), download is the
-                // shared icon button over download_media (absent
-                // for view-once media, which is never saved), and
-                // Close is the shared Primary button.
-                if !exiting {
-                    let row_y = rect.bottom() - 64.0;
-                    // The Close button's own width is its label
-                    // plus the component's padding (14 per side,
-                    // see widgets::button), so its slot is sized
-                    // to the component instead of cropping it.
-                    let close_label = crate::i18n::t("common.close");
-                    let close_w = ui.ctx().fonts_mut(|f| {
-                        f.layout_no_wrap(
-                            close_label.clone(),
-                            crate::theme::medium(12.0),
-                            egui::Color32::WHITE,
-                        )
-                        .size()
-                        .x
-                    }) + 28.0;
-                    // The row centres on the segments actually
-                    // present (prev/next/download come and go
-                    // with position and kind), 8 px apart.
-                    let mut widths: Vec<f32> = Vec::new();
-                    if prev_id.is_some() {
-                        widths.push(36.0);
-                    }
-                    if !view_once {
-                        widths.push(36.0);
-                    }
-                    widths.push(close_w);
-                    if next_id.is_some() {
-                        widths.push(36.0);
-                    }
-                    let total_w = widths.iter().sum::<f32>() + 8.0 * (widths.len() - 1) as f32;
-                    let mut slot_x = rect.center().x - total_w / 2.0;
-                    let slot = |ui: &mut egui::Ui, x: f32, w: f32| {
-                        ui.new_child(
-                            egui::UiBuilder::new()
-                                .max_rect(egui::Rect::from_min_size(
-                                    egui::Pos2::new(x, row_y),
-                                    egui::Vec2::new(w, 40.0),
-                                ))
-                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                        )
-                    };
-                    if prev_id.is_some() {
-                        let mut s = slot(ui, slot_x, 36.0);
-                        if crate::widgets::icon_button(
-                            &mut s,
-                            t,
+                    // Side navigation: the previous and next media
+                    // items ride the stage's side edges, as in the
+                    // native viewer; each arrow exists only when
+                    // its target does, and the arrow keys above
+                    // step the same way.
+                    if let Some(pid) = prev_id {
+                        let r = egui::Rect::from_center_size(
+                            egui::Pos2::new(rect.left() + 36.0, rect.center().y),
+                            egui::Vec2::splat(40.0),
+                        );
+                        if viewer_icon_button(
+                            ui,
+                            r,
                             crate::icons::Icon::ChevronLeft,
-                            36.0,
                             &crate::i18n::t("viewer.previous"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            nav_to = prev_id;
-                        }
-                        slot_x += 44.0;
-                    }
-                    if !view_once {
-                        let mut s = slot(ui, slot_x, 36.0);
-                        if crate::widgets::icon_button(
-                            &mut s,
-                            t,
-                            crate::icons::Icon::Download,
-                            36.0,
-                            &crate::i18n::t("viewer.download"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            download_clicked = true;
-                        }
-                        slot_x += 44.0;
-                    }
-                    {
-                        let mut s = slot(ui, slot_x, close_w);
-                        if crate::widgets::button(
-                            &mut s,
-                            t,
-                            &close_label,
-                            crate::widgets::Btn::Primary,
-                        )
-                        .clicked()
-                        {
-                            close = true;
+                            false,
+                        ) {
+                            nav_to = Some(pid);
                         }
                     }
-                    slot_x += close_w + 8.0;
-                    if next_id.is_some() {
-                        let mut s = slot(ui, slot_x, 36.0);
-                        if crate::widgets::icon_button(
-                            &mut s,
-                            t,
+                    if let Some(nid) = next_id {
+                        let r = egui::Rect::from_center_size(
+                            egui::Pos2::new(rect.right() - 36.0, rect.center().y),
+                            egui::Vec2::splat(40.0),
+                        );
+                        if viewer_icon_button(
+                            ui,
+                            r,
                             crate::icons::Icon::ChevronRight,
-                            36.0,
                             &crate::i18n::t("viewer.next"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            nav_to = next_id;
+                            false,
+                        ) {
+                            nav_to = Some(nid);
                         }
                     }
                 }
             });
+        root.ctx().data_mut(|d| d.insert_temp(overflow_id, overflow_open && !exiting));
+        if star_clicked && !exiting {
+            // The real star path, the same one the message menu
+            // owns: local state, archive flag and the backend
+            // StarMessage command in live mode.
+            self.toggle_star_message(id);
+        }
+        if forward_clicked && !exiting {
+            // The real forward path: the shared target picker,
+            // opened over the conversation once the viewer has
+            // closed onto it (the picker's own funnel forwards
+            // exactly once per chosen target).
+            self.close_photo_viewer(id, view_once);
+            self.conversation.forward_from = Some(id);
+        }
+        if info_clicked && !exiting {
+            self.close_photo_viewer(id, view_once);
+            self.open_message_info(id);
+        }
+        if delete_clicked && !exiting {
+            self.close_photo_viewer(id, view_once);
+            self.delete_for_me(id);
+        }
         if download_clicked && !exiting {
             // The same save-to-device path the bubble's context
             // menu owns: it fetches through the backend and
@@ -736,7 +706,7 @@ impl App {
             .map(|f| f.width as f32 / f.height.max(1) as f32)
             .filter(|a| a.is_finite() && *a > 0.05);
         let aspect = frame_aspect.or(thumb_aspect).unwrap_or(600.0 / 400.0);
-        let max_w = (rect.width() - 120.0).min(620.0);
+        let max_w = (rect.width() - 48.0).max(80.0);
         let mut frame_rect = egui::Rect::from_center_size(
             egui::Pos2::new(rect.center().x, rect.center().y - 24.0),
             egui::Vec2::new(max_w, max_w / aspect),
@@ -836,8 +806,7 @@ impl App {
             // seek bar with real positions under it.
             let disc = egui::Rect::from_center_size(frame_rect.center(), egui::Vec2::splat(56.0));
             let resp = ui
-                .interact(disc, egui::Id::unique("video_toggle"), egui::Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                .interact(disc, egui::Id::unique("video_toggle"), egui::Sense::click());
             painter.circle_filled(frame_rect.center(), 28.0, rgb(t.accent));
             crate::icons::draw(
                 &painter,
@@ -875,8 +844,7 @@ impl App {
                     bar.expand2(egui::Vec2::new(0.0, 6.0)),
                     egui::Id::unique("video_seek"),
                     egui::Sense::click_and_drag(),
-                )
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                );
             if !exiting && (bar_resp.clicked() || bar_resp.dragged()) {
                 if let Some(pos) = bar_resp.interact_pointer_pos() {
                     let frac = ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0);
@@ -926,8 +894,7 @@ impl App {
                     );
                     // Clicking the tile retries the fetch.
                     let resp = ui
-                        .interact(frame_rect, egui::Id::unique("video_retry"), egui::Sense::click())
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        .interact(frame_rect, egui::Id::unique("video_retry"), egui::Sense::click());
                     if resp.clicked() && !exiting {
                         retry_clicked = true;
                     }
@@ -973,27 +940,5 @@ impl App {
             );
         }
         (content_a, retry_clicked)
-    }
-}
-
-/// A playback clock reading: `m:ss` under an hour, `h:mm:ss`
-/// above it. Pure formatting for the viewer's transport line.
-fn video_clock(secs: f64) -> String {
-    let total = secs.max(0.0) as u64;
-    if total >= 3600 {
-        format!("{}:{:02}:{:02}", total / 3600, (total % 3600) / 60, total % 60)
-    } else {
-        format!("{}:{:02}", total / 60, total % 60)
-    }
-}
-
-/// A byte count in the viewer's facts line.
-pub(crate) fn video_size(bytes: u64) -> String {
-    if bytes >= 1024 * 1024 {
-        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
-    } else if bytes >= 1024 {
-        format!("{} KB", bytes / 1024)
-    } else {
-        format!("{bytes} B")
     }
 }

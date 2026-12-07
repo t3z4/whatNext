@@ -2738,24 +2738,20 @@ impl App {
         let t = self.shell.tokens;
         let mut close = false;
         let mut invite: Option<String> = None;
+        close |= crate::widgets::dialog_dismissed(ctx, "call_invite", t);
         egui::Window::new(crate::i18n::t("call.add_people"))
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .fixed_size(Vec2::new(320.0, 380.0))
-            .frame(crate::theme::popup_frame(t))
+            .fixed_size(Vec2::new(crate::widgets::dialog_content_width(ctx) + 48.0, 428.0))
+            .frame(crate::widgets::dialog_frame(t))
             .show(ctx, |ui| {
-                // Title row in the converged modal anatomy:
-                // title at the body step, shared icon close at
-                // the right edge, replacing the old text Close
-                // button at the dialog's foot.
+                ui.set_width(crate::widgets::dialog_content_width(ctx));
+                // Title row: the dialog title step, shared
+                // icon close at the right edge.
                 ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(crate::i18n::t("call.add_people"))
-                            .font(crate::theme::semibold(15.0))
-                            .color(rgb(t.text_primary)),
-                    );
+                    crate::widgets::dialog_title(ui, &crate::i18n::t("call.add_people"));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if crate::widgets::icon_button(
                             ui,
@@ -3413,18 +3409,20 @@ mod tests {
         // sections' natural height, nothing scrolls, and
         // the card paints where the bounded layout puts
         // it (positions pinned from a measurement of the
-        // fixed layout).
+        // fixed layout; the WDS heading size behind the
+        // reaction row puts the discs 2 px lower than the
+        // pre-wave measurement).
         let (max_bottom, discs, _text_bottom) = paint_group_call(1440.0, 900.0);
         assert!(max_bottom <= 900.0);
         assert_eq!(
             discs,
             vec![
-                (591.0, 576.0),
-                (677.0, 576.0),
-                (763.0, 576.0),
-                (849.0, 576.0),
-                (634.0, 665.0),
-                (806.0, 665.0),
+                (591.0, 578.0),
+                (677.0, 578.0),
+                (763.0, 578.0),
+                (849.0, 578.0),
+                (634.0, 667.0),
+                (806.0, 667.0),
             ],
             "the desktop card follows the compact section spacing"
         );

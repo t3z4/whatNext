@@ -80,72 +80,6 @@ impl ChannelFindFilter {
     }
 }
 
-/// The global media hub's session state: the cross-chat
-/// Media overlay the rail's gallery entry opens. It is a
-/// session, not a screen: the overlay floats over whatever
-/// screen raised it and closes back to it.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct MediaHubState {
-    /// The overlay is open.
-    pub open: bool,
-    /// The active tab (Media, Docs or Links).
-    pub section: GallerySection,
-    /// The header shows the search field instead of the tabs.
-    pub searching: bool,
-    /// The search query: matches sender names and captions.
-    pub query: String,
-    /// Selection mode: cells toggle a selection instead of
-    /// opening, and the bottom action bar shows.
-    pub selecting: bool,
-    /// The selected items, as (chat id, message id) pairs:
-    /// a selection spans chats by construction.
-    pub selected: Vec<(u64, u64)>,
-    /// Hub downloads in flight, as (chat id, message id)
-    /// pairs: message ids are only unique within a chat, so
-    /// the pair, never the bare id, decides whether a hub
-    /// download is already running.
-    pub downloads_in_flight: std::collections::HashSet<(u64, u64)>,
-    /// Chats whose archived history still has to be paged
-    /// into the mirror (live mode): opening the hub queues
-    /// every chat here instead of paging them all on the
-    /// UI thread before the first frame, and the draw
-    /// drains the queue a few chats per frame, so the
-    /// overlay answers input from its first frame on an
-    /// archive of any size and fills in progressively.
-    pub pending_pages: Vec<u64>,
-    /// The last derived section items, with the key they
-    /// were derived under: the aggregation scans every
-    /// message of every chat, so it is recomputed only
-    /// when the section, the search state or the archive's
-    /// shape (the fingerprint) changes, never per frame.
-    pub items_cache: Option<HubItemsCache>,
-}
-
-/// The media hub's derived-items cache entry: the section
-/// items of one derivation, plus the full key they were
-/// derived under (see [`MediaHubState::items_cache`]).
-#[derive(Debug, Clone)]
-pub(crate) struct HubItemsCache {
-    /// The section the items belong to.
-    pub section: GallerySection,
-    /// Whether the search state was active.
-    pub searching: bool,
-    /// The search query the items were filtered by.
-    pub query: String,
-    /// The archive's shape when the items were derived:
-    /// (chat count, total stored messages, open
-    /// conversation length, selected chat id). Any
-    /// message arriving, leaving or being paged in
-    /// changes a count and so re-derives; an in-place
-    /// edit that changes no count (a caption fix) is the
-    /// documented blind spot, and it heals on the next
-    /// count change or on reopen.
-    pub fingerprint: (usize, usize, usize, u64),
-    /// The items, as (chat id, message) pairs in the
-    /// hub's presentation order (newest first).
-    pub items: Vec<(u64, core::model::Message)>,
-}
-
 /// Panel state, partitioned out of the root `App` struct at
 /// modularization step 3b.
 pub(crate) struct PanelState {
@@ -157,6 +91,9 @@ pub(crate) struct PanelState {
     /// QA hook (--community-scroll <px>): the community home's
     /// initial vertical scroll offset.
     pub(crate) qa_community_scroll: f32,
+    /// QA hook (--new-chat-scroll <px>): the new-chat picker's
+    /// initial vertical scroll offset.
+    pub(crate) qa_new_chat_scroll: f32,
     /// Group state: member lists, modes and invite data reported by the backend, plus the join-by-link and create-group dialog state.
     pub(crate) groups: GroupsState,
     /// New-chat-by-number dialog state (see NewChatState).
@@ -252,10 +189,6 @@ pub(crate) struct PanelState {
     /// The profile dock's gallery section, when the dock is
     /// showing the gallery instead of the profile (section 25).
     pub(crate) gallery_section: Option<GallerySection>,
-    /// The global media hub overlay's session state (the
-    /// cross-chat Media hub the rail's gallery entry and the
-    /// per-chat gallery's "See media from all chats" row open).
-    pub(crate) media_hub: MediaHubState,
     /// The community the open chat was entered from (through its
     /// home), when it was: the conversation header offers a way
     /// back to that home while it is set and the open chat still
@@ -306,11 +239,11 @@ pub(crate) struct PanelState {
     /// The "New channel" form's inline error: local
     /// validation or a backend failure.
     pub(crate) channel_create_error: Option<String>,
-    /// The channel info dialog's edit form name field,
+    /// The channel info dock's edit form name field,
     /// seeded from the channel's metadata when the dialog
     /// opens for a chat (see `channel_edit_seeded_for`).
     pub(crate) channel_edit_name: String,
-    /// The channel info dialog's edit form description field.
+    /// The channel info dock's edit form description field.
     pub(crate) channel_edit_desc: String,
     /// The chat the edit form was last seeded for: a
     /// different chat re-seeds the form from its metadata.
@@ -321,7 +254,7 @@ pub(crate) struct PanelState {
     pub(crate) channel_edit_seed_name: String,
     /// The description the edit form was seeded with.
     pub(crate) channel_edit_seed_desc: String,
-    /// The channel info dialog's admin target field: the
+    /// The channel info dock's admin target field: the
     /// phone number or address the ownership transfer and
     /// admin demotion act on.
     pub(crate) channel_admin_target: String,
@@ -329,8 +262,6 @@ pub(crate) struct PanelState {
     /// backend (true) rather than local validation (false);
     /// only backend failures offer the error report actions.
     pub(crate) channel_create_error_reportable: bool,
-    /// The channel info panel is open for this chat id.
-    pub(crate) channel_info_for: Option<u64>,
     /// The channel poll composer's target chat id, while the
     /// composer is open (admins post polls from the channel
     /// conversation's attach menu).
@@ -590,10 +521,19 @@ pub(crate) struct StatusViewer {
     /// dispatch). Reset when the item changes or a retry is
     /// asked for.
     pub(crate) dispatched: Option<String>,
-    /// The viewers list of the shown own status is expanded
-    /// in the bottom bar (my runs only). Reset when the item
-    /// changes.
+    /// The viewers bottom sheet of the shown own status is
+    /// open (my runs only). Reset when the item changes.
     pub(crate) show_viewers: bool,
+    /// The egui clock second at which the shown item's
+    /// playback timer started, shifted forward by every
+    /// pause, so the segmented progress and the auto-advance
+    /// read one honest elapsed value. None until the first
+    /// frame of an item arms it; reset when the item changes.
+    pub(crate) started_at: Option<f64>,
+    /// The egui clock second at which the current hold on
+    /// the stage began, while a press-and-hold pauses the
+    /// timer. None while the timer runs.
+    pub(crate) held_since: Option<f64>,
 }
 
 /// A media file staged in the status composer: the picked

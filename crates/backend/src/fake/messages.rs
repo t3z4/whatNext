@@ -306,11 +306,11 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
         false,
     );
     event.kind = crate::LiveMessageKind::Event {
-        name: "Rooftop dinner".to_owned(),
-        description: "Bringing the city guide notes; booking is under my name.".to_owned(),
+        name: "Christmas dinner with the team".to_owned(),
+        description: "Booking is under my name, the place does a set holiday menu.".to_owned(),
         start_time: 1_700_086_400,
         end_time: 1_700_097_200,
-        location: "Skyline Rooftop, Harbor Avenue".to_owned(),
+        location: "Winter Market Hall, Main Street".to_owned(),
         join_link: String::new(),
         scheduled_call: false,
         extra_guests: true,
@@ -348,13 +348,13 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
         "fake-photo-1",
         FAKE_DM_JID,
         Some("Sarah Miller".to_owned()),
-        "The new living room setup",
+        "The tree is up, finally",
         1_700_000_250,
         false,
     );
     photo.kind = crate::LiveMessageKind::Media {
         media: crate::MediaKind::Photo,
-        caption: "The new living room setup".to_owned(),
+        caption: "The tree is up, finally".to_owned(),
         seconds: 0,
         size_bytes: 182_000,
     };
@@ -479,178 +479,174 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
     ]
 }
 
-/// The scripted messages of the two easter-egg DMs (Dexter
-/// Morgan and Lorne Malvo), part of the standard roster: a
-/// Miami Metro blood spatter analyst who spends his weekends
-/// on a boat, and a drifter who solves people's problems.
-/// Their threads run in late November 2026, so the summer's
-/// World Cup is behind them and Christmas 2026 is a few weeks
-/// ahead, like the rest of the demo world's present day.
+/// The scripted messages of the two friend DMs (Liam
+/// Walker and Ethan Brooks), part of the standard roster:
+/// two ordinary threads chatting through December, one
+/// about driving home for Christmas and one from a friend
+/// back in town for the holidays. Their threads run in
+/// early December 2026.
 #[must_use]
-pub fn scripted_easter_egg_messages() -> Vec<LiveMessage> {
+pub fn scripted_friend_messages() -> Vec<LiveMessage> {
     vec![
         LiveMessage::text(
-            "fake-dexter-1",
-            FAKE_DEXTER_JID,
-            Some("Dexter Morgan".to_owned()),
-            "The lab is quiet today. Three reports done before lunch, which never happens.",
-            1_795_788_000,
+            "fake-liam-1",
+            FAKE_LIAM_JID,
+            Some("Liam Walker".to_owned()),
+            "Last shift of the year is Friday. The shop is dead quiet already, \
+             half the team took their leave early.",
+            1_796_047_200,
             false,
         ),
         LiveMessage::text(
-            "fake-dexter-2",
-            FAKE_DEXTER_JID,
+            "fake-liam-2",
+            FAKE_LIAM_JID,
             None,
-            "Enjoy it while it lasts. Boat this weekend?",
-            1_795_788_300,
+            "Nice. When are you driving home for Christmas?",
+            1_796_047_500,
             true,
         ),
         LiveMessage::text(
-            "fake-dexter-3",
-            FAKE_DEXTER_JID,
-            Some("Dexter Morgan".to_owned()),
-            "Saturday, if the weather holds. Early start, back before the heat. \
-             The bay is empty at dawn, it is the best part of the week.",
-            1_795_788_900,
+            "fake-liam-3",
+            FAKE_LIAM_JID,
+            Some("Liam Walker".to_owned()),
+            "Saturday morning, early. Roads should be empty, and it finally \
+             stopped raining.",
+            1_796_048_100,
             false,
         ),
         LiveMessage::text(
-            "fake-dexter-4",
-            FAKE_DEXTER_JID,
-            Some("Dexter Morgan".to_owned()),
-            "Took her out at first light. Flat water all the way past the causeway.",
-            1_795_957_200,
+            "fake-liam-4",
+            FAKE_LIAM_JID,
+            Some("Liam Walker".to_owned()),
+            "Took the boat out at first light before my shift. Flat water, \
+             nobody else out. Best part of the week.",
+            1_796_216_400,
             false,
         ),
         LiveMessage::text(
-            "fake-dexter-5",
-            FAKE_DEXTER_JID,
+            "fake-liam-5",
+            FAKE_LIAM_JID,
             None,
-            "Jealous. We are still arguing about Christmas plans here.",
-            1_795_957_500,
+            "Jealous. It has rained here every day this week.",
+            1_796_216_700,
             true,
         ),
         LiveMessage::text(
-            "fake-dexter-6",
-            FAKE_DEXTER_JID,
-            Some("Dexter Morgan".to_owned()),
-            "Debra has decided we are doing a tree this year. A real one. \
-             She has already bought lights.",
-            1_795_958_100,
+            "fake-liam-6",
+            FAKE_LIAM_JID,
+            Some("Liam Walker".to_owned()),
+            "Mum has already asked three times if I am bringing the dog. \
+             Of course I am bringing the dog.",
+            1_796_217_300,
             false,
         ),
         LiveMessage::text(
-            "fake-dexter-7",
-            FAKE_DEXTER_JID,
-            Some("Dexter Morgan".to_owned()),
-            "Christmas is twenty-six days out and she is treating it like an operation.",
-            1_795_958_400,
+            "fake-liam-7",
+            FAKE_LIAM_JID,
+            Some("Liam Walker".to_owned()),
+            "She is treating Christmas like a military operation. There is a spreadsheet.",
+            1_796_217_600,
             false,
         ),
         LiveMessage::text(
-            "fake-dexter-8",
-            FAKE_DEXTER_JID,
+            "fake-liam-8",
+            FAKE_LIAM_JID,
             None,
-            "Miami survived the World Cup summer, it can survive Debra's Christmas operation.",
-            1_796_002_800,
+            "A spreadsheet Christmas. Respect.",
+            1_796_262_000,
             true,
         ),
         LiveMessage::text(
-            "fake-dexter-9",
-            FAKE_DEXTER_JID,
-            Some("Dexter Morgan".to_owned()),
-            "The summer was something. Half the lab volunteered at the stadium \
-             events just for the overtime. The city is only now back to normal.",
-            1_796_006_400,
+            "fake-liam-9",
+            FAKE_LIAM_JID,
+            Some("Liam Walker".to_owned()),
+            "btw sending this from whatNext on the laptop, that new client. \
+             Actually fast, my old one used to take forever to open",
+            1_796_265_600,
             false,
         ),
         LiveMessage::text(
-            "fake-dexter-10",
-            FAKE_DEXTER_JID,
-            Some("Dexter Morgan".to_owned()),
-            "If your Christmas plans fall through, there is a seat on the boat \
-             on the 26th. Sunrise, no tinsel.",
-            1_796_007_000,
+            "fake-liam-10",
+            FAKE_LIAM_JID,
+            Some("Liam Walker".to_owned()),
+            "If your Christmas plans fall through, there is always a seat \
+             at our table on the 25th",
+            1_796_266_200,
             false,
         ),
         LiveMessage::text(
-            "fake-malvo-1",
-            FAKE_MALVO_JID,
-            Some("Lorne Malvo".to_owned()),
-            "We met at the rental counter last month. You said to reach out if I \
-             was ever back in town. I am back in town.",
-            1_795_705_200,
+            "fake-ethan-1",
+            FAKE_ETHAN_JID,
+            Some("Ethan Brooks".to_owned()),
+            "Hey stranger. Back in town for the holidays, crashing at my \
+             sister's till January.",
+            1_795_964_400,
             false,
         ),
         LiveMessage::text(
-            "fake-malvo-2",
-            FAKE_MALVO_JID,
+            "fake-ethan-2",
+            FAKE_ETHAN_JID,
             None,
-            "That was fast. How long are you staying?",
-            1_795_705_500,
+            "No way, since when? Thought you were staying up north this year.",
+            1_795_964_700,
             true,
         ),
         LiveMessage::text(
-            "fake-malvo-3",
-            FAKE_MALVO_JID,
-            Some("Lorne Malvo".to_owned()),
-            "Depends on the work. A man here has a problem with his brother-in-law \
-             and a boat they co-own. People sign papers when things are good and \
-             read them when things are bad.",
-            1_795_706_100,
+            "fake-ethan-3",
+            FAKE_ETHAN_JID,
+            Some("Ethan Brooks".to_owned()),
+            "Landed yesterday. The airport was chaos, everyone's Christmas \
+             luggage got mixed up, took an hour to find my bag.",
+            1_795_965_300,
             false,
         ),
         LiveMessage::text(
-            "fake-malvo-4",
-            FAKE_MALVO_JID,
-            Some("Lorne Malvo".to_owned()),
-            "Settled the boat matter. Amazing how reasonable people get when you \
-             lay out every version of how a thing can end.",
-            1_795_881_600,
+            "fake-ethan-4",
+            FAKE_ETHAN_JID,
+            Some("Ethan Brooks".to_owned()),
+            "Still settling in. My sister's cat has claimed my suitcase as a bed.",
+            1_796_140_800,
             false,
         ),
         LiveMessage::text(
-            "fake-malvo-5",
-            FAKE_MALVO_JID,
+            "fake-ethan-5",
+            FAKE_ETHAN_JID,
             None,
-            "Remind me never to co-own anything.",
-            1_795_881_900,
+            "As is tradition.",
+            1_796_141_100,
             true,
         ),
         LiveMessage::text(
-            "fake-malvo-6",
-            FAKE_MALVO_JID,
-            Some("Lorne Malvo".to_owned()),
-            "A fellow I know ran a risk seminar in June, right when the World Cup \
-             crowds were passing through his town. Said half the country was \
-             watching soccer and the other half was pretending it always had.",
-            1_795_975_200,
+            "fake-ethan-6",
+            FAKE_ETHAN_JID,
+            Some("Ethan Brooks".to_owned()),
+            "Rain every single day since I got back. Forgot what December here is like.",
+            1_796_234_400,
             false,
         ),
         LiveMessage::text(
-            "fake-malvo-7",
-            FAKE_MALVO_JID,
+            "fake-ethan-7",
+            FAKE_ETHAN_JID,
             None,
-            "Are you around for Christmas, or does the work move you on?",
-            1_796_003_100,
+            "You are coming to the street barbecue on New Year's Eve though, right?",
+            1_796_262_300,
             true,
         ),
         LiveMessage::text(
-            "fake-malvo-8",
-            FAKE_MALVO_JID,
-            Some("Lorne Malvo".to_owned()),
-            "I will be wherever the next problem is. But I like Christmas. Lights \
-             on houses, people being kind on a schedule. If I am still here on \
-             the 25th, I will bring the pie.",
-            1_796_006_100,
+            "fake-ethan-8",
+            FAKE_ETHAN_JID,
+            Some("Ethan Brooks".to_owned()),
+            "Would not miss it. Still owe you a cards rematch from last summer.",
+            1_796_265_300,
             false,
         ),
         LiveMessage::text(
-            "fake-malvo-9",
-            FAKE_MALVO_JID,
-            Some("Lorne Malvo".to_owned()),
-            "That is a promise, by the way. I always keep the small ones.",
-            1_796_006_700,
+            "fake-ethan-9",
+            FAKE_ETHAN_JID,
+            Some("Ethan Brooks".to_owned()),
+            "Also, caved and bought the headphones in the holiday sale. \
+             Zero regrets so far",
+            1_796_265_900,
             false,
         ),
     ]
@@ -1387,11 +1383,11 @@ pub(crate) fn scripted_group_messages() -> Vec<LiveMessage> {
         false,
     );
     event.kind = crate::LiveMessageKind::Event {
-        name: "Sunday hike".to_owned(),
-        description: "Trailhead at the north gate; bring water.".to_owned(),
+        name: "New Year's Eve BBQ".to_owned(),
+        description: "Mike's backyard; bring a jacket, it is freezing out there.".to_owned(),
         start_time: 1_700_259_200,
         end_time: 1_700_280_000,
-        location: "North gate trailhead".to_owned(),
+        location: "Mike's backyard".to_owned(),
         join_link: String::new(),
         scheduled_call: false,
         extra_guests: false,
@@ -1887,7 +1883,7 @@ pub(super) fn emit_linked_script(
     for msg in scripted_messages() {
         events.emit(BackendEvent::MessageUpsert(msg));
     }
-    for msg in scripted_easter_egg_messages() {
+    for msg in scripted_friend_messages() {
         events.emit(BackendEvent::MessageUpsert(msg));
     }
     for msg in scripted_group_messages() {

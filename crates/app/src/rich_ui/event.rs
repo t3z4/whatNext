@@ -493,7 +493,7 @@ impl App {
                 ctx.data_mut(|d| d.insert_temp(egui::Id::unique(snap_key), snap));
             }
         }
-        let Some(menu_p) = crate::anim::popup_phase(ctx, phase_key, open, self.settings.motion)
+        let Some(menu_p) = crate::anim::popup_phase(ctx, phase_key, open)
         else {
             return;
         };
@@ -505,6 +505,12 @@ impl App {
         };
         let mut submit = false;
         let mut cancel = false;
+        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            cancel = true;
+        }
+        if crate::widgets::dialog_backdrop(ctx, area_key, self.shell.tokens, menu_p) && !exiting {
+            cancel = true;
+        }
         egui::Area::new(egui::Id::unique(area_key))
             .pivot(Align2::CENTER_CENTER)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -513,17 +519,17 @@ impl App {
                 if menu_p < 0.999 {
                     ui.set_opacity(menu_p);
                 }
-                show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
-                    ui.set_width(300.0);
-                    ui.label(
-                        RichText::new(crate::i18n::t(if edit {
+                show_popup(self.dialog_frame(), self.shell.tokens, ui, |ui| {
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
+                    crate::widgets::dialog_title(
+                        ui,
+                        &crate::i18n::t(if edit {
                             "event.edit_title"
                         } else {
                             "event.create_title"
-                        }))
-                        .size(15.0)
-                        .strong(),
+                        }),
                     );
+                    ui.add_space(SP_2);
                     let draft = if exiting {
                         exit_draft.as_mut()
                     } else if edit {
@@ -534,28 +540,15 @@ impl App {
                     if let Some(draft) = draft {
                         event_form_fields(ui, t, draft);
                     }
-                    ui.horizontal(|ui| {
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("common.cancel"),
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            cancel = true;
-                        }
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t(if edit { "event.save" } else { "event.create" }),
-                            crate::widgets::Btn::Primary,
-                        )
-                        .clicked()
-                        {
-                            submit = true;
-                        }
-                    });
+                    let (c, s) = crate::widgets::dialog_actions(
+                        ui,
+                        t,
+                        &crate::i18n::t("common.cancel"),
+                        &crate::i18n::t(if edit { "event.save" } else { "event.create" }),
+                        crate::widgets::Btn::Primary,
+                    );
+                    cancel |= c;
+                    submit |= s;
                 });
             });
         crate::anim::popup_transform(

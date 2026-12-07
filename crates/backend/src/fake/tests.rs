@@ -1457,9 +1457,10 @@ fn group_picture_set_and_remove_show_in_fetch_avatar() {
 fn meta_ai_bot_picture_flows_through_fetch_avatar() {
     // The bot is a server contact like any other: in the demo
     // world its JID answers the plain avatar fetch with the
-    // same fixture picture every other identity gets, so the
-    // app's avatar pipeline can carry the bot's picture to
-    // every surface exactly as it carries a contact's.
+    // same default-avatar picture every other identity gets,
+    // so the app's avatar pipeline can carry the bot's
+    // picture to every surface exactly as it carries a
+    // contact's.
     let ch = start(FakeBackend::demo());
     linked(&ch);
     ch.commands
@@ -1480,8 +1481,8 @@ fn meta_ai_bot_picture_flows_through_fetch_avatar() {
         BackendEvent::AvatarBytes { bytes, picture_id, .. } => {
             assert_eq!(
                 *bytes,
-                fixture_png(FAKE_META_AI_JID),
-                "the bot gets its own seeded picture"
+                default_avatar_png(FAKE_META_AI_JID),
+                "the bot gets its own seeded default avatar"
             );
             assert_eq!(picture_id.as_deref(), Some("fake-picture"));
         }

@@ -1,4 +1,4 @@
-//! The Appearance settings page: theme, interface, motion.
+//! The Appearance settings page: theme, interface.
 
 use super::*;
 
@@ -20,7 +20,6 @@ impl App {
             if nav_row(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "appearance.theme",
                 t,
                 &crate::i18n::t("appearance.theme"),
@@ -33,13 +32,9 @@ impl App {
             self.open_theme_dialog();
         }
         ui.add_space(SP_4);
-        // Font size and motion are one Interface group: two
-        // choice rows in a single card, each row the label
-        // column on the left and its segmented toggle on the
-        // shared right edge, a hairline between. They used to
-        // be separate groups whose control sat alone at the
-        // top of an otherwise empty card, which read as loose
-        // words rather than settings.
+        // Font size is the Interface group's choice row:
+        // the label column on the left and its segmented
+        // toggle on the shared right edge.
         group_label(ui, t, &crate::i18n::t("appearance.interface"));
         settings_card(ui, t, |ui| {
             let percents = [85_u32, 100, 115];
@@ -63,7 +58,6 @@ impl App {
             paint_highlight(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "appearance.font_size",
                 rect,
                 t,
@@ -77,45 +71,10 @@ impl App {
                 let _ = self.persist_settings();
             }
             divider(ui, t);
-            let settings = [
-                crate::motion::MotionSetting::Full,
-                crate::motion::MotionSetting::Reduced,
-                crate::motion::MotionSetting::Off,
-            ];
-            let labels: Vec<String> =
-                ["appearance.motion_full", "appearance.motion_reduced", "appearance.motion_off"]
-                    .iter()
-                    .map(|key| crate::i18n::t(key))
-                    .collect();
-            let options: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let selected = settings.iter().position(|s| *s == self.settings.motion).unwrap_or(0);
-            let (clicked, rect) = choice_row(
-                ui,
-                t,
-                &crate::i18n::t("appearance.motion"),
-                &crate::i18n::t("appearance.motion_caption"),
-                "appearance.motion",
-                &options,
-                selected,
-            );
-            paint_highlight(
-                ui,
-                &mut self.settings.settings_highlight,
-                self.settings.motion,
-                "appearance.motion",
-                rect,
-                t,
-            );
-            if let Some(i) = clicked {
-                self.settings.motion = settings[i];
-                let _ = self.persist_settings();
-            }
-            divider(ui, t);
             let mut doodle = self.settings.chat_doodle;
             switch_row_hl(
                 ui,
                 &mut self.settings.settings_highlight,
-                self.settings.motion,
                 "appearance.doodle",
                 t,
                 &crate::i18n::t("appearance.doodle"),
@@ -165,7 +124,6 @@ impl App {
             ctx,
             "theme_dialog",
             self.shell.theme_dialog_open,
-            self.settings.motion,
         ) else {
             return;
         };

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use core::model::{Message, MessageKind};
 
-use crate::state::{now_unix, App, Notice};
+use crate::state::{now_unix, App};
 
 /// The settings document's format stamp: every
 /// save from this build on writes it as `doc_version`, and its
@@ -299,9 +299,10 @@ impl App {
             self.session.blocked_chats =
                 blocked.iter().filter_map(serde_json::Value::as_u64).collect();
         }
-        if let Some(m) = v["motion"].as_str() {
-            self.settings.motion = crate::motion::MotionSetting::from_str_or_full(m);
-        }
+        // No "motion" read here: the Motion preference was
+        // removed in wave 0.6.0 (RIF-174); a stored key from
+        // older builds is ignored by the loader and scrubbed
+        // on the next save, like every retired key.
         // The stored language choice is the locale override.
         crate::i18n::note_settings_language(&v["language"]);
         if let Some(u) = v["update_last_check"].as_u64() {
@@ -444,7 +445,9 @@ impl App {
             // Omitting the field also scrubs
             // the legacy copy older builds wrote, on the next
             // save.
-            "motion": self.settings.motion.as_str(),
+            // No "motion" here: the preference was removed in
+            // wave 0.6.0 (RIF-174); omitting the key scrubs the
+            // stored copy older builds wrote, on the next save.
             "language": crate::i18n::language_override().map(|l| l.code()),
             // No "list_panel_width" here: the panel width is
             // fixed, so there is no split position to write;
@@ -462,7 +465,7 @@ impl App {
         })
     }
 
-    /// Polls all worker channels (exports, staged sends,
+    /// Polls all worker channels (staged sends,
     /// sticker previews). Called every frame from the shell.
     pub(crate) fn poll_workers(&mut self, ctx: &egui::Context) {
         // Link previews preference: the backend does the fetch,
@@ -499,59 +502,6 @@ impl App {
             }
         } else if self.session.live.is_none() && self.settings.link_previews_synced.is_some() {
             self.settings.link_previews_synced = None;
-        }
-        // Chat export: the worker wrote the file (or failed);
-        // the outcome is reported via the notice banner.
-        if let Some(rx) = &self.session.export_rx {
-            match rx.try_recv() {
-                Ok(Ok(path)) => {
-                    self.shell.notice =
-                        Some(Notice::info(format!("Chat exported to {}", path.display())));
-                    self.session.export_rx = None;
-                }
-                Ok(Err(e)) => {
-                    self.shell.notice = Some(Notice::error(format!("Export failed: {e}")));
-                    self.session.export_rx = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    // The worker died without reporting: the
-                    // export did not happen, and leaving the
-                    // Busy notice standing would claim otherwise
-                    // forever.
-                    self.shell.notice =
-                        Some(Notice::error("Export failed: the export worker stopped.".to_owned()));
-                    self.session.export_rx = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-            }
-        }
-        // ZIP export (section 25): drive the attachment
-        // collection one step per frame (issue, watchdog,
-        // finish), and report the writer's result the same way
-        // the Markdown export reports its own.
-        if self.session.zip_gather.is_some() {
-            self.zip_gather_advance(ctx.input(|i| i.time));
-        }
-        if let Some(rx) = &self.session.zip_export_rx {
-            match rx.try_recv() {
-                Ok(Ok(path)) => {
-                    self.shell.notice = Some(Notice::info(format!(
-                        "Chat exported with media to {}",
-                        path.display()
-                    )));
-                    self.session.zip_export_rx = None;
-                }
-                Ok(Err(e)) => {
-                    self.shell.notice = Some(Notice::error(format!("Export failed: {e}")));
-                    self.session.zip_export_rx = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.shell.notice =
-                        Some(Notice::error("Export failed: the export worker stopped.".to_owned()));
-                    self.session.zip_export_rx = None;
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => {}
-            }
         }
         // Staged album sends: files the send worker has read.
         self.poll_staged_send();

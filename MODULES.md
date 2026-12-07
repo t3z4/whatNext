@@ -30,7 +30,7 @@ never imports another feature module.
 | 2 | `crates/backend` whatsapp + fake implementations | contract, `core`, the vendored library |
 | 3 | `crates/ui-kit` (widgets, icons, doodle, emoji font, anim, motion, theme helpers) | `core`, egui, plus the support crates listed in `scripts/module-fences.conf` |
 | 4 | `crates/app` feature modules (below) | all of the above, via contract |
-| 5 | `crates/features/*` (export-chat, stickers) | `core` |
+| 5 | `crates/features/*` (stickers) | `core` |
 
 `ui-kit` is pure drawing: functions take a painter/ui, the theme
 tokens, and plain view data, and return an optional action. It never
@@ -214,7 +214,6 @@ Actions, changed-state adoption and the message mirror:
 | `profile.rs` | own profile and privacy: the profile save path, privacy state and cycling, member row resolution, read engagement | `open_my_profile`, `save_my_profile_in_place`, `cycle_privacy`, `mark_selected_chat_read` |
 | `comment.rs` | channel comments on community announcement posts: the announcement gate, comment target resolution, the comment send with local echo | `send_live_comment`, `live_comment_target` |
 | `restriction.rs` | account restriction notices: wording and presentation as a shell error notice | `apply_account_restricted`, `restriction_message` |
-| `zip.rs` | chat export as ZIP: the gather state machine collecting message media into one archive | `zip_gather_advance`, `finish_zip_export` |
 
 Live test files (each pins the behavior named; harness
 helpers live in `events/burst_drain_tests/mod.rs` and
@@ -300,10 +299,8 @@ Split plans for successor files still over 1,500 lines (rule
 6): `contract/events.rs` (2,245) and `contract/types.rs`
 (1,790) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
-the `commands.rs` grouping. `fake/messages.rs` (3,218) splits
-per fixture family (scripted chats, stress, easter eggs) if it
-grows. `whatsapp/translate/messages.rs` (2,857) splits the
-history-sync payload path from the live-message path if it
+the `commands.rs` grouping. `fake/messages.rs` (3,214) splits
+per fixture family (scripted chats, stress, friend threads) if itgrows. `whatsapp/translate/messages.rs` (2,856) splits thehistory-sync payload path from the live-message path if it
 grows. `whatsapp/util.rs` (2,909) and `whatsapp/calls.rs`
 (1,768) predate step 8; WP-24 split them along their own
 seams (below).

@@ -25,7 +25,6 @@ file crates/app/src/panels/channels.rs 1024
 file crates/app/src/panels/communities.rs 2193
 file crates/app/src/panels/status.rs 2912
 file crates/app/src/profile/dock.rs 1153
-file crates/app/src/profile/media_hub.rs 1174
 file crates/app/src/profile/panel.rs 2342
 file crates/app/src/rich_ui/menus.rs 2926
 file crates/app/src/rich_ui/mod.rs 1617
@@ -73,7 +72,6 @@ implapp crates/app/src/live/business.rs
 implapp crates/app/src/live/events/mod.rs
 implapp crates/app/src/live/media.rs
 implapp crates/app/src/live/profile.rs
-implapp crates/app/src/live/zip.rs
 implapp crates/app/src/lock_ui.rs
 implapp crates/app/src/motion.rs
 implapp crates/app/src/notify.rs
@@ -83,8 +81,8 @@ implapp crates/app/src/panels/communities.rs
 implapp crates/app/src/panels/starred.rs
 implapp crates/app/src/panels/status.rs
 implapp crates/app/src/portrait.rs
-implapp crates/app/src/profile/media_hub.rs
 implapp crates/app/src/profile/panel.rs
+implapp crates/app/src/rich_ui/cross_chat.rs
 implapp crates/app/src/rich_ui/event.rs
 implapp crates/app/src/rich_ui/interactive.rs
 implapp crates/app/src/rich_ui/menus.rs
@@ -195,7 +193,6 @@ bigfn crates/app/src/panels/starred.rs draw_starred_panel 279
 bigfn crates/app/src/panels/status.rs draw_status_composer 174
 bigfn crates/app/src/panels/status.rs draw_status_viewer 565
 bigfn crates/app/src/panels/status.rs updates_content 273
-bigfn crates/app/src/profile/media_hub.rs draw_media_hub 407
 bigfn crates/app/src/profile/panel.rs draw_profile_dock 1787
 bigfn crates/app/src/recorder.rs start 191
 bigfn crates/app/src/rich_ui/event.rs draw_event_form_popup 113
@@ -344,7 +341,6 @@ statefield PanelState channel_find_query
 statefield PanelState channel_follow_pending
 statefield PanelState channel_found
 statefield PanelState channel_found_query
-statefield PanelState channel_info_for
 statefield PanelState channel_lookup_submitted
 statefield PanelState channel_panel_notice
 statefield PanelState channel_poll_for
@@ -369,7 +365,6 @@ statefield PanelState group_subject_edit
 statefield PanelState groups
 statefield PanelState help_subpage
 statefield PanelState joined_community_groups
-statefield PanelState media_hub
 statefield PanelState my_profile
 statefield PanelState my_profile_open
 statefield PanelState new_chat
@@ -382,6 +377,7 @@ statefield PanelState profile_verify
 statefield PanelState profile_starred
 statefield PanelState profile_chat_lock
 statefield PanelState qa_community_scroll
+statefield PanelState qa_new_chat_scroll
 statefield PanelState settings_blocked_open
 statefield PanelState starred_memo
 statefield PanelState starred_search
@@ -421,7 +417,6 @@ statefield SessionState country_picker_open
 statefield SessionState country_search
 statefield SessionState event_batch
 statefield SessionState event_queue
-statefield SessionState export_rx
 statefield SessionState folder_unlocked
 statefield SessionState interactive_answers
 statefield SessionState live
@@ -465,8 +460,6 @@ statefield SessionState synced_sticker_favorites
 statefield SessionState typing_names
 statefield SessionState unread_live
 statefield SessionState username_lookup_in_flight
-statefield SessionState zip_export_rx
-statefield SessionState zip_gather
 bigfn crates/app/src/live/events/chat_state_routing_tests/dispatch_session_tests.rs a_crash_releases_every_in_flight_snapshot_and_latch 103
 bigfn crates/app/src/panels/starred.rs build_starred_memo 105
 
@@ -629,3 +622,4 @@ statefield PanelState community_create_picture
 statefield PanelState pending_community_create
 statefield PanelState community_archive_open
 statefield PanelState community_add_group_open
+statefield ChatListState row_menu

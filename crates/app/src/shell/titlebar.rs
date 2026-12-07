@@ -103,7 +103,6 @@ impl App {
                         egui::Id::unique(("titlebar_control", name)),
                         Sense::click(),
                     );
-                    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                     if resp.hovered() {
                         let wash =
                             if *name == "close" { rgb(t.danger) } else { rgb(t.bg_panel_alt) };

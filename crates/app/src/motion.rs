@@ -12,6 +12,6 @@ impl crate::state::App {
     pub(crate) fn fresh_anim(&mut self, base_ms: f64, ctx: &eframe::egui::Context) -> Anim {
         self.shell.anim.started += 1;
         let now = ctx.input(|i| i.time);
-        Anim::start(now, self.settings.motion.duration(base_ms))
+        Anim::start(now, base_ms)
     }
 }
