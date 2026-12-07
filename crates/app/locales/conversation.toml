@@ -115,6 +115,7 @@
 "menu.message_info_live_only" = "Detailed receipt events appear here in live mode."
 "menu.reply" = "Reply"
 "composer.commenting_on" = "Commenting on {name}"
+"menu.react" = "React"
 "menu.react_more" = "More reactions"
 "menu.status_sent" = "Sent"
 "menu.status_delivered" = "Delivered"

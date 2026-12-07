@@ -209,7 +209,7 @@ name = "delete-message-forms"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--delete-forms"]
-notes = "The Delete message? choice sheet over the first demo chat: Delete for everyone danger-styled, Delete for me plain, and the Cancel row; picking a form is the deletion's only confirmation step."
+notes = "The Delete message? alert over the first demo chat: Delete for everyone, Delete for me and Cancel stacked as plain text buttons, only the for-everyone form danger-styled; picking a form is the deletion's only confirmation step."
 
 [[scenario]]
 name = "labels-menu"
@@ -233,7 +233,7 @@ name = "message-menu"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--message-menu"]
-notes = "The message context menu staged open on the open conversation's last message by the --message-menu QA hook (the rig cannot right-click): the reaction strip at the top, then the native text-only rows."
+notes = "The message context menu staged open on the open conversation's last message by the --message-menu QA hook (the rig cannot right-click): the reaction strip at the top, then the native text-only rows in order (Reply, React, Copy, Forward, Star, Pin, Delete last)."
 
 [[scenario]]
 name = "message-info"

@@ -50,6 +50,7 @@
 "menu.message_info_live_only" = "Peristiwa laporan terperinci muncul di sini dalam mode live."
 "menu.reply" = "Balas"
 "composer.commenting_on" = "Mengomentari {name}"
+"menu.react" = "Bereaksi"
 "menu.react_more" = "Reaksi lainnya"
 "menu.status_sent" = "Terkirim"
 "menu.status_delivered" = "Tersampaikan"
