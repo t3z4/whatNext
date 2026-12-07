@@ -2038,7 +2038,6 @@ impl App {
                                             }
                                         }
                                     }
-                                });
                             // The area advances the parent
                             // by its height plus the item
                             // spacing; that extra advance is
@@ -2217,7 +2216,6 @@ impl App {
                             }
                         });
                     });
-        }
         match action.as_deref() {
             Some("accept") => self.accept_active_call(),
             Some("reject") => self.reject_active_call(),
