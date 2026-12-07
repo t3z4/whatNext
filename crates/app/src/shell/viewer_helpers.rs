@@ -1,3 +1,4 @@
+use crate::tokens;
 use eframe::egui::{self};
 
 /// The media viewer's stage palette and its small stateless
@@ -7,20 +8,10 @@ use eframe::egui::{self};
 /// fence's 1000-line ceiling; nothing here holds state, so
 /// the move is behaviour-identical.
 
-/// The media viewer's stage palette: the viewer is a
-/// fixed dark stage in both themes (the WhatsApp viewer
-/// convention), so its greys do not come from the theme
-/// tokens; they are named once here instead of scattered as
-/// literals across the paint code.
-pub(crate) fn viewer_backdrop() -> egui::Color32 {
-    egui::Color32::from_rgba_unmultiplied(8, 10, 12, 242)
-}
-
-/// Primary text on the viewer stage.
-pub(crate) const VIEWER_TEXT: egui::Color32 = egui::Color32::from_rgb(234, 238, 241);
-
-/// Secondary text on the viewer stage.
-pub(crate) const VIEWER_TEXT_SECONDARY: egui::Color32 = egui::Color32::from_rgb(200, 208, 214);
+///
+/// The palette itself lives in `crate::tokens::viewer` and is
+/// re-exported here so existing import paths keep working.
+pub(crate) use crate::tokens::viewer::{viewer_backdrop, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 
 /// One icon button on the viewer's dark stage: a circular
 /// hover wash in the stage's own palette (the theme tokens do
@@ -41,15 +32,29 @@ pub(crate) fn viewer_icon_button(
     if resp.hovered() || active {
         ui.painter().circle_filled(
             rect.center(),
-            20.0,
-            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22),
+            tokens::viewer::WASH_RADIUS,
+            tokens::viewer::WASH,
         );
     }
-    let color = if active { egui::Color32::from_rgb(255, 199, 64) } else { VIEWER_TEXT };
+    let color = if active { tokens::viewer::STAR_GLYPH } else { VIEWER_TEXT };
     if active {
-        crate::icons::draw_filled(ui.painter(), icon, rect.center(), 22.0, color, viewer_backdrop());
+        crate::icons::draw_filled(
+            ui.painter(),
+            icon,
+            rect.center(),
+            tokens::viewer::ICON_SIZE,
+            color,
+            viewer_backdrop(),
+        );
     } else {
-        crate::icons::draw(ui.painter(), icon, rect.center(), 22.0, color, viewer_backdrop());
+        crate::icons::draw(
+            ui.painter(),
+            icon,
+            rect.center(),
+            tokens::viewer::ICON_SIZE,
+            color,
+            viewer_backdrop(),
+        );
     }
     resp.clicked()
 }

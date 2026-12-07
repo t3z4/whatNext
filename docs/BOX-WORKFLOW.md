@@ -139,9 +139,10 @@ What it does, in order:
    the standalone `backend` checks (default, `calls`,
    no-default-features), the standalone `store` check, and
    `scripts/check-modules.sh` plain and with `--ratchet` against the
-   base branch (`--base`, default `nightly`). A failing step does not
-   stop the later steps; the runner's exit code is the first failing
-   step's code.
+   base branch (`--base`, default `nightly`), and
+   `scripts/check-tokens.sh` (token fence for the migrated surfaces,
+   wave 0.5.0 T1). A failing step does not stop the later steps; the
+   runner's exit code is the first failing step's code.
 5. The runner writes the test inventory: the sorted test names from
    `cargo test --workspace -- --list` into `inventory.txt`, plus its
    SHA-256. Inventories are how test totals are reconciled between
