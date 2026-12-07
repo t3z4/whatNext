@@ -522,7 +522,6 @@ impl Args {
                             "calls" => Some("calls"),
                             "status" => Some("status"),
                             "timer" => Some("timer"),
-                            "app_lock" => Some("app_lock"),
                             _ => None,
                         };
                     }

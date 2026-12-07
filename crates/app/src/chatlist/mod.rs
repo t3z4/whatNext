@@ -111,7 +111,7 @@ impl App {
         // (kebab, new chat), the reference client's
         // construction. The kebab carries the native
         // chat-list menu (New group, Starred messages,
-        // Select chats, App lock, Log out); Select chats
+        // Select chats, Log out); Select chats
         // is the one member not drawn, because this
         // client has no chat-list multi-select mode for
         // it to enter. No profile
@@ -157,11 +157,6 @@ impl App {
             }
         } else {
             let mut pick = kebab::KebabPick::None;
-            // The App lock row exists only while a
-            // lock code is set: with no code there is
-            // nothing to lock behind, and the row
-            // would be dead.
-            let has_lock_code = self.session.lock_code.is_some();
             // The business variant of the list menu
             // keys off the account's own business
             // profile; ask for it here so the answer
@@ -191,7 +186,7 @@ impl App {
                         self.panels.new_chat.open = true;
                     }
                     ui.add_space(SP_1);
-                    pick = kebab::list_kebab(ui, t, has_lock_code, is_business);
+                    pick = kebab::list_kebab(ui, t, is_business);
                 });
             });
             match pick {
@@ -212,17 +207,6 @@ impl App {
                     // The labels entry row's own
                     // destination: the labels panel.
                     self.shell.screen = crate::state::Screen::Labels;
-                }
-                kebab::KebabPick::LockApp => {
-                    if self.session.lock_code.is_some() {
-                        // The Lock app shortcut's own
-                        // move: engage the lock and
-                        // clear the code entry state
-                        // behind it.
-                        self.session.app_locked_now = true;
-                        self.session.code_entry.clear();
-                        self.session.code_error = None;
-                    }
                 }
                 kebab::KebabPick::LogOut => {
                     self.shell.ui_confirm = Some(crate::state::UiConfirm::LogOut);
@@ -1038,7 +1022,6 @@ impl App {
                             let _ = kebab::list_kebab_menu(
                                 ui,
                                 t,
-                                self.session.lock_code.is_some(),
                                 matches!(self.panels.business.own_profile, Some(Some(_))),
                             );
                         });

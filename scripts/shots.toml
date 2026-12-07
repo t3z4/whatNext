@@ -712,13 +712,6 @@ args = ["--screen", "settings", "--privacy-page", "timer"]
 notes = "Settings > Privacy on the default message timer sub-page."
 
 [[scenario]]
-name = "privacy-app-lock"
-group = "settings"
-mode = "demo"
-args = ["--screen", "settings", "--privacy-page", "app_lock"]
-notes = "Settings > Privacy on the app lock sub-page."
-
-[[scenario]]
 name = "connect"
 group = "connect"
 mode = "demo"
