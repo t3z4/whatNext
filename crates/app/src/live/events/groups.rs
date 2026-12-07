@@ -5,29 +5,6 @@ use crate::state::App;
 
 pub(super) mod channel_admin;
 
-/// The directory failure banner: what failed, why, and the
-/// retry, built from the backend's `Loading the channel
-/// directory failed: {reason}` message. The reason's first
-/// letter is capitalised for the sentence; a message without
-/// the prefix, or with no reason left, is shown whole, so an
-/// older backend's wording still names the failure instead
-/// of rendering a hollow sentence.
-fn directory_failure_notice(message: &str) -> String {
-    let reason =
-        message.strip_prefix("Loading the channel directory failed: ").unwrap_or(message).trim();
-    if reason.is_empty() {
-        return "Could not load the recommended channels. Open the Channels tab again to retry."
-            .to_owned();
-    }
-    let reason = match reason.chars().next() {
-        Some(first) => first.to_uppercase().collect::<String>() + &reason[first.len_utf8()..],
-        None => reason.to_owned(),
-    };
-    format!(
-        "Could not load the recommended channels. {reason}. Open the Channels tab again to retry."
-    )
-}
-
 /// Applies the channel directory answers (the recommended
 /// feed and its failure) ahead of the family match, the
 /// channel_admin pre-pass shape: the listed answer
@@ -55,11 +32,8 @@ fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<BackendEven
             if let Some(session) = &mut app.session.live {
                 session.channel_directory_requested = false;
             }
-            app.shell.notice = Some(Notice::error_detailed(
-                directory_failure_notice(&message),
-                detail,
-                "channel directory",
-            ));
+            let notice = directory_failure_notice(&message);
+            app.shell.notice = Some(Notice::error_detailed(notice, detail, "channel directory"));
             None
         }
         event => Some(event),
