@@ -1,17 +1,20 @@
-//! Call overlay: the incoming-call prompt and the in-call
+//! Call stage: the incoming-call prompt and the in-call
 //! controls, driven by backend call events. One call at a time,
 //! matching the backend's contract.
 //!
-//! The card carries the whole call surface: 1:1 and group
-//! calls, video (the remote stage, the local preview, the
-//! camera toggle), call-link calls and their waiting room,
-//! in-call reactions and hand raising. Every control on it
-//! performs a real action against the call's current state;
-//! a control the state cannot perform is not drawn (design
-//! standard section 19).
+//! The stage fills the window (the native call stage, not a
+//! floating card): the video stage when there is video, the
+//! peer identity, the roster and waiting room for group calls,
+//! and one row of unlabeled action discs, with the red End
+//! disc. A call that ends leaves no summary card behind: the
+//! Calls log already carries what happened, and the stage
+//! dismisses on the next frame. Every control on it performs
+//! a real action against the call's current state; a control
+//! the state cannot perform is not drawn (design standard
+//! section 19).
 
 use backend::BackendCommand;
-use eframe::egui::{self, Align2, Area, Id, Margin, RichText, Sense, Vec2};
+use eframe::egui::{self, Align2, Area, Id, RichText, Sense, Vec2};
 
 use crate::icons::{self, Icon};
 use crate::state::{App, Notice};
@@ -153,7 +156,6 @@ pub(crate) struct CallUi {
     /// The speaker twin of [`CallUi::muted_acked`].
     pub speaker_acked: bool,
     pub reason: Option<String>,
-    pub ended_at: Option<std::time::Instant>,
     /// True when this device placed the call. Part of the
     /// history record the call leaves behind (see [`CallUi::history_record`]).
     pub outgoing: bool,
@@ -280,7 +282,6 @@ impl CallUi {
             speaker: false,
             speaker_acked: false,
             reason: None,
-            ended_at: None,
             outgoing: shape.outgoing,
             started_at: crate::state::now_unix() as i64,
             connected: false,
@@ -530,43 +531,31 @@ impl CallUi {
                 }
             }
             CallUiPhase::Active => format_duration(self.seconds),
-            // The backend's reason is not lost: the Ended
-            // summary renders it as its closing line, under the
-            // fact rows it explains.
+            // An ended call dismisses at once, with no summary
+            // card: the outcome word is the history record's.
             CallUiPhase::Ended => crate::i18n::t("call.ended"),
         }
     }
 }
 
-/// Clamps the floating card's center offset so the card can
-/// never be dragged fully off-window: at least a 64 px slice
-/// of it stays inside the window on both axes, whatever the
-/// drag did and however the window was resized since.
-fn clamp_card_offset(offset: Vec2, card: Vec2, window: egui::Rect) -> Vec2 {
-    const KEEP: f32 = 64.0;
-    let max_x = ((window.width() + card.x) / 2.0 - KEEP).max(0.0);
-    let max_y = ((window.height() + card.y) / 2.0 - KEEP).max(0.0);
-    Vec2::new(offset.x.clamp(-max_x, max_x), offset.y.clamp(-max_y, max_y))
-}
-
 /// The largest rect of aspect `frame_w:frame_h` that fits the
-/// available box: the expanded stage shows the whole frame,
-/// letterboxed by the card's own ground, never cropped or
+/// available box: the stage shows the whole frame,
+/// letterboxed by the stage's own ground, never cropped or
 /// stretched.
 fn fit_stage(frame_w: f32, frame_h: f32, avail_w: f32, avail_h: f32) -> (f32, f32) {
     let scale = (avail_w / frame_w).min(avail_h / frame_h);
     (frame_w * scale, frame_h * scale)
 }
 
-/// The height the expanded card's non-stage sections take,
+/// The height the stage's non-video sections take,
 /// estimated from the same layout constants the draw below
-/// uses (frame margins, the toggle row, the header strip,
-/// roster rows at 30 px, the action rows at the disc column's
-/// height). The stage gets whatever height this leaves in
-/// the window; the estimate errs on the generous side so the
-/// card's foot stays inside the window.
+/// uses (the header strip, roster rows at 30 px, the action
+/// rows at the disc row's height). The stage gets whatever
+/// height this leaves in the window; the estimate errs on
+/// the generous side so the stage's foot stays inside the
+/// window.
 /// The roster and waiting-room sections' natural
-/// height: the card's only unbounded part, and the part
+/// height: the stage's only unbounded part, and the part
 /// that scrolls when the window is too short for it.
 fn call_sections_height(call: &CallUi) -> f32 {
     let mut h = 0.0;
@@ -596,140 +585,6 @@ fn call_sections_height(call: &CallUi) -> f32 {
         }
     }
     h
-}
-
-fn stage_chrome_height(call: &CallUi, sections_on: bool) -> f32 {
-    // Frame margins, the toggle row and its gap, the stage's
-    // own trailing gap.
-    let mut h = 40.0 + 28.0 + SP_2 + SP_3;
-    // Header strip: the avatar (only without sections) plus
-    // the title and status lines.
-    if !sections_on {
-        h += 40.0 + SP_2;
-    }
-    h += 25.0 + 2.0 + 16.0;
-    if call.video_note.is_some() {
-        h += 18.0;
-    }
-    h += call_sections_height(call);
-    // Reaction row.
-    if call.phase == CallUiPhase::Active {
-        h += SP_SECTION + 36.0;
-    }
-    // The gap above the actions and the action rows
-    // themselves (the group row rides second, when it draws).
-    h += SP_SECTION + 78.0;
-    if call.group && (call.phase == CallUiPhase::Connecting || call.phase == CallUiPhase::Active) {
-        h += SP_2 + 78.0;
-    }
-    h
-}
-
-/// The card's expand/shrink control: a 28 px square carrying
-/// a corner-bracket glyph painted directly, because the
-/// bundled icon font carries no expand glyph and that font is
-/// regenerated only by its packaging script. Expand brackets
-/// hug the square's corners; shrink brackets sit inset with
-/// their arms reaching back out, the reverse gesture.
-/// Keyboard reachable in the same grammar as the call
-/// actions: the click sense makes it focusable, egui turns
-/// Space/Enter into a click, the focus ring is the house
-/// 1.5 px accent stroke, and the accessibility label is the
-/// control's own caption.
-/// The call card's content width. The card frame adds 20 px
-/// of margin on each side, so the content width keeps the
-/// whole card inside the window: the floating card is 336
-/// wide on any window that fits it and shrinks on narrower
-/// ones instead of painting past both edges.
-fn call_card_width(window_w: f32, expanded: bool) -> f32 {
-    let desired = if expanded { (window_w - 88.0).max(336.0) } else { 336.0 };
-    desired.min((window_w - 40.0).max(0.0))
-}
-
-fn expand_toggle(ui: &mut egui::Ui, expanded: bool, t: core::theme::Tokens) -> bool {
-    let label = crate::i18n::t(if expanded { "call.shrink" } else { "call.expand" });
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-    let hov = crate::anim::hover_factor(ui, ("call_expand_toggle", expanded), response.hovered());
-    if hov > 0.001 {
-        ui.painter().rect_filled(
-            rect,
-            8.0,
-            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
-        );
-    }
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            8.0,
-            egui::Stroke::new(1.5, rgb(t.accent)),
-            egui::StrokeKind::Inside,
-        );
-    }
-    let stroke = egui::Stroke::new(1.8, rgb(t.text_secondary));
-    let (inset, arm) = if expanded { (11.0, -5.0) } else { (6.0, 5.0) };
-    for (cx, cy, dx, dy) in [
-        (rect.min.x, rect.min.y, 1.0, 1.0),
-        (rect.max.x, rect.min.y, -1.0, 1.0),
-        (rect.min.x, rect.max.y, 1.0, -1.0),
-        (rect.max.x, rect.max.y, -1.0, -1.0),
-    ] {
-        let anchor = egui::pos2(cx + dx * inset, cy + dy * inset);
-        ui.painter().line_segment([anchor, egui::pos2(anchor.x + dx * arm, anchor.y)], stroke);
-        ui.painter().line_segment([anchor, egui::pos2(anchor.x, anchor.y + dy * arm)], stroke);
-    }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&label).clicked()
-}
-
-/// One fact row of the call-ended summary: the label at the
-/// left in the faint step, the value at the right in the
-/// primary step, on the card's full width.
-fn summary_row(ui: &mut egui::Ui, label: &str, value: &str, t: core::theme::Tokens) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(12.0).color(rgb(t.text_faint)));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(RichText::new(value).size(12.0).strong().color(rgb(t.text_primary)));
-        });
-    });
-    ui.add_space(2.0);
-}
-
-/// The call-ended summary's fact rows. Duration appears only
-/// for a call that connected (a call that never connected has
-/// no talk time to state); every other call gets its outcome
-/// word from the same derivation the history record uses.
-fn ended_summary(ui: &mut egui::Ui, call: &CallUi, t: core::theme::Tokens) {
-    let outcome = call.outcome();
-    if outcome == CallOutcome::Connected {
-        summary_row(
-            ui,
-            &crate::i18n::t("call.summary_duration"),
-            &format_duration(call.seconds),
-            t,
-        );
-    } else {
-        let word = match outcome {
-            CallOutcome::Connected => unreachable!(),
-            CallOutcome::Missed => crate::i18n::t("calls.missed"),
-            CallOutcome::Declined => crate::i18n::t("call.declined"),
-            CallOutcome::AnsweredElsewhere => crate::i18n::t("call.answered_elsewhere"),
-            CallOutcome::NoAnswer => crate::i18n::t("call.no_answer"),
-        };
-        summary_row(ui, &crate::i18n::t("call.summary_outcome"), &word, t);
-    }
-    summary_row(
-        ui,
-        &crate::i18n::t("call.summary_started"),
-        &crate::live::fmt_time(call.started_at),
-        t,
-    );
-    let kind = match (call.group, call.video) {
-        (true, true) => crate::i18n::t("call.type_group_video"),
-        (true, false) => crate::i18n::t("call.type_group_voice"),
-        (false, true) => crate::i18n::t("calls.video"),
-        (false, false) => crate::i18n::t("calls.voice"),
-    };
-    summary_row(ui, &crate::i18n::t("call.summary_type"), &kind, t);
 }
 
 /// m:ss, or h:mm:ss past an hour.
@@ -781,36 +636,13 @@ impl CallDecoder {
     }
 }
 
-/// The call card's presentation state: where the floating
-/// card has been dragged to, and whether it is expanded to
-/// the in-app stage. Held outside the (cloned-per-draw)
-/// [`CallUi`] alongside the media state, and reset with it at
-/// every call adoption and dismissal, so a new call always
-/// starts centered and floating (the screenshot rig stages
-/// calls through the same adoption path and inherits the
-/// reset).
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct CallViewState {
-    /// Offset from the window center the user dragged the
-    /// floating card to; clamped every frame so the card can
-    /// never be dragged fully off-window.
-    pub offset: Vec2,
-    /// The card fills the window's content area and the video
-    /// stage takes the available height. In-app only, never
-    /// OS fullscreen.
-    pub expanded: bool,
-}
-
 /// Decoded call video held outside the (cloned-per-draw)
 /// [`CallUi`]: the decoder session and the uploaded textures
-/// for the stage and the local preview. The card's
-/// presentation state rides here too (see [`CallViewState`]):
-/// this is the call-scoped state that outlives the per-draw
-/// clone and resets with each call.
+/// for the stage and the local preview. This is the
+/// call-scoped state that outlives the per-draw clone and
+/// resets with each call.
 #[derive(Default)]
 pub(crate) struct CallMediaState {
-    /// The card's presentation state (drag offset, expanded).
-    pub view: CallViewState,
     /// The stage's decoder session.
     pub decoder: Option<CallDecoder>,
     /// The participant the current decoder session belongs
@@ -920,10 +752,20 @@ impl App {
         // The outgoing flags arm only when the join actually
         // left: adoption reads them, and a dead
         // channel would otherwise adopt a later Connecting
-        // phase for a real chat as a link call.
+        // phase for a real chat as a link call. A choice the
+        // create dialog remembered for this link arms with it:
+        // the approval switch at creation time cannot change
+        // server state (the backend exposes approval only
+        // through the live call handle), so it is applied when
+        // this device joins the link it was set for.
         if self.send_backend_outcome(BackendCommand::JoinCallLink { link: url.to_owned(), video }) {
             self.calls.outgoing_link = true;
             self.calls.outgoing_video = video;
+            if let Some((pending_url, approval)) = self.calls.pending_link_approval.take() {
+                if pending_url == url {
+                    self.calls.join_link_approval = Some(approval);
+                }
+            }
         }
     }
 
@@ -955,7 +797,7 @@ impl App {
         self.present_incoming_call(call_id, chat_id, video, group);
     }
 
-    /// Puts an incoming call on screen: the ringing card the
+    /// Puts an incoming call on screen: the ringing stage the
     /// overlay draws.
     fn present_incoming_call(&mut self, call_id: &str, chat_id: u64, video: bool, group: bool) {
         let title = self
@@ -975,14 +817,13 @@ impl App {
         ));
     }
 
-    /// Clears the call card (the ended summary's Close, and
-    /// its auto-dismiss backstop) and presents a call that
-    /// rang while the card was up, if one is waiting: its
-    /// offer still stands in the backend's ringing slot, so
-    /// the ring the user never saw finally lands. The other
-    /// ways off the card (Call back, Open chat) start their
-    /// own thing and do not promote; a waiting call they leave
-    /// behind is settled as missed by its own end event.
+    /// Clears the call stage (an ended call dismisses itself
+    /// through here) and presents a call that rang while the
+    /// stage was up, if one is waiting: its offer still stands
+    /// in the backend's ringing slot, so the ring the user
+    /// never saw finally lands. Other ways off the stage do
+    /// not promote; a waiting call they leave behind is
+    /// settled as missed by its own end event.
     fn dismiss_call_card(&mut self) {
         self.calls.active = None;
         self.calls.media = CallMediaState::default();
@@ -1126,13 +967,11 @@ impl App {
             CallPhase::Active => {
                 call.phase = CallUiPhase::Active;
                 call.connected = true;
+                self.apply_pending_link_approval();
             }
             CallPhase::Ended => {
                 call.phase = CallUiPhase::Ended;
                 call.reason = reason;
-                if call.ended_at.is_none() {
-                    call.ended_at = Some(std::time::Instant::now());
-                }
             }
         }
     }
@@ -1446,9 +1285,6 @@ impl App {
         } else {
             crate::i18n::t("call.declined_elsewhere")
         });
-        if call.ended_at.is_none() {
-            call.ended_at = Some(std::time::Instant::now());
-        }
         true
     }
 
@@ -1509,91 +1345,103 @@ const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 /// Diameter of one call action disc.
 const CALL_DISC: f32 = 56.0;
 
-/// One labeled call action: a disc with its caption under it,
-/// centered in the cell it is given (one column of the action
-/// row). The whole column is the click target, and the caption
-/// is always visible: a call action never hides its meaning in
-/// a hover tooltip. While an action is latched (the `pending`
-/// argument, fed from the call's action_pending flag) the disc,
-/// its glyph and its caption paint dimmed, so the latch the
-/// click handling enforces is visible instead of silently
-/// swallowing further clicks.
-fn call_action(
+/// The stage identity avatar's radius.
+const STAGE_AVATAR_RADIUS: f32 = 48.0;
+
+/// The stage's top and bottom padding.
+const STAGE_TOP_PAD: f32 = 24.0;
+const STAGE_BOTTOM_PAD: f32 = 40.0;
+
+/// The stage content's maximum width.
+const STAGE_MAX_WIDTH: f32 = 720.0;
+
+/// One row of unlabeled call action discs, as on native: the
+/// discs sit on the row's center axis with the gap between
+/// them clamped to 12..32 px, and the disc itself is the
+/// click target. The label is the accessibility name and the
+/// hover text, never painted: a call action never hides its
+/// meaning, but the stage reads it from the glyph. While an
+/// action is latched (the `pending` argument, fed from the
+/// call's action_pending flag) the disc and its glyph paint
+/// dimmed, so the latch the click handling enforces is
+/// visible instead of silently swallowing further clicks.
+/// Returns the id of the disc that was clicked, if any.
+fn call_disc_row(
     ui: &mut egui::Ui,
-    icon: Icon,
-    bg: egui::Color32,
-    glyph: egui::Color32,
-    label: &str,
+    discs: &[(Icon, egui::Color32, egui::Color32, String, &'static str)],
     t: core::theme::Tokens,
     pending: bool,
-) -> bool {
-    let mut clicked = false;
-    ui.vertical_centered(|ui| {
-        // Disc, a 6 px gap, and room for the 12 px caption.
-        let (rect, response) = ui.allocate_exact_size(
-            Vec2::new(CALL_DISC + 16.0, CALL_DISC + 6.0 + 16.0),
-            Sense::click(),
-        );
-        let dim = |c: egui::Color32| {
-            egui::Color32::from_rgba_unmultiplied(
-                c.r(),
-                c.g(),
-                c.b(),
-                (f32::from(c.a()) * 0.55) as u8,
-            )
-        };
-        // Hover and press step the disc fill through the shared
-        // factors, the same endpoints the dock rows use, so a call
-        // action answers the pointer like every other control
-        // instead of sitting flat until it is clicked.
-        let hov = crate::anim::hover_factor(ui, ("call_action", label), response.hovered());
-        let press = crate::anim::press_factor(
-            ui,
-            ("call_action", label),
-            response.is_pointer_button_down_on(),
-        );
-        let base = core::theme::Rgb(bg.r(), bg.g(), bg.b());
-        let stepped = if press > 0.001 {
-            core::theme::mix(base, core::theme::pressed_step(base), press)
-        } else {
-            core::theme::mix(base, core::theme::hover_step(base), hov)
-        };
-        let bg = egui::Color32::from_rgba_unmultiplied(stepped.0, stepped.1, stepped.2, bg.a());
-        let (bg, glyph, label_color) = if pending {
-            (dim(bg), dim(glyph), dim(rgb(t.text_secondary)))
-        } else {
-            (bg, glyph, rgb(t.text_secondary))
-        };
-        let disc_center = egui::Pos2::new(rect.center().x, rect.top() + CALL_DISC / 2.0);
-        ui.painter().circle_filled(disc_center, CALL_DISC / 2.0, bg);
-        // The keyboard focus ring, in the house widget idiom
-        // (1.5 px accent stroke): the click sense makes the
-        // disc tab-focusable and egui turns Space/Enter into a
-        // click for the focused widget, so the ring is the one
-        // piece the discs had to add to be keyboard reachable.
-        // It rings outside the disc, on the card's own ground,
-        // so it reads on every disc fill.
-        if response.has_focus() {
-            ui.painter().circle_stroke(
-                disc_center,
-                CALL_DISC / 2.0 + 3.0,
-                egui::Stroke::new(1.5, rgb(t.accent)),
+) -> Option<&'static str> {
+    let n = discs.len() as f32;
+    if n == 0.0 {
+        return None;
+    }
+    let gap = ((ui.available_width() - n * CALL_DISC) / (n - 1.0).max(1.0)).clamp(12.0, 32.0);
+    let row_w = n * CALL_DISC + (n - 1.0) * gap;
+    let mut clicked = None;
+    ui.horizontal(|ui| {
+        ui.add_space((ui.available_width() - row_w).max(0.0) / 2.0);
+        for (icon, bg, glyph, label, id) in discs {
+            let (rect, response) = ui.allocate_exact_size(Vec2::splat(CALL_DISC), Sense::click());
+            let dim = |c: egui::Color32| {
+                egui::Color32::from_rgba_unmultiplied(
+                    c.r(),
+                    c.g(),
+                    c.b(),
+                    (f32::from(c.a()) * 0.55) as u8,
+                )
+            };
+            // Hover and press step the disc fill through the
+            // shared factors, the same endpoints the dock rows
+            // use, so a call action answers the pointer like
+            // every other control instead of sitting flat until
+            // it is clicked.
+            let hov =
+                crate::anim::hover_factor(ui, ("call_action", label.as_str()), response.hovered());
+            let press = crate::anim::press_factor(
+                ui,
+                ("call_action", label.as_str()),
+                response.is_pointer_button_down_on(),
             );
+            let base = core::theme::Rgb(bg.r(), bg.g(), bg.b());
+            let stepped = if press > 0.001 {
+                core::theme::mix(base, core::theme::pressed_step(base), press)
+            } else {
+                core::theme::mix(base, core::theme::hover_step(base), hov)
+            };
+            let bg = egui::Color32::from_rgba_unmultiplied(stepped.0, stepped.1, stepped.2, bg.a());
+            let (bg, glyph) = if pending { (dim(bg), dim(*glyph)) } else { (bg, *glyph) };
+            let center = rect.center();
+            ui.painter().circle_filled(center, CALL_DISC / 2.0, bg);
+            // The keyboard focus ring, in the house widget
+            // idiom (1.5 px accent stroke): the click sense
+            // makes the disc tab-focusable and egui turns
+            // Space/Enter into a click for the focused widget,
+            // so the ring is the one piece the discs had to
+            // add to be keyboard reachable. It rings outside
+            // the disc, on the stage's own ground, so it reads
+            // on every disc fill.
+            if response.has_focus() {
+                ui.painter().circle_stroke(
+                    center,
+                    CALL_DISC / 2.0 + 3.0,
+                    egui::Stroke::new(1.5, rgb(t.accent)),
+                );
+            }
+            icons::draw(ui.painter(), *icon, center, crate::icons::SIZE_TAB, glyph, bg);
+            // The accessibility label: the control's own
+            // caption, so a screen reader names the disc
+            // exactly as the stage would caption it.
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !pending, label));
+            if response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(label)
+                .clicked()
+            {
+                clicked = Some(*id);
+            }
+            ui.add_space(gap);
         }
-        icons::draw(ui.painter(), icon, disc_center, crate::icons::SIZE_TAB, glyph, bg);
-        ui.painter().text(
-            egui::Pos2::new(rect.center().x, rect.top() + CALL_DISC + 6.0),
-            Align2::CENTER_TOP,
-            label,
-            egui::FontId::proportional(12.0),
-            label_color,
-        );
-        // The accessibility label: the caption's own text, so
-        // a screen reader names the control exactly as the
-        // card prints it.
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !pending, label));
-        clicked =
-            response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label).clicked();
     });
     clicked
 }
@@ -1710,17 +1558,12 @@ impl App {
         }
     }
 
-    /// Flips the call's approval requirement. The flip is
-    /// not applied locally: the waiting-room snapshot
-    /// carries the new value, so the send only registers
-    /// as pending, and its failure restores nothing.
-    pub(crate) fn toggle_call_approval(&mut self) {
-        let enabled = self
-            .calls
-            .active
-            .as_ref()
-            .and_then(|c| c.waiting.as_ref())
-            .is_some_and(|w| !w.approval_required);
+    /// Sets the call's approval requirement to `enabled`.
+    /// The set is not applied locally: the waiting-room
+    /// snapshot carries the new value, so the send only
+    /// registers as pending, and its failure restores
+    /// nothing.
+    pub(crate) fn set_call_approval_enabled(&mut self, enabled: bool) {
         if self.send_backend_outcome(BackendCommand::SetCallApproval { enabled }) {
             if let Some(call) = &mut self.calls.active {
                 call.approval_sent = Some(enabled);
@@ -1729,15 +1572,29 @@ impl App {
         }
     }
 
-    /// Invites one group member into the call and closes the
-    /// picker, but only once the invite has actually left:
-    /// a dead channel keeps the picker open, and the send
-    /// registers an attribution-only kind so its backend
-    /// rejection is spent on itself.
+    /// Applies the approval choice the create dialog
+    /// remembered for the link this device just joined: once
+    /// the call is live, the backend's approval handle
+    /// exists, so the remembered choice can finally be sent.
+    /// A link created without joining it applies nothing.
+    pub(crate) fn apply_pending_link_approval(&mut self) {
+        if let Some(enabled) = self.calls.join_link_approval.take() {
+            if self.calls.active.as_ref().is_some_and(|call| call.link) {
+                self.set_call_approval_enabled(enabled);
+            }
+        }
+    }
+
+    /// Invites one group member into the call and leaves the
+    /// picker open, but only once the invite has actually
+    /// left: a dead channel keeps the invite unmarked, and
+    /// the send registers an attribution-only kind so its
+    /// backend rejection is spent on itself. The invited row
+    /// stays visible as ringing until the roster snapshot
+    /// settles it, so the picker shows what the invite did.
     pub(crate) fn invite_call_participant(&mut self, jid: &str) {
         let invite = BackendCommand::InviteCallParticipant { jid: jid.to_owned() };
         if self.send_backend_outcome(invite) {
-            self.calls.invite_open = false;
             if let Some(call) = &mut self.calls.active {
                 call.invite_pending_jid = Some(jid.to_owned());
                 call.note_control_send(CallControlKind::Invite);
@@ -1745,30 +1602,26 @@ impl App {
         }
     }
 
-    /// The call overlay: the call card, floating over the
-    /// conversation while a call is ringing or live. The card
-    /// follows the call-surface standard (section 19): one
-    /// center axis, every action a captioned disc, no control
-    /// without a real action.
+    /// The call overlay: the full-window stage, over the
+    /// conversation while a call is ringing or live. One
+    /// center axis, every action an unlabeled disc, no
+    /// control without a real action.
     ///
-    /// Layering, chosen deliberately: the card's Area sits at
-    /// `Order::Middle`. The conversation and panels paint at
-    /// Background/Middle earlier in the frame, so the card
-    /// rides above them; every popup that must outrank a call
-    /// (the context menus, the confirm modals, the invite
-    /// picker window) paints at `Order::Foreground`, so a menu
-    /// or a confirmation always opens over the card, never
-    /// under it.
+    /// Layering, chosen deliberately: the stage's Area sits
+    /// at `Order::Middle`. The conversation and panels paint
+    /// at Background/Middle earlier in the frame, so the
+    /// stage rides above them; every popup that must outrank
+    /// a call (the context menus, the confirm modals, the
+    /// invite picker window) paints at `Order::Foreground`,
+    /// so a menu or a confirmation always opens over the
+    /// stage, never under it.
     pub(crate) fn draw_call_overlay(&mut self, ctx: &egui::Context) {
-        // The ended card carries an explicit Close control;
-        // this auto-dismiss is only the backstop that keeps an
-        // unread summary from stranding on screen, set long
-        // enough to read the facts and use the actions.
-        let dismiss = self.calls.active.as_ref().is_some_and(|call| {
-            call.phase == CallUiPhase::Ended
-                && call.ended_at.is_some_and(|at| at.elapsed().as_secs() >= 20)
-        });
-        if dismiss {
+        // Native has no end-of-call card: a call that ends
+        // leaves the stage on the next frame. The history
+        // record is already written by the Ended event arm,
+        // so nothing is lost with the card; a waiting
+        // incoming call is presented by the same dismissal.
+        if self.calls.active.as_ref().is_some_and(|call| call.phase == CallUiPhase::Ended) {
             self.dismiss_call_card();
             return;
         }
@@ -1781,809 +1634,532 @@ impl App {
         let media_preview = self.calls.media.preview_texture.clone();
         let sharing_jid = call.participants.iter().find(|p| p.sharing).map(|p| p.jid.clone());
         let window = ctx.content_rect();
-        // The ended summary always floats: the stage exists to
-        // watch a live call, and a summary stretched across the
-        // window would only scatter its few facts.
-        let mut expanded = self.calls.media.view.expanded && call.phase != CallUiPhase::Ended;
-        // Escape leaves the stage for the floating card. In
-        // floating mode Escape does nothing to the call: ending
-        // a call from a stray Escape is a footgun, so the End
-        // disc stays the only terminator besides the peer.
-        if expanded && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            expanded = false;
-            self.calls.media.view.expanded = false;
-        }
-        let card_offset = if expanded { Vec2::ZERO } else { self.calls.media.view.offset };
-        // Drag deltas the header strip reports this frame,
-        // applied to the stored offset once the Area closes.
-        let mut drag_delta = Vec2::ZERO;
-        let area = Area::new(Id::unique("call_overlay"))
+        // The video stage: the remote picture, with the
+        // local preview in its corner and a caption chip
+        // naming who is on it.
+        let stage_on = call.phase != CallUiPhase::Incoming
+            && (call.video
+                || call.video_remote
+                || media_stage.is_some()
+                || media_preview.is_some());
+        let sections_natural = call_sections_height(&call);
+        // The stage's fixed chrome, without the stage and
+        // the sections themselves: top and bottom pads, the
+        // identity block, the reaction row, and the action
+        // rows. The stage takes the height the rest leaves
+        // after the sections' natural height, at the frame's
+        // true aspect: fit the frame inside the available
+        // box, never crop or stretch it. Before the first
+        // frame lands there is no aspect to honor, so the
+        // box itself is the placeholder's shape.
+        let identity_h = STAGE_AVATAR_RADIUS * 2.0
+            + SP_2
+            + 25.0
+            + 2.0
+            + 16.0
+            + if call.video_note.is_some() { 18.0 } else { 0.0 };
+        let reactions_h = if call.phase == CallUiPhase::Active { SP_SECTION + 36.0 } else { 0.0 };
+        let group_row = call.group
+            && (call.phase == CallUiPhase::Connecting || call.phase == CallUiPhase::Active);
+        let discs_h = CALL_DISC + if group_row { SP_2 + CALL_DISC } else { 0.0 };
+        let fixed_h = STAGE_TOP_PAD
+            + SP_3
+            + identity_h
+            + reactions_h
+            + SP_SECTION
+            + discs_h
+            + STAGE_BOTTOM_PAD;
+        let stage_avail_h = (window.height() - fixed_h - sections_natural).max(0.0);
+        let (sw, sh) = self.calls.media.stage_size;
+        let col_w = (window.width() - 48.0).min(STAGE_MAX_WIDTH);
+        let (stage_w, stage_h) = if !stage_on {
+            (0.0, 0.0)
+        } else if sw > 0 && sh > 0 {
+            fit_stage(sw as f32, sh as f32, col_w, stage_avail_h)
+        } else {
+            (col_w, stage_avail_h.min(col_w))
+        };
+        // The roster and the waiting room are the stage's
+        // only unbounded sections: they scroll inside the
+        // height the window leaves after the stage and the
+        // fixed chrome, so the actions stay on screen at any
+        // window height.
+        let sections_budget = (window.height() - fixed_h - stage_h).max(0.0);
+        let content_h = fixed_h + stage_h + sections_budget;
+        let start_y = ((window.height() - content_h) / 2.0).max(STAGE_TOP_PAD);
+        let col_x = (window.width() - col_w) / 2.0;
+        // Escape does nothing to a live call: ending a call
+        // from a stray Escape is a footgun, so the End disc
+        // stays the only terminator besides the peer.
+        Area::new(Id::unique("call_overlay"))
             .order(egui::Order::Middle)
-            .anchor(Align2::CENTER_CENTER, card_offset)
+            .fixed_pos(window.min)
             .show(ctx, |ui| {
-                crate::theme::glass_frame(t, crate::theme::RADIUS_PANEL)
-                    .fill(rgb(t.bg_panel))
-                    .inner_margin(Margin::same(20))
-                    .show(ui, |ui| {
-                        if expanded {
-                            ui.set_width(call_card_width(window.width(), true));
-                            ui.set_min_height((window.height() - 88.0).max(0.0));
-                        } else {
-                            ui.set_width(call_card_width(window.width(), false));
+                // The stage fills the window, opaque: the
+                // conversation behind it is not a surface
+                // while a call holds the stage. The backdrop
+                // rect takes the click sense so a click on
+                // empty stage reaches nothing behind it.
+                let (rect, _) = ui.allocate_exact_size(window.size(), Sense::click());
+                ui.painter().rect_filled(rect, 0.0, rgb(t.bg_panel));
+                let mut content = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(egui::Rect::from_min_size(
+                            egui::pos2(window.min.x + col_x, window.min.y + start_y),
+                            Vec2::new(col_w, content_h),
+                        ))
+                        .layout(egui::Layout::top_down(egui::Align::Center)),
+                );
+                let ui = &mut content;
+                if stage_on {
+                    let (rect, _stage_resp) =
+                        ui.allocate_exact_size(Vec2::new(stage_w, stage_h), Sense::hover());
+                    ui.painter().rect_filled(rect, 12.0, rgb(t.bg_panel_alt));
+                    if let Some(ref tex) = media_stage {
+                        ui.painter().image(
+                            tex.id(),
+                            rect,
+                            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                            egui::Color32::WHITE,
+                        );
+                    } else if rect.width() >= icons::SIZE_DISPLAY
+                        && rect.height() >= icons::SIZE_DISPLAY
+                    {
+                        // The placeholder glyph
+                        // paints only when the
+                        // stage can contain it:
+                        // centered on a stage the
+                        // cap shrank below
+                        // its fixed size, it would
+                        // paint above the stage,
+                        // over the stage itself.
+                        icons::draw(
+                            ui.painter(),
+                            Icon::Videocam,
+                            rect.center(),
+                            icons::SIZE_DISPLAY,
+                            rgb(t.text_faint),
+                            rgb(t.bg_panel_alt),
+                        );
+                    }
+                    // The local preview tile. It
+                    // paints only when the stage
+                    // can contain it: the
+                    // cap can shrink the stage
+                    // below the tile's fixed size,
+                    // and an unguarded tile would
+                    // paint above the stage, over
+                    // the stage and window edge.
+                    if let Some(ref tex) = media_preview {
+                        if rect.width() >= 96.0 && rect.height() >= 70.0 {
+                            let tile = egui::Rect::from_min_size(
+                                egui::pos2(rect.max.x - 96.0, rect.max.y - 70.0),
+                                Vec2::new(88.0, 62.0),
+                            );
+                            ui.painter().image(
+                                tex.id(),
+                                tile,
+                                egui::Rect::from_min_max(
+                                    egui::pos2(0.0, 0.0),
+                                    egui::pos2(1.0, 1.0),
+                                ),
+                                egui::Color32::WHITE,
+                            );
+                            ui.painter().rect_stroke(
+                                tile,
+                                8.0,
+                                egui::Stroke::new(1.0, egui::Color32::from_white_alpha(70)),
+                                egui::StrokeKind::Inside,
+                            );
                         }
-                        ui.vertical_centered(|ui| {
-                            // The expand/shrink control, at
-                            // the card's top-right corner: it
-                            // toggles between the floating card
-                            // and the in-app stage. The ended
-                            // summary has no stage to offer, so
-                            // it is not drawn there.
-                            if call.phase != CallUiPhase::Ended {
-                                ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                                    if expand_toggle(ui, expanded, t) {
-                                        action = Some("expand_toggle".to_owned());
-                                    }
-                                });
-                                ui.add_space(SP_2);
-                            }
-                            // The video stage: the remote
-                            // picture, with the local preview
-                            // in its corner and a caption chip
-                            // naming who is on it.
-                            let stage_on = call.phase != CallUiPhase::Incoming
-                                && call.phase != CallUiPhase::Ended
-                                && (call.video
-                                    || call.video_remote
-                                    || media_stage.is_some()
-                                    || media_preview.is_some());
-                            // A group card also carries the
-                            // roster and the waiting room; the
-                            // stage shrinks so the whole card
-                            // still fits the window.
-                            let sections_on = call.group
-                                && (!call.participants.is_empty() || call.waiting.is_some());
-                            let mut stage_alloc_h = 0.0;
-                            if stage_on {
-                                let (sw, sh) = self.calls.media.stage_size;
-                                let (width, height) = if expanded {
-                                    // The stage takes the height
-                                    // the rest of the card leaves
-                                    // in the window, at the
-                                    // frame's true aspect: fit the
-                                    // frame inside the available
-                                    // box, never crop or stretch
-                                    // it. Before the first frame
-                                    // lands there is no aspect to
-                                    // honor, so the box itself is
-                                    // the placeholder's shape.
-                                    let avail_w = ui.available_width();
-                                    let avail_h = (window.height()
-                                        - stage_chrome_height(&call, sections_on))
-                                    .max(0.0);
-                                    if sw > 0 && sh > 0 {
-                                        fit_stage(sw as f32, sh as f32, avail_w, avail_h)
-                                    } else {
-                                        (avail_w, avail_h.min(avail_w))
-                                    }
-                                } else {
-                                    let width = ui.available_width();
-                                    let height = match media_stage {
-                                        Some(ref _tex) => {
-                                            if sw > 0 {
-                                                let (floor, cap) = if sections_on {
-                                                    (80.0, 96.0)
-                                                } else {
-                                                    (110.0, 224.0)
-                                                };
-                                                (width * sh as f32 / sw as f32).clamp(floor, cap)
-                                            } else {
-                                                168.0
-                                            }
-                                        }
-                                        None => {
-                                            if sections_on {
-                                                96.0
-                                            } else {
-                                                168.0
-                                            }
-                                        }
-                                    };
-                                    // The aspect height is
-                                    // capped by what the
-                                    // window leaves after the
-                                    // card's chrome: a portrait
-                                    // frame's natural height
-                                    // otherwise spans the card
-                                    // past both window edges.
-                                    let height = height.min(
-                                        (window.height() - stage_chrome_height(&call, sections_on))
-                                            .max(0.0),
-                                    );
-                                    (width, height)
-                                };
-                                stage_alloc_h = height;
-                                // The stage's clicks are call
-                                // interactions, never a drag: a
-                                // double-click toggles the stage
-                                // presentation, and the drag
-                                // sense lives only on the header
-                                // strip below.
-                                let (rect, stage_resp) = ui
-                                    .allocate_exact_size(Vec2::new(width, height), Sense::click());
-                                if stage_resp.double_clicked() {
-                                    action = Some("expand_toggle".to_owned());
-                                }
-                                ui.painter().rect_filled(rect, 12.0, rgb(t.bg_panel_alt));
-                                if let Some(ref tex) = media_stage {
-                                    ui.painter().image(
-                                        tex.id(),
-                                        rect,
-                                        egui::Rect::from_min_max(
-                                            egui::pos2(0.0, 0.0),
-                                            egui::pos2(1.0, 1.0),
-                                        ),
-                                        egui::Color32::WHITE,
-                                    );
-                                } else if rect.width() >= icons::SIZE_DISPLAY
-                                    && rect.height() >= icons::SIZE_DISPLAY
-                                {
-                                    // The placeholder glyph
-                                    // paints only when the
-                                    // stage can contain it:
-                                    // centered on a stage the
-                                    // cap shrank below
-                                    // its fixed size, it would
-                                    // paint above the stage,
-                                    // over the card.
-                                    icons::draw(
-                                        ui.painter(),
-                                        Icon::Videocam,
-                                        rect.center(),
-                                        icons::SIZE_DISPLAY,
-                                        rgb(t.text_faint),
-                                        rgb(t.bg_panel_alt),
-                                    );
-                                }
-                                // The local preview tile. It
-                                // paints only when the stage
-                                // can contain it: the
-                                // cap can shrink the stage
-                                // below the tile's fixed size,
-                                // and an unguarded tile would
-                                // paint above the stage, over
-                                // the card and window edge.
-                                if let Some(ref tex) = media_preview {
-                                    if rect.width() >= 96.0 && rect.height() >= 70.0 {
-                                        let tile = egui::Rect::from_min_size(
-                                            egui::pos2(rect.max.x - 96.0, rect.max.y - 70.0),
-                                            Vec2::new(88.0, 62.0),
-                                        );
-                                        ui.painter().image(
-                                            tex.id(),
-                                            tile,
-                                            egui::Rect::from_min_max(
-                                                egui::pos2(0.0, 0.0),
-                                                egui::pos2(1.0, 1.0),
-                                            ),
-                                            egui::Color32::WHITE,
-                                        );
-                                        ui.painter().rect_stroke(
-                                            tile,
-                                            8.0,
-                                            egui::Stroke::new(
-                                                1.0,
-                                                egui::Color32::from_white_alpha(70),
-                                            ),
-                                            egui::StrokeKind::Inside,
-                                        );
-                                    }
-                                }
-                                // The stage caption: who is
-                                // sharing, or whose picture
-                                // this is in a group call.
-                                let caption = if let Some(jid) = &sharing_jid {
-                                    Some(format!(
-                                        "{} {}",
-                                        self.call_participant_name(&call, jid),
-                                        crate::i18n::t("call.is_sharing_screen"),
-                                    ))
-                                } else if call.group {
-                                    call.stage_sender
-                                        .as_ref()
-                                        .map(|jid| self.call_participant_name(&call, jid))
-                                } else {
-                                    None
-                                };
-                                if let Some(caption) = caption {
-                                    let galley = ui.painter().layout_no_wrap(
-                                        caption,
-                                        egui::FontId::proportional(12.0),
-                                        egui::Color32::WHITE,
-                                    );
-                                    let chip = egui::Rect::from_min_size(
-                                        egui::pos2(
-                                            rect.min.x + 8.0,
-                                            rect.max.y - galley.size().y - 14.0,
-                                        ),
-                                        galley.size() + Vec2::new(14.0, 6.0),
-                                    );
-                                    // The chip paints only
-                                    // when the stage contains
-                                    // it: anchored to the
-                                    // stage's bottom, on a
-                                    // stage shrunk to zero
-                                    // height it would sit
-                                    // entirely above the
-                                    // stage.
-                                    if rect.contains_rect(chip) {
-                                        ui.painter().rect_filled(
-                                            chip,
-                                            8.0,
-                                            egui::Color32::from_black_alpha(140),
-                                        );
-                                        ui.painter().galley(
-                                            chip.min + Vec2::new(7.0, 3.0),
-                                            galley,
-                                            egui::Color32::WHITE,
-                                        );
-                                    }
-                                }
-                                ui.add_space(SP_3);
-                            }
-                            // The peer identity, on the shared
-                            // chat avatar dispatch (section
-                            // 20): a 1:1 call shows its chat, a
-                            // group call its group, a link call
-                            // the silhouette. With the roster
-                            // sections on, the stage already
-                            // carries the picture and the avatar
-                            // gives its height back so the card
-                            // fits the window.
-                            // The header strip (avatar, title,
-                            // status) is the card's drag handle:
-                            // dragging any of its elements moves
-                            // the floating card, so a live call
-                            // can be parked in a corner while the
-                            // conversation stays usable. In stage
-                            // mode the card is pinned to the
-                            // window and the strip drags nothing.
-                            let radius = if stage_on { 20.0 } else { 32.0 };
-                            if !sections_on {
-                                let (rect, resp) = ui
-                                    .allocate_exact_size(Vec2::splat(radius * 2.0), Sense::drag());
-                                if !expanded && resp.dragged() {
-                                    drag_delta += resp.drag_delta();
-                                }
-                                let center = rect.center();
-                                match self
-                                    .chatlist
-                                    .chats
-                                    .iter()
-                                    .find(|c| c.id == call.chat_id)
-                                    .cloned()
-                                {
-                                    Some(chat) => {
-                                        let photo = self.chat_avatar_photo(ui.ctx(), &chat);
-                                        crate::widgets::paint_chat_avatar_photo(
-                                            ui.painter(),
-                                            center,
-                                            radius,
-                                            &chat,
-                                            photo,
-                                        );
-                                    }
-                                    None => crate::widgets::paint_avatar_unnamed(
-                                        ui.painter(),
-                                        center,
-                                        radius,
-                                        call.group,
-                                        (call.chat_id % 251) as u8,
-                                    ),
-                                }
-                            }
-                            ui.add_space(SP_2);
-                            let title_resp = ui.add(
-                                egui::Label::new(
-                                    RichText::new(&call.title)
-                                        .font(crate::theme::semibold(19.0))
-                                        .color(rgb(t.text_primary)),
-                                )
-                                .sense(Sense::drag()),
+                    }
+                    // The stage caption: who is
+                    // sharing, or whose picture
+                    // this is in a group call.
+                    let caption = if let Some(jid) = &sharing_jid {
+                        Some(format!(
+                            "{} {}",
+                            self.call_participant_name(&call, jid),
+                            crate::i18n::t("call.is_sharing_screen"),
+                        ))
+                    } else if call.group {
+                        call.stage_sender.as_ref().map(|jid| self.call_participant_name(&call, jid))
+                    } else {
+                        None
+                    };
+                    if let Some(caption) = caption {
+                        let galley = ui.painter().layout_no_wrap(
+                            caption,
+                            egui::FontId::proportional(12.0),
+                            egui::Color32::WHITE,
+                        );
+                        let chip = egui::Rect::from_min_size(
+                            egui::pos2(rect.min.x + 8.0, rect.max.y - galley.size().y - 14.0),
+                            galley.size() + Vec2::new(14.0, 6.0),
+                        );
+                        // The chip paints only
+                        // when the stage contains
+                        // it: anchored to the
+                        // stage's bottom, on a
+                        // stage shrunk to zero
+                        // height it would sit
+                        // entirely above the
+                        // stage.
+                        if rect.contains_rect(chip) {
+                            ui.painter().rect_filled(
+                                chip,
+                                8.0,
+                                egui::Color32::from_black_alpha(140),
                             );
-                            if !expanded && title_resp.dragged() {
-                                drag_delta += title_resp.drag_delta();
+                            ui.painter().galley(
+                                chip.min + Vec2::new(7.0, 3.0),
+                                galley,
+                                egui::Color32::WHITE,
+                            );
+                        }
+                    }
+                    ui.add_space(SP_3);
+                }
+                // The peer identity, on the shared
+                // chat avatar dispatch (section
+                // 20): a 1:1 call shows its chat, a
+                // group call its group, a link call
+                // the silhouette. The stage has no
+                // drag handle: it fills the window,
+                // and the identity sits on it.
+                let radius = STAGE_AVATAR_RADIUS;
+                {
+                    let (rect, _) =
+                        ui.allocate_exact_size(Vec2::splat(radius * 2.0), Sense::hover());
+                    let center = rect.center();
+                    match self.chatlist.chats.iter().find(|c| c.id == call.chat_id).cloned() {
+                        Some(chat) => {
+                            let photo = self.chat_avatar_photo(ui.ctx(), &chat);
+                            crate::widgets::paint_chat_avatar_photo(
+                                ui.painter(),
+                                center,
+                                radius,
+                                &chat,
+                                photo,
+                            );
+                        }
+                        None => crate::widgets::paint_avatar_unnamed(
+                            ui.painter(),
+                            center,
+                            radius,
+                            call.group,
+                            (call.chat_id % 251) as u8,
+                        ),
+                    }
+                }
+                ui.add_space(SP_2);
+                ui.label(
+                    RichText::new(&call.title)
+                        .font(crate::theme::semibold(19.0))
+                        .color(rgb(t.text_primary)),
+                );
+                ui.add_space(2.0);
+                ui.label(RichText::new(call.status_line()).size(12.0).color(rgb(t.text_secondary)));
+                if let Some(note) = &call.video_note {
+                    ui.add_space(2.0);
+                    ui.label(RichText::new(note).size(12.0).color(rgb(t.text_secondary)));
+                }
+                // The roster and the waiting
+                // room are the stage's only
+                // unbounded sections: they scroll
+                // inside the budget the draw
+                // computed up front, so the
+                // actions stay on screen at any
+                // window height. At ordinary
+                // heights the budget exceeds the
+                // sections' natural height and
+                // nothing changes.
+                egui::ScrollArea::vertical()
+                    .id_salt("call_sections")
+                    .max_height(sections_budget)
+                    .auto_shrink([true, true])
+                    .show(ui, |ui| {
+                        // The roster strip: group
+                        // and link calls past the
+                        // ringing phase.
+                        if call.group
+                            && !call.participants.is_empty()
+                            && call.phase != CallUiPhase::Incoming
+                        {
+                            ui.add_space(SP_SECTION);
+                            let shown = call.participants.len().min(6);
+                            for participant in call.participants.iter().take(shown) {
+                                self.draw_call_participant_row(ui, &call, participant, t);
                             }
-                            ui.add_space(2.0);
-                            let status_resp = ui.add(
-                                egui::Label::new(
-                                    RichText::new(call.status_line())
+                            if call.participants.len() > shown {
+                                ui.vertical_centered(|ui| {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "+{} {}",
+                                            call.participants.len() - shown,
+                                            crate::i18n::t("call.more_people"),
+                                        ))
                                         .size(12.0)
-                                        .color(rgb(t.text_secondary)),
-                                )
-                                .sense(Sense::drag()),
-                            );
-                            if !expanded && status_resp.dragged() {
-                                drag_delta += status_resp.drag_delta();
+                                        .color(rgb(t.text_faint)),
+                                    );
+                                });
                             }
-                            if let Some(note) = &call.video_note {
-                                ui.add_space(2.0);
-                                ui.label(
-                                    RichText::new(note).size(12.0).color(rgb(t.text_secondary)),
-                                );
-                            }
-                            // The roster and the waiting
-                            // room are the card's only
-                            // unbounded sections: they scroll
-                            // inside the height the window
-                            // leaves after the card's fixed
-                            // chrome (the same accounting
-                            // the expanded stage sizes by),
-                            // so the actions stay on screen
-                            // at any window height. At
-                            // ordinary heights the budget
-                            // exceeds the sections' natural
-                            // height and nothing changes.
-                            let sections_budget = if call.phase == CallUiPhase::Ended {
-                                f32::INFINITY
-                            } else {
-                                // No floor: a floor spends
-                                // height the window may not
-                                // have left after the stage
-                                // and the fixed chrome, and
-                                // the card then paints past
-                                // the window's edge.
-                                (window.height()
-                                    - stage_chrome_height(&call, sections_on)
-                                    - stage_alloc_h
-                                    + call_sections_height(&call))
-                                .max(0.0)
-                            };
-                            egui::ScrollArea::vertical()
-                                .id_salt("call_sections")
-                                .max_height(sections_budget)
-                                .auto_shrink([true, true])
-                                .show(ui, |ui| {
-                                    // The roster strip: group
-                                    // and link calls past the
-                                    // ringing phase.
-                                    if call.group
-                                        && !call.participants.is_empty()
-                                        && call.phase != CallUiPhase::Incoming
-                                        && call.phase != CallUiPhase::Ended
-                                    {
+                        }
+                        // The waiting room, for
+                        // the host, while the call
+                        // is live.
+                        {
+                            if let Some(waiting) = &call.waiting {
+                                if waiting.is_admin {
+                                    if !waiting.users.is_empty() {
                                         ui.add_space(SP_SECTION);
-                                        let shown = call.participants.len().min(6);
-                                        for participant in call.participants.iter().take(shown) {
-                                            self.draw_call_participant_row(
-                                                ui,
-                                                &call,
-                                                participant,
-                                                t,
-                                            );
-                                        }
-                                        if call.participants.len() > shown {
-                                            ui.vertical_centered(|ui| {
-                                                ui.label(
-                                                    RichText::new(format!(
-                                                        "+{} {}",
-                                                        call.participants.len() - shown,
-                                                        crate::i18n::t("call.more_people"),
-                                                    ))
+                                        ui.vertical_centered(|ui| {
+                                            ui.label(
+                                                RichText::new(crate::i18n::t("call.waiting_room"))
                                                     .size(12.0)
-                                                    .color(rgb(t.text_faint)),
+                                                    .strong()
+                                                    .color(rgb(t.text_secondary)),
+                                            );
+                                        });
+                                        for user in &waiting.users {
+                                            let name = user.phone.clone().unwrap_or_else(|| {
+                                                self.call_participant_name(&call, &user.jid)
+                                            });
+                                            ui.add_space(SP_2);
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    RichText::new(name)
+                                                        .size(12.0)
+                                                        .color(rgb(t.text_primary)),
                                                 );
+                                                let pending = call
+                                                    .waiting_queue
+                                                    .iter()
+                                                    .any(|queued| queued == &user.jid);
+                                                if !pending {
+                                                    if crate::widgets::button(
+                                                        ui,
+                                                        t,
+                                                        &crate::i18n::t("call.admit"),
+                                                        crate::widgets::Btn::Primary,
+                                                    )
+                                                    .clicked()
+                                                    {
+                                                        action =
+                                                            Some(format!("admit:{}", user.jid));
+                                                    }
+                                                    if crate::widgets::button(
+                                                        ui,
+                                                        t,
+                                                        &crate::i18n::t("call.deny"),
+                                                        crate::widgets::Btn::Secondary,
+                                                    )
+                                                    .clicked()
+                                                    {
+                                                        action = Some(format!("deny:{}", user.jid));
+                                                    }
+                                                }
                                             });
                                         }
                                     }
-                                    // The waiting room, for
-                                    // the host, while the call
-                                    // is live.
-                                    if call.phase != CallUiPhase::Ended {
-                                        if let Some(waiting) = &call.waiting {
-                                            if waiting.is_admin {
-                                                if !waiting.users.is_empty() {
-                                                    ui.add_space(SP_SECTION);
-                                                    ui.vertical_centered(|ui| {
-                                                        ui.label(
-                                                            RichText::new(crate::i18n::t(
-                                                                "call.waiting_room",
-                                                            ))
-                                                            .size(12.0)
-                                                            .strong()
-                                                            .color(rgb(t.text_secondary)),
-                                                        );
-                                                    });
-                                                    for user in &waiting.users {
-                                                        let name = user
-                                                            .phone
-                                                            .clone()
-                                                            .unwrap_or_else(|| {
-                                                                self.call_participant_name(
-                                                                    &call, &user.jid,
-                                                                )
-                                                            });
-                                                        ui.add_space(SP_2);
-                                                        ui.horizontal(|ui| {
-                                                            ui.label(
-                                                                RichText::new(name)
-                                                                    .size(12.0)
-                                                                    .color(rgb(t.text_primary)),
-                                                            );
-                                                            let pending = call
-                                                                .waiting_queue
-                                                                .iter()
-                                                                .any(|queued| queued == &user.jid);
-                                                            if !pending {
-                                                                if crate::widgets::button(
-                                                                    ui,
-                                                                    t,
-                                                                    &crate::i18n::t("call.admit"),
-                                                                    crate::widgets::Btn::Primary,
-                                                                )
-                                                                .clicked()
-                                                                {
-                                                                    action = Some(format!(
-                                                                        "admit:{}",
-                                                                        user.jid
-                                                                    ));
-                                                                }
-                                                                if crate::widgets::button(
-                                                                    ui,
-                                                                    t,
-                                                                    &crate::i18n::t("call.deny"),
-                                                                    crate::widgets::Btn::Secondary,
-                                                                )
-                                                                .clicked()
-                                                                {
-                                                                    action = Some(format!(
-                                                                        "deny:{}",
-                                                                        user.jid
-                                                                    ));
-                                                                }
-                                                            }
-                                                        });
-                                                    }
-                                                }
-                                                // The approval switch:
-                                                // hosts decide whether
-                                                // joining needs them at
-                                                // all.
-                                                ui.add_space(SP_3);
-                                                ui.horizontal(|ui| {
-                                                    ui.label(
-                                                        RichText::new(crate::i18n::t(
-                                                            "call.require_approval",
-                                                        ))
-                                                        .size(12.0)
-                                                        .color(rgb(t.text_primary)),
-                                                    );
-                                                    ui.with_layout(
-                                                        egui::Layout::right_to_left(
-                                                            egui::Align::Center,
-                                                        ),
-                                                        |ui| {
-                                                            let mut approval =
-                                                                waiting.approval_required;
-                                                            crate::widgets::switch(
-                                                                ui,
-                                                                &mut approval,
-                                                                t,
-                                                            );
-                                                            if approval != waiting.approval_required
-                                                            {
-                                                                action =
-                                                                    Some("approval".to_owned());
-                                                            }
-                                                        },
-                                                    );
-                                                });
-                                            }
-                                        }
-                                    }
-                                });
-                            // The area advances the parent
-                            // by its height plus the item
-                            // spacing; that extra advance is
-                            // not part of the card's layout,
-                            // so it is handed back
-                            // here. (Zeroing the spacing
-                            // instead would leak into the
-                            // area's own rows.)
-                            ui.add_space(-ui.spacing().item_spacing.y);
-                            // The reaction row, while the call
-                            // is live.
-                            if call.phase == CallUiPhase::Active {
-                                ui.add_space(SP_SECTION);
-                                ui.horizontal(|ui| {
-                                    ui.add_space(18.0);
-                                    for emoji in REACTIONS {
-                                        let mine = call.my_reaction.as_deref() == Some(emoji);
-                                        let mut button = egui::Button::new(
-                                            RichText::new(emoji).size(crate::theme::TEXT_HEADING),
-                                        )
-                                        .corner_radius(18.0);
-                                        button = if mine {
-                                            button.fill(rgb(t.bg_panel_alt))
-                                        } else {
-                                            button.frame(false)
-                                        };
-                                        if ui.add(button).clicked() {
-                                            action = Some(format!("react:{emoji}"));
-                                        }
-                                    }
-                                });
-                            }
-                            if call.phase != CallUiPhase::Ended {
-                                ui.add_space(SP_SECTION);
-                            }
-                            // The actions, on the one center
-                            // axis: even columns of labeled
-                            // discs (section 19). Decline and
-                            // End wear the danger fill, Accept
-                            // the accent, and a toggle that is
-                            // on wears the accent too.
-                            match call.phase {
-                                CallUiPhase::Incoming => {
-                                    ui.columns(2, |cols| {
-                                        if call_action(
-                                            &mut cols[0],
-                                            Icon::CallEnd,
-                                            rgb(t.danger),
-                                            rgb(t.on_danger()),
-                                            &crate::i18n::t("call.decline"),
-                                            t,
-                                            call.action_pending,
-                                        ) {
-                                            action = Some("reject".to_owned());
-                                        }
-                                        if call_action(
-                                            &mut cols[1],
-                                            Icon::Phone,
-                                            rgb(t.accent),
-                                            rgb(t.on_accent()),
-                                            &crate::i18n::t("call.accept"),
-                                            t,
-                                            call.action_pending,
-                                        ) {
-                                            action = Some("accept".to_owned());
-                                        }
-                                    });
-                                }
-                                CallUiPhase::Ended => {
-                                    // The call-ended summary: the
-                                    // facts the call leaves behind,
-                                    // read from the same flags the
-                                    // history record is built from,
-                                    // so the card and the Calls log
-                                    // always tell the same story.
-                                    ui.add_space(SP_SECTION);
-                                    ended_summary(ui, &call, t);
-                                    // The backend's reason, when
-                                    // it gave one, closes the
-                                    // summary: it explains the
-                                    // facts above it.
-                                    if let Some(reason) = &call.reason {
-                                        ui.add_space(SP_3);
+                                    // The approval switch:
+                                    // hosts decide whether
+                                    // joining needs them at
+                                    // all.
+                                    ui.add_space(SP_3);
+                                    ui.horizontal(|ui| {
                                         ui.label(
-                                            RichText::new(reason)
+                                            RichText::new(crate::i18n::t("call.require_approval"))
                                                 .size(12.0)
-                                                .color(rgb(t.text_secondary)),
+                                                .color(rgb(t.text_primary)),
                                         );
-                                    }
-                                    ui.add_space(SP_SECTION);
-                                    // Call back and Open chat act
-                                    // on the call's own chat, so a
-                                    // call-link call (no chat
-                                    // behind it) offers neither.
-                                    if !call.link && call.chat_id != 0 {
-                                        if crate::widgets::button(
-                                            ui,
-                                            t,
-                                            &crate::i18n::t("calls.call_back"),
-                                            crate::widgets::Btn::Primary,
-                                        )
-                                        .clicked()
-                                        {
-                                            action = Some("callback".to_owned());
-                                        }
-                                        ui.add_space(SP_2);
-                                        if crate::widgets::button(
-                                            ui,
-                                            t,
-                                            &crate::i18n::t("call.open_chat"),
-                                            crate::widgets::Btn::Secondary,
-                                        )
-                                        .clicked()
-                                        {
-                                            action = Some("open_chat".to_owned());
-                                        }
-                                        ui.add_space(SP_2);
-                                    }
-                                    if crate::widgets::button(
-                                        ui,
-                                        t,
-                                        &crate::i18n::t("common.close"),
-                                        crate::widgets::Btn::Secondary,
-                                    )
-                                    .clicked()
-                                    {
-                                        action = Some("close".to_owned());
-                                    }
-                                }
-                                _ => {
-                                    // Windows has no camera capture
-                                    // (the camera crate is a no-op
-                                    // there), so the grid is 3 columns
-                                    // and the video toggle is not
-                                    // offered; other platforms keep 4.
-                                    let ncols = if cfg!(target_os = "windows") { 3 } else { 4 };
-                                    let end_col = if cfg!(target_os = "windows") { 2 } else { 3 };
-                                    ui.columns(ncols, |cols| {
-                                        let mute_icon =
-                                            if call.muted { Icon::MicOff } else { Icon::Mic };
-                                        if call_action(
-                                            &mut cols[0],
-                                            mute_icon,
-                                            rgb(t.bg_panel_alt),
-                                            rgb(t.text_primary),
-                                            &crate::i18n::t(if call.muted {
-                                                "common.unmute"
-                                            } else {
-                                                "common.mute"
-                                            }),
-                                            t,
-                                            call.action_pending,
-                                        ) {
-                                            action = Some("mute".to_owned());
-                                        }
-                                        // The speaker toggle wears
-                                        // the accent while it is on,
-                                        // so its state reads at a
-                                        // glance, not only from its
-                                        // glyph.
-                                        let (speaker_bg, speaker_glyph) = if call.speaker {
-                                            (rgb(t.accent), rgb(t.on_accent()))
-                                        } else {
-                                            (rgb(t.bg_panel_alt), rgb(t.text_primary))
-                                        };
-                                        if call_action(
-                                            &mut cols[1],
-                                            Icon::VolumeUp,
-                                            speaker_bg,
-                                            speaker_glyph,
-                                            &crate::i18n::t("call.speaker"),
-                                            t,
-                                            call.action_pending,
-                                        ) {
-                                            action = Some("speaker".to_owned());
-                                        }
-                                        // Windows has no camera
-                                        // capture, so no video toggle
-                                        // is offered: the toggle would
-                                        // promise a camera that can
-                                        // never open. A video call on
-                                        // Windows stays receive-only
-                                        // (see the camera note under
-                                        // the status line).
-                                        #[cfg(not(target_os = "windows"))]
-                                        {
-                                            let (video_bg, video_glyph) = if call.video_local {
-                                                (rgb(t.accent), rgb(t.on_accent()))
-                                            } else {
-                                                (rgb(t.bg_panel_alt), rgb(t.text_primary))
-                                            };
-                                            if call_action(
-                                                &mut cols[2],
-                                                if call.video_local {
-                                                    Icon::Videocam
-                                                } else {
-                                                    Icon::VideocamOff
-                                                },
-                                                video_bg,
-                                                video_glyph,
-                                                &crate::i18n::t("call.video"),
-                                                t,
-                                                call.action_pending,
-                                            ) {
-                                                action = Some("video".to_owned());
-                                            }
-                                        }
-                                        if call_action(
-                                            &mut cols[end_col],
-                                            Icon::CallEnd,
-                                            rgb(t.danger),
-                                            rgb(t.on_danger()),
-                                            &crate::i18n::t("call.end"),
-                                            t,
-                                            call.action_pending,
-                                        ) {
-                                            action = Some("end".to_owned());
-                                        }
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                let mut approval = waiting.approval_required;
+                                                crate::widgets::switch(ui, &mut approval, t);
+                                                if approval != waiting.approval_required {
+                                                    action = Some(format!("approval:{approval}"));
+                                                }
+                                            },
+                                        );
                                     });
-                                    if call.group
-                                        && (call.phase == CallUiPhase::Connecting
-                                            || call.phase == CallUiPhase::Active)
-                                    {
-                                        ui.add_space(SP_2);
-                                        ui.columns(2, |cols| {
-                                            let (hand_bg, hand_glyph) = if call.hand_raised {
-                                                (rgb(t.accent), rgb(t.on_accent()))
-                                            } else {
-                                                (rgb(t.bg_panel_alt), rgb(t.text_primary))
-                                            };
-                                            if call_action(
-                                                &mut cols[0],
-                                                Icon::BackHand,
-                                                hand_bg,
-                                                hand_glyph,
-                                                &crate::i18n::t(if call.hand_raised {
-                                                    "call.lower_hand"
-                                                } else {
-                                                    "call.raise_hand"
-                                                }),
-                                                t,
-                                                call.action_pending,
-                                            ) {
-                                                action = Some("hand".to_owned());
-                                            }
-                                            if call_action(
-                                                &mut cols[1],
-                                                Icon::GroupAdd,
-                                                rgb(t.bg_panel_alt),
-                                                rgb(t.text_primary),
-                                                &crate::i18n::t("call.add_people"),
-                                                t,
-                                                call.action_pending,
-                                            ) {
-                                                action = Some("invite".to_owned());
-                                            }
-                                        });
-                                    }
                                 }
                             }
-                        });
+                        }
+                        // The area advances the parent
+                        // by its height plus the item
+                        // spacing; that extra advance is
+                        // not part of the card's layout,
+                        // so it is handed back
+                        // here. (Zeroing the spacing
+                        // instead would leak into the
+                        // area's own rows.)
+                        ui.add_space(-ui.spacing().item_spacing.y);
                     });
-            });
-        // Settle the card's presentation state for the next
-        // frame: fold in this frame's header drag, then clamp
-        // the offset against the card's real size so no drag
-        // (and no window shrink) can park the card fully
-        // off-window.
-        if !expanded {
-            let view = &mut self.calls.media.view;
-            view.offset =
-                clamp_card_offset(view.offset + drag_delta, area.response.rect.size(), window);
-        }
-        match action.as_deref() {
-            Some("expand_toggle") => {
-                self.calls.media.view.expanded = !self.calls.media.view.expanded;
-            }
-            Some("callback") => {
-                // Acting dismisses the summary: clear the ended
-                // card first, then start the new call on the
-                // chat this call belonged to, with its kind.
-                let (chat_id, video, group) = (call.chat_id, call.video, call.group);
-                self.calls.active = None;
-                self.calls.media = CallMediaState::default();
-                self.calls.invite_open = false;
-                if chat_id != 0 {
-                    self.select_chat_now(chat_id);
-                    if group {
-                        self.start_group_call_kind(video);
-                    } else {
-                        self.start_call_kind(video);
+                // The reaction row, while the call
+                // is live.
+                if call.phase == CallUiPhase::Active {
+                    ui.add_space(SP_SECTION);
+                    ui.horizontal(|ui| {
+                        ui.add_space(18.0);
+                        for emoji in REACTIONS {
+                            let mine = call.my_reaction.as_deref() == Some(emoji);
+                            let mut button = egui::Button::new(
+                                RichText::new(emoji).size(crate::theme::TEXT_HEADING),
+                            )
+                            .corner_radius(18.0);
+                            button = if mine {
+                                button.fill(rgb(t.bg_panel_alt))
+                            } else {
+                                button.frame(false)
+                            };
+                            if ui.add(button).clicked() {
+                                action = Some(format!("react:{emoji}"));
+                            }
+                        }
+                    });
+                }
+                ui.add_space(SP_SECTION);
+                // The actions, on the one center
+                // axis: a row of unlabeled discs,
+                // as on native. Decline and End
+                // wear the danger fill, Accept
+                // the accent, and a toggle that is
+                // on wears the accent too.
+                match call.phase {
+                    CallUiPhase::Incoming => {
+                        let discs = [
+                            (
+                                Icon::CallEnd,
+                                rgb(t.danger),
+                                rgb(t.on_danger()),
+                                crate::i18n::t("call.decline"),
+                                "reject",
+                            ),
+                            (
+                                Icon::Phone,
+                                rgb(t.accent),
+                                rgb(t.on_accent()),
+                                crate::i18n::t("call.accept"),
+                                "accept",
+                            ),
+                        ];
+                        if let Some(hit) = call_disc_row(ui, &discs, t, call.action_pending)
+                        {
+                            action = Some(hit.to_owned());
+                        }
+                    }
+                    _ => {
+                        // Windows has no camera capture
+                        // (the camera crate is a no-op
+                        // there), so the row is 3 discs
+                        // and the video toggle is not
+                        // offered; other platforms keep 4.
+                        let mute_icon = if call.muted { Icon::MicOff } else { Icon::Mic };
+                        let (speaker_bg, speaker_glyph) = if call.speaker {
+                            (rgb(t.accent), rgb(t.on_accent()))
+                        } else {
+                            (rgb(t.bg_panel_alt), rgb(t.text_primary))
+                        };
+                        let mut discs = vec![
+                            (
+                                mute_icon,
+                                rgb(t.bg_panel_alt),
+                                rgb(t.text_primary),
+                                crate::i18n::t(if call.muted {
+                                    "common.unmute"
+                                } else {
+                                    "common.mute"
+                                }),
+                                "mute",
+                            ),
+                            (
+                                Icon::VolumeUp,
+                                speaker_bg,
+                                speaker_glyph,
+                                crate::i18n::t("call.speaker"),
+                                "speaker",
+                            ),
+                        ];
+                        // Windows has no camera
+                        // capture, so no video toggle
+                        // is offered: the toggle would
+                        // promise a camera that can
+                        // never open. A video call on
+                        // Windows stays receive-only
+                        // (see the camera note under
+                        // the status line).
+                        #[cfg(not(target_os = "windows"))]
+                        {
+                            let (video_bg, video_glyph) = if call.video_local {
+                                (rgb(t.accent), rgb(t.on_accent()))
+                            } else {
+                                (rgb(t.bg_panel_alt), rgb(t.text_primary))
+                            };
+                            discs.push((
+                                if call.video_local {
+                                    Icon::Videocam
+                                } else {
+                                    Icon::VideocamOff
+                                },
+                                video_bg,
+                                video_glyph,
+                                crate::i18n::t("call.video"),
+                                "video",
+                            ));
+                        }
+                        discs.push((
+                            Icon::CallEnd,
+                            rgb(t.danger),
+                            rgb(t.on_danger()),
+                            crate::i18n::t("call.end"),
+                            "end",
+                        ));
+                        if let Some(hit) = call_disc_row(ui, &discs, t, call.action_pending)
+                        {
+                            action = Some(hit.to_owned());
+                        }
+                        if call.group
+                            && (call.phase == CallUiPhase::Connecting
+                                || call.phase == CallUiPhase::Active)
+                        {
+                            ui.add_space(SP_2);
+                            let (hand_bg, hand_glyph) = if call.hand_raised {
+                                (rgb(t.accent), rgb(t.on_accent()))
+                            } else {
+                                (rgb(t.bg_panel_alt), rgb(t.text_primary))
+                            };
+                            let group_discs = [
+                                (
+                                    Icon::BackHand,
+                                    hand_bg,
+                                    hand_glyph,
+                                    crate::i18n::t(if call.hand_raised {
+                                        "call.lower_hand"
+                                    } else {
+                                        "call.raise_hand"
+                                    }),
+                                    "hand",
+                                ),
+                                (
+                                    Icon::GroupAdd,
+                                    rgb(t.bg_panel_alt),
+                                    rgb(t.text_primary),
+                                    crate::i18n::t("call.add_people"),
+                                    "invite",
+                                ),
+                            ];
+                            if let Some(hit) =
+                                call_disc_row(ui, &group_discs, t, call.action_pending)
+                            {
+                                action = Some(hit.to_owned());
+                            }
+                        }
                     }
                 }
-            }
-            Some("open_chat") => {
-                let chat_id = call.chat_id;
-                self.calls.active = None;
-                self.calls.media = CallMediaState::default();
-                self.calls.invite_open = false;
-                if chat_id != 0 {
-                    self.select_chat_now(chat_id);
-                }
-            }
+            });
+        match action.as_deref() {
             Some("accept") => self.accept_active_call(),
             Some("reject") => self.reject_active_call(),
             Some("end") => self.end_active_call(),
@@ -2604,16 +2180,16 @@ impl App {
                     }
                 }
             }
-            Some("close") => self.dismiss_call_card(),
             Some("video") => self.toggle_call_video(),
             Some("hand") => self.toggle_call_hand(),
             Some("invite") => {
                 self.calls.invite_open = true;
                 self.ensure_call_members();
             }
-            Some("approval") => self.toggle_call_approval(),
             Some(other) => {
-                if let Some(jid) = other.strip_prefix("admit:") {
+                if let Some(enabled) = other.strip_prefix("approval:") {
+                    self.set_call_approval_enabled(enabled == "true");
+                } else if let Some(jid) = other.strip_prefix("admit:") {
                     self.admit_waiting_user(jid);
                 } else if let Some(jid) = other.strip_prefix("deny:") {
                     self.deny_waiting_user(jid);
@@ -2725,8 +2301,78 @@ impl App {
         }
     }
 
+    /// The Add people picker's candidates: group members for
+    /// a group call, contacts (DM chats) for a call with no
+    /// roster. Either way the already-in-call JIDs are out,
+    /// and the row carries the DM chat behind a JID when one
+    /// exists, with its resolved photo.
+    fn invite_candidates(&mut self, ctx: &egui::Context, call: &CallUi) -> Vec<InviteCandidate> {
+        let in_call: std::collections::HashSet<&str> =
+            call.participants.iter().map(|p| p.jid.as_str()).collect();
+        let mut rows: Vec<InviteCandidate> = Vec::new();
+        let group_members = if call.group && !call.link {
+            self.panels.groups.live_members.get(&call.chat_id)
+        } else {
+            None
+        };
+        if let Some(members) = group_members {
+            for member in members {
+                if in_call.contains(member.address.as_str()) {
+                    continue;
+                }
+                let chat = self
+                    .chatlist
+                    .chats
+                    .iter()
+                    .find(|c| self.live_jid(c.id).as_deref() == Some(member.address.as_str()))
+                    .cloned();
+                rows.push(InviteCandidate {
+                    jid: member.address.clone(),
+                    label: member.label.clone(),
+                    detail: member.detail.clone(),
+                    chat,
+                    photo: None,
+                });
+            }
+        } else {
+            for chat in &self.chatlist.chats {
+                if chat.kind != core::model::ChatKind::Dm {
+                    continue;
+                }
+                let Some(jid) = self.live_jid(chat.id) else {
+                    continue;
+                };
+                if in_call.contains(jid.as_str()) {
+                    continue;
+                }
+                let detail = jid.split('@').next().map(str::to_owned);
+                rows.push(InviteCandidate {
+                    jid,
+                    label: chat.title.clone(),
+                    detail,
+                    chat: Some(chat.clone()),
+                    photo: None,
+                });
+            }
+        }
+        // The photos resolve up front, through the shared
+        // funnel, because the rows paint inside a closure
+        // that cannot borrow the app.
+        let ids: Vec<u64> = rows.iter().filter_map(|row| row.chat.as_ref().map(|c| c.id)).collect();
+        let photos = self.call_photos(ctx, &ids);
+        for row in &mut rows {
+            if let Some(chat) = &row.chat {
+                row.photo = photos.get(&chat.id).copied();
+            }
+        }
+        rows
+    }
+
     /// The Add people picker: the call group's members who
-    /// are not in the call yet. Picking one invites them.
+    /// are not in the call yet, or the device's contacts for
+    /// a call with no group roster (a link call). Picking one
+    /// invites them; the picker stays open, and the invited
+    /// row reads Ringing until the roster settles it.
     pub(crate) fn draw_invite_picker(&mut self, ctx: &egui::Context) {
         if !self.calls.invite_open {
             return;
@@ -2739,6 +2385,10 @@ impl App {
         let mut close = false;
         let mut invite: Option<String> = None;
         close |= crate::widgets::dialog_dismissed(ctx, "call_invite", t);
+        let mut rows = self.invite_candidates(ctx, &call);
+        invite_search_filter(&mut rows, &self.calls.invite_search);
+        let ringing = call.invite_pending_jid.clone();
+        let mut query = std::mem::take(&mut self.calls.invite_search);
         egui::Window::new(crate::i18n::t("call.add_people"))
             .title_bar(false)
             .collapsible(false)
@@ -2768,94 +2418,39 @@ impl App {
                     });
                 });
                 ui.add_space(SP_2);
-                match self.panels.groups.live_members.get(&call.chat_id) {
-                    Some(members) => {
-                        let in_call: std::collections::HashSet<&str> =
-                            call.participants.iter().map(|p| p.jid.as_str()).collect();
-                        let rows: Vec<&crate::state::MemberRow> = members
-                            .iter()
-                            .filter(|m| !in_call.contains(m.address.as_str()))
-                            .collect();
-                        if rows.is_empty() {
-                            ui.label(
-                                RichText::new(crate::i18n::t("call.everyone_here"))
-                                    .size(12.0)
-                                    .color(rgb(t.text_secondary)),
-                            );
-                        }
-                        crate::widgets::show_scroll_area(
-                            ui,
-                            "call_members",
-                            egui::ScrollArea::vertical().max_height(280.0),
-                            |ui| {
-                                for member in rows {
-                                    let (rect, response) = ui.allocate_exact_size(
-                                        Vec2::new(ui.available_width(), 44.0),
-                                        Sense::click(),
-                                    );
-                                    let hov = crate::anim::hover_factor(
-                                        ui,
-                                        ("call_invite_row", member.address.as_str()),
-                                        response.hovered(),
-                                    );
-                                    let press = crate::anim::press_factor(
-                                        ui,
-                                        ("call_invite_row", member.address.as_str()),
-                                        response.is_pointer_button_down_on(),
-                                    );
-                                    if hov > 0.001 {
-                                        ui.painter().rect_filled(
-                                            rect,
-                                            crate::theme::RADIUS_MICRO,
-                                            crate::theme::glass_wash(
-                                                t,
-                                                t.bg_panel_alt,
-                                                (hov * 115.0) as u8,
-                                            ),
-                                        );
-                                    }
-                                    if press > 0.001 {
-                                        ui.painter().rect_filled(
-                                            rect,
-                                            crate::theme::RADIUS_MICRO,
-                                            crate::theme::glass_wash(
-                                                t,
-                                                t.bg_panel_alt,
-                                                (press * 170.0) as u8,
-                                            ),
-                                        );
-                                    }
-                                    let center = egui::pos2(rect.min.x + 22.0, rect.center().y);
-                                    crate::widgets::paint_person_avatar(
-                                        ui.painter(),
-                                        center,
-                                        14.0,
-                                        &member.label,
-                                        (crate::live::jid_id(&member.address) % 251) as u8,
-                                    );
-                                    ui.painter().text(
-                                        egui::pos2(rect.min.x + 44.0, rect.center().y),
-                                        Align2::LEFT_CENTER,
-                                        &member.label,
-                                        egui::FontId::proportional(15.0),
-                                        rgb(t.text_primary),
-                                    );
-                                    if response.clicked() {
-                                        invite = Some(member.address.clone());
-                                    }
-                                }
-                            },
-                        );
-                    }
-                    None => {
-                        ui.label(
-                            RichText::new(crate::i18n::t("call.loading_members"))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
-                        );
-                    }
+                crate::widgets::search_pill(
+                    ui,
+                    t,
+                    egui::Id::new("call_invite_search"),
+                    &crate::i18n::t("calls.search_hint"),
+                    &mut query,
+                );
+                ui.add_space(SP_2);
+                if rows.is_empty() {
+                    ui.label(
+                        RichText::new(crate::i18n::t(if query.trim().is_empty() {
+                            "call.everyone_here"
+                        } else {
+                            "search.no_results"
+                        }))
+                        .size(12.0)
+                        .color(rgb(t.text_secondary)),
+                    );
                 }
+                crate::widgets::show_scroll_area(
+                    ui,
+                    "call_members",
+                    egui::ScrollArea::vertical().max_height(280.0),
+                    |ui| {
+                        for row in &rows {
+                            if invite_picker_row(ui, t, row, ringing.as_deref()) {
+                                invite = Some(row.jid.clone());
+                            }
+                        }
+                    },
+                );
             });
+        self.calls.invite_search = query;
         if let Some(jid) = invite {
             self.invite_call_participant(&jid);
         }
@@ -2865,25 +2460,114 @@ impl App {
     }
 }
 
+/// One invite candidate: a person who can be invited
+/// into the call, with the chat behind them when one
+/// exists, so the row can paint their resolved photo.
+struct InviteCandidate {
+    jid: String,
+    label: String,
+    detail: Option<String>,
+    chat: Option<core::model::Chat>,
+    photo: Option<egui::TextureId>,
+}
+
+/// Narrows the invite candidates by the search query, by
+/// name or number, in the query's own case. An empty query
+/// leaves the list alone.
+fn invite_search_filter(rows: &mut Vec<InviteCandidate>, query: &str) {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return;
+    }
+    rows.retain(|row| {
+        row.label.to_lowercase().contains(&needle)
+            || row.detail.as_ref().is_some_and(|d| d.to_lowercase().contains(&needle))
+    });
+}
+
+/// One row of the Add people picker: the resolved photo (or
+/// the initials disc), the name with the phone detail under
+/// it, and the Ringing word while the invite is in flight.
+/// Returns true when the row was clicked.
+fn invite_picker_row(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    row: &InviteCandidate,
+    ringing: Option<&str>,
+) -> bool {
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
+    let hov =
+        crate::anim::hover_factor(ui, ("call_invite_row", row.jid.as_str()), response.hovered());
+    let press = crate::anim::press_factor(
+        ui,
+        ("call_invite_row", row.jid.as_str()),
+        response.is_pointer_button_down_on(),
+    );
+    if hov > 0.001 {
+        ui.painter().rect_filled(
+            rect,
+            crate::theme::RADIUS_MICRO,
+            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
+        );
+    }
+    if press > 0.001 {
+        ui.painter().rect_filled(
+            rect,
+            crate::theme::RADIUS_MICRO,
+            crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
+        );
+    }
+    let center = egui::pos2(rect.min.x + 26.0, rect.center().y);
+    match &row.chat {
+        Some(chat) => {
+            crate::widgets::paint_chat_avatar_photo(ui.painter(), center, 18.0, chat, row.photo);
+        }
+        None => crate::widgets::paint_person_avatar(
+            ui.painter(),
+            center,
+            18.0,
+            &row.label,
+            (crate::live::jid_id(&row.jid) % 251) as u8,
+        ),
+    }
+    ui.painter().text(
+        egui::pos2(rect.min.x + 52.0, rect.min.y + 9.0),
+        Align2::LEFT_TOP,
+        &row.label,
+        egui::FontId::proportional(15.0),
+        rgb(t.text_primary),
+    );
+    if let Some(detail) = &row.detail {
+        ui.painter().text(
+            egui::pos2(rect.min.x + 52.0, rect.min.y + 30.0),
+            Align2::LEFT_TOP,
+            detail,
+            egui::FontId::proportional(12.0),
+            rgb(t.text_secondary),
+        );
+    }
+    // The invited row stays visible as ringing until the
+    // roster snapshot settles it.
+    if ringing == Some(row.jid.as_str()) {
+        ui.painter().text(
+            egui::pos2(rect.max.x - 8.0, rect.center().y),
+            Align2::RIGHT_CENTER,
+            crate::i18n::t("call.ringing"),
+            egui::FontId::proportional(12.0),
+            rgb(t.text_secondary),
+        );
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        call_card_width, clamp_card_offset, fit_stage, format_duration, CallOutcome, CallShape,
-        CallUi, CallUiPhase,
+        fit_stage, format_duration, invite_search_filter, CallOutcome, CallShape, CallUi,
+        CallUiPhase, InviteCandidate,
     };
     use eframe::egui::{Pos2, Rect, Vec2};
-
-    #[test]
-    fn call_card_width_stays_inside_the_minimum_window() {
-        // The frame adds 20 px of margin per side: at the
-        // 320-logical minimum window the content keeps 280
-        // and the whole card stays on screen in both modes.
-        assert_eq!(call_card_width(320.0, false), 280.0);
-        assert_eq!(call_card_width(320.0, true), 280.0);
-        // Roomy windows keep the established widths exactly.
-        assert_eq!(call_card_width(1440.0, false), 336.0);
-        assert_eq!(call_card_width(1440.0, true), 1352.0);
-    }
 
     #[test]
     fn durations_format_like_a_call_timer() {
@@ -2943,9 +2627,9 @@ mod tests {
 
     #[test]
     fn history_record_missed_flag_matches_the_outcome() {
-        // The summary and the Calls log read one derivation:
-        // the record's missed flag is set exactly for the
-        // Missed outcome, across the flag combinations.
+        // The history record reads the outcome derivation:
+        // its missed flag is set exactly for the Missed
+        // outcome, across the flag combinations.
         for outgoing in [false, true] {
             for connected in [false, true] {
                 for declined in [false, true] {
@@ -2963,21 +2647,6 @@ mod tests {
     }
 
     #[test]
-    fn card_offset_clamp_keeps_a_grabbable_slice_on_screen() {
-        let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0));
-        let card = Vec2::new(376.0, 500.0);
-        // A modest drag passes through untouched.
-        assert_eq!(
-            clamp_card_offset(Vec2::new(100.0, -50.0), card, window),
-            Vec2::new(100.0, -50.0)
-        );
-        // A wild drag stops with 64 px of card still inside on
-        // the axis it was dragged along.
-        let clamped = clamp_card_offset(Vec2::new(5000.0, -5000.0), card, window);
-        assert_eq!(clamped, Vec2::new(724.0, -586.0));
-    }
-
-    #[test]
     fn stage_fit_keeps_the_frame_whole_at_its_aspect() {
         // A landscape frame in a tall box is width-bound.
         assert_eq!(fit_stage(1280.0, 720.0, 800.0, 600.0), (800.0, 450.0));
@@ -2990,7 +2659,7 @@ mod tests {
     /// roster at its six-row cap) at the given window
     /// size and returns the frame's lowest painted point
     /// and the action discs' centers.
-    fn paint_group_call(width: f32, height: f32) -> (f32, Vec<(f32, f32)>, f32) {
+    fn paint_group_call(width: f32, height: f32) -> (f32, Vec<(f32, f32)>) {
         let ctx = eframe::egui::Context::default();
         let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
         let mut call = CallUi::fresh(
@@ -3029,12 +2698,8 @@ mod tests {
         }
         let out = out.unwrap();
         let mut max_bottom = 0.0_f32;
-        let mut text_bottom = 0.0_f32;
         let mut discs = Vec::new();
         for clipped in &out.shapes {
-            if let eframe::egui::Shape::Text(_) = &clipped.shape {
-                text_bottom = text_bottom.max(clipped.shape.visual_bounding_rect().bottom());
-            }
             // What reaches the screen is the shape cut by
             // its clip rect: the overlay's backdrop bleeds
             // past the window on purpose and is clipped back
@@ -3049,7 +2714,7 @@ mod tests {
             }
         }
         discs.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
-        (max_bottom, discs, text_bottom)
+        (max_bottom, discs)
     }
 
     fn paint_call_variant(
@@ -3058,7 +2723,7 @@ mod tests {
         video: bool,
         group: bool,
         participants: usize,
-    ) -> (Vec<(f32, f32)>, f32, f32) {
+    ) -> Vec<(f32, f32)> {
         let ctx = eframe::egui::Context::default();
         let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
         let mut call = CallUi::fresh(
@@ -3103,14 +2768,7 @@ mod tests {
         }
         let out = out.unwrap();
         let mut discs = Vec::new();
-        let mut card_top = f32::INFINITY;
-        let mut card_bottom = f32::NEG_INFINITY;
         for clipped in &out.shapes {
-            let rect = clipped.shape.visual_bounding_rect();
-            if rect.width() <= 340.0 {
-                card_top = card_top.min(rect.top());
-                card_bottom = card_bottom.max(rect.bottom());
-            }
             if let eframe::egui::Shape::Circle(circle) = &clipped.shape {
                 if (circle.radius - 28.0).abs() < 0.5 {
                     discs.push((circle.center.x, circle.center.y));
@@ -3118,12 +2776,12 @@ mod tests {
             }
         }
         discs.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
-        (discs, card_top, card_bottom)
+        discs
     }
 
     #[test]
-    fn group_video_call_card_fits_the_minimum_window_height() {
-        let (discs, _top, _bottom) = paint_call_variant(320.0, 480.0, true, true, 6);
+    fn group_video_call_stage_fits_the_minimum_window_height() {
+        let discs = paint_call_variant(320.0, 480.0, true, true, 6);
         assert_eq!(discs.len(), 6, "four primary actions and the group row's two");
         for (x, y) in &discs {
             assert!(
@@ -3134,17 +2792,27 @@ mod tests {
     }
 
     #[test]
-    fn one_to_one_video_call_card_fits_the_minimum_window_height() {
-        let (_discs, top, bottom) = paint_call_variant(320.0, 480.0, true, false, 0);
-        assert!(bottom > 0.0, "the harness must measure a card frame");
-        assert!(
-            top >= 0.0 && bottom <= 480.0,
-            "the 1:1 video card frame spans {top:.0}..{bottom:.0} in a 480px window"
-        );
+    fn one_to_one_video_call_stage_fits_the_minimum_window_height() {
+        // Four discs, one row, all on screen: the stage has
+        // no card frame left to measure.
+        let discs = paint_call_variant(320.0, 480.0, true, false, 0);
+        assert_eq!(discs.len(), 4, "mute, speaker, video, end");
+        let y = discs[0].1;
+        for (x, yy) in &discs {
+            assert!((yy - y).abs() < 0.5, "the discs share one row");
+            assert!(
+                *yy + 28.0 <= 480.0 && *x >= 28.0 && *x <= 292.0,
+                "disc at ({x:.0},{yy:.0}) is off screen"
+            );
+        }
     }
 
     #[test]
-    fn ended_call_card_paints_no_waiting_room() {
+    fn ended_call_stage_dismisses_at_once() {
+        // Native has no end-of-call card: drawing an ended
+        // call dismisses the stage on that same frame, so a
+        // waiting call is presented instead and no summary
+        // paints.
         let ctx = eframe::egui::Context::default();
         let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
         let mut call = CallUi::fresh(
@@ -3166,31 +2834,16 @@ mod tests {
                 .collect(),
         });
         app.calls.active = Some(call);
-        let mut out = None;
-        for frame in 0..3 {
-            let input = eframe::egui::RawInput {
-                screen_rect: Some(eframe::egui::Rect::from_min_size(
-                    eframe::egui::Pos2::ZERO,
-                    eframe::egui::Vec2::new(320.0, 480.0),
-                )),
-                time: Some(f64::from(frame) * 0.05),
-                ..Default::default()
-            };
-            let mut frame_out = ctx.run_pass(input, |ctx| app.draw_call_overlay(ctx));
-            frame_out.textures_delta.clear();
-            out = Some(frame_out);
-        }
-        let out = out.unwrap();
-        let mut texts = Vec::new();
-        for clipped in &out.shapes {
-            if let eframe::egui::Shape::Text(t) = &clipped.shape {
-                texts.push(t.galley.job.text.clone());
-            }
-        }
-        assert!(
-            texts.iter().all(|t| !t.contains("Admit") && !t.contains("Deny")),
-            "no waiting-room controls paint on the ended card: {texts:?}"
-        );
+        let input = eframe::egui::RawInput {
+            screen_rect: Some(eframe::egui::Rect::from_min_size(
+                eframe::egui::Pos2::ZERO,
+                eframe::egui::Vec2::new(320.0, 480.0),
+            )),
+            ..Default::default()
+        };
+        let mut frame_out = ctx.run_pass(input, |ctx| app.draw_call_overlay(ctx));
+        frame_out.textures_delta.clear();
+        assert!(app.calls.active.is_none(), "drawing an ended call dismisses the stage at once");
     }
 
     #[test]
@@ -3198,7 +2851,7 @@ mod tests {
         // At the minimum window the cap
         // can shrink a group video stage below the preview
         // tile's fixed 88x62; the tile must not paint above
-        // the stage (over the card and the window edge).
+        // the stage (over the stage and the window edge).
         let ctx = eframe::egui::Context::default();
         let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
         let mut call = CallUi::fresh(
@@ -3246,7 +2899,10 @@ mod tests {
         for clipped in &out.shapes {
             let rect = clipped.shape.visual_bounding_rect();
             if let eframe::egui::Shape::Rect(r) = &clipped.shape {
-                if (r.rect.width() - 280.0).abs() < 1.0 && r.corner_radius.nw == 12 {
+                // The stage fill is the only radius-12 rect
+                // the overlay paints; its width is the fitted
+                // stage, which the cap can shrink to zero.
+                if r.corner_radius.nw == 12 {
                     stage = Some(r.rect);
                 }
             }
@@ -3308,7 +2964,10 @@ mod tests {
         let mut glyph: Option<eframe::egui::Rect> = None;
         for clipped in &out.shapes {
             if let eframe::egui::Shape::Rect(r) = &clipped.shape {
-                if (r.rect.width() - 280.0).abs() < 1.0 && r.corner_radius.nw == 12 {
+                // The stage fill is the only radius-12 rect
+                // the overlay paints; its width is the fitted
+                // stage, which the cap can shrink to zero.
+                if r.corner_radius.nw == 12 {
                     stage = Some(r.rect);
                 }
             }
@@ -3373,7 +3032,10 @@ mod tests {
         let mut chip: Option<eframe::egui::Rect> = None;
         for clipped in &out.shapes {
             if let eframe::egui::Shape::Rect(r) = &clipped.shape {
-                if (r.rect.width() - 280.0).abs() < 1.0 && r.corner_radius.nw == 12 {
+                // The stage fill is the only radius-12 rect
+                // the overlay paints; its width is the fitted
+                // stage, which the cap can shrink to zero.
+                if r.corner_radius.nw == 12 {
                     stage = Some(r.rect);
                 }
                 if r.corner_radius.nw == 8 && r.rect.height() <= 24.0 {
@@ -3387,17 +3049,17 @@ mod tests {
     }
 
     #[test]
-    fn group_call_card_fits_the_minimum_window_height() {
+    fn group_call_stage_fits_the_minimum_window_height() {
         // At the 320x480 minimum the roster scrolls
-        // inside its budget: nothing the card paints,
-        // captions included, passes the window's bottom
-        // edge, and all six action discs are on screen.
-        let (max_bottom, discs, text_bottom) = paint_group_call(320.0, 480.0);
-        assert!(max_bottom <= 480.0, "the card paints to {max_bottom:.0}px in a 480px window");
-        assert!(
-            text_bottom <= 480.0,
-            "no caption paints past the window's bottom edge ({text_bottom:.0}px)"
-        );
+        // inside its budget: nothing the stage paints
+        // passes the window's bottom edge, and all six
+        // action discs are on screen. There is no text
+        // assertion here: the roster's unclipped text
+        // runs below the fold by design (it scrolls),
+        // so only the clipped paint and the discs
+        // are meaningful guards.
+        let (max_bottom, discs) = paint_group_call(320.0, 480.0);
+        assert!(max_bottom <= 480.0, "the stage paints to {max_bottom:.0}px in a 480px window");
         assert_eq!(discs.len(), 6, "four primary actions and the group row's two");
         for (x, y) in &discs {
             assert!(
@@ -3406,25 +3068,61 @@ mod tests {
             );
         }
         // At a desktop size the budget exceeds the
-        // sections' natural height, nothing scrolls, and
-        // the card paints where the bounded layout puts
-        // it (positions pinned from a measurement of the
-        // fixed layout; the WDS heading size behind the
-        // reaction row puts the discs 2 px lower than the
-        // pre-wave measurement).
-        let (max_bottom, discs, _text_bottom) = paint_group_call(1440.0, 900.0);
+        // sections' natural height, nothing scrolls: the
+        // four primary discs share one row, the group
+        // row's two share a lower one, and all stay on
+        // screen. Positions are asserted by shape, not
+        // pinned, so the layout can move without the
+        // test pretending the layout is frozen.
+        let (max_bottom, discs) = paint_group_call(1440.0, 900.0);
         assert!(max_bottom <= 900.0);
-        assert_eq!(
-            discs,
-            vec![
-                (591.0, 578.0),
-                (677.0, 578.0),
-                (763.0, 578.0),
-                (849.0, 578.0),
-                (634.0, 667.0),
-                (806.0, 667.0),
-            ],
-            "the desktop card follows the compact section spacing"
-        );
+        assert_eq!(discs.len(), 6, "four primary actions and the group row's two");
+        let primary_y = discs[0].1;
+        for (x, y) in discs.iter().take(4) {
+            assert!((y - primary_y).abs() < 0.5, "the primary discs share one row");
+            assert!(*y + 28.0 <= 900.0 && *x >= 28.0 && *x <= 1412.0, "disc off screen");
+        }
+        let group_y = discs[4].1;
+        assert!(group_y > primary_y, "the group row sits below the primary row");
+        for (x, y) in discs.iter().skip(4) {
+            assert!((y - group_y).abs() < 0.5, "the group discs share one row");
+            assert!(*y + 28.0 <= 900.0 && *x >= 28.0 && *x <= 1412.0, "disc off screen");
+        }
+    }
+
+    /// An invite candidate for the search tests: a label
+    /// and a number, no chat behind it.
+    fn invite_candidate(label: &str, detail: &str) -> InviteCandidate {
+        InviteCandidate {
+            jid: "guest@s.whatsapp.net".to_owned(),
+            label: label.to_owned(),
+            detail: Some(detail.to_owned()),
+            chat: None,
+            photo: None,
+        }
+    }
+
+    #[test]
+    fn invite_search_filters_by_name_and_number() {
+        let mut rows = vec![
+            invite_candidate("Maya Chen", "6281111111111"),
+            invite_candidate("Jonas Berg", "6282222222222"),
+        ];
+        invite_search_filter(&mut rows, "maya");
+        assert_eq!(rows.len(), 1, "only the matching name survives");
+        assert_eq!(rows[0].label, "Maya Chen");
+        let mut rows = vec![
+            invite_candidate("Maya Chen", "6281111111111"),
+            invite_candidate("Jonas Berg", "6282222222222"),
+        ];
+        invite_search_filter(&mut rows, "2222");
+        assert_eq!(rows.len(), 1, "the number matches the detail line");
+        assert_eq!(rows[0].label, "Jonas Berg");
+        let mut rows = vec![
+            invite_candidate("Maya Chen", "6281111111111"),
+            invite_candidate("Jonas Berg", "6282222222222"),
+        ];
+        invite_search_filter(&mut rows, "");
+        assert_eq!(rows.len(), 2, "an empty query leaves the list alone");
     }
 }

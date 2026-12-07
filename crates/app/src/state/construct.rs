@@ -454,6 +454,7 @@ impl App {
                 missed_only: args.calls_missed,
                 search_open: false,
                 picker_open: args.calls_picker,
+                picker_selected: None,
                 outgoing_video: false,
                 outgoing_link: false,
                 picker_search: String::new(),
@@ -462,7 +463,13 @@ impl App {
                 pending_incoming: None,
                 link_create_open: args.call_link_create,
                 link_create_video: true,
+                link_create_approval: false,
+                pending_link_approval: None,
+                join_link_approval: None,
                 link_created: None,
+                link_send_open: false,
+                link_send_url: String::new(),
+                link_send_search: String::new(),
                 link_join_open: args.calls_join_link || args.calls_join_link_preview,
                 link_input: if args.calls_join_link_preview {
                     "https://call.whatsapp.com/video/fake-link-1622".to_owned()
@@ -474,6 +481,7 @@ impl App {
                 link_error: None,
                 link_busy: false,
                 invite_open: false,
+                invite_search: String::new(),
                 media: crate::call_ui::CallMediaState::default(),
             },
             session: SessionState {

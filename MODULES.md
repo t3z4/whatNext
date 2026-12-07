@@ -46,7 +46,7 @@ sees `App`, session state, or the backend.
 | `panels/status.rs` | Status panel (module `updates`) | `PanelState` | `cargo test -p app updates::` |
 | `panels/channels.rs` | Channels panel (module `channels`) | `PanelState` | `cargo test -p app channels::` |
 | `panels/communities.rs` | Communities panel (module `community`) | `PanelState` | `cargo test -p app community::` |
-| `panels/calls.rs` | Calls panel (module `calls`) | `PanelState` (view), `CallState` (live call) | `cargo test -p app calls::` |
+| `panels/calls.rs` | Calls panel (module `calls`; dial in `calls_dial.rs`, Send link picker in `calls_link_send.rs`, join dialog in `calls_link_join.rs`, favorites in `calls_favorites.rs`) | `PanelState` (view), `CallState` (live call) | `cargo test -p app calls::` |
 | `panels/starred.rs` | Starred panel (module `starred`) | `PanelState` | `cargo test -p app starred::` |
 | `profile/gallery.rs` | Media gallery overlay | `PanelState`, `MediaState` | `cargo test -p app panels::` |
 | `settings/` | `mod.rs` is the registry, `shell.rs` the panel shell, one file per settings section | `SettingsState` | `cargo test -p app settings::` |
@@ -305,7 +305,9 @@ grows. `whatsapp/translate/messages.rs` (2,866) splits the
 history-sync payload path from the live-message path if it
 grows. `whatsapp/util.rs` (2,909) and `whatsapp/calls.rs`
 (1,768) predate step 8; WP-24 split them along their own
-seams (below).
+seams (below). `panels/calls.rs` (1,700) splits the new-call
+picker, then the create-link dialog, into their own files if
+it grows past its ceiling.
 
 | Area | Layout | Owns |
 |---|---|---|
