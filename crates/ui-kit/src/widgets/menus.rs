@@ -491,10 +491,17 @@ pub fn menu_popup<R>(
         if phase < 0.999 {
             ui.set_opacity(phase);
         }
-        crate::theme::popup_frame(t).show(ui, |ui| ui.add_enabled_ui(!exiting, add))
+        // The frame and the disabled scope each wrap the
+        // content's return in their own response, so the
+        // content value sits two inners down from the
+        // frame's response.
+        crate::theme::popup_frame(t)
+            .show(ui, |ui| ui.add_enabled_ui(!exiting, add))
+            .inner
+            .inner
     });
     menu_transform(ctx, egui::Id::unique(key), transform_origin, phase);
-    (out.inner.inner, MenuPopup { rect: out.response.rect, dismissed })
+    (out.inner, MenuPopup { rect: out.response.rect, dismissed })
 }
 
 #[cfg(test)]
