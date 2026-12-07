@@ -172,9 +172,7 @@ fn section_label(ui: &mut egui::Ui, t: Tokens, label: &str) {
 /// (the native panel's "Links" / "Contact info" groups):
 /// a semibold line above the fields it groups.
 fn subsection_header(ui: &mut egui::Ui, t: Tokens, label: &str) {
-    ui.label(
-        RichText::new(label).font(crate::theme::semibold(15.0)).color(rgb(t.text_primary)),
-    );
+    ui.label(RichText::new(label).font(crate::theme::semibold(15.0)).color(rgb(t.text_primary)));
     ui.add_space(SP_1_5);
 }
 

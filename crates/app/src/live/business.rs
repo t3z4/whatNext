@@ -2126,9 +2126,10 @@ mod tests {
         app.apply_own_business_fetched(Some(an_own_profile()));
         let texts = own_business_texts(&mut app);
         let at = |needle: &str| {
-            texts.iter().position(|text| text.contains(needle)).unwrap_or_else(|| {
-                panic!("{needle:?} paints in the section: {texts:?}")
-            })
+            texts
+                .iter()
+                .position(|text| text.contains(needle))
+                .unwrap_or_else(|| panic!("{needle:?} paints in the section: {texts:?}"))
         };
         let name = at("Business name");
         let description = at("Description");
