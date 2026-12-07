@@ -1326,10 +1326,35 @@ MenuChoice::ListPick { .. } => {
         // dismissal; the rows below only record the pick. No
         // outside-click rule: the menu closes on Escape and row
         // picks, as before. The shell sizes the menu to its
-        // content (A1-18), no fixed width. The menu sits tall
-        // enough for the four WhatsApp attach items plus the
-        // feature extras.
-        let anchor = egui::Pos2::new(screen.left() + 430.0, screen.bottom() - 320.0);
+        // content (A1-18), no fixed width.
+        // In a channel, the attach menu keeps the items the
+        // channel contract backs (media, documents, polls):
+        // location, contact and event posts have no channel
+        // command behind them. Camera captures a photo
+        // (media) and Audio stages as a document, so both
+        // stay.
+        let in_channel = self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == self.chatlist.selected_chat)
+            .is_some_and(|c| c.kind == core::model::ChatKind::Channel);
+        // The native eight rows in the native order (frag-a2
+        // §24), five in a channel. The menu anchors to the
+        // composer's left edge (the conversation column's
+        // left edge, never a hard-coded screen offset) and
+        // grows upward from a fixed bottom gap, so adding
+        // rows never covers the composer pill below it.
+        // The 20 is the popup frame's vertical inner margin
+        // (10 top + 10 bottom, theme::popup_frame).
+        let row_count: f32 = if in_channel { 5.0 } else { 8.0 };
+        let menu_h = row_count * crate::widgets::MENU_ROW_H + 20.0;
+        let left =
+            crate::state::composer_left(screen, self.shell.single_pane, self.shell.portrait);
+        let anchor = egui::Pos2::new(
+            left,
+            screen.bottom() - crate::tokens::attach::MENU_BOTTOM_GAP - menu_h,
+        );
         let ((), shown) = crate::widgets::menu_popup(
             ctx,
             t,
@@ -1340,84 +1365,73 @@ MenuChoice::ListPick { .. } => {
             anchor,
             crate::widgets::MenuDismiss::None,
             |ui| {
-                // In a channel, the attach menu keeps
-                // the items the channel contract backs
-                // (media, documents, polls): location
-                // and contact posts have no channel
-                // command behind them.
-                let in_channel = self
-                    .chatlist
-                    .chats
-                    .iter()
-                    .find(|c| c.id == self.chatlist.selected_chat)
-                    .is_some_and(|c| c.kind == core::model::ChatKind::Channel);
-                if crate::widgets::menu_item_icon(
+                if crate::widgets::menu_item_icon_disc(
                     ui,
                     t,
-                    Some(crate::icons::Icon::Image),
-                    &crate::i18n::t("attach.photo_video"),
-                    None,
-                )
-                .clicked()
-                {
-                    self.pick_photos(ctx);
-                    close = true;
-                }
-                if crate::widgets::menu_item_icon(
-                    ui,
-                    t,
-                    Some(crate::icons::Icon::Document),
+                    crate::icons::Icon::Document,
+                    crate::tokens::attach::DOCUMENT_DISC,
                     &crate::i18n::t("attach.document"),
-                    None,
                 )
                 .clicked()
                 {
                     self.pick_document(ctx);
                     close = true;
                 }
-                if !in_channel
-                    && crate::widgets::menu_item_icon(
-                        ui,
-                        t,
-                        Some(crate::icons::Icon::LocationOn),
-                        &crate::i18n::t("attach.location"),
-                        None,
-                    )
-                    .clicked()
+                if crate::widgets::menu_item_icon_disc(
+                    ui,
+                    t,
+                    crate::icons::Icon::Image,
+                    crate::tokens::attach::PHOTOS_DISC,
+                    &crate::i18n::t("attach.photo_video"),
+                )
+                .clicked()
                 {
-                    // The draft opens empty: the
-                    // fields carry grey example hints,
-                    // and a send with real numbers the
-                    // user typed is the only way the
-                    // dialog dispatches. A prefilled
-                    // coordinate pair would send a place
-                    // the user never chose.
-                    self.conversation.composer.location_draft = Some(crate::state::LocationDraft {
-                        name: String::new(),
-                        latitude: String::new(),
-                        longitude: String::new(),
-                    });
+                    self.pick_photos(ctx);
+                    close = true;
+                }
+                if crate::widgets::menu_item_icon_disc(
+                    ui,
+                    t,
+                    crate::icons::Icon::PhotoCamera,
+                    crate::tokens::attach::CAMERA_DISC,
+                    &crate::i18n::t("attach.camera"),
+                )
+                .clicked()
+                {
+                    self.open_camera_capture(ctx);
+                    close = true;
+                }
+                if crate::widgets::menu_item_icon_disc(
+                    ui,
+                    t,
+                    crate::icons::Icon::Headphones,
+                    crate::tokens::attach::AUDIO_DISC,
+                    &crate::i18n::t("attach.audio"),
+                )
+                .clicked()
+                {
+                    self.pick_audio(ctx);
                     close = true;
                 }
                 if !in_channel
-                    && crate::widgets::menu_item_icon(
+                    && crate::widgets::menu_item_icon_disc(
                         ui,
                         t,
-                        Some(crate::icons::Icon::Person),
+                        crate::icons::Icon::Person,
+                        crate::tokens::attach::CONTACT_DISC,
                         &crate::i18n::t("attach.contact"),
-                        None,
                     )
                     .clicked()
                 {
                     self.panels.contact_picker_open = true;
                     close = true;
                 }
-                if crate::widgets::menu_item_icon(
+                if crate::widgets::menu_item_icon_disc(
                     ui,
                     t,
-                    Some(crate::icons::Icon::Poll),
+                    crate::icons::Icon::Poll,
+                    crate::tokens::attach::POLL_DISC,
                     &crate::i18n::t("attach.poll"),
-                    None,
                 )
                 .clicked()
                 {
@@ -1435,12 +1449,12 @@ MenuChoice::ListPick { .. } => {
                     close = true;
                 }
                 if !in_channel
-                    && crate::widgets::menu_item_icon(
+                    && crate::widgets::menu_item_icon_disc(
                         ui,
                         t,
-                        Some(crate::icons::Icon::CalendarMonth),
+                        crate::icons::Icon::CalendarMonth,
+                        crate::tokens::attach::EVENT_DISC,
                         &crate::i18n::t("attach.event"),
-                        None,
                     )
                     .clicked()
                 {
@@ -1452,6 +1466,30 @@ MenuChoice::ListPick { .. } => {
                         date: crate::state::today_string(),
                         start_time: "19:00".to_owned(),
                         ..Default::default()
+                    });
+                    close = true;
+                }
+                if !in_channel
+                    && crate::widgets::menu_item_icon_disc(
+                        ui,
+                        t,
+                        crate::icons::Icon::LocationOn,
+                        crate::tokens::attach::LOCATION_DISC,
+                        &crate::i18n::t("attach.location"),
+                    )
+                    .clicked()
+                {
+                    // The draft opens empty: the
+                    // fields carry grey example hints,
+                    // and a send with real numbers the
+                    // user typed is the only way the
+                    // dialog dispatches. A prefilled
+                    // coordinate pair would send a place
+                    // the user never chose.
+                    self.conversation.composer.location_draft = Some(crate::state::LocationDraft {
+                        name: String::new(),
+                        latitude: String::new(),
+                        longitude: String::new(),
                     });
                     close = true;
                 }
