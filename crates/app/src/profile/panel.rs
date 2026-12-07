@@ -4,9 +4,8 @@
 //! dock gathers (group edits, participant ops, block toggles).
 
 use super::dock::{
-    dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator,
-    info_bottom_rows, profile_ai_body, profile_header, profile_user_body, InfoDanger,
-    DOCK_LABEL_X,
+    dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator, info_bottom_rows,
+    profile_ai_body, profile_header, profile_user_body, InfoDanger, DOCK_LABEL_X,
 };
 use super::{
     group_permissions::{draw_group_mode_rows, draw_group_permission_rows},

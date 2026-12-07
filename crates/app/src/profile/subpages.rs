@@ -7,7 +7,9 @@
 //! settings rows live here too, as `group_settings_rows`,
 //! so the dock draw stays under its legacy line ceiling.
 
-use super::dock::{dock_info_row, dock_prose, dock_separator, dock_toggle_row, ephemeral_value, on_off};
+use super::dock::{
+    dock_info_row, dock_prose, dock_separator, dock_toggle_row, ephemeral_value, on_off,
+};
 use crate::icons::Icon;
 use crate::theme::{rgb, SP_2, SP_3, SP_SECTION, TEXT_BODY};
 use core::theme::Tokens;
