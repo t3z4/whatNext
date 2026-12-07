@@ -399,14 +399,17 @@ impl App {
         if intents.save || intents.remove_photo {
             self.save_my_profile_in_place();
         }
-        if intents.own_business_open {
-            self.open_own_business_editor();
+        if intents.own_business_edit.is_some() {
+            self.begin_own_business_field();
         }
-        if intents.own_business_save {
-            self.save_own_business_editor();
+        if let Some(field) = intents.own_business_commit {
+            self.commit_own_business_field(field);
         }
-        if intents.own_business_close {
-            self.close_own_business_editor();
+        if intents.own_business_cancel {
+            self.cancel_own_business_field();
+        }
+        if intents.own_business_fetch_categories {
+            self.ensure_business_categories();
         }
         if intents.close {
             self.panels.my_profile_open = false;

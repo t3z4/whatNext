@@ -9,6 +9,9 @@ use crate::state::{App, Args};
 use backend::ChatAction;
 
 pub(super) const CHAT_JID: &str = "6281234567890@s.whatsapp.net";
+/// The business's display name for the catalog tests: the
+/// retailer line the product detail page carries.
+pub(super) const BUSINESS_NAME: &str = "Bumi Roast";
 const BASE_TS: i64 = 1_700_000_000;
 
 /// One fresh data home per harness app, minted from a

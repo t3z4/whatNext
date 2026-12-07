@@ -40,7 +40,7 @@ flags = [
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
     "--channel-info", "--channel-poll",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
-    "--catalog", "--gallery",
+    "--catalog", "--product-detail", "--gallery",
     "--picker", "--sticker-pack", "--stage", "--editor",
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
@@ -850,10 +850,20 @@ name = "business-catalog"
 group = "profile"
 mode = "fake"
 env = { WHATNEXT_FAKE_BUSINESS = "1" }
-args = ["--screen", "chats", "--select-chat", "1", "--catalog"]
+args = ["--screen", "chats", "--select-chat", "17026139683338308054", "--catalog"]
 settle_seconds = 3.0
 dismiss_call = true
-notes = "The business catalog dock against the fake business fixture. The scripted chat order decides which chat --select-chat lands on; if the catalog is empty the shot still records the surface honestly."
+notes = "The business catalog dock against the fake business fixture. The selector is the Bumi Roast chat's id (FNV-1a of 10000000035@s.whatsapp.net); the old value 1 matched no chat, so both legs captured the empty chats screen."
+
+[[scenario]]
+name = "business-product-detail"
+group = "profile"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "chats", "--select-chat", "17026139683338308054", "--product-detail"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The business product detail page against the fake business fixture: the first catalog product's detail, opened from the catalog dock. The selector is the Bumi Roast chat's id (FNV-1a of 10000000035@s.whatsapp.net); the old value 1 matched no chat, so both legs captured the empty chats screen."
 
 [[scenario]]
 name = "own-business-editor"

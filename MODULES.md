@@ -209,7 +209,7 @@ Actions, changed-state adoption and the message mirror:
 | `messages/upsert.rs` | the message upsert: filing one incoming or echoed message into the mirror, archive and open conversation | `apply_message_upsert` |
 | `messages/mirror.rs` | mirror bookkeeping around upserts: chat sorting, reactions, receipt pruning, flags, view-once, revokes, typing | `sort_live_chats`, `apply_revoke`, `set_typing` |
 | `messages/polls_events.rs` | poll and event mirror work: votes, responses, edits, retractions, tally persistence | `apply_poll_vote`, `apply_event_response`, `apply_event_edit` |
-| `business.rs` | business surfaces' live wiring: the apply side of business, label and quick-reply events, the matching user actions, archive write-through | `submit_label_editor`, `set_chat_label`, `save_own_business_editor`, `quick_reply_matches` |
+| `business.rs` | business surfaces' live wiring: the apply side of business, label and quick-reply events, the matching user actions, archive write-through | `submit_label_editor`, `set_chat_label`, `commit_own_business_field`, `quick_reply_matches` |
 | `media.rs` | media state: photo, sticker, video and voice fetch and playback bookkeeping, avatars, verified badges | `ensure_photo_fetch`, `ensure_avatar`, `toggle_voice`, `video_tile` |
 | `profile.rs` | own profile and privacy: the profile save path, privacy state and cycling, member row resolution, read engagement | `open_my_profile`, `save_my_profile_in_place`, `cycle_privacy`, `mark_selected_chat_read` |
 | `comment.rs` | channel comments on community announcement posts: the announcement gate, comment target resolution, the comment send with local echo | `send_live_comment`, `live_comment_target` |

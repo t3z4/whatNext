@@ -611,7 +611,9 @@ impl App {
             // With the gallery open, Escape steps back to the
             // profile first; only the profile's Escape closes
             // the dock.
-            if self.panels.business.catalog_open_for.is_some() {
+            if self.panels.business.product_detail.is_some() {
+                self.panels.business.product_detail = None;
+            } else if self.panels.business.catalog_open_for.is_some() {
                 self.panels.business.catalog_open_for = None;
             } else if self.shell.disappearing_open {
                 self.shell.disappearing_open = false;
@@ -632,27 +634,24 @@ impl App {
         // wheel always engages and the group management and
         // member rows stay reachable (the old centered window
         // needed an explicit height clamp for the same reason).
+        // The detail shows the display name as its retailer
+        // line, resolved before the scroll closure borrows.
+        let business_name = self.display_chat_title(&chat);
         crate::widgets::show_scroll_area_inset_right(
             ui,
             "profile_dock_scroll",
             egui::ScrollArea::vertical(), DOCK_BODY_GUTTER,
             |ui| {
-                // The catalog (parity P10) takes the dock body over
-                // while it is open for this chat, like the gallery.
-                if kind == ProfileKind::User {
-                    if let Some(jid) = &user_id_line {
-                        if self.panels.business.catalog_open_for.as_deref() == Some(jid.as_str()) {
-                            let jid = jid.clone();
-                            super::business::catalog_body(
-                                ui,
-                                t,
-                                &mut self.panels.business,
-                                &jid,
-                                &mut dock_commands,
-                            );
-                            return;
-                        }
-                    }
+                if super::business::draw_catalog_when_open(
+                    ui,
+                    t,
+                    &mut self.panels.business,
+                    kind,
+                    &user_id_line,
+                    &business_name,
+                    &mut dock_commands,
+                ) {
+                    return;
                 }
                 if self.shell.disappearing_open {
                     // The disappearing-messages panel takes the

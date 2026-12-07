@@ -958,6 +958,12 @@ impl App {
             // profile dock (performed on its first draw).
             app.panels.business.catalog_qa_open = true;
         }
+        if args.product_detail {
+            // QA hook: stage the first catalog product's
+            // detail open once the catalog lands (the
+            // catalog body performs the staging on draw).
+            app.panels.business.product_detail_qa_open = true;
+        }
         if args.own_business_editor {
             // QA hook: stage the own business profile editor
             // open inside the Edit profile panel (performed
