@@ -150,7 +150,6 @@ impl App {
             }
         }
     }
-    }
 
     /// The icon for one picker tab, by tab id (RIF-195): the
     /// picker strip owns the tab icons, so the feature tabs
