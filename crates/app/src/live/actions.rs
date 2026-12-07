@@ -745,19 +745,23 @@ impl crate::state::App {
         // can attribute posts without an admin profile to the
         // channel instead of the viewer (RIF-243): the name the
         // header already shows, from the channel metadata when
-        // it landed, else the chat list title.
+        // it landed, else the chat list title. The chat list
+        // lives on the app, not the session: LiveSession has
+        // no chats field, so the fallback reads it from the
+        // chat list by chat id.
         let channel_name = self
             .session
             .live
             .as_ref()
             .and_then(|session| {
-                session.channel_meta.get(jid).map(|channel| channel.name.clone()).or_else(|| {
-                    session
-                        .chats
-                        .iter()
-                        .find(|chat| chat.jid.as_str() == jid)
-                        .map(|chat| chat.title.clone())
-                })
+                session.channel_meta.get(jid).map(|channel| channel.name.clone())
+            })
+            .or_else(|| {
+                self.chatlist
+                    .chats
+                    .iter()
+                    .find(|chat| chat.id == chat_id)
+                    .map(|chat| chat.title.clone())
             })
             .unwrap_or_default();
         if self.send_backend_outcome(BackendCommand::FetchChannelHistory {
