@@ -455,6 +455,14 @@ args = ["--screen", "calls", "--calls-picker"]
 notes = "The Calls panel's new-call contact picker."
 
 [[scenario]]
+name = "calls-incoming-stage"
+group = "calls"
+mode = "fake"
+args = ["--screen", "calls"]
+settle_seconds = 6.0
+notes = "The incoming 1:1 voice call as a full-window stage: the scripted fake call rings a few seconds after linking, and the capture keeps it ringing (no dismiss)."
+
+[[scenario]]
 name = "calls-join-link"
 group = "calls"
 mode = "fake"

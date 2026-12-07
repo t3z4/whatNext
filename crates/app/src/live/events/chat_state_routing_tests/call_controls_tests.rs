@@ -47,12 +47,12 @@ pub(super) fn a_foreign_call_changed_keeps_the_action_latch() {
 }
 
 /// A second call ringing while a call is active is
-/// presented when the active call's card clears: the
+/// presented when the active call's stage clears: the
 /// backend held its offer, so the ring the user never saw
 /// still gets its chance instead of vanishing with the
-/// first call's card.
+/// first call's stage.
 #[test]
-pub(super) fn a_second_call_is_presented_when_the_active_card_clears() {
+pub(super) fn a_second_call_is_presented_when_the_active_stage_clears() {
     let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
@@ -64,17 +64,11 @@ pub(super) fn a_second_call_is_presented_when_the_active_card_clears() {
     app.on_incoming_call("call-2", chat_id, true, false);
     let call = app.calls.active.as_ref().expect("the first call stands");
     assert_eq!(call.call_id, "call-1", "the active call is not displaced");
-    // The first call ends; its summary card shows.
+    // The first call ends; the ended stage dismisses at
+    // once, and the waiting call's ring takes the cleared
+    // stage's place.
     tx.send(call_changed("call-1", backend::CallPhase::Ended, 12, Some("Call ended"))).unwrap();
     drain_all(&mut app, &ctx);
-    let call = app.calls.active.as_ref().expect("the summary stands");
-    assert_eq!(call.phase, crate::call_ui::CallUiPhase::Ended);
-    // The summary's auto-dismiss backstop fires (its
-    // twenty seconds are long past): the waiting call's
-    // ring takes the cleared card's place.
-    if let Some(call) = &mut app.calls.active {
-        call.ended_at = Some(std::time::Instant::now() - std::time::Duration::from_secs(21));
-    }
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -120,7 +114,7 @@ pub(super) fn a_call_live_at_a_crash_is_recorded() {
     assert_eq!(records.len(), 1, "the crashed call leaves exactly one record: {records:?}");
     assert_eq!(records[0].duration_secs, 65, "at its last reported duration");
     assert!(!records[0].missed, "a connected call is not a missed one");
-    assert!(app.calls.active.is_none(), "the dead call's card still clears");
+    assert!(app.calls.active.is_none(), "the dead call's stage still clears");
 }
 
 /// Logging out mid-call records the call in the archive
@@ -375,7 +369,7 @@ pub(super) fn an_unrelated_call_control_failure_keeps_an_accepted_reaction() {
     app.send_call_reaction("👍");
     let call = app.calls.active.as_ref().expect("the call stands");
     assert_eq!(call.my_reaction.as_deref(), Some("👍"), "control: the reaction stands");
-    app.toggle_call_approval();
+    app.set_call_approval_enabled(true);
     tx.send(BackendEvent::CallControlFailed {
         control: backend::CallControl::Approval,
         message: "boom".to_owned(),
@@ -431,7 +425,7 @@ pub(super) fn paint_call_discs(
 ) -> Vec<(f32, f32)> {
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     // Three frames, like the call_ui paint harness: the
-    // last frame's shapes are the settled card.
+    // last frame's shapes are the settled stage.
     let mut out = None;
     for _ in 0..3 {
         *time += 0.05;
@@ -875,9 +869,9 @@ pub(super) fn a_rejected_call_invite_does_not_roll_back_an_accepted_reaction() {
     );
 }
 
-/// The invite closes
-/// the picker before its outcome-discarding dispatch,
-/// so on a dead channel the picker closes on a command
+/// The invite leaves the picker open either way: the
+/// invited row reads Ringing until the roster settles it,
+/// so on a dead channel the picker stays open on a command
 /// that never left.
 #[test]
 pub(super) fn a_call_invite_that_never_left_keeps_the_picker_open() {
@@ -897,7 +891,7 @@ pub(super) fn a_call_invite_that_never_left_keeps_the_picker_open() {
 /// action match flips muted / speaker and arms a
 /// backup before a discarded dispatch; only
 /// CallAudioState or CallAudioFailed settles the flip,
-/// and a dispatch failure produces neither, so the card
+/// and a dispatch failure produces neither, so the stage
 /// would claim the mic is muted (or the speaker on) for
 /// the rest of the call.
 #[test]
@@ -1606,4 +1600,48 @@ pub(super) fn a_blocked_link_attempt_resolves_once_busy_clears() {
         )),
         "the blocked link's resolution is dispatched once busy clears"
     );
+}
+
+/// A link created with approval on applies that choice
+/// when this device joins it: the create dialog cannot
+/// change server state (the backend exposes approval only
+/// through the live call handle), so the choice rides
+/// with the link and is sent once the joined call is live.
+/// A link created with approval off applies nothing.
+#[test]
+pub(super) fn a_link_created_with_approval_applies_it_when_this_device_joins() {
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    app.calls.link_create_approval = true;
+    let url = "https://call.whatsapp.com/video/link-approval".to_owned();
+    tx.send(BackendEvent::CallLinkCreated { url: url.clone(), video: true }).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(
+        matches!(&app.calls.pending_link_approval, Some((pending_url, true)) if pending_url == &url),
+        "the created link remembers the approval choice"
+    );
+    // Joining that link arms the remembered choice; the
+    // join itself dispatches first.
+    app.join_call_link(&url, true);
+    assert_eq!(
+        app.calls.join_link_approval,
+        Some(true),
+        "the join arms the remembered choice"
+    );
+    let _ = cmd_rx.try_iter().count();
+    // The backend adopts the join as a link call on its
+    // first Connecting report, and the choice is applied
+    // once the call is live.
+    tx.send(call_changed("link-call-1", backend::CallPhase::Connecting, 0, None)).unwrap();
+    drain_all(&mut app, &ctx);
+    let call = app.calls.active.as_ref().expect("the joined link call stands");
+    assert!(call.link, "the adopted call is a link call");
+    tx.send(call_changed("link-call-1", backend::CallPhase::Active, 0, None)).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(
+        cmd_rx
+            .try_iter()
+            .any(|cmd| matches!(cmd, BackendCommand::SetCallApproval { enabled: true })),
+        "the remembered approval reaches the live call handle"
+    );
+    assert!(app.calls.join_link_approval.is_none(), "the choice applies once");
 }
