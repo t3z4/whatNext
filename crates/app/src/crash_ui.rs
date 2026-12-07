@@ -551,14 +551,8 @@ impl App {
         // clips it. Its height is its content's: no fixed
         // height, the frame sizes to what it carries.
         let width = (area.width() - 24.0).min(400.0);
-        let (dialog_close, copy, report_it) = crash_details_dialog(
-            root,
-            t,
-            det_p,
-            width,
-            self.shell.crash_copied,
-            &report,
-        );
+        let (dialog_close, copy, report_it) =
+            crash_details_dialog(root, t, det_p, width, self.shell.crash_copied, &report);
         close |= dialog_close;
         if copy && !exiting {
             root.ctx().copy_text(report.full_text());
@@ -599,9 +593,7 @@ fn crash_details_dialog(
             let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
             let _modal = frame.show(ui, |ui| {
                 ui.set_width(width - 48.0);
-                ui.label(
-                    RichText::new(crate::i18n::t("crash.details_title")).size(20.0).strong(),
-                );
+                ui.label(RichText::new(crate::i18n::t("crash.details_title")).size(20.0).strong());
                 ui.add_space(crate::theme::SP_2);
                 ui.label(
                     RichText::new(crate::i18n::tf(
@@ -635,11 +627,8 @@ fn crash_details_dialog(
                         {
                             report_it = true;
                         }
-                        let copy_label = crate::i18n::t(if copied {
-                            "crash.copied"
-                        } else {
-                            "crash.copy"
-                        });
+                        let copy_label =
+                            crate::i18n::t(if copied { "crash.copied" } else { "crash.copy" });
                         if crate::widgets::button(
                             ui,
                             t,

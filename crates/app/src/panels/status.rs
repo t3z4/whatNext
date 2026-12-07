@@ -2251,8 +2251,7 @@ fn status_composer_staged_chip(
     // The staged file's chip: kind icon,
     // name, size, and the remove action.
     ui.horizontal(|ui| {
-        let (icon_rect, _) =
-            ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+        let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
         crate::icons::draw(
             ui.painter(),
             if matches!(staged.kind, backend::MediaKind::Video) {
@@ -2275,11 +2274,9 @@ fn status_composer_staged_chip(
             .size(tokens::TEXT_LABEL),
         );
         ui.label(
-            RichText::new(crate::shell::video_size(
-                staged.data.len() as u64
-            ))
-            .size(tokens::TEXT_LABEL)
-            .color(rgb(t.text_faint)),
+            RichText::new(crate::shell::video_size(staged.data.len() as u64))
+                .size(tokens::TEXT_LABEL)
+                .color(rgb(t.text_faint)),
         );
         if crate::widgets::icon_button(
             ui,
