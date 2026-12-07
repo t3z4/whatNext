@@ -169,6 +169,13 @@ pub(crate) struct Args {
     /// QA hook (--calls-filter missed): open the Calls panel
     /// with its Missed chip active (screenshots).
     pub(crate) calls_missed: bool,
+    /// QA hook (--filter favorites): open the Chats list with
+    /// that chip filter active (screenshots of a filter's empty
+    /// state). Honored only on the Chats screen: a filtered
+    /// destination (Groups, Archived, Locked) owns its own
+    /// filter, and a chip filter over it would lie about the
+    /// header the destination paints.
+    pub(crate) chat_filter: Option<core::filter::ChatFilter>,
     /// QA hook (--calls-picker): open the Calls panel's new
     /// call contact picker (screenshots).
     pub(crate) calls_picker: bool,
@@ -372,6 +379,7 @@ impl Args {
             community: None,
             create_community: false,
             calls_missed: false,
+            chat_filter: None,
             calls_picker: false,
             calls_join_link: false,
             calls_join_link_preview: false,
@@ -486,6 +494,12 @@ impl Args {
                 "--calls-filter" => {
                     if let Some(v) = argv.get(i + 1) {
                         args.calls_missed = v == "missed";
+                        i += 1;
+                    }
+                }
+                "--filter" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.chat_filter = core::filter::ChatFilter::parse(v);
                         i += 1;
                     }
                 }

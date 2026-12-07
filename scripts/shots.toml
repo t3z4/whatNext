@@ -34,7 +34,7 @@ flags = [
     "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--failed-message", "--failed-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
-    "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
+    "--community-scroll", "--create-community", "--calls-filter", "--filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
     "--call-link-create", "--poll-builder", "--event-builder", "--location-dialog",
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
@@ -369,6 +369,14 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "archived"]
 notes = "The chat list narrowed to archived chats."
+
+[[scenario]]
+name = "filter-favorites-empty"
+group = "chatlist"
+mode = "fake"
+args = ["--screen", "chats", "--filter", "favorites"]
+dismiss_call = true
+notes = "The Favorites chip filter with no favorite chats: the filter empty state (RIF-251). Fake mode because the demo set carries one favorite (a pinned group maps to favorite), while the fake backend syncs an empty favorites set, so the filter is empty here. The fake script rings an incoming call over the window; dismiss it like the labels-menu scenario does."
 
 [[scenario]]
 name = "labels"
