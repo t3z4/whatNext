@@ -31,6 +31,11 @@ pub(crate) struct CallState {
     pub(crate) search_open: bool,
     /// The Calls panel's new call contact picker is open.
     pub(crate) picker_open: bool,
+    /// The new-call picker's selected row, if any: a row click
+    /// selects the contact and nothing else (the trailing voice
+    /// and video discs start the call, and Enter on a selected
+    /// row dials voice). No row is selected at rest.
+    pub(crate) picker_selected: Option<u64>,
     /// The kind of the outgoing call most recently started from
     /// the app, remembered until the backend's first Ringing
     /// event adopts it: that event carries no kind of its own,
@@ -61,9 +66,35 @@ pub(crate) struct CallState {
     pub(crate) link_create_open: bool,
     /// The kind the create dialog will make (video or audio).
     pub(crate) link_create_video: bool,
+    /// The create dialog's "Require approval to join" choice:
+    /// whether guests of the new link wait for the host. The
+    /// library exposes approval only through the live call
+    /// handle, so this choice is remembered with the created
+    /// URL (see [`Self::pending_link_approval`]) and applied
+    /// when this device joins that link, never at creation.
+    pub(crate) link_create_approval: bool,
+    /// A created link's URL with the approval choice its
+    /// dialog carried, stashed when the backend answers the
+    /// creation: the choice rides to the join, where it is
+    /// armed (see [`Self::join_link_approval`]). Cleared when
+    /// the dialog closes or the link is joined.
+    pub(crate) pending_link_approval: Option<(String, bool)>,
+    /// The approval choice armed for the link join in flight:
+    /// set by [`crate::call_ui::App::join_call_link`] when the
+    /// joined URL is the one [`Self::pending_link_approval`]
+    /// holds, and applied once the link call goes Active (see
+    /// [`crate::call_ui::App::apply_pending_link_approval`]).
+    pub(crate) join_link_approval: Option<bool>,
     /// The created link's URL and kind, shown in the create
     /// dialog once the backend answers.
     pub(crate) link_created: Option<(String, bool)>,
+    /// The send-link destination picker is open: choosing a
+    /// chat sends the created link there as a text message.
+    pub(crate) link_send_open: bool,
+    /// The created link's URL the send picker will send.
+    pub(crate) link_send_url: String,
+    /// The send-link picker's own search text.
+    pub(crate) link_send_search: String,
     /// The call-link join dialog is open.
     pub(crate) link_join_open: bool,
     /// The join dialog's link text field.
@@ -85,6 +116,9 @@ pub(crate) struct CallState {
     pub(crate) link_busy: bool,
     /// The in-call Add people picker is open.
     pub(crate) invite_open: bool,
+    /// The invite picker's own search text: candidates filter
+    /// by name as it is typed.
+    pub(crate) invite_search: String,
     /// Decoded call video: the stage and preview textures and
     /// the decoder behind them (see call_ui.rs).
     pub(crate) media: crate::call_ui::CallMediaState,

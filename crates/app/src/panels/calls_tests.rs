@@ -1,10 +1,10 @@
 use super::calls_favorites::favorite_chats;
 use super::{
     call_back_icon, call_log_source, day_time_line, format_duration_label, group_calls,
-    missed_date_label, picker_call_actions, relative_day,
+    missed_date_label, picker_call_actions, picker_targets, relative_day,
 };
 use crate::state::{App, Args};
-use core::model::{CallDirection, CallEntry, CallKind};
+use core::model::{CallDirection, CallEntry, CallKind, ChatKind};
 
 fn entry(
     id: u64,
@@ -160,6 +160,48 @@ fn picker_rows_carry_voice_and_video_actions() {
             assert_eq!(actions[1].label_key, "calls.video");
         }
     }
+}
+
+/// A chat list row for the picker tests: the demo group
+/// chat with the kind, title and id under test.
+fn picker_chat(id: u64, kind: ChatKind, title: &str) -> core::model::Chat {
+    let mut chat = core::model::demo_announcement_chat();
+    chat.id = id;
+    chat.kind = kind;
+    chat.title = title.to_owned();
+    chat
+}
+
+/// The new-call picker lists group chats beside the DM
+/// contacts: a group row starts a group call through the
+/// shared start path, so the picker cannot be DM-only.
+#[test]
+fn picker_targets_include_group_chats() {
+    let chats = vec![
+        picker_chat(1, ChatKind::Dm, "Maya"),
+        picker_chat(2, ChatKind::Group, "Weekend hikers"),
+        picker_chat(3, ChatKind::Dm, "Jonas"),
+    ];
+    let targets = picker_targets(&chats, "");
+    assert_eq!(targets.len(), 3, "DM and group chats alike are listed");
+    assert!(targets.iter().any(|c| c.kind == ChatKind::Group), "a group chat is among the targets");
+}
+
+/// The picker search narrows by name, case-insensitively:
+/// a query matching one chat leaves only that row, and an
+/// empty query leaves the list alone.
+#[test]
+fn picker_search_narrows_by_name() {
+    let chats = vec![
+        picker_chat(1, ChatKind::Dm, "Maya Chen"),
+        picker_chat(2, ChatKind::Group, "Weekend hikers"),
+        picker_chat(3, ChatKind::Dm, "Jonas Berg"),
+    ];
+    let targets = picker_targets(&chats, "maya");
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].id, 1, "only the matching chat survives");
+    let targets = picker_targets(&chats, "");
+    assert_eq!(targets.len(), 3, "an empty query leaves the list alone");
 }
 
 /// Batch 6: the unified row has no per-row info button left

@@ -35,6 +35,7 @@
 use crate::state::upsert_status;
 use crate::state::{App, Notice, PhotoFetchState, StagedStatusMedia, StatusEntry, StatusViewer};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_4};
+use crate::tokens;
 use eframe::egui::{self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
 /// The portrait status card's size: the phone client's
@@ -60,7 +61,7 @@ const STATUS_LIFETIME_SECS: i64 = 24 * 3600;
 fn section_label(ui: &mut egui::Ui, t: core::theme::Tokens, key: &str) {
     ui.label(
         RichText::new(crate::i18n::t(key).to_uppercase())
-            .font(crate::theme::semibold(12.0))
+            .font(crate::theme::semibold(tokens::TEXT_LABEL))
             .color(rgb(t.text_secondary)),
     );
 }
@@ -239,13 +240,13 @@ impl App {
                     ui.add_space(SP_3);
                     ui.label(
                         RichText::new(crate::i18n::t("updates.share_title"))
-                            .size(28.0)
+                            .size(tokens::TEXT_TITLE)
                             .color(rgb(t.text_primary)),
                     );
                     ui.add_space(SP_1);
                     ui.label(
                         RichText::new(crate::i18n::t("updates.share_subtitle"))
-                            .size(14.0)
+                            .size(tokens::TEXT_BODY2)
                             .color(rgb(t.text_secondary)),
                     );
                 });
@@ -364,14 +365,14 @@ impl App {
             // on the avatar, not beside it.
             let badge_center = avatar_center + Vec2::new(17.0, 17.0);
             painter.circle_filled(badge_center, 10.0, rgb(t.bg_panel));
-            painter.circle_filled(badge_center, 8.5, egui::Color32::from_rgb(250, 250, 250));
+            painter.circle_filled(badge_center, 8.5, tokens::status::ADD_BADGE_DISC);
             crate::icons::draw(
                 painter,
                 crate::icons::Icon::Plus,
                 badge_center,
                 crate::icons::SIZE_BADGE,
-                egui::Color32::from_rgb(18, 18, 18),
-                egui::Color32::from_rgb(250, 250, 250),
+                tokens::status::ADD_BADGE_GLYPH,
+                tokens::status::ADD_BADGE_DISC,
             );
             let text_left = row.text_left();
             // The Privacy pill at the row's right edge, the
@@ -381,7 +382,7 @@ impl App {
             // as the header kebab. Its width comes off the
             // subtitle's ellipsis budget.
             let pill_label = crate::i18n::t("updates.privacy_pill");
-            let pill_font = crate::theme::medium(13.0);
+            let pill_font = crate::theme::medium(tokens::status::META_SIZE);
             let pill_text_w = painter
                 .layout_no_wrap(pill_label.clone(), pill_font.clone(), rgb(t.text_primary))
                 .size()
@@ -395,23 +396,27 @@ impl App {
                 Pos2::new(text_left, rect.top() + crate::widgets::TITLE_DY),
                 Align2::LEFT_CENTER,
                 crate::i18n::t("updates.my_status"),
-                crate::theme::medium(17.0),
+                crate::theme::medium(tokens::status::TITLE_SIZE),
                 rgb(t.text_primary),
             );
             let subtitle = crate::widgets::ellipsize(
                 ui,
                 &self.my_status_subtitle(),
-                FontId::proportional(14.0),
+                FontId::proportional(tokens::TEXT_BODY2),
                 (rect.right() - 16.0 - pill_w - text_left).max(0.0),
             );
             painter.text(
                 Pos2::new(text_left, rect.top() + crate::widgets::SNIPPET_DY),
                 Align2::LEFT_CENTER,
                 subtitle,
-                FontId::proportional(14.0),
+                FontId::proportional(tokens::TEXT_BODY2),
                 rgb(t.text_secondary),
             );
-            painter.rect_filled(pill_rect, CornerRadius::same(14), rgb(t.bg_search));
+            painter.rect_filled(
+                pill_rect,
+                CornerRadius::same(tokens::status::PRIVACY_PILL_RADIUS),
+                rgb(t.bg_search),
+            );
             crate::icons::draw(
                 painter,
                 crate::icons::Icon::Lock,
@@ -516,7 +521,7 @@ impl App {
                 // 3, measured on the native zoom crop).
                 ui.label(
                     RichText::new(crate::i18n::t("updates.hidden"))
-                        .size(14.0)
+                        .size(tokens::TEXT_BODY2)
                         .color(rgb(t.text_secondary)),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -529,7 +534,7 @@ impl App {
                         .add(
                             egui::Label::new(
                                 RichText::new(action.to_uppercase())
-                                    .font(crate::theme::medium(13.0))
+                                    .font(crate::theme::medium(tokens::status::META_SIZE))
                                     .color(rgb(t.accent)),
                             )
                             .sense(Sense::click()),
@@ -615,7 +620,7 @@ impl App {
         self.prune_statuses();
         ui.label(
             RichText::new(crate::i18n::t("updates.title"))
-                .font(crate::theme::semibold(19.0))
+                .font(crate::theme::semibold(tokens::status::HEADING_SIZE))
                 .color(rgb(t.text_primary)),
         );
         ui.add_space(SP_2);
@@ -660,7 +665,7 @@ impl App {
             ui.add_space(SP_2);
             ui.label(
                 RichText::new(crate::i18n::t("updates.empty"))
-                    .size(13.0)
+                    .size(tokens::status::META_SIZE)
                     .color(rgb(t.text_secondary)),
             );
         }
@@ -719,7 +724,7 @@ impl App {
         let name_color = if dark_cover { egui::Color32::WHITE } else { rgb(t.text_primary) };
         let galley = painter.layout(
             row.name.clone(),
-            crate::theme::semibold(13.0),
+            crate::theme::semibold(tokens::status::META_SIZE),
             name_color,
             rect.width() - 16.0,
         );
@@ -802,7 +807,7 @@ impl App {
         let label_color = if dark_cover { egui::Color32::WHITE } else { rgb(t.text_primary) };
         let galley = painter.layout(
             crate::i18n::t("updates.my_status"),
-            crate::theme::semibold(13.0),
+            crate::theme::semibold(tokens::status::META_SIZE),
             label_color,
             rect.width() - 16.0,
         );
@@ -839,18 +844,18 @@ impl App {
         );
         let badge_center = center + Vec2::new(15.0, 15.0);
         painter.circle_filled(badge_center, 10.5, rgb(t.bg_panel));
-        painter.circle_filled(badge_center, 8.5, egui::Color32::from_rgb(250, 250, 250));
+        painter.circle_filled(badge_center, 8.5, tokens::status::ADD_BADGE_DISC);
         crate::icons::draw(
             painter,
             crate::icons::Icon::Plus,
             badge_center,
             11.0,
-            egui::Color32::from_rgb(18, 18, 18),
-            egui::Color32::from_rgb(250, 250, 250),
+            tokens::status::ADD_BADGE_GLYPH,
+            tokens::status::ADD_BADGE_DISC,
         );
         let galley = painter.layout(
             crate::i18n::t("updates.add_status"),
-            crate::theme::semibold(13.0),
+            crate::theme::semibold(tokens::status::META_SIZE),
             rgb(t.text_primary),
             rect.width() - 16.0,
         );
@@ -894,7 +899,7 @@ impl App {
             if !status.body.is_empty() {
                 let galley = painter.layout(
                     status.body.clone(),
-                    crate::theme::medium(13.0),
+                    crate::theme::medium(tokens::status::META_SIZE),
                     egui::Color32::WHITE,
                     rect.width() - 20.0,
                 );
@@ -1039,10 +1044,10 @@ impl App {
             crate::widgets::ellipsize(
                 ui,
                 &row.name,
-                crate::theme::medium(17.0),
+                crate::theme::medium(tokens::status::TITLE_SIZE),
                 (rect.right() - 8.0 - text_left).max(0.0),
             ),
-            crate::theme::medium(17.0),
+            crate::theme::medium(tokens::status::TITLE_SIZE),
             rgb(t.text_primary),
         );
         let age = status_age_label(now, row.latest);
@@ -1061,20 +1066,26 @@ impl App {
         } else {
             let suffix = format!(" · {subtitle}");
             ui.ctx().fonts_mut(|f| {
-                f.layout_no_wrap(suffix, FontId::proportional(14.0), rgb(t.text_secondary)).size().x
+                f.layout_no_wrap(
+                    suffix,
+                    FontId::proportional(tokens::TEXT_BODY2),
+                    rgb(t.text_secondary),
+                )
+                .size()
+                .x
             })
         };
         let preview = crate::widgets::ellipsize(
             ui,
             &row.preview,
-            FontId::proportional(14.0),
+            FontId::proportional(tokens::TEXT_BODY2),
             (rect.right() - 8.0 - text_left - suffix_w).max(0.0),
         );
         painter.text(
             Pos2::new(text_left, rect.top() + crate::widgets::SNIPPET_DY),
             Align2::LEFT_CENTER,
             if preview.is_empty() { subtitle.clone() } else { format!("{preview} · {subtitle}") },
-            FontId::proportional(14.0),
+            FontId::proportional(tokens::TEXT_BODY2),
             rgb(t.text_secondary),
         );
         let mut action = FeedRowAction::None;
@@ -1419,7 +1430,7 @@ fn paint_card_scrim(painter: &egui::Painter, rect: egui::Rect) {
     painter.rect_filled(
         strip,
         CornerRadius { nw: 0, ne: 0, sw: STATUS_CARD_RADIUS as u8, se: STATUS_CARD_RADIUS as u8 },
-        egui::Color32::from_black_alpha(110),
+        egui::Color32::from_black_alpha(tokens::status::SCRIM_ALPHA),
     );
 }
 
@@ -2226,6 +2237,64 @@ fn count_status_reactions(
     counts
 }
 
+/// The staged file's chip in the status composer: kind icon, name, size, and the remove
+/// action. Returns true when the remove action was clicked.
+fn status_composer_staged_chip(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    staged: Option<&StagedStatusMedia>,
+) -> bool {
+    let Some(staged) = staged else {
+        return false;
+    };
+    let mut unstage = false;
+    // The staged file's chip: kind icon,
+    // name, size, and the remove action.
+    ui.horizontal(|ui| {
+        let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+        crate::icons::draw(
+            ui.painter(),
+            if matches!(staged.kind, backend::MediaKind::Video) {
+                crate::icons::Icon::Video
+            } else {
+                crate::icons::Icon::Image
+            },
+            icon_rect.center(),
+            crate::icons::SIZE_ROW,
+            rgb(t.text_secondary),
+            rgb(t.bg_panel),
+        );
+        ui.label(
+            RichText::new(crate::widgets::ellipsize(
+                ui,
+                &staged.name,
+                FontId::proportional(tokens::TEXT_LABEL),
+                180.0,
+            ))
+            .size(tokens::TEXT_LABEL),
+        );
+        ui.label(
+            RichText::new(crate::shell::video_size(staged.data.len() as u64))
+                .size(tokens::TEXT_LABEL)
+                .color(rgb(t.text_faint)),
+        );
+        if crate::widgets::icon_button(
+            ui,
+            t,
+            crate::icons::Icon::X,
+            22.0,
+            &crate::i18n::t("common.remove"),
+            None,
+        )
+        .clicked()
+        {
+            unstage = true;
+        }
+    });
+    ui.add_space(SP_1_5);
+    unstage
+}
+
 impl App {
     /// Opens the file picker for a status media post and
     /// stages the picked file in the composer: kind and MIME
@@ -2323,58 +2392,13 @@ impl App {
                     ui.add_enabled_ui(!exiting && !self.panels.updates.posting, |ui| {
                         ui.label(
                             RichText::new(crate::i18n::t("updates.composer_title"))
-                                .size(15.0)
+                                .size(tokens::status::COMPOSER_TITLE_SIZE)
                                 .strong(),
                         );
                         ui.add_space(SP_1_5);
-                        if let Some(staged) = &self.panels.updates.staged {
-                            // The staged file's chip: kind icon,
-                            // name, size, and the remove action.
-                            ui.horizontal(|ui| {
-                                let (icon_rect, _) =
-                                    ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                                crate::icons::draw(
-                                    ui.painter(),
-                                    if matches!(staged.kind, backend::MediaKind::Video) {
-                                        crate::icons::Icon::Video
-                                    } else {
-                                        crate::icons::Icon::Image
-                                    },
-                                    icon_rect.center(),
-                                    crate::icons::SIZE_ROW,
-                                    rgb(t.text_secondary),
-                                    rgb(t.bg_panel),
-                                );
-                                ui.label(
-                                    RichText::new(crate::widgets::ellipsize(
-                                        ui,
-                                        &staged.name,
-                                        FontId::proportional(12.0),
-                                        180.0,
-                                    ))
-                                    .size(12.0),
-                                );
-                                ui.label(
-                                    RichText::new(crate::shell::video_size(
-                                        staged.data.len() as u64
-                                    ))
-                                    .size(12.0)
-                                    .color(rgb(t.text_faint)),
-                                );
-                                if crate::widgets::icon_button(
-                                    ui,
-                                    t,
-                                    crate::icons::Icon::X,
-                                    22.0,
-                                    &crate::i18n::t("common.remove"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    unstage = true;
-                                }
-                            });
-                            ui.add_space(SP_1_5);
+                        let staged = self.panels.updates.staged.as_ref();
+                        if status_composer_staged_chip(ui, t, staged) {
+                            unstage = true;
                         }
                         crate::widgets::text_field(
                             ui,
@@ -2403,13 +2427,17 @@ impl App {
                         if self.session.live.is_none() {
                             ui.label(
                                 RichText::new(crate::i18n::t("updates.demo_note"))
-                                    .size(10.0)
+                                    .size(tokens::TEXT_MICRO)
                                     .color(rgb(t.text_faint)),
                             );
                         }
                         if let Some(error) = &self.panels.updates.error {
                             ui.add_space(SP_1);
-                            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+                            ui.label(
+                                RichText::new(error.clone())
+                                    .size(tokens::TEXT_LABEL)
+                                    .color(rgb(t.danger)),
+                            );
                         }
                         ui.add_space(SP_2);
                         if self.panels.updates.posting {
@@ -2688,11 +2716,7 @@ impl App {
                     ui.set_opacity(p);
                 }
                 let painter = ui.painter().clone();
-                painter.rect_filled(
-                    screen,
-                    0.0,
-                    egui::Color32::from_rgba_unmultiplied(10, 10, 10, (235.0 * p) as u8),
-                );
+                painter.rect_filled(screen, 0.0, tokens::status::stage_scrim(p));
                 // Progress segments: one per status in the
                 // run. Played segments read full, the shown
                 // segment fills with the timer's elapsed
@@ -2700,13 +2724,13 @@ impl App {
                 let seg_gap = 4.0;
                 let seg_w = (stage_w - seg_gap * (run.len() as f32 - 1.0).max(0.0))
                     / run.len().max(1) as f32;
-                let track = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 60);
+                let track = tokens::status::SEGMENT_TRACK;
                 for i in 0..run.len() {
                     let seg = egui::Rect::from_min_size(
                         Pos2::new(stage_x + i as f32 * (seg_w + seg_gap), screen.top() + 10.0),
                         Vec2::new(seg_w, 3.0),
                     );
-                    painter.rect_filled(seg, CornerRadius::same(2), track);
+                    painter.rect_filled(seg, CornerRadius::same(tokens::RADIUS_HAIRLINE), track);
                     let frac = if i < index {
                         1.0
                     } else if i == index {
@@ -2721,7 +2745,7 @@ impl App {
                         );
                         painter.rect_filled(
                             filled,
-                            CornerRadius::same(2),
+                            CornerRadius::same(tokens::RADIUS_HAIRLINE),
                             crate::shell::VIEWER_TEXT,
                         );
                     }
@@ -2759,14 +2783,14 @@ impl App {
                     Pos2::new(header_rect.left() + 48.0, header_rect.center().y - 4.0),
                     Align2::LEFT_CENTER,
                     name,
-                    crate::theme::medium(16.0),
+                    crate::theme::medium(tokens::TEXT_BODY),
                     crate::shell::VIEWER_TEXT,
                 );
                 painter.text(
                     Pos2::new(header_rect.left() + 48.0, header_rect.center().y + 14.0),
                     Align2::LEFT_CENTER,
                     status_age_label(self.status_now(), status.timestamp),
-                    FontId::proportional(13.0),
+                    FontId::proportional(tokens::status::META_SIZE),
                     crate::shell::VIEWER_TEXT_SECONDARY,
                 );
                 // The header's controls (the kebab and the
@@ -2810,7 +2834,11 @@ impl App {
                             .background_argb
                             .map(argb_color)
                             .unwrap_or_else(|| rgb(self.tokens().accent));
-                        painter.rect_filled(stage_rect, CornerRadius::same(12), fill);
+                        painter.rect_filled(
+                            stage_rect,
+                            CornerRadius::same(tokens::RADIUS_SMALL),
+                            fill,
+                        );
                         let mut slot = ui.new_child(
                             egui::UiBuilder::new().max_rect(stage_rect.shrink(24.0)).layout(
                                 egui::Layout::centered_and_justified(egui::Direction::TopDown),
@@ -2818,7 +2846,7 @@ impl App {
                         );
                         slot.label(
                             RichText::new(&status.body)
-                                .font(crate::theme::semibold(23.0))
+                                .font(crate::theme::semibold(tokens::status::STAGE_TEXT_SIZE))
                                 .color(egui::Color32::WHITE),
                         );
                     }
@@ -2862,10 +2890,10 @@ impl App {
                                 crate::widgets::ellipsize(
                                     ui,
                                     caption,
-                                    FontId::proportional(12.0),
+                                    FontId::proportional(tokens::TEXT_LABEL),
                                     stage_w - 32.0,
                                 ),
-                                FontId::proportional(12.0),
+                                FontId::proportional(tokens::TEXT_LABEL),
                                 crate::shell::VIEWER_TEXT,
                             );
                         }
@@ -2991,7 +3019,7 @@ impl App {
                     if let Some(error) = &viewer.error {
                         ui.label(
                             RichText::new(error.clone())
-                                .size(12.0)
+                                .size(tokens::TEXT_LABEL)
                                 .color(rgb(self.tokens().danger)),
                         );
                         ui.add_space(SP_1);
@@ -3013,7 +3041,7 @@ impl App {
                         } else if status_viewers.is_empty() {
                             ui.label(
                                 RichText::new(crate::i18n::t("updates.no_viewers"))
-                                    .size(12.0)
+                                    .size(tokens::TEXT_LABEL)
                                     .color(crate::shell::VIEWER_TEXT_SECONDARY),
                             );
                         } else {
@@ -3037,7 +3065,7 @@ impl App {
                                     .add(
                                         egui::Button::new(
                                             RichText::new(header)
-                                                .size(13.0)
+                                                .size(tokens::status::META_SIZE)
                                                 .color(crate::shell::VIEWER_TEXT),
                                         )
                                         .frame(false),
@@ -3137,8 +3165,8 @@ impl App {
                         ui.set_opacity(p);
                     }
                     let frame = egui::Frame::new()
-                        .fill(egui::Color32::from_rgb(26, 26, 26))
-                        .corner_radius(CornerRadius::same(16))
+                        .fill(tokens::status::VIEWERS_SHEET_FILL)
+                        .corner_radius(CornerRadius::same(tokens::RADIUS_PANEL))
                         .inner_margin(Margin::symmetric(16, 12));
                     let _ = frame.show(ui, |ui| {
                         ui.set_width(stage_w - 32.0);
@@ -3149,7 +3177,7 @@ impl App {
                                     crate::i18n::t("updates.viewed_by"),
                                     status_viewers.len()
                                 ))
-                                .size(14.0)
+                                .size(tokens::TEXT_BODY2)
                                 .color(crate::shell::VIEWER_TEXT),
                             );
                             ui.with_layout(
@@ -3181,7 +3209,7 @@ impl App {
                                 .join("   ");
                             ui.label(
                                 RichText::new(summary)
-                                    .size(12.0)
+                                    .size(tokens::TEXT_LABEL)
                                     .color(crate::shell::VIEWER_TEXT_SECONDARY),
                             );
                         }
@@ -3194,7 +3222,7 @@ impl App {
                                     ui.horizontal(|ui| {
                                         ui.label(
                                             RichText::new(name)
-                                                .size(13.0)
+                                                .size(tokens::status::META_SIZE)
                                                 .color(crate::shell::VIEWER_TEXT),
                                         );
                                         ui.with_layout(
@@ -3202,7 +3230,7 @@ impl App {
                                             |ui| {
                                                 ui.label(
                                                     RichText::new(crate::live::fmt_time(*at))
-                                                        .size(12.0)
+                                                        .size(tokens::TEXT_LABEL)
                                                         .color(crate::shell::VIEWER_TEXT_SECONDARY),
                                                 );
                                             },
@@ -3299,8 +3327,8 @@ impl App {
         }
         painter.rect_filled(
             stage_rect,
-            CornerRadius::same(12),
-            egui::Color32::from_rgb(32, 32, 32),
+            CornerRadius::same(tokens::RADIUS_SMALL),
+            tokens::status::STAGE_FILL,
         );
         match self.media.photo_fetch.get(&vid) {
             Some(PhotoFetchState::Failed) => {
@@ -3308,7 +3336,7 @@ impl App {
                     stage_rect.center(),
                     Align2::CENTER_CENTER,
                     crate::i18n::t("updates.photo_failed"),
-                    FontId::proportional(12.0),
+                    FontId::proportional(tokens::TEXT_LABEL),
                     crate::shell::VIEWER_TEXT_SECONDARY,
                 );
             }
@@ -3338,14 +3366,14 @@ impl App {
         let painter = ui.painter().clone();
         painter.rect_filled(
             stage_rect,
-            CornerRadius::same(12),
-            egui::Color32::from_rgb(32, 32, 32),
+            CornerRadius::same(tokens::RADIUS_SMALL),
+            tokens::status::STAGE_FILL,
         );
         painter.text(
             stage_rect.center(),
             Align2::CENTER_CENTER,
             status_preview(status),
-            crate::theme::medium(15.0),
+            crate::theme::medium(tokens::status::PREVIEW_SIZE),
             crate::shell::VIEWER_TEXT,
         );
     }

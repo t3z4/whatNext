@@ -521,7 +521,10 @@ impl crate::state::App {
     /// Re-dispatches the send behind one failed echo of the
     /// open chat and flips the echo back to Sending, so the
     /// usual MessageSent bind confirms the retry on the same
-    /// bubble. Returns false (and sends nothing) when the
+    /// bubble. Returns false when the dispatch itself fails
+    /// (the echo stays Failed and the dispatch error notice
+    /// `send_backend_outcome` installed stands), and false
+    /// (sending nothing) when the
     /// message is not a failed own echo, or its kind carries no
     /// reusable payload: media echoes keep no bytes (the file
     /// would have to be picked again), so they cannot be
@@ -662,7 +665,7 @@ impl crate::state::App {
         // failure the echo
         // stays Failed in both layers and can be resent again.
         if !self.send_backend_outcome(command) {
-            return true;
+            return false;
         }
         if let Some(session) = &mut self.session.live {
             if let Some(entry) = session.messages.get_mut(&chat_id) {

@@ -1,5 +1,6 @@
 use crate::state::App;
 use crate::theme::rgb;
+use crate::tokens;
 use core::filter::{filter_chats, ChatFilter};
 use core::model::{Chat, ChatKind};
 use core::theme::Tokens;
@@ -258,7 +259,7 @@ fn lists_emoji_pick(t: Tokens, anchor: &egui::Response) -> Option<String> {
             for group in crate::rich_ui::emoji::GROUPS {
                 ui.label(
                     egui::RichText::new(crate::i18n::t(group.label_key))
-                        .size(10.0)
+                        .size(tokens::TEXT_MICRO)
                         .strong()
                         .color(rgb(t.text_secondary)),
                 );
@@ -266,9 +267,11 @@ fn lists_emoji_pick(t: Tokens, anchor: &egui::Response) -> Option<String> {
                     ui.spacing_mut().item_spacing = egui::Vec2::splat(2.0);
                     for (emoji, _) in group.emoji {
                         let cell = ui.add(
-                            egui::Button::new(egui::RichText::new(*emoji).size(19.0))
-                                .frame(false)
-                                .min_size(egui::Vec2::splat(33.0)),
+                            egui::Button::new(
+                                egui::RichText::new(*emoji).size(tokens::chatlist::EMOJI_SIZE),
+                            )
+                            .frame(false)
+                            .min_size(egui::Vec2::splat(33.0)),
                         );
                         if cell.clicked() {
                             picked = Some((*emoji).to_owned());
@@ -450,7 +453,7 @@ impl App {
                                 egui::Pos2::new(rect.left() + 56.0, rect.center().y),
                                 egui::Align2::LEFT_CENTER,
                                 title,
-                                egui::FontId::proportional(15.0),
+                                egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
                                 rgb(t.text_primary),
                             );
                             let c = egui::Pos2::new(rect.right() - 16.0, rect.center().y);
@@ -480,14 +483,14 @@ impl App {
                     ui.add_space(crate::theme::SP_4);
                     ui.label(
                         egui::RichText::new(crate::i18n::t("lists.name_label"))
-                            .size(12.0)
+                            .size(tokens::TEXT_LABEL)
                             .color(rgb(t.text_secondary)),
                     );
                     self.draw_lists_name_field(ui, t);
                     ui.add_space(crate::theme::SP_6);
                     ui.label(
                         egui::RichText::new(crate::i18n::t("lists.includes"))
-                            .size(13.0)
+                            .size(tokens::chatlist::META_SIZE)
                             .strong()
                             .color(rgb(t.text_secondary)),
                     );
@@ -510,7 +513,7 @@ impl App {
                         egui::Pos2::new(rect.left() + 52.0, rect.center().y),
                         egui::Align2::LEFT_CENTER,
                         crate::i18n::t("lists.add_people"),
-                        egui::FontId::proportional(15.0),
+                        egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
                         rgb(t.text_primary),
                     );
                     if resp.clicked() {
@@ -539,7 +542,9 @@ impl App {
                                 (*id % 251) as u8,
                             );
                             ui.label(
-                                egui::RichText::new(title).size(15.0).color(rgb(t.text_primary)),
+                                egui::RichText::new(title)
+                                    .size(tokens::chatlist::ROW_SIZE)
+                                    .color(rgb(t.text_primary)),
                             );
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -644,7 +649,7 @@ impl App {
                     .frame(egui::Frame::NONE)
                     .hint_text(crate::i18n::t("lists.name_label"))
                     .desired_width(field_w)
-                    .font(egui::FontId::proportional(16.0))
+                    .font(egui::FontId::proportional(tokens::TEXT_BODY))
                     .margin(egui::Margin::symmetric(0, 6)),
             );
             let smile = crate::widgets::icon_button(
@@ -710,7 +715,7 @@ impl App {
                     ui.add_space(crate::theme::SP_4);
                     ui.label(
                         egui::RichText::new(crate::i18n::t("lists.intro_title"))
-                            .size(20.0)
+                            .size(tokens::chatlist::INTRO_TITLE_SIZE)
                             .strong()
                             .color(rgb(t.text_primary)),
                     );
@@ -733,7 +738,7 @@ impl App {
                             );
                             ui.label(
                                 egui::RichText::new(crate::i18n::t(key))
-                                    .size(14.0)
+                                    .size(tokens::TEXT_BODY2)
                                     .color(rgb(t.text_primary)),
                             );
                         });

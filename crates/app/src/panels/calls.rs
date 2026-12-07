@@ -38,10 +38,14 @@ use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3_5, SP_6, SP_SECTION};
 use core::model::{CallDirection, CallEntry, CallKind, Chat, ChatKind};
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
+#[path = "calls_dial.rs"]
+mod calls_dial;
 #[path = "calls_favorites.rs"]
 mod calls_favorites;
 #[path = "calls_link_join.rs"]
 mod calls_link_join;
+#[path = "calls_link_send.rs"]
+mod calls_link_send;
 use calls_favorites::{
     draw_favorites_section, favorite_chats, favorites_all_open, set_favorites_all_open,
 };
@@ -542,17 +546,14 @@ impl App {
     /// stays reachable from the opened chat's header, the
     /// surface that owns it, so the row needs no info button.
     /// Portrait mode draws the phone slice instead (see
+    /// [`App::draw_calls_panel_portrait`]).
     /// The Calls panel header row: the destination title,
-    /// the green new-call circle and the kebab menu (the new
-    /// call door again, plus the call link actions in live
-    /// mode). Reports (new call, create link, join link).
-    fn calls_panel_header_row(
-        ui: &mut egui::Ui,
-        t: core::theme::Tokens,
-        live_mode: bool,
-    ) -> (bool, bool, bool) {
+    /// the green new-call circle and the kebab menu (the call
+    /// link actions). The kebab carries no New call row: the
+    /// green circle beside it is that door already. Reports
+    /// (new call, create link, join link).
+    fn calls_panel_header_row(ui: &mut egui::Ui, t: core::theme::Tokens) -> (bool, bool, bool) {
         let mut new_call = false;
-        let mut kebab_new_call = false;
         let mut kebab_create_link = false;
         let mut kebab_join_link = false;
         ui.horizontal(|ui| {
@@ -577,43 +578,33 @@ impl App {
                     .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
                     .width(220.0)
                     .show(|ui| {
+                        // The link rows show in demo mode too:
+                        // choosing one there is refused with
+                        // the live-mode notice, the same rule
+                        // the join path already follows.
                         if crate::widgets::menu_item_icon(
                             ui,
                             t,
-                            Some(crate::icons::Icon::Phone),
-                            &crate::i18n::t("calls.new_call"),
+                            Some(crate::icons::Icon::Link),
+                            &crate::i18n::t("call.create_link"),
                             None,
                         )
                         .clicked()
                         {
-                            kebab_new_call = true;
+                            kebab_create_link = true;
                             ui.close();
                         }
-                        if live_mode {
-                            if crate::widgets::menu_item_icon(
-                                ui,
-                                t,
-                                Some(crate::icons::Icon::Link),
-                                &crate::i18n::t("call.create_link"),
-                                None,
-                            )
-                            .clicked()
-                            {
-                                kebab_create_link = true;
-                                ui.close();
-                            }
-                            if crate::widgets::menu_item_icon(
-                                ui,
-                                t,
-                                Some(crate::icons::Icon::Link),
-                                &crate::i18n::t("call.join_link"),
-                                None,
-                            )
-                            .clicked()
-                            {
-                                kebab_join_link = true;
-                                ui.close();
-                            }
+                        if crate::widgets::menu_item_icon(
+                            ui,
+                            t,
+                            Some(crate::icons::Icon::AddCall),
+                            &crate::i18n::t("call.join_link"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            kebab_join_link = true;
+                            ui.close();
                         }
                     });
                 crate::anim::stock_popup_enter(
@@ -623,10 +614,9 @@ impl App {
                 );
             });
         });
-        (new_call || kebab_new_call, kebab_create_link, kebab_join_link)
+        (new_call, kebab_create_link, kebab_join_link)
     }
 
-    /// [`App::draw_calls_panel_portrait`]).
     pub(crate) fn draw_calls_panel(&mut self, root: &mut egui::Ui) {
         if self.shell.portrait {
             self.draw_calls_panel_portrait(root);
@@ -683,8 +673,7 @@ impl App {
                 // link actions in live mode. Navigation between
                 // destinations is the rail's job, so no back
                 // chevron rides here.
-                let (hdr_new, hdr_create, hdr_join) =
-                    Self::calls_panel_header_row(ui, t, self.session.live_mode);
+                let (hdr_new, hdr_create, hdr_join) = Self::calls_panel_header_row(ui, t);
                 if hdr_new {
                     new_call = true;
                 }
@@ -847,8 +836,8 @@ impl App {
             self.call_chat_kind(id, video);
         }
         let ctx = root.ctx().clone();
-        self.draw_call_picker(&ctx, panel.response.rect);
-        self.draw_call_dial(&ctx, panel.response.rect);
+        self.draw_call_picker(&ctx);
+        calls_dial::draw_call_dial(self, &ctx);
     }
 
     /// The Calls panel's full favorites list, the Favorites
@@ -1109,8 +1098,8 @@ impl App {
             self.call_chat_kind(id, video);
         }
         let ctx = root.ctx().clone();
-        self.draw_call_picker(&ctx, panel.response.rect);
-        self.draw_call_dial(&ctx, panel.response.rect);
+        self.draw_call_picker(&ctx);
+        calls_dial::draw_call_dial(self, &ctx);
     }
 
     /// Resolves a looked-up person to the roster chat that
@@ -1202,335 +1191,57 @@ impl App {
         self.calls.dial.error = None;
     }
 
-    /// The call-a-number sheet: the dial tile's own surface,
-    /// a sheet anchored to the Calls panel's top edge like
-    /// the picker beside it (a left-panel surface, never a
-    /// full screen). Its body is `call_dial_body`.
-    fn draw_call_dial(&mut self, ctx: &egui::Context, panel_rect: egui::Rect) {
+    /// The new call contact picker: a centered dialog listing
+    /// the DM and group chats with a search field. Every row
+    /// carries trailing voice and video actions that start
+    /// that kind of call through the shared start path; the
+    /// row body itself only selects the row, a persistent
+    /// highlight, and Enter on a selected row dials voice. A
+    /// group target starts a group call through the same
+    /// path. No Cancel row: the dialog's X and Escape close
+    /// it. Works in both modes because it lists chats, not
+    /// call history.
+    fn draw_call_picker(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
-        let Some(p) =
-            crate::anim::popup_phase(ctx, "call_dial", self.calls.dial.open)
-        else {
+        if !self.calls.picker_open {
             return;
-        };
-        let exiting = !self.calls.dial.open;
-        let mut close = false;
-        let mut start = false;
-        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            close = true;
         }
-        // Enter confirms, on its own: the sheet has no other
-        // Enter consumer, the same rule the new-chat dialpad's
-        // input follows.
-        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
-            start = true;
-        }
-        let sheet_pos = Pos2::new(panel_rect.left() + 10.0, panel_rect.top() + 10.0);
-        let sheet_w = (panel_rect.width() - 20.0).clamp(260.0, 340.0);
-        egui::Area::new(egui::Id::unique("call_dial"))
-            .fixed_pos(sheet_pos)
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                if p < 0.999 {
-                    ui.set_opacity(p);
-                }
-                let frame = crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL)
-                    .fill(crate::theme::popup_fill(t))
-                    .inner_margin(Margin::symmetric(12, 10));
-                let _inner = frame.show(ui, |ui| {
-                    ui.set_width(sheet_w - 24.0);
-                    ui.add_enabled_ui(!exiting, |ui| {
-                        self.call_dial_body(ui, t, sheet_w, &mut start, &mut close);
-                    });
-                });
-            });
-        crate::anim::popup_transform(ctx, egui::Id::unique("call_dial"), sheet_pos, p);
-        if start {
-            self.start_call_dial_lookup();
-        }
-        if close {
-            self.close_call_dial();
-        }
-    }
-
-    /// The dial sheet's body: the title, the number field,
-    /// the lookup's inline state (checking, not on WhatsApp,
-    /// or the failure's reason), and the Call and Cancel
-    /// actions, reported through `start` and `close`.
-    fn call_dial_body(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: core::theme::Tokens,
-        sheet_w: f32,
-        start: &mut bool,
-        close: &mut bool,
-    ) {
-        ui.label(RichText::new(crate::i18n::t("empty.calls_dial")).size(12.0).strong());
-        ui.add_space(SP_1_5);
-        crate::widgets::text_field(
-            ui,
-            t,
-            &mut self.calls.dial.number,
-            &crate::i18n::t("chats.phone_number"),
-            sheet_w - 48.0,
-        );
-        if self.calls.dial.checking.is_some() {
-            ui.add_space(SP_1_5);
-            crate::widgets::loading_row(
-                ui,
-                &crate::i18n::t("chats.checking_number"),
-                14.0,
-                t.text_secondary,
-            );
-        }
-        if let Some(phone) = &self.calls.dial.not_found {
-            ui.add_space(SP_1_5);
-            ui.label(
-                RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
-            );
-        }
-        if let Some(error) = &self.calls.dial.error {
-            ui.add_space(SP_1_5);
-            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-        }
-        ui.add_space(SP_2);
-        ui.horizontal(|ui| {
-            let can_call = crate::live::dialpad_can_submit(&self.calls.dial.number)
-                && self.calls.dial.checking.is_none();
-            if crate::widgets::button_enabled(
-                ui,
-                t,
-                &crate::i18n::t("calls.dial_call"),
-                crate::widgets::Btn::Primary,
-                can_call,
-            )
-            .clicked()
-            {
-                *start = true;
-            }
-            if crate::widgets::button(
-                ui,
-                t,
-                &crate::i18n::t("common.cancel"),
-                crate::widgets::Btn::Secondary,
-            )
-            .clicked()
-            {
-                *close = true;
-            }
-        });
-    }
-
-    /// The new call contact picker: a sheet anchored to the
-    /// Calls panel's top edge, listing the DM chats with a
-    /// search field. Every row carries trailing voice and
-    /// video actions that start that kind of call through the
-    /// shared start path; the row body itself starts a voice
-    /// call, the picker's original choice. No row is
-    /// pre-highlighted: a row paints a fill only while the
-    /// pointer is over it, never at rest. Works in both modes
-    /// because it lists chats, not call history.
-    fn draw_call_picker(&mut self, ctx: &egui::Context, panel_rect: egui::Rect) {
-        let t = self.shell.tokens;
-        let Some(p) = crate::anim::popup_phase(
-            ctx,
-            "call_picker",
-            self.calls.picker_open,
-        ) else {
-            return;
-        };
-        let exiting = !self.calls.picker_open;
-        let query = self.calls.picker_search.trim().to_lowercase();
         // The chats themselves, not just titles: the rows
         // paint the same avatars the call list paints.
-        let targets: Vec<Chat> = self
-            .chatlist
-            .chats
-            .iter()
-            .filter(|c| c.kind == ChatKind::Dm)
-            .filter(|c| query.is_empty() || c.title.to_lowercase().contains(&query))
-            .cloned()
-            .collect();
+        let targets = picker_targets(&self.chatlist.chats, &self.calls.picker_search);
         let no_targets = targets.is_empty();
         let target_ids: Vec<u64> = targets.iter().map(|c| c.id).collect();
         let photos = self.call_photos(ctx, &target_ids);
         let mut chosen: Option<(u64, bool)> = None;
         let mut close = false;
-        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            close = true;
+        close |= crate::widgets::dialog_dismissed(ctx, "call_picker", t);
+        // Enter dials voice on the selected row: the picker
+        // has no other Enter consumer.
+        if !close && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+            if let Some(id) = self.calls.picker_selected {
+                chosen = Some((id, false));
+            }
         }
-        // The sheet hangs from the panel's top edge, inset by
-        // the panel's own margin, at the panel's width up to a
-        // comfortable measure: it belongs to the Calls panel
-        // and its New call trigger, not to the conversation
-        // pane behind it.
-        let sheet_pos = Pos2::new(panel_rect.left() + 10.0, panel_rect.top() + 10.0);
-        let sheet_w = (panel_rect.width() - 20.0).clamp(260.0, 340.0);
-        egui::Area::new(egui::Id::unique("call_picker"))
-            .fixed_pos(sheet_pos)
-            .order(egui::Order::Foreground)
+        egui::Window::new(crate::i18n::t("calls.new_call"))
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .fixed_size(Vec2::new(crate::widgets::dialog_content_width(ctx) + 48.0, 428.0))
+            .frame(crate::widgets::dialog_frame(t))
             .show(ctx, |ui| {
-                if p < 0.999 {
-                    ui.set_opacity(p);
-                }
-                // The popup frame the conversation popups use,
-                // rebuilt from the same theme helper (theirs is
-                // private to the rich UI module), with the
-                // opaque popup fill the confirm modal uses:
-                // the glass fill let the conversation's text
-                // ghost through behind the picker's rows.
-                let frame = crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL)
-                    .fill(crate::theme::popup_fill(t))
-                    .inner_margin(Margin::symmetric(12, 10));
-                let _inner = frame.show(ui, |ui| {
-                    ui.set_width(sheet_w - 24.0);
-                    ui.add_enabled_ui(!exiting, |ui| {
-                        ui.label(
-                            RichText::new(crate::i18n::t("calls.new_call")).size(12.0).strong(),
-                        );
-                        ui.add_space(SP_1_5);
-                        crate::widgets::text_field(
+                ui.set_width(crate::widgets::dialog_content_width(ctx));
+                // Title row: the dialog title step, shared
+                // icon close at the right edge.
+                ui.horizontal(|ui| {
+                    crate::widgets::dialog_title(ui, &crate::i18n::t("calls.new_call"));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if crate::widgets::icon_button(
                             ui,
                             t,
-                            &mut self.calls.picker_search,
-                            &crate::i18n::t("calls.search_hint"),
-                            sheet_w - 48.0,
-                        );
-                        ui.add_space(SP_1_5);
-                        if no_targets {
-                            ui.label(
-                                RichText::new(crate::i18n::t("calls.picker_empty"))
-                                    .size(12.0)
-                                    .color(rgb(t.text_secondary)),
-                            );
-                        } else {
-                            crate::widgets::show_scroll_area(
-                                ui,
-                                "calls_picker",
-                                egui::ScrollArea::vertical()
-                                    .max_height(320.0)
-                                    .auto_shrink([false, true]),
-                                |ui| {
-                                    for chat in &targets {
-                                        // One row per contact: avatar,
-                                        // name, and the trailing voice
-                                        // and video actions from
-                                        // `picker_call_actions`. The
-                                        // fill is hover-only, so no
-                                        // row reads as selected at
-                                        // rest.
-                                        let (rect, resp) = ui.allocate_exact_size(
-                                            Vec2::new(ui.available_width(), 44.0),
-                                            Sense::click(),
-                                        );
-                                        let painter = ui.painter();
-                                        if resp.hovered() {
-                                            painter.rect_filled(
-                                                rect,
-                                                CornerRadius::same(8),
-                                                rgb(t.bg_panel_alt),
-                                            );
-                                        }
-                                        let avatar_center =
-                                            Pos2::new(rect.left() + 20.0, rect.center().y);
-                                        crate::widgets::paint_chat_avatar_photo(
-                                            painter,
-                                            avatar_center,
-                                            13.0,
-                                            chat,
-                                            photos.get(&chat.id).copied(),
-                                        );
-                                        let name_budget =
-                                            (rect.right() - 76.0 - (rect.left() + 44.0)).max(0.0);
-                                        let name_text = crate::widgets::ellipsize(
-                                            ui,
-                                            &chat.title,
-                                            crate::theme::medium(12.0),
-                                            name_budget,
-                                        );
-                                        painter.text(
-                                            Pos2::new(rect.left() + 44.0, rect.center().y),
-                                            egui::Align2::LEFT_CENTER,
-                                            name_text,
-                                            crate::theme::medium(12.0),
-                                            rgb(t.text_primary),
-                                        );
-                                        // The trailing actions, in
-                                        // the list's own order (voice,
-                                        // then video). Their click
-                                        // zones sit over the row's and
-                                        // are checked first, like the
-                                        // row paradigm's call-back.
-                                        let mut action_chosen: Option<bool> = None;
-                                        // The actions right-align: the
-                                        // trailing button always sits
-                                        // 22 px from the row's edge,
-                                        // so a one-action row (voice
-                                        // only on Windows) leaves no
-                                        // hole where video would sit.
-                                        let actions = picker_call_actions(self.session.live_mode);
-                                        for (i, action) in actions.iter().enumerate() {
-                                            let btn_rect = egui::Rect::from_center_size(
-                                                Pos2::new(
-                                                    rect.right()
-                                                        - 22.0
-                                                        - 34.0 * (actions.len() - 1 - i) as f32,
-                                                    rect.center().y,
-                                                ),
-                                                Vec2::splat(32.0),
-                                            );
-                                            let btn_resp = ui.interact(
-                                                btn_rect,
-                                                egui::Id::unique((
-                                                    "picker_call",
-                                                    chat.id,
-                                                    action.video,
-                                                )),
-                                                Sense::click(),
-                                            );
-                                            if btn_resp.hovered() {
-                                                painter.circle_filled(
-                                                    btn_rect.center(),
-                                                    16.0,
-                                                    rgb(t.bg_panel),
-                                                );
-                                            }
-                                            crate::icons::draw(
-                                                painter,
-                                                action.icon,
-                                                btn_rect.center(),
-                                                crate::icons::SIZE_MENU,
-                                                rgb(t.text_secondary),
-                                                rgb(t.bg_panel_alt),
-                                            );
-                                            if btn_resp
-                                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                                .on_hover_text(crate::i18n::t(action.label_key))
-                                                .clicked()
-                                            {
-                                                action_chosen = Some(action.video);
-                                            }
-                                        }
-                                        if let Some(video) = action_chosen {
-                                            chosen = Some((chat.id, video));
-                                        } else if resp
-                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                            .clicked()
-                                        {
-                                            chosen = Some((chat.id, false));
-                                        }
-                                    }
-                                },
-                            );
-                        }
-                        crate::widgets::soft_separator(ui, t);
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::X),
-                            &crate::i18n::t("common.cancel"),
+                            crate::icons::Icon::X,
+                            28.0,
+                            &crate::i18n::t("common.close"),
                             None,
                         )
                         .clicked()
@@ -1539,14 +1250,152 @@ impl App {
                         }
                     });
                 });
+                ui.add_space(SP_1_5);
+                crate::widgets::text_field(
+                    ui,
+                    t,
+                    &mut self.calls.picker_search,
+                    &crate::i18n::t("calls.search_hint"),
+                    crate::widgets::dialog_content_width(ctx) - 24.0,
+                );
+                ui.add_space(SP_1_5);
+                if no_targets {
+                    ui.label(
+                        RichText::new(crate::i18n::t("calls.picker_empty"))
+                            .size(12.0)
+                            .color(rgb(t.text_secondary)),
+                    );
+                } else {
+                    crate::widgets::show_scroll_area(
+                        ui,
+                        "calls_picker",
+                        egui::ScrollArea::vertical().max_height(320.0).auto_shrink([false, true]),
+                        |ui| {
+                            for chat in &targets {
+                                // One row per contact: avatar,
+                                // name, and the trailing voice
+                                // and video actions from
+                                // `picker_call_actions`. A
+                                // selected row keeps its fill
+                                // at rest; a hovered row fills
+                                // only while the pointer is
+                                // over it.
+                                let selected = self.calls.picker_selected == Some(chat.id);
+                                let (rect, resp) = ui.allocate_exact_size(
+                                    Vec2::new(ui.available_width(), 44.0),
+                                    Sense::click(),
+                                );
+                                let painter = ui.painter();
+                                if selected {
+                                    painter.rect_filled(
+                                        rect,
+                                        CornerRadius::same(8),
+                                        crate::theme::glass_wash(t, t.accent, 36),
+                                    );
+                                } else if resp.hovered() {
+                                    painter.rect_filled(
+                                        rect,
+                                        CornerRadius::same(8),
+                                        rgb(t.bg_panel_alt),
+                                    );
+                                }
+                                let avatar_center = Pos2::new(rect.left() + 20.0, rect.center().y);
+                                crate::widgets::paint_chat_avatar_photo(
+                                    painter,
+                                    avatar_center,
+                                    13.0,
+                                    chat,
+                                    photos.get(&chat.id).copied(),
+                                );
+                                let name_budget =
+                                    (rect.right() - 76.0 - (rect.left() + 44.0)).max(0.0);
+                                let name_text = crate::widgets::ellipsize(
+                                    ui,
+                                    &chat.title,
+                                    crate::theme::medium(12.0),
+                                    name_budget,
+                                );
+                                painter.text(
+                                    Pos2::new(rect.left() + 44.0, rect.center().y),
+                                    egui::Align2::LEFT_CENTER,
+                                    name_text,
+                                    crate::theme::medium(12.0),
+                                    rgb(t.text_primary),
+                                );
+                                // The trailing actions, in
+                                // the list's own order (voice,
+                                // then video). Their click
+                                // zones sit over the row's and
+                                // are checked first, like the
+                                // row paradigm's call-back.
+                                let mut action_chosen: Option<bool> = None;
+                                // The actions right-align: the
+                                // trailing button always sits
+                                // 22 px from the row's edge,
+                                // so a one-action row (voice
+                                // only on Windows) leaves no
+                                // hole where video would sit.
+                                let actions = picker_call_actions(self.session.live_mode);
+                                for (i, action) in actions.iter().enumerate() {
+                                    let btn_rect = egui::Rect::from_center_size(
+                                        Pos2::new(
+                                            rect.right()
+                                                - 22.0
+                                                - 34.0 * (actions.len() - 1 - i) as f32,
+                                            rect.center().y,
+                                        ),
+                                        Vec2::splat(32.0),
+                                    );
+                                    let btn_resp = ui.interact(
+                                        btn_rect,
+                                        egui::Id::unique(("picker_call", chat.id, action.video)),
+                                        Sense::click(),
+                                    );
+                                    if btn_resp.hovered() {
+                                        painter.circle_filled(
+                                            btn_rect.center(),
+                                            16.0,
+                                            rgb(t.bg_panel),
+                                        );
+                                    }
+                                    crate::icons::draw(
+                                        painter,
+                                        action.icon,
+                                        btn_rect.center(),
+                                        crate::icons::SIZE_MENU,
+                                        rgb(t.text_secondary),
+                                        rgb(t.bg_panel_alt),
+                                    );
+                                    if btn_resp
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .on_hover_text(crate::i18n::t(action.label_key))
+                                        .clicked()
+                                    {
+                                        action_chosen = Some(action.video);
+                                    }
+                                }
+                                if let Some(video) = action_chosen {
+                                    chosen = Some((chat.id, video));
+                                } else if resp
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .clicked()
+                                {
+                                    // The row body selects
+                                    // only: the discs dial.
+                                    self.calls.picker_selected = Some(chat.id);
+                                }
+                            }
+                        },
+                    );
+                }
             });
-        crate::anim::popup_transform(ctx, egui::Id::unique("call_picker"), sheet_pos, p);
         if let Some((id, video)) = chosen {
             self.call_chat_kind(id, video);
             close = true;
         }
         if close {
             self.calls.picker_open = false;
+            self.calls.picker_selected = None;
         }
     }
 
@@ -1574,13 +1423,13 @@ impl App {
 }
 
 impl App {
-    /// The call-link dialogs: create (pick a kind, get the
-    /// URL, copy it or join the call it names) and join (paste
-    /// a link, it resolves in place to the join preview, then
-    /// one Join call action). Both talk to the backend
-    /// through the link commands; a create failure lands as
-    /// the typed CallLinkFailed notice, a join resolution
-    /// failure as the join dialog's inline error.
+    /// The call-link dialogs: create (pick a kind and whether
+    /// joining needs approval, get the URL, copy it or send it
+    /// to a chat) and join (paste a link, it resolves in place
+    /// to the join preview, then one Join call action). Both
+    /// talk to the backend through the link commands; a create
+    /// failure lands as the typed CallLinkFailed notice, a join
+    /// resolution failure as the join dialog's inline error.
     pub(crate) fn draw_link_dialogs(&mut self, ctx: &egui::Context) {
         if self.calls.link_create_open {
             self.draw_link_create_dialog(ctx);
@@ -1588,14 +1437,24 @@ impl App {
         if self.calls.link_join_open {
             self.draw_link_join_dialog(ctx);
         }
+        if self.calls.link_send_open {
+            calls_link_send::draw_link_send_picker(self, ctx);
+        }
     }
 
     /// Sends the call-link creation command. The busy flag
     /// arms only when the command actually left: it clears
     /// solely in the CallLinkCreated and CallLinkFailed
     /// event arms, which a command that never left cannot
-    /// produce.
+    /// produce. Demo mode refuses with the live-mode
+    /// notice, the same rule the join path follows.
     pub(crate) fn start_call_link_create(&mut self) {
+        if !self.session.live_mode {
+            self.shell.notice = Some(crate::state::Notice::info(
+                "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
+            ));
+            return;
+        }
         let video = self.calls.link_create_video;
         if self.send_backend_outcome(backend::BackendCommand::CreateCallLink { video }) {
             self.calls.link_busy = true;
@@ -1609,6 +1468,12 @@ impl App {
     /// its answer (preview or failure) lands back in the
     /// dialog, as the preview state or as the inline error.
     pub(crate) fn start_call_link_preview(&mut self) {
+        if !self.session.live_mode {
+            self.shell.notice = Some(crate::state::Notice::info(
+                "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
+            ));
+            return;
+        }
         let link = self.calls.link_input.trim().to_owned();
         if link.is_empty() {
             self.calls.link_error = Some(crate::i18n::t("call.link_error_empty"));
@@ -1654,7 +1519,7 @@ fn link_create_title_row(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
         let mut close = false;
         let mut create = false;
         let mut copy: Option<String> = None;
-        let mut join: Option<(String, bool)> = None;
+        let mut send = false;
         close |= crate::widgets::dialog_dismissed(ctx, "call_link_create", t);
         egui::Window::new(crate::i18n::t("call.create_link"))
             .title_bar(false)
@@ -1705,12 +1570,12 @@ fn link_create_title_row(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
                                     if crate::widgets::button(
                                         ui,
                                         t,
-                                        &crate::i18n::t("call.join_this_call"),
+                                        &crate::i18n::t("call.send_link_via_whatsapp"),
                                         crate::widgets::Btn::Primary,
                                     )
                                     .clicked()
                                     {
-                                        join = Some((url.clone(), video));
+                                        send = true;
                                     }
                                 },
                             );
@@ -1742,6 +1607,8 @@ fn link_create_title_row(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
                             self.calls.link_create_video = false;
                         }
                         ui.add_space(SP_SECTION);
+                        link_create_approval_row(ui, t, &mut self.calls.link_create_approval);
+                        ui.add_space(SP_SECTION);
                         if crate::widgets::button(
                             ui,
                             t,
@@ -1762,20 +1629,58 @@ fn link_create_title_row(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
         if let Some(url) = copy {
             ctx.copy_text(url);
         }
-        if let Some((url, video)) = join {
-            self.calls.link_create_open = false;
-            self.calls.link_created = None;
-            self.join_call_link(&url, video);
+        if send {
+            // The send picker takes over from here; the
+            // created link stays remembered, so closing the
+            // picker without sending returns to it.
+            if let Some((url, _video)) = self.calls.link_created.clone() {
+                self.calls.link_send_url = url;
+                self.calls.link_send_open = true;
+                self.calls.link_create_open = false;
+            }
         }
         if close {
             self.calls.link_create_open = false;
             self.calls.link_created = None;
+            self.calls.link_create_approval = false;
         }
     }
 
     fn draw_link_join_dialog(&mut self, ctx: &egui::Context) {
         calls_link_join::draw_link_join_dialog(self, ctx);
     }
+}
+/// The picker targets: the DM and group chats, narrowed
+/// by the search query (name, case-insensitive). The
+/// new-call picker and the Send link picker share this
+/// list, so they agree on who can be called or sent to.
+fn picker_targets(chats: &[Chat], query: &str) -> Vec<Chat> {
+    let query = query.trim().to_lowercase();
+    chats
+        .iter()
+        .filter(|c| c.kind == ChatKind::Dm || c.kind == ChatKind::Group)
+        .filter(|c| query.is_empty() || c.title.to_lowercase().contains(&query))
+        .cloned()
+        .collect()
+}
+
+/// The create-link approval row: the label and the
+/// switch the waiting room uses, here at creation time.
+/// The choice cannot change server state yet (the backend
+/// exposes approval only through the live call handle), so
+/// it is remembered with the created link and applied when
+/// this device joins it.
+fn link_create_approval_row(ui: &mut egui::Ui, t: core::theme::Tokens, approval: &mut bool) {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(crate::i18n::t("call.require_approval"))
+                .size(12.0)
+                .color(rgb(t.text_primary)),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            crate::widgets::switch(ui, approval, t);
+        });
+    });
 }
 
 #[cfg(test)]
