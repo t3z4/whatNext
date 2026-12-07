@@ -14,3 +14,5 @@
 "call.link_error_failed" = "Tautan panggilan ini tidak dapat dibuka. Periksa tautannya dan coba lagi."
 "call.link_waiting_note" = "Penyelenggara perlu mengizinkan Anda masuk."
 "call.join_call" = "Gabung panggilan"
+
+"call.send_link_via_whatsapp" = "Kirim tautan via WhatsApp"
