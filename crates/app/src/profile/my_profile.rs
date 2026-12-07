@@ -387,16 +387,20 @@ pub struct MyProfileIntents {
     /// the removal; the shell persists it at once through
     /// the in-place save.
     pub remove_photo: bool,
-    /// The own business section's Edit button was clicked:
-    /// the shell seeds the business editor's draft from the
-    /// fetched own business profile.
-    pub own_business_open: bool,
-    /// The own business editor's Cancel was clicked: the
+    /// The own business section's pencil was clicked: the
+    /// shell seeds the business editor's draft from the
+    /// fetched own business profile and opens that field's
+    /// inline editor.
+    pub own_business_edit: Option<crate::state::OwnBusinessField>,
+    /// The own business editor's commit was clicked: the
+    /// shell sends only that field's delta.
+    pub own_business_commit: Option<crate::state::OwnBusinessField>,
+    /// The own business editor's cancel was clicked: the
     /// shell drops the business draft.
-    pub own_business_close: bool,
-    /// The own business editor's Save was clicked: the
-    /// shell sends the business delta.
-    pub own_business_save: bool,
+    pub own_business_cancel: bool,
+    /// The own business category picker was opened while
+    /// the directory had not landed: the shell fetches it.
+    pub own_business_fetch_categories: bool,
 }
 
 /// Which field the panel's inline editor is open on. View
@@ -587,9 +591,10 @@ pub fn draw_my_profile_body(
                     ui.add_space(SECTION_GAP);
                     let business_intents =
                         super::own_business::draw_own_business_section(ui, t, business);
-                    intents.own_business_open = business_intents.open_editor;
-                    intents.own_business_close = business_intents.close_editor;
-                    intents.own_business_save = business_intents.save_editor;
+                    intents.own_business_edit = business_intents.edit_field;
+                    intents.own_business_commit = business_intents.commit_field;
+                    intents.own_business_cancel = business_intents.cancel_field;
+                    intents.own_business_fetch_categories = business_intents.fetch_categories;
                 }
             }
         },

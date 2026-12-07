@@ -611,7 +611,9 @@ impl App {
             // With the gallery open, Escape steps back to the
             // profile first; only the profile's Escape closes
             // the dock.
-            if self.panels.business.catalog_open_for.is_some() {
+            if self.panels.business.product_detail.is_some() {
+                self.panels.business.product_detail = None;
+            } else if self.panels.business.catalog_open_for.is_some() {
                 self.panels.business.catalog_open_for = None;
             } else if self.shell.disappearing_open {
                 self.shell.disappearing_open = false;
@@ -632,6 +634,11 @@ impl App {
         // wheel always engages and the group management and
         // member rows stay reachable (the old centered window
         // needed an explicit height clamp for the same reason).
+        // The catalog's product detail carries the
+        // business's display name as its retailer line, so
+        // the name is resolved once, before the scroll
+        // closure borrows the business state mutably.
+        let business_name = self.display_chat_title(&chat);
         crate::widgets::show_scroll_area_inset_right(
             ui,
             "profile_dock_scroll",
@@ -648,6 +655,7 @@ impl App {
                                 t,
                                 &mut self.panels.business,
                                 &jid,
+                                &business_name,
                                 &mut dock_commands,
                             );
                             return;

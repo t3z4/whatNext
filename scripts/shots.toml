@@ -40,7 +40,7 @@ flags = [
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
     "--channel-info", "--channel-poll",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
-    "--catalog", "--gallery",
+    "--catalog", "--product-detail", "--gallery",
     "--picker", "--sticker-pack", "--stage", "--editor",
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
@@ -854,6 +854,16 @@ args = ["--screen", "chats", "--select-chat", "1", "--catalog"]
 settle_seconds = 3.0
 dismiss_call = true
 notes = "The business catalog dock against the fake business fixture. The scripted chat order decides which chat --select-chat lands on; if the catalog is empty the shot still records the surface honestly."
+
+[[scenario]]
+name = "business-product-detail"
+group = "profile"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "chats", "--select-chat", "1", "--product-detail"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The business product detail page against the fake business fixture: the first catalog product's detail, opened from the catalog dock. The scripted chat order decides which chat --select-chat lands on; if the catalog is empty the shot still records the surface honestly."
 
 [[scenario]]
 name = "own-business-editor"

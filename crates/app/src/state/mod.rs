@@ -54,11 +54,12 @@ mod search;
 
 pub(crate) use args::{resolve_tokens, Args, TreatmentOverride};
 pub(crate) use business::{
-    BusinessState, LabelPickerTarget, OwnBusinessCategoryForm, OwnBusinessDayForm, OwnBusinessForm,
+    BusinessState, LabelPickerTarget, OwnBusinessCategoryForm, OwnBusinessDayForm,
+    OwnBusinessField, OwnBusinessForm,
 };
 pub(crate) use catalog::{
-    CatalogState, LabelForm, ListsCreateDraft, OrderDialog, OrderDialogState, ProductImageMap,
-    ProductImageState, MAX_PRODUCT_IMAGES,
+    CatalogState, LabelForm, ListsCreateDraft, OrderDialog, OrderDialogState, ProductDetail,
+    ProductImageMap, ProductImageState, MAX_PRODUCT_IMAGES,
 };
 pub(crate) use composer::{
     ComposerState, MentionPick, Notice, NoticeAction, NoticeKind, ParkedComposer, TextSelection,

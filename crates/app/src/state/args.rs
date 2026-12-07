@@ -87,6 +87,11 @@ pub(crate) struct Args {
     /// QA hook (--catalog): open the profile dock on the
     /// selected business chat's catalog (screenshots).
     pub(crate) catalog: bool,
+    /// QA hook (--product-detail): open the profile dock
+    /// on the selected business chat's catalog with the
+    /// first product's detail page open (screenshots;
+    /// implies --catalog).
+    pub(crate) product_detail: bool,
     /// QA hook (--own-business-editor): open Settings on the
     /// Edit profile panel with the own business profile
     /// editor open (screenshots; pairs with --fake-backend
@@ -326,6 +331,7 @@ impl Args {
             gallery: None,
             disappearing: false,
             catalog: false,
+            product_detail: false,
             own_business_editor: false,
             stage: None,
             editor: false,
@@ -735,6 +741,11 @@ impl Args {
                     args.profile = true;
                 }
                 "--catalog" => {
+                    args.catalog = true;
+                    args.profile = true;
+                }
+                "--product-detail" => {
+                    args.product_detail = true;
                     args.catalog = true;
                     args.profile = true;
                 }

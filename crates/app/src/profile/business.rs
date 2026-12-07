@@ -464,17 +464,25 @@ fn link_line(ui: &mut egui::Ui, t: Tokens, text: &str, target: &str) {
 /// One product row: the thumbnail when its bytes are here
 /// (a neutral tile while they load or when they failed),
 /// the name, and the price line with the sale price struck
-/// through beside it when one is set.
+/// through beside it when one is set. A click opens the
+/// product's detail page; returns true on the click frame.
 fn product_row(
     ui: &mut egui::Ui,
     t: Tokens,
     business: &mut BusinessState,
     commands: &mut Vec<BackendCommand>,
     product: &LiveProduct,
-) {
+) -> bool {
     let width = ui.available_width();
-    let (rect, _resp) = ui.allocate_exact_size(egui::vec2(width, 56.0), egui::Sense::hover());
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 56.0), egui::Sense::click());
     let painter = ui.painter().clone();
+    // The row lights up on hover, like the dock rows: the
+    // click is real now, so the row must read clickable.
+    let hov = crate::anim::hover_factor(ui, ("product_row", product.id.as_str()), resp.hovered());
+    if hov > 0.001 {
+        let fill = core::theme::mix(t.bg_panel, core::theme::hover_step(t.bg_panel), hov);
+        painter.rect_filled(rect, egui::CornerRadius::same(crate::theme::RADIUS_SMALL), rgb(fill));
+    }
     // The thumbnail slot.
     let tile = egui::Rect::from_min_size(
         egui::pos2(rect.left() + super::dock::DOCK_LABEL_X, rect.top() + 4.0),
@@ -550,18 +558,193 @@ fn product_row(
         rect.right() - text_x - 8.0,
     );
     painter.galley(egui::pos2(text_x, rect.top() + 30.0), price_g, rgb(t.text_secondary));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// The product detail page: the catalog row's destination,
+/// drawn in place of the catalog list while it is open.
+/// The large image first, then the name, the price (the
+/// sale price with the regular price struck through when
+/// one runs), the description when the product states one,
+/// and the retailer line naming the business the catalog
+/// belongs to. Only the wire fields paint: a product with
+/// no image keeps the neutral tile, one with no description
+/// shows no description line, and one with no price shows
+/// no price line.
+pub(super) fn product_detail_body(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    business: &mut BusinessState,
+    detail: &crate::state::ProductDetail,
+    business_name: &str,
+    commands: &mut Vec<BackendCommand>,
+) {
+    // Back row: returns to the catalog list.
+    if dock_row(
+        ui,
+        t,
+        Some((Icon::ArrowBack, t.text_secondary)),
+        &crate::i18n::t("business.catalog_title"),
+        t.text_primary,
+        false,
+    )
+    .clicked()
+    {
+        business.product_detail = None;
+        return;
+    }
+    ui.add_space(SP_3);
+    let product = &detail.product;
+    // The large image: a square tile at the dock width,
+    // the row thumbnail's fetch shared, so a row already
+    // seen paints at once and a fresh one loads the same
+    // way.
+    let size = ui.available_width().min(320.0);
+    let image_url: &str = product.image_url.as_deref().unwrap_or("");
+    if !image_url.is_empty() {
+        ensure_image(business, commands, image_url);
+    }
+    ui.vertical_centered(|ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+        let tile = egui::Rect::from_min_size(rect.min, egui::vec2(size, size));
+        ui.painter().rect_filled(tile, egui::CornerRadius::same(8), rgb(t.bg_panel_alt));
+        match business.product_images.get(image_url) {
+            Some(ProductImageState::Ready(handle)) => {
+                ui.painter().image(
+                    handle.id(),
+                    tile,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+            }
+            _ => {
+                crate::icons::draw(
+                    ui.painter(),
+                    Icon::Storefront,
+                    tile.center(),
+                    32.0,
+                    rgb(t.text_faint),
+                    rgb(t.bg_panel_alt),
+                );
+            }
+        }
+    });
+    ui.add_space(SP_3);
+    let name = product.name.as_deref().unwrap_or("");
+    if !name.is_empty() {
+        dock_prose(ui, |ui| {
+            ui.label(
+                RichText::new(name).font(crate::theme::semibold(17.0)).color(rgb(t.text_primary)),
+            );
+        });
+    }
+    // The price line: the sale price first (it is the price
+    // that applies), the regular price struck through after
+    // it; a product with no price at all shows no line.
+    let currency = product.price_currency.as_deref().unwrap_or("");
+    if product.sale_amount_1000.is_some() || product.price_amount_1000.is_some() {
+        dock_prose(ui, |ui| {
+            ui.horizontal(|ui| {
+                if let Some(sale) = product.sale_amount_1000 {
+                    ui.label(
+                        RichText::new(crate::live::format_money(sale, currency))
+                            .font(crate::theme::semibold(15.0))
+                            .color(rgb(t.text_primary)),
+                    );
+                    if let Some(price) = product.price_amount_1000 {
+                        ui.label(
+                            RichText::new(crate::live::format_money(price, currency))
+                                .size(15.0)
+                                .strikethrough()
+                                .color(rgb(t.text_secondary)),
+                        );
+                    }
+                } else if let Some(price) = product.price_amount_1000 {
+                    ui.label(
+                        RichText::new(crate::live::format_money(price, currency))
+                            .font(crate::theme::semibold(15.0))
+                            .color(rgb(t.text_primary)),
+                    );
+                }
+            });
+        });
+    }
+    if product.availability.as_deref() == Some("OUT_OF_STOCK") {
+        dock_prose(ui, |ui| {
+            ui.label(
+                RichText::new(crate::i18n::t("business.out_of_stock"))
+                    .size(14.0)
+                    .color(rgb(t.text_secondary)),
+            );
+        });
+    }
+    if let Some(description) = product.description.as_deref().filter(|d| !d.trim().is_empty()) {
+        ui.add_space(SP_2);
+        dock_prose(ui, |ui| {
+            ui.label(RichText::new(description).size(15.0).color(rgb(t.text_primary)));
+        });
+    }
+    ui.add_space(SP_2);
+    dock_separator(ui, t);
+    ui.add_space(SP_1);
+    dock_prose(ui, |ui| {
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
+            crate::icons::draw(
+                ui.painter(),
+                Icon::Storefront,
+                rect.center(),
+                18.0,
+                rgb(t.text_secondary),
+                rgb(t.bg_panel),
+            );
+            ui.label(
+                RichText::new(crate::i18n::tf(
+                    "business.product_sold_by",
+                    "name",
+                    business_name,
+                ))
+                .size(14.0)
+                .color(rgb(t.text_secondary)),
+            );
+        });
+    });
+}
+
+/// Opens one product's detail page for `jid`: the row
+/// click's effect, and the QA hook's staging (see
+/// [`catalog_body`]). The product is cloned out of the
+/// catalog state, so the detail view does not borrow the
+/// catalog it draws from.
+fn open_product_detail(business: &mut BusinessState, jid: &str, product: &LiveProduct) {
+    business.product_detail = Some(crate::state::ProductDetail {
+        jid: jid.to_owned(),
+        product: product.clone(),
+    });
 }
 
 /// The catalog sub-view: collections as sections when the
 /// business has them, otherwise the flat paged product list,
 /// with the load-more row while the server offers a cursor.
+/// A clicked product row opens that product's detail page
+/// in place of the list; the detail's back row returns
+/// here. `business_name` is the contact's display name,
+/// the retailer line the detail page carries.
 pub(crate) fn catalog_body(
     ui: &mut egui::Ui,
     t: Tokens,
     business: &mut BusinessState,
     jid: &str,
+    business_name: &str,
     commands: &mut Vec<BackendCommand>,
 ) {
+    // The open product detail takes the body over while it
+    // is open for this business, the way the catalog takes
+    // the profile body over.
+    if let Some(detail) = business.product_detail.clone().filter(|d| d.jid == jid) {
+        product_detail_body(ui, t, business, &detail, business_name, commands);
+        return;
+    }
     // Back row.
     if dock_row(
         ui,
@@ -574,6 +757,7 @@ pub(crate) fn catalog_body(
     .clicked()
     {
         business.catalog_open_for = None;
+        business.product_detail = None;
         return;
     }
     ui.add_space(SP_3);
@@ -591,6 +775,19 @@ pub(crate) fn catalog_body(
     let collections = state.collections.clone();
     let after = state.after.clone();
     let loading = state.loading;
+    // QA hook (--product-detail): stage the first visible
+    // product's detail open once the catalog has landed,
+    // so the rig captures the detail page, not the list.
+    if business.product_detail_qa_open && business.product_detail.is_none() {
+        let first = products.iter().find(|p| !p.hidden).or_else(|| {
+            collections
+                .as_ref()
+                .and_then(|c| c.iter().flat_map(|c| c.products.iter()).find(|p| !p.hidden))
+        });
+        if let Some(product) = first {
+            open_product_detail(business, jid, product);
+        }
+    }
     // The failure text replaces the view only when nothing
     // ever landed; with products or collections on screen a
     // later page's failure must not hide them, and the
@@ -634,13 +831,17 @@ pub(crate) fn catalog_body(
             );
             ui.add_space(SP_1);
             for product in collection.products.iter().filter(|p| !p.hidden) {
-                product_row(ui, t, business, commands, product);
+                if product_row(ui, t, business, commands, product) {
+                    open_product_detail(business, jid, product);
+                }
             }
             ui.add_space(SP_3);
         }
     } else if !products.is_empty() {
         for product in &products {
-            product_row(ui, t, business, commands, product);
+            if product_row(ui, t, business, commands, product) {
+                open_product_detail(business, jid, product);
+            }
         }
     }
     if loading {
