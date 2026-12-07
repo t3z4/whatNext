@@ -423,9 +423,11 @@ impl crate::state::App {
     /// cleared so nothing from the unlinked account is presented
     /// as current, and the app lands on the connect screen's
     /// logged-out state, from which a fresh link can start. The
-    /// chat archive on disk is untouched: logging out ends the
-    /// link, it does not erase the local archive, and the next
-    /// start reloads it exactly as before.
+    /// ended account's archive goes with it: logging out ends
+    /// the link and the local archive with it, so the next start
+    /// mints a fresh empty archive instead of reloading the
+    /// unlinked account's history (RIF-245). A fake session owns
+    /// no archive and leaves the file alone.
     pub(crate) fn end_live_session(&mut self) {
         // The live call's history entry is written before the
         // session (and its archive handle) goes: no end event
@@ -446,6 +448,10 @@ impl crate::state::App {
         // no poll drained yet would be taken by the next
         // session's first poll, so logout discards them too.
         crate::deep_link::discard_link_inbox(&backend::data_dir());
+        // The archive is removed below only for a real session:
+        // a fake session never linked a real account, so its
+        // logout must not delete the on-disk archive.
+        let ended_real_session = self.session.live.as_ref().is_some_and(|session| !session.fake);
         if self.session.live.take().is_none() {
             return;
         }
@@ -465,7 +471,14 @@ impl crate::state::App {
         // the store it carries) instead of letting it land in
         // whatever session starts next.
         self.session.archive_load = None;
-        self.session.archive_reopen = None;
+        // The ended account's archive must not outlive the link:
+        // the store handle went with the session above and the
+        // load's receiver went just above, so removing the file
+        // now cannot strand a live writer. A fake session never
+        // owned an archive and skips this (see above).
+        if ended_real_session {
+            teardown::clear_ended_session_store(self);
+        }
         self.session.logged_out = true;
         self.chatlist.chats = Vec::new();
         self.conversation.conversation = Vec::new();
