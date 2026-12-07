@@ -244,7 +244,9 @@ The bug center (`app::bug_center`, `Screen::BugCenter`) is where
 user-facing errors are collected instead of vanishing with their
 banner: the banner pass records every Error notice once, keyed by
 its creation instant, into a session log capped at 50 entries, and
-the rail's bug entry opens the list in the left panel. Each entry
+the rail's bug entry opens the list in the left panel. Once a
+notice is logged, opening the center dismisses its toast, so the
+floating banner does not hide the panel's own rows. Each entry
 shows the message, the local time, the area and the likely cause,
 both classified from the message text, and offers Copy details and
 Report on GitHub through the shared auditable report

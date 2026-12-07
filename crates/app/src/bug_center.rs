@@ -4,7 +4,10 @@
 //! (their TTL dismisses them after ten seconds). The center keeps
 //! them: the banner pass records every Error notice once, and the
 //! rail's bug entry opens this left-panel list of what failed,
-//! when, in which area, and the likely cause. Each entry offers
+//! when, in which area, and the likely cause. Once a notice is
+//! logged, opening the center dismisses its toast: the entry is
+//! the notice's home now, and the floating banner would only hide
+//! the panel's own rows. Each entry offers
 //! the same two actions the old per-strip report rig offered,
 //! Copy details and Report on GitHub, composed through the shared
 //! auditable report (`error_report_for`); opening the prefilled
@@ -320,6 +323,20 @@ fn text_action(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> bool {
 /// discipline for actions drawn inside a closure.
 pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
     let t = app.tokens();
+    // The standing Error notice is the toast this panel replaces:
+    // once the banner pass has logged it, the toast is redundant
+    // and only hides the panel's own rows under the floating
+    // banner. The log check comes first because the panel paints
+    // before the banner pass in the frame: clearing a notice the
+    // hook has not logged yet would lose the entry.
+    let standing = app.shell.notice.clone();
+    if let Some(notice) = &standing {
+        if notice.kind == NoticeKind::Error
+            && app.shell.bug_log.last_logged == Some(notice.created_at)
+        {
+            app.shell.notice = None;
+        }
+    }
     app.shell.bug_log.mark_seen();
     let entries = app.shell.bug_log.entries.clone();
     let mut back = false;
@@ -552,6 +569,49 @@ mod tests {
             app.draw_banners(&mut root);
         });
         out.textures_delta.clear();
+    }
+
+    fn draw_center_frame(app: &mut App, ctx: &egui::Context) {
+        let screen = egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("bug_center_panel_test_root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            draw_bug_center_panel(app, &mut root);
+        });
+        out.textures_delta.clear();
+    }
+
+    /// The panel dismisses a notice only once the banner pass
+    /// has logged it: the first paint must keep an unlogged
+    /// notice (the hook runs after the panel in the frame),
+    /// and the next paint, with the entry in the log, clears
+    /// the toast so it stops hiding the panel's own rows.
+    #[test]
+    fn opening_the_center_dismisses_a_logged_notice_only() {
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        app.shell.notice = Some(notice("Export failed: the export worker stopped."));
+        draw_center_frame(&mut app, &ctx);
+        assert!(
+            app.shell.notice.is_some(),
+            "an unlogged notice must survive the first paint"
+        );
+        draw_banners_frame(&mut app, &ctx);
+        let errors: Vec<&BugEntry> =
+            app.shell.bug_log.entries.iter().filter(|e| e.kind == BugKind::Error).collect();
+        assert_eq!(errors.len(), 1, "the banner pass logs it");
+        draw_center_frame(&mut app, &ctx);
+        assert!(
+            app.shell.notice.is_none(),
+            "a logged notice is dismissed once the center opens"
+        );
+        let errors: Vec<&BugEntry> =
+            app.shell.bug_log.entries.iter().filter(|e| e.kind == BugKind::Error).collect();
+        assert_eq!(errors.len(), 1, "dismissing the toast keeps the entry");
     }
 
     /// The log hook's contract, end to end: an Error notice
