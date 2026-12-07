@@ -6,7 +6,9 @@ pub(super) use super::util;
 
 mod calls;
 mod groups;
-mod messages;
+// Crate-visible so the fake backend's scripted channel history
+// can run through the production translate (RIF-243).
+pub(crate) mod messages;
 mod preview;
 mod profile;
 
@@ -1194,6 +1196,9 @@ mod mute_action_tests;
 #[cfg(test)]
 #[path = "tests/mute_until_tests.rs"]
 mod mute_until_tests;
+#[cfg(test)]
+#[path = "tests/newsletter_translate_tests.rs"]
+mod newsletter_translate_tests;
 #[cfg(test)]
 #[path = "tests/notice_translate_tests.rs"]
 mod notice_translate_tests;

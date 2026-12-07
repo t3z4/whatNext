@@ -121,6 +121,34 @@ pub(in super::super) fn masked_user_part(jid: &str) -> String {
     }
 }
 
+/// The sender label for one channel post. A post the viewer sent
+/// carries no sender: None is what marks a message own, so an own
+/// post stays an outgoing bubble however the channel is named.
+/// Otherwise the label is the publishing admin's profile name
+/// when the channel uses admin profiles, else the channel's own
+/// name, else a masked identifier so the post never reads as the
+/// viewer's own. An empty admin name or channel name counts as
+/// no name at all.
+pub(in super::super) fn channel_post_sender(
+    channel_jid: &str,
+    channel_name: &str,
+    entry: &whatsapp_rust::NewsletterMessage,
+) -> Option<String> {
+    if entry.is_sender {
+        return None;
+    }
+    if let Some(profile) = entry.admin_profile.as_ref() {
+        if !profile.name.trim().is_empty() {
+            return Some(profile.name.clone());
+        }
+    }
+    let name = channel_name.trim();
+    if !name.is_empty() {
+        return Some(name.to_owned());
+    }
+    Some(masked_user_part(channel_jid))
+}
+
 /// Whether a JID user part is a plausible phone number:
 /// digits only, in the E.164 length range. This is the floor
 /// every phone-formatting arm must share with the masking

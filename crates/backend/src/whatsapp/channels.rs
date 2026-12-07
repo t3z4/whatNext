@@ -196,6 +196,7 @@ pub(super) async fn fetch_channel_history(
     client: &whatsapp_rust::Client,
     events: &EventSink,
     jid: &str,
+    channel_name: &str,
     count: u32,
     before: Option<u64>,
 ) {
@@ -220,7 +221,7 @@ pub(super) async fn fetch_channel_history(
     let added = u32::try_from(entries.len()).unwrap_or(u32::MAX);
     let end_of_history = entries.len() < usize::try_from(count).unwrap_or(usize::MAX);
     for entry in &entries {
-        let mut msg = translate_newsletter_message(jid, entry);
+        let mut msg = translate_newsletter_message(jid, channel_name, entry);
         if let Some(addon) = addons.iter().find(|a| a.server_id == entry.server_id) {
             if let Some(reaction) = &addon.reaction {
                 msg.my_reaction = Some(reaction.code.clone());
@@ -650,9 +651,16 @@ pub(super) async fn try_handle_channels(
         BackendCommand::CreateChannel { name, description } => {
             super::channels::create_channel(&ctx.client, &ctx.events, &name, &description).await;
         }
-        BackendCommand::FetchChannelHistory { jid, count, before } => {
-            super::channels::fetch_channel_history(&ctx.client, &ctx.events, &jid, count, before)
-                .await;
+        BackendCommand::FetchChannelHistory { jid, channel_name, count, before } => {
+            super::channels::fetch_channel_history(
+                &ctx.client,
+                &ctx.events,
+                &jid,
+                &channel_name,
+                count,
+                before,
+            )
+            .await;
         }
         BackendCommand::WatchChannel { jid } => {
             if ctx.watched_channels.insert(jid.clone()) {
