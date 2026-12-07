@@ -1197,6 +1197,9 @@ mod mute_action_tests;
 #[path = "tests/mute_until_tests.rs"]
 mod mute_until_tests;
 #[cfg(test)]
+#[path = "tests/newsletter_translate_tests.rs"]
+mod newsletter_translate_tests;
+#[cfg(test)]
 #[path = "tests/notice_translate_tests.rs"]
 mod notice_translate_tests;
 #[cfg(test)]

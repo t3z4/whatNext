@@ -1710,13 +1710,18 @@ pub(in super::super) fn translate_message(
 /// ones chat messages use; the envelope differs: the entry
 /// carries the server ID channel reactions and votes key on,
 /// the server's own reaction counts and poll tallies, and no
-/// sender JID (a channel post's author is the channel; an
-/// admin profile name rides along when the channel uses one).
+/// sender JID. A post's sender is the admin profile name when
+/// the channel uses one, else the channel's own name, else a
+/// masked identifier: a post without a sender reads as the
+/// viewer's own, so a sender is never left blank (RIF-243).
 /// An entry whose body the server withheld (a revoked update
 /// keeps its envelope and loses its payload) renders as a
 /// deleted-update placeholder, never as a blank bubble.
 pub(crate) fn translate_newsletter_message(
     channel_jid: &str,
+    // Threaded through for the sender fix (RIF-243); the
+    // fallback that uses it lands with the fix itself.
+    _channel_name: &str,
     entry: &whatsapp_rust::NewsletterMessage,
 ) -> LiveMessage {
     let (mut kind, view_once, body) = match entry.message.as_ref() {

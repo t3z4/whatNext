@@ -151,7 +151,9 @@ fn channel_text_post(
         )
         .is_wamo_sub(false)
         .build();
-    crate::whatsapp::translate::messages::translate_newsletter_message(FAKE_CHANNEL_JID, &entry)
+    crate::whatsapp::translate::messages::translate_newsletter_message(
+        FAKE_CHANNEL_JID, "City News", &entry,
+    )
 }
 
 /// The same post without the whatsapp feature: the fake-only
@@ -475,7 +477,9 @@ pub(super) fn try_handle_channels(
                 ctx.events.emit(BackendEvent::ChannelCreated { channel });
             }
         }
-        BackendCommand::FetchChannelHistory { jid, count, before } => {
+        // The scripted history is pre-built, so the channel name
+        // the command carries is not needed here.
+        BackendCommand::FetchChannelHistory { jid, count, before, channel_name: _ } => {
             if take_failure(&mut ctx.fail_next, "FetchChannelHistory") {
                 ctx.events.emit(BackendEvent::ChannelHistoryFailed {
                     jid: jid.clone(),
