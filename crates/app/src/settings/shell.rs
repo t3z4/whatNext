@@ -845,13 +845,9 @@ mod tests {
         args.live = false;
         let mut app = App::new(args, &ctx);
         let t = app.tokens();
-        let screen = egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::Vec2::new(440.0, 800.0),
-        );
-        let mut out = ctx.run_ui(
-            egui::RawInput { screen_rect: Some(screen), ..Default::default() },
-            |ui| {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(440.0, 800.0));
+        let mut out =
+            ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
                     ui.allocate_ui_with_layout(
                         egui::Vec2::new(440.0, 800.0),
@@ -859,8 +855,7 @@ mod tests {
                         |ui| app.settings_panel_body(ui, t),
                     );
                 });
-            },
-        );
+            });
         out.textures_delta.clear();
         let paints = |needle: &str| {
             out.shapes.iter().any(|clipped| match &clipped.shape {
