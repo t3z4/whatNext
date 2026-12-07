@@ -925,12 +925,8 @@ impl App {
             // flips it, so no other scenario's baseline moves,
             // and the chat-list preview is untouched (the
             // flipped message is not the conversation's last).
-            if let Some(msg) = app
-                .conversation
-                .conversation
-                .iter_mut()
-                .rev()
-                .find(|m| m.sender.is_none())
+            if let Some(msg) =
+                app.conversation.conversation.iter_mut().rev().find(|m| m.sender.is_none())
             {
                 msg.delivery = Some(core::model::Delivery::Failed);
             }
@@ -941,9 +937,11 @@ impl App {
             // (the rig cannot click the disc). Pairs with
             // --failed-message: without a failed message there
             // is no disc to hang the menu from.
-            if let Some(msg) = app.conversation.conversation.iter().rev().find(|m| {
-                m.sender.is_none() && m.delivery == Some(core::model::Delivery::Failed)
-            }) {
+            if let Some(msg) =
+                app.conversation.conversation.iter().rev().find(|m| {
+                    m.sender.is_none() && m.delivery == Some(core::model::Delivery::Failed)
+                })
+            {
                 app.conversation.failed_menu = Some(msg.id);
             }
         }

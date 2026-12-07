@@ -3159,8 +3159,10 @@ mod tests {
         assert_eq!(app.conversation.failed_menu, None, "the pick closed the menu");
         assert_eq!(app.conversation.menu_choice, None, "resend parks no dialog");
         assert!(
-            app.conversation.conversation.iter().any(|m| m.id == 4246
-                && m.delivery == Some(core::model::Delivery::Failed)),
+            app.conversation
+                .conversation
+                .iter()
+                .any(|m| m.id == 4246 && m.delivery == Some(core::model::Delivery::Failed)),
             "a refused resend keeps the failure and its disc"
         );
     }
