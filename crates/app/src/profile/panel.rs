@@ -756,15 +756,15 @@ impl App {
                     );
                     return;
                 }
-                // The header paints the shared display title. The
-                // community header names the community instead: the
-                // announcement chat's title is not the community's name.
+                // The header paints the shared display title; the
+                // community header names the community instead.
                 let (header_title, seed) = match &community {
                     Some(c) if kind == ProfileKind::Community => {
                         (c.name.clone(), Some(c.avatar_seed))
                     }
                     _ => (self.display_chat_title(&chat), None),
                 };
+                let own = self.is_own_chat(&chat);
                 match seed {
                     Some(seed) => super::community::profile_community_header(
                         ui,
@@ -776,7 +776,7 @@ impl App {
                         header_photo,
                     ),
                     None => profile_header(
-                        ui, t, &chat, &header_title, &subtitle, header_photo, self.is_own_chat(&chat),
+                        ui, t, &chat, &header_title, &subtitle, header_photo, own,
                     ),
                 }
                 // Mute as a body row for the AI variant only:
