@@ -1147,16 +1147,22 @@ impl crate::state::App {
         self.panels.new_chat.save_error = None;
     }
 
-    /// The new-chat popup's contact list: every person the
-    /// user can start a chat with, merged from the roster's
+    /// The new-chat popup's contact list: every saved person
+    /// the user can start a chat with, merged from the roster's
     /// direct chats and the session's saved contacts, sorted
-    /// by name. A roster chat and a saved contact for the
-    /// same person merge into one row (the saved name wins,
-    /// it is the name the user chose); a saved contact with
-    /// no chat yet resolves through the lookup path on
-    /// click. The self chat is not a row here (the popup
-    /// paints it as its own entry), and locked chats stay
-    /// behind the locked folder's gate, as everywhere else.
+    /// by name. In a live session the roster pass lists saved
+    /// people only: a direct chat with someone the address
+    /// book does not know is a past chat, not a contact, and
+    /// the native picker never lists it (RIF-257). A roster
+    /// chat and a saved contact for the same person merge
+    /// into one row (the saved name wins, it is the name the
+    /// user chose); a saved contact with no chat yet resolves
+    /// through the lookup path on click. With no live session
+    /// (demo mode) there is no saved signal to gate on, so
+    /// the demo roster lists as before. The self chat is not
+    /// a row here (the popup paints it as its own entry), and
+    /// locked chats stay behind the locked folder's gate, as
+    /// everywhere else.
     pub(crate) fn new_chat_contacts(&self) -> Vec<crate::state::NewChatContact> {
         let own_jids = self.own_jids();
         let own: Vec<&str> = own_jids.iter().map(String::as_str).collect();
@@ -1216,6 +1222,19 @@ impl crate::state::App {
                     .and_then(|canonical| s.saved_contacts.get(canonical));
                 direct.or(via_form)
             });
+            // A live session lists a roster chat only when the
+            // person is saved: an unsaved number the account
+            // happens to hold a chat with is a past chat, not
+            // a contact, and listing it floods the picker with
+            // numbers the user never saved (RIF-257). The gate
+            // reads the same saved-name resolution the row
+            // below uses, so a LID-addressed chat whose phone
+            // form is saved still lists. With no live session
+            // there is no saved signal, so the demo roster
+            // lists ungated, as before.
+            if session.is_some() && saved_name.is_none() {
+                continue;
+            }
             let name = saved_name.cloned().unwrap_or_else(|| chat.title.clone());
             let phone = match jid {
                 Some(j) if j.ends_with("@s.whatsapp.net") => {
@@ -2478,6 +2497,14 @@ mod new_chat_tests {
         chat.title = "Picker Person".to_owned();
         app.chatlist.chats = vec![chat];
         app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
+        // The seeded DM is a saved contact: a live session's
+        // picker lists saved people only (RIF-257).
+        app.session
+            .live
+            .as_mut()
+            .unwrap()
+            .saved_contacts
+            .insert(jid.to_owned(), "Picker Person".to_owned());
         let contacts = app.new_chat_contacts();
         app.ensure_picker_abouts(&contacts);
         let mut commands = Vec::new();
@@ -2533,6 +2560,14 @@ mod new_chat_tests {
         chat.title = "Picker Person".to_owned();
         app.chatlist.chats = vec![chat];
         app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
+        // The seeded DM is a saved contact: a live session's
+        // picker lists saved people only (RIF-257).
+        app.session
+            .live
+            .as_mut()
+            .unwrap()
+            .saved_contacts
+            .insert(jid.to_owned(), "Picker Person".to_owned());
         drop(cmd_rx);
         let contacts = app.new_chat_contacts();
         app.ensure_picker_abouts(&contacts);
@@ -2575,6 +2610,14 @@ mod new_chat_tests {
         chat.title = "Picker Person".to_owned();
         app.chatlist.chats = vec![chat];
         app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
+        // The seeded DM is a saved contact: a live session's
+        // picker lists saved people only (RIF-257).
+        app.session
+            .live
+            .as_mut()
+            .unwrap()
+            .saved_contacts
+            .insert(jid.to_owned(), "Picker Person".to_owned());
         app.session
             .contact_about
             .insert(jid.to_owned(), "First line\nsecond line\r\nthird line".to_owned());
@@ -2635,6 +2678,96 @@ mod new_chat_tests {
         let mut sorted = names.clone();
         sorted.sort();
         assert_eq!(names, sorted, "the list is sorted by name");
+    }
+
+    /// A live session's picker lists saved people only: a
+    /// direct chat with someone the address book does not
+    /// know never reaches the list, however many messages
+    /// the roster holds for them (RIF-257: the owner report
+    /// of unsaved numbers flooding New chat, a +55 number
+    /// and +62 numbers with photos and About lines). Group
+    /// chats and channels never list either, and a saved
+    /// contact addressed by a LID still lists through its
+    /// phone form, as does a saved contact with no chat yet.
+    #[test]
+    fn picker_lists_saved_people_only_in_a_live_session() {
+        let (mut app, _evt_tx, _ctx, _cmd_rx) = super::channel_tests::live_app();
+        let demo = core::model::demo_chats();
+        let dm = demo
+            .iter()
+            .find(|c| c.kind == core::model::ChatKind::Dm)
+            .expect("the demo seed carries a DM")
+            .clone();
+        let group = demo
+            .iter()
+            .find(|c| c.kind == core::model::ChatKind::Group)
+            .expect("the demo seed carries a group")
+            .clone();
+        let channel = demo
+            .iter()
+            .find(|c| c.kind == core::model::ChatKind::Channel)
+            .expect("the demo seed carries a channel")
+            .clone();
+        let mut chats = Vec::new();
+        let mut seed_dm = |chats: &mut Vec<core::model::Chat>, jid: &str, title: &str| {
+            let mut chat = dm.clone();
+            chat.id = crate::live::jid_id(jid);
+            chat.title = title.to_owned();
+            chats.push(chat);
+        };
+        seed_dm(&mut chats, "6281111111111@s.whatsapp.net", "Saved Andi");
+        seed_dm(&mut chats, "5521998833643@s.whatsapp.net", "+5521998833643");
+        seed_dm(&mut chats, "6281348217768@s.whatsapp.net", "+6281348217768");
+        seed_dm(&mut chats, "10000000099@lid", "+6282222222222");
+        let mut group = group;
+        group.id = crate::live::jid_id("120363000000000001@g.us");
+        chats.push(group);
+        let mut channel = channel;
+        channel.id = crate::live::jid_id("120363000000000002@newsletter");
+        chats.push(channel);
+        app.chatlist.chats = chats;
+        let live = app.session.live.as_mut().unwrap();
+        for jid in [
+            "6281111111111@s.whatsapp.net",
+            "5521998833643@s.whatsapp.net",
+            "6281348217768@s.whatsapp.net",
+            "10000000099@lid",
+            "120363000000000001@g.us",
+            "120363000000000002@newsletter",
+        ] {
+            live.jids.insert(crate::live::jid_id(jid), jid.to_owned());
+        }
+        live.saved_contacts
+            .insert("6281111111111@s.whatsapp.net".to_owned(), "Saved Andi".to_owned());
+        live.saved_contacts
+            .insert("6282222222222@s.whatsapp.net".to_owned(), "Lid Person".to_owned());
+        live.saved_contact_forms
+            .insert("10000000099@lid".to_owned(), "6282222222222@s.whatsapp.net".to_owned());
+        live.saved_contacts
+            .insert("6283333333333@s.whatsapp.net".to_owned(), "No Chat Yet".to_owned());
+        let contacts = app.new_chat_contacts();
+        let names: Vec<&str> = contacts.iter().map(|c| c.name.as_str()).collect();
+        assert!(names.contains(&"Saved Andi"), "a saved DM lists: {names:?}");
+        assert!(
+            names.contains(&"Lid Person"),
+            "a LID chat whose phone form is saved lists: {names:?}"
+        );
+        assert!(
+            names.contains(&"No Chat Yet"),
+            "a saved contact with no chat yet lists: {names:?}"
+        );
+        assert!(
+            !names.iter().any(|n| n.starts_with('+')),
+            "no raw-number row reaches the list: {names:?}"
+        );
+        assert!(!names.contains(&"Lake House Christmas"), "a group chat never lists: {names:?}");
+        assert!(!names.contains(&"City News Daily"), "a channel never lists: {names:?}");
+        assert_eq!(names.len(), 3, "only the three saved people list: {names:?}");
+        let saved = contacts.iter().find(|c| c.name == "Saved Andi").unwrap();
+        assert!(saved.chat_id.is_some(), "a saved DM row selects its chat directly");
+        assert_eq!(saved.phone, "6281111111111", "the row dials the saved number");
+        let no_chat = contacts.iter().find(|c| c.name == "No Chat Yet").unwrap();
+        assert!(no_chat.chat_id.is_none(), "a chat-less contact resolves through lookup");
     }
 
     /// Dialpad digit entry: keys append in press order, the

@@ -311,23 +311,26 @@ class Rig:
     def _dismiss_call(display, env, width, height):
         """Decline the fake backend's scripted incoming call.
 
-        The fake script rings a 1:1 voice call a few seconds after
-        linking; its stage covers the window. The Decline disc sits
-        at the bottom row of the full-window stage (computed from
-        the stage layout at 1440x900: x 0.4722, y 0.9244 of the
-        window). The old card layout put Decline at x 0.4396, y 0.5856, and
-        declining it swapped the card for a Call ended card whose
-        Close sat at x 0.4993, y 0.7022; both spots are clicked next
-        so the cleanup works on either layout. The ended stage
-        dismisses itself, so there is no Close to click on the new
-        layout. When no call is ringing, all three spots are empty
-        conversation background, so the clicks are harmless. This is
-        the same cleanup the business-editor capture originally did
-        by hand.
+        The fake script rings a 1:1 voice call at link time, so it
+        is already ringing when the capture settles. The Decline
+        disc sits at the top of the full-window stage: measured on
+        a 1440x900 capture of the incoming stage (RIF-257), the
+        decline disc centers at x 0.4688, y 0.2544 of the window
+        (the accept disc mirrors it at x 0.5354). The old bottom
+        coordinates (x 0.4722, y 0.9244) are stale: the overlay's
+        content fills the window height from the top pad, so the
+        discs sit near the top, and clicks at the bottom hit empty
+        stage. The old card-layout spot and the ended-stage Close
+        spot are clicked next so the cleanup works on either
+        layout. The ended stage dismisses itself, so there is no
+        Close to click on the new layout. When no call is ringing,
+        all three spots are empty conversation background, so the
+        clicks are harmless. This is the same cleanup the
+        business-editor capture originally did by hand.
         """
         if not shutil.which("xdotool"):
             return
-        for fx, fy, wait in ((0.4722, 0.9244, 1.5), (0.4396, 0.5856, 1.0), (0.4993, 0.7022, 1.0)):
+        for fx, fy, wait in ((0.4688, 0.2544, 1.5), (0.4396, 0.5856, 1.0), (0.4993, 0.7022, 1.0)):
             x = int(width * fx)
             y = int(height * fy)
             subprocess.run(

@@ -21,6 +21,15 @@ pub fn scripted_saved_contacts() -> Vec<SavedContact> {
         // safety card exists for, so the fixture's saved set
         // leaves it out.
         .filter(|chat| !(business_fixture_enabled() && chat.jid == FAKE_BIZ_JID))
+        // The unsaved-numbers fixture (RIF-257) is three
+        // chats with people the address book does not know:
+        // the saved set leaves them out by definition, so
+        // the picker fixture stages the flood.
+        .filter(|chat| {
+            !(unsaved_fixture_enabled()
+                && [FAKE_UNSAVED_BR_JID, FAKE_UNSAVED_ID1_JID, FAKE_UNSAVED_ID2_JID]
+                    .contains(&chat.jid.as_str()))
+        })
         .map(|chat| SavedContact { jid: chat.jid, name: chat.title, alt_jids: Vec::new() })
         .collect()
 }
