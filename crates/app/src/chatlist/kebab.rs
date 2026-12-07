@@ -32,11 +32,7 @@ pub(crate) enum KebabPick {
 /// is known to be a business account; until the
 /// own-profile answer lands the menu is the personal
 /// one, so a business row never shows on a guess.
-pub(crate) fn list_kebab(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    is_business: bool,
-) -> KebabPick {
+pub(crate) fn list_kebab(ui: &mut egui::Ui, t: Tokens, is_business: bool) -> KebabPick {
     let mut pick = KebabPick::None;
     let kebab = crate::widgets::panel_kebab(ui, t, &crate::i18n::t("conversation.more_options"));
     egui::Popup::menu(&kebab)
@@ -63,11 +59,7 @@ pub(crate) fn list_kebab(
 /// surface (the rig cannot click the kebab). Returns the
 /// row picked this frame, if any; closing the surface
 /// stays the caller's job.
-pub(crate) fn list_kebab_menu(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    is_business: bool,
-) -> KebabPick {
+pub(crate) fn list_kebab_menu(ui: &mut egui::Ui, t: Tokens, is_business: bool) -> KebabPick {
     let mut pick = KebabPick::None;
     if crate::widgets::menu_item_icon(
         ui,

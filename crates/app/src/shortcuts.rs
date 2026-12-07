@@ -736,7 +736,6 @@ mod tests {
                 "Ctrl+Alt+,",
                 "Ctrl+Alt+E",
                 "Ctrl+Alt+S",
-                "Ctrl+Alt+L",
                 "Alt+I",
                 "Ctrl+Shift+B",
                 "Alt+A",
