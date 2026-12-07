@@ -238,6 +238,11 @@ pub(crate) struct Args {
     /// QA hook (--status-viewer): seed a two-item demo
     /// status run and open the viewer on it (screenshots).
     pub(crate) status_viewer: bool,
+    /// QA hook (--status-feed): seed a demo status feed and
+    /// stay on the panel (screenshots): two authors recent,
+    /// one fully viewed, plus my own statuses, so the feed
+    /// rows render without opening the viewer.
+    pub(crate) status_feed: bool,
     /// QA hook (--status-privacy-picker <mode>): open the
     /// Status privacy page's contact picker for the named
     /// list audience (screenshots).
@@ -379,6 +384,7 @@ impl Args {
             privacy_page: None,
             status_privacy_page: None,
             status_viewer: false,
+            status_feed: false,
             status_privacy_picker: None,
             new_chat_open: false,
             new_contact_form: false,
@@ -544,6 +550,9 @@ impl Args {
                 }
                 "--status-viewer" => {
                     args.status_viewer = true;
+                }
+                "--status-feed" => {
+                    args.status_feed = true;
                 }
                 "--status-privacy-picker" => {
                     // QA hook: open the Status privacy page's

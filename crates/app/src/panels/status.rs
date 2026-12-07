@@ -91,8 +91,6 @@ struct FeedRow {
     author_jid: String,
     /// The author's display name.
     name: String,
-    /// The author's newest status's preview line.
-    preview: String,
     /// The author's newest status's timestamp.
     latest: i64,
     /// How many statuses the author has in the feed.
@@ -217,12 +215,16 @@ impl App {
 
     /// The Status destination's own right side, per the native
     /// catalogue: the grey status glyph, the "Share status"
-    /// title and one subtitle line, nothing else. Creation
-    /// lives in the panel header's plus menu, not here. The
-    /// surface is the right side's ladder rung (the rail
-    /// token), not the chat ground.
+    /// title, one subtitle line, and the two oval actions,
+    /// Text status and Photos and videos, the native S11
+    /// pair. The ovals open the same create routes as the
+    /// panel header's plus menu. The surface is the right
+    /// side's ladder rung (the rail token), not the chat
+    /// ground.
     fn draw_status_placeholder(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
+        let mut create_media = false;
+        let mut create_text = false;
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
             root,
             |ui| {
@@ -249,9 +251,92 @@ impl App {
                             .size(tokens::TEXT_BODY2)
                             .color(rgb(t.text_secondary)),
                     );
+                    ui.add_space(SP_6);
+                    // The two oval actions, side by side: a
+                    // wide dark oval with its glyph, the label
+                    // under it. The labels are wider than the
+                    // ovals, so each column takes the wider
+                    // label's width and the oval sits centred
+                    // in it.
+                    let painter = ui.painter().clone();
+                    let label_font = crate::theme::medium(tokens::TEXT_BODY2);
+                    let text_label = crate::i18n::t("updates.text_status");
+                    let media_label = crate::i18n::t("updates.photo_video");
+                    let text_galley = painter.layout_no_wrap(
+                        text_label.clone(),
+                        label_font.clone(),
+                        rgb(t.text_primary),
+                    );
+                    let media_galley = painter.layout_no_wrap(
+                        media_label.clone(),
+                        label_font.clone(),
+                        rgb(t.text_primary),
+                    );
+                    let col_w = text_galley
+                        .size()
+                        .x
+                        .max(media_galley.size().x)
+                        .max(tokens::status::OVAL_W);
+                    let label_h = text_galley.size().y.max(media_galley.size().y);
+                    let total_w = col_w * 2.0 + tokens::status::OVAL_GAP;
+                    let row_h = tokens::status::OVAL_H + SP_1 + label_h;
+                    let (row_rect, _) =
+                        ui.allocate_exact_size(Vec2::new(total_w, row_h), Sense::hover());
+                    for (i, (icon, label)) in [
+                        (crate::icons::Icon::Edit, text_label),
+                        (crate::icons::Icon::PhotoCamera, media_label),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let col = egui::Rect::from_min_size(
+                            Pos2::new(
+                                row_rect.min.x + i as f32 * (col_w + tokens::status::OVAL_GAP),
+                                row_rect.min.y,
+                            ),
+                            Vec2::new(col_w, row_h),
+                        );
+                        let oval = egui::Rect::from_min_size(
+                            Pos2::new(col.center().x - tokens::status::OVAL_W / 2.0, col.top()),
+                            Vec2::new(tokens::status::OVAL_W, tokens::status::OVAL_H),
+                        );
+                        painter.rect_filled(
+                            oval,
+                            CornerRadius::same((tokens::status::OVAL_H / 2.0) as u8),
+                            rgb(t.bg_search),
+                        );
+                        crate::icons::draw(
+                            &painter,
+                            icon,
+                            oval.center(),
+                            crate::icons::SIZE_MENU,
+                            rgb(t.text_primary),
+                            rgb(t.bg_search),
+                        );
+                        painter.text(
+                            Pos2::new(col.center().x, oval.bottom() + SP_1 + label_h / 2.0),
+                            Align2::CENTER_CENTER,
+                            label,
+                            label_font.clone(),
+                            rgb(t.text_primary),
+                        );
+                        let resp = ui.interact(
+                            col,
+                            egui::Id::new(("status_empty_action", i)),
+                            Sense::click(),
+                        );
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            if i == 0 {
+                                create_text = true;
+                            } else {
+                                create_media = true;
+                            }
+                        }
+                    }
                 });
             },
         );
+        self.open_status_create(create_media, create_text);
     }
 
     /// The Updates content, shared by the panel and the
@@ -340,10 +425,13 @@ impl App {
         // I have none (the reference client's split).
         let mut open_composer = false;
         let mut open_mine = false;
-        let mut open_privacy = false;
         {
             // The My Status row is a shared list row, on the
-            // shared grid like every other panel row.
+            // shared grid like every other panel row. Native
+            // S11 carries no trailing control here: avatar,
+            // title and time only, so the subtitle takes the
+            // full row width. Status privacy lives in the
+            // header kebab instead.
             let row = crate::widgets::list_row_std(ui, t, "my_status_row", false, Sense::click());
             let rect = row.rect;
             let resp = &row.response;
@@ -356,14 +444,19 @@ impl App {
                 &self.panels.my_profile,
                 t,
             );
-            // The ring: my newest status is unexpired, so the
-            // avatar wears the status ring like the reference
-            // client's.
+            // The ring: my statuses are all mine to view, so
+            // every segment reads unviewed; one status keeps
+            // the plain full circle, two or more segment.
             if !self.panels.updates.mine.is_empty() {
-                painter.circle_stroke(
+                paint_status_ring(
+                    painter,
                     avatar_center,
                     crate::widgets::AVATAR_R + 2.5,
-                    egui::Stroke::new(2.0, rgb(t.accent)),
+                    2.0,
+                    self.panels.updates.mine.len(),
+                    self.panels.updates.mine.len(),
+                    rgb(t.text_faint),
+                    rgb(t.accent),
                 );
             }
             // The add badge: a near-white disc on the avatar's
@@ -383,23 +476,6 @@ impl App {
                 tokens::status::ADD_BADGE_DISC,
             );
             let text_left = row.text_left();
-            // The Privacy pill at the row's right edge, the
-            // native list area's trailing control: a lock glyph
-            // and the Privacy label on a quiet filled pill,
-            // routing to the same Status privacy destination
-            // as the header kebab. Its width comes off the
-            // subtitle's ellipsis budget.
-            let pill_label = crate::i18n::t("updates.privacy_pill");
-            let pill_font = crate::theme::medium(tokens::status::META_SIZE);
-            let pill_text_w = painter
-                .layout_no_wrap(pill_label.clone(), pill_font.clone(), rgb(t.text_primary))
-                .size()
-                .x;
-            let pill_w = 12.0 + 14.0 + 5.0 + pill_text_w + 12.0;
-            let pill_rect = egui::Rect::from_min_size(
-                Pos2::new(rect.right() - 8.0 - pill_w, rect.center().y - 14.0),
-                Vec2::new(pill_w, 28.0),
-            );
             painter.text(
                 Pos2::new(text_left, rect.top() + crate::widgets::TITLE_DY),
                 Align2::LEFT_CENTER,
@@ -411,7 +487,7 @@ impl App {
                 ui,
                 &self.my_status_subtitle(),
                 FontId::proportional(tokens::TEXT_BODY2),
-                (rect.right() - 16.0 - pill_w - text_left).max(0.0),
+                (rect.right() - 16.0 - text_left).max(0.0),
             );
             painter.text(
                 Pos2::new(text_left, rect.top() + crate::widgets::SNIPPET_DY),
@@ -420,37 +496,14 @@ impl App {
                 FontId::proportional(tokens::TEXT_BODY2),
                 rgb(t.text_secondary),
             );
-            painter.rect_filled(
-                pill_rect,
-                CornerRadius::same(tokens::status::PRIVACY_PILL_RADIUS),
-                rgb(t.bg_search),
-            );
-            crate::icons::draw(
-                painter,
-                crate::icons::Icon::Lock,
-                Pos2::new(pill_rect.left() + 19.0, pill_rect.center().y),
-                14.0,
-                rgb(t.text_primary),
-                rgb(t.bg_search),
-            );
-            painter.text(
-                Pos2::new(pill_rect.left() + 31.0, pill_rect.center().y),
-                Align2::LEFT_CENTER,
-                pill_label,
-                pill_font,
-                rgb(t.text_primary),
-            );
             let pointer_pos = resp.interact_pointer_pos();
             if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 if let Some(pos) = pointer_pos {
-                    // The pill is its own control inside the
-                    // row's bounds; the badge zone always opens
-                    // the composer; the rest of the row opens
-                    // the viewer, or the composer when there is
-                    // nothing of mine to view yet.
-                    if pill_rect.contains(pos) {
-                        open_privacy = true;
-                    } else if pos.x < rect.left() + 64.0 || self.panels.updates.mine.is_empty() {
+                    // The badge zone always opens the
+                    // composer; the rest of the row opens
+                    // the viewer, or the composer when there
+                    // is nothing of mine to view yet.
+                    if pos.x < rect.left() + 64.0 || self.panels.updates.mine.is_empty() {
                         open_composer = true;
                     } else {
                         open_mine = true;
@@ -464,11 +517,6 @@ impl App {
         }
         if open_mine {
             self.open_status_viewer(None, true, 0);
-        }
-        if open_privacy {
-            // The pill takes the header kebab's Status privacy
-            // route: the panel's own Status privacy page.
-            self.panels.updates.privacy_open = true;
         }
         ui.add_space(SP_3);
         // The feed, grouped by author. Recent holds the
@@ -715,8 +763,18 @@ impl App {
         };
         let painter = ui.painter().with_clip_rect(rect);
         let center = Pos2::new(rect.center().x, rect.top() + 44.0);
-        let ring = if row.unviewed > 0 && !row.muted { rgb(t.accent) } else { rgb(t.text_faint) };
-        painter.circle_stroke(center, STATUS_CARD_AVATAR_R + 3.0, egui::Stroke::new(2.5, ring));
+        // The ring: one segment per status like the panel
+        // feed rows; a muted card reads all faint.
+        paint_status_ring(
+            &painter,
+            center,
+            STATUS_CARD_AVATAR_R + 3.0,
+            2.5,
+            row.count,
+            if row.muted { 0 } else { row.unviewed },
+            rgb(t.text_faint),
+            rgb(t.accent),
+        );
         crate::widgets::paint_avatar(
             &painter,
             center,
@@ -740,7 +798,8 @@ impl App {
         let mut action = FeedRowAction::None;
         resp.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
-            if crate::widgets::menu_item_text(ui, t, &label).clicked() {
+            let icon = if row.muted { crate::icons::Icon::Bell } else { crate::icons::Icon::BellOff };
+            if crate::widgets::menu_item_icon(ui, t, Some(icon), &label, None).clicked() {
                 action = FeedRowAction::ToggleMute;
                 ui.close();
             }
@@ -1028,11 +1087,20 @@ impl App {
         let rect = lrow.rect;
         let painter = ui.painter();
         let avatar_center = lrow.avatar_center();
-        if row.unviewed > 0 && !row.muted {
-            painter.circle_stroke(
+        // The ring: one segment per status, oldest first,
+        // viewed segments faint and unviewed accent. Viewed
+        // rows carry the faint ring too, the native Viewed
+        // section's grey ring; muted rows carry none.
+        if !row.muted {
+            paint_status_ring(
+                painter,
                 avatar_center,
                 crate::widgets::AVATAR_R + 2.5,
-                egui::Stroke::new(2.0, rgb(t.accent)),
+                2.0,
+                row.count,
+                row.unviewed,
+                rgb(t.text_faint),
+                rgb(t.accent),
             );
         }
         crate::widgets::paint_person_avatar(
@@ -1055,48 +1123,22 @@ impl App {
             crate::theme::medium(tokens::status::TITLE_SIZE),
             rgb(t.text_primary),
         );
-        let age = status_age_label(now, row.latest);
-        let subtitle = if row.count > 1 {
-            format!("{} · {age}", crate::i18n::tf("updates.count", "count", &row.count.to_string()))
-        } else {
-            age
-        };
-        // The " · {subtitle}" suffix is reserved first
-        // the chat-list/call-row discipline: the
-        // preview ellipsizes to what the row leaves after
-        // the composed suffix is measured at its own font,
-        // so preview plus suffix never overspend the row.
-        let suffix_w = if row.preview.is_empty() {
-            0.0
-        } else {
-            let suffix = format!(" · {subtitle}");
-            ui.ctx().fonts_mut(|f| {
-                f.layout_no_wrap(
-                    suffix,
-                    FontId::proportional(tokens::TEXT_BODY2),
-                    rgb(t.text_secondary),
-                )
-                .size()
-                .x
-            })
-        };
-        let preview = crate::widgets::ellipsize(
-            ui,
-            &row.preview,
-            FontId::proportional(tokens::TEXT_BODY2),
-            (rect.right() - 8.0 - text_left - suffix_w).max(0.0),
-        );
+        // The second line is the newest status's age alone:
+        // native S11 carries no preview and no update count
+        // on a feed row.
+        let subtitle = status_age_label(now, row.latest);
         painter.text(
             Pos2::new(text_left, rect.top() + crate::widgets::SNIPPET_DY),
             Align2::LEFT_CENTER,
-            if preview.is_empty() { subtitle.clone() } else { format!("{preview} · {subtitle}") },
+            subtitle,
             FontId::proportional(tokens::TEXT_BODY2),
             rgb(t.text_secondary),
         );
         let mut action = FeedRowAction::None;
         lrow.response.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
-            if crate::widgets::menu_item_text(ui, t, &label).clicked() {
+            let icon = if row.muted { crate::icons::Icon::Bell } else { crate::icons::Icon::BellOff };
+            if crate::widgets::menu_item_icon(ui, t, Some(icon), &label, None).clicked() {
                 action = FeedRowAction::ToggleMute;
                 ui.close();
             }
@@ -1143,7 +1185,6 @@ impl App {
                         name: status.author_name.clone().unwrap_or_else(|| {
                             crate::live::fallback_person_label(&status.author_jid)
                         }),
-                        preview: String::new(),
                         latest: 0,
                         count: 0,
                         unviewed: 0,
@@ -1160,7 +1201,6 @@ impl App {
             }
             if status.timestamp >= row.latest {
                 row.latest = status.timestamp;
-                row.preview = status_preview(status);
             }
         }
         // The viewer's open index is into the author's run
@@ -1263,8 +1303,7 @@ impl App {
     }
 
     /// The Status privacy page, drilled into the Status
-    /// panel from the My Status row's Privacy pill or the
-    /// header kebab's Status privacy item: the account's
+    /// panel from the header kebab's Status privacy item: the account's
     /// status audience as four radio choices, modeled on
     /// the reference client's status privacy screen.
     /// Picking an audience writes the account's
@@ -1542,6 +1581,78 @@ fn status_age_label(now: i64, ts: i64) -> String {
         crate::i18n::tf("updates.age_hours", "count", &(age / 3600).to_string())
     } else {
         crate::live::fmt_time(ts)
+    }
+}
+
+/// One segment of a status ring: its arc from `start` to
+/// `end` in radians, clockwise from the top, and whether
+/// the status it stands for is still unviewed.
+struct StatusRingSegment {
+    start: f32,
+    end: f32,
+    unviewed: bool,
+}
+
+/// A status ring's segments: one per status in the author's
+/// run, oldest first, each separated by the ring gap. The
+/// oldest statuses are the viewed ones (the viewer opens
+/// oldest first), so the first `total - unviewed` segments
+/// read viewed and the rest unviewed. A run of one has no
+/// segments: it paints as a plain full circle instead.
+fn status_ring_segments(total: usize, unviewed: usize) -> Vec<StatusRingSegment> {
+    if total < 2 {
+        return Vec::new();
+    }
+    let unviewed = unviewed.min(total);
+    let viewed = total - unviewed;
+    let gap = tokens::status::RING_SEGMENT_GAP;
+    let span = (std::f32::consts::TAU - gap * total as f32) / total as f32;
+    (0..total)
+        .map(|i| {
+            let start = -std::f32::consts::FRAC_PI_2 + i as f32 * (span + gap);
+            StatusRingSegment { start, end: start + span, unviewed: i >= viewed }
+        })
+        .collect()
+}
+
+/// Paints a status ring: the segmented arc ring for a run
+/// of two or more statuses, a plain full circle for a single
+/// one. Viewed segments read in `viewed`, unviewed in
+/// `unviewed_color`.
+fn paint_status_ring(
+    painter: &egui::Painter,
+    center: Pos2,
+    radius: f32,
+    width: f32,
+    total: usize,
+    unviewed: usize,
+    viewed: egui::Color32,
+    unviewed_color: egui::Color32,
+) {
+    let segments = status_ring_segments(total, unviewed);
+    if segments.is_empty() {
+        painter.circle_stroke(
+            center,
+            radius,
+            egui::Stroke::new(width, if unviewed > 0 { unviewed_color } else { viewed }),
+        );
+        return;
+    }
+    for seg in segments {
+        // An arc is a polyline of points on the circle: egui
+        // paints no arc stroke of its own. A point every four
+        // degrees keeps the curve smooth at this radius.
+        let steps = ((seg.end - seg.start) / 0.07).ceil().max(4.0) as usize;
+        let points: Vec<Pos2> = (0..=steps)
+            .map(|i| {
+                let a = seg.start + (seg.end - seg.start) * i as f32 / steps as f32;
+                center + Vec2::new(a.cos(), a.sin()) * radius
+            })
+            .collect();
+        painter.add(egui::Shape::line(
+            points,
+            egui::Stroke::new(width, if seg.unviewed { unviewed_color } else { viewed }),
+        ));
     }
 }
 
@@ -3557,7 +3668,7 @@ impl App {
 mod tests {
     use super::{
         status_age_label, status_audience, status_item_seconds, status_preview, status_progress,
-        STATUS_VIEW_SECONDS,
+        status_ring_segments, STATUS_VIEW_SECONDS,
     };
     use crate::state::{App, Args, Screen};
     use eframe::egui::{Pos2, Vec2};
@@ -3621,7 +3732,6 @@ mod tests {
         assert_eq!(rows[0].author_jid, SARAH);
         assert_eq!(rows[0].count, 2);
         assert_eq!(rows[0].unviewed, 2);
-        assert_eq!(rows[0].preview, "later");
         assert_eq!(rows[1].author_jid, EMMA);
         assert_eq!(rows[1].count, 1);
     }
@@ -4163,6 +4273,82 @@ mod tests {
         // drivers do, so the drop does not panic.
         out.textures_delta.clear();
         painted_texts(&out.shapes)
+    }
+
+    /// The feed ring segments: one per status, oldest
+    /// first, viewed segments before unviewed ones, with a
+    /// gap between neighbours; a single status has no
+    /// segments and paints as a plain circle.
+    #[test]
+    fn status_ring_segments_split_viewed_from_unviewed() {
+        assert!(status_ring_segments(1, 1).is_empty(), "one status paints a plain circle");
+        let segs = status_ring_segments(3, 2);
+        assert_eq!(segs.len(), 3);
+        assert!(!segs[0].unviewed, "oldest first: the viewed one leads");
+        assert!(segs[1].unviewed && segs[2].unviewed);
+        for w in segs.windows(2) {
+            assert!(w[1].start > w[0].end, "a gap separates neighbours");
+        }
+        assert!(segs[0].start >= -std::f32::consts::FRAC_PI_2 - 0.001);
+        assert!(segs[2].end <= -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU + 0.001);
+        let covered: f32 = segs.iter().map(|s| s.end - s.start).sum();
+        let gaps = std::f32::consts::TAU - covered;
+        assert!((gaps - crate::tokens::status::RING_SEGMENT_GAP * 3.0).abs() < 0.001);
+    }
+
+    /// Drives the desktop Updates surface at window size and
+    /// returns the texts the frame painted.
+    fn drive_desktop(ctx: &egui::Context, app: &mut App) -> Vec<String> {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+            time: Some(1.0),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("desktop_updates_test_root"),
+                egui::UiBuilder::new()
+                    .max_rect(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+            );
+            app.draw_updates(&mut root);
+        });
+        // The headless frame's texture deltas (the font
+        // atlas on a fresh context) have no renderer to
+        // apply them; clear them, as the other frame
+        // drivers do, so the drop does not panic.
+        out.textures_delta.clear();
+        painted_texts(&out.shapes)
+    }
+
+    /// A feed row's second line is its newest status's age
+    /// alone: no preview body, no update count. The My Status
+    /// row carries no Privacy pill, and the right side shows
+    /// the two oval actions.
+    #[test]
+    fn feed_row_subtitle_is_the_age_alone() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.apply_status_received(status("s1", SARAH, "Sarah", "morning", 1_000, false));
+        app.apply_status_received(status("s2", SARAH, "Sarah", "later", 3_000, false));
+        let texts = drive_desktop(&ctx, &mut app);
+        assert!(texts.iter().any(|x| x == "Just now"), "newest status age on the row: {texts:?}");
+        assert!(
+            !texts.iter().any(|x| x == "later" || x.contains("2 updates")),
+            "no preview body and no update count on the row: {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|x| x == "Privacy"),
+            "no Privacy pill on the My Status row: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|x| x == "Text status"),
+            "text status oval action: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|x| x == "Photos and videos"),
+            "photo and video oval action: {texts:?}"
+        );
     }
 
     /// The portrait Updates surface composes the phone

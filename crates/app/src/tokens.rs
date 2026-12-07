@@ -82,8 +82,19 @@ pub mod status {
     pub const ADD_BADGE_DISC: Color32 = Color32::from_rgb(250, 250, 250);
     /// Add-status badge glyph: near-black, measured native.
     pub const ADD_BADGE_GLYPH: Color32 = Color32::from_rgb(18, 18, 18);
-    /// Privacy pill radius (14 pt; the pill is 28 pt tall).
-    pub const PRIVACY_PILL_RADIUS: u8 = 14;
+    /// Status ring segment gap (0.10 rad, about 6 degrees):
+    /// the small separation between neighbouring ring
+    /// segments, so a multi-status ring reads as one segment
+    /// per status instead of a plain circle.
+    pub const RING_SEGMENT_GAP: f32 = 0.10;
+    /// Empty-state action oval width (67 pt; with the 56 pt
+    /// height below the aspect is 1.196, inside the native
+    /// S11 band of 1.19-1.25 measured on the owner frame).
+    pub const OVAL_W: f32 = 67.0;
+    /// Empty-state action oval height (56 pt).
+    pub const OVAL_H: f32 = 56.0;
+    /// Gap between the two empty-state action ovals.
+    pub const OVAL_GAP: f32 = 32.0;
     /// Card scrim alpha (black at 110 over a photo cover).
     pub const SCRIM_ALPHA: u8 = 110;
     /// Meta text (13 pt, shipped; off-ladder).
@@ -257,7 +268,9 @@ mod tests {
             egui::Color32::from_rgba_unmultiplied_const(10, 10, 10, 235)
         );
         assert_eq!(status::stage_scrim(0.0).a(), 0);
-        assert_eq!(status::PRIVACY_PILL_RADIUS, 14);
+        assert_eq!(status::RING_SEGMENT_GAP, 0.10);
+        assert_eq!(status::OVAL_W, 67.0);
+        assert_eq!(status::OVAL_H, 56.0);
         assert_eq!(status::META_SIZE, 13.0);
         assert_eq!(status::TITLE_SIZE, 17.0);
         assert_eq!(connect::FIELD_RADIUS, 26);
