@@ -152,7 +152,9 @@ fn channel_text_post(
         .is_wamo_sub(false)
         .build();
     crate::whatsapp::translate::messages::translate_newsletter_message(
-        FAKE_CHANNEL_JID, "City News", &entry,
+        FAKE_CHANNEL_JID,
+        "City News",
+        &entry,
     )
 }
 
@@ -176,10 +178,7 @@ fn channel_text_post(
         false,
     );
     msg.server_id = Some(server_id);
-    msg.reactions = reactions
-        .iter()
-        .map(|(code, count)| ((*code).to_owned(), *count))
-        .collect();
+    msg.reactions = reactions.iter().map(|(code, count)| ((*code).to_owned(), *count)).collect();
     msg
 }
 

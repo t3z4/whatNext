@@ -7,10 +7,7 @@ const CHANNEL_NAME: &str = "Arxhi Wanna Be Modder";
 /// A channel history entry shaped like the server's: a text post
 /// with no admin profile unless one is named, from a follower's
 /// point of view unless it is the viewer's own post.
-fn text_entry(
-    is_sender: bool,
-    admin_name: Option<&str>,
-) -> whatsapp_rust::NewsletterMessage {
+fn text_entry(is_sender: bool, admin_name: Option<&str>) -> whatsapp_rust::NewsletterMessage {
     let mut proto = wa::Message::default();
     proto.conversation = Some("A channel post".to_owned());
     whatsapp_rust::NewsletterMessage::builder()
@@ -22,9 +19,7 @@ fn text_entry(
         .is_sender(is_sender)
         .message(proto)
         .maybe_admin_profile(admin_name.map(|name| {
-            whatsapp_rust::NewsletterAdminProfile::builder()
-                .name(name.to_owned())
-                .build()
+            whatsapp_rust::NewsletterAdminProfile::builder().name(name.to_owned()).build()
         }))
         .is_wamo_sub(false)
         .build()

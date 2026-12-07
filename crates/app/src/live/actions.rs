@@ -753,9 +753,7 @@ impl crate::state::App {
             .session
             .live
             .as_ref()
-            .and_then(|session| {
-                session.channel_meta.get(jid).map(|channel| channel.name.clone())
-            })
+            .and_then(|session| session.channel_meta.get(jid).map(|channel| channel.name.clone()))
             .or_else(|| {
                 self.chatlist
                     .chats
