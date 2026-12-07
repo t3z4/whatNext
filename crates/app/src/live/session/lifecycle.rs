@@ -451,8 +451,7 @@ impl crate::state::App {
         // The archive is removed below only for a real session:
         // a fake session never linked a real account, so its
         // logout must not delete the on-disk archive.
-        let ended_real_session =
-            self.session.live.as_ref().is_some_and(|session| !session.fake);
+        let ended_real_session = self.session.live.as_ref().is_some_and(|session| !session.fake);
         if self.session.live.take().is_none() {
             return;
         }

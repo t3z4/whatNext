@@ -15,8 +15,7 @@ const CHAT_JID: &str = "6281234567890@s.whatsapp.net";
 /// the seeded archive opens under exactly the key the app uses.
 const SEED_KEY: [u8; 32] = [7u8; 32];
 
-static TEST_HOME_COUNTER: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
+static TEST_HOME_COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// A harness app against a throwaway data home holding a seeded
 /// file-backed archive: one DM chat with one message from the
@@ -110,16 +109,7 @@ fn session_starts_empty_after_logout() {
         "session A holds the seeded chat before logout"
     );
     assert_eq!(
-        app.session
-            .live
-            .as_ref()
-            .unwrap()
-            .store
-            .as_ref()
-            .unwrap()
-            .chats()
-            .unwrap()
-            .len(),
+        app.session.live.as_ref().unwrap().store.as_ref().unwrap().chats().unwrap().len(),
         1,
         "session A's store holds the seeded chat"
     );
