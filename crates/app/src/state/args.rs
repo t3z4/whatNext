@@ -125,6 +125,9 @@ pub(crate) struct Args {
     /// QA hook (--chat-lock): open the profile dock on its
     /// chat lock page (screenshots).
     pub(crate) chat_lock: bool,
+    /// QA hook (--notifications): open the profile dock on
+    /// its notifications page (screenshots).
+    pub(crate) notifications: bool,
     pub(crate) header_menu: bool,
     /// QA hook (--row-menu): open the first chat's row
     /// context menu over the chat list (screenshots).
@@ -345,6 +348,7 @@ impl Args {
             verify: false,
             dock_starred: false,
             chat_lock: false,
+            notifications: false,
             header_menu: false,
             row_menu: false,
             list_menu: false,
@@ -732,6 +736,10 @@ impl Args {
                 }
                 "--chat-lock" => {
                     args.chat_lock = true;
+                    args.profile = true;
+                }
+                "--notifications" => {
+                    args.notifications = true;
                     args.profile = true;
                 }
                 "--catalog" => {

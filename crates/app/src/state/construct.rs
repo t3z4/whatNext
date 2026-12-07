@@ -401,6 +401,7 @@ impl App {
                 profile_verify: args.verify,
                 profile_starred: args.dock_starred,
                 profile_chat_lock: args.chat_lock,
+                profile_notifications: args.notifications,
                 my_profile: crate::profile::MyProfileState::default(),
                 my_profile_open: args.own_business_editor,
                 joined_community_groups: std::collections::HashSet::new(),

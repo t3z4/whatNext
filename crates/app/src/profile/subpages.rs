@@ -142,3 +142,35 @@ pub(super) fn chat_lock_body(
         intents.toggle_lock = true;
     }
 }
+
+/// The notifications page of the dock: the explanation of
+/// what muting does in this client, then the switch row. The
+/// switch flips through `intents.toggle_mute`, the same mute
+/// entry point every surface uses (the backend mute is a
+/// plain on/off, so the page carries no duration picker).
+pub(super) fn notifications_body(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    muted: bool,
+    intents: &mut super::ProfileIntents,
+) {
+    ui.add_space(SP_3);
+    dock_prose(ui, |ui| {
+        ui.label(
+            RichText::new(crate::i18n::t("profile.notifications_body"))
+                .size(12.5)
+                .color(rgb(t.text_secondary)),
+        );
+    });
+    ui.add_space(SP_SECTION);
+    let bell_icon = if muted { Icon::BellOff } else { Icon::Bell };
+    if dock_toggle_row(
+        ui,
+        t,
+        Some((bell_icon, t.text_secondary)),
+        &crate::i18n::t("profile.mute_notifications"),
+        muted,
+    ) {
+        intents.toggle_mute = true;
+    }
+}

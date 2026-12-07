@@ -221,6 +221,7 @@ impl App {
                 self.shell.disappearing_open = false;
                 self.panels.profile_starred = false;
                 self.panels.profile_chat_lock = false;
+                self.panels.profile_notifications = false;
             }
             self.panels.profile_form_for = Some(chat.id);
             self.panels.group_subject_edit = chat.title.clone();
@@ -503,12 +504,13 @@ impl App {
             // sub-page, back) button sits at the left edge and
             // the title follows it. The verify panel's header is
             // two lines: its title and the chat's display name
-            // under it; the starred and chat lock pages carry
-            // their own one-line titles the same way.
+            // under it; the starred, chat lock and notifications
+            // pages carry their own one-line titles the same way.
             let verify = self.panels.profile_verify;
             let starred_page = self.panels.profile_starred;
             let lock_page = self.panels.profile_chat_lock;
-            let subpage = verify || starred_page || lock_page;
+            let notifications_page = self.panels.profile_notifications;
+            let subpage = verify || starred_page || lock_page || notifications_page;
             ui.allocate_ui_with_layout(
                 egui::vec2(ui.available_width(), if verify { 40.0 } else { 28.0 }),
                 egui::Layout::left_to_right(egui::Align::Center),
@@ -527,6 +529,8 @@ impl App {
                             self.panels.profile_starred = false;
                         } else if lock_page {
                             self.panels.profile_chat_lock = false;
+                        } else if notifications_page {
+                            self.panels.profile_notifications = false;
                         } else {
                             close = true;
                         }
@@ -545,11 +549,13 @@ impl App {
                                     .color(rgb(t.text_secondary)),
                             );
                         });
-                    } else if starred_page || lock_page {
+                    } else if starred_page || lock_page || notifications_page {
                         let page_title = crate::i18n::t(if starred_page {
                             "profile.starred_messages"
-                        } else {
+                        } else if lock_page {
                             "profile.chat_lock"
+                        } else {
+                            "profile.notification_settings"
                         });
                         ui.label(
                             RichText::new(page_title)
@@ -621,6 +627,8 @@ impl App {
                 self.panels.profile_starred = false;
             } else if self.panels.profile_chat_lock {
                 self.panels.profile_chat_lock = false;
+            } else if self.panels.profile_notifications {
+                self.panels.profile_notifications = false;
             } else if self.panels.profile_verify {
                 self.panels.profile_verify = false;
             } else {
@@ -682,6 +690,13 @@ impl App {
                     // over from the Chat lock row: the
                     // explanation and the switch.
                     super::subpages::chat_lock_body(ui, t, chat.locked, &mut intents);
+                    return;
+                }
+                if self.panels.profile_notifications {
+                    // The notifications page takes the dock body
+                    // over from the Notification settings row:
+                    // the explanation and the mute switch.
+                    super::subpages::notifications_body(ui, t, chat.muted, &mut intents);
                     return;
                 }
                 if self.panels.profile_verify {
@@ -913,24 +928,42 @@ impl App {
                             {
                                 intents.open_starred = true;
                             }
-                            // The notifications row is a mute
-                            // toggle, presented the way the
-                            // native business contact panel
-                            // presents it (bell + switch): this
-                            // client has no per-chat
-                            // notification settings surface for
-                            // it to open, so it wears no
-                            // "settings" label.
+                            // The native group order, top to
+                            // bottom: Starred, Notification
+                            // settings, Encryption, Disappearing
+                            // messages, Chat lock. The chat theme
+                            // row native puts second is deferred
+                            // by the owner, so it stays absent.
+                            // The notification entry is a settings
+                            // row, not a switch: it opens the
+                            // notifications page, and the mute
+                            // toggle lives on that page.
                             let bell_icon = if chat.muted { Icon::BellOff } else { Icon::Bell };
-                            if super::dock::dock_toggle_row(
+                            if dock_info_row(
                                 ui,
                                 t,
                                 Some((bell_icon, t.text_secondary)),
-                                &crate::i18n::t("profile.mute_notifications"),
-                                chat.muted,
-                            ) && !exiting
+                                &crate::i18n::t("profile.notification_settings"),
+                                None,
+                                None,
+                                t.text_primary,
+                            )
+                            .clicked()
                             {
-                                toggle_mute = true;
+                                intents.open_notifications = true;
+                            }
+                            if dock_info_row(
+                                ui,
+                                t,
+                                Some((Icon::Lock, t.text_secondary)),
+                                &crate::i18n::t("profile.encryption"),
+                                Some(&crate::i18n::t("profile.encryption_more")),
+                                None,
+                                t.text_primary,
+                            )
+                            .clicked()
+                            {
+                                intents.open_verify = true;
                             }
                             if dock_info_row(
                                 ui,
@@ -957,19 +990,6 @@ impl App {
                             .clicked()
                             {
                                 intents.open_chat_lock = true;
-                            }
-                            if dock_info_row(
-                                ui,
-                                t,
-                                Some((Icon::Lock, t.text_secondary)),
-                                &crate::i18n::t("profile.encryption"),
-                                Some(&crate::i18n::t("profile.encryption_more")),
-                                None,
-                                t.text_primary,
-                            )
-                            .clicked()
-                            {
-                                intents.open_verify = true;
                             }
                             dock_separator(ui, t);
                         }
@@ -1731,6 +1751,9 @@ impl App {
         if intents.open_chat_lock {
             self.panels.profile_chat_lock = true;
         }
+        if intents.open_notifications {
+            self.panels.profile_notifications = true;
+        }
         if let Some(msg_id) = subpage_actions.open_message {
             // A starred entry click locates the message in the
             // conversation and closes the dock onto it, the way
@@ -1895,6 +1918,7 @@ impl App {
             self.shell.disappearing_open = false;
             self.panels.profile_starred = false;
             self.panels.profile_chat_lock = false;
+            self.panels.profile_notifications = false;
             self.panels.profile_form_for = None;
             self.panels.groups.members_requested.remove(&chat.id);
             if let Some(jid) = self.live_jid(chat.id) {
