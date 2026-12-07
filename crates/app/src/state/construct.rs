@@ -190,7 +190,11 @@ impl App {
                 selected_chat: 1,
                 pending_select_chat: None,
                 pending_community: None,
-                filter: args.screen.filter(),
+                filter: if args.screen == crate::state::Screen::Chats {
+                    args.chat_filter.unwrap_or_else(|| args.screen.filter())
+                } else {
+                    args.screen.filter()
+                },
                 search: String::new(),
                 qa_scroll_top: args.scroll_top,
                 qa_scroll_to: args.scroll_to,
