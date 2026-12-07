@@ -486,6 +486,15 @@ impl App {
                 if menu_rows::reply_row(self, ui, t, &msg, in_channel) {
                     close = true;
                 }
+                // The React row opens the same anchored
+                // picker the strip's expand affordance
+                // opens, on its full grid: the native menu
+                // carries both the quick strip and the row.
+                if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.react")).clicked() {
+                    self.open_reaction_picker(ctx, msg.id);
+                    self.conversation.reaction_picker_expanded = true;
+                    close = true;
+                }
                 if is_text
                     && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.copy_text"))
                         .clicked()
@@ -525,58 +534,6 @@ impl App {
                             close = true;
                         }
                     }
-                }
-                // One direct Delete row, the official
-                // client's shape: the row closes the menu
-                // and the follow-up dialog (draw_menu_choice)
-                // names each applicable form, and picking
-                // one performs it. That dialog is the
-                // deletion's only confirmation step: when
-                // both forms apply the row is the plain
-                // Delete row, and when only one form exists
-                // the row names it, but either way the pick
-                // in the dialog is what deletes.
-                let can_delete_everyone = mine || admin_can_delete;
-                let can_delete_for_me = !in_channel;
-                if can_delete_everyone && can_delete_for_me {
-                    if crate::widgets::menu_item_text_danger(
-                        ui,
-                        t,
-                        &crate::i18n::t("common.delete"),
-                    )
-                    .clicked()
-                    {
-                        self.open_delete_forms(msg.id, true, true);
-                        close = true;
-                    }
-                } else if can_delete_everyone
-                    && crate::widgets::menu_item_text_danger(
-                        ui,
-                        t,
-                        &crate::i18n::t("menu.delete_for_everyone"),
-                    )
-                    .clicked()
-                {
-                    self.open_delete_forms(msg.id, true, false);
-                    close = true;
-                } else if can_delete_for_me
-                    && crate::widgets::menu_item_text_danger(
-                        ui,
-                        t,
-                        &crate::i18n::t("menu.delete_for_me"),
-                    )
-                    .clicked()
-                {
-                    self.open_delete_forms(msg.id, false, true);
-                    close = true;
-                }
-                if mine
-                    && !in_channel
-                    && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.message_info"))
-                        .clicked()
-                {
-                    self.open_message_info(msg.id);
-                    close = true;
                 }
                 let is_media = matches!(
                     msg.kind,
@@ -638,6 +595,14 @@ impl App {
                         close = true;
                     }
                 }
+                if mine
+                    && !in_channel
+                    && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.message_info"))
+                        .clicked()
+                {
+                    self.open_message_info(msg.id);
+                    close = true;
+                }
                 if !mine
                     && !in_channel
                     && self.session.live.is_some()
@@ -661,6 +626,50 @@ impl App {
                         .clicked()
                 {
                     self.download_media(msg.id);
+                    close = true;
+                }
+                // One direct Delete row, last in the menu,
+                // the official client's shape: the row
+                // closes the menu and the follow-up dialog
+                // (draw_menu_choice) names each applicable
+                // form, and picking one performs it. That
+                // dialog is the deletion's only confirmation
+                // step: when both forms apply the row is the
+                // plain Delete row, and when only one form
+                // exists the row names it, but either way the
+                // pick in the dialog is what deletes.
+                let can_delete_everyone = mine || admin_can_delete;
+                let can_delete_for_me = !in_channel;
+                if can_delete_everyone && can_delete_for_me {
+                    if crate::widgets::menu_item_text_danger(
+                        ui,
+                        t,
+                        &crate::i18n::t("common.delete"),
+                    )
+                    .clicked()
+                    {
+                        self.open_delete_forms(msg.id, true, true);
+                        close = true;
+                    }
+                } else if can_delete_everyone
+                    && crate::widgets::menu_item_text_danger(
+                        ui,
+                        t,
+                        &crate::i18n::t("menu.delete_for_everyone"),
+                    )
+                    .clicked()
+                {
+                    self.open_delete_forms(msg.id, true, false);
+                    close = true;
+                } else if can_delete_for_me
+                    && crate::widgets::menu_item_text_danger(
+                        ui,
+                        t,
+                        &crate::i18n::t("menu.delete_for_me"),
+                    )
+                    .clicked()
+                {
+                    self.open_delete_forms(msg.id, false, true);
                     close = true;
                 }
                 // No trailing Close row: the menu
@@ -725,6 +734,9 @@ impl App {
     /// Cancel and the dim around the card walk away. It
     /// wears the confirmation modal's frame language (dim,
     /// elevated card) because it carries the same weight.
+    /// The Delete form is the native alert inside that
+    /// frame: its choices stack as plain text buttons
+    /// under the title, Cancel among them.
     pub(crate) fn draw_menu_choice(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
         // Snapshot the choice while it is open, like the other
@@ -766,6 +778,10 @@ impl App {
             return;
         };
         let mut cancel = false;
+        // Set when a choice branch paints its own Cancel
+        // among its rows (the delete alert does): the
+        // shared Cancel row below stays off for it.
+        let mut cancel_in_branch = false;
         let mut delete_pick: Option<bool> = None;
         let mut pin_pick: Option<backend::PinDuration> = None;
         let mut mute_pick: Option<crate::live::MuteChoice> = None;
@@ -806,14 +822,17 @@ impl App {
                                 &crate::i18n::t("menu.delete_title"),
                             );
                             ui.add_space(SP_2);
-                            // Native marks only the for-everyone
-                            // form destructive; the for-me form
-                            // takes the plain row treatment.
+                            // The native delete alert is one
+                            // dialog whose choices stack as
+                            // plain text buttons under the
+                            // title, Cancel among them: no
+                            // trash glyphs, no separate Cancel
+                            // row with an X. Only the
+                            // for-everyone form is destructive.
                             if everyone
-                                && crate::widgets::menu_item_danger(
+                                && crate::widgets::menu_item_text_danger(
                                     ui,
                                     t,
-                                    crate::icons::Icon::Delete,
                                     &crate::i18n::t("menu.delete_for_everyone"),
                                 )
                                 .clicked()
@@ -821,17 +840,25 @@ impl App {
                                 delete_pick = Some(true);
                             }
                             if for_me
-                                && crate::widgets::menu_item_icon(
+                                && crate::widgets::menu_item_text(
                                     ui,
                                     t,
-                                    Some(crate::icons::Icon::Delete),
                                     &crate::i18n::t("menu.delete_for_me"),
-                                    None,
                                 )
                                 .clicked()
                             {
                                 delete_pick = Some(false);
                             }
+                            if crate::widgets::menu_item_text(
+                                ui,
+                                t,
+                                &crate::i18n::t("common.cancel"),
+                            )
+                            .clicked()
+                            {
+                                cancel = true;
+                            }
+                            cancel_in_branch = true;
                         }
                         MenuChoice::PinDuration { .. } => pin_sheet(ui, t, &mut pin_pick),
                         MenuChoice::MuteDuration { .. } => mute_sheet(ui, t, &mut mute_pick),
@@ -878,20 +905,27 @@ MenuChoice::ListPick { .. } => {
                             }
                         }
                     });
-                    ui.add_space(SP_1);
-                    ui.add_enabled_ui(!exiting, |ui| {
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::X),
-                            &crate::i18n::t("common.cancel"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            cancel = true;
-                        }
-                    });
+                    // The delete alert carries its own
+                    // Cancel button among the stacked
+                    // choices, so the shared Cancel row
+                    // below stays off for it; the other
+                    // choice dialogs still use it.
+                    if !cancel_in_branch {
+                        ui.add_space(SP_1);
+                        ui.add_enabled_ui(!exiting, |ui| {
+                            if crate::widgets::menu_item_icon(
+                                ui,
+                                t,
+                                Some(crate::icons::Icon::X),
+                                &crate::i18n::t("common.cancel"),
+                                None,
+                            )
+                            .clicked()
+                            {
+                                cancel = true;
+                            }
+                        });
+                    }
                 });
             });
         match choice {
@@ -2797,13 +2831,13 @@ mod tests {
     /// row for row in order: the reaction strip paints
     /// above the rows (its emoji are not word rows, so the
     /// word list below does not show it; the strip has its
-    /// own test), then Reply, Copy text, Delete for me
-    /// (direct, not behind a submenu), Forward…, Star, Pin
-    /// message (direct), with no shortcut chip anywhere and
-    /// no trailing Close row. The live-only Report row
-    /// cannot paint in this demo harness; its place in the
-    /// row sequence is fixed by the same draw order this
-    /// list pins.
+    /// own test), then Reply, React, Copy text, Forward…,
+    /// Star, Pin message, and Delete for me last (direct,
+    /// not behind a submenu), with no shortcut chip
+    /// anywhere and no trailing Close row. The live-only
+    /// Report row cannot paint in this demo harness; its
+    /// place in the row sequence is fixed by the same draw
+    /// order this list pins.
     #[test]
     fn received_text_menu_rows_match_the_official_menu() {
         let ctx = egui::Context::default();
@@ -2816,8 +2850,95 @@ mod tests {
         let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
         assert_eq!(
             rows_in_order(&painted),
-            ["Reply", "Copy text", "Delete for me", "Forward\u{2026}", "Star", "Pin message"]
+            [
+                "Reply",
+                "React",
+                "Copy text",
+                "Forward\u{2026}",
+                "Star",
+                "Pin message",
+                "Delete for me",
+            ]
         );
+    }
+
+    /// The React row opens the anchored picker on its full
+    /// grid and closes the menu, the same handover the
+    /// strip's expand affordance performs: the native menu
+    /// carries both the quick strip and the row.
+    #[test]
+    fn react_row_opens_the_full_picker_and_closes_the_menu() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation.conversation =
+            vec![Message::theirs(4242, "Alice", "hello there", "09:41")];
+        app.conversation.bubble_menu = Some(4242);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let at = label_centre(&painted, "React").expect("the React row painted");
+        click(&mut app, &ctx, run_menu, at, 0.10);
+        assert_eq!(app.conversation.bubble_menu, None, "the pick closed the menu");
+        assert_eq!(
+            app.conversation.reaction_picker_id,
+            Some(4242),
+            "the row opened the anchored picker"
+        );
+        assert!(app.conversation.reaction_picker_expanded, "the row opens the picker's full grid");
+    }
+
+    /// The delete dialog is the native alert: the title,
+    /// then the two forms and Cancel stacked as plain text
+    /// buttons in that order, and picking Cancel walks
+    /// away without deleting anything.
+    #[test]
+    fn delete_dialog_stacks_the_forms_with_cancel_and_cancel_walks_away() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation.conversation = vec![Message::mine(4244, "my own words", "09:43")];
+        app.conversation.bubble_menu = Some(4244);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let at = label_centre(&painted, "Delete").expect("the Delete row painted");
+        click(&mut app, &ctx, run_menu, at, 0.10);
+        assert!(app.conversation.menu_choice.is_some(), "the choice dialog is parked");
+
+        let _ = run_choice(&mut app, &ctx, Vec::new(), 0.20);
+        let dialog = run_choice(&mut app, &ctx, Vec::new(), 0.25);
+        assert_eq!(
+            rows_in_order(&dialog),
+            ["Delete message?", "Delete for everyone", "Delete for me", "Cancel"]
+        );
+        let at = label_centre(&dialog, "Cancel").expect("the alert names Cancel");
+        click(&mut app, &ctx, run_choice, at, 0.30);
+        assert_eq!(app.conversation.menu_choice, None, "the dialog closed");
+        assert!(
+            app.conversation.conversation.iter().any(|m| m.id == 4244),
+            "cancel deleted nothing"
+        );
+    }
+
+    /// A single-form delete opens the same alert with only
+    /// that form stacked above Cancel: a received message
+    /// names Delete for me and nothing else.
+    #[test]
+    fn single_form_delete_dialog_names_only_that_form() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation.conversation =
+            vec![Message::theirs(4242, "Alice", "hello there", "09:41")];
+        app.conversation.bubble_menu = Some(4242);
+
+        let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let at = label_centre(&painted, "Delete for me").expect("the direct form row painted");
+        click(&mut app, &ctx, run_menu, at, 0.10);
+        assert!(app.conversation.menu_choice.is_some(), "the choice dialog is parked");
+
+        let _ = run_choice(&mut app, &ctx, Vec::new(), 0.20);
+        let dialog = run_choice(&mut app, &ctx, Vec::new(), 0.25);
+        assert_eq!(rows_in_order(&dialog), ["Delete message?", "Delete for me", "Cancel"]);
     }
 
     /// The menu's top strip paints the whole quick set, and
