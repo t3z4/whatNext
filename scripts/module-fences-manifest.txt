@@ -326,6 +326,7 @@ statefield PanelState channel_create_error
 statefield PanelState channel_create_error_reportable
 statefield PanelState channel_create_name
 statefield PanelState channel_create_open
+statefield PanelState channel_create_picture
 statefield PanelState channel_edit_desc
 statefield PanelState channel_edit_name
 statefield PanelState channel_edit_seed_desc
@@ -341,6 +342,7 @@ statefield PanelState channel_found
 statefield PanelState channel_found_query
 statefield PanelState channel_lookup_submitted
 statefield PanelState channel_panel_notice
+statefield PanelState channel_panel_query
 statefield PanelState channel_poll_for
 statefield PanelState channel_poll_multiple
 statefield PanelState channel_poll_options
@@ -367,6 +369,7 @@ statefield PanelState my_profile
 statefield PanelState my_profile_open
 statefield PanelState new_chat
 statefield PanelState open_community
+statefield PanelState pending_channel_create_picture
 statefield PanelState privacy_subpage
 statefield PanelState profile_dock_overlay
 statefield PanelState profile_form_for
