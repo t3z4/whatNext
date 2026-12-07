@@ -47,9 +47,7 @@ pub(super) fn profile_community_header(
 /// joined plus not-yet-joined, the same count the home
 /// header carries. No community on hand means no groups.
 pub(super) fn community_subtitle(community: Option<&Community>) -> String {
-    let total = community
-        .map(|c| c.group_chat_ids.len() + c.other_group_ids.len())
-        .unwrap_or(0);
+    let total = community.map(|c| c.group_chat_ids.len() + c.other_group_ids.len()).unwrap_or(0);
     crate::i18n::tf("community.subtitle", "count", &total.to_string())
 }
 
@@ -166,48 +164,21 @@ fn community_groups(
     siblings: &[(u64, String)],
     intents: &mut ProfileIntents,
 ) {
-    let mut rows: Vec<(u64, String, Icon)> = vec![(
-        chat.id,
-        crate::i18n::t("community.announcements"),
-        Icon::Megaphone,
-    )];
-    rows.extend(
-        siblings
-            .iter()
-            .map(|(id, title)| (*id, title.clone(), Icon::Group)),
-    );
-    dock_card_section(
-        ui,
-        t,
-        &crate::i18n::t("community.your_groups"),
-        None,
-        |ui| {
-            for (i, (id, title, icon)) in rows.iter().enumerate() {
-                if i > 0 {
-                    dock_separator(ui, t);
-                }
-                if dock_row(
-                    ui,
-                    t,
-                    Some((*icon, t.text_secondary)),
-                    title,
-                    t.text_primary,
-                    true,
-                )
-                .clicked()
-                {
-                    intents.open_chat = Some(*id);
-                }
+    let mut rows: Vec<(u64, String, Icon)> =
+        vec![(chat.id, crate::i18n::t("community.announcements"), Icon::Megaphone)];
+    rows.extend(siblings.iter().map(|(id, title)| (*id, title.clone(), Icon::Group)));
+    dock_card_section(ui, t, &crate::i18n::t("community.your_groups"), None, |ui| {
+        for (i, (id, title, icon)) in rows.iter().enumerate() {
+            if i > 0 {
+                dock_separator(ui, t);
             }
-        },
-    );
+            if dock_row(ui, t, Some((*icon, t.text_secondary)), title, t.text_primary, true)
+                .clicked()
+            {
+                intents.open_chat = Some(*id);
+            }
+        }
+    });
     dock_separator(ui, t);
-    info_bottom_rows(
-        ui,
-        t,
-        chat.favorite,
-        InfoDanger::ExitCommunity,
-        None,
-        intents,
-    );
+    info_bottom_rows(ui, t, chat.favorite, InfoDanger::ExitCommunity, None, intents);
 }

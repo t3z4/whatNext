@@ -62,7 +62,13 @@ pub(super) fn profile_header(
 /// name row measured and centred as one unit (badges included),
 /// scrolling inside the title margin when it overflows, and one
 /// subtitle line under it.
-pub(super) fn profile_title_block(ui: &mut egui::Ui, t: Tokens, chat: &Chat, title: &str, subtitle: &str) {
+pub(super) fn profile_title_block(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    chat: &Chat,
+    title: &str,
+    subtitle: &str,
+) {
     ui.add_space(SP_2);
     // The name row is painted on one measured line. egui has no
     // primitive that centres a row of siblings as a group
@@ -855,16 +861,8 @@ pub(super) fn info_bottom_rows(
                 InfoDanger::ExitCommunity => "profile.exit_community",
                 _ => "profile.exit_group",
             });
-            if dock_info_row(
-                ui,
-                t,
-                Some((Icon::LogOut, t.danger)),
-                &label,
-                None,
-                None,
-                t.danger,
-            )
-            .clicked()
+            if dock_info_row(ui, t, Some((Icon::LogOut, t.danger)), &label, None, None, t.danger)
+                .clicked()
             {
                 intents.exit_group = true;
             }

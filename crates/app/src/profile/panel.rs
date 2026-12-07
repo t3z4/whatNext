@@ -756,19 +756,24 @@ impl App {
                     );
                     return;
                 }
-                // The header paints the shared display title,
-                // not the stored one, so the self chat reads
-                // the same here as in the list. The community
-                // header names the community instead: the
-                // announcement chat's own title
-                // ("Announcements") is not the community's name.
+                // The header paints the shared display title. The
+                // community header names the community instead: the
+                // announcement chat's title is not the community's name.
                 let (header_title, seed) = match &community {
-                    Some(c) if kind == ProfileKind::Community => (c.name.clone(), Some(c.avatar_seed)),
+                    Some(c) if kind == ProfileKind::Community => {
+                        (c.name.clone(), Some(c.avatar_seed))
+                    }
                     _ => (self.display_chat_title(&chat), None),
                 };
                 match seed {
                     Some(seed) => super::community::profile_community_header(
-                        ui, t, &chat, seed, &header_title, &subtitle, header_photo,
+                        ui,
+                        t,
+                        &chat,
+                        seed,
+                        &header_title,
+                        &subtitle,
+                        header_photo,
                     ),
                     None => profile_header(
                         ui, t, &chat, &header_title, &subtitle, header_photo, self.is_own_chat(&chat),
