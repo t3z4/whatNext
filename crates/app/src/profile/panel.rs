@@ -16,7 +16,7 @@ use crate::icons::Icon;
 use crate::state::{App, Notice, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
 use crate::widgets::{button, text_field, Btn};
-use core::model::ChatKind;
+use core::model::{Chat, ChatKind, Community};
 use eframe::egui::{self, RichText};
 
 /// Right-edge gutter for the profile dock body: the contents
@@ -107,46 +107,60 @@ impl App {
         }
     }
 
-    /// The chat info surface, drawn into the docked right panel
-    /// the conversation reserves for it (see `draw_conversation`,
-    /// which owns the panel and its width animation). The dock
-    /// header carries the info title and the close button; the
-    /// body below scrolls inside the panel. While `exiting` (the
-    /// close animation is playing out) the body still renders, so
-    /// the panel never blanks mid-slide, but every intent it
-    /// gathers is discarded, the same contract the old popup
-    /// exit used.
-    pub(crate) fn draw_profile_dock(&mut self, ui: &mut egui::Ui, exiting: bool) {
-        let Some(chat) =
-            self.chatlist.chats.iter().find(|c| c.id == self.chatlist.selected_chat).cloned()
-        else {
-            self.panels.profile_open = false;
-            return;
-        };
-        // The dock's counts and gallery index the chat's whole
-        // history: page the archive into the mirror before
-        // either reads the conversation, or both would
-        // silently describe only the retained window.
+    /// Resolves the chat the profile dock describes, with
+    /// its kind and its community when the selected chat is
+    /// a community's announcement chat, and pages the
+    /// archive into the mirror: the dock's counts and
+    /// gallery index the chat's whole history, so both would
+    /// silently describe only the retained window
+    /// otherwise. The announcement chat never joins the chat
+    /// list: it lives in the detached slot, and it is
+    /// resolved there only when the selected chat is a known
+    /// community's announcement chat, so no other detached
+    /// chat (the offered Meta AI chat uses the same slot)
+    /// gains a dock it never had. None when no chat
+    /// resolves: the caller closes the dock.
+    fn profile_chat(&mut self) -> Option<(Chat, ProfileKind, Option<Community>)> {
+        // The communities on hand, resolved once: the kind
+        // classification and the detached-slot lookup below
+        // both key off them.
+        let communities = self.communities();
+        let chat = self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == self.chatlist.selected_chat)
+            .cloned()
+            .or_else(|| {
+                let id = self.chatlist.selected_chat;
+                self.conversation
+                    .detached_chat
+                    .as_ref()
+                    .filter(|c| {
+                        c.id == id && communities.iter().any(|cm| cm.announcement_chat_id == id)
+                    })
+                    .cloned()
+            })?;
+        let kind = profile_kind(&chat, &communities);
+        // The community this dock describes, when the selected
+        // chat is a community's announcement chat. It is Some
+        // exactly when the kind is Community, by the
+        // classification above.
+        let community = communities.iter().find(|c| c.announcement_chat_id == chat.id).cloned();
         // The latch makes the repeat calls here no-ops.
         if self.session.live_mode {
             self.page_chat_fully(chat.id);
         }
-        let t = self.tokens();
-        let kind = profile_kind(&chat);
-        // A failed-fetch latch belongs to the chat the dock
-        // shows: painting the dock for another chat ends the
-        // latched chat's visit, so its latch releases here,
-        // the way the close leg releases the shown chat's.
-        // The shown chat's own latch stands, so
-        // staying on it does not redispatch.
-        if self.session.live.is_some() {
-            let shown_jid = self.live_jid(chat.id);
-            self.panels.business.profiles_failed.retain(|jid, _| Some(jid) == shown_jid.as_ref());
-        }
-        let ctx = ui.ctx().clone();
-        let header_photo = self.chat_avatar_photo(&ctx, &chat);
-        // Live group: fetch the real member list once per opening.
+        Some((chat, kind, community))
+    }
+
+    /// Fetches the live member list for a group chat once
+    /// per opening. The community arm shows no member list,
+    /// so it fetches none: the announcement chat's members
+    /// are the community's, not a list this dock renders.
+    fn fetch_group_members_once(&mut self, chat: &Chat, kind: ProfileKind) {
         if chat.kind == ChatKind::Group
+            && kind != ProfileKind::Community
             && self.session.live.is_some()
             && !self.panels.groups.members_requested.contains(&chat.id)
         {
@@ -160,6 +174,36 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The chat info surface, drawn into the docked right panel
+    /// the conversation reserves for it (see `draw_conversation`,
+    /// which owns the panel and its width animation). The dock
+    /// header carries the info title and the close button; the
+    /// body below scrolls inside the panel. While `exiting` (the
+    /// close animation is playing out) the body still renders, so
+    /// the panel never blanks mid-slide, but every intent it
+    /// gathers is discarded, the same contract the old popup
+    /// exit used.
+    pub(crate) fn draw_profile_dock(&mut self, ui: &mut egui::Ui, exiting: bool) {
+        let Some((chat, kind, community)) = self.profile_chat() else {
+            self.panels.profile_open = false;
+            return;
+        };
+        let t = self.tokens();
+        // A failed-fetch latch belongs to the chat the dock
+        // shows: painting the dock for another chat ends the
+        // latched chat's visit, so its latch releases here,
+        // the way the close leg releases the shown chat's.
+        // The shown chat's own latch stands, so
+        // staying on it does not redispatch.
+        if self.session.live.is_some() {
+            let shown_jid = self.live_jid(chat.id);
+            self.panels.business.profiles_failed.retain(|jid, _| Some(jid) == shown_jid.as_ref());
+        }
+        let ctx = ui.ctx().clone();
+        let header_photo = self.chat_avatar_photo(&ctx, &chat);
+        self.fetch_group_members_once(&chat, kind);
         // Live contact: fetch the business profile once per
         // opening (parity P10, row 130). A contact with no
         // business profile answers None and gets no section.
@@ -337,6 +381,7 @@ impl App {
             if kind == ProfileKind::User { self.live_jid(chat.id) } else { None };
         // Header status line + variant inputs, resolved per kind.
         let subtitle = match kind {
+            ProfileKind::Community => super::community::community_subtitle(community.as_ref()),
             ProfileKind::Group => {
                 let n = members.len() + extra_members;
                 if n > 0 {
@@ -475,6 +520,7 @@ impl App {
         // below, where the dock's other settings live.
         let info_title = match kind {
             ProfileKind::Group => crate::i18n::t("profile.group_info"),
+            ProfileKind::Community => crate::i18n::t("profile.community_info"),
             ProfileKind::Channel => crate::i18n::t("profile.channel_info"),
             ProfileKind::User | ProfileKind::Ai => crate::i18n::t("profile.contact_info"),
         };
@@ -710,19 +756,29 @@ impl App {
                     );
                     return;
                 }
-                // The header paints the shared display title,
-                // not the stored one, so the self chat reads
-                // the same here as in the list.
-                let header_title = self.display_chat_title(&chat);
-                profile_header(
-                    ui,
-                    t,
-                    &chat,
-                    &header_title,
-                    &subtitle,
-                    header_photo,
-                    self.is_own_chat(&chat),
-                );
+                // The header paints the shared display title; the
+                // community header names the community instead.
+                let (header_title, seed) = match &community {
+                    Some(c) if kind == ProfileKind::Community => {
+                        (c.name.clone(), Some(c.avatar_seed))
+                    }
+                    _ => (self.display_chat_title(&chat), None),
+                };
+                let own = self.is_own_chat(&chat);
+                match seed {
+                    Some(seed) => super::community::profile_community_header(
+                        ui,
+                        t,
+                        &chat,
+                        seed,
+                        &header_title,
+                        &subtitle,
+                        header_photo,
+                    ),
+                    None => {
+                        profile_header(ui, t, &chat, &header_title, &subtitle, header_photo, own)
+                    }
+                }
                 // Mute as a body row for the AI variant only:
                 // the native contact panel has no mute row (its
                 // settings rows carry the state), the native
@@ -755,6 +811,19 @@ impl App {
                 match kind {
                     ProfileKind::Ai => {
                         profile_ai_body(ui, t, &ai_description, &ai_suggestions, &mut intents);
+                    }
+                    ProfileKind::Community => {
+                        super::community::profile_community_body(
+                            ui,
+                            t,
+                            &chat,
+                            community.as_ref(),
+                            &siblings,
+                            &strip_tiles,
+                            (media_count, link_count, doc_count),
+                            exiting,
+                            &mut intents,
+                        );
                     }
                     ProfileKind::User => {
                         // The business surfaces lead the panel,
@@ -1804,8 +1873,8 @@ impl App {
                 Some(UiConfirm::DeleteChat { chat_id: chat.id, name: chat.title.clone() });
         }
         if intents.exit_group {
-            self.shell.ui_confirm =
-                Some(UiConfirm::LeaveGroup { chat_id: chat.id, name: chat.title.clone() });
+            let confirm = super::community::leave_confirm(&chat, kind, community.as_ref());
+            self.shell.ui_confirm = Some(confirm);
         }
         if intents.remove_contact {
             self.shell.ui_confirm = Some(UiConfirm::RemoveContact {
