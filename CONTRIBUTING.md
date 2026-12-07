@@ -431,7 +431,7 @@ Three long-lived branches, in promotion order:
 History on all three branches is linear. Rebase your branch onto its
 target before merging, and merge pull requests by rebasing or
 fast-forwarding. Merge commits are not used.
-- Stable releases are cut from tags (`v0.4.4`) on `main`: pushing
+- Stable releases are cut from tags (`v0.4.5`) on `main`: pushing
   the tag runs the Build workflow, which builds all three
   platforms (`linux-x86_64`, `windows-x86_64`, `macos-arm64`) and
   publishes the release with signed checksums. The same
