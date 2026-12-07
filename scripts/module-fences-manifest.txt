@@ -19,7 +19,7 @@ file crates/app/src/live/events/messages.rs 1404
 file crates/app/src/live/events/mod.rs 2054
 file crates/app/src/live/media.rs 1051
 file crates/app/src/markdown.rs 1118
-file crates/app/src/panels/calls.rs 1700
+file crates/app/src/panels/calls.rs 1652
 file crates/app/src/panels/channels.rs 1024
 file crates/app/src/panels/communities.rs 2193
 file crates/app/src/panels/status.rs 2912
@@ -179,7 +179,7 @@ bigfn crates/app/src/lock_ui.rs draw_code_prompt 155
 bigfn crates/app/src/lock_ui.rs draw_lock_screen 118
 bigfn crates/app/src/markdown.rs parse_mentions 101
 bigfn crates/app/src/panels/calls.rs draw_call_picker 218
-bigfn crates/app/src/panels/calls.rs draw_calls_panel 223
+bigfn crates/app/src/panels/calls.rs draw_calls_panel 183
 bigfn crates/app/src/panels/calls.rs draw_calls_panel_portrait 123
 bigfn crates/app/src/panels/calls.rs draw_link_create_dialog 139
 bigfn crates/app/src/panels/calls.rs draw_link_join_dialog 119
@@ -631,3 +631,4 @@ statefield CallState link_send_open
 statefield CallState link_send_url
 statefield CallState link_send_search
 statefield CallState invite_search
+statefield CallState link_send_from_join

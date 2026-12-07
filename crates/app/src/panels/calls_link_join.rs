@@ -122,11 +122,20 @@ pub(super) fn paint_link_field(
     outcome
 }
 
+/// What one frame of the join preview did.
+pub(super) struct LinkPreviewOutcome {
+    /// The Join call action was clicked.
+    pub join: bool,
+    /// The Share action was clicked.
+    pub share: bool,
+}
+
 /// Paints the join preview the resolved link produced: the
 /// creator's picture and name, the call kind with its glyph,
 /// and the waiting-room note when joining needs the host's
-/// approval. Returns true when the Join call action clicked:
-/// the preview state's one primary action.
+/// approval. Returns which preview action clicked: Join call,
+/// the preview's primary action, or Share, which sends the
+/// resolved link on.
 pub(super) fn paint_link_preview(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -135,8 +144,8 @@ pub(super) fn paint_link_preview(
     chat: Option<&Chat>,
     photo: Option<egui::TextureId>,
     seed: u8,
-) -> bool {
-    let mut join = false;
+) -> LinkPreviewOutcome {
+    let mut outcome = LinkPreviewOutcome { join: false, share: false };
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
         match chat {
@@ -192,12 +201,23 @@ pub(super) fn paint_link_preview(
         );
     }
     ui.add_space(crate::theme::SP_SECTION);
-    // The preview's one action rides the standard dialog
-    // action row: a lone primary action anchors at the right
-    // edge, the placement the confirm shell gives its primary
-    // (owner triage on RIF-47: a single button follows the
-    // standard UI treatment, right side).
+    // The preview's actions ride the standard dialog action
+    // row: Share at the left, the primary Join call anchored
+    // at the right edge, the placement the confirm shell gives
+    // its primary (owner triage on RIF-47: a single primary
+    // button follows the standard UI treatment, right side;
+    // Share is the quiet second action beside it).
     ui.horizontal(|ui| {
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("call.share_link"),
+            crate::widgets::Btn::Quiet,
+        )
+        .clicked()
+        {
+            outcome.share = true;
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if crate::widgets::button(
                 ui,
@@ -207,11 +227,11 @@ pub(super) fn paint_link_preview(
             )
             .clicked()
             {
-                join = true;
+                outcome.join = true;
             }
         });
     });
-    join
+    outcome
 }
 
 /// The dialog's title row: the title at the dialog step and
@@ -239,20 +259,49 @@ fn paint_dialog_title(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
     close
 }
 
+/// Paints the join preview for the resolved link, if the
+/// field still holds it, and reports which action clicked:
+/// the join (URL + kind) or the share (URL). Nothing paints
+/// before a resolution, so the entry state stays a field.
+fn join_preview_outcome(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    facts: Option<&crate::call_ui::LinkPreviewUi>,
+    creator: Option<&CreatorPreview>,
+) -> (Option<(String, bool)>, Option<String>) {
+    let Some(facts) = facts else { return (None, None) };
+    let Some(creator) = creator else { return (None, None) };
+    ui.add_space(SP_SECTION);
+    let outcome = paint_link_preview(
+        ui,
+        t,
+        facts,
+        &creator.name,
+        creator.chat.as_ref(),
+        creator.photo,
+        creator.seed,
+    );
+    let join = outcome.join.then_some((facts.url.clone(), facts.video));
+    let share = outcome.share.then_some(facts.url.clone());
+    (join, share)
+}
+
 /// The Join with a link dialog: one link field that resolves
 /// in place (paste or Enter) to the join preview below it,
 /// with the resolution failure standing inline under the
 /// field. The window sizes to its content in both states:
 /// the entry state is the title, the field and at most one
 /// status line; the preview state adds the preview card and
-/// the Join call action. Each state rides its own window id
-/// so the auto sizing never inherits the other state's size.
+/// the Share and Join call actions. Each state rides its own
+/// window id so the auto sizing never inherits the other
+/// state's size.
 pub(super) fn draw_link_join_dialog(app: &mut crate::state::App, ctx: &egui::Context) {
     let t = app.shell.tokens;
     let mut close = false;
     let mut resolve = false;
     let mut clear = false;
     let mut join: Option<(String, bool)> = None;
+    let mut share: Option<String> = None;
     // The preview counts only while the field still holds
     // the link it was resolved for (the typed text or the
     // preview's canonical URL).
@@ -330,34 +379,26 @@ pub(super) fn draw_link_join_dialog(app: &mut crate::state::App, ctx: &egui::Con
                 ui.add_space(SP_2);
                 ui.label(RichText::new(error).size(12.0).color(rgb(t.danger)));
             }
-            if let (Some(facts), Some(creator)) = (&preview_state, &creator) {
-                ui.add_space(SP_SECTION);
-                if paint_link_preview(
-                    ui,
-                    t,
-                    facts,
-                    &creator.name,
-                    creator.chat.as_ref(),
-                    creator.photo,
-                    creator.seed,
-                ) {
-                    join = Some((facts.url.clone(), facts.video));
-                }
-            }
+            let (preview_join, preview_share) =
+                join_preview_outcome(ui, t, preview_state.as_ref(), creator.as_ref());
+            join = preview_join.or(join);
+            share = preview_share.or(share);
         });
-    finish_link_join_dialog(app, close, clear, resolve, join);
+    finish_link_join_dialog(app, close, clear, resolve, join, share);
 }
 
 /// Applies one frame's dialog outcomes: clear the field,
 /// dispatch a resolution, join through the resolved link,
-/// or close. Every exit clears the attempt state, so a
-/// reopened dialog starts from its entry state.
+/// share it through the send picker, or close. Every exit
+/// clears the attempt state, so a reopened dialog starts
+/// from its entry state.
 fn finish_link_join_dialog(
     app: &mut crate::state::App,
     close: bool,
     clear: bool,
     resolve: bool,
     join: Option<(String, bool)>,
+    share: Option<String>,
 ) {
     if clear {
         app.calls.link_input.clear();
@@ -374,6 +415,15 @@ fn finish_link_join_dialog(
         app.calls.link_error = None;
         app.calls.link_attempt.clear();
         app.join_call_link(&url, video);
+    }
+    if let Some(url) = share {
+        // Share hands the resolved link to the send picker;
+        // the join dialog closes, but the preview state stays,
+        // so closing the picker without sending returns to it.
+        app.calls.link_send_url = url;
+        app.calls.link_send_open = true;
+        app.calls.link_send_from_join = true;
+        app.calls.link_join_open = false;
     }
     if close {
         app.calls.link_join_open = false;
