@@ -202,24 +202,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "status privacy audience except share with story",
     },
     // The row (and its search hit) exists only where a tray
-    // backend exists (Linux ksni, Windows and macOS tray-icon),
-    // so the toggle can never look functional while doing nothing.
-    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
-    SettingEntry {
-        id: "notifications.tray",
-        tab: "Notifications",
-        title_en: "Keep in system tray",
-        keywords: "tray minimize close hide",
-    },
-    // Autostart exists on all three platforms (XDG entry,
-    // Run key, LaunchAgent), so this entry is not cfg-gated
-    // the way the tray entry above is.
-    SettingEntry {
-        id: "notifications.autostart",
-        tab: "Notifications",
-        title_en: "Start at login",
-        keywords: "autostart startup login launch boot",
-    },
     SettingEntry {
         id: "privacy.blocked",
         tab: "Privacy & Security",
@@ -460,6 +442,18 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         tab: "About",
         title_en: "Repository",
         keywords: "github source code",
+    },
+    SettingEntry {
+        id: "about.autostart",
+        tab: "About",
+        title_en: "Start at login",
+        keywords: "start at login autostart launch sign in",
+    },
+    SettingEntry {
+        id: "about.tray",
+        tab: "About",
+        title_en: "Keep whatNext in the system tray",
+        keywords: "system tray close hide quit residence",
     },
     SettingEntry {
         id: "about.status",
