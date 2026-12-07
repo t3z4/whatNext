@@ -1,5 +1,5 @@
 //! Chat profile screens: the standard WhatsApp info layout for
-//! contacts, groups and channels, plus an AI profile in the style
+//! contacts, groups, channels and communities, plus an AI profile in the style
 //! of Meta AI's. Opened from the conversation header (avatar or
 //! title) or the header menu; the surface is a panel docked to
 //! the right of the conversation (Telegram-style), and
@@ -19,6 +19,7 @@ use core::model::{Chat, ChatKind, Community};
 
 pub(crate) mod business;
 mod channel_dock;
+mod community;
 mod contact;
 mod disappearing;
 pub(crate) mod dock;
