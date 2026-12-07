@@ -187,28 +187,47 @@ impl App {
                 // treatment stays in the info panels,
                 // where native carries it.
                 // Membership and order follow the native
-                // menu (strict re-audit P1-9, the owner's
-                // screenshot): Contact info, Select
-                // messages, Mute notifications,
-                // Disappearing messages, Add to favorites,
-                // Clear chat, Delete chat.
-                // Select messages is the one member not
-                // drawn: this client has no message
-                // multi-select mode for it to enter, so
-                // the row is omitted instead of shown dead
-                // (the named gap is recorded in the
-                // re-audit fix report). Search is not a
-                // row: it is the header's own icon. Close
-                // chat, Send call link and New group call
-                // are not members of this menu in the
-                // reference and are gone.
-                row(
-                    ui,
-                    crate::icons::Icon::Info,
-                    &crate::i18n::t("conversation.contact_info"),
-                    "profile",
-                );
+                // menu (REPORT section 2.13, S8/S9):
+                // Add to contacts, Contact info, Mute
+                // notifications, Disappearing messages,
+                // Add to favorites, Report, Block, Clear
+                // chat, Delete chat. The native rows this
+                // menu does NOT carry, and why:
+                // - Select messages: no message
+                // multi-select mode exists yet (RIF-169
+                // follows separately), so the row is
+                // omitted instead of shown dead.
+                // - Search: the header's own icon opens
+                // the same search panel, so no second
+                // row duplicates it.
+                // - Chat theme, Add to list: no such
+                // feature exists in this client yet, so
+                // there is nothing real to open.
+                // - Export chat: removed with the other
+                // composite actions (RIF-87).
+                // - Close chat, Send call link, New group
+                // call: native rows the owner's
+                // screenshot reference (strict re-audit
+                // P1-9, as this menu's earlier comment
+                // cited it) excludes, so they stay out
+                // per the owner (see RIF-161).
+                // - Mute stays one row parking the
+                // duration dialog: the durations are the
+                // native set, and this menu has no
+                // submenu infrastructure yet.
+                // A group reads Group info for its first
+                // row; a DM reads Contact info. Report
+                // and Block are DM-only, like the info
+                // dock's own rows: the report flow and
+                // the block command are both scoped to
+                // contacts there.
                 if is_channel {
+                    row(
+                        ui,
+                        crate::icons::Icon::Info,
+                        &crate::i18n::t("conversation.contact_info"),
+                        "profile",
+                    );
                     let muted = channel_meta.as_ref().is_some_and(|m| m.muted);
                     if muted {
                         row(
@@ -225,34 +244,8 @@ impl App {
                             "channelmute",
                         );
                     }
-                } else if chat.muted {
-                    row(
-                        ui,
-                        crate::icons::Icon::Bell,
-                        &crate::i18n::t("conversation.unmute_notifications"),
-                        "mute",
-                    );
                 } else {
-                    row(
-                        ui,
-                        crate::icons::Icon::BellOff,
-                        &crate::i18n::t("conversation.mute_notifications"),
-                        "mute",
-                    );
-                }
-                if !is_channel {
-                    row(
-                        ui,
-                        crate::icons::Icon::Timer,
-                        &crate::i18n::t("profile.disappearing"),
-                        "disappearing",
-                    );
-                    let fav_label = if chat.favorite {
-                        crate::i18n::t("conversation.remove_from_favorites")
-                    } else {
-                        crate::i18n::t("conversation.add_to_favorites")
-                    };
-                    row(ui, crate::icons::Icon::Heart, &fav_label, "favorite");
+                    self.header_menu_chat_rows(ui, t, &chat, &mut row);
                 }
                 // The destructive rows are neutral here
                 // too (see the row note above): Clear
@@ -278,18 +271,7 @@ impl App {
                         );
                     }
                 } else {
-                    row(
-                        ui,
-                        crate::icons::Icon::RemoveCircleOutline,
-                        &crate::i18n::t("chat.clear_title"),
-                        "clear",
-                    );
-                    row(
-                        ui,
-                        crate::icons::Icon::Delete,
-                        &crate::i18n::t("chat.delete_title"),
-                        "delete",
-                    );
+                    self.header_menu_report_rows(ui, t, &chat, &mut row);
                 }
             },
         );
@@ -301,6 +283,18 @@ impl App {
                 } else {
                     self.open_profile_dock();
                 }
+                close = true;
+            }
+            Some("addcontact") => {
+                self.open_add_contact(&chat);
+                close = true;
+            }
+            Some("report") => {
+                self.report_chat(chat.id);
+                close = true;
+            }
+            Some("block") => {
+                self.toggle_block_contact(chat.id);
                 close = true;
             }
             Some("channelmute") => {
@@ -373,6 +367,169 @@ impl App {
         }
     }
 
+
+    /// The header menu's rows for a DM or group chat, in
+    /// native order: Add to contacts (an unsaved DM only),
+    /// Contact info (Group info for a group), Mute,
+    /// Disappearing, Add to favorites. The `row` closure
+    /// is the menu's shared row painter from
+    /// draw_header_menu; a click records its action key
+    /// there. Channels carry their own rows in
+    /// draw_header_menu.
+    fn header_menu_chat_rows(
+        &self,
+        ui: &mut egui::Ui,
+        t: Tokens,
+        chat: &core::model::Chat,
+        row: &mut dyn FnMut(&mut egui::Ui, crate::icons::Icon, &str, &'static str),
+    ) {
+        if chat.kind == core::model::ChatKind::Dm && !self.dm_peer_is_saved(chat.id) {
+            row(
+                ui,
+                crate::icons::Icon::PersonAdd,
+                &crate::i18n::t("contact.add"),
+                "addcontact",
+            );
+        }
+        row(
+            ui,
+            crate::icons::Icon::Info,
+            &crate::i18n::t(if chat.kind == core::model::ChatKind::Group {
+                "profile.group_info"
+            } else {
+                "conversation.contact_info"
+            }),
+            "profile",
+        );
+        if chat.muted {
+            row(
+                ui,
+                crate::icons::Icon::Bell,
+                &crate::i18n::t("conversation.unmute_notifications"),
+                "mute",
+            );
+        } else {
+            row(
+                ui,
+                crate::icons::Icon::BellOff,
+                &crate::i18n::t("conversation.mute_notifications"),
+                "mute",
+            );
+        }
+        row(
+            ui,
+            crate::icons::Icon::Timer,
+            &crate::i18n::t("profile.disappearing"),
+            "disappearing",
+        );
+        let fav_label = if chat.favorite {
+            crate::i18n::t("conversation.remove_from_favorites")
+        } else {
+            crate::i18n::t("conversation.add_to_favorites")
+        };
+        row(ui, crate::icons::Icon::Heart, &fav_label, "favorite");
+    }
+
+    /// The header menu's closing rows for a DM or group
+    /// chat: the native separator, then Report and Block
+    /// for DMs, then Clear and Delete. Channels close with
+    /// unfollow instead, in draw_header_menu.
+    fn header_menu_report_rows(
+        &self,
+        ui: &mut egui::Ui,
+        t: Tokens,
+        chat: &core::model::Chat,
+        row: &mut dyn FnMut(&mut egui::Ui, crate::icons::Icon, &str, &'static str),
+    ) {
+        if chat.kind == core::model::ChatKind::Dm {
+            // The separator above the Report group, where
+            // the native menu breaks before Report, Block,
+            // Clear and Delete (REPORT 2.13).
+            ui.add_space(SP_HALF);
+            let (r, _) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), 1.0),
+                Sense::hover(),
+            );
+            ui.painter().hline(
+                r.x_range(),
+                r.center().y,
+                egui::Stroke::new(1.0_f32, rgb(t.border)),
+            );
+            ui.add_space(SP_HALF);
+            row(
+                ui,
+                crate::icons::Icon::Shield,
+                &crate::i18n::t("menu.report"),
+                "report",
+            );
+            let block_label = if self.session.blocked_chats.contains(&chat.id) {
+                crate::i18n::t("common.unblock")
+            } else {
+                crate::i18n::t("conversation.safety_block")
+            };
+            row(ui, crate::icons::Icon::Cancel, &block_label, "block");
+        }
+        row(
+            ui,
+            crate::icons::Icon::RemoveCircleOutline,
+            &crate::i18n::t("chat.clear_menu"),
+            "clear",
+        );
+        row(
+            ui,
+            crate::icons::Icon::Delete,
+            &crate::i18n::t("chat.delete_menu"),
+            "delete",
+        );
+    }
+
+    /// Whether this DM's peer is already a saved contact:
+    /// the same read the unknown-business safety card makes
+    /// (the JID itself, or its canonical form through the
+    /// saved-contact forms). A saved peer never shows the
+    /// menu's Add to contacts row, like native.
+    fn dm_peer_is_saved(&self, chat_id: u64) -> bool {
+        let Some(jid) = self.live_jid(chat_id) else {
+            return false;
+        };
+        let Some(session) = &self.session.live else {
+            return false;
+        };
+        session.saved_contacts.contains_key(&jid)
+            || session
+                .saved_contact_forms
+                .get(&jid)
+                .is_some_and(|c| session.saved_contacts.contains_key(c))
+    }
+
+    /// Opens the new-contact form prefilled for this DM's
+    /// peer: the same entry the info dock's Add circle and
+    /// the contact card's Add row use. The number is the
+    /// peer's phone form from its JID, empty in demo mode
+    /// where no JID exists; nothing is saved until the
+    /// form's own Save action runs. The form state is
+    /// reset clean, like the dock's entry: a lookup or
+    /// save still in flight from the form's previous use
+    /// is keyed on those markers, and its late outcome
+    /// would otherwise act on this form.
+    fn open_add_contact(&mut self, chat: &core::model::Chat) {
+        let number = self
+            .live_jid(chat.id)
+            .map(|jid| self.contact_phone_form(&jid))
+            .unwrap_or_default();
+        self.panels.new_chat.first_name = chat.title.clone();
+        self.panels.new_chat.last_name = String::new();
+        self.panels.new_chat.phone = number;
+        self.panels.new_chat.form_dirty = false;
+        self.panels.new_chat.save_error = None;
+        self.panels.new_chat.error = None;
+        self.panels.new_chat.not_found = None;
+        self.panels.new_chat.checking = None;
+        self.panels.new_chat.saving = None;
+        self.panels.new_chat.username_checking = None;
+        self.panels.new_chat.open = true;
+        self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
+    }
 
     pub(crate) fn draw_conversation(&mut self, root: &mut egui::Ui) {
         // The header badges from the same verified book as
