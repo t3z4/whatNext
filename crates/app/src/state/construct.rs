@@ -127,6 +127,7 @@ impl App {
                         .then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
                 },
                 error_copied_at: None,
+                bug_log: crate::bug_center::BugLog::default(),
                 crash_report: core::crash::unseen_report(&backend::data_dir().join("crashes")),
                 crash_details_open: false,
                 crash_copied: false,

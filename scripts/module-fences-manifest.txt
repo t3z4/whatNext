@@ -546,6 +546,7 @@ statefield SettingsState zoom_percent
 statefield ShellState account_menu_open
 statefield ShellState account_menu_open_frame
 statefield ShellState anim
+statefield ShellState bug_log
 statefield ShellState clear_keep_starred
 statefield ShellState conversation_open
 statefield ShellState crash_copied

@@ -141,6 +141,7 @@ pub enum Icon {
     MetaAi,
     Verified,
     Update,
+    BugReport,
 }
 
 /// The icon size grid (design standard, icon discipline):
@@ -286,6 +287,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::MetaAi => '\u{e65f}',              // auto_awesome (WDS in draw)
         Icon::Verified => '\u{ef76}',            // verified (WDS in draw)
         Icon::Update => '\u{e923}',              // update
+        Icon::BugReport => '\u{e868}',           // bug_report
     }
 }
 

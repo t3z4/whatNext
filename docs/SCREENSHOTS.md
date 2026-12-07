@@ -90,7 +90,7 @@ flags, surface flags, and treatment-sweep modifiers, and one
 `[[scenario]]` entry per named capture, grouped by surface: chatlist,
 conversation, panels, profile, calls, settings, connect. At the
 catalog's landing the parser accepts 64 flags and the catalog carries
-85 scenarios.
+86 scenarios.
 
 The catalog cannot drift silently:
 

@@ -187,6 +187,19 @@ impl App {
                 root.ctx().request_repaint_after(remaining);
             }
         }
+        // The bug center's log: every standing Error notice
+        // is recorded once (deduped by its creation instant),
+        // and the pending crash report from a previous run is
+        // read off disk once, so both survive the banner's own
+        // TTL instead of vanishing with it. Only the notice's
+        // text, kind and creation instant are read here.
+        let standing = self.shell.notice.clone();
+        if let Some(notice) = &standing {
+            if notice.kind == NoticeKind::Error {
+                self.shell.bug_log.log_error(notice);
+            }
+        }
+        self.shell.bug_log.load_crash_once();
         // One geometry for the whole notice system: a
         // popup-frame card spanning the banner column (the full
         // window on the main screens) with the usual 12.0

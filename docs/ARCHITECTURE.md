@@ -240,6 +240,19 @@ into a banner). Free-form strings remain only where they cross
 the backend event boundary, whose ~70-variant protocol event
 surface is the next typing target.
 
+The bug center (`app::bug_center`, `Screen::BugCenter`) is where
+user-facing errors are collected instead of vanishing with their
+banner: the banner pass records every Error notice once, keyed by
+its creation instant, into a session log capped at 50 entries, and
+the rail's bug entry opens the list in the left panel. Each entry
+shows the message, the local time, the area and the likely cause,
+both classified from the message text, and offers Copy details and
+Report on GitHub through the shared auditable report
+(`core::error_report`), which opens a prefilled issue URL and sends
+nothing by itself. The pending crash report from a previous run is
+listed there too, read once off disk; dismissing it records the
+dismissal so it does not return.
+
 ## Local persistence
 
 JSON state files (settings, feature settings, credentials)
