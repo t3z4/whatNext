@@ -774,11 +774,13 @@ pub(super) fn confirming_the_parked_clear_chat_sends_the_command() {
     other.id = "g2".to_owned();
     let mid2 = open_message(&mut app, &tx, &ctx, other);
     let chat_id = jid_id(GROUP_JID);
+    // Opening the group conversation fetches its member
+    // list: drain that setup command, so the parking
+    // assertion below reads only what parking itself sends.
+    let _ = sent_commands(&cmd_rx);
     // The menu rows' effect, exactly: park the confirmation.
-    app.shell.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
-        chat_id,
-        name: "Alice group".to_owned(),
-    });
+    app.shell.ui_confirm =
+        Some(crate::state::UiConfirm::ClearChat { chat_id, name: "Alice group".to_owned() });
     assert!(cmd_rx.try_recv().is_err(), "parking the confirmation sends nothing");
     app.shell.clear_keep_starred = true;
     app.execute_ui_confirm(&ctx);
@@ -814,10 +816,8 @@ pub(super) fn confirming_the_parked_delete_chat_sends_the_command() {
     let _mid = open_message(&mut app, &tx, &ctx, alice_group_message());
     let chat_id = jid_id(GROUP_JID);
     assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id));
-    app.shell.ui_confirm = Some(crate::state::UiConfirm::DeleteChat {
-        chat_id,
-        name: "Alice group".to_owned(),
-    });
+    app.shell.ui_confirm =
+        Some(crate::state::UiConfirm::DeleteChat { chat_id, name: "Alice group".to_owned() });
     assert!(cmd_rx.try_recv().is_err(), "parking the confirmation sends nothing");
     app.execute_ui_confirm(&ctx);
     let sent = sent_commands(&cmd_rx);
