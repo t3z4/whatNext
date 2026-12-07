@@ -232,7 +232,7 @@ pub(crate) fn status_audience_row(
         Pos2::new(text_left, label_dy),
         Align2::LEFT_CENTER,
         label,
-        crate::theme::regular(tokens::TEXT_BODY),
+        FontId::proportional(tokens::TEXT_BODY),
         rgb(t.text_primary),
     );
     let mut action = AudienceRowAction::None;
@@ -1475,7 +1475,7 @@ impl App {
                 "privacy.status_close_friends",
                 crate::icons::Icon::Heart,
                 false,
-                Some(rgb(tokens::status::CLOSE_FRIENDS_PURPLE)),
+                Some(tokens::status::CLOSE_FRIENDS_PURPLE)),
                 Some(crate::i18n::t("privacy.status_close_friends_include")),
             ),
         ] {
