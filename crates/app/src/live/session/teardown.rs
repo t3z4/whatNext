@@ -18,3 +18,22 @@ pub(super) fn clear_status_mirror(app: &mut crate::state::App) {
     app.panels.updates.status_viewers.clear();
     app.panels.updates.viewer = None;
 }
+
+/// Removes the ended session's local archive so a later
+/// session can never read it (RIF-245): the archive file and
+/// its SQLCipher sidecars go, the in-memory blocked set goes
+/// with it (it would otherwise migrate into the next
+/// session's fresh archive at start), and the stale reopen
+/// coordinates go too. Best effort throughout: a file that is
+/// already gone is success, and any other failure is left for
+/// the next logout to retry rather than failing the teardown.
+/// Only a real session owns an archive: a fake session never
+/// linked a real account, so the caller gates on that.
+pub(super) fn clear_ended_session_store(app: &mut crate::state::App) {
+    let data_dir = backend::data_dir();
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(data_dir.join(format!("archive.db{suffix}")));
+    }
+    app.session.blocked_chats.clear();
+    app.session.archive_reopen = None;
+}
