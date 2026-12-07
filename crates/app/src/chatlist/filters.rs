@@ -268,11 +268,10 @@ fn lists_emoji_pick(t: Tokens, anchor: &egui::Response) -> Option<String> {
                     for (emoji, _) in group.emoji {
                         let cell = ui.add(
                             egui::Button::new(
-                                egui::RichText::new(*emoji)
-                                    .size(tokens::chatlist::EMOJI_SIZE),
+                                egui::RichText::new(*emoji).size(tokens::chatlist::EMOJI_SIZE),
                             )
-                                .frame(false)
-                                .min_size(egui::Vec2::splat(33.0)),
+                            .frame(false)
+                            .min_size(egui::Vec2::splat(33.0)),
                         );
                         if cell.clicked() {
                             picked = Some((*emoji).to_owned());

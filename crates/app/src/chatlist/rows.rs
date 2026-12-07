@@ -653,8 +653,8 @@ pub(crate) fn chat_row(
                     crate::theme::semibold(tokens::TEXT_BODY2),
                     rgb(t.accent),
                 )
-                    .size()
-                    .x
+                .size()
+                .x
             });
             painter.text(
                 Pos2::new(text_left, line_y),

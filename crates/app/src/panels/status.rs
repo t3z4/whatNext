@@ -2890,11 +2890,7 @@ impl App {
                     ui.set_opacity(p);
                 }
                 let painter = ui.painter().clone();
-                painter.rect_filled(
-                    screen,
-                    0.0,
-                    tokens::status::stage_scrim(p),
-                );
+                painter.rect_filled(screen, 0.0, tokens::status::stage_scrim(p));
                 // Progress segments: one per status in the
                 // run. Played segments read full, the shown
                 // segment fills with the timer's elapsed

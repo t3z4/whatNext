@@ -416,11 +416,9 @@ impl App {
                 }
                 slot.add(
                     egui::Label::new(
-                        RichText::new(status_text)
-                            .size(tokens::TEXT_LABEL)
-                            .color(rgb(color)),
+                        RichText::new(status_text).size(tokens::TEXT_LABEL).color(rgb(color)),
                     )
-                        .wrap_mode(egui::TextWrapMode::Truncate),
+                    .wrap_mode(egui::TextWrapMode::Truncate),
                 );
             }
             return;
@@ -504,9 +502,7 @@ impl App {
             Slot::Unavailable(label) => {
                 slot.add_space(96.0);
                 slot.label(
-                    RichText::new(label)
-                        .size(tokens::TEXT_LABEL)
-                        .color(rgb(t.text_secondary)),
+                    RichText::new(label).size(tokens::TEXT_LABEL).color(rgb(t.text_secondary)),
                 );
             }
             Slot::Demo => {
@@ -713,10 +709,8 @@ impl App {
         ui: &mut egui::Ui,
         country: &'static crate::countries::Country,
     ) -> bool {
-        let (rect, resp) = ui.allocate_exact_size(
-            Vec2::new(FIELD_W, crate::tokens::connect::FIELD_H),
-            Sense::click(),
-        );
+        let (rect, resp) =
+            ui.allocate_exact_size(Vec2::new(FIELD_W, tokens::connect::FIELD_H), Sense::click());
         // The picker anchors to this rect (see
         // draw_country_picker), so it is remembered each frame.
         self.session.country_anchor = Some(rect);
@@ -782,10 +776,8 @@ impl App {
         ui: &mut egui::Ui,
         country: &'static crate::countries::Country,
     ) -> bool {
-        let (rect, _) = ui.allocate_exact_size(
-            Vec2::new(FIELD_W, crate::tokens::connect::FIELD_H),
-            Sense::hover(),
-        );
+        let (rect, _) =
+            ui.allocate_exact_size(Vec2::new(FIELD_W, tokens::connect::FIELD_H), Sense::hover());
         let painter = ui.painter();
         painter.rect_filled(
             rect,

@@ -11,7 +11,7 @@ use eframe::egui::{self};
 ///
 /// The palette itself lives in `crate::tokens::viewer` and is
 /// re-exported here so existing import paths keep working.
-pub(crate) use crate::tokens::viewer::{VIEWER_TEXT, VIEWER_TEXT_SECONDARY, viewer_backdrop};
+pub(crate) use crate::tokens::viewer::{viewer_backdrop, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 
 /// One icon button on the viewer's dark stage: a circular
 /// hover wash in the stage's own palette (the theme tokens do

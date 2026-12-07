@@ -62,11 +62,10 @@ fn channel_emoji_pick(t: Tokens, anchor: &egui::Response, ctx: &egui::Context) -
                     for (emoji, _) in group.emoji {
                         let cell = ui.add(
                             egui::Button::new(
-                                egui::RichText::new(*emoji)
-                                    .size(tokens::channels::EMOJI_SIZE),
+                                egui::RichText::new(*emoji).size(tokens::channels::EMOJI_SIZE),
                             )
-                                .frame(false)
-                                .min_size(Vec2::splat(33.0)),
+                            .frame(false)
+                            .min_size(Vec2::splat(33.0)),
                         );
                         if cell.clicked() {
                             picked = Some((*emoji).to_owned());
@@ -1109,9 +1108,7 @@ impl App {
                 if let Some(error) = self.panels.channel_create_error.clone() {
                     ui.add_space(SP_3);
                     ui.label(
-                        RichText::new(error.clone())
-                            .size(tokens::TEXT_LABEL)
-                            .color(rgb(t.danger)),
+                        RichText::new(error.clone()).size(tokens::TEXT_LABEL).color(rgb(t.danger)),
                     );
                     if self.panels.channel_create_error_reportable {
                         self.draw_error_actions(ui, &error, None, "channels: create channel");
@@ -1536,9 +1533,7 @@ impl crate::state::App {
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.label(
-                        RichText::new(text)
-                            .size(tokens::TEXT_LABEL)
-                            .color(rgb(t.text_secondary)),
+                        RichText::new(text).size(tokens::TEXT_LABEL).color(rgb(t.text_secondary)),
                     );
                     if guest {
                         ui.add_space(SP_3);
