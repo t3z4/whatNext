@@ -4,6 +4,13 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [0.4.2] - 2026-12-07
+
+### Fixed
+
+- Help and About open as sub-pages inside Settings
+- Setting an app lock opens the native popup with code entry, reveal, and mismatch checks
+
 ## [0.4.1] - 2026-12-07
 
 ### Fixed
