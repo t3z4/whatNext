@@ -272,11 +272,8 @@ impl App {
                         label_font.clone(),
                         rgb(t.text_primary),
                     );
-                    let col_w = text_galley
-                        .size()
-                        .x
-                        .max(media_galley.size().x)
-                        .max(tokens::status::OVAL_W);
+                    let col_w =
+                        text_galley.size().x.max(media_galley.size().x).max(tokens::status::OVAL_W);
                     let label_h = text_galley.size().y.max(media_galley.size().y);
                     let total_w = col_w * 2.0 + tokens::status::OVAL_GAP;
                     let row_h = tokens::status::OVAL_H + SP_1 + label_h;
@@ -798,7 +795,8 @@ impl App {
         let mut action = FeedRowAction::None;
         resp.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
-            let icon = if row.muted { crate::icons::Icon::Bell } else { crate::icons::Icon::BellOff };
+            let icon =
+                if row.muted { crate::icons::Icon::Bell } else { crate::icons::Icon::BellOff };
             if crate::widgets::menu_item_icon(ui, t, Some(icon), &label, None).clicked() {
                 action = FeedRowAction::ToggleMute;
                 ui.close();
@@ -1137,7 +1135,8 @@ impl App {
         let mut action = FeedRowAction::None;
         lrow.response.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
-            let icon = if row.muted { crate::icons::Icon::Bell } else { crate::icons::Icon::BellOff };
+            let icon =
+                if row.muted { crate::icons::Icon::Bell } else { crate::icons::Icon::BellOff };
             if crate::widgets::menu_item_icon(ui, t, Some(icon), &label, None).clicked() {
                 action = FeedRowAction::ToggleMute;
                 ui.close();
@@ -4341,10 +4340,7 @@ mod tests {
             !texts.iter().any(|x| x == "Privacy"),
             "no Privacy pill on the My Status row: {texts:?}"
         );
-        assert!(
-            texts.iter().any(|x| x == "Text status"),
-            "text status oval action: {texts:?}"
-        );
+        assert!(texts.iter().any(|x| x == "Text status"), "text status oval action: {texts:?}");
         assert!(
             texts.iter().any(|x| x == "Photos and videos"),
             "photo and video oval action: {texts:?}"
