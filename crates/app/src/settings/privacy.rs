@@ -637,12 +637,9 @@ impl App {
                 ui.add_space(SP_1);
                 let excluded = self.panels.updates.status_privacy_list.len();
                 for (i, (value, key, icon, check_badge, glyph, subline)) in
-                    crate::updates::status_audience_rows(
-                        excluded,
-                        self.status_audience_label(),
-                    )
-                    .into_iter()
-                    .enumerate()
+                    crate::updates::status_audience_rows(excluded, self.status_audience_label())
+                        .into_iter()
+                        .enumerate()
                 {
                     if i > 0 {
                         divider_inset(ui, t, 34.0);

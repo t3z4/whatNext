@@ -323,11 +323,7 @@ pub(crate) fn status_audience_rows(
             crate::icons::Icon::PersonRemove,
             false,
             None,
-            Some(crate::i18n::tf(
-                "privacy.status_excluded_short",
-                "count",
-                &excluded.to_string(),
-            )),
+            Some(crate::i18n::tf("privacy.status_excluded_short", "count", &excluded.to_string())),
         ),
         (
             "share_with",
