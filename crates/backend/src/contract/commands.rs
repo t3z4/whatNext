@@ -266,6 +266,9 @@ pub enum BackendCommand {
     FetchChannelHistory {
         /// Channel JID.
         jid: String,
+        /// Channel display name, used as the sender label for posts
+        /// without an admin profile (RIF-243).
+        channel_name: String,
         /// Page size.
         count: u32,
         /// Server ID to page before; `None` for the newest page.

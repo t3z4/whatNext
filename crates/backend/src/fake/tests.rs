@@ -999,6 +999,7 @@ fn channel_history_pages_by_server_id() {
         ch.commands
             .send(BackendCommand::FetchChannelHistory {
                 jid: FAKE_CHANNEL_JID.to_owned(),
+                channel_name: "City News".to_owned(),
                 count: 2,
                 before,
             })
@@ -1076,6 +1077,7 @@ fn channel_reaction_and_poll_vote_land_in_the_record() {
     ch.commands
         .send(BackendCommand::FetchChannelHistory {
             jid: FAKE_CHANNEL_JID.to_owned(),
+            channel_name: "City News".to_owned(),
             count: 30,
             before: None,
         })
