@@ -312,12 +312,8 @@ impl App {
     /// the dialog. No frame yet means no photo: the button is
     /// only enabled once the preview is live.
     pub(crate) fn take_camera_photo(&mut self, ctx: &egui::Context) {
-        let Some((rgba, width, height)) = self
-            .conversation
-            .composer
-            .camera_capture
-            .as_ref()
-            .and_then(|c| c.last_frame.clone())
+        let Some((rgba, width, height)) =
+            self.conversation.composer.camera_capture.as_ref().and_then(|c| c.last_frame.clone())
         else {
             return;
         };
@@ -1545,8 +1541,8 @@ mod tests {
         let white = yuyv_to_rgba(&[235, 128, 235, 128, 235, 128, 235, 128], 2, 2)
             .expect("a 2x2 frame converts");
         assert_eq!(white, vec![255, 255, 255, 255].repeat(4));
-        let red = yuyv_to_rgba(&[81, 90, 81, 240, 81, 90, 81, 240], 2, 2)
-            .expect("a 2x2 frame converts");
+        let red =
+            yuyv_to_rgba(&[81, 90, 81, 240, 81, 90, 81, 240], 2, 2).expect("a 2x2 frame converts");
         assert!(red[0] > 200 && red[1] < 10 && red[2] < 10, "red pixel: {:?}", &red[0..4]);
     }
 

@@ -1286,6 +1286,72 @@ MenuChoice::ListPick { .. } => {
         }
     }
 
+    /// The attach menu's rows in native order (frag-a2 §24):
+    /// disc icon, disc colour, label key, and whether a channel
+    /// offers the row. The loop in draw_rich_menu paints them
+    /// and dispatches on the icon; the order here is the order
+    /// on screen.
+    const ATTACH_ROWS: [(crate::icons::Icon, core::theme::Rgb, &str, bool); 8] = [
+        (
+            crate::icons::Icon::Document,
+            crate::tokens::attach::DOCUMENT_DISC,
+            "attach.document",
+            true,
+        ),
+        (
+            crate::icons::Icon::Image,
+            crate::tokens::attach::PHOTOS_DISC,
+            "attach.photo_video",
+            true,
+        ),
+        (
+            crate::icons::Icon::PhotoCamera,
+            crate::tokens::attach::CAMERA_DISC,
+            "attach.camera",
+            true,
+        ),
+        (
+            crate::icons::Icon::Headphones,
+            crate::tokens::attach::AUDIO_DISC,
+            "attach.audio",
+            true,
+        ),
+        (
+            crate::icons::Icon::Person,
+            crate::tokens::attach::CONTACT_DISC,
+            "attach.contact",
+            false,
+        ),
+        (crate::icons::Icon::Poll, crate::tokens::attach::POLL_DISC, "attach.poll", true),
+        (
+            crate::icons::Icon::CalendarMonth,
+            crate::tokens::attach::EVENT_DISC,
+            "attach.event",
+            false,
+        ),
+        (
+            crate::icons::Icon::LocationOn,
+            crate::tokens::attach::LOCATION_DISC,
+            "attach.location",
+            false,
+        ),
+    ];
+
+    /// One attach menu row: a white glyph on its coloured disc
+    /// (RIF-195). Returns true when the row is picked; the
+    /// caller runs the row's action. A helper rather than a
+    /// repeated six-line widget call, so draw_rich_menu stays
+    /// inside its legacy ceiling.
+    fn attach_menu_row(
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        icon: crate::icons::Icon,
+        disc: core::theme::Rgb,
+        key: &str,
+    ) -> bool {
+        crate::widgets::menu_item_icon_disc(ui, t, icon, disc, &crate::i18n::t(key)).clicked()
+    }
+
     pub(crate) fn draw_rich_menu(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
         let Some(menu_p) = crate::anim::popup_phase(
@@ -1349,8 +1415,7 @@ MenuChoice::ListPick { .. } => {
         // (10 top + 10 bottom, theme::popup_frame).
         let row_count: f32 = if in_channel { 5.0 } else { 8.0 };
         let menu_h = row_count * crate::widgets::MENU_ROW_H + 20.0;
-        let left =
-            crate::state::composer_left(screen, self.shell.single_pane, self.shell.portrait);
+        let left = crate::state::composer_left(screen, self.shell.single_pane, self.shell.portrait);
         let anchor = egui::Pos2::new(
             left,
             screen.bottom() - crate::tokens::attach::MENU_BOTTOM_GAP - menu_h,
@@ -1365,133 +1430,66 @@ MenuChoice::ListPick { .. } => {
             anchor,
             crate::widgets::MenuDismiss::None,
             |ui| {
-                if crate::widgets::menu_item_icon_disc(
-                    ui,
-                    t,
-                    crate::icons::Icon::Document,
-                    crate::tokens::attach::DOCUMENT_DISC,
-                    &crate::i18n::t("attach.document"),
-                )
-                .clicked()
-                {
-                    self.pick_document(ctx);
-                    close = true;
-                }
-                if crate::widgets::menu_item_icon_disc(
-                    ui,
-                    t,
-                    crate::icons::Icon::Image,
-                    crate::tokens::attach::PHOTOS_DISC,
-                    &crate::i18n::t("attach.photo_video"),
-                )
-                .clicked()
-                {
-                    self.pick_photos(ctx);
-                    close = true;
-                }
-                if crate::widgets::menu_item_icon_disc(
-                    ui,
-                    t,
-                    crate::icons::Icon::PhotoCamera,
-                    crate::tokens::attach::CAMERA_DISC,
-                    &crate::i18n::t("attach.camera"),
-                )
-                .clicked()
-                {
-                    self.open_camera_capture(ctx);
-                    close = true;
-                }
-                if crate::widgets::menu_item_icon_disc(
-                    ui,
-                    t,
-                    crate::icons::Icon::Headphones,
-                    crate::tokens::attach::AUDIO_DISC,
-                    &crate::i18n::t("attach.audio"),
-                )
-                .clicked()
-                {
-                    self.pick_audio(ctx);
-                    close = true;
-                }
-                if !in_channel
-                    && crate::widgets::menu_item_icon_disc(
-                        ui,
-                        t,
-                        crate::icons::Icon::Person,
-                        crate::tokens::attach::CONTACT_DISC,
-                        &crate::i18n::t("attach.contact"),
-                    )
-                    .clicked()
-                {
-                    self.panels.contact_picker_open = true;
-                    close = true;
-                }
-                if crate::widgets::menu_item_icon_disc(
-                    ui,
-                    t,
-                    crate::icons::Icon::Poll,
-                    crate::tokens::attach::POLL_DISC,
-                    &crate::i18n::t("attach.poll"),
-                )
-                .clicked()
-                {
-                    if in_channel {
-                        // A channel poll posts through
-                        // the channel contract, with
-                        // its own composer.
-                        self.panels.channel_poll_for = Some(self.chatlist.selected_chat);
-                        self.panels.channel_poll_question.clear();
-                        self.panels.channel_poll_options = vec![String::new(), String::new()];
-                        self.panels.channel_poll_multiple = false;
-                    } else {
-                        self.conversation.composer.poll_draft = Some(super::poll::new_poll_draft());
+                for (icon, disc, key, in_channel_row) in Self::ATTACH_ROWS {
+                    if in_channel && !in_channel_row {
+                        continue;
                     }
-                    close = true;
-                }
-                if !in_channel
-                    && crate::widgets::menu_item_icon_disc(
-                        ui,
-                        t,
-                        crate::icons::Icon::CalendarMonth,
-                        crate::tokens::attach::EVENT_DISC,
-                        &crate::i18n::t("attach.event"),
-                    )
-                    .clicked()
-                {
-                    // Events live in DM and group chats;
-                    // channels have no library event
-                    // support, so the item is not offered
-                    // there (no dead controls).
-                    self.conversation.composer.event_draft = Some(crate::state::EventDraft {
-                        date: crate::state::today_string(),
-                        start_time: "19:00".to_owned(),
-                        ..Default::default()
-                    });
-                    close = true;
-                }
-                if !in_channel
-                    && crate::widgets::menu_item_icon_disc(
-                        ui,
-                        t,
-                        crate::icons::Icon::LocationOn,
-                        crate::tokens::attach::LOCATION_DISC,
-                        &crate::i18n::t("attach.location"),
-                    )
-                    .clicked()
-                {
-                    // The draft opens empty: the
-                    // fields carry grey example hints,
-                    // and a send with real numbers the
-                    // user typed is the only way the
-                    // dialog dispatches. A prefilled
-                    // coordinate pair would send a place
-                    // the user never chose.
-                    self.conversation.composer.location_draft = Some(crate::state::LocationDraft {
-                        name: String::new(),
-                        latitude: String::new(),
-                        longitude: String::new(),
-                    });
-                    close = true;
+                    if Self::attach_menu_row(ui, t, icon, disc, key) {
+                        match icon {
+                            crate::icons::Icon::Document => self.pick_document(ctx),
+                            crate::icons::Icon::Image => self.pick_photos(ctx),
+                            crate::icons::Icon::PhotoCamera => self.open_camera_capture(ctx),
+                            crate::icons::Icon::Headphones => self.pick_audio(ctx),
+                            crate::icons::Icon::Person => {
+                                self.panels.contact_picker_open = true;
+                            }
+                            crate::icons::Icon::Poll => {
+                                if in_channel {
+                                    // A channel poll posts through
+                                    // the channel contract, with
+                                    // its own composer.
+                                    self.panels.channel_poll_for =
+                                        Some(self.chatlist.selected_chat);
+                                    self.panels.channel_poll_question.clear();
+                                    self.panels.channel_poll_options =
+                                        vec![String::new(), String::new()];
+                                    self.panels.channel_poll_multiple = false;
+                                } else {
+                                    self.conversation.composer.poll_draft =
+                                        Some(super::poll::new_poll_draft());
+                                }
+                            }
+                            crate::icons::Icon::CalendarMonth => {
+                                // Events live in DM and group chats;
+                                // channels have no library event
+                                // support, so the item is not offered
+                                // there (no dead controls).
+                                self.conversation.composer.event_draft =
+                                    Some(crate::state::EventDraft {
+                                        date: crate::state::today_string(),
+                                        start_time: "19:00".to_owned(),
+                                        ..Default::default()
+                                    });
+                            }
+                            crate::icons::Icon::LocationOn => {
+                                // The draft opens empty: the
+                                // fields carry grey example hints,
+                                // and a send with real numbers the
+                                // user typed is the only way the
+                                // dialog dispatches. A prefilled
+                                // coordinate pair would send a place
+                                // the user never chose.
+                                self.conversation.composer.location_draft =
+                                    Some(crate::state::LocationDraft {
+                                        name: String::new(),
+                                        latitude: String::new(),
+                                        longitude: String::new(),
+                                    });
+                            }
+                            _ => {}
+                        }
+                        close = true;
+                    }
                 }
             },
         );

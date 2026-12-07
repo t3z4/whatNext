@@ -935,8 +935,7 @@ impl App {
                             // No frame yet means no photo: the
                             // button stays disabled until the
                             // preview is live.
-                            let enabled =
-                                capture.ready && capture.last_frame.is_some();
+                            let enabled = capture.ready && capture.last_frame.is_some();
                             if crate::widgets::button_enabled(
                                 ui,
                                 t,
