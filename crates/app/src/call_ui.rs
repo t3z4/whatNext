@@ -2367,10 +2367,12 @@ impl App {
         let in_call: std::collections::HashSet<&str> =
             call.participants.iter().map(|p| p.jid.as_str()).collect();
         let mut rows: Vec<InviteCandidate> = Vec::new();
-        if call.group
-            && !call.link
-            && let Some(members) = self.panels.groups.live_members.get(&call.chat_id)
-        {
+        let group_members = if call.group && !call.link {
+            self.panels.groups.live_members.get(&call.chat_id)
+        } else {
+            None
+        };
+        if let Some(members) = group_members {
             for member in members {
                 if in_call.contains(member.address.as_str()) {
                     continue;
