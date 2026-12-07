@@ -793,6 +793,9 @@ pub(crate) fn catalog_body(
     let collections = state.collections.clone();
     let after = state.after.clone();
     let loading = state.loading;
+    let catalog_failed = state.failed.is_some();
+    let collections_failed = state.collections_failed.is_some();
+    let offers_next_page = state.offers_next_page();
     // QA hook (--product-detail): stage the first visible
     // product's detail open once the catalog has landed,
     // so the rig captures the detail page, not the list.
@@ -810,7 +813,7 @@ pub(crate) fn catalog_body(
     // ever landed; with products or collections on screen a
     // later page's failure must not hide them, and the
     // load-more row below is that page's retry.
-    let failed = (state.failed.is_some() || state.collections_failed.is_some())
+    let failed = (catalog_failed || collections_failed)
         && products.is_empty()
         && collections.as_ref().is_none_or(|c| c.is_empty());
     if failed {
@@ -822,7 +825,7 @@ pub(crate) fn catalog_body(
         // A surviving cursor still owes the load-more row
         // below: it is that page's retry in the failure
         // branch too.
-        if !state.offers_next_page() {
+        if !offers_next_page {
             return;
         }
     }
@@ -836,7 +839,7 @@ pub(crate) fn catalog_body(
         // An empty view with a surviving cursor still owes
         // the load-more row below: it is the only route to
         // the next page.
-        if !state.offers_next_page() {
+        if !offers_next_page {
             return;
         }
     }

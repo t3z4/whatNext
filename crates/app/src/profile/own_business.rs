@@ -116,7 +116,7 @@ fn field_of_tag(tag: u8) -> Option<OwnBusinessField> {
 /// Which field's inline editor is open, if any.
 fn editing_field(ui: &egui::Ui) -> Option<OwnBusinessField> {
     field_of_tag(
-        ui.data(|d| d.get_persisted::<u8>(egui::Id::unique("own_business_editing"))).unwrap_or(0),
+        ui.data_mut(|d| d.get_persisted::<u8>(egui::Id::unique("own_business_editing"))).unwrap_or(0),
     )
 }
 
@@ -145,7 +145,7 @@ fn take_focus_request(ui: &mut egui::Ui, field: OwnBusinessField) -> bool {
 /// Whether the category picker inside the categories
 /// editor is open.
 fn category_picker_open(ui: &egui::Ui) -> bool {
-    ui.data(|d| d.get_persisted::<bool>(egui::Id::unique("own_business_category_picker")))
+    ui.data_mut(|d| d.get_persisted::<bool>(egui::Id::unique("own_business_category_picker")))
         .unwrap_or(false)
 }
 
