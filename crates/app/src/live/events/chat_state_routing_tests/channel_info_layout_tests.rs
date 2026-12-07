@@ -940,14 +940,13 @@ pub(super) fn channel_info_dock_block_row_blocks_the_channel_on_click() {
 }
 
 
-/// The Updates feed row ellipsizes
-/// the status preview to the FULL row budget and then
-/// appends " · {count/age subtitle}" outside that
-/// budget, so the composed snippet paints past the
-/// row's right edge (row right - 8) in the 440-wide
-/// panel and the count/age tail is clipped off it.
+/// The Updates feed row's second line is the age alone
+/// (native: the subtitle is the time), so there is no
+/// preview + count composition to overflow the row: the
+/// long status body never paints in the row, no count
+/// suffix paints, and the age text ends inside the row.
 #[test]
-pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row() {
+pub(super) fn feed_row_second_line_is_the_age_alone_within_the_row() {
     const AUTHOR_JID: &str = "6286666666666@s.whatsapp.net";
     let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let body = "The quick brown fox jumps over the lazy dog. ".repeat(5);
@@ -1005,24 +1004,25 @@ pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row(
         "control: the author name ends at {:.1}, past the row's text edge (432)",
         author.right()
     );
-    // The composed snippet is the one painted text that
-    // carries the count subtitle ("3 updates").
-    let snippet = out
-        .shapes
-        .iter()
-        .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.job.text.contains("3 updates") => {
-                Some(clipped.shape.visual_bounding_rect())
-            }
-            _ => None,
-        })
-        .expect("the feed row's snippet paints");
-    // Discriminating: the panel row spans x 16..440,
-    // so its text must end by row right - 8 (432).
+    // The row's second line is the age alone: no count
+    // suffix and no preview body paint in the row.
     assert!(
-        snippet.right() <= 432.5,
-        "the feed snippet ends at {:.1}, past the row's right edge minus its inset (432)",
-        snippet.right()
+        !out.shapes.iter().any(|clipped| matches!(&clipped.shape,
+            egui::Shape::Text(shape) if shape.galley.job.text.contains("updates"))),
+        "no count suffix paints in the feed row"
+    );
+    assert!(
+        !out.shapes.iter().any(|clipped| matches!(&clipped.shape,
+            egui::Shape::Text(shape) if shape.galley.job.text.contains("The quick brown fox"))),
+        "no status preview paints in the feed row"
+    );
+    // Discriminating: the panel row spans x 16..440,
+    // so the age text must end by row right - 8 (432).
+    let age = painted_text_rect(&out, "Just now").expect("the feed row's age paints");
+    assert!(
+        age.right() <= 432.5,
+        "the feed age ends at {:.1}, past the row's right edge minus its inset (432)",
+        age.right()
     );
 }
 
