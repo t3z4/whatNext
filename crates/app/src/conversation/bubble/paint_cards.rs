@@ -53,10 +53,11 @@ pub(super) fn paint_cards(
                 // cover-crops into it from its own aspect,
                 // never stretches (RIF-253). With no known
                 // aspect the full window stands, as before.
-                let uv = media.document_thumb_aspect.map_or(
-                    Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
-                    |a| cover_uv(banner.size(), Vec2::new(a, 1.0)),
-                );
+                let uv = media
+                    .document_thumb_aspect
+                    .map_or(Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)), |a| {
+                        cover_uv(banner.size(), Vec2::new(a, 1.0))
+                    });
                 painter.image(tex, banner, uv, Color32::WHITE);
             }
             let row_x = x + DOC_CARD_PAD_X;
@@ -637,10 +638,11 @@ pub(super) fn paint_cards(
                 // cover-crops into it from its own aspect, never
                 // stretches (RIF-253). With no known aspect the
                 // full window stands, as before.
-                let uv = media.location_thumb_aspect.map_or(
-                    Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
-                    |a| cover_uv(banner.size(), Vec2::new(a, 1.0)),
-                );
+                let uv = media
+                    .location_thumb_aspect
+                    .map_or(Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)), |a| {
+                        cover_uv(banner.size(), Vec2::new(a, 1.0))
+                    });
                 painter.image(tex, banner, uv, Color32::WHITE);
                 row_y += 106.0;
             }

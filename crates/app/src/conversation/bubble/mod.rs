@@ -590,13 +590,12 @@ fn paint_embed(
             // cover-crops into it from its own aspect, never
             // stretches (RIF-253). The demo fixture paints at
             // its own aspect when no preview thumb landed.
-            let aspect = media.preview_thumb_aspect.or_else(|| {
-                media.photo.map(|_| crate::media::DEMO_PHOTO_ASPECT)
+            let aspect = media
+                .preview_thumb_aspect
+                .or_else(|| media.photo.map(|_| crate::media::DEMO_PHOTO_ASPECT));
+            let uv = aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
+                cover_uv(img.size(), Vec2::new(a, 1.0))
             });
-            let uv = aspect.map_or(
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                |a| cover_uv(img.size(), Vec2::new(a, 1.0)),
-            );
             painter.image(tex, img, uv, Color32::WHITE);
         }
         ty += EMBED_WIDE_IMG_H;
@@ -617,13 +616,12 @@ fn paint_embed(
             // The thumb is a square slot: the picture
             // cover-crops into it from its own aspect, never
             // stretches (RIF-253).
-            let aspect = media.preview_thumb_aspect.or_else(|| {
-                media.photo.map(|_| crate::media::DEMO_PHOTO_ASPECT)
+            let aspect = media
+                .preview_thumb_aspect
+                .or_else(|| media.photo.map(|_| crate::media::DEMO_PHOTO_ASPECT));
+            let uv = aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
+                cover_uv(thumb.size(), Vec2::new(a, 1.0))
             });
-            let uv = aspect.map_or(
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                |a| cover_uv(thumb.size(), Vec2::new(a, 1.0)),
-            );
             painter.image(tex, thumb, uv, Color32::WHITE);
         }
         x + e.thumb_side + 10.0
@@ -1151,11 +1149,11 @@ mod tests {
     use super::{
         album_grid, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, cover_uv,
         doc_card_h, doc_dl_rect, human_size, is_placeholder_time, meta_display_text,
-        meta_glyph_reserve, photo_tile_size,
-        poll_option_row_h, preview_site, reaction_strip_layout, tail_points, tick_span,
-        view_once_special_size, voice_dl_rect, voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H,
-        ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE, CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X,
-        DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H, MAX_BUBBLE_W, META_GLYPH_SIZE,
+        meta_glyph_reserve, photo_tile_size, poll_option_row_h, preview_site,
+        reaction_strip_layout, tail_points, tick_span, view_once_special_size, voice_dl_rect,
+        voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE,
+        CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H,
+        MAX_BUBBLE_W, META_GLYPH_SIZE,
     };
     use eframe::egui::{Pos2, Rect, Vec2};
 
@@ -1246,7 +1244,8 @@ mod tests {
             assert!(
                 (rendered - aspect).abs() < 0.01,
                 "aspect {aspect}: tile {}x{} renders {rendered}",
-                tile.x, tile.y
+                tile.x,
+                tile.y
             );
             assert!(tile.x <= 300.01, "aspect {aspect}: tile {} wide", tile.x);
             assert!(tile.y <= 340.01, "aspect {aspect}: tile {} tall", tile.y);

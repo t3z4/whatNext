@@ -458,10 +458,9 @@ pub(super) fn paint_view_once_row(
     let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(VIEW_ONCE_THUMB));
     painter.rect_filled(thumb, CornerRadius::same(8), inner_card_fill(t, mine));
     if let Some(tex) = tex {
-        let uv = tex_aspect.map_or(
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            |a| cover_uv(thumb.size(), Vec2::new(a, 1.0)),
-        );
+        let uv = tex_aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
+            cover_uv(thumb.size(), Vec2::new(a, 1.0))
+        });
         painter.image(tex, thumb, uv, Color32::WHITE);
         let bubble = if mine { t.bubble_out } else { t.bubble_in };
         painter.rect_filled(
