@@ -487,12 +487,8 @@ impl App {
                     close = true;
                 }
                 if is_text
-                    && crate::widgets::menu_item_text(
-                        ui,
-                        t,
-                        &crate::i18n::t("menu.copy_text"),
-                    )
-                    .clicked()
+                    && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.copy_text"))
+                        .clicked()
                 {
                     ui.ctx().copy_text(msg.body.clone());
                     close = true;
@@ -508,12 +504,8 @@ impl App {
                 }
                 if mine && !in_channel {
                     if let Some((event_name, false)) = &event_state {
-                        if crate::widgets::menu_item_text(
-                            ui,
-                            t,
-                            &crate::i18n::t("event.edit"),
-                        )
-                        .clicked()
+                        if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("event.edit"))
+                            .clicked()
                         {
                             self.open_event_edit(msg.id);
                             close = true;
@@ -525,12 +517,11 @@ impl App {
                         )
                         .clicked()
                         {
-                            self.shell.ui_confirm =
-                                Some(crate::state::UiConfirm::CancelEvent {
-                                    chat_id: self.chatlist.selected_chat,
-                                    msg_id: msg.id,
-                                    name: event_name.clone(),
-                                });
+                            self.shell.ui_confirm = Some(crate::state::UiConfirm::CancelEvent {
+                                chat_id: self.chatlist.selected_chat,
+                                msg_id: msg.id,
+                                name: event_name.clone(),
+                            });
                             close = true;
                         }
                     }
@@ -581,12 +572,8 @@ impl App {
                 }
                 if mine
                     && !in_channel
-                    && crate::widgets::menu_item_text(
-                        ui,
-                        t,
-                        &crate::i18n::t("menu.message_info"),
-                    )
-                    .clicked()
+                    && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.message_info"))
+                        .clicked()
                 {
                     self.open_message_info(msg.id);
                     close = true;
@@ -608,12 +595,8 @@ impl App {
                 if !view_once
                     && msg.kind != MessageKind::Unavailable
                     && !in_channel
-                    && crate::widgets::menu_item_text(
-                        ui,
-                        t,
-                        &crate::i18n::t("menu.forward"),
-                    )
-                    .clicked()
+                    && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.forward"))
+                        .clicked()
                 {
                     self.conversation.forward_from = Some(msg.id);
                     close = true;
@@ -626,19 +609,14 @@ impl App {
                         close = true;
                     }
                 } else if !in_channel
-                    && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.star"))
-                        .clicked()
+                    && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.star")).clicked()
                 {
                     self.toggle_star_message(msg.id);
                     close = true;
                 }
                 if !in_channel && msg.pinned {
-                    if crate::widgets::menu_item_text(
-                        ui,
-                        t,
-                        &crate::i18n::t("menu.unpin_message"),
-                    )
-                    .clicked()
+                    if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.unpin_message"))
+                        .clicked()
                     {
                         self.toggle_pin_message(msg.id, backend::PinDuration::Days7);
                         close = true;
@@ -649,12 +627,8 @@ impl App {
                     // follow-up dialog (draw_menu_choice)
                     // offers the three durations the wire
                     // carries, chosen there at pin time.
-                    if crate::widgets::menu_item_text(
-                        ui,
-                        t,
-                        &crate::i18n::t("menu.pin_message"),
-                    )
-                    .clicked()
+                    if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.pin_message"))
+                        .clicked()
                     {
                         self.conversation.menu_choice =
                             Some(crate::state::MenuChoice::PinDuration {
@@ -667,12 +641,8 @@ impl App {
                 if !mine
                     && !in_channel
                     && self.session.live.is_some()
-                    && crate::widgets::menu_item_text_danger(
-                        ui,
-                        t,
-                        &crate::i18n::t("menu.report"),
-                    )
-                    .clicked()
+                    && crate::widgets::menu_item_text_danger(ui, t, &crate::i18n::t("menu.report"))
+                        .clicked()
                 {
                     self.shell.ui_confirm = Some(crate::state::UiConfirm::ReportSpam {
                         chat_id: self.chatlist.selected_chat,
@@ -687,12 +657,8 @@ impl App {
                 if is_media
                     && !view_once
                     && self.session.live.is_some()
-                    && crate::widgets::menu_item_text(
-                        ui,
-                        t,
-                        &crate::i18n::t("menu.save_to_device"),
-                    )
-                    .clicked()
+                    && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.save_to_device"))
+                        .clicked()
                 {
                     self.download_media(msg.id);
                     close = true;
@@ -1340,125 +1306,125 @@ MenuChoice::ListPick { .. } => {
             anchor,
             crate::widgets::MenuDismiss::None,
             |ui| {
-                    // In a channel, the attach menu keeps
-                    // the items the channel contract backs
-                    // (media, documents, polls): location
-                    // and contact posts have no channel
-                    // command behind them.
-                    let in_channel = self
-                        .chatlist
-                        .chats
-                        .iter()
-                        .find(|c| c.id == self.chatlist.selected_chat)
-                        .is_some_and(|c| c.kind == core::model::ChatKind::Channel);
-                    if crate::widgets::menu_item_icon(
+                // In a channel, the attach menu keeps
+                // the items the channel contract backs
+                // (media, documents, polls): location
+                // and contact posts have no channel
+                // command behind them.
+                let in_channel = self
+                    .chatlist
+                    .chats
+                    .iter()
+                    .find(|c| c.id == self.chatlist.selected_chat)
+                    .is_some_and(|c| c.kind == core::model::ChatKind::Channel);
+                if crate::widgets::menu_item_icon(
+                    ui,
+                    t,
+                    Some(crate::icons::Icon::Image),
+                    &crate::i18n::t("attach.photo_video"),
+                    None,
+                )
+                .clicked()
+                {
+                    self.pick_photos(ctx);
+                    close = true;
+                }
+                if crate::widgets::menu_item_icon(
+                    ui,
+                    t,
+                    Some(crate::icons::Icon::Document),
+                    &crate::i18n::t("attach.document"),
+                    None,
+                )
+                .clicked()
+                {
+                    self.pick_document(ctx);
+                    close = true;
+                }
+                if !in_channel
+                    && crate::widgets::menu_item_icon(
                         ui,
                         t,
-                        Some(crate::icons::Icon::Image),
-                        &crate::i18n::t("attach.photo_video"),
+                        Some(crate::icons::Icon::LocationOn),
+                        &crate::i18n::t("attach.location"),
                         None,
                     )
                     .clicked()
-                    {
-                        self.pick_photos(ctx);
-                        close = true;
-                    }
-                    if crate::widgets::menu_item_icon(
+                {
+                    // The draft opens empty: the
+                    // fields carry grey example hints,
+                    // and a send with real numbers the
+                    // user typed is the only way the
+                    // dialog dispatches. A prefilled
+                    // coordinate pair would send a place
+                    // the user never chose.
+                    self.conversation.composer.location_draft =
+                        Some(crate::state::LocationDraft {
+                            name: String::new(),
+                            latitude: String::new(),
+                            longitude: String::new(),
+                        });
+                    close = true;
+                }
+                if !in_channel
+                    && crate::widgets::menu_item_icon(
                         ui,
                         t,
-                        Some(crate::icons::Icon::Document),
-                        &crate::i18n::t("attach.document"),
+                        Some(crate::icons::Icon::Person),
+                        &crate::i18n::t("attach.contact"),
                         None,
                     )
                     .clicked()
-                    {
-                        self.pick_document(ctx);
-                        close = true;
+                {
+                    self.panels.contact_picker_open = true;
+                    close = true;
+                }
+                if crate::widgets::menu_item_icon(
+                    ui,
+                    t,
+                    Some(crate::icons::Icon::Poll),
+                    &crate::i18n::t("attach.poll"),
+                    None,
+                )
+                .clicked()
+                {
+                    if in_channel {
+                        // A channel poll posts through
+                        // the channel contract, with
+                        // its own composer.
+                        self.panels.channel_poll_for = Some(self.chatlist.selected_chat);
+                        self.panels.channel_poll_question.clear();
+                        self.panels.channel_poll_options =
+                            vec![String::new(), String::new()];
+                        self.panels.channel_poll_multiple = false;
+                    } else {
+                        self.conversation.composer.poll_draft =
+                            Some(super::poll::new_poll_draft());
                     }
-                    if !in_channel
-                        && crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::LocationOn),
-                            &crate::i18n::t("attach.location"),
-                            None,
-                        )
-                        .clicked()
-                    {
-                        // The draft opens empty: the
-                        // fields carry grey example hints,
-                        // and a send with real numbers the
-                        // user typed is the only way the
-                        // dialog dispatches. A prefilled
-                        // coordinate pair would send a place
-                        // the user never chose.
-                        self.conversation.composer.location_draft =
-                            Some(crate::state::LocationDraft {
-                                name: String::new(),
-                                latitude: String::new(),
-                                longitude: String::new(),
-                            });
-                        close = true;
-                    }
-                    if !in_channel
-                        && crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::Person),
-                            &crate::i18n::t("attach.contact"),
-                            None,
-                        )
-                        .clicked()
-                    {
-                        self.panels.contact_picker_open = true;
-                        close = true;
-                    }
-                    if crate::widgets::menu_item_icon(
+                    close = true;
+                }
+                if !in_channel
+                    && crate::widgets::menu_item_icon(
                         ui,
                         t,
-                        Some(crate::icons::Icon::Poll),
-                        &crate::i18n::t("attach.poll"),
+                        Some(crate::icons::Icon::CalendarMonth),
+                        &crate::i18n::t("attach.event"),
                         None,
                     )
                     .clicked()
-                    {
-                        if in_channel {
-                            // A channel poll posts through
-                            // the channel contract, with
-                            // its own composer.
-                            self.panels.channel_poll_for = Some(self.chatlist.selected_chat);
-                            self.panels.channel_poll_question.clear();
-                            self.panels.channel_poll_options =
-                                vec![String::new(), String::new()];
-                            self.panels.channel_poll_multiple = false;
-                        } else {
-                            self.conversation.composer.poll_draft =
-                                Some(super::poll::new_poll_draft());
-                        }
-                        close = true;
-                    }
-                    if !in_channel
-                        && crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::CalendarMonth),
-                            &crate::i18n::t("attach.event"),
-                            None,
-                        )
-                        .clicked()
-                    {
-                        // Events live in DM and group chats;
-                        // channels have no library event
-                        // support, so the item is not offered
-                        // there (no dead controls).
-                        self.conversation.composer.event_draft =
-                            Some(crate::state::EventDraft {
-                                date: crate::state::today_string(),
-                                start_time: "19:00".to_owned(),
-                                ..Default::default()
-                            });
-                        close = true;
-                    }
+                {
+                    // Events live in DM and group chats;
+                    // channels have no library event
+                    // support, so the item is not offered
+                    // there (no dead controls).
+                    self.conversation.composer.event_draft =
+                        Some(crate::state::EventDraft {
+                            date: crate::state::today_string(),
+                            start_time: "19:00".to_owned(),
+                            ..Default::default()
+                        });
+                    close = true;
+                }
             },
         );
         ctx.data_mut(|d| {
@@ -2743,7 +2709,8 @@ mod tests {
     fn message_menu_width_is_content_sized_not_the_egui_default() {
         let ctx = egui::Context::default();
         let mut app = menu_app(&ctx);
-        app.conversation.conversation = vec![Message::theirs(4242, "Alice", "kopi tubruk", "09:41")];
+        app.conversation.conversation =
+            vec![Message::theirs(4242, "Alice", "kopi tubruk", "09:41")];
         app.conversation.bubble_menu = Some(4242);
 
         let _ = run_menu(&mut app, &ctx, Vec::new(), 0.0);

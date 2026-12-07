@@ -270,10 +270,7 @@ impl App {
                     // to leave.
                     if matches!(
                         channel_meta.as_ref().map(|m| m.role),
-                        Some(
-                            backend::LiveChannelRole::Follower
-                                | backend::LiveChannelRole::Admin
-                        )
+                        Some(backend::LiveChannelRole::Follower | backend::LiveChannelRole::Admin)
                     ) {
                         row(
                             ui,
