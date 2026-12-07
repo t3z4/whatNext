@@ -20,6 +20,14 @@
 //! delta. There is no global Save/Cancel: a field that
 //! was never opened never sends anything.
 //!
+//! Field order follows the native business info panel
+//! (the owner's WA Web reference): the business name
+//! first, then description, address, hours, categories,
+//! and the links and contact sections last (websites
+//! under "Links", email under "Contact info"). The name
+//! is the account name, saved through the push-name path;
+//! the contract profile itself carries no name.
+//!
 //! Categories can be kept, removed, or added: the add
 //! picker offers the backend's category directory
 //! (`FetchBusinessCategories`), and a picked category
@@ -28,8 +36,7 @@
 //! The contract profile carries no business name field:
 //! the fields are description, email, address, websites,
 //! categories and opening hours, and the form edits
-//! exactly those. The business's display name is the
-//! account name, edited in the profile form above.
+//! exactly those, plus the account name above them.
 
 use crate::icons::Icon;
 use crate::state::{BusinessState, OwnBusinessCategoryForm, OwnBusinessField, OwnBusinessForm};
@@ -92,6 +99,7 @@ fn mode_label(mode: &str) -> String {
 /// not app state). 0 means no field is being edited.
 fn field_tag(field: OwnBusinessField) -> u8 {
     match field {
+        OwnBusinessField::Name => 7,
         OwnBusinessField::Description => 1,
         OwnBusinessField::Email => 2,
         OwnBusinessField::Address => 3,
@@ -103,6 +111,7 @@ fn field_tag(field: OwnBusinessField) -> u8 {
 
 fn field_of_tag(tag: u8) -> Option<OwnBusinessField> {
     match tag {
+        7 => Some(OwnBusinessField::Name),
         1 => Some(OwnBusinessField::Description),
         2 => Some(OwnBusinessField::Email),
         3 => Some(OwnBusinessField::Address),
@@ -159,6 +168,16 @@ fn section_label(ui: &mut egui::Ui, t: Tokens, label: &str) {
     ui.add_space(SP_1_5);
 }
 
+/// One subsection header inside the business section
+/// (the native panel's "Links" / "Contact info" groups):
+/// a semibold line above the fields it groups.
+fn subsection_header(ui: &mut egui::Ui, t: Tokens, label: &str) {
+    ui.label(
+        RichText::new(label).font(crate::theme::semibold(15.0)).color(rgb(t.text_primary)),
+    );
+    ui.add_space(SP_1_5);
+}
+
 fn value_line(ui: &mut egui::Ui, t: Tokens, text: &str) {
     if !text.trim().is_empty() {
         ui.label(RichText::new(text).size(14.0).color(rgb(t.text_primary)));
@@ -169,6 +188,7 @@ fn value_line(ui: &mut egui::Ui, t: Tokens, text: &str) {
 /// One field's label key.
 fn field_label(field: OwnBusinessField) -> &'static str {
     match field {
+        OwnBusinessField::Name => "business.business_name",
         OwnBusinessField::Description => "business.description",
         OwnBusinessField::Email => "business.email",
         OwnBusinessField::Address => "business.address",
@@ -179,12 +199,15 @@ fn field_label(field: OwnBusinessField) -> &'static str {
 }
 
 /// One field's read-only summary lines, from the fetched
-/// profile: the values the pencil next to them edits.
+/// profile (the name from the account name): the values
+/// the pencil next to them edits.
 fn field_summary_lines(
     field: OwnBusinessField,
     profile: &backend::LiveBusinessProfile,
+    account_name: &str,
 ) -> Vec<String> {
     match field {
+        OwnBusinessField::Name => vec![account_name.to_owned()],
         OwnBusinessField::Description => vec![profile.description.clone()],
         OwnBusinessField::Email => vec![profile.email.clone().unwrap_or_default()],
         OwnBusinessField::Address => vec![profile.address.clone().unwrap_or_default()],
@@ -233,14 +256,16 @@ pub fn draw_own_business_section(
     ui: &mut egui::Ui,
     t: Tokens,
     business: &mut BusinessState,
+    account_name: &str,
 ) -> OwnBusinessIntents {
     let mut intents = OwnBusinessIntents::default();
-    // QA hook: stage the description field editor open once
-    // the profile has landed (screenshots only).
+    // QA hook: stage the name field editor open once the
+    // profile has landed (screenshots only): the name is
+    // the section's first field, so the captures show it.
     if business.own_editor_qa_open && business.own_editor.is_none() {
         if let Some(Some(profile)) = &business.own_profile {
-            business.own_editor = Some(OwnBusinessForm::seed(profile));
-            set_editing_field(ui, Some(OwnBusinessField::Description));
+            business.own_editor = Some(OwnBusinessForm::seed(profile, account_name));
+            set_editing_field(ui, Some(OwnBusinessField::Name));
         }
     }
     ui.label(
@@ -278,15 +303,25 @@ pub fn draw_own_business_section(
         set_editing_field(ui, None);
     }
     let saving = business.own_saving;
+    // Native field order (the owner's business info
+    // panel): name, description, address, hours,
+    // categories, then the links and contact sections.
     for field in [
+        OwnBusinessField::Name,
         OwnBusinessField::Description,
-        OwnBusinessField::Email,
         OwnBusinessField::Address,
-        OwnBusinessField::Websites,
-        OwnBusinessField::Categories,
         OwnBusinessField::Hours,
+        OwnBusinessField::Categories,
+        OwnBusinessField::Websites,
+        OwnBusinessField::Email,
     ] {
-        field_section(ui, t, business, &profile, field, &mut intents, saving);
+        if field == OwnBusinessField::Websites {
+            subsection_header(ui, t, &crate::i18n::t("business.links_title"));
+        }
+        if field == OwnBusinessField::Email {
+            subsection_header(ui, t, &crate::i18n::t("business.contact_title"));
+        }
+        field_section(ui, t, business, &profile, field, account_name, &mut intents, saving);
     }
     if saving {
         ui.add_space(SP_1_5);
@@ -309,6 +344,7 @@ fn field_section(
     business: &mut BusinessState,
     profile: &backend::LiveBusinessProfile,
     field: OwnBusinessField,
+    account_name: &str,
     intents: &mut OwnBusinessIntents,
     saving: bool,
 ) {
@@ -340,7 +376,7 @@ fn field_section(
         ui.add_space(SP_2_5);
         return;
     }
-    for line in field_summary_lines(field, profile) {
+    for line in field_summary_lines(field, profile, account_name) {
         value_line(ui, t, &line);
     }
     ui.add_space(SP_2_5);
@@ -367,6 +403,13 @@ fn field_editor(
             return;
         };
         match field {
+            OwnBusinessField::Name => {
+                let resp = text_field(ui, t, &mut form.name, "", ui.available_width());
+                if take_focus_request(ui, field) {
+                    resp.request_focus();
+                }
+                enter_commits(ui, &resp, field, intents);
+            }
             OwnBusinessField::Description => {
                 let resp = ui.add(
                     egui::TextEdit::multiline(&mut form.description)
