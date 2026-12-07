@@ -929,14 +929,12 @@ impl App {
                                                         - 8.0)
                                                         .max(24.0),
                                                 )
-                                                .frame(
-                                                    egui::Frame::NONE.inner_margin(Margin {
-                                                        left: 4,
-                                                        right: 4,
-                                                        top: field_margin_top as i8,
-                                                        bottom: field_margin_bottom as i8,
-                                                    }),
-                                                );
+                                                .frame(egui::Frame::NONE.inner_margin(Margin {
+                                                    left: 4,
+                                                    right: 4,
+                                                    top: field_margin_top as i8,
+                                                    bottom: field_margin_bottom as i8,
+                                                }));
                                             // While the quick-reply
                                             // chooser owns Enter (the
                                             // gate at the top of this
@@ -1850,10 +1848,10 @@ fn composer_row_height(visual_rows: usize, line_height: f32) -> f32 {
 fn composer_field_margins(visual_rows: usize, line_height: f32) -> (f32, f32) {
     let rows = clamped_composer_rows(visual_rows);
     let row_h = composer_row_height(rows, line_height);
-    let top = (row_h - COMPOSER_ROW_MIN_H / 2.0 - (rows - 1) as f32 * line_height
-        - line_height / 2.0)
-        .clamp(0.0, COMPOSER_FIELD_MARGIN_Y)
-        .floor();
+    let top =
+        (row_h - COMPOSER_ROW_MIN_H / 2.0 - (rows - 1) as f32 * line_height - line_height / 2.0)
+            .clamp(0.0, COMPOSER_FIELD_MARGIN_Y)
+            .floor();
     (top, COMPOSER_FIELD_MARGIN_Y - top)
 }
 
@@ -2128,8 +2126,7 @@ mod tests {
             let (top, bottom) = composer_field_margins(rows, LINE_H);
             assert_eq!(top + bottom, COMPOSER_FIELD_MARGIN_Y);
             let row_h = composer_row_height(rows, LINE_H);
-            let bottom_line_centre =
-                top + (rows - 1) as f32 * LINE_H + LINE_H / 2.0;
+            let bottom_line_centre = top + (rows - 1) as f32 * LINE_H + LINE_H / 2.0;
             let icon_centre = row_h - COMPOSER_ROW_MIN_H / 2.0;
             assert!(
                 (bottom_line_centre - icon_centre).abs() <= 0.5,
