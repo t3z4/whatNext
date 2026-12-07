@@ -82,7 +82,7 @@ pub(super) fn draw_link_send_picker(app: &mut crate::state::App, ctx: &egui::Con
     if let Some(id) = send_to {
         let url = app.calls.link_send_url.clone();
         app.open_call_target(id);
-        app.send_live_text(&url, None, &[]);
+        app.send_live_text(&url, None);
         app.calls.link_send_open = false;
         app.calls.link_send_url.clear();
         app.calls.link_create_open = false;
