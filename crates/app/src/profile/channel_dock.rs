@@ -200,13 +200,21 @@ pub(crate) fn channel_dock_followers(
 }
 
 /// The admin surface for the roles that hold it, then the
-/// bottom action group: favorite and unfollow. Returns
-/// whether the unfollow row was tapped.
+/// bottom action group: favorite, unfollow, and block.
+/// Returns whether the unfollow row was tapped.
+/// There is no Report row here on purpose: the vendored
+/// protocol library carries no channel report flow
+/// (SpamFlow has no newsletter variant) and the client's
+/// report path is per message, which a channel post
+/// cannot carry (no protocol id), so a Report row could
+/// only refuse or misreport. The group dock documents
+/// the same absence for groups.
 pub(crate) fn channel_dock_actions(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     chat: &core::model::Chat,
     meta: Option<&backend::LiveChannel>,
+    blocked: bool,
     panels: &mut crate::state::PanelState,
     picks: &mut crate::channel_admin::ChannelAdminPicks,
     intents: &mut ProfileIntents,
@@ -248,6 +256,19 @@ pub(crate) fn channel_dock_actions(
         && !exiting
     {
         return true;
+    }
+    // The native bottom row after Unfollow: Block channel,
+    // red with the contact Block row's Cancel icon, flipping
+    // to Unblock while the channel sits in the blocked set.
+    // The flip rides the same toggle the contact row uses:
+    // the block command is JID-generic, so a newsletter JID
+    // blocks the same way a contact JID does.
+    let block_label =
+        crate::i18n::t(if blocked { "channels.unblock_channel" } else { "channels.block_channel" });
+    if dock_info_row(ui, t, Some((Icon::Cancel, t.danger)), &block_label, None, None, t.danger)
+        .clicked()
+    {
+        intents.toggle_block = true;
     }
     false
 }
@@ -292,6 +313,7 @@ pub(crate) fn draw_channel_dock_body(
         t,
         chat,
         channel_meta.as_ref(),
+        app.session.blocked_chats.contains(&chat.id),
         &mut app.panels,
         &mut picks,
         intents,

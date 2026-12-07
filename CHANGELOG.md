@@ -4,6 +4,19 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [0.4.6] - 2026-12-07
+
+### Fixed
+
+- The communities header no longer carries an invented group count
+- A failed start shows an inline retry prompt, and a logged-out device lands on the plain login page
+- The channel info dock gains a Block channel row
+- The group header menu carries the native rows, and a group subtitle lists member names
+- The composer pill is solid with a paper-plane send button
+- Popup menus size to their content instead of the wide default
+- The message menu follows the native order, and deleting a message is a stacked native alert
+- The photo editor dialog uses the shared dialog shell
+
 ## [0.4.5] - 2026-12-07
 
 ### Fixed
