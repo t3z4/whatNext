@@ -94,7 +94,8 @@ pub(super) fn paint_tail(
                 Vec2::new(*w, REACTION_PILL_H),
             );
             // The pill is flat (RIF-227): the panel surface
-            // with no shadow under it.            painter.rect_filled(
+            // with no shadow under it.
+            painter.rect_filled(
                 pill,
                 CornerRadius::same((pill.height() / 2.0).round() as u8),
                 rgb(t.bg_panel_alt),
