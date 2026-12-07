@@ -4,6 +4,12 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [0.4.5] - 2026-12-07
+
+### Fixed
+
+- A fresh session after logout no longer shows the previous session's chats
+
 ## [0.4.4] - 2026-12-07
 
 ### Fixed
