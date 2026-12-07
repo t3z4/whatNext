@@ -167,14 +167,6 @@ pub(crate) struct PanelState {
     /// The community whose description is expanded on its home,
     /// if any.
     pub(crate) community_desc_expanded: Option<u64>,
-    /// Communities shown fully expanded in the Communities
-    /// panel: the list truncates each community to its
-    /// announcement chat and its first subgroups under a See
-    /// all link, and the link (or its See less counterpart)
-    /// expands the rest in place. Communities absent from the
-    /// set render truncated. The header row does not toggle
-    /// this: it opens the community's home.
-    pub(crate) communities_expanded: std::collections::HashSet<u64>,
     /// Community home open in the content area: the community id
     /// (see community.rs for how ids resolve in demo/live mode).
     pub(crate) open_community: Option<u64>,

@@ -11,7 +11,7 @@
 //! followed by its announcement chat row and its subgroup
 //! rows, indented under the header on a connector line so the
 //! ownership reads at a glance; the rows truncate under a See
-//! all link that expands them in place. The header row opens
+//! all link that opens the community's home. The header row opens
 //! the community's home as a page of this left panel (the
 //! native placement; the same surface the `--community` QA
 //! hook opens directly); the announcement
@@ -95,7 +95,7 @@ pub struct CommunityIntents {
 /// How many of a community's groups the Communities panel
 /// shows before the See all link: the native list shows the
 /// announcement chat and the first two groups, with the rest
-/// one click away in place.
+/// one click away in the community home.
 const INLINE_GROUP_PREVIEW: usize = 2;
 
 /// One community's inline rows in the Communities panel: the
@@ -235,6 +235,97 @@ fn other_group_row(
     );
     painter.text(pill.center(), egui::Align2::CENTER_CENTER, join_label, join_font, rgb(t.accent));
     pill_resp.clicked()
+}
+
+/// The member line for a not-yet-joined group row: the native
+/// "Groups you can join" row carries "{count} members", never
+/// a chat preview. Live subgroups arrive with the
+/// server-reported count in the preview slot (their subtitle
+/// is empty and they carry no preview sender); demo groups
+/// carry their member list in the subtitle ("Members, Sarah,
+/// Mike, +84"). A group whose count cannot be derived from
+/// either shape paints no second line rather than an invented
+/// number. The native "Newly added · " prefix marks recently
+/// added groups; no recency signal exists in the model, so it
+/// is not rendered.
+fn joinable_member_line(chat: &Chat) -> String {
+    if chat.subtitle.is_empty() && chat.preview_sender.is_none() && !chat.preview.is_empty() {
+        return chat.preview.clone();
+    }
+    member_count_from_subtitle(&chat.subtitle).map_or_else(String::new, |count| {
+        crate::i18n::tf("community.members_count", "count", &count.to_string())
+    })
+}
+
+/// Counts the members named by a group subtitle of the demo
+/// shape "Members, Sarah, Mike, +84": each named member counts
+/// once, a trailing "+N" adds N more. Any other shape returns
+/// None: the count is never guessed from free text.
+fn member_count_from_subtitle(subtitle: &str) -> Option<usize> {
+    let rest = subtitle.strip_prefix("Members, ")?;
+    let mut count = 0usize;
+    for part in rest.split(", ") {
+        if part.is_empty() {
+            return None;
+        }
+        if let Some(more) = part.strip_prefix('+') {
+            count += more.parse::<usize>().ok()?;
+        } else {
+            count += 1;
+        }
+    }
+    Some(count)
+}
+
+/// One not-yet-joined group row on the community home: the
+/// shared chat row's metrics and avatar/title/member-line
+/// anatomy, with the whole row as the entry point. Clicking
+/// anywhere joins the group, so the row is a click target
+/// with the shared press wash and the pointing hand. There is
+/// no Join pill: the native row has none, the row itself is
+/// the way in. Returns true when the row was clicked.
+fn joinable_group_row(
+    ui: &mut egui::Ui,
+    chat: &Chat,
+    t: Tokens,
+    photo: Option<egui::TextureId>,
+) -> bool {
+    let row =
+        crate::widgets::list_row_std(ui, t, ("joinable_group_row", chat.id), false, Sense::click());
+    let rect = row.rect;
+    let painter = ui.painter();
+    let center = row.avatar_center();
+    crate::widgets::paint_chat_avatar_photo(
+        painter,
+        center,
+        crate::chat_list::AVATAR_R,
+        chat,
+        photo,
+    );
+    let text_left = rect.left() + crate::chat_list::TEXT_X;
+    let budget = (rect.right() - 8.0 - text_left).max(0.0);
+    let title_font = crate::theme::medium(tokens::community::TITLE_SIZE);
+    let title = crate::widgets::ellipsize(ui, &chat.title, title_font.clone(), budget);
+    painter.text(
+        Pos2::new(text_left, rect.top() + crate::chat_list::TITLE_DY),
+        egui::Align2::LEFT_CENTER,
+        title,
+        title_font,
+        rgb(t.text_primary),
+    );
+    let members = joinable_member_line(chat);
+    let snippet_font = FontId::proportional(tokens::TEXT_BODY2);
+    let members = crate::widgets::ellipsize(ui, &members, snippet_font.clone(), budget);
+    if !members.is_empty() {
+        painter.text(
+            Pos2::new(text_left, rect.top() + crate::chat_list::SNIPPET_DY),
+            egui::Align2::LEFT_CENTER,
+            members,
+            snippet_font,
+            rgb(t.text_secondary),
+        );
+    }
+    row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// What a managed group row asked for.
@@ -843,11 +934,10 @@ pub fn community_home(
                             &crate::i18n::t("community.other_groups"),
                         );
                         for group in other_groups {
-                            if other_group_row(
+                            if joinable_group_row(
                                 ui,
                                 group,
                                 t,
-                                "community.join",
                                 group_photos.get(&group.id).copied(),
                             ) {
                                 intents.join_group = Some(group.id);
@@ -865,17 +955,16 @@ pub fn community_home(
 #[derive(Debug, Default)]
 struct PanelChildrenIntents {
     open_chat: Option<u64>,
-    expand: Option<u64>,
-    collapse: Option<u64>,
+    open_home: Option<u64>,
 }
 
 /// One community's children in the overview panel: the
 /// announcement chat row first (the shared chat row with the
 /// megaphone avatar override, the community home's own
 /// construction), then the community's groups as shared chat
-/// rows, truncated to the first few under a See all link. The
-/// block is indented under the community's header and a
-/// connector hairline runs down the header thumb's axis
+/// rows, truncated to the first few under a See all link that
+/// opens the community's home. The block is indented under the
+/// community's header and a connector hairline runs down the
 /// (`thumb_cx`) through it, so the announcement and the groups
 /// read as belonging to the header above them instead of
 /// sitting as peers of it (the owner's "biar gk pusing"
@@ -885,7 +974,6 @@ fn panel_children(
     t: Tokens,
     community_id: u64,
     rows: &InlineRows,
-    expanded: bool,
     thumb_cx: f32,
 ) -> PanelChildrenIntents {
     let mut intents = PanelChildrenIntents::default();
@@ -913,11 +1001,7 @@ fn panel_children(
                     intents.open_chat = Some(announcement.id);
                 }
             }
-            let visible = if expanded {
-                rows.groups.len()
-            } else {
-                rows.groups.len().min(INLINE_GROUP_PREVIEW)
-            };
+            let visible = rows.groups.len().min(INLINE_GROUP_PREVIEW);
             for group in rows.groups.iter().take(visible) {
                 let resp = crate::chat_list::chat_row(
                     ui,
@@ -939,9 +1023,11 @@ fn panel_children(
                 }
             }
             if rows.groups.len() > INLINE_GROUP_PREVIEW {
-                // See all / See less: accent text on the rows'
-                // name column, expanding or collapsing this
-                // community in place.
+                // See all: accent text on the rows'
+                // name column, opening the community's
+                // home. There is no in-place expand: the
+                // native preview is fixed (announcement +
+                // first groups) and See all is the door in.
                 let (rect, resp) = ui.allocate_exact_size(
                     Vec2::new(ui.available_width(), 36.0),
                     Sense::click(),
@@ -950,20 +1036,12 @@ fn panel_children(
                 ui.painter().text(
                     Pos2::new(rect.left() + crate::chat_list::TEXT_X, rect.center().y),
                     egui::Align2::LEFT_CENTER,
-                    crate::i18n::t(if expanded {
-                        "community.see_less"
-                    } else {
-                        "community.see_all"
-                    }),
+                    crate::i18n::t("community.see_all"),
                     FontId::proportional(tokens::community::BODY_SIZE),
                     rgb(t.accent),
                 );
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    if expanded {
-                        intents.collapse = Some(community_id);
-                    } else {
-                        intents.expand = Some(community_id);
-                    }
+                    intents.open_home = Some(community_id);
                 }
             }
         });
@@ -1584,8 +1662,8 @@ impl App {
     /// announcement chat row and its group rows, the children
     /// indented under the header on a connector line so their
     /// ownership reads at a glance; the groups truncate to the
-    /// first few under a See all link that expands the rest in
-    /// place. The header row opens the community's home in
+    /// first few under a See all link that opens the community's
+    /// home. The header row opens the community's home in
     /// this panel; the child rows open their chats.
     pub(crate) fn draw_communities_panel(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
@@ -1637,8 +1715,6 @@ impl App {
         }
         let mut open_chat: Option<u64> = None;
         let mut open_home: Option<u64> = None;
-        let mut expand: Option<u64> = None;
-        let mut collapse: Option<u64> = None;
         let mut create_new = false;
         let panel = self
             .list_panel(root)
@@ -1810,24 +1886,18 @@ impl App {
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 open_home = Some(community.id);
                             }
-                            let expanded =
-                                self.panels.communities_expanded.contains(&community.id);
                             let children = panel_children(
                                 ui,
                                 t,
                                 community.id,
                                 rows,
-                                expanded,
                                 thumb.center().x,
                             );
                             if children.open_chat.is_some() {
                                 open_chat = children.open_chat;
                             }
-                            if children.expand.is_some() {
-                                expand = children.expand;
-                            }
-                            if children.collapse.is_some() {
-                                collapse = children.collapse;
+                            if children.open_home.is_some() {
+                                open_home = children.open_home;
                             }
                         }
                     },
@@ -1841,12 +1911,6 @@ impl App {
         if let Some(id) = open_home {
             self.panels.open_community = Some(id);
             self.panels.community_home_from_overview = true;
-        }
-        if let Some(id) = expand {
-            self.panels.communities_expanded.insert(id);
-        }
-        if let Some(id) = collapse {
-            self.panels.communities_expanded.remove(&id);
         }
         if let Some(id) = open_chat {
             // The panel stays; the chat opens in the content
@@ -2058,12 +2122,51 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{community_query::collapsed_description, DESC_COLLAPSED_CHARS};
+    use super::{
+        community_query::collapsed_description, joinable_member_line, member_count_from_subtitle,
+        DESC_COLLAPSED_CHARS,
+    };
 
     #[test]
     fn short_description_is_unchanged() {
         assert_eq!(collapsed_description("A small community."), "A small community.");
         assert_eq!(collapsed_description(""), "");
+    }
+
+    #[test]
+    fn member_count_from_subtitle_counts_named_plus_extra() {
+        assert_eq!(member_count_from_subtitle("Members, Sarah, Mike, +84"), Some(86));
+        assert_eq!(member_count_from_subtitle("Members, David, Emma, +42"), Some(44));
+        assert_eq!(member_count_from_subtitle("Members, Solo"), Some(1));
+    }
+
+    #[test]
+    fn member_count_from_subtitle_rejects_other_shapes() {
+        assert_eq!(member_count_from_subtitle(""), None);
+        assert_eq!(member_count_from_subtitle("Members"), None);
+        assert_eq!(member_count_from_subtitle("Members, A, +x"), None);
+        assert_eq!(member_count_from_subtitle("Members, A, "), None);
+        assert_eq!(member_count_from_subtitle("Sarah, Mike, +84"), None);
+    }
+
+    #[test]
+    fn joinable_member_line_uses_the_demo_member_list() {
+        let groups = core::model::demo_community_other_groups(1);
+        assert_eq!(joinable_member_line(&groups[0]), "86 members");
+        assert_eq!(joinable_member_line(&groups[1]), "44 members");
+    }
+
+    #[test]
+    fn joinable_member_line_uses_the_live_server_count() {
+        let mut chat = group_chat(900, "Some Group", None, 7);
+        chat.preview = "267 members".to_owned();
+        assert_eq!(joinable_member_line(&chat), "267 members");
+    }
+
+    #[test]
+    fn joinable_member_line_is_empty_when_the_count_is_unknown() {
+        let chat = group_chat(901, "Some Group", None, 7);
+        assert_eq!(joinable_member_line(&chat), "");
     }
 
     #[test]

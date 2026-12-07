@@ -405,7 +405,6 @@ impl App {
                 my_profile_open: args.own_business_editor,
                 joined_community_groups: std::collections::HashSet::new(),
                 community_desc_expanded: None,
-                communities_expanded: std::collections::HashSet::new(),
                 open_community: None,
                 community_home_from_overview: false,
                 global_search: GlobalSearch::default(),
