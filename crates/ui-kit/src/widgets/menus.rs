@@ -77,18 +77,20 @@ pub fn menu_item_text_danger(ui: &mut egui::Ui, t: Tokens, label: &str) -> egui:
 }
 
 fn menu_item_text_row(ui: &mut egui::Ui, t: Tokens, label: &str, danger: bool) -> egui::Response {
-    // Text inset 16 on the left, the same again on the right.
-    let content_w = 32.0 + text_w(ui, label, crate::theme::medium(12.0));
-    let width = menu_row_width(ui, content_w, MENU_MAX_W);
+    // The row fills the width the popup settled on, like every
+    // other menu row here; the label sits at the text inset
+    // (16 pt) with no icon gutter reserved. The content-sized
+    // width rule lives in the menu-width work, which is not
+    // part of this tree.
+    let width = ui.available_width().max(120.0);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 32.0), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
-    paint_row_label(
-        ui,
-        rect,
-        rect.left() + 16.0,
-        (width - 32.0).max(0.0),
+    ui.painter().text(
+        egui::pos2(rect.left() + 16.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
         label,
-        if danger { t.danger } else { t.text_primary },
+        crate::theme::medium(12.0),
+        if danger { rgb(t.danger) } else { rgb(t.text_primary) },
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
