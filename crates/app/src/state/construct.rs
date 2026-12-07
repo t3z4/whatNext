@@ -304,6 +304,7 @@ impl App {
                 detached_chat: None,
                 staged_send: None,
                 bubble_menu: None,
+                failed_menu: None,
                 menu_choice: None,
                 text_selection: None,
                 selection_chat: None,
@@ -913,6 +914,35 @@ impl App {
             // picker adopts it.
             if let Some(msg) = app.conversation.conversation.last() {
                 app.conversation.reaction_picker_id = Some(msg.id);
+            }
+        }
+        if args.failed_message {
+            // QA hook: mark the open conversation's last own
+            // message Failed, the state a real send failure
+            // lands in (delivery Failed, "Not sent" meta, and
+            // the error disc beside the bubble). The showcase
+            // data keeps its Sending clock; only this hook
+            // flips it, so no other scenario's baseline moves,
+            // and the chat-list preview is untouched (the
+            // flipped message is not the conversation's last).
+            if let Some(msg) =
+                app.conversation.conversation.iter_mut().rev().find(|m| m.sender.is_none())
+            {
+                msg.delivery = Some(core::model::Delivery::Failed);
+            }
+        }
+        if args.failed_menu {
+            // QA hook: stage the failed-send disc menu open on
+            // the open conversation's last failed own message
+            // (the rig cannot click the disc). Pairs with
+            // --failed-message: without a failed message there
+            // is no disc to hang the menu from.
+            if let Some(msg) =
+                app.conversation.conversation.iter().rev().find(|m| {
+                    m.sender.is_none() && m.delivery == Some(core::model::Delivery::Failed)
+                })
+            {
+                app.conversation.failed_menu = Some(msg.id);
             }
         }
         if args.message_menu {

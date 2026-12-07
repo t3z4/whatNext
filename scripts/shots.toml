@@ -31,7 +31,7 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
+    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--failed-message", "--failed-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
@@ -234,6 +234,20 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--message-menu"]
 notes = "The message context menu staged open on the open conversation's last message by the --message-menu QA hook (the rig cannot right-click): the reaction strip at the top, then the native text-only rows in order (Reply, React, Copy, Forward, Star, Pin, Delete last)."
+
+[[scenario]]
+name = "conversation-failed-message"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--failed-message"]
+notes = "The open conversation with its last own message failed to send (--failed-message QA hook): the red error disc beside the bubble and the 'Not sent' meta. The base leg ignores the unknown flag and shows the same message still sending, so the pair reads before = no remedy on the bubble, after = disc in place."
+
+[[scenario]]
+name = "conversation-failed-menu"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--failed-message", "--failed-menu"]
+notes = "The failed-send disc menu staged open on the failed message (--failed-menu QA hook): Resend and Delete rows in place. The base leg ignores both flags and shows the conversation without a failed message."
 
 [[scenario]]
 name = "message-info"
