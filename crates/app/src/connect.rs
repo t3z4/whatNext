@@ -714,7 +714,7 @@ impl App {
         country: &'static crate::countries::Country,
     ) -> bool {
         let (rect, resp) = ui.allocate_exact_size(
-            Vec2::new(FIELD_W, tokens::connect::FIELD_H),
+            Vec2::new(FIELD_W, crate::tokens::connect::FIELD_H),
             Sense::click(),
         );
         // The picker anchors to this rect (see
@@ -783,7 +783,7 @@ impl App {
         country: &'static crate::countries::Country,
     ) -> bool {
         let (rect, _) = ui.allocate_exact_size(
-            Vec2::new(FIELD_W, tokens::connect::FIELD_H),
+            Vec2::new(FIELD_W, crate::tokens::connect::FIELD_H),
             Sense::hover(),
         );
         let painter = ui.painter();
@@ -1609,7 +1609,7 @@ mod connect_flow_tests {
         let card = Rect::from_min_size(Pos2::new(190.0, 200.0), Vec2::new(1060.0, 400.0));
         let selector = Rect::from_min_size(
             Pos2::new(520.0, 300.0),
-            Vec2::new(FIELD_W, tokens::connect::FIELD_H),
+            Vec2::new(FIELD_W, crate::tokens::connect::FIELD_H),
         );
         let rect = country_picker_rect(area, Some(card), Some(selector));
         // The picker wears the form's width and the selector's

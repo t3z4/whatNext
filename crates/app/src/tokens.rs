@@ -31,7 +31,7 @@ pub mod viewer {
 
     /// The stage backdrop: near-black at 242 alpha.
     pub(crate) fn viewer_backdrop() -> Color32 {
-        Color32::from_rgba_unmultiplied(8, 10, 12, 242)
+        Color32::from_rgba_unmultiplied_const(8, 10, 12, 242)
     }
 
     /// Primary text on the viewer stage.
@@ -56,7 +56,7 @@ pub mod viewer {
     /// a 40 pt disc behind a 22 pt glyph).
     pub const WASH_RADIUS: f32 = 20.0;
     /// Icon-button hover wash (white at 22 alpha).
-    pub const WASH: Color32 = Color32::from_rgba_unmultiplied(255, 255, 255, 22);
+    pub const WASH: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 22);
     /// Caption text on the dark stage.
     pub const CAPTION_TEXT: Color32 = Color32::from_rgb(230, 235, 240);
     /// Caption code-block background on the dark stage.
@@ -66,9 +66,9 @@ pub mod viewer {
     pub const OVERFLOW_MENU_FILL: Color32 = Color32::from_rgb(38, 42, 46);
     /// Overflow menu row hover wash (white at 14 alpha).
     pub const OVERFLOW_ROW_HOVER: Color32 =
-        Color32::from_rgba_unmultiplied(255, 255, 255, 14);
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 14);
     /// Seek-bar track (white at 60 alpha).
-    pub const SEEK_TRACK: Color32 = Color32::from_rgba_unmultiplied(255, 255, 255, 60);
+    pub const SEEK_TRACK: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 60);
 }
 
 /// Status viewer (`panels/status.rs`): the feed, the stage, the
@@ -103,12 +103,12 @@ pub mod status {
     /// Stage fill behind failed / unloaded media (32,32,32).
     pub const STAGE_FILL: Color32 = Color32::from_rgb(32, 32, 32);
     /// Progress segment track (white at 60 alpha).
-    pub const SEGMENT_TRACK: Color32 = Color32::from_rgba_unmultiplied(255, 255, 255, 60);
+    pub const SEGMENT_TRACK: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 60);
 
     /// The stage scrim: near-black (10,10,10) at 235 times the
     /// stage phase `p`, the dim behind the viewer chrome.
     pub(crate) fn stage_scrim(p: f32) -> Color32 {
-        Color32::from_rgba_unmultiplied(10, 10, 10, (235.0 * p) as u8)
+        Color32::from_rgba_unmultiplied_const(10, 10, 10, (235.0 * p) as u8)
     }
 }
 
@@ -171,7 +171,7 @@ pub mod connect {
         offset: [0, 2],
         blur: 16,
         spread: 0,
-        color: Color32::from_rgba_unmultiplied(17, 27, 33, 20),
+        color: Color32::from_rgba_unmultiplied_const(17, 27, 33, 20),
     };
 }
 
@@ -239,7 +239,7 @@ pub mod chatlist {
     pub const EMOJI_SIZE: f32 = 19.0;
     /// Glyph on a community composite avatar disc (white at
     /// 235 alpha).
-    pub const AVATAR_GLYPH: Color32 = Color32::from_rgba_unmultiplied(255, 255, 255, 235);
+    pub const AVATAR_GLYPH: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 235);
 }
 
 #[cfg(test)]
@@ -254,7 +254,7 @@ mod tests {
         assert_eq!(viewer::STAR_GLYPH, egui::Color32::from_rgb(255, 199, 64));
         assert_eq!(
             status::stage_scrim(1.0),
-            egui::Color32::from_rgba_unmultiplied(10, 10, 10, 235)
+            egui::Color32::from_rgba_unmultiplied_const(10, 10, 10, 235)
         );
         assert_eq!(status::stage_scrim(0.0).a(), 0);
         assert_eq!(status::PRIVACY_PILL_RADIUS, 14);
