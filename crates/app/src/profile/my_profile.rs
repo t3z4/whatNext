@@ -16,7 +16,7 @@
 
 use crate::icons::Icon;
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2_5, SP_4};
-use crate::widgets::{button_enabled, text_field, Btn};
+use crate::widgets::text_field;
 use core::theme::Tokens;
 use eframe::egui::{self, RichText, Stroke, Vec2};
 
@@ -177,20 +177,6 @@ impl MyProfileState {
             || self.about.trim() != account.about
             || self.picked_photo.is_some()
             || self.photo_removed
-    }
-
-    /// True when the editor shows a photo right now: a pending
-    /// pick, or the account's (demo: the picked file's) photo
-    /// that was not removed.
-    pub fn has_effective_photo(&self, mode: MyProfileMode) -> bool {
-        match mode {
-            MyProfileMode::Demo => self.photo_path.is_some(),
-            MyProfileMode::Live | MyProfileMode::NotLinked => {
-                self.picked_photo.is_some()
-                    || (!self.photo_removed
-                        && self.account.as_ref().is_some_and(|a| a.photo.is_some()))
-            }
-        }
     }
 
     /// Builds the pending live-mode change from the buffers, or
@@ -383,9 +369,11 @@ pub struct MyProfileIntents {
     /// picker and hands the chosen file's bytes (live) or path
     /// (demo) back into the state.
     pub pick_photo: bool,
-    /// "Remove photo" was clicked: the state already reflects
-    /// the removal; the shell persists it at once through
-    /// the in-place save.
+    /// A photo removal recorded by the editor: the state already
+    /// reflects the removal; the shell persists it at once
+    /// through the in-place save. No UI raises this anymore:
+    /// native Edit profile has no Remove photo button, so the
+    /// field stays only for the state machinery and its tests.
     pub remove_photo: bool,
     /// The own business section's pencil was clicked: the
     /// shell seeds the business editor's draft from the
@@ -624,7 +612,7 @@ fn draw_editor_form(
     intents: &mut MyProfileIntents,
 ) {
     let saving = state.save_phase == SavePhase::Saving;
-    avatar_block(ui, t, state, mode, saving, intents);
+    avatar_block(ui, t, state, saving, intents);
     ui.add_space(SP_4 + SP_2_5);
     // While a live save is in flight the rows lock: the
     // read-back that resolves it adopts the account values.
@@ -738,8 +726,9 @@ fn name_block(
 }
 
 /// The centred avatar: the whole disc is the change-photo
-/// button (the existing pick intent) and Remove photo
-/// stays reachable under the disc. With a photo, the disc
+/// button (the existing pick intent). Native Edit profile
+/// has no Remove photo button, only the camera-badge disc.
+/// With a photo, the disc
 /// shows it under the small camera badge; without one it
 /// shows the native placeholder instead of the silhouette:
 /// the camera-plus glyph on a dark teal disc, in the pair
@@ -749,7 +738,6 @@ fn avatar_block(
     ui: &mut egui::Ui,
     t: Tokens,
     state: &mut MyProfileState,
-    mode: MyProfileMode,
     saving: bool,
     intents: &mut MyProfileIntents,
 ) {
@@ -787,30 +775,6 @@ fn avatar_block(
                 .clicked()
         {
             intents.pick_photo = true;
-        }
-        if state.has_effective_photo(mode) {
-            ui.add_space(SP_1_5);
-            if button_enabled(
-                ui,
-                t,
-                &crate::i18n::t("profile.my_remove_photo"),
-                Btn::Danger,
-                !saving,
-            )
-            .clicked()
-            {
-                match mode {
-                    MyProfileMode::Demo => state.photo_path = None,
-                    MyProfileMode::Live | MyProfileMode::NotLinked => {
-                        if state.picked_photo.is_some() {
-                            state.picked_photo = None;
-                        } else {
-                            state.photo_removed = true;
-                        }
-                    }
-                }
-                intents.remove_photo = true;
-            }
         }
     });
 }
