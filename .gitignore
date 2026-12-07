@@ -1,5 +1,11 @@
 /target
 /box-evidence/
+
+# Lane evidence lives only in the internal program workspace
+# (~/workspace/zaprust-scratch/whatnext-program/evidence/) and
+# is never committed to the public repo. The gate fails if any
+# evidence/ file is tracked (scripts/check-no-evidence.sh).
+/evidence/
 screenshots/local/
 .DS_Store
 .idea/
