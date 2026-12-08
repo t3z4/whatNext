@@ -107,6 +107,7 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
         } else {
             args.info_notice.then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
         },
+        ui_panic_count: 0,
         bug_log: crate::bug_center::BugLog::default(),
         error_copied_at: None,
         ui_confirm: None,
