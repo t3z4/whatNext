@@ -2862,13 +2862,6 @@ impl App {
                                 pick = true;
                             }
                         }
-                        if self.session.live.is_none() {
-                            ui.label(
-                                RichText::new(crate::i18n::t("updates.demo_note"))
-                                    .size(tokens::TEXT_MICRO)
-                                    .color(rgb(t.text_faint)),
-                            );
-                        }
                         if let Some(error) = &self.panels.updates.error {
                             ui.add_space(SP_1);
                             ui.label(

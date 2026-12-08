@@ -4,7 +4,14 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
-## [0.7.0] - 2026-12-08
+## [Unreleased]
+
+### Removed
+
+- Demo-mode disclaimers from the community and status
+  creation flows
+
+## [.7.0] - 2026-12-08
 
 ### Added
 
