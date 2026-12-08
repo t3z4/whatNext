@@ -28,6 +28,7 @@ mod list_body_rows;
 mod row_hover;
 mod row_menu;
 mod rows;
+mod search_highlight;
 
 use filters::{filter_label_key, VerifiedBadgeMemo};
 pub(crate) use filters::{roster_counts, FilterMemo};
@@ -42,6 +43,7 @@ pub(crate) use rows::{
 pub(crate) use row_hover::chat_row;
 use row_hover::{hover_menu_rect, ChatRowOutcome};
 use rows::{chat_row_impl, RowPick};
+use search_highlight::paint_highlighted;
 
 use list_body_parts::*;
 use list_body_rows::*;

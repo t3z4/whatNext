@@ -8,6 +8,8 @@ versioning.
 
 ### Added
 
+- Chat list search highlights the matching text in chat names and previews
+
 - Hovering a chat row shows the down-arrow menu button at its right end, opening the same row menu as right-click
 
 - Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left

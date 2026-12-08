@@ -135,6 +135,7 @@ pub(crate) fn draw_chat_list_row_strip(
     // entry row above the rows is the way back into
     // the archived list.
     let row_action = std::cell::Cell::new(None::<(u64, RowPick)>);
+    let search_query = app.chatlist.search.trim().to_owned();
     let ChatListRows { visible_idx, row_heights, scroll, no_visible, community_avatars } = rows;
     crate::widgets::show_scroll_rows_variable_at_panel_edge(
         ui,
@@ -189,6 +190,7 @@ pub(crate) fn draw_chat_list_row_strip(
                     chat.community.as_ref().and_then(|name| community_avatars.get(name).copied()),
                     true,
                     app.chatlist.qa_row_menu == crate::state::RowMenuQa::Hover && idx == 0,
+                    &search_query,
                 );
                 let resp = outcome.response;
                 // The hover chevron opens the row menu
