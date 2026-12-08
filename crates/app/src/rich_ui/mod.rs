@@ -16,6 +16,7 @@ mod interactive;
 mod menus;
 mod pickers;
 mod poll;
+mod sticker_manage;
 mod sticker_pack;
 
 use backend::BackendCommand;

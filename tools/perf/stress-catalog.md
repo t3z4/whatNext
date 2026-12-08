@@ -59,6 +59,22 @@ fence a search fix must beat, and frame-level scenarios (S2,
 S5 frame part, S6) remain not measured until the rig can drive
 a dataset-loaded archive.
 
+The search fix landed on 8 Dec 2026: schema v19 adds an
+external-content FTS5 trigram index over `search_text`, kept
+in step by triggers, and needles of three or more characters
+match through it as a quoted phrase with `instr` verifying
+each candidate (shorter needles keep the scan). Same box
+class, same seed 7, same 1m scenario, before and after on one
+Upstash large aarch64 box: common term 3668.4 ms before,
+60.5 ms after (12,937 hits returned both times, the loader
+returns every hit, so this is stricter than first result);
+rare term 3637.7 ms before, 0.3 ms after (3 hits). The
+300 ms search target is met at the 1m tier. The index is not
+free: bulk ingest of the 1m dataset went from 38.4 s to
+108.4 s on that box and the store file from 1,781,129,216 to
+1,994,424,320 bytes (+12%). Frame-level scenarios (S2, S5
+frame part, S6) remain not measured.
+
 ## S1: cold start with a giant archive
 
 - Tier: 1m messages, 10k chats (seed 7 unless stated).

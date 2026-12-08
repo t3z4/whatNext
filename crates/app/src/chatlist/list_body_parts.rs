@@ -316,6 +316,28 @@ pub(crate) fn draw_filter_chips_strip(
                                 ] {
                                     draw_filter_chip(app, ui, t, counts, f, suppress_click);
                                 }
+                                // The active custom list rides
+                                // in the same chip row, the
+                                // native Lists construction: a
+                                // list is a filter chip, not an
+                                // extra row under the strip.
+                                // Pressing it clears the list
+                                // filter back to All.
+                                if let Some(label_id) = app.panels.business.label_filter.clone() {
+                                    if let Some(label) = app
+                                        .panels
+                                        .business
+                                        .labels
+                                        .iter()
+                                        .find(|l| l.id == label_id)
+                                        .cloned()
+                                    {
+                                        let resp = chip(ui, &label.name, true, t);
+                                        if resp.clicked() && !suppress_click {
+                                            app.panels.business.label_filter = None;
+                                        }
+                                    }
+                                }
                             });
                         })
                 },
@@ -406,30 +428,6 @@ pub(crate) fn draw_chat_list_filter_chips(
                 app.open_lists_create();
             }
             filters::FilterLabelPick::None => {}
-        }
-    }
-}
-
-pub(crate) fn draw_chat_list_label_chip(app: &mut App, ui: &mut egui::Ui, t: Tokens) {
-    // The active label filter, as a chip under
-    // the filter row: the label's name on a
-    // selected chip; clicking it clears the
-    // filter. Shown whenever a filter is set, so
-    // it can always be undone from here.
-    if let Some(label_id) = app.panels.business.label_filter.clone() {
-        if let Some(label) = app.panels.business.labels.iter().find(|l| l.id == label_id).cloned() {
-            ui.add_space(SP_1);
-            ui.horizontal(|ui| {
-                let resp = chip(ui, &label.name, true, t);
-                if resp.clicked() {
-                    app.panels.business.label_filter = None;
-                }
-                ui.label(
-                    RichText::new(crate::i18n::t("labels.clear_filter"))
-                        .size(tokens::TEXT_LABEL)
-                        .color(rgb(t.text_faint)),
-                );
-            });
         }
     }
 }

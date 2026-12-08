@@ -26,6 +26,134 @@ pub(crate) struct ChatTag {
     pub(crate) color: core::theme::Rgb,
 }
 
+/// What one Labels panel row asked for this frame.
+enum LabelRowAction {
+    /// Filter the chat list by this label.
+    Filter,
+    /// Open the editor on this label.
+    Edit,
+    /// Ask to delete this label.
+    Delete,
+}
+
+/// One Labels panel row: color dot, name, tagged-chat count,
+/// and the kebab menu carrying Edit and Delete. The filter
+/// click takes the row body left of the kebab rect, so
+/// opening the menu never filters.
+fn draw_label_row(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    label: &backend::LiveLabel,
+    count: usize,
+) -> Option<LabelRowAction> {
+    let mut action = None;
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::hover());
+    // The shared opaque step wash (this
+    // row's color-dot geometry is its own;
+    // its state wash is not).
+    crate::widgets::paint_list_row_wash(
+        ui,
+        t,
+        rect,
+        &resp,
+        ("label_row", label.id.as_str()),
+        false,
+    );
+    let color = crate::live::label_color(label.color);
+    ui.painter().circle_filled(Pos2::new(rect.left() + 14.0, rect.center().y), 7.0, rgb(color));
+    ui.painter().text(
+        Pos2::new(rect.left() + 32.0, rect.center().y - 9.0),
+        egui::Align2::LEFT_CENTER,
+        &label.name,
+        crate::theme::medium(15.0),
+        rgb(t.text_primary),
+    );
+
+    let count_text = if count == 1 { "1 chat".to_owned() } else { format!("{count} chats") };
+    ui.painter().text(
+        Pos2::new(rect.left() + 32.0, rect.center().y + 10.0),
+        egui::Align2::LEFT_CENTER,
+        count_text,
+        FontId::proportional(12.0),
+        rgb(t.text_faint),
+    );
+    // The row's kebab is a real button
+    // carrying Edit and Delete (Delete in
+    // danger color), the managed-group
+    // row's construction: the filter click
+    // takes the row body left of the kebab
+    // rect, so opening the menu never
+    // filters. A painted glyph with the
+    // menu hidden on right-click was a
+    // false affordance.
+    let kebab_rect = egui::Rect::from_center_size(
+        Pos2::new(rect.right() - 20.0, rect.center().y),
+        Vec2::splat(36.0),
+    );
+    let kebab = ui
+        .interact(
+            kebab_rect,
+            egui::Id::unique(("label_row_kebab", label.id.as_str())),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(crate::i18n::t("conversation.more_options"));
+    crate::icons::draw(
+        ui.painter(),
+        crate::icons::Icon::MoreVert,
+        kebab_rect.center(),
+        crate::icons::SIZE_ROW,
+        rgb(t.text_secondary),
+        rgb(t.bg_panel),
+    );
+    egui::Popup::menu(&kebab)
+        .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
+        .width(208.0)
+        .show(|ui| {
+            if crate::widgets::menu_item_icon(
+                ui,
+                t,
+                Some(crate::icons::Icon::Edit),
+                &crate::i18n::t("labels.edit"),
+                None,
+            )
+            .clicked()
+            {
+                action = Some(LabelRowAction::Edit);
+                ui.close();
+            }
+            if crate::widgets::menu_item_danger(
+                ui,
+                t,
+                crate::icons::Icon::Delete,
+                &crate::i18n::t("common.delete"),
+            )
+            .clicked()
+            {
+                action = Some(LabelRowAction::Delete);
+                ui.close();
+            }
+        });
+    crate::anim::stock_popup_enter(
+        ui.ctx(),
+        egui::Popup::default_response_id(&kebab),
+        kebab.rect.center(),
+    );
+    let body_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
+    if ui
+        .interact(
+            body_rect,
+            egui::Id::unique(("label_row_body", label.id.as_str())),
+            Sense::click(),
+        )
+        .clicked()
+    {
+        action = Some(LabelRowAction::Filter);
+    }
+    action
+}
+
 impl App {
     /// The tags for one chat, resolved through its JID: up to
     /// two, in label-name order, for the chat row's snippet
@@ -184,89 +312,14 @@ impl App {
                                 ui.add_space(SP_3);
                             }
                             for label in &labels {
-                                let (rect, resp) = ui.allocate_exact_size(
-                                    Vec2::new(ui.available_width(), 52.0),
-                                    Sense::click(),
-                                );
-                                // The shared opaque step wash (this
-                                // row's color-dot geometry is its own;
-                                // its state wash is not).
-                                crate::widgets::paint_list_row_wash(
-                                    ui,
-                                    t,
-                                    rect,
-                                    &resp,
-                                    ("label_row", label.id.as_str()),
-                                    false,
-                                );
-                                let color = crate::live::label_color(label.color);
-                                ui.painter().circle_filled(
-                                    Pos2::new(rect.left() + 14.0, rect.center().y),
-                                    7.0,
-                                    rgb(color),
-                                );
-                                ui.painter().text(
-                                    Pos2::new(rect.left() + 32.0, rect.center().y - 9.0),
-                                    egui::Align2::LEFT_CENTER,
-                                    &label.name,
-                                    crate::theme::medium(15.0),
-                                    rgb(t.text_primary),
-                                );
                                 let count = counts.get(&label.id).copied().unwrap_or(0);
-                                let count_text = if count == 1 {
-                                    "1 chat".to_owned()
-                                } else {
-                                    format!("{count} chats")
-                                };
-                                ui.painter().text(
-                                    Pos2::new(rect.left() + 32.0, rect.center().y + 10.0),
-                                    egui::Align2::LEFT_CENTER,
-                                    count_text,
-                                    FontId::proportional(12.0),
-                                    rgb(t.text_faint),
-                                );
-                                // The row's kebab glyph: the menu
-                                // itself hangs on the row (the chat
-                                // list's pattern), carrying Edit and
-                                // Delete behind it (progressive
-                                // disclosure), Delete in danger color.
-                                crate::icons::draw(
-                                    ui.painter(),
-                                    crate::icons::Icon::MoreVert,
-                                    Pos2::new(rect.right() - 20.0, rect.center().y),
-                                    crate::icons::SIZE_ROW,
-                                    rgb(t.text_secondary),
-                                    rgb(t.bg_panel),
-                                );
-                                let id_for_menu = label.id.clone();
-                                resp.context_menu(|ui| {
-                                    ui.set_min_width(150.0);
-                                    if crate::widgets::menu_item_icon(
-                                        ui,
-                                        t,
-                                        Some(crate::icons::Icon::Edit),
-                                        &crate::i18n::t("labels.edit"),
-                                        None,
-                                    )
-                                    .clicked()
-                                    {
-                                        edit = Some(id_for_menu.clone());
-                                        ui.close();
+                                match draw_label_row(ui, t, label, count) {
+                                    Some(LabelRowAction::Filter) => {
+                                        filter_by = Some(label.id.clone())
                                     }
-                                    if crate::widgets::menu_item_danger(
-                                        ui,
-                                        t,
-                                        crate::icons::Icon::Delete,
-                                        &crate::i18n::t("common.delete"),
-                                    )
-                                    .clicked()
-                                    {
-                                        delete = Some(id_for_menu.clone());
-                                        ui.close();
-                                    }
-                                });
-                                if resp.clicked() {
-                                    filter_by = Some(label.id.clone());
+                                    Some(LabelRowAction::Edit) => edit = Some(label.id.clone()),
+                                    Some(LabelRowAction::Delete) => delete = Some(label.id.clone()),
+                                    None => {}
                                 }
                             }
                         },
