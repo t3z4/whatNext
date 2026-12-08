@@ -147,8 +147,6 @@ bigfn crates/app/src/attach.rs draw_photo_editor 135
 bigfn crates/app/src/attach.rs editor_preview 184
 bigfn crates/app/src/business.rs draw_order_dialog 151
 bigfn crates/app/src/chatlist/filters.rs draw_lists_create_page 262
-bigfn crates/app/src/chatlist/mod.rs draw_global_search_results 111
-bigfn crates/app/src/chatlist/mod.rs refresh_global_search 105
 bigfn crates/app/src/connect.rs connect_code_panel 133
 bigfn crates/app/src/connect.rs connect_status_line 107
 bigfn crates/app/src/connect.rs draw_account_menu 295
@@ -477,7 +475,6 @@ statefield PanelState community_origin
 statefield PanelState community_subgroup_name
 statefield PanelState contact_picker_open
 statefield PanelState gallery_section
-statefield PanelState global_search
 statefield PanelState group_desc_edit
 statefield PanelState group_desc_edit_open
 statefield PanelState group_subject_edit

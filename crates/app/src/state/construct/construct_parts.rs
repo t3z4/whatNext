@@ -430,7 +430,6 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         community_desc_expanded: None,
         open_community: None,
         community_home_from_overview: false,
-        global_search: GlobalSearch::default(),
         gallery_section: None,
         community_origin: None,
         channel_find_page_open: false,
