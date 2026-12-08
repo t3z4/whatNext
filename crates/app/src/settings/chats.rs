@@ -226,6 +226,27 @@ impl App {
         });
     }
 
+    /// The media rows' persisted values, load half: called
+    /// from `apply_settings_document` (extras.rs sits at
+    /// its size fence, so the media keys live here).
+    pub(crate) fn apply_media_settings_document(&mut self, v: &serde_json::Value) {
+        self.settings.media_upload_hd = v["media_upload_hd"].as_bool().unwrap_or(false);
+        self.settings.auto_download_photos =
+            v["auto_download_photos"].as_bool().unwrap_or(true);
+        self.settings.auto_download_videos =
+            v["auto_download_videos"].as_bool().unwrap_or(true);
+        self.settings.default_chat_theme =
+            v["default_chat_theme"].as_u64().unwrap_or(0).min(6) as u8;
+    }
+
+    /// The media rows' persisted values, save half.
+    pub(crate) fn insert_media_settings(&self, doc: &mut serde_json::Value) {
+        doc["media_upload_hd"] = serde_json::json!(self.settings.media_upload_hd);
+        doc["auto_download_photos"] = serde_json::json!(self.settings.auto_download_photos);
+        doc["auto_download_videos"] = serde_json::json!(self.settings.auto_download_videos);
+        doc["default_chat_theme"] = serde_json::json!(self.settings.default_chat_theme);
+    }
+
     pub(crate) fn page_chats(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         if self.chats_header(ui, t) {
             return;
