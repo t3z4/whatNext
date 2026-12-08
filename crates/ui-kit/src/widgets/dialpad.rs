@@ -37,12 +37,12 @@ pub struct DialpadAction {
 /// The dialpad body: a number input with the accent outline,
 /// the subtitle, the lookup's inline state, and the full
 /// on-screen keypad (digits with their letter groups, '+', 0,
-/// backspace). The whole body scrolls: input, subtitle and
-/// the four keypad rows together are taller than the minimum
-/// window height, so without a scroll area the last row is
-/// painted past the surface and no pointer can reach it.
-/// `id_salt` separates the two surfaces' scroll and input
-/// identities and their hover keys.
+/// backspace). The step does not scroll, as in the native
+/// frame: the keypad rows shrink to the height the surface
+/// offers instead of sliding under it, and the lookup state
+/// paints in a reserved slot so checking, not-found and
+/// error lines never shift the keys. `id_salt` separates the
+/// two surfaces' input identities and their hover keys.
 pub fn dialpad_body(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -52,48 +52,48 @@ pub fn dialpad_body(
     labels: &DialpadLabels<'_>,
 ) -> DialpadAction {
     let mut action = DialpadAction::default();
-    egui::ScrollArea::vertical().id_salt(id_salt).show(ui, |ui| {
-        // The number input: a rounded field with the green
-        // outline, the native dialpad construction.
-        let width = ui.available_width();
-        let frame = egui::Frame::new()
-            .stroke(Stroke::new(1.5, rgb(t.accent)))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(egui::Margin::symmetric(12, 10));
-        frame.show(ui, |ui| {
-            ui.add(
-                egui::TextEdit::singleline(phone)
-                    .id(egui::Id::unique((id_salt, "input")))
-                    .hint_text(labels.hint)
-                    .font(FontId::proportional(15.0))
-                    .frame(egui::Frame::NONE)
-                    .desired_width(width - 24.0),
-            )
-        });
-        // Enter confirms, on its own: the dialpad has no other
-        // Enter consumer, so the key press submits directly.
-        if ui.ctx().input(|i| i.key_pressed(egui::Key::Enter)) {
-            action.enter = true;
-        }
-        ui.add_space(SP_2);
-        ui.vertical_centered(|ui| {
-            ui.label(RichText::new(labels.subtitle).size(13.0).color(rgb(t.text_secondary)));
-        });
+    // The number input: a rounded field with the green
+    // outline, the native dialpad construction.
+    let width = ui.available_width();
+    let frame = egui::Frame::new()
+        .stroke(Stroke::new(1.5, rgb(t.accent)))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(egui::Margin::symmetric(12, 10));
+    frame.show(ui, |ui| {
+        ui.add(
+            egui::TextEdit::singleline(phone)
+                .id(egui::Id::unique((id_salt, "input")))
+                .hint_text(labels.hint)
+                .font(FontId::proportional(15.0))
+                .frame(egui::Frame::NONE)
+                .desired_width(width - 24.0),
+        )
+    });
+    // Enter confirms, on its own: the dialpad has no other
+    // Enter consumer, so the key press submits directly.
+    if ui.ctx().input(|i| i.key_pressed(egui::Key::Enter)) {
+        action.enter = true;
+    }
+    ui.add_space(SP_2);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(labels.subtitle).size(13.0).color(rgb(t.text_secondary)));
+    });
+    // The lookup state's reserved slot: one line tall whether
+    // or not a state is showing, so the keypad below holds
+    // its place when a state arrives or clears.
+    ui.add_space(SP_1);
+    let (slot, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
+    ui.scope_builder(egui::UiBuilder::new().max_rect(slot), |ui| {
         if checking {
-            ui.add_space(SP_1);
             super::loading_row(ui, labels.checking, 14.0, t.text_secondary);
-        }
-        if let Some(text) = labels.not_found {
-            ui.add_space(SP_1);
+        } else if let Some(text) = labels.not_found {
             ui.label(RichText::new(text).size(12.0).color(rgb(t.text_secondary)));
-        }
-        if let Some(error) = labels.error {
-            ui.add_space(SP_1);
+        } else if let Some(error) = labels.error {
             ui.label(RichText::new(error).size(12.0).color(rgb(t.danger)));
         }
-        ui.add_space(SP_2);
-        action.pressed = dialpad_keypad(ui, t, id_salt);
     });
+    ui.add_space(SP_2);
+    action.pressed = dialpad_keypad(ui, t, id_salt);
     action
 }
 
@@ -114,12 +114,16 @@ fn dialpad_keypad(ui: &mut egui::Ui, t: Tokens, id_salt: &'static str) -> Option
         ("0", ""),
         ("<", ""),
     ];
+    // Rows take the native 64 pt when the surface offers it
+    // and shrink toward 44 pt on a short surface, so the
+    // whole keypad always fits without scrolling.
+    let row_h = (ui.available_height() / 4.0).clamp(44.0, 64.0);
     let mut pressed: Option<&str> = None;
     for row in KEYS.chunks(3) {
         ui.columns(3, |cols| {
             for (col, (main, sub)) in cols.iter_mut().zip(row.iter()) {
-                let (rect, resp) =
-                    col.allocate_exact_size(Vec2::new(col.available_width(), 64.0), Sense::click());
+                let (rect, resp) = col
+                    .allocate_exact_size(Vec2::new(col.available_width(), row_h), Sense::click());
                 let hov = crate::anim::hover_factor(col, (id_salt, "key", *main), resp.hovered());
                 if hov > 0.001 {
                     col.painter().rect_filled(
@@ -130,7 +134,14 @@ fn dialpad_keypad(ui: &mut egui::Ui, t: Tokens, id_salt: &'static str) -> Option
                 }
                 let center = rect.center();
                 if *main == "<" {
-                    paint_dialpad_backspace(col.painter(), center, rgb(t.text_primary));
+                    crate::icons::draw(
+                        col.painter(),
+                        crate::icons::Icon::Backspace,
+                        center,
+                        26.0,
+                        rgb(t.text_primary),
+                        rgb(t.bg_panel),
+                    );
                 } else {
                     col.painter().text(
                         egui::pos2(center.x, center.y - 6.0),
@@ -156,35 +167,4 @@ fn dialpad_keypad(ui: &mut egui::Ui, t: Tokens, id_salt: &'static str) -> Option
         });
     }
     pressed
-}
-
-/// The keypad's backspace key: a tag outline with an X,
-/// painted (no glyph in the icon subset).
-fn paint_dialpad_backspace(painter: &egui::Painter, center: egui::Pos2, color: egui::Color32) {
-    let outline = egui::Rect::from_center_size(center, Vec2::new(26.0, 18.0));
-    let stroke = Stroke::new(1.5, color);
-    let tip = egui::pos2(outline.left() - 6.0, center.y);
-    painter.line_segment([egui::pos2(outline.left(), outline.top()), tip], stroke);
-    painter.line_segment([tip, egui::pos2(outline.left(), outline.bottom())], stroke);
-    painter.rect_stroke(
-        egui::Rect::from_min_max(egui::pos2(outline.left(), outline.top()), outline.max),
-        CornerRadius::same(3),
-        stroke,
-        egui::StrokeKind::Outside,
-    );
-    let x = 4.5;
-    painter.line_segment(
-        [
-            egui::pos2(center.x - x + 3.0, center.y - x),
-            egui::pos2(center.x + x + 3.0, center.y + x),
-        ],
-        stroke,
-    );
-    painter.line_segment(
-        [
-            egui::pos2(center.x - x + 3.0, center.y + x),
-            egui::pos2(center.x + x + 3.0, center.y - x),
-        ],
-        stroke,
-    );
 }

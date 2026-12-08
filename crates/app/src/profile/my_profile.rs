@@ -54,6 +54,8 @@ pub struct AccountProfile {
     pub lid: String,
     /// The account's About / text status (empty when unset).
     pub about: String,
+    /// The reserved @username without the `@`, as read back.
+    pub username: Option<String>,
     /// The account's current profile picture bytes, if any.
     pub photo: Option<Vec<u8>>,
 }
@@ -485,14 +487,13 @@ fn editor_snapshot(ui: &egui::Ui) -> String {
 /// username row is display-only (no pencil: no username
 /// edit path exists in this client) and is drawn only
 /// when the host supplied a username (`rows.username`):
-/// the live account model carries no username, so a live
-/// host passes none and the row stays absent, while the
-/// demo account seed carries one. The native row's
-/// key-number line under the username is not drawn: no
-/// data anywhere in the client backs it (the backend's
-/// `OwnProfile` read-back carries no username at all, let
-/// alone its key, and the demo seed carries no key), and
-/// the row never fabricates one. The Phone row is drawn
+/// the live read-back carries the reserved username when
+/// the account has one, and the demo account seed carries
+/// one. The native row's key-number line under the
+/// username is not drawn: no data anywhere in the client
+/// backs it (the read-back carries no username key, and
+/// the demo seed carries none), and the row never
+/// fabricates one. The Phone row is drawn
 /// only when the read-back supplied a number
 /// (`rows.phone`); its copy button copies it through the
 /// real clipboard path.
@@ -505,9 +506,8 @@ fn editor_snapshot(ui: &egui::Ui) -> String {
 /// is present and non-empty.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MyProfileRows<'a> {
-    /// The account's reserved username, when the host's
-    /// world carries one (the demo seed does; the live
-    /// account model does not).
+    /// The reserved username, when the host's world carries
+    /// one (the live read-back or the demo seed).
     pub username: Option<&'a str>,
     /// The account's phone number, when the read-back
     /// supplied one.

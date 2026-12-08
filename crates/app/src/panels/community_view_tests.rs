@@ -250,6 +250,8 @@ mod community_view_tests {
             channels: backend::BackendChannels { commands: cmd_tx, events: evt_rx },
             channel_directory: Vec::new(),
             channel_directory_requested: false,
+            channel_directory_failures: 0,
+            channel_directory_retry_at: None,
             status: LinkStatus::Linked,
             qr: None,
             qr_expires_at: None,

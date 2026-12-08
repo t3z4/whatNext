@@ -894,6 +894,8 @@ fn fresh_live_session(channels: backend::BackendChannels, fake: bool) -> LiveSes
         channels_list_requested: false,
         channel_directory: Vec::new(),
         channel_directory_requested: false,
+        channel_directory_failures: 0,
+        channel_directory_retry_at: None,
         channel_info_requested: std::collections::HashSet::new(),
         history_armed: std::collections::HashSet::new(),
         paged_chats: std::collections::HashSet::new(),

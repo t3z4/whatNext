@@ -5,15 +5,12 @@ use crate::state::App;
 
 pub(super) mod channel_admin;
 
-/// Applies the channel directory answers (the recommended
-/// feed and its failure) ahead of the family match, the
-/// channel_admin pre-pass shape: the listed answer
-/// replaces the session's directory wholesale and clears
-/// its request latch; the failure clears the latch too, so
-/// the next show of a discovery surface asks again. Both
-/// settle the Find page's skeleton wait, and the failure
-/// states its error in the one banner. Returns the event
-/// back when it is not a directory answer.
+/// Applies the channel directory answers ahead of the
+/// family match: a listed answer replaces the directory
+/// and clears the latch and backoff; a failure clears the
+/// latch, backs off, keeps the cache, and banners once.
+/// Both settle the Find skeleton. Non-directory events
+/// return to the caller.
 fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<BackendEvent> {
     match event {
         BackendEvent::ChannelDirectoryListed { channels } => {
@@ -21,20 +18,23 @@ fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<BackendEven
             if let Some(session) = &mut app.session.live {
                 session.channel_directory = channels;
                 session.channel_directory_requested = false;
+                session.channel_directory_failures = 0;
+                session.channel_directory_retry_at = None;
             }
             None
         }
         BackendEvent::ChannelDirectoryFailed { message, detail } => {
             let message = core::crash::scrub_for_display(&message);
             let detail = core::crash::scrub_for_display(&detail);
-            // The banner names the surface, cause, and retry;
-            // the technical detail stays in the log, never in
-            // the banner (the error-report rig that carried it
-            // was dropped in RIF-99).
+            // Detail stays in the log, never the banner.
             tracing::warn!("channel directory failed: {message} ({detail})");
             app.panels.channel_find_loading = false;
             if let Some(session) = &mut app.session.live {
                 session.channel_directory_requested = false;
+                session.channel_directory_failures += 1;
+                session.channel_directory_retry_at = Some(
+                    crate::live::identity::directory_retry_at(session.channel_directory_failures),
+                );
             }
             app.shell.notice = Some(Notice::error(directory_failure_notice(&message)));
             None

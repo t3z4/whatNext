@@ -671,11 +671,7 @@ pub(crate) fn draw_profile_group_reported_card(
         }
     } else if let Some(rows) = &reported_rows {
         if rows.is_empty() {
-            ui.label(
-                RichText::new(crate::i18n::t("profile.reported_empty"))
-                    .size(12.0)
-                    .color(rgb(dock.t.text_faint)),
-            );
+            crate::widgets::empty_state(ui, dock.t, &crate::i18n::t("profile.reported_empty"));
         }
         for row in rows {
             match &row.snippet {
@@ -745,11 +741,7 @@ pub(crate) fn draw_profile_group_requests(
                 .map(|(_, rows)| rows.clone());
             if let Some(rows) = requests {
                 if rows.is_empty() {
-                    ui.label(
-                        RichText::new(crate::i18n::t("profile.no_requests"))
-                            .size(10.0)
-                            .color(rgb(dock.t.text_faint)),
-                    );
+                    crate::widgets::empty_state(ui, dock.t, &crate::i18n::t("profile.no_requests"));
                 }
                 for (jid, name) in rows {
                     ui.horizontal(|ui| {
