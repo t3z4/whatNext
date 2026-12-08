@@ -816,7 +816,7 @@ mode = "fake"
 env = { WHATNEXT_FAKE_START_ERROR = "1", WHATNEXT_FAKE_START_FRESH_DIALOG = "1" }
 args = ["--screen", "connect"]
 settle_seconds = 3.0
-notes = "The Start fresh confirmation dialog over the failed-start retry prompt: the seed parks the UiConfirm::StartFresh the prompt's Start fresh button parks on a real click, so the capture shows the dialog (title, body, Cancel / Start fresh) over the connect card. The dialog is the local-key recovery confirm; the retry prompt itself is unchanged."
+notes = "The Start fresh confirmation dialog over the failed-start retry prompt: the seed parks the UiConfirm::StartFresh the prompt's Start fresh button parks on a real click, so the capture shows the dialog (title, body, Cancel / Start fresh) over the connect card. The dialog is the local-key recovery confirm; the retry prompt itself is unchanged. A pair run against a base binary without the seed shows only the retry prompt on the before leg, so it does not compare the dialog body."
 
 [[scenario]]
 name = "connect-logged-out"

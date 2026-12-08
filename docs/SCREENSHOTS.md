@@ -132,7 +132,10 @@ it adds no QA hooks to the app.
   `WHATNEXT_FAKE_START_FRESH_DIALOG=1` parks the
   `UiConfirm::StartFresh` the prompt's Start fresh button parks
   on a real click, so the shot records the dialog (title, body,
-  Cancel / Start fresh) over the connect card.
+  Cancel / Start fresh) over the connect card. A pair run
+  against a base binary without the seed shows only the retry
+  prompt on the before leg, so it does not compare the dialog
+  body.
 - Fake scenarios carry `dismiss_call = true`: the fake script rings
   a voice call a few seconds after linking, and the rig declines it
   (a click on the Decline button's fixed spot in the fixed viewport)
