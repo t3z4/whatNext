@@ -198,7 +198,13 @@ pub(crate) fn byte_fingerprint(bytes: &[u8]) -> u64 {
 }
 
 pub(crate) fn decode_photo(ctx: &egui::Context, bytes: &[u8]) -> Option<egui::TextureHandle> {
-    let img = image::load_from_memory(bytes).ok()?;
+    // Media decode boundary: a decoder panic on hostile or
+    // corrupt bytes degrades to the same failed-fetch state
+    // as an undecodable image, never a dead app. The bytes
+    // are network payload, so this path must not trust the
+    // decoder to only ever return Err.
+    let img =
+        core::crash::guard_subsystem("media", || image::load_from_memory(bytes)).ok()?.ok()?;
     let img = if img.width() > DISPLAY_PHOTO_CAP || img.height() > DISPLAY_PHOTO_CAP {
         img.resize(DISPLAY_PHOTO_CAP, DISPLAY_PHOTO_CAP, image::imageops::FilterType::Triangle)
     } else {
@@ -217,7 +223,10 @@ pub(crate) fn decode_photo(ctx: &egui::Context, bytes: &[u8]) -> Option<egui::Te
 /// image: the post then goes out without a preview, which the
 /// backend accepts, rather than with a fabricated one.
 pub(crate) fn jpeg_thumbnail(bytes: &[u8]) -> Vec<u8> {
-    let Ok(img) = image::load_from_memory(bytes) else {
+    // Same media decode boundary as decode_photo: a decoder
+    // panic yields no thumbnail, like an undecodable image.
+    let Ok(Ok(img)) = core::crash::guard_subsystem("media", || image::load_from_memory(bytes))
+    else {
         return Vec::new();
     };
     let img = if img.width() > 320 || img.height() > 320 {

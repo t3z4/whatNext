@@ -260,6 +260,7 @@ impl App {
                         CodeError::Wrong => "locked.wrong_code",
                         CodeError::Mismatch => "locked.mismatch",
                         CodeError::TooShort => "locked.too_short",
+                        CodeError::CreateFailed => "locked.create_failed",
                     }))
                     .size(12.0)
                     .color(rgb(t.danger)),

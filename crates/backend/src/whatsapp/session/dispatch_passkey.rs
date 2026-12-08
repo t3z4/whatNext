@@ -32,6 +32,14 @@ pub(super) async fn handle_passkey(ctx: &mut SessionCtx<'_>, cmd: BackendCommand
                 });
             }
         }
-        _ => unreachable!("handle_passkey only receives passkey commands"),
+        // Only passkey commands are routed here; anything
+        // else is a routing bug and fails this one attempt
+        // visibly instead of panicking the worker.
+        _ => {
+            ctx.events.emit(BackendEvent::PasskeyFailed {
+                message: "That passkey step could not be completed. Try again.".to_owned(),
+                continuation: false,
+            });
+        }
     }
 }

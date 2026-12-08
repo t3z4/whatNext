@@ -40,7 +40,7 @@ sees `App`, session state, or the backend.
 
 | Module | Owns (surface) | State partition | Gate command |
 |---|---|---|---|
-| `shell/` | rail, titlebar, layout (fixed list width, mobile mode), destination router, effect execution | `ShellState` | `cargo test -p app shell::` |
+| `shell/` | rail, layout (fixed list width, mobile mode), destination router, effect execution | `ShellState` | `cargo test -p app shell::` |
 | `chatlist/` | list header, filter chips, rows, archived row (the list body split into `list_body_parts.rs` and `list_body_rows.rs`) | `ChatListState` | `cargo test -p app chat_list::` |
 | `conversation/` | message stream, `bubble/` (text, media, poll, voice, system, measure, click, head, paint_media, paint_cards, paint_interactive, tail), composer | `ConversationState` | `cargo test -p app conversation::` |
 | `panels/status.rs` | Status panel (module `updates`) | `PanelState` | `cargo test -p app updates::` |
@@ -49,7 +49,7 @@ sees `App`, session state, or the backend.
 | `panels/calls.rs` | Calls panel (module `calls`; dial in `calls_dial.rs`, Send link picker in `calls_link_send.rs`, join dialog in `calls_link_join.rs`, favorites in `calls_favorites.rs`) | `PanelState` (view), `CallState` (live call) | `cargo test -p app calls::` |
 | `panels/starred.rs` | Starred panel (module `starred`) | `PanelState` | `cargo test -p app starred::` |
 | `profile/gallery.rs` | Media gallery overlay | `PanelState`, `MediaState` | `cargo test -p app panels::` |
-| `settings/` | `mod.rs` is the registry, `shell.rs` the panel shell, one file per settings section | `SettingsState` | `cargo test -p app settings::` |
+| `settings/` | `mod.rs` is the shared row grammar, `shell.rs` the panel shell, one file per settings section | `SettingsState` | `cargo test -p app settings::` |
 | `profile/` | profile panel, contact dock, disappearing messages, business card (the profile dock split into `panel/dock_parts.rs`, `panel/dock_group.rs` and `panel/dock_intents.rs`) | `PanelState` | `cargo test -p app profile::` |
 | `live/` | session lifecycle, event handlers per domain in `live/events/`, actions, message model | `SessionState` | `cargo test -p app live::` |
 | `rich_ui/` | rich-message surfaces and flows: `pickers.rs`, `menus.rs`, `poll.rs`, `interactive.rs`, the create and confirm dialogs | `ConversationState`, `PanelState` | `cargo test -p app rich_ui::` |

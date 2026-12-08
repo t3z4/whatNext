@@ -79,9 +79,9 @@ pub(crate) struct ShellState {
     /// Transient user-facing notice (backend errors, feature
     /// crashes, export results). Shown as a dismissible banner.
     pub(crate) notice: Option<Notice>,
-    /// UI frames contained by the catch_unwind boundary this
-    /// session; past the budget the panic propagates (state is
-    /// too broken to keep painting over).
+    /// Consecutive UI frames contained by the catch_unwind
+    /// boundary; at the budget the fallback surface replaces
+    /// the frame until the user retries.
     pub(crate) ui_panic_count: u32,
     /// The bug center's collected error log: every Error notice
     /// the banner pass saw, plus the pending crash report from

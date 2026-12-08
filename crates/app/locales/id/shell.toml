@@ -68,3 +68,9 @@
 
 # ---- meta ai rail entry ----
 "nav.meta_ai" = "Meta AI"
+
+# ---- renderer panic boundary ----
+"shell.frame_failed" = "Terjadi kesalahan saat menggambar jendela. Bagian lain whatNext tidak terpengaruh."
+"shell.frame_failed_title" = "Jendela tidak dapat digambar"
+"shell.frame_failed_body" = "whatNext masih berjalan dan chat kamu aman. Coba gambar ulang jendelanya, atau mulai ulang whatNext bila ini terus terjadi."
+"shell.frame_retry" = "Coba lagi"

@@ -487,6 +487,7 @@ impl App {
                     }
                 }
                 let rows = panel_rows_for_query(&query);
+                let no_rows = rows.is_empty();
                 for row in rows {
                     let selected = self.shell.settings_dest_open
                         && row.tab.is_some()
@@ -523,8 +524,12 @@ impl App {
                         }
                     }
                 }
-                if !query.is_empty() {
-                    self.settings_search_result_list(ui, t, &query);
+                if !query.is_empty() && no_rows {
+                    ui.label(
+                        RichText::new(crate::i18n::t("settings.no_match"))
+                            .size(12.0)
+                            .color(rgb(t.text_secondary)),
+                    );
                 }
             },
         );
@@ -610,82 +615,6 @@ impl App {
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             self.shell.account_menu_open = true;
             self.shell.account_menu_open_frame = Some(ui.ctx().cumulative_frame_nr());
-        }
-    }
-
-    /// The registry results under the panel's filtered rows
-    /// while a query is typed, grouped under the native
-    /// panel's rows (see `panel_row_for_tab`): the old
-    /// full-screen category taxonomy no longer groups
-    /// anything. Results are an index only: activating one
-    /// switches the page and highlights the row there; no
-    /// control is ever duplicated here.
-    fn settings_search_result_list(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: core::theme::Tokens,
-        query: &str,
-    ) {
-        let results = settings_search_results(query);
-        let mut activate: Option<(&'static str, &'static str)> = None;
-        let mut any = false;
-        for row in SETTINGS_PANEL_ROWS {
-            let matches: Vec<&(&'static str, &'static str, String)> = results
-                .iter()
-                .filter(|c| panel_row_for_tab(c.0).is_some_and(|r| r.id == row.id))
-                .collect();
-            if matches.is_empty() {
-                continue;
-            }
-            any = true;
-            ui.add_space(SP_2);
-            group_label(ui, t, &crate::i18n::t(row.title_key));
-            for (matches_tab, id, title) in &matches {
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
-                let hov =
-                    crate::anim::hover_factor(ui, ("settings_search_row", *id), response.hovered());
-                if hov > 0.001 {
-                    ui.painter().rect_filled(
-                        rect,
-                        CornerRadius::same(crate::theme::RADIUS_MICRO),
-                        crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
-                    );
-                }
-                let press = crate::anim::press_factor(
-                    ui,
-                    ("settings_search_row", *id),
-                    response.is_pointer_button_down_on(),
-                );
-                if press > 0.001 {
-                    ui.painter().rect_filled(
-                        rect,
-                        CornerRadius::same(crate::theme::RADIUS_MICRO),
-                        crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
-                    );
-                }
-                ui.painter().text(
-                    Pos2::new(rect.left() + 12.0, rect.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    title,
-                    FontId::proportional(12.0),
-                    rgb(t.text_secondary),
-                );
-                if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    activate = Some((matches_tab, id));
-                }
-            }
-            ui.add_space(SP_2);
-        }
-        if !any && panel_rows_for_query(query).is_empty() {
-            ui.label(
-                RichText::new(crate::i18n::t("settings.no_match"))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
-            );
-        }
-        if let Some((tab, id)) = activate {
-            self.open_setting(tab, id, ui.ctx().input(|i| i.time));
         }
     }
 
@@ -943,7 +872,7 @@ mod tests {
         // and a paused sync was invisible on this surface.
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut args = Args::parse(Vec::new());
+        let mut args = Args::for_test();
         args.live = false;
         let app = App::new(args, &ctx);
         let t = app.tokens();

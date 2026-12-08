@@ -88,9 +88,12 @@ pub(crate) fn move_stranded_data_aside(
     }
     std::fs::create_dir_all(&backup)?;
     for file in stranded_files(data_dir) {
-        let rel = file
-            .strip_prefix(data_dir)
-            .expect("stranded files are collected from under the data dir");
+        // Collected from under the data dir by construction;
+        // a path that does not strip is skipped rather than
+        // panicking a recovery flow mid-move.
+        let Ok(rel) = file.strip_prefix(data_dir) else {
+            continue;
+        };
         let dest = backup.join(rel);
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)?;

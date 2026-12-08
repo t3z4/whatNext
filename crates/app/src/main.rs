@@ -424,12 +424,10 @@ fn main() -> eframe::Result {
         // sits under the narrowest of those sizes instead of
         // forbidding them outright.
         .with_min_inner_size([320.0, 480.0])
-        // The window is frameless: the app draws its own
-        // titlebar (shell.rs) with the drag, double-click and
-        // window-control behavior the platform frame would
-        // have provided, on every platform, so the shell's
-        // top edge is the same everywhere.
-        .with_decorations(false)
+        // The window carries the platform frame, like the
+        // native client: the OS titlebar owns drag,
+        // double-click maximize and the window controls, and
+        // the shell starts below it.
         .with_title("whatNext")
         // The app id must match the desktop file basename
         // (packaging/whatNext.desktop): on Wayland the shell
@@ -495,33 +493,74 @@ fn capture_report(
     location: Option<String>,
     backtrace: String,
 ) -> core::crash::CrashReport {
-    core::crash::CrashReport::capture(env!("CARGO_PKG_VERSION"), message, location, backtrace)
+    capture_report_on_thread(message, location, backtrace, None)
+}
+
+fn capture_report_on_thread(
+    message: String,
+    location: Option<String>,
+    backtrace: String,
+    thread: Option<String>,
+) -> core::crash::CrashReport {
+    core::crash::CrashReport::capture_on_thread(
+        env!("CARGO_PKG_VERSION"),
+        message,
+        location,
+        backtrace,
+        thread,
+    )
 }
 
 fn install_panic_hook() {
-    let crash_dir = backend::data_dir().join("crashes");
-    std::panic::set_hook(Box::new(move |info| {
-        let message = if let Some(s) = info.payload().downcast_ref::<&str>() {
-            (*s).to_owned()
-        } else if let Some(s) = info.payload().downcast_ref::<String>() {
-            s.clone()
-        } else {
-            "unknown panic".to_owned()
-        };
-        let location = info.location().map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()));
-        let backtrace = std::backtrace::Backtrace::force_capture().to_string();
-        let report = capture_report(message, location, backtrace);
-        let home = directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf());
-        match report.clone().write_to(&crash_dir, home.as_deref()) {
-            Ok(path) => {
-                eprintln!("whatNext: panic captured, crash report written to {}", path.display());
+    // Installed once: a second install would replace the
+    // hook with an identical one and lose nothing, but the
+    // guard keeps the invariant explicit and testable. The
+    // previous (default) hook is deliberately not chained:
+    // it prints the raw panic payload to stderr, and the
+    // redacted report plus summary below are the only panic
+    // text that may leave the process.
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        let crash_dir = backend::data_dir().join("crashes");
+        std::panic::set_hook(Box::new(move |info| {
+            // A panic inside the panic hook aborts the
+            // process and loses the report, so the whole
+            // capture runs contained: on any failure inside,
+            // one static line reaches stderr and unwinding
+            // of the original panic continues.
+            let crash_dir = crash_dir.clone();
+            let contained = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let message = if let Some(s) = info.payload().downcast_ref::<&str>() {
+                    (*s).to_owned()
+                } else if let Some(s) = info.payload().downcast_ref::<String>() {
+                    s.clone()
+                } else {
+                    "unknown panic".to_owned()
+                };
+                let location =
+                    info.location().map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()));
+                let backtrace = std::backtrace::Backtrace::force_capture().to_string();
+                let thread = std::thread::current().name().map(str::to_owned);
+                let report = capture_report_on_thread(message, location, backtrace, thread);
+                let home = directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf());
+                match report.clone().write_to(&crash_dir, home.as_deref()) {
+                    Ok(path) => {
+                        eprintln!(
+                            "whatNext: panic captured, crash report written to {}",
+                            path.display()
+                        );
+                    }
+                    Err(e) => {
+                        eprintln!("whatNext: panic captured, could not write crash report: {e}");
+                    }
+                }
+                eprintln!("whatNext: panic: {}", report.summary());
+            }));
+            if contained.is_err() {
+                eprintln!("whatNext: panic captured, crash report could not be written");
             }
-            Err(e) => {
-                eprintln!("whatNext: panic captured, could not write crash report: {e}");
-            }
-        }
-        eprintln!("whatNext: panic: {}", report.summary());
-    }));
+        }));
+    });
 }
 
 #[cfg(test)]

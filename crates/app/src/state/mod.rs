@@ -81,11 +81,11 @@ pub(crate) use presence::{
     AnimState, ContactPresence, DebugState, PhotoFetchState, VoiceFetchState,
 };
 pub(crate) use prompts::{
-    live_create_error, qa_code_entry, qa_code_prompt, qa_code_repeat, validate_new_code, CodeError,
-    CodePrompt, ConfirmFocusGuard, MenuChoice, PairMode, UiConfirm,
+    create_lock_code, live_create_error, qa_code_entry, qa_code_prompt, qa_code_repeat,
+    validate_new_code, CodeError, CodePrompt, ConfirmFocusGuard, MenuChoice, PairMode, UiConfirm,
 };
 pub(crate) use root::{now_unix, today_string, unread_divider_for, App, UnreadDivider};
-pub(crate) use search::{ChatSearch, CropAspect, PhotoEditor, SearchHit};
+pub(crate) use search::{ChatSearch, CropAspect, PhotoEditor};
 pub(crate) use surfaces::QA_SURFACES;
 
 #[cfg(test)]

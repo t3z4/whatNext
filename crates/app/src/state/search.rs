@@ -2,23 +2,16 @@
 
 use super::*;
 
-/// The in-chat search session (section 25): the Cari Pesan
-/// panel in the conversation's dock slot, listing the open
-/// chat's matches grouped by day.
+/// The in-chat search session: the strip over the
+/// conversation (field, match count, up/down steppers),
+/// listing nothing: stepping lands the stream on each
+/// match in turn.
 #[derive(Default)]
 pub(crate) struct ChatSearch {
-    /// Whether the panel is open.
+    /// Whether the strip is open.
     pub(crate) open: bool,
     /// The query as typed.
     pub(crate) query: String,
-    /// The calendar date picker is open inside the panel.
-    pub(crate) cal_open: bool,
-    /// The month the calendar shows (year and month; the
-    /// month is 0 until the picker first opens and seeds it
-    /// from the current month).
-    pub(crate) cal_year: i64,
-    /// See [`ChatSearch::cal_year`].
-    pub(crate) cal_month: u32,
     /// The cache key the match list was computed for: (query,
     /// conversation length, first id, last id, content fold).
     /// A changed key recomputes the matches; an unchanged one
@@ -28,45 +21,18 @@ pub(crate) struct ChatSearch {
     pub(crate) cache_key: (String, usize, u64, u64, u64),
     /// Matching message ids in conversation order.
     pub(crate) matches: Vec<u64>,
-    /// The day groups the results list paints, built from
-    /// `matches`: rebuilt only when the key below or the
-    /// day moves, so a broad search does not regroup (and
-    /// re-clone every hit's sender and text) on every
-    /// frame.
-    pub(crate) groups: Vec<(i64, Vec<SearchHit>)>,
-    /// The (cache key, day) `groups` were built under:
-    /// day ordinals are relative to the current day, so
-    /// the day is part of the key.
-    pub(crate) groups_key: ((String, usize, u64, u64, u64), i64),
+    /// The match the stream stands on, as an index into
+    /// `matches`: the newest match when a query lands, then
+    /// wherever the steppers walk it. `None` with no query
+    /// or no matches.
+    pub(crate) current: Option<usize>,
     /// The query field takes focus on the next draw (armed
-    /// wherever the panel opens).
+    /// wherever the strip opens).
     pub(crate) focus_armed: bool,
-    /// The chat the session belongs to: the panel resets
+    /// The chat the session belongs to: the strip resets
     /// itself when the open chat changes (a search is a
     /// per-chat session, never carried across chats).
     pub(crate) chat_id: u64,
-    /// The dock slot is showing this panel's content: set when
-    /// the panel opens and held while the slot glides shut
-    /// after `open` clears, so the closing panel renders this
-    /// content (intents discarded) instead of snapping to the
-    /// profile dock or blank. Cleared by the conversation
-    /// draw once the slot has fully closed, or when the
-    /// profile dock takes the slot.
-    pub(crate) in_dock: bool,
-}
-
-/// One in-chat search hit, snapshotted out of the
-/// conversation so the results list can render without
-/// holding the borrow.
-pub(crate) struct SearchHit {
-    pub(crate) id: u64,
-    /// The sender's display name in a group (None for my own
-    /// messages and direct chats render no name line anyway).
-    pub(crate) sender: Option<String>,
-    /// The text the matcher matched on (body, media caption
-    /// or document name).
-    pub(crate) text: String,
-    pub(crate) delivery: Option<core::model::Delivery>,
 }
 
 /// The photo editor's aspect presets (section 25). `Free`
