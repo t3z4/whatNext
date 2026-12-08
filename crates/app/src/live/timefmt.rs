@@ -98,7 +98,10 @@ pub(crate) fn unix_from_local_wall(wall: i64) -> i64 {
 /// forward out of the gap through
 /// [`unix_from_wall_in_zone`], so it still reads as a
 /// whole local hour.
-pub(crate) fn next_local_round_hour_in_zone(now: i64, zone: Option<tz::TimeZoneRef<'static>>) -> i64 {
+pub(crate) fn next_local_round_hour_in_zone(
+    now: i64,
+    zone: Option<tz::TimeZoneRef<'static>>,
+) -> i64 {
     let wall = now + utc_offset_in_zone(now, zone);
     let mut next_wall = (wall.div_euclid(3600) + 1) * 3600;
     loop {
