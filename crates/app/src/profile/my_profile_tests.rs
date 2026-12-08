@@ -10,6 +10,7 @@ fn account() -> AccountProfile {
         lid: String::new(),
         about: "Account about".to_owned(),
         photo: None,
+        username: None,
     }
 }
 

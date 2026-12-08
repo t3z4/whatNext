@@ -16,6 +16,7 @@ versioning.
 
 - Hovering a chat row shows the down-arrow menu button at its right end, opening the same row menu as right-click
 
+- The account's reserved username is read back live, so the self row and profile wear the native @username form
 - Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left
 
 ### Removed
