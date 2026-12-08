@@ -1941,14 +1941,14 @@ impl App {
                 );
                 ui.add_space(SP_2);
                 if rows.is_empty() {
-                    ui.label(
-                        RichText::new(crate::i18n::t(if query.trim().is_empty() {
+                    crate::widgets::empty_state(
+                        ui,
+                        t,
+                        &crate::i18n::t(if query.trim().is_empty() {
                             "call.everyone_here"
                         } else {
                             "search.no_results"
-                        }))
-                        .size(12.0)
-                        .color(rgb(t.text_secondary)),
+                        }),
                     );
                 }
                 crate::widgets::show_scroll_area(

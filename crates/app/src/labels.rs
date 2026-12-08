@@ -481,11 +481,7 @@ impl App {
                     );
                     ui.add_space(SP_2);
                     if labels.is_empty() {
-                        ui.label(
-                            RichText::new(crate::i18n::t("labels.empty"))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
-                        );
+                        crate::widgets::empty_state(ui, t, &crate::i18n::t("labels.empty"));
                     }
                     for label in &labels {
                         let on = active_ids.contains(&label.id);

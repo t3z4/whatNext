@@ -1233,11 +1233,7 @@ impl App {
                 );
                 ui.add_space(SP_1_5);
                 if no_targets {
-                    ui.label(
-                        RichText::new(crate::i18n::t("calls.picker_empty"))
-                            .size(12.0)
-                            .color(rgb(t.text_secondary)),
-                    );
+                    crate::widgets::empty_state(ui, t, &crate::i18n::t("calls.picker_empty"));
                 } else {
                     crate::widgets::show_scroll_area(
                         ui,

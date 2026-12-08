@@ -493,7 +493,7 @@ impl App {
                     self.synced_sticker_sections(ui);
                 }
                 if packs.is_empty() {
-                    ui.label(crate::i18n::t("pickers.no_packs_yet"));
+                    crate::widgets::empty_state(ui, t, &crate::i18n::t("pickers.no_packs_yet"));
                 }
                 // Stickers with no texture yet, queued for the preview
                 // worker after the draw. The draw path only binds
@@ -1450,11 +1450,7 @@ fn forward_target_list(
         |ui| {
             if shown.is_empty() {
                 ui.add_space(SP_2);
-                ui.label(
-                    RichText::new(crate::i18n::t("chats.no_match"))
-                        .size(13.0)
-                        .color(rgb(t.text_faint)),
-                );
+                crate::widgets::empty_state(ui, t, &crate::i18n::t("chats.no_match"));
                 ui.add_space(SP_1);
                 return;
             }

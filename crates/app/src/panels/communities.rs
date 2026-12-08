@@ -600,11 +600,7 @@ fn draw_community_admin_sections(
         if admin.link_picker_open {
             ui.add_space(SP_2);
             if admin.link_candidates.is_empty() {
-                ui.label(
-                    RichText::new(crate::i18n::t("community.no_link_candidates"))
-                        .size(tokens::TEXT_LABEL)
-                        .color(rgb(t.text_faint)),
-                );
+                crate::widgets::empty_state(ui, t, &crate::i18n::t("community.no_link_candidates"));
             }
             for cand in &admin.link_candidates {
                 if other_group_row(
