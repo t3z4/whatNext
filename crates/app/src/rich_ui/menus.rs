@@ -1564,12 +1564,8 @@ impl App {
                                 // channels have no library event
                                 // support, so the item is not offered
                                 // there (no dead controls).
-                                // The form opens on the next
-                                // whole hour from now, never a
-                                // guessed fixed time; the end
-                                // date seeds with the start date.
-                                let next_hour =
-                                    (crate::state::now_unix() as i64 / 3600 + 1) * 3600;
+                                // Opens on the next whole hour, never a guessed fixed time.
+                                let next_hour = (crate::state::now_unix() as i64 / 3600 + 1) * 3600;
                                 let (date, start_time) =
                                     crate::live::fmt_event_form_fields(next_hour);
                                 self.conversation.composer.event_draft =

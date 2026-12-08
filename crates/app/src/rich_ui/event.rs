@@ -312,9 +312,35 @@ impl App {
     /// EditEvent command (the protocol replaces the whole
     /// event payload, encrypted under its creation secret).
     pub(crate) fn submit_event_edit(&mut self) {
-        let Some((chat_id, msg_id, draft)) = self.conversation.event_edit_draft.take() else {
+        let Some((chat_id, msg_id, mut draft)) = self.conversation.event_edit_draft.take() else {
             return;
         };
+        // Moving the start date alone moves an untouched end
+        // date by the same delta, so the end never lands
+        // before the new start on a date-only edit.
+        if let Some(msg) = self.conversation.conversation.iter().find(|m| m.id == msg_id) {
+            if let MessageKind::Event { start_time, end_time, .. } = &msg.kind {
+                if *end_time > 0 && !draft.end_time.trim().is_empty() {
+                    let (orig_date, _) = crate::live::fmt_event_form_fields(*start_time);
+                    let (orig_end_date, _) = crate::live::fmt_event_form_fields(*end_time);
+                    if draft.end_date.trim() == orig_end_date {
+                        if let (Some(a), Some(b)) = (
+                            core::rich::parse_event_datetime(&orig_date, "00:00"),
+                            core::rich::parse_event_datetime(draft.date.trim(), "00:00"),
+                        ) {
+                            let delta = (b - a) / 86_400;
+                            if delta != 0 {
+                                if let Some(shifted) =
+                                    core::rich::shift_event_date(&draft.end_date, delta)
+                                {
+                                    draft.end_date = shifted;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let mut fields = match validate_event_draft(&draft) {
             Ok(fields) => fields,
             Err(key) => {
@@ -724,11 +750,7 @@ fn event_calendar_picker(
 ) {
     let key = egui::Id::unique(("event_calendar", edit, end));
     let mut shown: Option<(i64, u32)> = ui.data(|d| d.get_temp(key));
-    let label = crate::i18n::t(if end {
-        "event.pick_end_date"
-    } else {
-        "event.pick_date"
-    });
+    let label = crate::i18n::t(if end { "event.pick_end_date" } else { "event.pick_date" });
     if ui.button(label).clicked() {
         shown = if shown.is_some() {
             None
