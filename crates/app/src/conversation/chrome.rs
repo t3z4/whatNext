@@ -124,20 +124,14 @@ mod tests {
         let file = dir.join("whatnext-drop-test.txt");
         std::fs::write(&file, b"x").unwrap();
         let mut raw = egui::RawInput::default();
-        raw.dropped_files = vec![
-            dropped(dir.clone()),
-            dropped(file.clone()),
-            dropped(std::path::PathBuf::new()),
-        ];
+        raw.dropped_files =
+            vec![dropped(dir.clone()), dropped(file.clone()), dropped(std::path::PathBuf::new())];
         let _ = ctx.run_ui(raw, |_| {});
         // run_ui consumed the frame input; read through a
         // second frame carrying the same drop, the way the
         // conversation draw reads it mid-frame.
         let mut raw = egui::RawInput::default();
-        raw.dropped_files = vec![
-            dropped(dir),
-            dropped(file.clone()),
-        ];
+        raw.dropped_files = vec![dropped(dir), dropped(file.clone())];
         let mut paths = Vec::new();
         let _ = ctx.run_ui(raw, |ui| {
             paths = take_dropped_paths(ui.ctx());
@@ -169,39 +163,42 @@ mod tests {
 /// and the history stays put (WhatsApp keeps blocked chats
 /// in the list and openable); the strip just stops it
 /// presenting as a normal conversation.
-pub(crate) fn draw_blocked_strip(app: &mut App, ui: &mut egui::Ui, t: Tokens, chat: &core::model::Chat) {
-        if chat.kind == core::model::ChatKind::Dm
-            && app.session.blocked_chats.contains(&chat.id)
-        {
-            let mut unblock = false;
-            egui::Frame::new()
-                .fill(rgb(t.bg_panel_alt))
-                .inner_margin(Margin::symmetric(12, 6))
-                .show(ui, |ui| {
-                    ui.with_layout(
-                        Layout::left_to_right(Align::Center).with_main_align(Align::Center),
-                        |ui| {
-                            ui.label(
-                                RichText::new(crate::i18n::t("conversation.blocked_note"))
-                                    .size(12.0)
-                                    .color(rgb(t.text_secondary)),
-                            );
-                            ui.add_space(SP_2_5);
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                &crate::i18n::t("common.unblock"),
-                                crate::widgets::Btn::Secondary,
-                            )
-                            .clicked()
-                            {
-                                unblock = true;
-                            }
-                        },
-                    );
-                });
-            if unblock {
-                app.toggle_block_contact(chat.id);
-            }
+pub(crate) fn draw_blocked_strip(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    t: Tokens,
+    chat: &core::model::Chat,
+) {
+    if chat.kind == core::model::ChatKind::Dm && app.session.blocked_chats.contains(&chat.id) {
+        let mut unblock = false;
+        egui::Frame::new().fill(rgb(t.bg_panel_alt)).inner_margin(Margin::symmetric(12, 6)).show(
+            ui,
+            |ui| {
+                ui.with_layout(
+                    Layout::left_to_right(Align::Center).with_main_align(Align::Center),
+                    |ui| {
+                        ui.label(
+                            RichText::new(crate::i18n::t("conversation.blocked_note"))
+                                .size(12.0)
+                                .color(rgb(t.text_secondary)),
+                        );
+                        ui.add_space(SP_2_5);
+                        if crate::widgets::button(
+                            ui,
+                            t,
+                            &crate::i18n::t("common.unblock"),
+                            crate::widgets::Btn::Secondary,
+                        )
+                        .clicked()
+                        {
+                            unblock = true;
+                        }
+                    },
+                );
+            },
+        );
+        if unblock {
+            app.toggle_block_contact(chat.id);
         }
+    }
 }

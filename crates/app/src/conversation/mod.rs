@@ -3,10 +3,10 @@
 //! `composer`.
 
 pub(crate) mod anchor;
+mod chrome;
 mod composer;
 mod composer_mentions;
 mod dock_overlay;
-mod chrome;
 mod quote_jump;
 mod search_panel;
 pub(crate) mod selection;
@@ -913,7 +913,14 @@ impl App {
         if dock_overlay && dock_w > 0.5 {
             dock_overlay::paint_overlay_dock(self, root, t, zone_rect, dock_w, dock_exiting);
         }
-        chrome::paint_drop_overlay_if_hovering(root, zone_rect, dock_w, dock_overlay, drop_blocked, t);
+        chrome::paint_drop_overlay_if_hovering(
+            root,
+            zone_rect,
+            dock_w,
+            dock_overlay,
+            drop_blocked,
+            t,
+        );
         self.draw_conversation_popups(root.ctx());
         self.draw_header_menu(root.ctx());
     }
@@ -1075,4 +1082,3 @@ mod tests {
         }
     }
 }
-
