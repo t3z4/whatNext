@@ -48,7 +48,6 @@ file crates/backend/src/whatsapp/session/dispatch_messages.rs 1013
 file crates/backend/src/whatsapp/session/mod.rs 1371
 file crates/backend/src/whatsapp/translate/messages.rs 2869
 file crates/backend/src/whatsapp/translate/mod.rs 1234
-file crates/backend/tests/contract.rs 2504
 file crates/core/src/credentials.rs 1094
 file crates/core/src/model.rs 2446
 file crates/core/src/theme.rs 1404

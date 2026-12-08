@@ -389,7 +389,7 @@ mod tests {
     /// and discards the dataset, so the test installs it the
     /// same way the demo branch of `App::new` does.
     fn demo_app(ctx: &egui::Context) -> crate::state::App {
-        let mut app = crate::state::App::new(crate::state::Args::parse(), ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.shell.notice = None;
@@ -439,7 +439,6 @@ mod tests {
             times: HashMap::new(),
             fake: false,
             logout_requested: false,
-            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: std::collections::HashSet::new(),
             photo_refs: HashMap::new(),

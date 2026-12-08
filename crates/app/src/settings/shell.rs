@@ -773,7 +773,7 @@ mod tests {
         // this fails there. Log out itself stays reachable
         // from the account menu.
         let ctx = egui::Context::default();
-        let mut args = Args::parse();
+        let mut args = Args::from_env();
         args.live = false;
         let mut app = App::new(args, &ctx);
         let t = app.tokens();

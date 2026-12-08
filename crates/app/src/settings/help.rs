@@ -358,7 +358,7 @@ mod tests {
     /// state): no live session, the state owned by the test.
     fn demo_app(ctx: &egui::Context) -> App {
         crate::theme::install_fonts(ctx);
-        let mut app = App::new(Args::parse(), ctx);
+        let mut app = App::new(Args::from_env(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app

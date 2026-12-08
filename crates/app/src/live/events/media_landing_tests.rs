@@ -79,7 +79,6 @@ pub(super) fn landed_fetch_for_a_deleted_chat_is_removed_on_arrival() {
     assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "the chat starts present");
     tx.send(BackendEvent::ChatDeleted {
         chat_jid: CHAT_JID.to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
