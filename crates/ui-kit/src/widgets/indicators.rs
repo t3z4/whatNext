@@ -171,7 +171,9 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
     // the floor below drops any cluster still split.
     let mut end = end;
     while end < text.len() {
-        let c = text[end..].chars().next().unwrap();
+        let Some(c) = text[end..].chars().next() else {
+            break;
+        };
         if !is_combining(c) {
             break;
         }

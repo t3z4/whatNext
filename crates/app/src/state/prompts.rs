@@ -37,6 +37,9 @@ pub(crate) enum CodeError {
     Mismatch,
     /// The new code is shorter than the minimum length.
     TooShort,
+    /// The code could not be created (the OS randomness
+    /// source failed); no code was stored.
+    CreateFailed,
 }
 
 /// Validates a create-form pair exactly as the prompt's

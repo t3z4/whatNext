@@ -1202,7 +1202,12 @@ impl App {
                 String::new(),
                 crate::i18n::t("event.cancel_confirm"),
             ),
-            _ => channel_confirm::pre_confirm_text(&confirm).unwrap_or_default(),
+            // A confirm variant with no pre-confirm text is
+            // a routing bug; the dialog still renders with
+            // empty copy and the safe action focused, so
+            // the user can back out instead of the app dying.
+            _ => channel_confirm::pre_confirm_text(&confirm)
+                .unwrap_or_else(|| (String::new(), String::new(), crate::i18n::t("common.cancel"))),
         };
         // Initial-focus bookkeeping, decided by the guard
         // observed before the phase return above: the safe
@@ -1412,12 +1417,13 @@ impl App {
                     }
                 }
             }
+            // Channel confirmations execute before this
+            // match; one reaching here has already run, so
+            // confirming again is a no-op, never a panic.
             Some(UiConfirm::UnfollowChannel { .. })
             | Some(UiConfirm::TransferChannelOwnership { .. })
             | Some(UiConfirm::DemoteChannelAdmin { .. })
-            | Some(UiConfirm::RemoveChannelPicture { .. }) => {
-                unreachable!("channel confirmations are executed before the match")
-            }
+            | Some(UiConfirm::RemoveChannelPicture { .. }) => {}
             None => {}
         }
     }

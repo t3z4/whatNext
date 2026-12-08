@@ -210,6 +210,24 @@ not cover the WhatsApp connection.
   public repo) and the `open` crate with a clipboard fallback.
 - The workspace keeps `panic = "unwind"` (never `abort`) so
   all of the above can work.
+- Recoverable live-path failures are values, not panics. A
+  workspace inventory of `unwrap` / `expect` / `panic!` /
+  `unreachable!` outside tests classifies every remaining
+  site as one of: build-time only (`crates/app/build.rs`),
+  test, fake-backend, replay, or example code, an invariant
+  checked immediately above the call (a memo just stored, a
+  queue just checked non-empty, a bundled table entry), or
+  an in-memory encode that cannot fail. The sites that
+  could fail on user input, files, the network, or a
+  poisoned lock degrade instead: poisoned locale, tray, and
+  credential locks recover their (still valid) value, a
+  backend command that reaches dispatch unclaimed or
+  misrouted becomes a visible `BackendEvent::Error` for
+  that one action, a lock code whose OS randomness fails
+  is an inline create error with no code stored, and a
+  backend worker thread the OS refuses to spawn reports
+  through the event channel. New live-path code follows
+  the same rule (CONTRIBUTING.md section 6).
 
 ## Self-update integrity
 
