@@ -488,6 +488,7 @@ fn window_icon() -> Option<std::sync::Arc<eframe::egui::IconData>> {
 /// crashed (the app binary), not the core crate's package
 /// version, which only coincides with it while the workspace
 /// version stays unified.
+#[cfg(test)]
 fn capture_report(
     message: String,
     location: Option<String>,
