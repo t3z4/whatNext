@@ -95,13 +95,9 @@ fn session_paths_live_under_the_account_dir() {
 
 #[test]
 fn stored_session_probe_needs_a_nonempty_store_file() {
-    let dir =
-        std::env::temp_dir().join(format!("whatNext-probe-test-{}", std::process::id()));
-    let cfg = BackendConfig {
-        data_dir: dir.clone(),
-        account_id: "default".to_owned(),
-        db_key: [0; 32],
-    };
+    let dir = std::env::temp_dir().join(format!("whatNext-probe-test-{}", std::process::id()));
+    let cfg =
+        BackendConfig { data_dir: dir.clone(), account_id: "default".to_owned(), db_key: [0; 32] };
     assert!(!stored_session_exists(&cfg), "no store file, no stored session");
     std::fs::create_dir_all(cfg.account_dir()).expect("account dir");
     std::fs::write(cfg.session_db_path(), b"").expect("empty store file");
@@ -259,10 +255,8 @@ fn worker_panic_is_contained_and_restarted_once() {
         test_config(),
         no_wake(),
     );
-    let first = channels
-        .events
-        .recv_timeout(Duration::from_secs(5))
-        .expect("a Crashed event must arrive");
+    let first =
+        channels.events.recv_timeout(Duration::from_secs(5)).expect("a Crashed event must arrive");
     assert!(
         matches!(first, BackendEvent::Crashed { restarted: true, .. }),
         "first crash must announce a restart: {first:?}"
@@ -326,15 +320,10 @@ fn assert_summary_is_scrubbed(summary: &str) {
 
 #[test]
 fn crashed_summary_is_scrubbed_before_it_is_emitted() {
-    let channels = spawn_backend(
-        || Box::new(LeakyPanicBackend) as Box<dyn Backend>,
-        test_config(),
-        no_wake(),
-    );
-    let first = channels
-        .events
-        .recv_timeout(Duration::from_secs(5))
-        .expect("a Crashed event must arrive");
+    let channels =
+        spawn_backend(|| Box::new(LeakyPanicBackend) as Box<dyn Backend>, test_config(), no_wake());
+    let first =
+        channels.events.recv_timeout(Duration::from_secs(5)).expect("a Crashed event must arrive");
     match &first {
         BackendEvent::Crashed { summary, restarted } => {
             assert!(*restarted, "first crash must announce a restart");
@@ -378,10 +367,8 @@ fn command_sent_after_crash_reaches_the_restarted_run() {
         test_config(),
         no_wake(),
     );
-    let first = channels
-        .events
-        .recv_timeout(Duration::from_secs(5))
-        .expect("a Crashed event must arrive");
+    let first =
+        channels.events.recv_timeout(Duration::from_secs(5)).expect("a Crashed event must arrive");
     assert!(matches!(first, BackendEvent::Crashed { restarted: true, .. }));
     let _ = channels.events.recv_timeout(Duration::from_secs(5));
     channels.commands.send(BackendCommand::ConnectQr).expect("channel open");
@@ -832,10 +819,7 @@ fn video_cache_dies_with_its_message_and_evicts_oldest_first() {
     std::fs::write(cache.join(format!("{stem}.mp4")), vec![0u8; 100]).unwrap();
     std::fs::write(cache.join("other-VID9.mp4"), vec![0u8; 100]).unwrap();
     assert!(remove_download_for_message(root.path(), "6281234567890@s.whatsapp.net", "VID1"));
-    assert!(
-        !cache.join(format!("{stem}.mp4")).exists(),
-        "the cached video goes with its message"
-    );
+    assert!(!cache.join(format!("{stem}.mp4")).exists(), "the cached video goes with its message");
     assert!(cache.join("other-VID9.mp4").exists(), "another chat's cache is untouched");
 
     // Eviction: three 100-byte files, cap 250, the newest

@@ -7,7 +7,7 @@
 #
 # Options:
 #   --base <branch>       Branch the fences ratchet compares against
-#                         (default: nightly).
+#                         (default: main).
 #   --evidence-dir <dir>  Where the evidence bundle lands
 #                         (default: box-evidence/<branch>-<UTC timestamp>).
 #   --client <path>       Path to the Upstash Box connector client
@@ -26,7 +26,7 @@ set -eu
 
 box_id=""
 branch=""
-base="nightly"
+base="main"
 evidence_dir=""
 client="${BOX_CLIENT:-$HOME/workspace/custom-connectors/custom.upstash-box/bin/client.py}"
 timeout_min=120
