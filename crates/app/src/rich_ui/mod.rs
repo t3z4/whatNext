@@ -753,6 +753,7 @@ impl App {
         self.draw_channel_poll_composer(ctx);
         self.draw_join_group_dialog(ctx);
         self.draw_context_menu(ctx);
+        self.draw_failed_menu(ctx);
         self.draw_menu_choice(ctx);
         self.draw_forward_picker(ctx);
         self.draw_reaction_picker(ctx);

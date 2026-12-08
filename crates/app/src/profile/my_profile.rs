@@ -577,8 +577,16 @@ pub fn draw_my_profile_body(
                 // actually answer.
                 if let Some(business) = business.as_deref_mut() {
                     ui.add_space(SECTION_GAP);
-                    let business_intents =
-                        super::own_business::draw_own_business_section(ui, t, business);
+                    // The business name is the account name:
+                    // the personal form's name buffer, the
+                    // same value its Name row shows above.
+                    let account_name = state.name.clone();
+                    let business_intents = super::own_business::draw_own_business_section(
+                        ui,
+                        t,
+                        business,
+                        &account_name,
+                    );
                     intents.own_business_edit = business_intents.edit_field;
                     intents.own_business_commit = business_intents.commit_field;
                     intents.own_business_cancel = business_intents.cancel_field;

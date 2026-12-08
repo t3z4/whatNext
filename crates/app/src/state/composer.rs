@@ -354,7 +354,9 @@ mod notice_tests {
     fn an_info_notice_expires_only_after_its_ttl() {
         let notice = Notice::info("Saved.");
         assert!(!notice.is_expired_at(notice.created_at));
-        assert!(!notice.is_expired_at(notice.created_at + NOTICE_INFO_TTL - std::time::Duration::from_millis(1)));
+        assert!(!notice.is_expired_at(
+            notice.created_at + NOTICE_INFO_TTL - std::time::Duration::from_millis(1)
+        ));
         assert!(notice.is_expired_at(notice.created_at + NOTICE_INFO_TTL));
     }
 
@@ -382,7 +384,8 @@ mod notice_tests {
     #[test]
     fn an_action_is_carried_only_when_attached() {
         assert_eq!(Notice::error("Sending failed.").action, None);
-        let notice = Notice::error("Sending failed.").with_action(NoticeAction::ResendFailedMessage(42));
+        let notice =
+            Notice::error("Sending failed.").with_action(NoticeAction::ResendFailedMessage(42));
         assert_eq!(notice.action, Some(NoticeAction::ResendFailedMessage(42)));
     }
 }

@@ -18,7 +18,7 @@ still true; run it after touching any workflow or gate script.
 | windows, macos, windows-arm (`.github/workflows/ci.yml`) | none (see gaps) | `scripts/ci/gate.sh` on the matching host |
 | Linux deps, release flavor (`.github/workflows/build.yml`) | `scripts/ci/linux-deps.sh --release` | same |
 | binary-name guard, all three build jobs (`.github/workflows/build.yml`) | `scripts/ci/verify-binary-name.sh` | same |
-| Linux packaging (`.github/workflows/build.yml`) | `scripts/ci/package-linux.sh` | same, or via the rehearsal |
+| Linux packaging (`.github/workflows/build.yml`) | `scripts/ci/package-linux.sh` (AppImage leg: `scripts/ci/package-appimage.sh`) | same, or via the rehearsal |
 | Windows packaging (`.github/workflows/build.yml`) | `scripts/ci/package-windows.ps1` (mirror, not yet called) | read-only rehearsal by eye |
 | macOS packaging (`.github/workflows/build.yml`) | `packaging/macos/assemble-app.sh`, `packaging/macos/make-dmg.sh` | same scripts on a Mac |
 | release staging and signing (`.github/workflows/build.yml`) | asset order in `scripts/ci/release-assets.txt` | `scripts/release-rehearsal.sh` |
@@ -152,7 +152,7 @@ in `rehearsal-out/` with a rehearsal report file.
 
 Platform scope: the rehearsal covers the host leg. On Linux
 x86_64 with `--package` it stages the full Linux asset subset
-(binary, RPM, .deb, installer script).
+(binary, RPM, .deb, AppImage, installer script).
 On Linux arm64 it stages the nightly-style arm64 binary name;
 the stable set has no Linux arm64 asset, and the report says
 so. On macOS arm64 it stages the raw binary asset; the .app
