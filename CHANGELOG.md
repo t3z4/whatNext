@@ -45,6 +45,13 @@ versioning.
 ### Fixed
 
 - The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
+- Recoverable live-path failures no longer panic: poisoned
+  locale, tray, and credential locks recover, an unclaimed
+  or misrouted backend command shows an error for that one
+  action instead of dropping the session, a lock code that
+  cannot get OS randomness fails inline with no code stored,
+  and a backend worker that cannot spawn reports in the
+  connection status
 - The Channels panel gains its search pill, drops the discovery
   block under the followed rows (the search still offers the
   invite lookup for a link or code the directory does not

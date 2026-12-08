@@ -52,7 +52,11 @@ pub(super) async fn try_handle_core(
             // on their chat's own send queue (see
             // `execute_chat_send`), so one chat's slow
             // send cannot stall another chat's.
-            unreachable!("chat sends run on the per-chat send queues")
+            // A routing regression must not kill the worker:
+            // the send did not happen, and the user hears so.
+            ctx.events.emit(BackendEvent::Error {
+                message: "The message could not be sent. Try again.".to_owned(),
+            });
         }
         BackendCommand::WarmChatCache { chat_jid } => {
             // Fire-and-forget by contract: the warm runs
@@ -91,11 +95,14 @@ pub(super) async fn try_handle_core(
         // dispatch loop intercepts it while obtaining the
         // command, and `await_handler` intercepts it while
         // a handler runs. If that invariant ever breaks,
-        // failing loudly (the supervisor contains the
-        // panic and restarts) beats silently ignoring a
-        // shutdown request.
+        // say so on the event stream instead of panicking
+        // the worker into a supervisor restart that would
+        // reconnect a session the user asked to stop.
         BackendCommand::Shutdown => {
-            unreachable!("Shutdown is intercepted before dispatch")
+            ctx.events.emit(BackendEvent::Error {
+                message: "The connection could not be stopped cleanly. Restart whatNext."
+                    .to_owned(),
+            });
         }
         _ => return Err(cmd),
     }
@@ -157,8 +164,15 @@ pub(super) async fn dispatch_command(ctx: &mut SessionCtx<'_>, cmd: BackendComma
         Ok(()) => return,
         Err(c) => c,
     };
+    // Every command is claimed by exactly one handler by
+    // construction; a command that still reaches here is a
+    // routing bug, and it degrades to a visible error for
+    // that one action instead of a worker panic that drops
+    // the whole session.
     let _ = cmd;
-    unreachable!("a command reached the end of dispatch unclaimed");
+    ctx.events.emit(BackendEvent::Error {
+        message: "That action could not be completed. Try again.".to_owned(),
+    });
 }
 
 use super::super::session_helpers::logout_problem;

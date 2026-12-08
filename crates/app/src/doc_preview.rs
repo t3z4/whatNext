@@ -179,8 +179,8 @@ impl App {
             egui::pos2(panel.left(), panel.top() + 64.0),
             egui::pos2(panel.right(), panel.bottom() - 168.0),
         );
-        if kind != StagedKind::Document && thumb.is_some() {
-            let (tex_id, tex_size) = thumb.unwrap();
+        if kind != StagedKind::Document {
+            if let Some((tex_id, tex_size)) = thumb {
             let scale = (420.0 / tex_size.x).min(300.0 / tex_size.y).min(1.5);
             let rect = egui::Rect::from_center_size(stage.center(), tex_size * scale);
             ui.painter().image(
@@ -190,6 +190,7 @@ impl App {
                 egui::Color32::WHITE,
             );
             return;
+            }
         }
         let card = egui::Rect::from_center_size(stage.center(), Vec2::new(232.0, 248.0));
         ui.painter().rect_filled(card, CornerRadius::same(12), rgb(t.bg_panel_alt));
