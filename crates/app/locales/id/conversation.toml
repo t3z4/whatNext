@@ -121,3 +121,4 @@
 "attach.camera_title" = "Kamera"
 "attach.camera_take_photo" = "Ambil foto"
 "attach.camera_starting" = "Membuka kamera..."
+"attach.camera_failed" = "Kamera berhenti. Tutup dialog ini dan coba lagi."

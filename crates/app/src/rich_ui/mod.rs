@@ -877,18 +877,45 @@ impl App {
             if let Ok(result) = capture.setup_rx.try_recv() {
                 match result {
                     Ok(()) => capture.ready = true,
-                    Err(note) => capture.error = Some(note),
+                    // A setup failure, or the worker's
+                    // terminal failure after a live preview:
+                    // report it and disable Take photo (the
+                    // button keys off `ready`), so a frozen
+                    // frame is never staged as a fresh photo.
+                    Err(note) => {
+                        capture.ready = false;
+                        capture.error = Some(note);
+                    }
                 }
             }
-            while let Ok(frame) = capture.frame_rx.try_recv() {
-                capture.preview_size = (frame.1, frame.2);
-                capture.last_frame = Some(frame.clone());
-                let image = egui::ColorImage::from_rgba_unmultiplied(
-                    [frame.1 as usize, frame.2 as usize],
-                    &frame.0,
-                );
-                capture.preview_texture =
-                    Some(ctx.load_texture("camera_preview", image, egui::TextureOptions::LINEAR));
+            loop {
+                match capture.frame_rx.try_recv() {
+                    Ok(frame) => {
+                        capture.preview_size = (frame.1, frame.2);
+                        capture.last_frame = Some(frame.clone());
+                        let image = egui::ColorImage::from_rgba_unmultiplied(
+                            [frame.1 as usize, frame.2 as usize],
+                            &frame.0,
+                        );
+                        capture.preview_texture = Some(ctx.load_texture(
+                            "camera_preview",
+                            image,
+                            egui::TextureOptions::LINEAR,
+                        ));
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        // The worker ended without a terminal
+                        // result (its failure post already set
+                        // the error when it sent one).
+                        if capture.error.is_none() {
+                            capture.ready = false;
+                            capture.error =
+                                Some(crate::i18n::t("attach.camera_failed"));
+                        }
+                        break;
+                    }
+                }
             }
         }
         let mut cancel = false;

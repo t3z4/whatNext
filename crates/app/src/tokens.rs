@@ -279,10 +279,11 @@ pub mod attach {
     pub const EVENT_DISC: Rgb = Rgb(0xE8, 0x2B, 0x6D);
     /// Location row disc (green).
     pub const LOCATION_DISC: Rgb = Rgb(0x1D, 0x99, 0x50);
-    /// The menu's bottom gap to the screen edge (108 pt):
-    /// the menu grows upward from this edge as rows are
-    /// added, so the composer pill below it is never covered.
-    pub const MENU_BOTTOM_GAP: f32 = 108.0;
+    /// The gap between the menu's bottom edge and the
+    /// measured composer stack's top (12 pt): the menu is
+    /// bottom-pivoted on that edge, so an expanded composer
+    /// pushes it up instead of sliding under it.
+    pub const MENU_COMPOSER_GAP: f32 = 12.0;
 }
 
 /// Emoji/sticker picker (`rich_ui/pickers.rs`, RIF-195):
@@ -327,7 +328,7 @@ mod tests {
         assert_eq!(attach::POLL_DISC, Rgb(0x02, 0x98, 0x8C));
         assert_eq!(attach::EVENT_DISC, Rgb(0xE8, 0x2B, 0x6D));
         assert_eq!(attach::LOCATION_DISC, Rgb(0x1D, 0x99, 0x50));
-        assert_eq!(attach::MENU_BOTTOM_GAP, 108.0);
+        assert_eq!(attach::MENU_COMPOSER_GAP, 12.0);
         assert_eq!(pickers::TAB_BUTTON_SIZE, 36.0);
         assert_eq!(RADIUS_PANEL, 16);
         assert_eq!(TEXT_BODY2, 14.0);

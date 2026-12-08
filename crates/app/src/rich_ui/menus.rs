@@ -31,6 +31,23 @@ fn menu_placement(
     }
 }
 
+/// The attach menu's bottom-left anchor point: the
+/// composer's left edge, one gap above the measured
+/// composer stack's top (screen bottom minus the lift
+/// minus the stack height). The menu is bottom-pivoted on
+/// this point, so its own height never needs estimating
+/// and a multi-line draft pushes it up clear of the text.
+/// Pure, so the anchoring rule is testable without a frame.
+fn attach_menu_anchor(left: f32, screen_bottom: f32, stack_h: f32) -> egui::Pos2 {
+    egui::pos2(
+        left,
+        screen_bottom
+            - crate::conversation::COMPOSER_LIFT
+            - stack_h
+            - crate::tokens::attach::MENU_COMPOSER_GAP,
+    )
+}
+
 /// Where the reaction pill hangs from its bubble: centred
 /// on the bubble, directly above it; when the space above
 /// cannot hold the pill it flips directly below the bubble.
@@ -1495,24 +1512,18 @@ impl App {
         // §24), five in a channel. The menu anchors to the
         // composer's left edge (the conversation column's
         // left edge, never a hard-coded screen offset) and
-        // grows upward from a fixed bottom gap, so adding
-        // rows never covers the composer pill below it.
-        // The 20 is the popup frame's vertical inner margin
-        // (10 top + 10 bottom, theme::popup_frame).
-        let row_count: f32 = if in_channel { 5.0 } else { 8.0 };
-        let menu_h = row_count * crate::widgets::MENU_ROW_H + 20.0;
+        // is bottom-pivoted one gap above the measured
+        // composer stack, so neither its row count nor a
+        // multi-line draft lets it cover the composer.
         let left = crate::state::composer_left(screen, self.shell.single_pane, self.shell.portrait);
-        let anchor = egui::Pos2::new(
-            left,
-            screen.bottom() - crate::tokens::attach::MENU_BOTTOM_GAP - menu_h,
-        );
+        let anchor = attach_menu_anchor(left, screen.bottom(), self.conversation.composer.stack_h);
         let ((), shown) = crate::widgets::menu_popup(
             ctx,
             t,
             "rich_menu",
             menu_p,
             exiting,
-            crate::widgets::MenuAnchor::At(anchor),
+            crate::widgets::MenuAnchor::Pivot(Align2::LEFT_BOTTOM, anchor),
             anchor,
             crate::widgets::MenuDismiss::None,
             |ui| {
@@ -2800,6 +2811,20 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The attach menu hangs above the measured composer:
+    /// at the default one-line stack (84) its bottom edge
+    /// sits where the old fixed 108 gap put it, and a
+    /// five-line stack pushes the anchor up by exactly the
+    /// growth, so the menu never overlaps the draft text.
+    #[test]
+    fn attach_menu_anchor_tracks_the_measured_composer() {
+        let one_line = attach_menu_anchor(504.0, 900.0, 84.0);
+        assert_eq!(one_line, egui::pos2(504.0, 900.0 - 108.0));
+        let five_line = attach_menu_anchor(504.0, 900.0, 84.0 + 4.0 * 17.0);
+        assert_eq!(five_line.y, one_line.y - 68.0);
+        assert_eq!(five_line.x, one_line.x);
     }
 
     /// The Copy text row of the message context menu, clicked

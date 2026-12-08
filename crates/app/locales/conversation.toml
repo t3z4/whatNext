@@ -60,6 +60,7 @@
 "attach.camera_title" = "Camera"
 "attach.camera_take_photo" = "Take photo"
 "attach.camera_starting" = "Opening the camera…"
+"attach.camera_failed" = "The camera stopped. Close this and try again."
 
 # ---- emoji picker ----
 "emoji.tab" = "Emoji"

@@ -280,14 +280,21 @@ impl App {
     /// already in use all land here). The previous session, if
     /// any, is dropped first, so at most one capture thread
     /// runs.
-    pub(crate) fn open_camera_capture(&mut self, _ctx: &egui::Context) {
+    pub(crate) fn open_camera_capture(&mut self, ctx: &egui::Context) {
         self.conversation.composer.rich_menu_open = false;
         let (frame_tx, frame_rx) = std::sync::mpsc::sync_channel::<(Vec<u8>, u32, u32)>(1);
         let (setup_tx, setup_rx) = std::sync::mpsc::channel::<Result<(), String>>();
         let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
+        // The worker holds a context clone so every setup
+        // result, frame and failure wakes the UI: the dialog
+        // only drains its channels while drawing, and an idle
+        // window schedules no repaint of its own, so without
+        // the wake the preview freezes until an unrelated
+        // event repaints.
+        let wake_ctx = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("camera_capture".to_owned())
-            .spawn(move || camera_capture_thread(frame_tx, setup_tx, stop_rx))
+            .spawn(move || camera_capture_thread(frame_tx, setup_tx, stop_rx, wake_ctx))
             .is_ok();
         let mut capture = CameraCapture {
             frame_rx,
@@ -1400,30 +1407,55 @@ impl App {
 const CAPTURE_W: u32 = 640;
 const CAPTURE_H: u32 = 480;
 
+/// Posts a setup or terminal-failure result to the dialog
+/// and wakes the UI to drain it (see `open_camera_capture`).
+fn post_camera_result(
+    setup_tx: &std::sync::mpsc::Sender<Result<(), String>>,
+    ctx: &egui::Context,
+    result: Result<(), String>,
+) {
+    let _ = setup_tx.send(result);
+    ctx.request_repaint();
+}
+
+/// Posts one preview frame and, when it lands, wakes the UI
+/// to paint it. A full one-slot channel drops the frame
+/// without a wake: the queued frame already woke the UI.
+fn post_camera_frame(
+    frame_tx: &std::sync::mpsc::SyncSender<(Vec<u8>, u32, u32)>,
+    ctx: &egui::Context,
+    frame: (Vec<u8>, u32, u32),
+) {
+    if frame_tx.try_send(frame).is_ok() {
+        ctx.request_repaint();
+    }
+}
+
 /// The capture thread behind the Camera dialog: opens the
 /// first camera, then loops dequeue, convert, post until told
 /// to stop (the dialog's Drop sends the stop). The setup
 /// result goes out before the loop; a device error mid-loop
-/// just ends the thread, and the dialog keeps its last frame
-/// with the preview frozen (the close button is always there).
-/// Frames post at most 10 per second: the preview is a
-/// viewfinder, not a recording.
+/// posts a terminal failure so the dialog reports it and
+/// disables Take photo instead of freezing on the last
+/// frame. Frames post at most 10 per second: the preview is
+/// a viewfinder, not a recording.
 fn camera_capture_thread(
     frame_tx: std::sync::mpsc::SyncSender<(Vec<u8>, u32, u32)>,
     setup_tx: std::sync::mpsc::Sender<Result<(), String>>,
     stop_rx: std::sync::mpsc::Receiver<()>,
+    ctx: egui::Context,
 ) {
     let mut camera = match camera::Camera::open_first(CAPTURE_W, CAPTURE_H) {
         Ok(c) => c,
         Err(note) => {
-            let _ = setup_tx.send(Err(note));
+            post_camera_result(&setup_tx, &ctx, Err(note));
             return;
         }
     };
     if stop_rx.try_recv().is_ok() {
         return;
     }
-    let _ = setup_tx.send(Ok(()));
+    post_camera_result(&setup_tx, &ctx, Ok(()));
     let (width, height) = (camera.width(), camera.height());
     let frame_interval = std::time::Duration::from_millis(100);
     let mut last_post: Option<std::time::Instant> = None;
@@ -1433,7 +1465,14 @@ fn camera_capture_thread(
         }
         match camera.next_frame(std::time::Duration::from_millis(200)) {
             camera::FrameOutcome::Timeout => {}
-            camera::FrameOutcome::Failed => return,
+            camera::FrameOutcome::Failed => {
+                post_camera_result(
+                    &setup_tx,
+                    &ctx,
+                    Err(crate::i18n::t("attach.camera_failed")),
+                );
+                return;
+            }
             camera::FrameOutcome::Frame(frame) => {
                 let pace_ok = last_post.is_none_or(|at| at.elapsed() >= frame_interval);
                 if pace_ok {
@@ -1441,7 +1480,7 @@ fn camera_capture_thread(
                     if let Some(rgba) = yuyv_to_rgba(frame.data(), width, height) {
                         // Drop rather than queue stale video:
                         // the channel is shallow on purpose.
-                        let _ = frame_tx.try_send((rgba, width, height));
+                        post_camera_frame(&frame_tx, &ctx, (rgba, width, height));
                     }
                 }
             }
@@ -1487,7 +1526,8 @@ fn clamp_u8(v: f32) -> u8 {
 mod tests {
     use super::{
         clamped_crop, discard_pasted_temp_in, ext_png_jpeg, pasted_image_path_in, read_staged_file,
-        reframed_crop, run_staged_reads, staged_from_path, staged_photo_editable,
+        post_camera_frame, post_camera_result, reframed_crop, run_staged_reads, staged_from_path,
+        staged_photo_editable,
         staged_send_summary, staged_size_problem, sweep_stale_pasted_images_in, yuyv_to_rgba,
         StagedReadJob, MAX_SEND_BYTES,
     };
@@ -1527,6 +1567,34 @@ mod tests {
         let red =
             yuyv_to_rgba(&[81, 90, 81, 240, 81, 90, 81, 240], 2, 2).expect("a 2x2 frame converts");
         assert!(red[0] > 200 && red[1] < 10 && red[2] < 10, "red pixel: {:?}", &red[0..4]);
+    }
+
+    /// The camera worker wakes an idle UI: setup results,
+    /// terminal failures and landed frames each request a
+    /// repaint, so the dialog drains them without waiting
+    /// for an unrelated event (the frozen-preview bug).
+    #[test]
+    fn camera_worker_posts_wake_the_ui() {
+        let ctx = egui::Context::default();
+        for _ in 0..10 {
+            if !ctx.has_requested_repaint() {
+                break;
+            }
+            let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+            out.textures_delta.clear();
+        }
+        assert!(!ctx.has_requested_repaint(), "the settled context starts quiet");
+        let (setup_tx, setup_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        post_camera_result(&setup_tx, &ctx, Ok(()));
+        assert!(matches!(setup_rx.try_recv(), Ok(Ok(()))));
+        assert!(ctx.has_requested_repaint(), "setup result wakes the UI");
+        let (frame_tx, frame_rx) = std::sync::mpsc::sync_channel::<(Vec<u8>, u32, u32)>(1);
+        post_camera_frame(&frame_tx, &ctx, (vec![0; 4], 1, 1));
+        assert_eq!(frame_rx.try_recv().map(|f| (f.1, f.2)), Ok((1, 1)));
+        assert!(ctx.has_requested_repaint(), "landed frame wakes the UI");
+        post_camera_result(&setup_tx, &ctx, Err("stopped".to_owned()));
+        assert!(matches!(setup_rx.try_recv(), Ok(Err(_))));
+        assert!(ctx.has_requested_repaint(), "terminal failure wakes the UI");
     }
 
     #[test]
