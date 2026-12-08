@@ -456,3 +456,4 @@
 "profile.edit_group_info_permission" = "Who can edit group info"
 "profile.add_members_permission" = "Who can add members"
 "profile.share_link_permission" = "Who can share the invite link"
+"locked.verify_body" = "Enter your current lock code to continue."

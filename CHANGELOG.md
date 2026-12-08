@@ -8,6 +8,7 @@ versioning.
 
 ### Added
 
+- App lock settings take the native shape: one switch with Lock now, Change code and Remove code rows, and every code entry runs through the modal code prompt instead of an inline form
 - Select messages in the conversation header menu: multi-select mode with bubble checkboxes and bulk copy, star and delete for me
 - Privacy exception lists (last seen, profile photo, About, groups) are edited on a dedicated contact picker page instead of an inline checklist under the audience radios
 - Group management drills inside the info dock: a group settings page with Everyone / Only admins permission choices, a dedicated invite link page with QR code, and reported messages and member requests on their own pages

@@ -425,10 +425,7 @@ statefield SessionState live_presence
 statefield SessionState live_start_error
 statefield SessionState live_typing
 statefield SessionState lock_code
-statefield SessionState lock_current_entry
-statefield SessionState lock_form_error
 statefield SessionState lock_logout_armed
-statefield SessionState lock_new_entry
 statefield SessionState logged_out
 statefield SessionState own_presence_sent
 statefield SessionState pair_code_shown

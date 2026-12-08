@@ -67,3 +67,4 @@
 "profile.edit_group_info_permission" = "Siapa yang bisa mengubah info grup"
 "profile.add_members_permission" = "Siapa yang bisa menambahkan anggota"
 "profile.share_link_permission" = "Siapa yang bisa membagikan tautan undangan"
+"locked.verify_body" = "Masukkan kode kunci saat ini untuk melanjutkan."

@@ -290,14 +290,6 @@ pub(crate) struct SessionState {
     /// The code prompt's inline failure, if the last submit
     /// failed.
     pub(crate) code_error: Option<CodeError>,
-    /// Settings lock-code form: the current-code field shown
-    /// when a code exists and is being changed or removed.
-    pub(crate) lock_current_entry: String,
-    /// Settings lock-code form: the new-code field.
-    pub(crate) lock_new_entry: String,
-    /// Settings lock-code form: its inline failure key (an
-    /// i18n key), if the last submit failed.
-    pub(crate) lock_form_error: Option<&'static str>,
     /// Sticker filehashes the account's other devices marked
     /// favorite (app-state sync), and the recent-sticker
     /// removals the sync reported. Both sets persist in the

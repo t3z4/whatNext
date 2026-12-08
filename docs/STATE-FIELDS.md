@@ -59,9 +59,6 @@ partitions land.
 | `app.code_entry` | `app.session.code_entry` |
 | `app.code_entry_repeat` | `app.session.code_entry_repeat` |
 | `app.code_error` | `app.session.code_error` |
-| `app.lock_current_entry` | `app.session.lock_current_entry` |
-| `app.lock_new_entry` | `app.session.lock_new_entry` |
-| `app.lock_form_error` | `app.session.lock_form_error` |
 | `app.synced_sticker_favorites` | `app.session.synced_sticker_favorites` |
 | `app.synced_recent_sticker_removals` | `app.session.synced_recent_sticker_removals` |
 | `app.session_communities` | `app.session.session_communities` |

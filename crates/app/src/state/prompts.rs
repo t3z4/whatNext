@@ -26,6 +26,21 @@ pub(crate) enum CodePrompt {
     /// Create the code (no code is set yet), then lock this
     /// chat.
     CreateThenLock(u64),
+    /// Create the code (no code is set yet), then enable
+    /// the app lock (the Settings switch's first turn-on).
+    CreateThenAppLock,
+    /// Replace the code with a new one (the current code
+    /// was verified by the prompt before this one).
+    ReplaceCode,
+    /// Verify the current code, then open the replace-code
+    /// create form.
+    VerifyThenChangeCode,
+    /// Verify the current code, then remove it and disable
+    /// the app lock.
+    VerifyThenRemoveCode,
+    /// Verify the current code, then disable the app lock
+    /// (the code itself stays for the locked folder).
+    VerifyThenDisableAppLock,
 }
 
 /// Why the code prompt's last submit failed, rendered inline

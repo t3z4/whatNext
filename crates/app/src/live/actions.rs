@@ -349,6 +349,35 @@ impl crate::state::App {
             return;
         };
         match prompt {
+            crate::state::CodePrompt::VerifyThenChangeCode
+            | crate::state::CodePrompt::VerifyThenRemoveCode
+            | crate::state::CodePrompt::VerifyThenDisableAppLock => {
+                if self
+                    .session
+                    .lock_code
+                    .as_ref()
+                    .is_some_and(|c| c.verify(&self.session.code_entry))
+                {
+                    match prompt {
+                        crate::state::CodePrompt::VerifyThenChangeCode => {
+                            self.open_code_prompt(crate::state::CodePrompt::ReplaceCode);
+                        }
+                        crate::state::CodePrompt::VerifyThenRemoveCode => {
+                            self.session.lock_code = None;
+                            self.session.app_lock_enabled = false;
+                            let _ = self.persist_settings();
+                            self.close_code_prompt();
+                        }
+                        _ => {
+                            self.session.app_lock_enabled = false;
+                            let _ = self.persist_settings();
+                            self.close_code_prompt();
+                        }
+                    }
+                } else {
+                    self.session.code_error = Some(crate::state::CodeError::Wrong);
+                }
+            }
             crate::state::CodePrompt::OpenFolder => {
                 if self
                     .session
@@ -364,7 +393,9 @@ impl crate::state::App {
                 }
             }
             crate::state::CodePrompt::CreateThenFolder
-            | crate::state::CodePrompt::CreateThenLock(_) => {
+            | crate::state::CodePrompt::CreateThenLock(_)
+            | crate::state::CodePrompt::CreateThenAppLock
+            | crate::state::CodePrompt::ReplaceCode => {
                 if let Err(error) = crate::state::validate_new_code(
                     &self.session.code_entry,
                     &self.session.code_entry_repeat,
@@ -383,7 +414,11 @@ impl crate::state::App {
                     crate::state::CodePrompt::CreateThenLock(chat_id) => {
                         self.apply_lock_chat(chat_id, true);
                     }
-                    crate::state::CodePrompt::OpenFolder => {}
+                    crate::state::CodePrompt::CreateThenAppLock => {
+                        self.session.app_lock_enabled = true;
+                        let _ = self.persist_settings();
+                    }
+                    _ => {}
                 }
                 self.close_code_prompt();
             }

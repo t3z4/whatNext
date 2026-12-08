@@ -725,13 +725,18 @@ impl App {
         }
     }
 
-    /// The lock code surface of the App lock page: create,
-    /// change or remove the local lock code, the app-lock
-    /// switch it enables, and Lock now. Changing or removing
-    /// asks for the current code inline; the outcome is
-    /// stated inline on failure and as a notice on success.
+    /// The App lock page's surface, in the native shape:
+    /// one switch, then the actions as rows. No code form
+    /// lives on the page; creating, verifying, changing and
+    /// removing the code all run through the modal code
+    /// prompt, the same prompt the locked folder uses, so
+    /// the code is only ever typed into that one surface.
     /// The caption states the code's bounds (see
     /// core::lockcode): a window gate, not encryption.
+    /// This platform has no OS biometric prompt to delegate
+    /// to, so the local code is the verification; the page
+    /// says so plainly instead of dressing the form up as
+    /// a system prompt.
     fn lock_code_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let has_code = self.session.lock_code.is_some();
         let mut action: Option<&'static str> = None;
@@ -742,30 +747,37 @@ impl App {
                     .color(rgb(t.text_secondary)),
             );
             ui.add_space(SP_2);
-            if has_code {
-                crate::widgets::text_field_password(
-                    ui,
-                    t,
-                    &mut self.session.lock_current_entry,
-                    &crate::i18n::t("locked.current_hint"),
-                    240.0,
-                );
-                ui.add_space(SP_1);
-            }
-            crate::widgets::text_field_password(
+            let mut v = self.session.app_lock_enabled && has_code;
+            switch_row_hl(
                 ui,
+                &mut self.settings.settings_highlight,
+                "privacy.app_lock",
                 t,
-                &mut self.session.lock_new_entry,
-                &crate::i18n::t("locked.new_code_hint"),
-                240.0,
+                &crate::i18n::t("privacy.app_lock"),
+                &crate::i18n::t("privacy.app_lock_caption"),
+                &mut v,
             );
-            if let Some(key) = self.session.lock_form_error {
-                ui.add_space(SP_1);
-                ui.label(RichText::new(crate::i18n::t(key)).size(14.0).color(rgb(t.danger)));
+            if v != (self.session.app_lock_enabled && has_code) {
+                action = Some(if v { "enable" } else { "disable" });
             }
-            ui.add_space(SP_2);
-            ui.horizontal(|ui| {
-                if has_code {
+            if has_code {
+                divider(ui, t);
+                if self.session.app_lock_enabled {
+                    row_with(ui, t, &crate::i18n::t("privacy.lock_now"), "", |ui| {
+                        if crate::widgets::button(
+                            ui,
+                            t,
+                            &crate::i18n::t("privacy.lock_now"),
+                            crate::widgets::Btn::Secondary,
+                        )
+                        .clicked()
+                        {
+                            action = Some("lock_now");
+                        }
+                    });
+                    divider(ui, t);
+                }
+                row_with(ui, t, &crate::i18n::t("privacy.change_code"), "", |ui| {
                     if crate::widgets::button(
                         ui,
                         t,
@@ -776,6 +788,9 @@ impl App {
                     {
                         action = Some("change");
                     }
+                });
+                divider(ui, t);
+                row_with(ui, t, &crate::i18n::t("privacy.remove_code"), "", |ui| {
                     if crate::widgets::button(
                         ui,
                         t,
@@ -786,96 +801,26 @@ impl App {
                     {
                         action = Some("remove");
                     }
-                } else if crate::widgets::button(
-                    ui,
-                    t,
-                    &crate::i18n::t("locked.create_code"),
-                    crate::widgets::Btn::Primary,
-                )
-                .clicked()
-                {
-                    action = Some("create");
-                }
-            });
-            if has_code {
-                divider(ui, t);
-                let mut v = self.session.app_lock_enabled;
-                switch_row_hl(
-                    ui,
-                    &mut self.settings.settings_highlight,
-                    "privacy.app_lock",
-                    t,
-                    &crate::i18n::t("privacy.app_lock"),
-                    &crate::i18n::t("privacy.app_lock_caption"),
-                    &mut v,
-                );
-                if v != self.session.app_lock_enabled {
-                    self.session.app_lock_enabled = v;
-                    let _ = self.persist_settings();
-                }
-                divider(ui, t);
-                row_with(ui, t, &crate::i18n::t("privacy.lock_now"), "", |ui| {
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("privacy.lock_now"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        action = Some("lock_now");
-                    }
                 });
             }
         });
         match action {
-            Some("create") => {
-                if self.session.lock_new_entry.chars().count() < core::lockcode::MIN_CODE_LEN {
-                    self.session.lock_form_error = Some("locked.too_short");
-                } else {
-                    self.session.lock_code =
-                        Some(core::lockcode::LockCode::new(&self.session.lock_new_entry.clone()));
+            Some("enable") => {
+                if has_code {
+                    self.session.app_lock_enabled = true;
                     let _ = self.persist_settings();
-                    self.session.lock_new_entry.clear();
-                    self.session.lock_form_error = None;
+                } else {
+                    self.open_code_prompt(crate::state::CodePrompt::CreateThenAppLock);
                 }
+            }
+            Some("disable") => {
+                self.open_code_prompt(crate::state::CodePrompt::VerifyThenDisableAppLock);
             }
             Some("change") => {
-                if !self
-                    .session
-                    .lock_code
-                    .as_ref()
-                    .is_some_and(|c| c.verify(&self.session.lock_current_entry))
-                {
-                    self.session.lock_form_error = Some("locked.wrong_code");
-                } else if self.session.lock_new_entry.chars().count() < core::lockcode::MIN_CODE_LEN
-                {
-                    self.session.lock_form_error = Some("locked.too_short");
-                } else {
-                    self.session.lock_code =
-                        Some(core::lockcode::LockCode::new(&self.session.lock_new_entry.clone()));
-                    let _ = self.persist_settings();
-                    self.session.lock_current_entry.clear();
-                    self.session.lock_new_entry.clear();
-                    self.session.lock_form_error = None;
-                }
+                self.open_code_prompt(crate::state::CodePrompt::VerifyThenChangeCode);
             }
             Some("remove") => {
-                if !self
-                    .session
-                    .lock_code
-                    .as_ref()
-                    .is_some_and(|c| c.verify(&self.session.lock_current_entry))
-                {
-                    self.session.lock_form_error = Some("locked.wrong_code");
-                } else {
-                    self.session.lock_code = None;
-                    self.session.app_lock_enabled = false;
-                    let _ = self.persist_settings();
-                    self.session.lock_current_entry.clear();
-                    self.session.lock_new_entry.clear();
-                    self.session.lock_form_error = None;
-                }
+                self.open_code_prompt(crate::state::CodePrompt::VerifyThenRemoveCode);
             }
             Some("lock_now") => {
                 self.session.app_locked_now = true;

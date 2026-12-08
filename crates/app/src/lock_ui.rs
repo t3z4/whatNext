@@ -46,7 +46,13 @@ impl App {
         else {
             return;
         };
-        let create = !matches!(prompt, CodePrompt::OpenFolder);
+        let create = matches!(
+            prompt,
+            CodePrompt::CreateThenFolder
+                | CodePrompt::CreateThenLock(_)
+                | CodePrompt::CreateThenAppLock
+                | CodePrompt::ReplaceCode
+        );
         let mut cancel = false;
         let mut submit = false;
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -72,8 +78,13 @@ impl App {
                                 crate::i18n::t("locked.create_title"),
                                 crate::i18n::t("locked.create_body"),
                             )
-                        } else {
+                        } else if matches!(prompt, CodePrompt::OpenFolder) {
                             (crate::i18n::t("nav.locked"), crate::i18n::t("locked.prompt_body"))
+                        } else {
+                            (
+                                crate::i18n::t("privacy.app_lock"),
+                                crate::i18n::t("locked.verify_body"),
+                            )
                         };
                         code_prompt_header(ui, t, &title);
                         ui.add_space(SP_2);
