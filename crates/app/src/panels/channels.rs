@@ -857,15 +857,24 @@ impl App {
             egui::CornerRadius::same((pill.height() / 2.0) as u8),
             rgb(t.bg_search),
         );
-        let label_color = if pending { rgb(t.text_faint) } else { rgb(t.text_primary) };
-        ui.painter().galley(
-            Pos2::new(
-                pill.center().x - follow_galley.size().x / 2.0,
-                pill.center().y - follow_galley.size().y / 2.0,
-            ),
-            follow_galley,
-            label_color,
-        );
+        if pending {
+            // Native loading: the pill carries the shared
+            // spinner while the follow is unanswered, not a
+            // dimmed label that reads as disabled forever.
+            let spinner_rect =
+                egui::Rect::from_center_size(pill.center(), Vec2::splat(16.0));
+            let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spinner_rect));
+            crate::widgets::spinner(&mut slot, 16.0);
+        } else {
+            ui.painter().galley(
+                Pos2::new(
+                    pill.center().x - follow_galley.size().x / 2.0,
+                    pill.center().y - follow_galley.size().y / 2.0,
+                ),
+                follow_galley,
+                rgb(t.text_primary),
+            );
+        }
         !pending && pill_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
     }
 

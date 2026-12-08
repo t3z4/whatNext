@@ -100,7 +100,7 @@ pub enum Btn {
 /// All screens use this instead of raw `egui::Button` so buttons
 /// never render as unstyled defaults.
 pub fn button(ui: &mut egui::Ui, t: Tokens, label: &str, kind: Btn) -> egui::Response {
-    button_impl(ui, t, label, kind, true, None)
+    button_impl(ui, t, label, kind, true, None, false)
 }
 
 /// The width `button` allocates for a label: its text at the
@@ -124,7 +124,7 @@ pub fn button_enabled(
     kind: Btn,
     enabled: bool,
 ) -> egui::Response {
-    button_impl(ui, t, label, kind, enabled, None)
+    button_impl(ui, t, label, kind, enabled, None, false)
 }
 
 /// The shared button at a caller-chosen width: a form's
@@ -140,7 +140,16 @@ pub fn button_wide(
     enabled: bool,
     width: f32,
 ) -> egui::Response {
-    button_impl(ui, t, label, kind, enabled, Some(width))
+    button_impl(ui, t, label, kind, enabled, Some(width), false)
+}
+
+/// The shared button in its loading state: the native
+/// wait treatment, a spinner centred with the label as
+/// one group, inert and without a pointer cursor. The
+/// width reserves the spinner so the pill does not jump
+/// when the wait starts or ends.
+pub fn button_loading(ui: &mut egui::Ui, t: Tokens, label: &str, kind: Btn) -> egui::Response {
+    button_impl(ui, t, label, kind, false, None, true)
 }
 
 fn button_impl(
@@ -150,6 +159,7 @@ fn button_impl(
     kind: Btn,
     enabled: bool,
     width: Option<f32>,
+    loading: bool,
 ) -> egui::Response {
     // State fills come from the theme derivations in core
     // (hover_step / pressed_step): hover is one value step from
@@ -218,7 +228,7 @@ fn button_impl(
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size().x);
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(width.unwrap_or(text_w + 28.0), 40.0),
+        Vec2::new(width.unwrap_or(text_w + 28.0 + if loading { 22.0 } else { 0.0 }), 40.0),
         if enabled { Sense::click() } else { Sense::hover() },
     );
     let hov = if enabled {
@@ -270,13 +280,28 @@ fn button_impl(
             egui::StrokeKind::Inside,
         );
     }
+    // Loading: spinner and label centre as one group, the
+    // label shifted right by half the spinner slot.
+    let label_center = if loading {
+        prect.center() + Vec2::new(11.0, 0.0)
+    } else {
+        prect.center()
+    };
     painter.text(
-        prect.center(),
+        label_center,
         egui::Align2::CENTER_CENTER,
         label,
         crate::theme::medium(12.0 * scale),
         rgb(text),
     );
+    if loading {
+        let spinner_rect = egui::Rect::from_center_size(
+            Pos2::new(label_center.x - text_w / 2.0 - 11.0, prect.center().y),
+            Vec2::splat(14.0),
+        );
+        let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spinner_rect));
+        super::spinner(&mut slot, 14.0);
+    }
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {

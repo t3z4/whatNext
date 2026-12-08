@@ -199,7 +199,8 @@ impl App {
             // not riding through Settings).
             self.toggle_account_menu(ui.ctx());
         }
-        resp.on_hover_text(crate::i18n::t("nav.account"));
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::i18n::t("nav.account"));
     }
 
     /// Toggles the account popup. The opening frame is recorded

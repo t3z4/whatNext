@@ -27,6 +27,7 @@ pub(crate) fn viewer_icon_button(
 ) -> bool {
     let resp = ui
         .interact(rect, egui::Id::unique(("viewer_bar", tooltip.to_owned())), egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tooltip);
     if resp.hovered() || active {
         ui.painter().circle_filled(
