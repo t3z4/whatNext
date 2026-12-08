@@ -318,7 +318,7 @@ folded into it:
 No access path changed: the `calls` field already held the
 partition struct. Its type was renamed `CallsState` ->
 `CallState` and the definition moved out of `state/mod.rs`.
-Its 21 fields are frozen as `CallState` in the manifest.
+Its 33 fields are frozen as `CallState` in the manifest.
 
 After step 3c the root `App` struct holds exactly the nine
 domain fields: `session`, `services`, `chatlist`,

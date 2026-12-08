@@ -152,6 +152,15 @@ pub(crate) struct Args {
     /// menu on the open conversation's last message
     /// (screenshots; the rig cannot right-click).
     pub(crate) message_menu: bool,
+    /// QA hook (--failed-message): mark the open
+    /// conversation's last own message Failed, the state a
+    /// real send failure lands in (screenshots; the rig
+    /// cannot fail a send).
+    pub(crate) failed_message: bool,
+    /// QA hook (--failed-menu): open the failed-send disc
+    /// menu on that message (screenshots; the rig cannot
+    /// click the disc). Pairs with --failed-message.
+    pub(crate) failed_menu: bool,
     /// QA hook (--viewer-photo): open the media viewer on the
     /// open conversation's first regular photo (screenshots).
     pub(crate) viewer_photo: bool,
@@ -164,6 +173,13 @@ pub(crate) struct Args {
     /// QA hook (--calls-filter missed): open the Calls panel
     /// with its Missed chip active (screenshots).
     pub(crate) calls_missed: bool,
+    /// QA hook (--filter favorites): open the Chats list with
+    /// that chip filter active (screenshots of a filter's empty
+    /// state). Honored only on the Chats screen: a filtered
+    /// destination (Groups, Archived, Locked) owns its own
+    /// filter, and a chip filter over it would lie about the
+    /// header the destination paints.
+    pub(crate) chat_filter: Option<core::filter::ChatFilter>,
     /// QA hook (--calls-picker): open the Calls panel's new
     /// call contact picker (screenshots).
     pub(crate) calls_picker: bool,
@@ -247,6 +263,9 @@ pub(crate) struct Args {
     /// QA hook (--status-viewer): seed a two-item demo
     /// status run and open the viewer on it (screenshots).
     pub(crate) status_viewer: bool,
+    /// QA hook (--status-composer): open the status
+    /// composer on a seeded text draft (screenshots).
+    pub(crate) status_composer: bool,
     /// QA hook (--status-privacy-picker <mode>): open the
     /// Status privacy page's contact picker for the named
     /// list audience (screenshots).
@@ -362,10 +381,13 @@ impl Args {
             reaction_picker: false,
             message_info: false,
             message_menu: false,
+            failed_message: false,
+            failed_menu: false,
             viewer_photo: false,
             community: None,
             create_community: false,
             calls_missed: false,
+            chat_filter: None,
             calls_picker: false,
             calls_join_link: false,
             calls_join_link_preview: false,
@@ -390,6 +412,7 @@ impl Args {
             privacy_page: None,
             status_privacy_page: None,
             status_viewer: false,
+            status_composer: false,
             status_privacy_picker: None,
             new_chat_open: false,
             new_contact_form: false,
@@ -483,6 +506,12 @@ impl Args {
                         i += 1;
                     }
                 }
+                "--filter" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.chat_filter = core::filter::ChatFilter::parse(v);
+                        i += 1;
+                    }
+                }
                 "--calls-picker" => {
                     args.calls_picker = true;
                 }
@@ -555,6 +584,9 @@ impl Args {
                 }
                 "--status-viewer" => {
                     args.status_viewer = true;
+                }
+                "--status-composer" => {
+                    args.status_composer = true;
                 }
                 "--status-privacy-picker" => {
                     // QA hook: open the Status privacy page's
@@ -773,6 +805,12 @@ impl Args {
                 }
                 "--message-menu" => {
                     args.message_menu = true;
+                }
+                "--failed-message" => {
+                    args.failed_message = true;
+                }
+                "--failed-menu" => {
+                    args.failed_menu = true;
                 }
                 "--viewer-photo" => {
                     args.viewer_photo = true;
