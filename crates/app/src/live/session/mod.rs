@@ -167,7 +167,7 @@ mod logout_tests {
     ) {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         // App::new starts a real live session against this
         // machine's data dir (Args defaults to live), and that
         // start kicks off the deferred archive load on a worker
@@ -233,7 +233,6 @@ mod logout_tests {
             times: HashMap::new(),
             fake: true,
             logout_requested: false,
-            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: std::collections::HashSet::new(),
             photo_refs: HashMap::new(),
@@ -579,101 +578,6 @@ mod logout_tests {
         assert!(sent_commands(&cmd_rx).is_empty(), "no second disconnect");
     }
 
-    /// Starting a resync sends the command exactly once: the
-    /// latch is claimed, so a repeat call while the run is in
-    /// flight sends nothing, and the start leaves a Busy notice
-    /// standing so the user sees the run begin.
-    #[test]
-    pub(super) fn resync_sends_once_and_latches_until_the_result() {
-        let (mut app, _tx, _ctx, cmd_rx) = live_app();
-        assert!(app.can_resync_app_state());
-        app.start_app_state_resync();
-        let sent = sent_commands(&cmd_rx);
-        assert_eq!(sent.len(), 1, "exactly one command: {sent:?}");
-        assert!(matches!(sent[0], BackendCommand::ResyncAppState));
-        assert!(app.session.live.as_ref().unwrap().app_state_resyncing);
-        assert_eq!(app.shell.notice.as_ref().map(|n| n.kind), Some(crate::state::NoticeKind::Busy));
-        assert!(!app.can_resync_app_state(), "no second offer while one is running");
-        app.start_app_state_resync();
-        assert!(sent_commands(&cmd_rx).is_empty(), "no second command while latched");
-    }
-
-    /// A session that is not linked has no synced state to
-    /// repair, and no session at all is a no-op: neither sends
-    /// the resync command.
-    #[test]
-    pub(super) fn resync_refuses_sessions_that_are_not_linked() {
-        let (mut app, _tx, _ctx, cmd_rx) = live_app();
-        app.session.live.as_mut().unwrap().status = LinkStatus::WaitingQr;
-        assert!(!app.can_resync_app_state());
-        app.start_app_state_resync();
-        assert!(sent_commands(&cmd_rx).is_empty());
-        app.session.live = None;
-        app.start_app_state_resync();
-        assert!(app.session.live.is_none());
-    }
-
-    /// A session that lost its connection before ever
-    /// linking cannot resync: it never held synced state.
-    #[test]
-    pub(super) fn resync_refuses_a_lost_session_that_never_linked() {
-        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
-        app.session.live.as_mut().unwrap().status = LinkStatus::Lost("gone".to_owned());
-        assert!(!app.can_resync_app_state());
-    }
-
-    /// A session that linked and then lost its connection
-    /// keeps the action: the link record survives the drop.
-    #[test]
-    pub(super) fn resync_allows_a_lost_session_that_linked_before() {
-        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
-        let session = app.session.live.as_mut().unwrap();
-        session.status = LinkStatus::Lost("gone".to_owned());
-        session.connected_at = Some(1_700_000_000);
-        assert!(app.can_resync_app_state());
-    }
-
-    /// The completion event releases the latch and clears
-    /// the Busy notice without a success toast: the run the
-    /// user started visibly finishes (the banner goes away),
-    /// and the action can run again.
-    #[test]
-    pub(super) fn resync_completion_releases_the_latch_and_reports_success() {
-        let (mut app, tx, ctx, _cmd_rx) = live_app();
-        app.start_app_state_resync();
-        tx.send(BackendEvent::AppStateResynced).unwrap();
-        drain_all(&mut app, &ctx);
-        assert!(!app.session.live.as_ref().unwrap().app_state_resyncing);
-        assert!(app.can_resync_app_state());
-        assert!(app.shell.notice.is_none(), "the busy banner clears, no toast follows");
-    }
-
-    /// The failure event releases the latch too and surfaces
-    /// the backend's words as an Error notice, so a failed run
-    /// never leaves the action stuck disabled or the user
-    /// without an answer.
-    #[test]
-    pub(super) fn resync_failure_releases_the_latch_and_reports_the_failure() {
-        let (mut app, tx, ctx, _cmd_rx) = live_app();
-        app.start_app_state_resync();
-        tx.send(BackendEvent::AppStateResyncFailed {
-            message: "Resyncing account data failed: connection lost".to_owned(),
-        })
-        .unwrap();
-        drain_all(&mut app, &ctx);
-        assert!(!app.session.live.as_ref().unwrap().app_state_resyncing);
-        assert!(app.can_resync_app_state());
-        assert_eq!(
-            app.shell.notice.as_ref().map(|n| n.kind),
-            Some(crate::state::NoticeKind::Error)
-        );
-        assert!(
-            app.notice_str().is_some_and(|s| s.contains("connection lost")),
-            "the failure words reach the notice: {:?}",
-            app.notice_str()
-        );
-    }
-
     /// A session that is not linked has nothing to unlink, and
     /// no session at all is a no-op: neither sends a command.
     #[test]
@@ -874,7 +778,7 @@ mod logout_tests {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         app.session.live.as_mut().unwrap().fake = false;
         app.session.live.as_mut().unwrap().status =
-            LinkStatus::Failed("The connection failed twice and stopped.".to_owned());
+            LinkStatus::Failed("The connection kept failing and stopped.".to_owned());
         drop(tx);
         app.poll_backend(&ctx);
         assert!(app.session.live.is_some(), "the failure state is kept");

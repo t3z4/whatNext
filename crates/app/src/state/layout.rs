@@ -22,6 +22,46 @@ pub(crate) enum Screen {
 }
 
 impl Screen {
+    /// Every top-level screen, for the QA surface catalog and
+    /// the dev protocol (RIF-271/RIF-273).
+    pub(crate) const ALL: [Self; 14] = [
+        Self::Chats,
+        Self::Calls,
+        Self::Channels,
+        Self::Groups,
+        Self::Communities,
+        Self::Starred,
+        Self::Archived,
+        Self::Locked,
+        Self::Labels,
+        Self::Updates,
+        Self::BugCenter,
+        Self::Settings,
+        Self::Connect,
+        Self::Debug,
+    ];
+
+    /// The stable machine-readable name (state dump, dev
+    /// protocol, `--screen`/`--surface` values).
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Chats => "chats",
+            Self::Calls => "calls",
+            Self::Channels => "channels",
+            Self::Groups => "groups",
+            Self::Communities => "communities",
+            Self::Starred => "starred",
+            Self::Archived => "archived",
+            Self::Locked => "locked",
+            Self::Labels => "labels",
+            Self::Updates => "updates",
+            Self::BugCenter => "bug-center",
+            Self::Settings => "settings",
+            Self::Connect => "connect",
+            Self::Debug => "debug",
+        }
+    }
+
     pub(crate) fn parse(s: &str) -> Option<Self> {
         match s.to_ascii_lowercase().as_str() {
             "chats" | "chat" => Some(Self::Chats),

@@ -4,24 +4,31 @@ are the same thing, mechanically.
 
 Checks, all derived from the files themselves:
 
-  1. Triggers. ci.yml runs on pull requests to main and on
-     workflow_dispatch;
+  1. Triggers. ci.yml runs the fast affected-packages gate on
+     pull requests to main and the full multi-platform matrix
+     on pushes to main and v* tags and on workflow_dispatch,
+     with docs-only main pushes skipped by path filter and
+     superseded pull request and main runs cancelled;
      build.yml triggers are exactly push of v* tags and
      workflow_dispatch with a required tag input, so the
      release app builds only from a version tag. There is no
      nightly workflow. Any widening fails here before it can
      ship quietly.
-  2. Wiring. The ci.yml fmt, clippy, check, and tests jobs run
-     the gate script's cargo legs verbatim, one job each; the
-     fences, locales, docs, feature-matrix, and linux-arm jobs
-     call the shared scripts. The gate job needs every leg.
+  2. Wiring. The ci.yml fmt job runs the gate script's format
+     leg verbatim; clippy (with the check leg inside it) and
+     tests run the same legs scoped to the affected packages
+     the changes job selects, and skip docs-only changes; the
+     static, feature-matrix, and linux-arm jobs call the
+     shared scripts, and the full-suite jobs (feature matrix
+     and the platform test jobs) never run on a pull request.
+     The gate job needs every leg.
      No ci.yml job builds the release app and no leg is
      informational (continue-on-error).
      build.yml calls the shared binary-name guard in all three
      build jobs, the shared Linux deps script in its Linux job,
      and the shared Linux packaging script there.
-  3. Script contents. gate.sh carries the exact cargo commands
-     of the ci.yml fmt, clippy, check, and tests jobs;
+  3. Script contents. gate.sh carries the workspace form of
+     the ci.yml fmt, clippy, check, and tests legs;
      feature-matrix.sh carries the
      exact cargo commands of the feature-matrix job; the
      check_change.py CARGO_LEGS are a subset of the union of
@@ -129,15 +136,18 @@ def trigger_block(text):
 
 
 trig = trigger_block(ci)
-for needle in ("pull_request:", "branches: [main]",
+for needle in ("pull_request:", "push:", "branches: [main]",
+               'tags: ["v*"]', "paths-ignore:",
                "workflow_dispatch:"):
     if needle not in trig:
         fail(f"ci.yml: expected trigger content missing: {needle!r}")
-for bad in ("push:", "schedule:", "tags:", "staging"):
+for bad in ("schedule:", "staging"):
     if bad in trig:
         fail(f"ci.yml: unexpected trigger content {bad!r} "
-             f"(must stay pull_request to main plus "
-             f"workflow_dispatch)")
+             f"(must stay pull requests to main, pushes to main "
+             f"and v* tags, and workflow_dispatch)")
+if "cancel-in-progress:" not in ci:
+    fail("ci.yml: superseded runs must cancel in progress")
 
 trig = trigger_block(build)
 for needle in ("push:", 'tags: ["v*"]',
@@ -157,36 +167,47 @@ if "cargo build --release" in ci:
     fail("ci.yml: builds the release app; that happens only "
          "from a version tag in build.yml")
 
-for job, cmd in (("fmt", "cargo fmt --all -- --check"),
-                 ("clippy", "cargo clippy --workspace --all-targets "
+for job, cmd in (("changes", "scripts/ci/affected-packages.py"),
+                 ("fmt", "cargo fmt --all -- --check"),
+                 ("clippy", "cargo clippy $PACKAGES --all-targets "
                             "--all-features -- -D warnings"),
-                 ("check", "cargo check --workspace --all-targets"),
-                 ("tests", "cargo test --workspace"),
-                 ("fences", "scripts/check-change.sh --fences-only"),
-                 ("locales", "scripts/check-locales.sh"),
-                 ("docs", "scripts/check-docs.sh"),
-                 ("docs", "scripts/check-ci-parity.sh")):
+                 ("clippy", "cargo check $PACKAGES --all-targets"),
+                 ("tests", "cargo test $PACKAGES"),
+                 ("static", "scripts/check-change.sh --fences-only"),
+                 ("static", "scripts/check-locales.sh"),
+                 ("static", "scripts/check-docs.sh"),
+                 ("static", "scripts/check-ci-parity.sh")):
     block = job_block(ci, job)
     if not block:
         fail(f"ci.yml: job {job} not found")
     elif cmd not in block:
         fail(f"ci.yml: job {job} does not run {cmd}")
-for job in ("clippy", "check", "tests"):
+for job in ("clippy", "tests"):
     if "scripts/ci/linux-deps.sh" not in job_block(ci, job):
         fail(f"ci.yml: job {job} does not call linux-deps.sh")
+for job in ("fmt", "clippy", "tests"):
+    if "needs.changes.outputs.code == 'true'" \
+            not in job_block(ci, job):
+        fail(f"ci.yml: job {job} must skip docs-only changes")
+for job in ("feature-matrix", "windows", "macos",
+            "linux-arm", "windows-arm"):
+    if "if: github.event_name != 'pull_request'" \
+            not in job_block(ci, job):
+        fail(f"ci.yml: full-suite job {job} must not run on "
+             f"pull requests")
 gate_block = job_block(ci, "gate")
-for leg in ("fmt", "clippy", "check", "tests", "fences", "locales",
-            "docs", "feature-matrix", "windows", "macos",
+for leg in ("changes", "static", "fmt", "clippy", "tests",
+            "feature-matrix", "windows", "macos",
             "linux-arm", "windows-arm"):
     if leg not in gate_block:
         fail(f"ci.yml: gate job does not need the {leg} leg")
 
 # --- 2. wiring ---------------------------------------------------
 
-for job, script in (("fences", "scripts/check-change.sh"),
-                    ("locales", "scripts/check-locales.sh"),
-                    ("docs", "scripts/check-docs.sh"),
-                    ("docs", "scripts/check-ci-parity.sh"),
+for job, script in (("static", "scripts/check-change.sh"),
+                    ("static", "scripts/check-locales.sh"),
+                    ("static", "scripts/check-docs.sh"),
+                    ("static", "scripts/check-ci-parity.sh"),
                     ("feature-matrix", "scripts/ci/feature-matrix.sh"),
                     ("linux-arm", "scripts/ci/linux-deps.sh"),
                     ("linux-arm", "scripts/ci/gate.sh")):
