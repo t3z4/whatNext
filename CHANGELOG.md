@@ -4,6 +4,14 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- The Channels panel gains its search pill, drops the discovery
+  block under the followed rows, and the create page photo disc
+  is a real picker whose picture is sent once the channel lands
+
 ## [0.6.0] - 2026-12-08
 
 ### Added
