@@ -19,16 +19,17 @@
 
 ## Contents
 
-- [What's new in 0.6.0](#whats-new-in-060)
+- [What's new in 0.7.0](#whats-new-in-070)
 - [Screenshots](#screenshots)
 - [Features](#features)
 - [Install](#install)
 - [Build from source](#build-from-source)
 - [Disclaimer](#disclaimer)
 
-## What's new in 0.6.0
+## What's new in 0.7.0
 
-0.6.0 continues the parity wave. See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
+0.7.0 ships the staging wave: bug center, native attach and
+picker surfaces, saved-only new chat, and the app lock removal. See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
 
 ## Screenshots
 

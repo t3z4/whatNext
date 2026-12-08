@@ -5,7 +5,7 @@
 //! docs/STATE-FIELDS.md for the partition map.
 
 use super::CHAT_MIN_WIDTH;
-use super::{BusinessState, GlobalSearch, GroupsState, NewChatState};
+use super::{BusinessState, GroupsState, NewChatState};
 
 /// What a dispatched community creation still owes the new
 /// community once its CommunityCreated event lands: the
@@ -179,9 +179,6 @@ pub(crate) struct PanelState {
     /// community row): its back affordance returns to the
     /// overview instead of just closing the home.
     pub(crate) community_home_from_overview: bool,
-    /// The chat list's global message search (section 25):
-    /// cached results for the list search's current query.
-    pub(crate) global_search: GlobalSearch,
     /// The profile dock's gallery section, when the dock is
     /// showing the gallery instead of the profile (section 25).
     pub(crate) gallery_section: Option<GallerySection>,
@@ -286,16 +283,6 @@ pub(crate) struct PanelState {
     /// backend (true) rather than local validation (false);
     /// only backend failures offer the error report actions.
     pub(crate) channel_create_error_reportable: bool,
-    /// The channel poll composer's target chat id, while the
-    /// composer is open (admins post polls from the channel
-    /// conversation's attach menu).
-    pub(crate) channel_poll_for: Option<u64>,
-    /// The channel poll composer's question field.
-    pub(crate) channel_poll_question: String,
-    /// The channel poll composer's option fields.
-    pub(crate) channel_poll_options: Vec<String>,
-    /// The channel poll composer's multiple-answers toggle.
-    pub(crate) channel_poll_multiple: bool,
     /// The "New community" form is open (the Communities overview
     /// panel's lead row opens it).
     pub(crate) community_create_open: bool,

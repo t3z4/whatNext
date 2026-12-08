@@ -1,0 +1,89 @@
+{
+    "baseline": "0.6.0",
+    "box_class": "upstash-large-aarch64",
+    "drain": {
+        "disk_100000_rows_per_sec": [
+            27921,
+            38398
+        ],
+        "disk_20000_rows_per_sec": [
+            36811,
+            40009
+        ],
+        "note": "run_drain.sh, 5 runs each, rows_per_sec range",
+        "tmpfs_100000_rows_per_sec": [
+            44372,
+            46061
+        ],
+        "tmpfs_20000_rows_per_sec": [
+            48220,
+            48873
+        ]
+    },
+    "issue": "RIF-260",
+    "measured_on": "staging aad8d11 (store code at the 0.6.0 line; the rail delimiter break in that tip does not touch the store)",
+    "not_measured": {
+        "cold_start_app": "S1 app part (time to interactive) needs the same rig wiring; the store reopen part is measured above.",
+        "frame_level": "S2 chat-list scroll, S5 frame part, S6 media paging: the frame capture rig still drives the demo roster, not a dataset-loaded archive, so no frame p95, dropped-frame, or memory-ceiling number is claimed here."
+    },
+    "seed": 7,
+    "store_level": {
+        "100k": {
+            "chats": 2000,
+            "chats_upsert_ms": 195.9,
+            "db_bytes": 177688576,
+            "heaviest_full_load_ms": 75.3,
+            "heaviest_messages": 10000,
+            "heaviest_page_ms": 0.2,
+            "messages": 100000,
+            "messages_upsert_ms": 2486.9,
+            "open_ms": 441.8,
+            "reopen_ms": 1.0,
+            "rows_per_sec": 40210,
+            "search_common_hits": 1339,
+            "search_common_ms": 383.1,
+            "search_rare_hits": 3,
+            "search_rare_ms": 355.8
+        },
+        "10k": {
+            "chats": 500,
+            "chats_upsert_ms": 49.4,
+            "db_bytes": 17911808,
+            "heaviest_full_load_ms": 4.2,
+            "heaviest_messages": 1000,
+            "heaviest_page_ms": 0.2,
+            "messages": 10000,
+            "messages_upsert_ms": 220.3,
+            "open_ms": 61.8,
+            "reopen_ms": 0.9,
+            "rows_per_sec": 45392,
+            "search_common_hits": 126,
+            "search_common_ms": 2.4,
+            "search_rare_hits": 3,
+            "search_rare_ms": 1.8
+        },
+        "1m": {
+            "chats": 10000,
+            "chats_upsert_ms": 980.5,
+            "db_bytes": 1781129216,
+            "heaviest_full_load_ms": 794.8,
+            "heaviest_messages": 100000,
+            "heaviest_page_ms": 0.2,
+            "messages": 1000000,
+            "messages_upsert_ms": 111712.6,
+            "open_ms": 573.6,
+            "reopen_ms": 3.9,
+            "rows_per_sec": 8952,
+            "search_common_hits": 12937,
+            "search_common_ms": 8782.4,
+            "search_rare_hits": 3,
+            "search_rare_ms": 5425.7
+        }
+    },
+    "verdicts": {
+        "heaviest_page": "0.2 ms median at every tier; paging is not the bottleneck, full load is (794.8 ms at 100k messages in one chat).",
+        "ingest": "drain holds roughly 28k to 49k rows/s depending on size and filesystem; bulk load into a growing 1m archive drops to 8952 rows/s.",
+        "search_under_300ms_at_1m": "missed by 29x common (8782.4 ms) and 18x rare (5425.7 ms); already missed at 100k (383.1 ms). Search is a full scan, so cost tracks archive size, not hit count.",
+        "store_reopen": "3.9 ms at 1m; reopen is not the cold-start risk."
+    }
+}

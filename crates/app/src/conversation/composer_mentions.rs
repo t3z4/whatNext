@@ -94,8 +94,11 @@ fn mention_row(
         }
     }
     let name = crate::widgets::ellipsize_fit(&row.label, |p| p.chars().count() <= 42);
-    let name_y =
-        if row.detail.is_some() { rect.top() + 8.0 } else { rect.center().y - crate::theme::TEXT_BODY / 2.0 };
+    let name_y = if row.detail.is_some() {
+        rect.top() + 8.0
+    } else {
+        rect.center().y - crate::theme::TEXT_BODY / 2.0
+    };
     ui.painter().text(
         egui::pos2(rect.left() + 54.0, name_y),
         egui::Align2::LEFT_TOP,
@@ -129,7 +132,8 @@ fn mention_row(
 /// this exact draft, or nothing matches. Pure reads, so the
 /// Enter gate at the top of the composer draw and the
 /// chooser draw at its end always agree.
-fn mention_chooser_state(app: &App,
+fn mention_chooser_state(
+    app: &App,
     ctx: &egui::Context,
 ) -> Option<(String, usize, Vec<crate::state::MemberRow>)> {
     if app.session.live.is_none()
@@ -139,11 +143,7 @@ fn mention_chooser_state(app: &App,
     {
         return None;
     }
-    let chat = app
-        .chatlist
-        .chats
-        .iter()
-        .find(|c| c.id == app.chatlist.selected_chat)?;
+    let chat = app.chatlist.chats.iter().find(|c| c.id == app.chatlist.selected_chat)?;
     if chat.kind != core::model::ChatKind::Group {
         return None;
     }
@@ -183,7 +183,8 @@ pub(crate) fn mention_gate_open(app: &App, ctx: &egui::Context) -> bool {
 /// path, and the caret placement rides through temp data to
 /// the next draw, the same choreography as the quick-reply
 /// chooser in `composer`.
-pub(crate) fn draw_mention_chooser(app: &mut App,
+pub(crate) fn draw_mention_chooser(
+    app: &mut App,
     ui: &mut egui::Ui,
     full_rect: egui::Rect,
     t: Tokens,
@@ -274,10 +275,10 @@ pub(crate) fn draw_mention_chooser(app: &mut App,
         let new_caret = before.chars().count() + inserted.chars().count();
         app.conversation.composer.draft = format!("{before}{inserted}{after}");
         app.conversation.composer.mentions.retain(|p| p.jid != row.address);
-        app.conversation.composer.mentions.push(crate::state::MentionPick {
-            jid: row.address.clone(),
-            span,
-        });
+        app.conversation
+            .composer
+            .mentions
+            .push(crate::state::MentionPick { jid: row.address.clone(), span });
         ui.ctx().data_mut(|d| d.insert_temp(qr_pending_cursor_id(), new_caret));
         let _ = app.persist_settings();
     }
@@ -298,11 +299,11 @@ pub(crate) fn clear_composer_draft(app: &mut App) {
 /// `crate::live::mention_send_set`) rides the send, so only
 /// spans the user actually picked, and did not edit away,
 /// attach as mentions.
-pub(crate) fn send_live_text_from_composer(app: &mut App,
+pub(crate) fn send_live_text_from_composer(
+    app: &mut App,
     body: &str,
     quoted: Option<backend::QuotedRef>,
 ) {
-    let mentions =
-        crate::live::mention_send_set(body, &app.conversation.composer.mentions);
+    let mentions = crate::live::mention_send_set(body, &app.conversation.composer.mentions);
     app.send_live_text(body, quoted, &mentions);
 }

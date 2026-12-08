@@ -133,11 +133,7 @@ impl App {
     /// saw resolves only here, so an unstar from that
     /// panel must look the target up in the same source
     /// the panel reads from.
-    fn archived_star(
-        &self,
-        chat_id: u64,
-        msg_id: u64,
-    ) -> Option<(backend::LiveMessage, i64)> {
+    fn archived_star(&self, chat_id: u64, msg_id: u64) -> Option<(backend::LiveMessage, i64)> {
         let store = self.session.live.as_ref()?.store.as_ref()?;
         store.starred_messages().ok()?.into_iter().find(|(live, _)| {
             crate::live::jid_id(&live.chat_jid) == chat_id

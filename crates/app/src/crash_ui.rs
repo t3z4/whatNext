@@ -245,8 +245,7 @@ impl App {
         y: f32,
     ) -> Option<f32> {
         let t = self.tokens();
-        let banner_p =
-            crate::anim::popup_phase(root.ctx(), "notice_banner", true)?;
+        let banner_p = crate::anim::popup_phase(root.ctx(), "notice_banner", true)?;
         let slide = (1.0 - banner_p) * 10.0;
         let mut flags = (false, false);
         let mut strip_h = 0.0;
@@ -297,11 +296,7 @@ impl App {
     /// close button; an Info notice carries none, it dismisses
     /// itself when its TTL elapses, like the native snackbar.
     /// Returns `(dismiss, retry)` for the caller to apply.
-    fn notice_strip_content(
-        &self,
-        ui: &mut egui::Ui,
-        notice: &Notice,
-    ) -> (bool, bool) {
+    fn notice_strip_content(&self, ui: &mut egui::Ui, notice: &Notice) -> (bool, bool) {
         let t = self.tokens();
         let mut dismiss = false;
         let mut retry = false;
@@ -359,7 +354,7 @@ mod tests {
     const URL: &str = "https://example.invalid/whatNext-test-link";
 
     fn demo_app(ctx: &egui::Context) -> App {
-        let mut app = App::new(Args::parse(), ctx);
+        let mut app = App::new(Args::from_env(), ctx);
         // App::new may have attempted a real live start against
         // this machine's data dir (and left its failure notice
         // behind when that start refused); the test owns the

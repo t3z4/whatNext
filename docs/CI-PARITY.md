@@ -11,10 +11,12 @@ still true; run it after touching any workflow or gate script.
 
 | CI job (file) | Shared script | Local command |
 |---|---|---|
-| fences (`.github/workflows/ci.yml`) | `scripts/check-modules.sh` | `scripts/check-modules.sh` |
-| linux (`.github/workflows/ci.yml`) | `scripts/ci/gate.sh` | `scripts/ci/gate.sh` |
-| feature-matrix (`.github/workflows/ci.yml`) | `scripts/ci/feature-matrix.sh` | `scripts/ci/feature-matrix.sh` |
-| linux, feature-matrix, linux-arm deps (`.github/workflows/ci.yml`) | `scripts/ci/linux-deps.sh` | `scripts/ci/linux-deps.sh` |
+| changes (`.github/workflows/ci.yml`) | `scripts/ci/affected-packages.py` | same, against the merge-base with `main` |
+| fmt, clippy, check, tests (`.github/workflows/ci.yml`) | none, the cargo commands of `scripts/ci/gate.sh` plus its `--with-check` leg, scoped to the affected packages on a pull request and workspace-wide on a push to `main` or a tag, skipped for docs-only changes; check shares the clippy job | `scripts/ci/gate.sh --with-check --skip-release` (whole workspace) |
+| static: fences, locales, docs (`.github/workflows/ci.yml`) | `scripts/check-change.sh --fences-only --base <base>`, `scripts/check-locales.sh`, `scripts/check-docs.sh`, `scripts/check-ci-parity.sh` | same, fences against the merge-base with `main` |
+| gate (`.github/workflows/ci.yml`) | needs every leg above | n/a, the single required check |
+| feature-matrix (`.github/workflows/ci.yml`, full suite only) | `scripts/ci/feature-matrix.sh` | `scripts/ci/feature-matrix.sh` |
+| clippy, tests, feature-matrix, linux-arm deps (`.github/workflows/ci.yml`) | `scripts/ci/linux-deps.sh` | `scripts/ci/linux-deps.sh` |
 | windows, macos, windows-arm (`.github/workflows/ci.yml`) | none (see gaps) | `scripts/ci/gate.sh` on the matching host |
 | Linux deps, release flavor (`.github/workflows/build.yml`) | `scripts/ci/linux-deps.sh --release` | same |
 | binary-name guard, all three build jobs (`.github/workflows/build.yml`) | `scripts/ci/verify-binary-name.sh` | same |
@@ -22,21 +24,38 @@ still true; run it after touching any workflow or gate script.
 | Windows packaging (`.github/workflows/build.yml`) | `scripts/ci/package-windows.ps1` (mirror, not yet called) | read-only rehearsal by eye |
 | macOS packaging (`.github/workflows/build.yml`) | `packaging/macos/assemble-app.sh`, `packaging/macos/make-dmg.sh` | same scripts on a Mac |
 | release staging and signing (`.github/workflows/build.yml`) | asset order in `scripts/ci/release-assets.txt` | `scripts/release-rehearsal.sh` |
-| nightly Linux deps (`.github/workflows/nightly.yml`) | `scripts/ci/linux-deps.sh` | same |
 
-`scripts/ci/gate.sh` runs, in order: the format check, clippy
-with warnings denied over the whole workspace with all
-features, the workspace tests, and the release build of the
-app. `scripts/ci/feature-matrix.sh` runs the standalone
+The CI fmt, clippy, check, and tests jobs run the legs of
+`scripts/ci/gate.sh --with-check --skip-release`: the format
+check, clippy with warnings denied and the check leg inside
+the clippy job, and the tests. On a pull request the clippy,
+check, and tests legs cover the affected packages only; on a
+push to `main` or a version tag they cover the whole
+workspace, and the feature-matrix and platform test jobs run
+only there, never on a pull request. The release build of the
+app is not a CI leg; it happens only from a version tag in
+the Build workflow. Running the gate script with no flags
+locally adds that release leg as a local proof. `scripts/ci/feature-matrix.sh` runs the standalone
 resolves: backend with default features, backend with the
 calls feature, backend with no default features, the store
 crate on its own, and clippy over the backend and store
 standalone resolves. The change preflight
 (`scripts/check-change.sh`) runs the fences and the same cargo
 legs against a change's merge-base; the parity checker also
-verifies that every cargo leg the preflight knows appears in
-one of the two gate scripts, so the preflight cannot invent a
-leg CI does not run.
+verifies that every leg in the preflight's `CARGO_LEGS` list
+appears in one of the two gate scripts, so the preflight
+cannot invent a leg CI does not run. The preflight's opt-in
+`--platform` cross-check legs (camera for
+`x86_64-pc-windows-gnu` and `aarch64-apple-darwin`, plus the
+report-only workspace windows-gnu leg) are local-only: CI
+runs no cross-target leg, so the parity checker freezes that
+leg set to the documented one instead of subset-checking it.
+The release job publishes one `assets` array through both
+`gh release create` and the existing-release
+`gh release upload --clobber` path; the parity checker
+verifies the array order against
+`scripts/ci/release-assets.txt` plus `SHA256SUMS` and
+`SHA256SUMS.sig`, and that both publish paths use the array.
 
 For the test leg, the repo runner (`scripts/test-app.sh`, see
 `docs/TESTING.md`) remains the recommended local shape on
@@ -48,7 +67,7 @@ difference is the documented one in `docs/TESTING.md`.
 
 ## Gaps found on the base tree, and what closed them
 
-Measured against the nightly tree this work branched from:
+Measured against the tree this work branched from:
 
 1. The local gate in CONTRIBUTING.md section 4 and the CI
    linux job had drifted in both directions. The local gate
@@ -69,8 +88,8 @@ Measured against the nightly tree this work branched from:
    although CI has a fences job. Section 4 now lists the fences
    as the first gate leg.
 4. The Linux system dependency lists existed in four places
-   (three CI jobs, the release workflow, the nightly workflow,
-   plus the documented list in CONTRIBUTING.md section 3) and
+   (the CI jobs, the release workflow, plus the documented
+   list in CONTRIBUTING.md section 3) and
    had already drifted: the documented local list requires
    `pkg-config`, `libudev-dev`, and `libssl-dev`, which no
    workflow installed; the workflows only worked because the
@@ -91,19 +110,31 @@ Measured against the nightly tree this work branched from:
 
 ## Intentional gaps (recorded, not drift)
 
-- The CI workflow stays manual-only, and the Build workflow
-  keeps exactly its triggers (pushes to the main branch,
-  version tags, and manual runs naming an existing tag). No
-  parity work may widen a trigger; the parity checker fails
-  if a trigger block changes shape.
-- The windows and macos CI jobs run clippy as informational
-  (continue-on-error) until a control run proves those trees
-  warning-clean; their tests and release builds are strict.
-  The ARM CI jobs run no format or clippy leg; the x86_64
-  linux job owns those legs.
-- The fences ratchet comparison stays a local and pre-push
-  gate: a manual CI run has no per-change base ref to compare
-  against.
+- The triggers are the trunk flow and nothing else: CI runs
+  the fast affected-packages gate on pull requests to `main`
+  (docs-only changes run only the static leg) and the full
+  matrix on pushes to `main`, on version tags, and on manual
+  dispatch; docs-only pushes to `main` skip the full matrix
+  by path filter, tags always run it in full, and a new push
+  cancels the superseded pull request or main run. The Build
+  workflow runs only on version tags and on manual runs
+  naming an existing tag, so the release app builds only
+  from a version tag. There is no nightly workflow. No parity
+  work may widen a trigger; the parity checker fails if a
+  trigger block changes shape.
+- Every CI leg is required, including windows and macos
+  clippy with warnings denied; there is no informational leg.
+  The ARM CI jobs run no format, check, or clippy leg; the
+  x86_64 fmt, check, and clippy jobs own those legs. The
+  final `gate` job needs every leg and is the single check
+  to require for `main`.
+- The fences leg is change-scoped in CI, through the same
+  preflight a developer runs: only new, worsened, or
+  ratchet-loosening violations against the pull request base
+  fail the job, and inherited drift is printed in full. The
+  plain full-tree fence audit stays a local report until the
+  inherited drift is paid down. A manual CI run compares
+  against `main`.
 - `scripts/ci/package-windows.ps1` mirrors the Windows
   packaging and signing steps but the workflow does not call
   it yet: no Windows runner is available in the local or box
@@ -116,6 +147,10 @@ Measured against the nightly tree this work branched from:
   macOS runner keychain, so they cannot be rehearsed locally.
   The unsigned packaging path (app bundle and DMG assembly)
   is already script-based and is rehearsable on a Mac.
+- The preflight's `--platform` cross-check legs stay
+  local-only: CI has no windows-gnu or darwin cross-target
+  leg to mirror them in, so the parity checker records the
+  gap as a warning and freezes the leg set instead.
 - The release job's staging and publishing steps stay inline
   in the Build workflow, because publishing is exactly what
   must never become a local script. What is shared is the
@@ -153,9 +188,8 @@ in `rehearsal-out/` with a rehearsal report file.
 Platform scope: the rehearsal covers the host leg. On Linux
 x86_64 with `--package` it stages the full Linux asset subset
 (binary, RPM, .deb, AppImage, installer script).
-On Linux arm64 it stages the nightly-style arm64 binary name;
-the stable set has no Linux arm64 asset, and the report says
-so. On macOS arm64 it stages the raw binary asset; the .app
+On Linux arm64 it stages an arm64 binary name; the release
+set has no Linux arm64 asset, and the report says so. On macOS arm64 it stages the raw binary asset; the .app
 and DMG legs use the packaging scripts the workflow calls and
 need a Mac. The Windows leg cannot be rehearsed from this
 script; its packaging mirror is
