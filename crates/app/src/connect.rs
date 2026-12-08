@@ -925,267 +925,262 @@ impl App {
             self.shell.account_menu_open = false;
             return;
         }
-        egui::Area::new(egui::Id::unique("account_modal"))
-            .fixed_pos(rect.min)
-            .order(egui::Order::Foreground)
-            .show(&ctx, |ui| {
-                if menu_p < 0.999 {
-                    ui.set_opacity(menu_p);
-                }
-                // The shared popup frame: the same fill and
-                // shadow as every other popup in the app.
-                let _modal = crate::theme::popup_frame(t).show(ui, |ui| {
-                    ui.set_width(size.x - 24.0);
-                    egui::Frame::new()
-                        .fill(rgb(t.bg_panel_alt))
-                        .corner_radius(CornerRadius::same(tokens::RADIUS_SMALL))
-                        .inner_margin(Margin::symmetric(10, 8))
-                        .show(ui, |ui| {
-                            ui.set_width(size.x - 48.0);
-                            ui.horizontal(|ui| {
-                                // The account's own photo when
-                                // one is loaded (the same state
-                                // the profile editor edits),
-                                // the generic avatar otherwise.
-                                if self.panels.my_profile.photo_texture.is_some() {
-                                    crate::profile::paint_my_avatar_disc(
-                                        ui.painter(),
-                                        ui.cursor().min + Vec2::new(17.0, 17.0),
-                                        17.0,
-                                        &self.panels.my_profile,
-                                        t,
-                                    );
+        // The one shared menu popup shell draws the menu
+        // (RIF-131): same Area, popup frame, opacity and
+        // menu transform this surface used to hand-roll.
+        // Dismissal stays with the caller (MenuDismiss::None)
+        // because the opening-frame exemption above is this
+        // menu's own rule; Escape is handled above too.
+        let ((), _shown) = crate::widgets::menu_popup(
+            &ctx,
+            t,
+            "account_modal",
+            menu_p,
+            exiting,
+            crate::widgets::MenuAnchor::At(rect.min),
+            anchor.unwrap_or_else(|| rect.center()),
+            crate::widgets::MenuDismiss::None,
+            |ui| {
+                ui.set_width(size.x - 24.0);
+                egui::Frame::new()
+                    .fill(rgb(t.bg_panel_alt))
+                    .corner_radius(CornerRadius::same(tokens::RADIUS_SMALL))
+                    .inner_margin(Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.set_width(size.x - 48.0);
+                        ui.horizontal(|ui| {
+                            // The account's own photo when
+                            // one is loaded (the same state
+                            // the profile editor edits),
+                            // the generic avatar otherwise.
+                            if self.panels.my_profile.photo_texture.is_some() {
+                                crate::profile::paint_my_avatar_disc(
+                                    ui.painter(),
+                                    ui.cursor().min + Vec2::new(17.0, 17.0),
+                                    17.0,
+                                    &self.panels.my_profile,
+                                    t,
+                                );
+                            } else {
+                                crate::widgets::paint_own_avatar(
+                                    ui.painter(),
+                                    ui.cursor().min + Vec2::new(17.0, 17.0),
+                                    17.0,
+                                );
+                            }
+                            ui.add_space(42.0);
+                            ui.vertical(|ui| {
+                                let (name, sub) = if self.session.live_mode {
+                                    let session = self.session.live.as_ref();
+                                    // The header names the
+                                    // account by its real
+                                    // push name once the
+                                    // profile read-back has
+                                    // landed; the session's
+                                    // generic label is only
+                                    // the pre-read-back
+                                    // placeholder.
+                                    let profile_name = self
+                                        .panels
+                                        .my_profile
+                                        .account
+                                        .as_ref()
+                                        .map(|a| a.name.clone())
+                                        .filter(|n| !n.trim().is_empty());
+                                    let name = profile_name.unwrap_or_else(|| {
+                                        session.map_or_else(
+                                            || crate::i18n::t("settings.live_account"),
+                                            |s| {
+                                                if s.account.is_empty() {
+                                                    crate::i18n::t("settings.live_account")
+                                                } else {
+                                                    s.account.clone()
+                                                }
+                                            },
+                                        )
+                                    });
+                                    // Under the name, the
+                                    // account's own number once
+                                    // the read-back carries it;
+                                    // before that, the status line.
+                                    let number = self
+                                        .panels
+                                        .my_profile
+                                        .account
+                                        .as_ref()
+                                        .map(|a| a.jid.as_str())
+                                        .filter(|j| !j.trim().is_empty())
+                                        .and_then(|j| {
+                                            crate::profile::identity::contact_number_line(self, j)
+                                        });
+                                    let sub = number.unwrap_or_else(|| {
+                                        session
+                                            .map(|s| {
+                                                if s.fake {
+                                                    crate::i18n::tf(
+                                                        "connect.test_mode_line",
+                                                        "status",
+                                                        &s.status.label(),
+                                                    )
+                                                } else {
+                                                    s.status.label()
+                                                }
+                                            })
+                                            .unwrap_or_default()
+                                    });
+                                    (name, sub)
                                 } else {
-                                    crate::widgets::paint_own_avatar(
-                                        ui.painter(),
-                                        ui.cursor().min + Vec2::new(17.0, 17.0),
-                                        17.0,
-                                    );
-                                }
-                                ui.add_space(42.0);
-                                ui.vertical(|ui| {
-                                    let (name, sub) = if self.session.live_mode {
-                                        let session = self.session.live.as_ref();
-                                        // The header names the
-                                        // account by its real
-                                        // push name once the
-                                        // profile read-back has
-                                        // landed; the session's
-                                        // generic label is only
-                                        // the pre-read-back
-                                        // placeholder.
-                                        let profile_name = self
-                                            .panels
-                                            .my_profile
-                                            .account
-                                            .as_ref()
-                                            .map(|a| a.name.clone())
-                                            .filter(|n| !n.trim().is_empty());
-                                        let name = profile_name.unwrap_or_else(|| {
-                                            session.map_or_else(
-                                                || crate::i18n::t("settings.live_account"),
-                                                |s| {
-                                                    if s.account.is_empty() {
-                                                        crate::i18n::t("settings.live_account")
-                                                    } else {
-                                                        s.account.clone()
-                                                    }
-                                                },
-                                            )
-                                        });
-                                        // Under the name, the
-                                        // account's own number once
-                                        // the read-back carries it;
-                                        // before that, the status line.
-                                        let number = self
-                                            .panels
-                                            .my_profile
-                                            .account
-                                            .as_ref()
-                                            .map(|a| a.jid.as_str())
-                                            .filter(|j| !j.trim().is_empty())
-                                            .and_then(|j| {
-                                                crate::profile::identity::contact_number_line(
-                                                    self, j,
-                                                )
-                                            });
-                                        let sub = number.unwrap_or_else(|| {
-                                            session
-                                                .map(|s| {
-                                                    if s.fake {
-                                                        crate::i18n::tf(
-                                                            "connect.test_mode_line",
-                                                            "status",
-                                                            &s.status.label(),
-                                                        )
-                                                    } else {
-                                                        s.status.label()
-                                                    }
-                                                })
-                                                .unwrap_or_default()
-                                        });
-                                        (name, sub)
-                                    } else {
-                                        ("t3z4".to_owned(), "Demo account, not linked".to_owned())
-                                    };
-                                    ui.label(
-                                        RichText::new(name)
-                                            .size(tokens::connect::ROW_LABEL_SIZE)
-                                            .strong(),
-                                    );
-                                    ui.label(
-                                        RichText::new(sub)
-                                            .size(tokens::TEXT_LABEL)
-                                            .color(rgb(t.text_secondary)),
-                                    );
-                                });
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        let (crect, _) = ui
-                                            .allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                                        draw_icon(
-                                            ui.painter(),
-                                            Icon::Check,
-                                            crect.center(),
-                                            crate::icons::SIZE_MENU,
-                                            rgb(t.accent),
-                                            rgb(t.bg_panel_alt),
-                                        );
-                                    },
+                                    ("t3z4".to_owned(), "Demo account, not linked".to_owned())
+                                };
+                                ui.label(
+                                    RichText::new(name)
+                                        .size(tokens::connect::ROW_LABEL_SIZE)
+                                        .strong(),
+                                );
+                                ui.label(
+                                    RichText::new(sub)
+                                        .size(tokens::TEXT_LABEL)
+                                        .color(rgb(t.text_secondary)),
                                 );
                             });
-                        });
-                    // The action rows share one shape: a
-                    // 44-point row with the hover wash, an icon
-                    // slot at +26 and the label at +52. The
-                    // closure paints the wash and label and
-                    // returns the icon centre and the click;
-                    // each row paints its icon and runs its action.
-                    let row = |ui: &mut egui::Ui, label: &str, danger: bool| -> (Pos2, bool) {
-                        let (rrect, rresp) =
-                            ui.allocate_exact_size(Vec2::new(size.x - 28.0, 44.0), Sense::click());
-                        if rresp.hovered() {
-                            ui.painter().rect_filled(
-                                rrect,
-                                CornerRadius::same(tokens::RADIUS_SMALL),
-                                rgb(t.bg_panel_alt),
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let (crect, _) =
+                                        ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                                    draw_icon(
+                                        ui.painter(),
+                                        Icon::Check,
+                                        crect.center(),
+                                        crate::icons::SIZE_MENU,
+                                        rgb(t.accent),
+                                        rgb(t.bg_panel_alt),
+                                    );
+                                },
                             );
-                        }
-                        ui.painter().text(
-                            Pos2::new(rrect.left() + 52.0, rrect.center().y),
-                            Align2::LEFT_CENTER,
-                            label,
-                            FontId::proportional(tokens::connect::ROW_LABEL_SIZE),
-                            rgb(if danger { t.danger } else { t.text_primary }),
-                        );
-                        (Pos2::new(rrect.left() + 26.0, rrect.center().y), rresp.clicked())
-                    };
-                    ui.add_space(SP_1_5);
-                    // My profile: the signed-in user's own
-                    // profile editor (name, about, photo).
-                    let (icon_at, clicked) = row(ui, &crate::i18n::t("profile.my_title"), false);
-                    crate::widgets::paint_own_avatar(ui.painter(), icon_at, 14.0);
-                    if clicked && !exiting {
-                        self.shell.account_menu_open = false;
-                        self.open_my_profile();
-                    }
-                    ui.add_space(SP_1_5);
-                    // Manage profiles: the deep link to the
-                    // Settings home, this popup's management surface.
-                    let (icon_at, clicked) =
-                        row(ui, &crate::i18n::t("account.manage_profiles"), false);
-                    draw_icon(
-                        ui.painter(),
-                        Icon::Settings,
-                        icon_at,
-                        crate::icons::SIZE_MENU,
-                        rgb(t.accent),
-                        rgb(t.bg_panel),
-                    );
-                    if clicked && !exiting {
-                        self.shell.account_menu_open = false;
-                        self.shell.screen = Screen::Settings;
-                        self.shell.conversation_open = false;
-                    }
-                    ui.add_space(SP_1_5);
-                    // Honest label: there is no multi-account
-                    // support, so in live mode this row only
-                    // opens the connection screen and must say
-                    // so; in demo mode it is the path into
-                    // linking, which "Add account" describes fairly.
-                    let connection_label = crate::i18n::t(if self.session.live_mode {
-                        "account.connection"
-                    } else {
-                        "account.add_account"
+                        });
                     });
-                    let (icon_at, clicked) = row(ui, &connection_label, false);
-                    draw_icon(
-                        ui.painter(),
-                        Icon::Plus,
-                        icon_at,
-                        crate::icons::SIZE_MENU,
-                        rgb(t.accent),
-                        rgb(t.bg_panel),
-                    );
-                    if clicked && !exiting {
-                        self.shell.account_menu_open = false;
-                        if !self.session.live_mode {
-                            // The in-app path into live mode:
-                            // start the real backend, then show
-                            // the link flow it drives.
-                            if let Some(ctx) = self.services.egui_ctx.clone() {
-                                self.start_live(&ctx, false, false);
-                            }
-                        }
-                        self.shell.screen = Screen::Connect;
-                    }
-                    if self.can_log_out() {
-                        ui.add_space(SP_1_5);
-                        // Log out: unlinks this device. A
-                        // destructive action, so the row only
-                        // parks the house confirmation.
-                        let (icon_at, clicked) = row(ui, &crate::i18n::t("account.log_out"), true);
-                        draw_icon(
-                            ui.painter(),
-                            Icon::LogOut,
-                            icon_at,
-                            crate::icons::SIZE_MENU,
-                            rgb(t.danger),
-                            rgb(t.bg_panel),
+                // The action rows share one shape: a
+                // 44-point row with the hover wash, an icon
+                // slot at +26 and the label at +52. The
+                // closure paints the wash and label and
+                // returns the icon centre and the click;
+                // each row paints its icon and runs its action.
+                let row = |ui: &mut egui::Ui, label: &str, danger: bool| -> (Pos2, bool) {
+                    let (rrect, rresp) =
+                        ui.allocate_exact_size(Vec2::new(size.x - 28.0, 44.0), Sense::click());
+                    if rresp.hovered() {
+                        ui.painter().rect_filled(
+                            rrect,
+                            CornerRadius::same(tokens::RADIUS_SMALL),
+                            rgb(t.bg_panel_alt),
                         );
-                        if clicked && !exiting {
-                            self.shell.account_menu_open = false;
-                            self.shell.ui_confirm = Some(crate::state::UiConfirm::LogOut);
+                    }
+                    ui.painter().text(
+                        Pos2::new(rrect.left() + 52.0, rrect.center().y),
+                        Align2::LEFT_CENTER,
+                        label,
+                        FontId::proportional(tokens::connect::ROW_LABEL_SIZE),
+                        rgb(if danger { t.danger } else { t.text_primary }),
+                    );
+                    (Pos2::new(rrect.left() + 26.0, rrect.center().y), rresp.clicked())
+                };
+                ui.add_space(SP_1_5);
+                // My profile: the signed-in user's own
+                // profile editor (name, about, photo).
+                let (icon_at, clicked) = row(ui, &crate::i18n::t("profile.my_title"), false);
+                crate::widgets::paint_own_avatar(ui.painter(), icon_at, 14.0);
+                if clicked && !exiting {
+                    self.shell.account_menu_open = false;
+                    self.open_my_profile();
+                }
+                ui.add_space(SP_1_5);
+                // Manage profiles: the deep link to the
+                // Settings home, this popup's management surface.
+                let (icon_at, clicked) = row(ui, &crate::i18n::t("account.manage_profiles"), false);
+                draw_icon(
+                    ui.painter(),
+                    Icon::Settings,
+                    icon_at,
+                    crate::icons::SIZE_MENU,
+                    rgb(t.accent),
+                    rgb(t.bg_panel),
+                );
+                if clicked && !exiting {
+                    self.shell.account_menu_open = false;
+                    self.shell.screen = Screen::Settings;
+                    self.shell.conversation_open = false;
+                }
+                ui.add_space(SP_1_5);
+                // Honest label: there is no multi-account
+                // support, so in live mode this row only
+                // opens the connection screen and must say
+                // so; in demo mode it is the path into
+                // linking, which "Add account" describes fairly.
+                let connection_label = crate::i18n::t(if self.session.live_mode {
+                    "account.connection"
+                } else {
+                    "account.add_account"
+                });
+                let (icon_at, clicked) = row(ui, &connection_label, false);
+                draw_icon(
+                    ui.painter(),
+                    Icon::Plus,
+                    icon_at,
+                    crate::icons::SIZE_MENU,
+                    rgb(t.accent),
+                    rgb(t.bg_panel),
+                );
+                if clicked && !exiting {
+                    self.shell.account_menu_open = false;
+                    if !self.session.live_mode {
+                        // The in-app path into live mode:
+                        // start the real backend, then show
+                        // the link flow it drives.
+                        if let Some(ctx) = self.services.egui_ctx.clone() {
+                            self.start_live(&ctx, false, false);
                         }
                     }
+                    self.shell.screen = Screen::Connect;
+                }
+                if self.can_log_out() {
                     ui.add_space(SP_1_5);
-                    // Quit: the in-app exit, reachable whenever
-                    // the window is visible, tray or no tray; the
-                    // flag tells the tray's close path not to hide it.
-                    let (icon_at, clicked) = row(ui, &crate::i18n::t("account.quit"), false);
+                    // Log out: unlinks this device. A
+                    // destructive action, so the row only
+                    // parks the house confirmation.
+                    let (icon_at, clicked) = row(ui, &crate::i18n::t("account.log_out"), true);
                     draw_icon(
                         ui.painter(),
-                        Icon::X,
+                        Icon::LogOut,
                         icon_at,
                         crate::icons::SIZE_MENU,
-                        rgb(t.accent),
+                        rgb(t.danger),
                         rgb(t.bg_panel),
                     );
                     if clicked && !exiting {
                         self.shell.account_menu_open = false;
-                        self.services
-                            .quit_requested
-                            .store(true, std::sync::atomic::Ordering::Relaxed);
-                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                        self.shell.ui_confirm = Some(crate::state::UiConfirm::LogOut);
                     }
-                });
-            });
-        crate::anim::menu_transform(
-            &ctx,
-            egui::Id::unique("account_modal"),
-            anchor.unwrap_or_else(|| rect.center()),
-            menu_p,
+                }
+                ui.add_space(SP_1_5);
+                // Quit: the in-app exit, reachable whenever
+                // the window is visible, tray or no tray; the
+                // flag tells the tray's close path not to hide it.
+                let (icon_at, clicked) = row(ui, &crate::i18n::t("account.quit"), false);
+                draw_icon(
+                    ui.painter(),
+                    Icon::X,
+                    icon_at,
+                    crate::icons::SIZE_MENU,
+                    rgb(t.accent),
+                    rgb(t.bg_panel),
+                );
+                if clicked && !exiting {
+                    self.shell.account_menu_open = false;
+                    self.services.quit_requested.store(true, std::sync::atomic::Ordering::Relaxed);
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            },
         );
     }
 }
