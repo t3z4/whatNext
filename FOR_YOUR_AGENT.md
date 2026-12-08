@@ -25,7 +25,8 @@ surface at startup. Names: `chats`, `calls`, `channels`,
 `create-community`, `calls-picker`, `call-link-create`,
 `calls-join-link`, `profile`, `verify`, `catalog`, `help`,
 `blocked`, `own-business-editor`, `status-composer`,
-`status-viewer`, `pair-form`, `lock-prompt`, `error-notice`.
+`status-viewer`, `pair-form`, `gallery-item-menu`,
+`event-calendar`, `lock-prompt`, `error-notice`.
 Pair with `--demo` or the fake backend for deterministic
 screenshots; `scripts/shots.toml` is the scenario catalog and
 `scripts/shots.py --check-catalog` keeps flags and catalog in

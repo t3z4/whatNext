@@ -514,6 +514,33 @@ pub(crate) fn apply_misc_args(app: &mut App, args: &Args, egui_ctx: &egui::Conte
         });
         app.panels.profile_open = true;
     }
+    if args.gallery_item_menu && (!args.live || args.fake_backend) {
+        // QA hook: stage the first gallery item's context
+        // menu open. Demo/fake only, so a live launch can
+        // never stage a menu over a real chat.
+        egui_ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::unique("qa_gallery_item_menu"), true);
+        });
+    }
+    if args.event_calendar && (!args.live || args.fake_backend) {
+        // QA hook: seed the calendar picker's shown month
+        // (the exact temp state its toggle click writes,
+        // keyed for the create form) from the seeded
+        // draft's date, so the grid is open on the first
+        // frame. Demo/fake only.
+        let month = app
+            .conversation
+            .composer
+            .event_draft
+            .as_ref()
+            .and_then(|d| core::rich::event_date_parts(d.date.trim()))
+            .map(|(year, month, _)| (year, month));
+        if let Some(month) = month {
+            egui_ctx.data_mut(|d| {
+                d.insert_temp(egui::Id::unique(("event_calendar", false, false)), Some(month));
+            });
+        }
+    }
     if args.help_page {
         // QA hook: open Settings on the Help and feedback
         // page, the state the panel row's click produces.

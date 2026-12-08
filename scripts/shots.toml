@@ -41,7 +41,7 @@ flags = [
     "--attach-menu",
     "--channel-info", "--channel-poll",
     "--verify", "--dock-starred", "--chat-lock", "--notifications", "--disappearing", "--group-page",
-    "--catalog", "--product-detail", "--gallery",
+    "--catalog", "--product-detail", "--gallery", "--gallery-item-menu", "--event-calendar",
     "--picker", "--sticker-pack", "--stage", "--editor", "--editor-tools", "--send-staged",
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
@@ -660,6 +660,13 @@ args = ["--screen", "chats", "--select-chat", "1", "--gallery", "media"]
 notes = "The profile dock gallery on the media section."
 
 [[scenario]]
+name = "gallery-item-menu"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--gallery-item-menu"]
+notes = "The profile dock gallery on Media with the first item context menu staged open by the --gallery-item-menu QA hook (RIF-202; the rig cannot right-click): Forward, Star, Download, Show in chat and Delete, gated like the bubble menu. Demo/fake only."
+
+[[scenario]]
 name = "gallery-links"
 group = "profile"
 mode = "demo"
@@ -1123,6 +1130,13 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--event-builder"]
 notes = "The event builder dialog on the shared dialog shell (RIF-76), seeded with a next-day end date and the video-call row on (RIF-210)."
+
+[[scenario]]
+name = "event-calendar"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--event-calendar"]
+notes = "The event builder with its date calendar grid staged open by the --event-calendar QA hook (RIF-210): Monday-first month grid for the seeded draft date, selected day accented. Demo/fake only."
 
 [[scenario]]
 name = "modal-location"
