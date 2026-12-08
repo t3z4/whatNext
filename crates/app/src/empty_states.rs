@@ -770,4 +770,3 @@ pub(crate) fn calls_no_match(ui: &mut egui::Ui, t: Tokens, nav_inset: Option<f32
         None => draw(ui),
     }
 }
-
