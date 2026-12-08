@@ -32,6 +32,8 @@ versioning.
 
 ### Removed
 
+- The carousel card from the demo conversation, replaced by an
+  everyday photo a group member sent
 - The Starred panel's own search pill; the native Starred
   list is a plain chronological list with no search
 - The orphaned app-state resync engine: its Settings surface was
