@@ -51,6 +51,7 @@ impl App {
         if !self.shell.debug.mode {
             return;
         }
+        self.shell.debug.event_stamps.push_back(std::time::Instant::now());
         let (stage, summary, body): (&str, String, Option<String>) = match event {
             BackendEvent::QrCode { .. } => {
                 ("backend", "QrCode received (payload redacted)".to_owned(), None)
@@ -292,6 +293,7 @@ impl App {
         let t = self.shell.tokens;
         let mut open_inspector = false;
         let mut open_export = false;
+        let mut toggle_overlay = false;
         egui::Panel::top("debug_banner")
             .exact_size(30.0)
             .show(root, |ui| {
@@ -325,9 +327,15 @@ impl App {
                         if crate::widgets::button(ui, t, "Inspector", crate::widgets::Btn::Secondary).clicked() {
                             open_inspector = true;
                         }
+                        if crate::widgets::button(ui, t, "Overlay (F9)", crate::widgets::Btn::Secondary).clicked() {
+                            toggle_overlay = true;
+                        }
                     });
                 });
             });
+        if toggle_overlay {
+            self.shell.debug.overlay = !self.shell.debug.overlay;
+        }
         if open_inspector {
             self.shell.screen = Screen::Debug;
         }
@@ -337,6 +345,117 @@ impl App {
         if self.shell.debug.export_open {
             self.draw_debug_export(root);
         }
+    }
+
+
+    /// Records one frame duration for the overlay and answers the
+    /// F9 toggle. Only called in debug mode, so a normal session
+    /// pays nothing for the overlay.
+    pub(crate) fn record_debug_frame(&mut self, ctx: &egui::Context, cpu_usage: Option<f32>) {
+        if ctx.input(|i| i.key_pressed(egui::Key::F9)) {
+            self.shell.debug.overlay = !self.shell.debug.overlay;
+        }
+        let now = std::time::Instant::now();
+        // CPU time of the previous frame (eframe), not the wall
+        // interval between frames: an idle app repainting at the
+        // overlay cadence would otherwise read as a 100 ms frame.
+        if let Some(cpu) = cpu_usage {
+            let ms = cpu * 1000.0;
+            if ms < 1000.0 {
+                self.shell.debug.frame_ms.push_back(ms);
+                while self.shell.debug.frame_ms.len() > 180 {
+                    self.shell.debug.frame_ms.pop_front();
+                }
+            }
+        }
+        let cutoff = now - std::time::Duration::from_secs(5);
+        while self
+            .shell
+            .debug
+            .event_stamps
+            .front()
+            .is_some_and(|t| *t < cutoff)
+        {
+            self.shell.debug.event_stamps.pop_front();
+        }
+        if self.shell.debug.overlay {
+            // The overlay is a live readout; keep frames coming
+            // while it is up, at a bounded cadence.
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
+    /// The live performance overlay: frame-time graph with the
+    /// 16.7 ms budget line, FPS and p95 from the same ring,
+    /// resident memory, archive size, backend event rate and the
+    /// pending event queue depth. Every number is measured;
+    /// a value the platform cannot give reads "n/a", never a
+    /// placeholder.
+    pub(crate) fn draw_debug_overlay(&mut self, root: &mut egui::Ui) {
+        let frames: Vec<f32> = self.shell.debug.frame_ms.iter().copied().collect();
+        let (fps, p95) = frame_stats(&frames);
+        let rss = resident_bytes();
+        let store = self
+            .session
+            .archive_reopen
+            .as_ref()
+            .map(|(path, _)| file_family_bytes(path));
+        let event_rate = self.shell.debug.event_stamps.len() as f32 / 5.0;
+        let queued = self.session.event_queue.len();
+        egui::Window::new("Performance")
+            .id(egui::Id::unique("debug_overlay"))
+            .collapsible(false)
+            .resizable(false)
+            .title_bar(false)
+            .anchor(egui::Align2::RIGHT_TOP, egui::Vec2::new(-12.0, 42.0))
+            .show(root.ctx(), |ui| {
+                ui.set_width(240.0);
+                ui.label(RichText::new("Performance (F9)").size(12.0).strong());
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::Vec2::new(240.0, 56.0), egui::Sense::hover());
+                let painter = ui.painter_at(rect);
+                let budget_y = rect.bottom() - (16.7 / 50.0) * rect.height();
+                painter.line_segment(
+                    [egui::pos2(rect.left(), budget_y), egui::pos2(rect.right(), budget_y)],
+                    egui::Stroke::new(1.0, egui::Color32::from_rgb(0xE0, 0x6C, 0x50)),
+                );
+                if frames.len() > 1 {
+                    let step = rect.width() / (frames.len() - 1) as f32;
+                    let points: Vec<egui::Pos2> = frames
+                        .iter()
+                        .enumerate()
+                        .map(|(i, ms)| {
+                            let y = rect.bottom()
+                                - (ms.min(50.0) / 50.0) * rect.height();
+                            egui::pos2(rect.left() + step * i as f32, y)
+                        })
+                        .collect();
+                    painter.add(egui::Shape::line(
+                        points,
+                        egui::Stroke::new(1.5, egui::Color32::from_rgb(0x2E, 0xA6, 0x6E)),
+                    ));
+                }
+                ui.label(
+                    RichText::new(format!(
+                        "frame p95 {p95:.1} ms · {fps:.0} fps · budget 16.7 ms"
+                    ))
+                    .size(11.0),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "memory {} · archive {}",
+                        rss.map_or_else(|| "n/a".to_owned(), format_bytes),
+                        store.map_or_else(|| "n/a".to_owned(), format_bytes),
+                    ))
+                    .size(11.0),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "backend events {event_rate:.1}/s · queued {queued}"
+                    ))
+                    .size(11.0),
+                );
+            });
     }
 
     /// The inspector screen: connection, event stream, message
@@ -749,6 +868,76 @@ fn encode_png(image: &egui::ColorImage) -> Option<Vec<u8>> {
     Some(png)
 }
 
+/// FPS (from the mean) and p95 frame time in ms over the ring.
+/// Empty ring reads (0, 0): no frames measured yet.
+fn frame_stats(frames: &[f32]) -> (f32, f32) {
+    if frames.is_empty() {
+        return (0.0, 0.0);
+    }
+    let mean = frames.iter().sum::<f32>() / frames.len() as f32;
+    let fps = if mean > 0.0 { 1000.0 / mean } else { 0.0 };
+    let mut sorted = frames.to_vec();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let idx = ((sorted.len() as f32 * 0.95).ceil() as usize).saturating_sub(1);
+    (fps, sorted[idx.min(sorted.len() - 1)])
+}
+
+/// Human bytes for the overlay: B, KiB, MiB, GiB at one decimal.
+fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+/// Size of a database file plus its `-wal`/`-shm` sidecars.
+fn file_family_bytes(path: &std::path::Path) -> u64 {
+    let mut total = std::fs::metadata(path).map_or(0, |m| m.len());
+    for suffix in ["-wal", "-shm"] {
+        let side = path.with_file_name(format!(
+            "{}{suffix}",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        ));
+        total += std::fs::metadata(side).map_or(0, |m| m.len());
+    }
+    total
+}
+
+/// Resident set size of this process. Linux reads VmRSS from
+/// /proc; other platforms report `None` and the overlay shows
+/// "n/a" instead of inventing a number.
+fn resident_bytes() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        parse_vmrss(&status)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// Parses the VmRSS line (kB) out of /proc/self/status text.
+#[cfg(any(target_os = "linux", test))]
+fn parse_vmrss(status: &str) -> Option<u64> {
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+            return Some(kb * 1024);
+        }
+    }
+    None
+}
+
 /// Trace summary for a sync progress report.
 fn sync_progress_summary(percent: &Option<u32>) -> String {
     match percent {
@@ -776,6 +965,21 @@ mod tests {
     /// carry contact names or group titles. Chats and senders
     /// are identified by JID only, whose phone digits the ring's
     /// redaction masks.
+    #[test]
+    fn frame_stats_and_byte_formatting_are_measured_not_invented() {
+        assert_eq!(frame_stats(&[]), (0.0, 0.0));
+        let (fps, p95) = frame_stats(&[10.0; 20]);
+        assert!((fps - 100.0).abs() < 0.01, "{fps}");
+        assert_eq!(p95, 10.0);
+        let (_, p95) = frame_stats(&(1..=100).map(|n| n as f32).collect::<Vec<_>>());
+        assert_eq!(p95, 95.0);
+        assert_eq!(format_bytes(512), "512 B");
+        assert_eq!(format_bytes(1536), "1.5 KiB");
+        assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 MiB");
+        assert_eq!(parse_vmrss("Name:\tx\nVmRSS:\t  2048 kB\n"), Some(2048 * 1024));
+        assert_eq!(parse_vmrss("Name:\tx\n"), None);
+    }
+
     #[test]
     fn trace_summaries_carry_no_names() {
         let mut app = debug_app();
