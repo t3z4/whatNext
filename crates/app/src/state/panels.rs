@@ -5,7 +5,7 @@
 //! docs/STATE-FIELDS.md for the partition map.
 
 use super::CHAT_MIN_WIDTH;
-use super::{BusinessState, GlobalSearch, GroupsState, NewChatState};
+use super::{BusinessState, GroupsState, NewChatState};
 
 /// What a dispatched community creation still owes the new
 /// community once its CommunityCreated event lands: the
@@ -179,9 +179,6 @@ pub(crate) struct PanelState {
     /// community row): its back affordance returns to the
     /// overview instead of just closing the home.
     pub(crate) community_home_from_overview: bool,
-    /// The chat list's global message search (section 25):
-    /// cached results for the list search's current query.
-    pub(crate) global_search: GlobalSearch,
     /// The profile dock's gallery section, when the dock is
     /// showing the gallery instead of the profile (section 25).
     pub(crate) gallery_section: Option<GallerySection>,

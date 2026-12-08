@@ -41,6 +41,11 @@ versioning.
 - Voice recording ends from the composer send button, with no
   separate stop disc in the recording bar
 
+### Removed
+
+- The invented Messages section under chat-list search results;
+  search matches chat titles only, like native
+
 ## [0.7.0] - 2026-12-08
 
 ### Added
