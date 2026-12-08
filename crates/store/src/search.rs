@@ -77,8 +77,8 @@ impl Store {
         // which keeps every other character literal: `%`, `_`,
         // `-` and spaces match as themselves, exactly as the
         // scan matched them.
-        let phrase = (needle.chars().count() >= 3)
-            .then(|| format!("\"{}\"", needle.replace('"', "\"\"")));
+        let phrase =
+            (needle.chars().count() >= 3).then(|| format!("\"{}\"", needle.replace('"', "\"\"")));
         let mut stmt = self.conn.prepare(match phrase {
             Some(_) => {
                 "SELECT m.chat_jid, m.id, m.sender, m.body, m.timestamp, m.from_me, m.flags, m.data
