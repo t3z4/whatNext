@@ -28,6 +28,8 @@ versioning.
 
 ### Removed
 
+- The Labels panel kebab menu, whose only row duplicated the
+  New label plus button beside it
 - The orphaned app-state resync engine: its Settings surface was
   removed earlier, so the command, the result events, the replay
   tagging and the backend run go with it
