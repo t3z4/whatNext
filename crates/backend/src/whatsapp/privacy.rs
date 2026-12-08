@@ -73,6 +73,17 @@ pub(super) fn status_audience_map(
             .filter(|jid| seen.insert(jid.clone()))
             .collect();
         map.insert("statusprivacy_list".to_owned(), list.join(","));
+        // The cross-post flags ride the same record: an
+        // unset flag is the native off state, so both keys
+        // are present whenever the record is.
+        map.insert(
+            "statusprivacy_share_fb".to_owned(),
+            action.share_to_fb.unwrap_or(false).to_string(),
+        );
+        map.insert(
+            "statusprivacy_share_ig".to_owned(),
+            action.share_to_ig.unwrap_or(false).to_string(),
+        );
     }
     map
 }

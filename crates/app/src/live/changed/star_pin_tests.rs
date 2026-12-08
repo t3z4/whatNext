@@ -49,7 +49,6 @@ pub(super) fn live_app() -> (
         retired_contact_forms: std::collections::HashMap::new(),
         saved_contacts_report_step: 0,
         orphaned_contact_forms: std::collections::HashSet::new(),
-        sync_finishing: false,
         chat_positions: std::collections::HashMap::new(),
         roster_generation: 0,
         archive_starred_generation: 0,
@@ -66,10 +65,9 @@ pub(super) fn live_app() -> (
         meta_ai_jid: None,
         connected_at: None,
         syncing: false,
+        sync_paused: false,
         sync_last_activity: None,
         synced_once: false,
-        sync_percent: None,
-        sync_completed_at: None,
         seeded_unread: std::collections::HashSet::new(),
         msg_index: HashMap::new(),
         msg_index_complete: std::collections::HashSet::new(),
@@ -1126,8 +1124,8 @@ pub(super) fn failed_poll_vote_restores_my_selection() {
         question: "Lunch?".to_owned(),
         options: vec![("Deli".to_owned(), 1), ("Sushi".to_owned(), 0)],
         multiple: false,
-        my_votes: vec![0],
         correct: None,
+        my_votes: vec![0],
     };
     let mid = open_message(&mut app, &tx, &ctx, poll);
     let my_votes =
@@ -1216,8 +1214,8 @@ pub(super) fn a_poll_vote_on_a_dead_channel_applies_nothing() {
         question: "Lunch?".to_owned(),
         options: vec![("Deli".to_owned(), 1), ("Sushi".to_owned(), 0)],
         multiple: false,
-        my_votes: vec![0],
         correct: None,
+        my_votes: vec![0],
     };
     let mid = open_message(&mut app, &tx, &ctx, poll);
     drop(cmd_rx);

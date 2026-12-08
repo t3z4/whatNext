@@ -41,7 +41,7 @@ pub(crate) fn initial_chats(args: &Args) -> (Vec<core::model::Chat>, Vec<core::m
 pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> SettingsState {
     SettingsState {
         settings_search: args.settings_search.clone().unwrap_or_default(),
-        settings_highlight: None,
+        zoom_percent: 100,
         enter_sends: true,
         spell_check: true,
         spell_personal: Vec::new(),
@@ -106,7 +106,7 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
         } else {
             args.info_notice.then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
         },
-        ui_panic_count: 0,
+        ui_panic_count: if args.frame_fallback { 3 } else { 0 },
         bug_log: crate::bug_center::BugLog::default(),
         error_copied_at: None,
         ui_confirm: None,
@@ -306,6 +306,8 @@ pub(crate) fn initial_conversation(
         stream_last_offset: 0.0,
         stream_last_viewport: 0.0,
         stream_was_bottom: true,
+        stream_scroll_memory: std::collections::HashMap::new(),
+        stream_restore_offset: None,
         highlight_message: None,
         highlight_started: None,
         chat_search: ChatSearch::default(),
@@ -341,6 +343,8 @@ pub(crate) fn initial_updates(args: &Args) -> UpdatesState {
             .unwrap_or("contacts")
             .to_owned(),
         status_privacy_list: Vec::new(),
+        status_share_fb: false,
+        status_share_ig: false,
         privacy_open: args.status_privacy_page.is_some() || args.status_privacy_picker.is_some(),
         privacy_picker: args.status_privacy_picker.map(str::to_owned),
         privacy_picker_draft: Vec::new(),

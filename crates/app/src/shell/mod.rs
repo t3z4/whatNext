@@ -8,12 +8,10 @@ use eframe::egui::{self};
 mod layout;
 mod rail;
 mod router;
-mod titlebar;
 mod viewer;
 mod viewer_helpers;
 
 pub(crate) use layout::panel_key_str;
-use titlebar::TITLEBAR_H;
 pub(crate) use viewer_helpers::{video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 
 /// How long the session-restore gate may hold the first paint
@@ -64,48 +62,74 @@ impl eframe::App for App {
         self.poll_dev_protocol(ctx);
     }
 
+    /// The renderer boundary: one frame's draw runs behind
+    /// `catch_unwind`, so a panic in a panel, a bubble, or
+    /// any other draw path degrades to a notice and a fresh
+    /// frame instead of killing the app. Containment is
+    /// not transactional (state mutated before the panic
+    /// stays mutated, and the partial frame's shapes are
+    /// discarded by egui), which is why the boundary also
+    /// counts consecutive panicking frames: at the budget
+    /// the full frame stops being retried and the fallback
+    /// surface offers a manual retry, so a deterministic
+    /// draw panic cannot spin the CPU panic-looping.
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        // Per-subsystem containment (RIF-266): a panic in one
-        // frame's painting degrades that frame and surfaces a
-        // notice instead of taking the process down. The budget
-        // is small: repeated panics mean the state itself is
-        // broken, and painting over it would lie to the user.
         if ui_panic_budget_exhausted(self.shell.ui_panic_count) {
-            self.ui_frame(ui, frame);
+            self.draw_frame_fallback(ui);
             return;
         }
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.ui_frame(ui, frame);
-        }));
-        if result.is_err() {
-            self.shell.ui_panic_count += 1;
-            tracing::error!(
-                count = self.shell.ui_panic_count,
-                "ui frame panicked and was contained"
-            );
-            self.shell.notice = Some(Notice::error(
-                "A display error was contained. If it keeps happening, restart whatNext."
-                    .to_owned(),
-            ));
-            ui.ctx().request_repaint();
+        let app = &mut *self;
+        let ui_ref = &mut *ui;
+        match core::crash::guard_subsystem("ui", move || app.ui_frame(ui_ref, frame)) {
+            Ok(()) => {
+                self.shell.ui_panic_count = 0;
+            }
+            Err(_summary) => {
+                self.shell.ui_panic_count += 1;
+                tracing::error!(
+                    count = self.shell.ui_panic_count,
+                    "ui frame panicked and was contained"
+                );
+                self.shell.notice =
+                    Some(crate::state::Notice::error(crate::i18n::t("shell.frame_failed")));
+                ui.ctx().request_repaint();
+            }
         }
     }
 }
 
 impl App {
+    fn draw_frame_fallback(&mut self, ui: &mut egui::Ui) {
+        apply_visuals(ui.ctx(), self.shell.tokens);
+        // The platform frame stays up even here, so the
+        // window can still be dragged and closed while the
+        // fallback shows.
+        ui.vertical_centered(|ui| {
+            ui.add_space(120.0);
+            ui.label(
+                egui::RichText::new(crate::i18n::t("shell.frame_failed_title"))
+                    .size(20.0)
+                    .color(rgb(self.shell.tokens.text_primary)),
+            );
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new(crate::i18n::t("shell.frame_failed_body"))
+                    .size(14.0)
+                    .color(rgb(self.shell.tokens.text_secondary)),
+            );
+            ui.add_space(16.0);
+            if ui.button(crate::i18n::t("shell.frame_retry")).clicked() {
+                self.shell.ui_panic_count = 0;
+                ui.ctx().request_repaint();
+            }
+        });
+    }
+
     fn ui_frame(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let _frame_guard = crate::profiling::FrameGuard::new();
         #[cfg(feature = "profiling")]
         puffin::profile_scope!("frame_ui");
         let ctx = ui.ctx().clone();
-        // The titlebar and the resize borders come first, so
-        // they exist in every shell state below, including
-        // the early returns (lock screen, restore gate,
-        // connect screen): a frameless window that cannot be
-        // dragged or closed by mouse on exactly those screens
-        // would trap the user.
-        self.draw_titlebar(ui);
-        self.paint_resize_borders(&ctx);
         self.step_restore_gate();
         apply_visuals(&ctx, self.shell.tokens);
         // The shared wash helpers read the Motion setting from
@@ -321,16 +345,11 @@ impl App {
         self.draw_theme_dialog(ctx);
     }
 
-    /// The Ui the banner pass draws into: the
-    /// notice strip positions itself from the Ui's top edge,
-    /// and with the custom titlebar that edge must be the
-    /// titlebar's bottom, not the window's, so the strip
-    /// stacks below the bar instead of painting over it.
+    /// The Ui the banner pass draws into: the notice strip
+    /// positions itself from the Ui's top edge, which is
+    /// the shell's top edge under the platform frame.
     fn banners_ui(&self, ui: &mut egui::Ui) -> egui::Ui {
-        let rect = ui.max_rect();
-        let offset =
-            egui::Rect::from_min_max(egui::pos2(rect.left(), rect.top() + TITLEBAR_H), rect.max);
-        ui.new_child(egui::UiBuilder::new().max_rect(offset))
+        ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()))
     }
 }
 

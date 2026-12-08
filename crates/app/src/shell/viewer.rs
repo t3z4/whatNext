@@ -90,22 +90,8 @@ impl App {
                 })
                 .unwrap_or_default();
         // The conversation's media items in stream order: the
-        // viewer's navigation set. No view-once item but the
-        // current one is part of it: an opened one has collapsed
-        // to its receipt, and an unopened one's thumbnail must
-        // not be shown here (the bubble withholds it too).
-        let media_ids: Vec<u64> = self
-            .conversation
-            .conversation
-            .iter()
-            .filter(|m| {
-                matches!(
-                    m.kind,
-                    core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
-                ) && !(m.is_view_once() && m.id != id)
-            })
-            .map(|m| m.id)
-            .collect();
+        // viewer's navigation set (see `viewer_media_ids`).
+        let media_ids = viewer_media_ids(&self.conversation.conversation, id, view_once);
         let media_index = media_ids.iter().position(|&mid| mid == id);
         let prev_id = media_index.and_then(|i| i.checked_sub(1)).map(|i| media_ids[i]);
         let next_id = media_index.and_then(|i| media_ids.get(i + 1)).copied();
@@ -808,30 +794,48 @@ impl App {
                 note_color,
             );
         } else if has_player {
-            // Transport: a play/pause disc over the frame, and a
-            // seek bar with real positions under it.
-            let disc = egui::Rect::from_center_size(frame_rect.center(), egui::Vec2::splat(56.0));
+            // Native transport: one control bar inside the
+            // frame's bottom edge (play/pause, seek, time),
+            // not a centre disc with the seek bar and clock
+            // stacked under the frame. Mute and fullscreen
+            // are not drawn: the player has no mute API and
+            // the viewer no fullscreen surface yet, so a
+            // button for either would be a dead control.
+            let bar_h = 40.0;
+            let control = egui::Rect::from_min_size(
+                egui::Pos2::new(frame_rect.left(), frame_rect.bottom() - bar_h),
+                egui::Vec2::new(frame_rect.width(), bar_h),
+            );
+            painter.rect_filled(
+                control,
+                egui::CornerRadius::ZERO,
+                tokens::viewer::CONTROL_BAR,
+            );
+            let disc_center = egui::Pos2::new(control.left() + 24.0, control.center().y);
+            let disc = egui::Rect::from_center_size(disc_center, egui::Vec2::splat(36.0));
             let resp = ui.interact(disc, egui::Id::unique("video_toggle"), egui::Sense::click());
-            painter.circle_filled(frame_rect.center(), 28.0, rgb(t.accent));
             crate::icons::draw(
                 &painter,
                 if playing { crate::icons::Icon::Pause } else { crate::icons::Icon::Play },
-                frame_rect.center(),
+                disc_center,
                 crate::icons::SIZE_TAB,
                 egui::Color32::WHITE,
-                rgb(t.accent),
+                egui::Color32::TRANSPARENT,
             );
             if resp.clicked() && !exiting {
                 if let Some(player) = self.media.video_player.as_mut().filter(|p| p.key == id) {
                     player.toggle();
                 }
             }
-            // Seek bar: the filled part is the presented
-            // position over the real duration; clicking or
-            // dragging seeks there.
+            // Seek bar between the toggle and the clock:
+            // the filled part is the presented position
+            // over the real duration; clicking or dragging
+            // seeks there.
+            let clock = format!("{} / {}", video_clock(position), video_clock(duration));
+            let clock_w = 92.0;
             let bar = egui::Rect::from_min_size(
-                egui::Pos2::new(frame_rect.left(), frame_rect.bottom() + 14.0),
-                egui::Vec2::new(frame_rect.width(), 4.0),
+                egui::Pos2::new(control.left() + 48.0, control.center().y - 2.0),
+                egui::Vec2::new((control.width() - 48.0 - clock_w).max(40.0), 4.0),
             );
             painter.rect_filled(
                 bar,
@@ -849,7 +853,7 @@ impl App {
                 );
             }
             let bar_resp = ui.interact(
-                bar.expand2(egui::Vec2::new(0.0, 6.0)),
+                bar.expand2(egui::Vec2::new(0.0, 10.0)),
                 egui::Id::unique("video_seek"),
                 egui::Sense::click_and_drag(),
             );
@@ -862,19 +866,19 @@ impl App {
                 }
             }
             painter.text(
-                egui::Pos2::new(bar.left(), bar.bottom() + 8.0),
-                egui::Align2::LEFT_TOP,
-                format!("{} / {}", video_clock(position), video_clock(duration)),
+                egui::Pos2::new(control.right() - 10.0, control.center().y),
+                egui::Align2::RIGHT_CENTER,
+                clock,
                 egui::FontId::proportional(tokens::TEXT_LABEL),
-                note_color,
+                egui::Color32::WHITE,
             );
             if let Some(note) = &audio_note {
-                // The sound situation, stated plainly under the
-                // transport: a sound track that exists but is
-                // not playing is never left as unexplained
-                // silence.
+                // The sound situation, stated plainly under
+                // the frame: a sound track that exists but
+                // is not playing is never left as
+                // unexplained silence.
                 painter.text(
-                    egui::Pos2::new(bar.left(), bar.bottom() + 26.0),
+                    egui::Pos2::new(frame_rect.left(), frame_rect.bottom() + 8.0),
                     egui::Align2::LEFT_TOP,
                     note,
                     egui::FontId::proportional(tokens::TEXT_LABEL),
@@ -951,5 +955,53 @@ impl App {
             );
         }
         (content_a, retry_clicked)
+    }
+}
+
+/// The viewer's navigation set for the item `id`. A view-once
+/// item stands alone: native gives its viewer no lateral
+/// prev/next, so from a view-once photo there is no stepping
+/// to a regular one (RIF-217). From a regular item the set is
+/// the conversation's regular media in stream order; no
+/// view-once item joins it, because an opened one has
+/// collapsed to its receipt and an unopened one's thumbnail
+/// must not be shown here (the bubble withholds it too).
+fn viewer_media_ids(messages: &[core::model::Message], id: u64, view_once: bool) -> Vec<u64> {
+    if view_once {
+        return vec![id];
+    }
+    messages
+        .iter()
+        .filter(|m| {
+            matches!(
+                m.kind,
+                core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
+            ) && !m.is_view_once()
+        })
+        .map(|m| m.id)
+        .collect()
+}
+
+#[cfg(test)]
+mod viewer_media_ids_tests {
+    use super::viewer_media_ids;
+    use core::model::{Message, MessageKind};
+
+    fn media(id: u64, view_once: bool) -> Message {
+        let mut m = Message::theirs(id, "Sarah", "", "10:00");
+        m.kind = MessageKind::Image { caption: String::new(), view_once };
+        m
+    }
+
+    #[test]
+    fn view_once_viewer_has_no_lateral_navigation() {
+        let messages = vec![media(1, false), media(2, true), media(3, false)];
+        assert_eq!(viewer_media_ids(&messages, 2, true), vec![2]);
+    }
+
+    #[test]
+    fn regular_viewer_steps_over_view_once_items() {
+        let messages = vec![media(1, false), media(2, true), media(3, false)];
+        assert_eq!(viewer_media_ids(&messages, 1, false), vec![1, 3]);
     }
 }

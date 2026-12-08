@@ -56,7 +56,6 @@ impl App {
             );
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.last_seen",
                 t,
                 &crate::i18n::t("privacy.last_seen"),
@@ -67,7 +66,6 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.profile_photo",
                 t,
                 &crate::i18n::t("privacy.profile_photo"),
@@ -78,7 +76,6 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.about_row",
                 t,
                 &crate::i18n::t("privacy.about_row"),
@@ -89,7 +86,6 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.status_privacy",
                 t,
                 &crate::i18n::t("privacy.status_row"),
@@ -99,10 +95,8 @@ impl App {
             }
             divider(ui, t);
             let mut v = self.settings.read_receipts;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "privacy.read_receipts",
                 t,
                 &crate::i18n::t("privacy.read_receipts"),
                 &crate::i18n::t("privacy.read_receipts_caption"),
@@ -118,7 +112,6 @@ impl App {
                 crate::extras::ephemeral_duration_label(self.settings.default_ephemeral_secs);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.default_timer",
                 t,
                 &crate::i18n::t("privacy.default_timer"),
@@ -131,7 +124,6 @@ impl App {
         settings_card(ui, t, |ui| {
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.groups",
                 t,
                 &crate::i18n::t("privacy.groups_row"),
@@ -140,14 +132,7 @@ impl App {
                 open = Some("groups");
             }
             divider(ui, t);
-            if nav_row(
-                ui,
-                &mut self.settings.settings_highlight,
-                "privacy.call_adds",
-                t,
-                &crate::i18n::t("privacy.calls_row"),
-                "",
-            ) {
+            if nav_row(ui, "privacy.call_adds", t, &crate::i18n::t("privacy.calls_row"), "") {
                 open = Some("calls");
             }
             divider(ui, t);
@@ -157,14 +142,8 @@ impl App {
             } else {
                 crate::i18n::tf("privacy.blocked_count", "count", &count.to_string())
             };
-            if nav_row(
-                ui,
-                &mut self.settings.settings_highlight,
-                "privacy.blocked",
-                t,
-                &crate::i18n::t("privacy.blocked"),
-                &blocked_value,
-            ) {
+            if nav_row(ui, "privacy.blocked", t, &crate::i18n::t("privacy.blocked"), &blocked_value)
+            {
                 open_blocked = true;
             }
         });
@@ -288,7 +267,6 @@ impl App {
             self.settings.link_previews = !self.settings.link_previews;
             let _ = self.persist_settings();
         }
-        paint_highlight(ui, &mut self.settings.settings_highlight, id, rect, t);
     }
 
     /// One Privacy sub-page in place of the row list: the
@@ -585,6 +563,7 @@ impl App {
         let list = self.panels.updates.status_privacy_list.clone();
         let mut change: Option<(String, Vec<String>)> = None;
         let mut open_picker: Option<String> = None;
+        let mut cross_post: Option<(Option<bool>, Option<bool>)> = None;
         let scoped = ui.scope(|ui| {
             settings_card(ui, t, |ui| {
                 ui.label(
@@ -623,6 +602,13 @@ impl App {
                     }
                 }
                 ui.add_space(SP_1);
+                cross_post = crate::updates::status_cross_post_rows(
+                    ui,
+                    t,
+                    self.panels.updates.status_share_fb,
+                    self.panels.updates.status_share_ig,
+                );
+                ui.add_space(SP_1);
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.status_privacy_footnote"))
                         .size(13.0)
@@ -630,15 +616,11 @@ impl App {
                 );
             });
         });
-        paint_highlight(
-            ui,
-            &mut self.settings.settings_highlight,
-            "privacy.status_privacy",
-            scoped.response.rect,
-            t,
-        );
         if let Some((mode, jids)) = change {
             self.set_status_privacy(&mode, jids);
+        }
+        if let Some((fb, ig)) = cross_post {
+            self.set_status_cross_post(fb, ig);
         }
         if let Some(mode) = open_picker {
             self.panels.updates.privacy_picker_draft =

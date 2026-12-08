@@ -314,6 +314,10 @@ pub(crate) struct Args {
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
     pub(crate) error_notice: bool,
+    /// QA hook (--frame-fallback): seed the renderer panic
+    /// counter at its limit so the fallback surface draws
+    /// (screenshots of the contained-frame surface).
+    pub(crate) frame_fallback: bool,
     /// QA hook (--info-notice): seed a fresh Info toast
     /// (screenshots of the unified toast in the banner column).
     pub(crate) info_notice: bool,
@@ -456,6 +460,7 @@ impl Args {
             new_group: false,
             new_group_info: false,
             error_notice: false,
+            frame_fallback: false,
             info_notice: false,
             delete_forms: false,
             confirm: None,
@@ -655,6 +660,9 @@ impl Args {
                 }
                 "--error-notice" => {
                     args.error_notice = true;
+                }
+                "--frame-fallback" => {
+                    args.frame_fallback = true;
                 }
                 "--info-notice" => {
                     args.info_notice = true;

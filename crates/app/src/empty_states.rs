@@ -140,7 +140,7 @@ pub(crate) fn pictogram_texture(
                 ctx.load_texture(pictogram.name(), color, egui::TextureOptions::LINEAR)
             }));
         }
-        slots[idx].as_ref().unwrap().as_ref().map(egui::TextureHandle::id)
+        slots.get(idx)?.as_ref()?.as_ref().map(egui::TextureHandle::id)
     })
 }
 
