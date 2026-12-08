@@ -13,6 +13,7 @@ versioning.
 
 ### Changed
 
+- The window uses the native platform frame and titlebar, replacing the custom frameless titlebar and hand-drawn window controls
 - In-chat search is now the native top strip with a match count and up/down steppers, replacing the dock panel with its results list and calendar
 - One poll builder for chat and channel polls instead of
   two duplicate forms

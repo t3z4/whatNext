@@ -1,5 +1,4 @@
 use crate::state::App;
-use eframe::egui::{self, Sense};
 
 impl App {
     /// Whether the content pane (the conversation) is the pane
@@ -8,102 +7,6 @@ impl App {
     /// open home keeps the panel on screen instead.
     pub(crate) fn content_visible(&self) -> bool {
         self.shell.conversation_open
-    }
-}
-
-impl App {
-    /// The invisible resize borders of the frameless window
-    /// Thin drag zones along the window's
-    /// edges and corners that hand the gesture to the
-    /// platform's native resize. A maximized window has no
-    /// resize, so the zones are not painted then.
-    pub(super) fn paint_resize_borders(&self, ctx: &egui::Context) {
-        let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-        if maximized {
-            return;
-        }
-        let rect = ctx.content_rect();
-        let edge = 5.0;
-        let corner = 10.0;
-        use egui::ResizeDirection as Dir;
-        let zones: [(egui::Rect, Dir, egui::CursorIcon); 8] = [
-            (
-                egui::Rect::from_min_max(
-                    egui::pos2(rect.left() + corner, rect.top()),
-                    egui::pos2(rect.right() - corner, rect.top() + edge),
-                ),
-                Dir::North,
-                egui::CursorIcon::ResizeVertical,
-            ),
-            (
-                egui::Rect::from_min_max(
-                    egui::pos2(rect.left() + corner, rect.bottom() - edge),
-                    egui::pos2(rect.right() - corner, rect.bottom()),
-                ),
-                Dir::South,
-                egui::CursorIcon::ResizeVertical,
-            ),
-            (
-                egui::Rect::from_min_max(
-                    egui::pos2(rect.right() - edge, rect.top() + corner),
-                    egui::pos2(rect.right(), rect.bottom() - corner),
-                ),
-                Dir::East,
-                egui::CursorIcon::ResizeHorizontal,
-            ),
-            (
-                egui::Rect::from_min_max(
-                    egui::pos2(rect.left(), rect.top() + corner),
-                    egui::pos2(rect.left() + edge, rect.bottom() - corner),
-                ),
-                Dir::West,
-                egui::CursorIcon::ResizeHorizontal,
-            ),
-            (
-                egui::Rect::from_min_max(
-                    rect.min,
-                    egui::pos2(rect.left() + corner, rect.top() + corner),
-                ),
-                Dir::NorthWest,
-                egui::CursorIcon::ResizeNwSe,
-            ),
-            (
-                egui::Rect::from_min_max(
-                    egui::pos2(rect.right() - corner, rect.top()),
-                    egui::pos2(rect.right(), rect.top() + corner),
-                ),
-                Dir::NorthEast,
-                egui::CursorIcon::ResizeNeSw,
-            ),
-            (
-                egui::Rect::from_min_max(
-                    egui::pos2(rect.left(), rect.bottom() - corner),
-                    egui::pos2(rect.left() + corner, rect.bottom()),
-                ),
-                Dir::SouthWest,
-                egui::CursorIcon::ResizeNeSw,
-            ),
-            (
-                egui::Rect::from_min_max(
-                    egui::pos2(rect.right() - corner, rect.bottom() - corner),
-                    rect.max,
-                ),
-                Dir::SouthEast,
-                egui::CursorIcon::ResizeNwSe,
-            ),
-        ];
-        for (index, (zone, direction, cursor)) in zones.into_iter().enumerate() {
-            let response = egui::Area::new(egui::Id::unique(("window_resize", index)))
-                .fixed_pos(zone.min)
-                .order(egui::Order::Foreground)
-                .show(ctx, |ui| ui.allocate_exact_size(zone.size(), Sense::drag()))
-                .inner
-                .1;
-            if response.drag_started() {
-                ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(direction));
-            }
-            response.on_hover_cursor(cursor);
-        }
     }
 }
 

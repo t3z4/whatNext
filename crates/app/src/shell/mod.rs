@@ -8,12 +8,10 @@ use eframe::egui::{self};
 mod layout;
 mod rail;
 mod router;
-mod titlebar;
 mod viewer;
 mod viewer_helpers;
 
 pub(crate) use layout::panel_key_str;
-use titlebar::TITLEBAR_H;
 pub(crate) use viewer_helpers::{video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 
 /// How long the session-restore gate may hold the first paint
@@ -135,14 +133,6 @@ impl App {
         #[cfg(feature = "profiling")]
         puffin::profile_scope!("frame_ui");
         let ctx = ui.ctx().clone();
-        // The titlebar and the resize borders come first, so
-        // they exist in every shell state below, including
-        // the early returns (lock screen, restore gate,
-        // connect screen): a frameless window that cannot be
-        // dragged or closed by mouse on exactly those screens
-        // would trap the user.
-        self.draw_titlebar(ui);
-        self.paint_resize_borders(&ctx);
         self.step_restore_gate();
         apply_visuals(&ctx, self.shell.tokens);
         // The shared wash helpers read the Motion setting from
@@ -358,16 +348,11 @@ impl App {
         self.draw_theme_dialog(ctx);
     }
 
-    /// The Ui the banner pass draws into: the
-    /// notice strip positions itself from the Ui's top edge,
-    /// and with the custom titlebar that edge must be the
-    /// titlebar's bottom, not the window's, so the strip
-    /// stacks below the bar instead of painting over it.
+    /// The Ui the banner pass draws into: the notice strip
+    /// positions itself from the Ui's top edge, which is
+    /// the shell's top edge under the platform frame.
     fn banners_ui(&self, ui: &mut egui::Ui) -> egui::Ui {
-        let rect = ui.max_rect();
-        let offset =
-            egui::Rect::from_min_max(egui::pos2(rect.left(), rect.top() + TITLEBAR_H), rect.max);
-        ui.new_child(egui::UiBuilder::new().max_rect(offset))
+        ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()))
     }
 }
 
