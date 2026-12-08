@@ -868,15 +868,12 @@ mod tests {
         let mut app = App::new(Args::from_env(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        // The lock code's highlight paints inside the app lock
-        // subpage, so the jump has to open it: without the
-        // subpage the pick landed on the top-level page and
-        // the highlight fired on a surface not on screen.
-        app.open_setting("Privacy & Security", "privacy.lock_code", 1.0);
+        // The lock code lives inside the app lock subpage,
+        // so the jump has to open it.
+        app.open_setting("Privacy & Security", "privacy.lock_code");
         assert_eq!(app.panels.privacy_subpage, Some("app_lock"));
-        // A jump to a top-level row clears a stale subpage, so
-        // its highlight is not hidden behind the subpage.
-        app.open_setting("Privacy & Security", "privacy.last_seen", 2.0);
+        // A jump to a top-level row clears a stale subpage.
+        app.open_setting("Privacy & Security", "privacy.last_seen");
         assert_eq!(app.panels.privacy_subpage, None);
     }
 
