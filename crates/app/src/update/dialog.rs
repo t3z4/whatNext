@@ -399,3 +399,25 @@ fn version_line(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, version:
         );
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ready_dialog_says_install_now_for_a_staged_installer() {
+        // Nothing is installed yet on the Windows path, so
+        // the primary action offers to install, not to
+        // restart into an update that has not run.
+        let (_, primary) = title_for(&UpdatePhase::Ready, true);
+        let (label, action) = primary.expect("the ready dialog has a primary action");
+        assert_eq!(label, "Install now");
+        assert_eq!(action, Action::Restart);
+        // A swapped-in binary is installed, so the same
+        // dialog offers the restart instead.
+        let (_, primary) = title_for(&UpdatePhase::Ready, false);
+        let (label, action) = primary.expect("the ready dialog has a primary action");
+        assert_eq!(label, "Restart now");
+        assert_eq!(action, Action::Restart);
+    }
+}

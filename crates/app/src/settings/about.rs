@@ -20,13 +20,9 @@ impl App {
                 None => crate::i18n::t("about_page.status_available_generic"),
             },
             UpdatePhase::Downloading => crate::i18n::t("about_page.status_downloading"),
-            UpdatePhase::Ready => crate::i18n::t(
-                if crate::update::target_is_installer(self.services.update.target.as_deref()) {
-                    "about_page.status_ready_installer"
-                } else {
-                    "about_page.status_ready"
-                },
-            ),
+            UpdatePhase::Ready => crate::i18n::t(ready_status_key(
+                crate::update::target_is_installer(self.services.update.target.as_deref()),
+            )),
             UpdatePhase::Failed(e) => e.user_message(),
         }
     }
@@ -520,4 +516,33 @@ fn text_w(ui: &mut egui::Ui, text: &str, size: f32) -> f32 {
             .size()
             .x
     })
+}
+
+/// The Ready status sentence's key. A staged Windows
+/// installer is downloaded and verified but not installed,
+/// so its sentence says the installer still has to run; a
+/// swapped-in binary is installed and only waits on the
+/// restart. A free function so the choice is pinned by a
+/// test without an App.
+fn ready_status_key(staged_installer: bool) -> &'static str {
+    if staged_installer {
+        "about_page.status_ready_installer"
+    } else {
+        "about_page.status_ready"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ready_status_key;
+
+    #[test]
+    fn ready_status_says_the_installer_still_has_to_run() {
+        let installer = crate::i18n::t(ready_status_key(true));
+        assert!(installer.contains("installer is downloaded and verified"), "{installer}");
+        assert!(installer.contains("Run it to finish"), "{installer}");
+        assert!(!installer.contains("is installed"), "{installer}");
+        let binary = crate::i18n::t(ready_status_key(false));
+        assert!(binary.contains("The update is installed"), "{binary}");
+    }
 }

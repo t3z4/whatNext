@@ -482,7 +482,8 @@ mod tests {
             about_page.failure_signature_mismatch \
             about_page.failure_checksum_missing_entry \
             about_page.failure_updates_folder about_page.failure_swap_failed \
-            about_page.failure_restart_failed";
+            about_page.failure_restart_failed \
+            about_page.failure_installer_launch_failed";
         // Keys that already existed but the Notifications page
         // never looked up (it passed the English text instead).
         const WIRED_KEYS: &[&str] = &[

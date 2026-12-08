@@ -88,6 +88,19 @@ pub(crate) fn target_is_installer(target: Option<&std::path::Path>) -> bool {
         .is_some_and(|name| core::update::is_installer_asset(&name.to_string_lossy()))
 }
 
+/// The sentence for a staged target that could not be started.
+/// The two targets fail in opposite states: a swapped-in binary
+/// is installed and only the restart failed, while an installer
+/// that never spawned installed nothing and this copy is still
+/// running, so Install now can simply be tried again.
+fn launch_failure_message(target: &std::path::Path) -> String {
+    if target_is_installer(Some(target)) {
+        crate::i18n::t("about_page.failure_installer_launch_failed")
+    } else {
+        crate::i18n::t("about_page.failure_restart_failed")
+    }
+}
+
 /// Whether `path` is plausibly this app's own AppImage: the
 /// running executable itself, or an ELF file carrying the
 /// AppImage type-2 marker (`AI\x02` at offset 8). Anything else
@@ -568,8 +581,7 @@ impl App {
         match std::process::Command::new(&target).spawn() {
             Ok(_) => std::process::exit(0),
             Err(_) => {
-                self.shell.notice =
-                    Some(Notice::error(crate::i18n::t("about_page.failure_restart_failed")));
+                self.shell.notice = Some(Notice::error(launch_failure_message(&target)));
             }
         }
     }
@@ -835,160 +847,38 @@ fn download_verify_stage(
         let _ = std::fs::remove_file(&staged_path);
         return Err(UpdateFailure::from(UpdateError::ChecksumMismatch { expected, actual }));
     }
-    // 4. Stage. The installer stays where it was verified; the
-    // finish action launches it and exits. A raw binary swaps
-    // into place, and the core swap restores the old binary if
-    // that fails.
-    if core::update::is_installer_asset(&asset.name) {
+    // 4. Stage (see stage_verified for the installer rule).
+    stage_verified(&asset.name, staged_path, target, |target, staged| {
+        core::update::swap_binary(target, staged).map_err(|e| match e {
+            UpdateError::Io(_) => UpdateFailure::new(
+                UpdateErrorKind::Io,
+                crate::i18n::t("about_page.failure_swap_failed"),
+            ),
+            other => UpdateFailure::from(other),
+        })?;
+        Ok(target.to_path_buf())
+    })
+}
+
+/// Stages a verified download. The Windows installer stays
+/// where it was verified and is returned as the launch target;
+/// it is never swapped in, which would replace the app with
+/// its own installer. A raw binary swaps into place through
+/// `swap` (the core swap, which restores the old binary if it
+/// fails) and the installed path is the launch target. The
+/// swap is a parameter so the no-swap rule for the installer
+/// is pinned by a test, not by reading this branch.
+fn stage_verified(
+    asset_name: &str,
+    staged_path: PathBuf,
+    target: PathBuf,
+    swap: impl FnOnce(&std::path::Path, &std::path::Path) -> Result<PathBuf, UpdateFailure>,
+) -> Result<PathBuf, UpdateFailure> {
+    if core::update::is_installer_asset(asset_name) {
         return Ok(staged_path);
     }
-    core::update::swap_binary(&target, &staged_path).map_err(|e| match e {
-        UpdateError::Io(_) => UpdateFailure::new(
-            UpdateErrorKind::Io,
-            crate::i18n::t("about_page.failure_swap_failed"),
-        ),
-        other => UpdateFailure::from(other),
-    })?;
-    Ok(target)
+    swap(&target, &staged_path)
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn appimage_identity_needs_the_marker_or_the_running_file() {
-        let dir = std::env::temp_dir().join(format!("whatNext-p152-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        // A plain ELF without the AppImage marker: not a target.
-        let plain = dir.join("other-program");
-        let mut bytes = vec![0x7f, b'E', b'L', b'F'];
-        bytes.extend_from_slice(&[0u8; 12]);
-        std::fs::write(&plain, &bytes).unwrap();
-        assert!(!is_own_appimage(&plain));
-        // An ELF with the type-2 marker at offset 8: a target.
-        let image = dir.join("whatNext.AppImage");
-        let mut bytes = vec![0x7f, b'E', b'L', b'F', 2, 1, 1, 0];
-        bytes.extend_from_slice(&[0x41, 0x49, 0x02]);
-        bytes.extend_from_slice(&[0u8; 5]);
-        std::fs::write(&image, &bytes).unwrap();
-        assert!(is_own_appimage(&image));
-        // A non-ELF file is never a target.
-        let text = dir.join("notes.txt");
-        std::fs::write(&text, b"not a binary at all").unwrap();
-        assert!(!is_own_appimage(&text));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    use super::*;
-
-    #[test]
-    fn typed_failures_keep_their_kinds() {
-        // The whole point of the typed path: these three failures
-        // must stay distinguishable after crossing the worker
-        // channel.
-        let checksum = UpdateFailure::from(UpdateError::ChecksumMismatch {
-            expected: "a".repeat(64),
-            actual: "b".repeat(64),
-        });
-        assert_eq!(checksum.kind, UpdateErrorKind::ChecksumMismatch);
-        assert!(checksum.user_message().contains("did not match the published checksum"));
-
-        let no_asset = UpdateFailure::from(UpdateError::NoAssetForPlatform);
-        assert_eq!(no_asset.kind, UpdateErrorKind::NoAssetForPlatform);
-
-        let untrusted = UpdateFailure::from(UpdateError::UntrustedAssetUrl);
-        assert_eq!(untrusted.kind, UpdateErrorKind::UntrustedAssetUrl);
-
-        let size = UpdateFailure::from(UpdateError::SizeMismatch { expected: 10, actual: 11 });
-        assert_eq!(size.kind, UpdateErrorKind::SizeMismatch);
-
-        assert_ne!(checksum.kind, no_asset.kind);
-        assert_ne!(checksum.kind, size.kind);
-    }
-
-    #[test]
-    fn auto_check_gate_honors_the_opt_out() {
-        let now = 1_700_000_000;
-        // On, and the last check is a day or more old: due.
-        assert!(auto_check_due(true, now - 86_400, now));
-        assert!(auto_check_due(true, 0, now));
-        // On, but checked recently: not due.
-        assert!(!auto_check_due(true, now - 3_600, now));
-        assert!(!auto_check_due(true, now, now));
-        // Off: never due, however stale the last check is. The
-        // automatic path is the only thing the toggle gates;
-        // `start_update_check` itself stays callable for the
-        // manual button.
-        assert!(!auto_check_due(false, 0, now));
-        assert!(!auto_check_due(false, now - 86_400 * 30, now));
-    }
-
-    #[test]
-    fn failure_display_is_the_user_message() {
-        let f = UpdateFailure::new(UpdateErrorKind::WorkerStopped, "try again");
-        assert_eq!(f.to_string(), "try again");
-        assert_eq!(f.user_message(), "try again");
-    }
-
-    #[test]
-    fn rail_click_checks_only_when_nothing_needs_showing() {
-        // Nothing standing: the click is a manual check.
-        assert_eq!(update_click(&UpdatePhase::Idle), UpdateClick::CheckAndShow);
-        assert_eq!(update_click(&UpdatePhase::UpToDate), UpdateClick::CheckAndShow);
-        let failed = UpdatePhase::Failed(UpdateFailure::new(UpdateErrorKind::Network, "x"));
-        assert_eq!(update_click(&failed), UpdateClick::CheckAndShow);
-        // A standing state speaks for itself: the dialog opens
-        // on it and no second check is started.
-        assert_eq!(update_click(&UpdatePhase::Checking), UpdateClick::ShowDialog);
-        assert_eq!(update_click(&UpdatePhase::Available), UpdateClick::ShowDialog);
-        assert_eq!(update_click(&UpdatePhase::Downloading), UpdateClick::ShowDialog);
-        assert_eq!(update_click(&UpdatePhase::Ready), UpdateClick::ShowDialog);
-    }
-
-    #[test]
-    fn progress_fraction_needs_a_total_and_clamps() {
-        assert_eq!(progress_fraction(0, 0), None);
-        assert_eq!(progress_fraction(10, 0), None);
-        assert_eq!(progress_fraction(0, 100), Some(0.0));
-        assert_eq!(progress_fraction(50, 100), Some(0.5));
-        assert_eq!(progress_fraction(100, 100), Some(1.0));
-        // A counter that overruns its declared total (a worker
-        // racing its own reset) never paints past full.
-        assert_eq!(progress_fraction(140, 100), Some(1.0));
-    }
-
-    #[test]
-    fn progress_counter_round_trips_and_snapshots() {
-        let progress = UpdateProgress::new(200);
-        assert_eq!(progress.snapshot(), (0, 200));
-        progress.record(75);
-        assert_eq!(progress.snapshot(), (75, 200));
-        assert_eq!(progress.fraction(), Some(0.375));
-        let seeded = UpdateProgress::with(45, 100);
-        assert_eq!(seeded.snapshot(), (45, 100));
-        assert_eq!(seeded.fraction(), Some(0.45));
-    }
-
-    #[test]
-    fn staged_installer_target_is_recognized() {
-        let installer = PathBuf::from("updates").join("whatNext-Setup.exe");
-        assert!(target_is_installer(Some(&installer)));
-        let binary = PathBuf::from("whatNext");
-        assert!(!target_is_installer(Some(&binary)));
-        assert!(!target_is_installer(None));
-    }
-
-    #[test]
-    fn demo_release_is_newer_and_fails_closed() {
-        // The QA rig's staged release must always read as an
-        // update over the running build, and must carry no
-        // checksum assets: a stray Update click on the staged
-        // offer refuses on the missing checksum file, exactly
-        // like a real release the updater cannot verify.
-        let demo = demo_release();
-        let current = current_version().expect("the build version parses");
-        assert!(demo.version.is_newer_than(&current));
-        assert!(demo.asset(core::update::SHA256SUMS_ASSET).is_none());
-        assert!(demo.asset(core::update::SHA256SUMS_SIG_ASSET).is_none());
-        assert!(demo.notes.contains("Demo"));
-    }
-}
+mod tests;

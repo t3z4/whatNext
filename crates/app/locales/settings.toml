@@ -124,6 +124,7 @@
 "about_page.failure_updates_folder" = "whatNext could not create its updates folder, so nothing was changed."
 "about_page.failure_swap_failed" = "The new version could not be put in place. Your current version is unchanged."
 "about_page.failure_restart_failed" = "The update is installed, but the new copy could not be started. Please reopen whatNext yourself."
+"about_page.failure_installer_launch_failed" = "The installer could not be started, so nothing was installed. whatNext is still running; please try Install now again."
 
 # ---- settings: appearance ----
 "appearance.theme" = "Theme"

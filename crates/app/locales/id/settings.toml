@@ -126,6 +126,7 @@
 "about_page.failure_updates_folder" = "whatNext tidak dapat membuat folder pembaruannya, jadi tidak ada yang diubah."
 "about_page.failure_swap_failed" = "Versi baru tidak dapat dipasang. Versi Anda saat ini tidak berubah."
 "about_page.failure_restart_failed" = "Pembaruan terpasang, tetapi salinan baru tidak dapat dimulai. Silakan buka kembali whatNext sendiri."
+"about_page.failure_installer_launch_failed" = "Penginstal tidak dapat dimulai, jadi tidak ada yang terpasang. whatNext masih berjalan; silakan coba Pasang sekarang lagi."
 
 # ---- settings: appearance ----
 "appearance.theme" = "Tema"
