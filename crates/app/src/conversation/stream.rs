@@ -1401,11 +1401,9 @@ impl App {
                     });
                     let action = bubble_scope.inner;
                     let bubble_rect = bubble_scope.response.rect;
-                    // The context menu hangs from its message:
-                    // remember the asking bubble's rect, refreshed
-                    // while its menu is open so the anchor follows
-                    // the scroll. The menu reads it from temp data
-                    // beside its message snapshot.
+                    // The context menu hangs from its message: remember
+                    // the asking bubble's rect, refreshed while its menu
+                    // is open so the anchor follows the scroll.
                     if matches!(action, Some(BubbleAction::ContextMenu(_)))
                         || self.conversation.bubble_menu == Some(msg.id)
                         || self.conversation.reaction_picker_id == Some(msg.id)
@@ -1419,7 +1417,12 @@ impl App {
                         });
                     }
                     if super::message_select::message_selection_active(ui.ctx(), chat.id) {
-                        super::message_select::message_selection_overlay(ui, t, msg.id, bubble_rect);
+                        super::message_select::message_selection_overlay(
+                            ui,
+                            t,
+                            msg.id,
+                            bubble_rect,
+                        );
                     } else if let Some(action) = action {
                         actions.push(action);
                     }

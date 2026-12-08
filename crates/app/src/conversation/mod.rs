@@ -5,9 +5,9 @@
 pub(crate) mod anchor;
 mod chrome;
 mod composer;
-mod message_select;
 mod composer_mentions;
 mod dock_overlay;
+mod message_select;
 mod quote_jump;
 mod search_panel;
 pub(crate) mod selection;

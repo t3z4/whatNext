@@ -61,10 +61,7 @@ fn store_selection(ctx: &egui::Context, selection: Option<MessageSelection>) {
 pub(crate) fn start_message_selection(ctx: &egui::Context, chat_id: u64) {
     store_selection(
         ctx,
-        Some(MessageSelection {
-            chat_id,
-            selected: std::collections::HashSet::new(),
-        }),
+        Some(MessageSelection { chat_id, selected: std::collections::HashSet::new() }),
     );
 }
 
@@ -102,10 +99,9 @@ pub(crate) fn draw_message_selection_bar(app: &mut App, ui: &mut egui::Ui, t: To
     let mut copy = false;
     let mut star = false;
     let mut delete = false;
-    egui::Frame::new()
-        .fill(rgb(t.bg_panel_alt))
-        .inner_margin(egui::Margin::symmetric(12, 6))
-        .show(ui, |ui| {
+    egui::Frame::new().fill(rgb(t.bg_panel_alt)).inner_margin(egui::Margin::symmetric(12, 6)).show(
+        ui,
+        |ui| {
             ui.horizontal(|ui| {
                 if crate::widgets::icon_button(
                     ui,
@@ -173,7 +169,8 @@ pub(crate) fn draw_message_selection_bar(app: &mut App, ui: &mut egui::Ui, t: To
                     }
                 });
             });
-        });
+        },
+    );
     if close {
         armed = false;
         end_message_selection(ui.ctx());
@@ -253,8 +250,7 @@ pub(crate) fn message_selection_overlay(
     let selected = selection.selected.contains(&msg_id);
     if selected {
         let wash = rgb(t.accent);
-        let wash =
-            egui::Color32::from_rgba_unmultiplied(wash.r(), wash.g(), wash.b(), 36);
+        let wash = egui::Color32::from_rgba_unmultiplied(wash.r(), wash.g(), wash.b(), 36);
         ui.painter().rect_filled(
             bubble_rect.expand(3.0),
             egui::CornerRadius::same(crate::bubble::BUBBLE_RADIUS + 2),
@@ -262,11 +258,7 @@ pub(crate) fn message_selection_overlay(
         );
     }
     let center = egui::pos2(bubble_rect.left() + 2.0, bubble_rect.top() + 2.0);
-    ui.painter().circle_filled(
-        center,
-        10.0,
-        rgb(if selected { t.accent } else { t.bg_panel }),
-    );
+    ui.painter().circle_filled(center, 10.0, rgb(if selected { t.accent } else { t.bg_panel }));
     ui.painter().circle_stroke(
         center,
         10.0,
