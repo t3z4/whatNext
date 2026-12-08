@@ -32,8 +32,9 @@ fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<BackendEven
             if let Some(session) = &mut app.session.live {
                 session.channel_directory_requested = false;
                 session.channel_directory_failures += 1;
-                session.channel_directory_retry_at =
-                    Some(crate::live::identity::directory_retry_at(session.channel_directory_failures));
+                session.channel_directory_retry_at = Some(
+                    crate::live::identity::directory_retry_at(session.channel_directory_failures),
+                );
             }
             app.shell.notice = Some(Notice::error(directory_failure_notice(&message)));
             None

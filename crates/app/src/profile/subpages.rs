@@ -10,6 +10,7 @@
 use super::dock::{
     dock_info_row, dock_prose, dock_separator, dock_toggle_row, ephemeral_value, on_off,
 };
+use crate::empty_states::composed as empty;
 use crate::icons::Icon;
 use crate::theme::{rgb, SP_2, SP_3, SP_SECTION, TEXT_BODY};
 use core::theme::Tokens;
@@ -37,7 +38,7 @@ pub(super) fn starred_dock_body(
 ) {
     let entries: Vec<&core::model::Message> = core::filter::starred_in_messages(messages);
     if entries.is_empty() {
-        crate::empty_states::composed(ui, t, crate::icons::Icon::Star, "profile.starred_empty", "starred.empty_caption");
+        empty(ui, t, Icon::Star, "profile.starred_empty", "starred.empty_caption");
         return;
     }
     ui.add_space(SP_2);

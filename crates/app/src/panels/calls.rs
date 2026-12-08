@@ -34,6 +34,8 @@
 //! calls complete), the scripted demo log in demo mode. The
 //! two never mix.
 
+use crate::empty_states::composed as empty;
+use crate::icons::Icon;
 use crate::state::App;
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3_5, SP_6, SP_SECTION};
 use core::model::{CallDirection, CallEntry, CallKind, Chat, ChatKind};
@@ -48,7 +50,8 @@ mod calls_link_join;
 #[path = "calls_link_send.rs"]
 mod calls_link_send;
 use calls_favorites::{
-    draw_favorites_section, draw_recent_rows, favorite_identities, favorites_all_open, set_favorites_all_open,
+    draw_favorites_section, draw_recent_rows, favorite_identities, favorites_all_open,
+    set_favorites_all_open,
 };
 #[cfg(test)]
 use calls_link_join::link_creator_name;
@@ -710,7 +713,7 @@ impl App {
                             crate::empty_states::calls_empty_state(ui, t);
                             content_bottom = Some(ui.cursor().bottom());
                         } else if rows.is_empty() {
-                            crate::empty_states::composed(ui, t, crate::icons::Icon::Search, "calls.no_match", "chats.no_match_caption");
+                            empty(ui, t, Icon::Search, "calls.no_match", "chats.no_match_caption");
                             content_bottom = Some(ui.cursor().bottom());
                         } else {
                             if !favorites.is_empty() {
@@ -985,7 +988,7 @@ impl App {
                 if source_empty {
                     crate::empty_states::calls_empty_state(ui, t);
                 } else if rows.is_empty() {
-                    crate::empty_states::composed(ui, t, crate::icons::Icon::Search, "calls.no_match", "chats.no_match_caption");
+                    empty(ui, t, Icon::Search, "calls.no_match", "chats.no_match_caption");
                 } else {
                     // The section header, bold like the
                     // reference's "Terbaru".

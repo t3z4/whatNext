@@ -261,10 +261,9 @@ pub(super) fn draw_recent_rows(
     let out = crate::widgets::show_scroll_rows_at_panel_edge(
         ui,
         salt,
-        egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(egui::Margin {
-            bottom: nav_inset as i8,
-            ..Default::default()
-        }),
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .content_margin(egui::Margin { bottom: nav_inset as i8, ..Default::default() }),
         64.0,
         rows.len(),
         |ui, range| {

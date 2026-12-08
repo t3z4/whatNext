@@ -9,6 +9,8 @@
 //! lands in `live::business` (optimistic apply with rollback
 //! for saves and toggles, ack-gated deletes).
 
+use crate::empty_states::composed as empty;
+use crate::icons::Icon;
 use crate::state::{App, LabelPickerTarget, Screen};
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_3};
 use core::theme::Tokens;
@@ -163,7 +165,7 @@ impl App {
                 });
                 ui.add_space(SP_2_5);
                 if labels.is_empty() && self.panels.business.label_editor.is_none() {
-                    crate::empty_states::composed(ui, t, crate::icons::Icon::Label, "labels.empty", "labels.empty_caption");
+                    empty(ui, t, Icon::Label, "labels.empty", "labels.empty_caption");
                 }
                 if !labels.is_empty() || self.panels.business.label_editor.is_some() {
                     crate::widgets::show_scroll_area_at_panel_edge(

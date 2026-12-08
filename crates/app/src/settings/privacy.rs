@@ -15,6 +15,8 @@
 //! nothing does not ship (see the chats page's media rows
 //! for the same rule).
 
+use crate::empty_states::composed as empty;
+use crate::icons::Icon;
 use super::*;
 
 impl App {
@@ -489,7 +491,7 @@ impl App {
         ui.add_space(SP_2);
         let contacts = self.privacy_contact_options();
         if contacts.is_empty() {
-            crate::empty_states::composed(ui, t, crate::icons::Icon::Person, "updates.privacy_no_contacts", "updates.privacy_no_contacts_caption");
+            empty(ui, t, Icon::Person, "updates.privacy_no_contacts", "updates.privacy_no_contacts_caption");
             return;
         }
         let chosen =

@@ -25,6 +25,8 @@
 //! read; and a cause the text cannot support reads Unknown,
 //! never a guessed one.
 
+use crate::empty_states::composed as empty;
+use crate::icons::Icon;
 use crate::state::{App, Notice, NoticeKind};
 use crate::theme::{rgb, SP_1, SP_2, SP_3, TEXT_BODY2, TEXT_CAPTION};
 use eframe::egui::{self, RichText};
@@ -430,7 +432,7 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
 /// Returns whether the action was clicked.
 fn bug_center_empty(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
     ui.add_space((ui.available_height() * 0.22).max(0.0));
-    crate::empty_states::composed(ui, t, crate::icons::Icon::BugReport, "bug_center.empty", "bug_center.empty_caption");
+    empty(ui, t, Icon::BugReport, "bug_center.empty", "bug_center.empty_caption");
     ui.add_space(SP_2);
     // The action centres on the same line as the title: a
     // plain link in a centred layout allocates the full
