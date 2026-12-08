@@ -1122,7 +1122,7 @@ name = "modal-event-builder"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--event-builder"]
-notes = "The event builder dialog on the shared dialog shell (RIF-76)."
+notes = "The event builder dialog on the shared dialog shell (RIF-76), seeded with a next-day end date and the video-call row on (RIF-210)."
 
 [[scenario]]
 name = "modal-location"

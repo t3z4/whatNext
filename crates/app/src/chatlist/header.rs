@@ -17,6 +17,7 @@ impl App {
     pub(super) fn draw_chat_list_header_portrait(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let mut go: Option<crate::state::Screen> = None;
         let mut new_chat = false;
+        let mut select_chats = false;
         ui.horizontal(|ui| {
             if self.shell.screen.is_filtered_list() {
                 if crate::widgets::icon_button(
@@ -59,49 +60,21 @@ impl App {
                     t,
                     Some(220.0),
                     crate::widgets::StockMenuFrame::Menu,
-                    |ui| {
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::Chat),
-                            &crate::i18n::t("chats.new_chat"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            new_chat = true;
-                            ui.close();
-                        }
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::Star),
-                            &crate::i18n::t("nav.starred"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            go = Some(crate::state::Screen::Starred);
-                            ui.close();
-                        }
-                        if crate::widgets::menu_item_icon(
-                            ui,
-                            t,
-                            Some(crate::icons::Icon::Settings),
-                            &crate::i18n::t("nav.settings"),
-                            None,
-                        )
-                        .clicked()
-                        {
-                            go = Some(crate::state::Screen::Settings);
-                            ui.close();
-                        }
+                    |ui| match portrait_kebab_menu(ui, t) {
+                        PortraitPick::NewChat => new_chat = true,
+                        PortraitPick::Starred => go = Some(crate::state::Screen::Starred),
+                        PortraitPick::SelectChats => select_chats = true,
+                        PortraitPick::Settings => go = Some(crate::state::Screen::Settings),
+                        PortraitPick::None => {}
                     },
                 );
             });
         });
         if new_chat {
             self.panels.new_chat.open = true;
+        }
+        if select_chats {
+            super::select::start_chat_selection(ui.ctx());
         }
         if let Some(screen) = go {
             self.shell.screen = screen;
@@ -110,4 +83,31 @@ impl App {
             }
         }
     }
+}
+
+/// What the single-pane header kebab was picked for.
+enum PortraitPick {
+    None,
+    NewChat,
+    Starred,
+    SelectChats,
+    Settings,
+}
+
+/// The single-pane header kebab's rows: the destinations
+/// the rail holds in two-pane mode, plus Select chats.
+fn portrait_kebab_menu(ui: &mut egui::Ui, t: Tokens) -> PortraitPick {
+    let mut pick = PortraitPick::None;
+    for (icon, key, value) in [
+        (crate::icons::Icon::Chat, "chats.new_chat", PortraitPick::NewChat),
+        (crate::icons::Icon::Star, "nav.starred", PortraitPick::Starred),
+        (crate::icons::Icon::CheckCircle, "chats.select_chats", PortraitPick::SelectChats),
+        (crate::icons::Icon::Settings, "nav.settings", PortraitPick::Settings),
+    ] {
+        if crate::widgets::menu_item_icon(ui, t, Some(icon), &crate::i18n::t(key), None).clicked() {
+            pick = value;
+            ui.close();
+        }
+    }
+    pick
 }

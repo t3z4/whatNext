@@ -47,6 +47,9 @@ impl App {
         }
         let col_margin = side_margin(full_rect.width());
         let rect = full_rect.shrink2(Vec2::new(col_margin, 0.0));
+        // Archived counters stop painting after an admin downgrade.
+        let hide_views = chat.kind == core::model::ChatKind::Channel
+            && crate::bubble::tail::views_hidden(self.channel_meta_for(chat.id).map(|m| m.role));
         let mut child = ui
             .new_child(egui::UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)));
         // Whether a starred-locate target is pending at the start
@@ -1384,14 +1387,11 @@ impl App {
                     if rise > 0.01 {
                         ui.add_space(rise);
                     }
-                    // The bubble paints the mention-resolved
-                    // body when this message has one.
-                    let owned_msg: Option<core::model::Message> =
-                        display_bodies.get(&msg.id).map(|body| {
-                            let mut cloned = msg.clone();
-                            cloned.body = body.clone();
-                            cloned
-                        });
+                    let owned_msg = crate::bubble::tail::display_message(
+                        msg,
+                        display_bodies.get(&msg.id),
+                        hide_views,
+                    );
                     let bubble_msg: &core::model::Message = owned_msg.as_ref().unwrap_or(msg);
                     let bubble_scope = ui.scope(|ui| {
                         if alpha < 0.999 {

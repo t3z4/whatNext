@@ -12,6 +12,39 @@ use super::*;
 /// carried the counter has one (the server reports it to
 /// the channel's admins alone), so `None` paints nothing
 /// rather than a fabricated zero.
+/// Whether a known channel role hides archived view
+/// counters: the server reports them to admins and the
+/// owner alone, so a follower or guest role means any
+/// counter on hand is stale from before a downgrade. An
+/// unknown role (metadata not landed yet, demo data)
+/// hides nothing.
+pub(crate) fn views_hidden(role: Option<backend::LiveChannelRole>) -> bool {
+    matches!(role, Some(backend::LiveChannelRole::Follower | backend::LiveChannelRole::Guest))
+}
+
+/// The clone a bubble paints when the stream overrides the
+/// stored message: a mention-resolved display body, a view
+/// counter stripped after an admin downgrade, or both.
+/// None paints the stored message as it stands, so the
+/// common row pays no clone.
+pub(crate) fn display_message(
+    msg: &Message,
+    display_body: Option<&String>,
+    hide_views: bool,
+) -> Option<Message> {
+    if display_body.is_none() && !(hide_views && msg.views_count.is_some()) {
+        return None;
+    }
+    let mut cloned = msg.clone();
+    if let Some(body) = display_body {
+        cloned.body = body.clone();
+    }
+    if hide_views {
+        cloned.views_count = None;
+    }
+    Some(cloned)
+}
+
 pub(crate) fn views_label(msg: &Message) -> Option<String> {
     msg.views_count.map(core::filter::format_count)
 }

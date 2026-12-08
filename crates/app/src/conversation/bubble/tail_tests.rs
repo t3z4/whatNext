@@ -146,3 +146,19 @@ fn views_label_only_for_a_reported_counter() {
     msg.views_count = Some(1_240);
     assert_eq!(views_label(&msg).as_deref(), Some("1K+"));
 }
+
+#[test]
+fn channel_views_hide_only_for_a_known_non_admin_role() {
+    use backend::LiveChannelRole;
+    assert!(super::tail::views_hidden(Some(LiveChannelRole::Follower)));
+    assert!(super::tail::views_hidden(Some(LiveChannelRole::Guest)));
+    assert!(!super::tail::views_hidden(Some(LiveChannelRole::Admin)));
+    assert!(!super::tail::views_hidden(Some(LiveChannelRole::Owner)));
+    assert!(!super::tail::views_hidden(None));
+    let mut msg = core::model::Message::theirs(9, "City News", "post", "10:00");
+    msg.views_count = Some(128);
+    assert!(super::tail::display_message(&msg, None, false).is_none());
+    let stripped = super::tail::display_message(&msg, None, true).unwrap();
+    assert_eq!(stripped.views_count, None);
+    assert_eq!(stripped.body, "post");
+}

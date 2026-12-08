@@ -20,10 +20,7 @@ pub(crate) fn draw_chat_list_header(app: &mut App, ui: &mut egui::Ui, t: Tokens,
     // (kebab, new chat), the reference client's
     // construction. The kebab carries the native
     // chat-list menu (New group, Starred messages,
-    // Select chats, Log out); Select chats
-    // is the one member not drawn, because this
-    // client has no chat-list multi-select mode for
-    // it to enter. No profile
+    // Select chats, Log out). No profile
     // avatar here: the rail's bottom avatar is the
     // single profile entry (owner's ruling: a second
     // one above the search was redundant).
@@ -120,6 +117,9 @@ pub(crate) fn draw_chat_list_kebab_header(app: &mut App, ui: &mut egui::Ui, t: T
             if app.shell.screen.is_list_screen() {
                 app.chatlist.filter = app.shell.screen.filter();
             }
+        }
+        kebab::KebabPick::SelectChats => {
+            super::select::start_chat_selection(ui.ctx());
         }
         kebab::KebabPick::Labels => {
             // The labels entry row's own

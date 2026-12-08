@@ -307,10 +307,11 @@ pub(crate) fn apply_dialog_args(app: &mut App, args: &Args) {
                 description: String::new(),
                 date: "2026-12-12".to_owned(),
                 start_time: "10:00".to_owned(),
-                end_time: String::new(),
+                end_date: "2026-12-13".to_owned(),
+                end_time: "11:00".to_owned(),
                 location: String::new(),
                 link: String::new(),
-                scheduled_call: false,
+                scheduled_call: true,
                 extra_guests: false,
                 error: None,
             });

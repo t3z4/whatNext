@@ -193,6 +193,13 @@ pub(crate) fn draw_chat_list_row_strip(
                     &search_query,
                 );
                 let resp = outcome.response;
+                if super::select::chat_selection_active(ui.ctx()) {
+                    super::select::chat_selection_overlay(ui, t, chat.id, resp.rect);
+                    if resp.clicked() {
+                        super::select::toggle_chat_selection(ui.ctx(), chat.id);
+                    }
+                    continue;
+                }
                 // The hover chevron opens the row menu
                 // without opening the chat: a chevron click
                 // is not a row click, even though the row
