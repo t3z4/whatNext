@@ -104,8 +104,8 @@ pub(crate) struct PanelState {
     /// Whether the settings panel shows the blocked-contacts
     /// page instead of the selected tab's page.
     pub(crate) settings_blocked_open: bool,
-    /// The Privacy page's open sub-page (a radio picker or
-    /// the app-lock surface), named by its page key; the
+    /// The Privacy page's open sub-page (a radio picker),
+    /// named by its page key; the
     /// Privacy page renders it instead of its row list.
     pub(crate) privacy_subpage: Option<&'static str>,
     /// The Help page's open sub-page ("about", "github" or
@@ -154,6 +154,10 @@ pub(crate) struct PanelState {
     /// of the info body (opened from the info body's Chat lock
     /// row).
     pub(crate) profile_chat_lock: bool,
+    /// The profile dock is showing the notifications page
+    /// instead of the info body (opened from the group info
+    /// body's Notification settings row).
+    pub(crate) profile_notifications: bool,
     /// "My profile" editor state: the signed-in user's own name,
     /// about line and photo, seeded from settings.json at startup
     /// (extras.rs) and written back on the panel's save intent.

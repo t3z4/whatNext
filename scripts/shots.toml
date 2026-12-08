@@ -40,7 +40,7 @@ flags = [
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
     "--attach-menu",
     "--channel-info", "--channel-poll",
-    "--verify", "--dock-starred", "--chat-lock", "--disappearing",
+    "--verify", "--dock-starred", "--chat-lock", "--notifications", "--disappearing",
     "--catalog", "--product-detail", "--gallery",
     "--picker", "--sticker-pack", "--stage", "--editor", "--send-staged",
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
@@ -364,6 +364,13 @@ args = ["--screen", "chats", "--error-notice"]
 notes = "A standing Error notice banner spanning the full window width, its own message shown in the banner."
 
 [[scenario]]
+name = "bug-center"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "bug-center", "--error-notice"]
+notes = "The bug center panel: the seeded Error notice logged with its time, area and likely cause, plus Copy and Report actions. A seeded crash file adds the crash entry."
+
+[[scenario]]
 name = "info-notice"
 group = "chatlist"
 mode = "demo"
@@ -590,6 +597,13 @@ args = ["--screen", "chats", "--select-chat", "1", "--chat-lock"]
 notes = "The profile dock on its chat lock page."
 
 [[scenario]]
+name = "profile-notifications"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--notifications"]
+notes = "The profile dock on its notifications page."
+
+[[scenario]]
 name = "profile-disappearing"
 group = "profile"
 mode = "demo"
@@ -775,6 +789,13 @@ args = ["--screen", "chats", "--update-ready"]
 notes = "The update dialog with the staged demo update installed: Restart now and Later."
 
 [[scenario]]
+name = "privacy"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "privacy"]
+notes = "Settings > Privacy main page. The app-lock row and form are gone (RIF-102); the lock code gates only the locked-chats folder."
+
+[[scenario]]
 name = "privacy-last-seen"
 group = "settings"
 mode = "demo"
@@ -824,13 +845,6 @@ args = ["--screen", "settings", "--privacy-page", "timer"]
 notes = "Settings > Privacy on the default message timer sub-page."
 
 [[scenario]]
-name = "privacy-app-lock"
-group = "settings"
-mode = "demo"
-args = ["--screen", "settings", "--privacy-page", "app_lock"]
-notes = "Settings > Privacy on the app lock sub-page."
-
-[[scenario]]
 name = "connect"
 group = "connect"
 mode = "demo"
@@ -867,6 +881,15 @@ mode = "fake"
 env = { WHATNEXT_FAKE_START_ERROR = "1" }
 args = ["--screen", "connect"]
 notes = "The connect screen after a failed live start: the seed drops the session and parks the key-read failure, so the card shows the inline retry prompt (the reason, Try again, Start fresh) in the QR slot with the steps beside it. No error-report rig: WA Web's failure is a retry prompt, not a bug-report form."
+
+[[scenario]]
+name = "connect-start-fresh-dialog"
+group = "connect"
+mode = "fake"
+env = { WHATNEXT_FAKE_START_ERROR = "1", WHATNEXT_FAKE_START_FRESH_DIALOG = "1" }
+args = ["--screen", "connect"]
+settle_seconds = 3.0
+notes = "The Start fresh confirmation dialog over the failed-start retry prompt: the seed parks the UiConfirm::StartFresh the prompt's Start fresh button parks on a real click, so the capture shows the dialog (title, body, Cancel / Start fresh) over the connect card. The dialog is the local-key recovery confirm; the retry prompt itself is unchanged. A pair run against a base binary without the seed shows only the retry prompt on the before leg, so it does not compare the dialog body."
 
 [[scenario]]
 name = "connect-logged-out"

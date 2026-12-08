@@ -203,7 +203,7 @@ pub(crate) fn flush_favorites(
             stopped = true;
             break;
         }
-        let (jid, favorite) = rest.next().expect("the queue was checked");
+        let Some((jid, favorite)) = rest.next() else { break };
         // A toggle taken while this flush was
         // deferred already wrote the mirror and
         // the archive directly: the queued value
@@ -431,7 +431,7 @@ pub(crate) fn flush_poll_tallies(
             stopped = true;
             break;
         }
-        let tally = rest.next().expect("the queue was checked");
+        let Some(tally) = rest.next() else { break };
         let mut write_error = None;
         if let Some(session) = &app.session.live {
             if let Some(store) = &session.store {
@@ -474,7 +474,7 @@ pub(crate) fn flush_event_tallies(
             stopped = true;
             break;
         }
-        let tally = rest.next().expect("the queue was checked");
+        let Some(tally) = rest.next() else { break };
         let mut write_error = None;
         if let Some(session) = &app.session.live {
             if let Some(store) = &session.store {
@@ -827,7 +827,7 @@ pub(crate) fn drain_deferred_writes(
             stopped = true;
             break;
         }
-        let write = rest.next().expect("the queue was checked");
+        let Some(write) = rest.next() else { break };
         let mut write_error = None;
         if let Some(session) = &app.session.live {
             if let Some(store) = &session.store {

@@ -2303,14 +2303,12 @@ mod channel_tests {
         assert!(app.session.folder_unlocked, "and the folder opens");
     }
 
-    /// Row 126: the lock code and the app lock flag survive
-    /// the settings document round trip, and a stored app
-    /// lock arms the lock screen at load.
+    /// Row 126: the lock code survives the settings
+    /// document round trip.
     #[test]
     pub(super) fn lock_settings_survive_the_round_trip() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
         app.session.lock_code = Some(core::lockcode::LockCode::new("2468"));
-        app.session.app_lock_enabled = true;
         let doc = app.settings_json();
         let (mut fresh, _tx2, _ctx2, _rx2) = live_app();
         fresh.apply_settings_document(&doc);
@@ -2318,8 +2316,6 @@ mod channel_tests {
             fresh.session.lock_code.as_ref().is_some_and(|c| c.verify("2468")),
             "the digest round-trips and still verifies"
         );
-        assert!(fresh.session.app_lock_enabled);
-        assert!(fresh.session.app_locked_now, "the app lock arms at load");
         assert!(fresh.settings_json().get("lock_salt").is_some());
         assert!(
             fresh.settings_json().get("lock_hash").and_then(|v| v.as_str()).is_some(),

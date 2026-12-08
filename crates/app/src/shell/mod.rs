@@ -148,14 +148,6 @@ impl eframe::App for App {
                 self.shell.conversation_open = false;
             }
         }
-        // The app lock: the polls above keep the session live,
-        // but the window shows only the lock screen until the
-        // code passes. No shortcut acts, no tray close
-        // intercepts, and nothing of the account paints.
-        if self.session.app_locked_now {
-            self.draw_lock_screen(ui);
-            return;
-        }
         self.handle_shortcuts(&ctx);
         self.tray_frame(&ctx);
 

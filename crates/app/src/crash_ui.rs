@@ -11,16 +11,19 @@
 //! [`crate::state::Notice::ttl`]); an Error notice shows its
 //! actual message in the banner itself, with a Retry action when
 //! the failed operation carries one. There is no crash banner
-//! and no crash details modal: a crash is recorded to disk by
-//! the panic hook (`core::crash`) and nothing about it is shown
-//! on the next start, the native behaviour (RIF-99).
+//! and no crash details modal, the native behaviour (RIF-99):
+//! a crash is recorded to disk by the panic hook
+//! (`core::crash`), and the bug center (`crate::bug_center`)
+//! is the sole surface that lists the pending report on the
+//! next start. The banner pass below is its hook: it records
+//! every Error notice once and reads the pending crash report
+//! off disk once into the center's log.
 //!
 //! Form-inline error surfaces (label editor, channel create,
 //! update check, order details) still offer the shared
 //! Copy details / Report actions through
 //! [`App::draw_error_actions`]; those surfaces are outside
-//! RIF-99's banner scope and their reporting is RIF-246's audit
-//! input.
+//! the banner scope.
 
 use crate::state::{App, Notice, NoticeKind};
 use crate::theme::{rgb, SP_2_5, SP_HALF};
@@ -192,6 +195,19 @@ impl App {
                 root.ctx().request_repaint_after(remaining);
             }
         }
+        // The bug center's log: every standing Error notice
+        // is recorded once (deduped by its creation instant),
+        // and the pending crash report from a previous run is
+        // read off disk once, so both survive the banner's own
+        // TTL instead of vanishing with it. Only the notice's
+        // text, kind and creation instant are read here.
+        let standing = self.shell.notice.clone();
+        if let Some(notice) = &standing {
+            if notice.kind == NoticeKind::Error {
+                self.shell.bug_log.log_error(notice);
+            }
+        }
+        self.shell.bug_log.load_crash_once();
         // One geometry for the whole notice system: a
         // popup-frame card spanning the banner column (the full
         // window on the main screens) with the usual 12.0
