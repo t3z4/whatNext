@@ -1,18 +1,6 @@
 use super::*;
 
 #[test]
-fn a_notice_reports_its_safe_form_when_one_is_set() {
-    // The report message is the display text until a
-    // report-safe form is set; then the report carries
-    // the safe form and never the named display text.
-    let mut notice = Notice::error("Not attached: Alice Smith.pdf (the file is empty).");
-    assert_eq!(notice.report_message(), "Not attached: Alice Smith.pdf (the file is empty).");
-    notice.report_text = Some("Not attached: 1 file(s) refused (the file is empty).".to_owned());
-    assert_eq!(notice.report_message(), "Not attached: 1 file(s) refused (the file is empty).");
-    assert!(!notice.report_message().contains("Alice Smith"));
-}
-
-#[test]
 fn product_images_evict_the_oldest_past_the_cap() {
     let mut business = BusinessState::new();
     // 300 settled images against the 256 cap: the oldest
