@@ -185,15 +185,13 @@ impl App {
                 }
             }
             divider(ui, t);
-            let media_value = match (
-                self.settings.auto_download_photos,
-                self.settings.auto_download_videos,
-            ) {
-                (true, true) => crate::i18n::t("chats_page.auto_download_all"),
-                (true, false) => crate::i18n::t("chats_page.media_photos"),
-                (false, true) => crate::i18n::t("chats_page.media_videos"),
-                (false, false) => crate::i18n::t("chats_page.auto_download_none"),
-            };
+            let media_value =
+                match (self.settings.auto_download_photos, self.settings.auto_download_videos) {
+                    (true, true) => crate::i18n::t("chats_page.auto_download_all"),
+                    (true, false) => crate::i18n::t("chats_page.media_photos"),
+                    (false, true) => crate::i18n::t("chats_page.media_videos"),
+                    (false, false) => crate::i18n::t("chats_page.auto_download_none"),
+                };
             if nav_row(
                 ui,
                 "chats.auto_download_media",
@@ -231,10 +229,8 @@ impl App {
     /// its size fence, so the media keys live here).
     pub(crate) fn apply_media_settings_document(&mut self, v: &serde_json::Value) {
         self.settings.media_upload_hd = v["media_upload_hd"].as_bool().unwrap_or(false);
-        self.settings.auto_download_photos =
-            v["auto_download_photos"].as_bool().unwrap_or(true);
-        self.settings.auto_download_videos =
-            v["auto_download_videos"].as_bool().unwrap_or(true);
+        self.settings.auto_download_photos = v["auto_download_photos"].as_bool().unwrap_or(true);
+        self.settings.auto_download_videos = v["auto_download_videos"].as_bool().unwrap_or(true);
         self.settings.default_chat_theme =
             v["default_chat_theme"].as_u64().unwrap_or(0).min(6) as u8;
     }

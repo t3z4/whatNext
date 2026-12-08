@@ -128,10 +128,7 @@ mod tests {
         for theme in 1..=6 {
             assert!(default_chat_theme_rgb(theme, true).is_some());
             assert!(default_chat_theme_rgb(theme, false).is_some());
-            assert_ne!(
-                default_chat_theme_rgb(theme, true),
-                default_chat_theme_rgb(theme, false)
-            );
+            assert_ne!(default_chat_theme_rgb(theme, true), default_chat_theme_rgb(theme, false));
         }
     }
 }

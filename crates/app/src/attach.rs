@@ -1110,8 +1110,7 @@ fn clamp_u8(v: f32) -> u8 {
 mod tests {
     use super::{
         discard_pasted_temp_in, ext_png_jpeg, pasted_image_path_in, post_camera_frame,
-        recompress_photo,
-        post_camera_result, read_staged_file, run_staged_reads, staged_from_path,
+        post_camera_result, read_staged_file, recompress_photo, run_staged_reads, staged_from_path,
         staged_photo_editable, staged_send_summary, staged_size_problem,
         sweep_stale_pasted_images_in, yuyv_to_rgba, StagedReadJob, MAX_SEND_BYTES,
     };

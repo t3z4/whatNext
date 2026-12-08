@@ -1062,10 +1062,8 @@ impl App {
                     {
                         pending_poster_fetches.push(msg.id);
                     }
-                    if matches!(
-                        msg.kind,
-                        core::model::MessageKind::Video { view_once: false, .. }
-                    ) {
+                    if matches!(msg.kind, core::model::MessageKind::Video { view_once: false, .. })
+                    {
                         pending_video_fetches.push(msg.id);
                     }
                     let wire_aspect = if video_thumb_pair.is_none() {
