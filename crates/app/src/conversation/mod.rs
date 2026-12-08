@@ -141,9 +141,16 @@ impl App {
         let t = self.tokens();
         let chat = self.selected().clone();
         // A channel's header menu swaps the chat-only rows
-        // (timed mutes, clear, delete) for the channel's own:
-        // a single mute toggle through the channel contract,
-        // and unfollow as the destructive action.
+        // (timed mutes, disappearing, favorites, clear,
+        // delete) for the channel's own, in this order:
+        // Channel info, a single mute toggle through the
+        // channel contract, and unfollow as the destructive
+        // action (RIF-216). No chat-generic row is drawn
+        // for a channel. Post view counts are not drawn:
+        // no view-count field reaches the app through the
+        // backend contract today, and a fabricated count
+        // would be worse than its absence; the record
+        // lives in docs/FEATURE-MATRIX.md.
         let is_channel = chat.kind == core::model::ChatKind::Channel;
         let channel_meta = if is_channel { self.channel_meta_for(chat.id) } else { None };
         let mut action: Option<&'static str> = None;
@@ -226,7 +233,7 @@ impl App {
                     row(
                         ui,
                         crate::icons::Icon::Info,
-                        &crate::i18n::t("conversation.contact_info"),
+                        &crate::i18n::t("profile.channel_info"),
                         "profile",
                     );
                     let muted = channel_meta.as_ref().is_some_and(|m| m.muted);
