@@ -23,7 +23,7 @@ output_dir = "screenshots/local"
 # Mode and run-shaping flags. These select how the app runs, not what
 # surface it opens; the rig itself supplies the mode flags per scenario.
 [flags.mode]
-flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--seed", "--dev-protocol", "--state-dump", "--diagnostic-bundle", "--surface"]
+flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--debug-overlay", "--seed", "--dev-protocol", "--state-dump", "--diagnostic-bundle", "--surface"]
 
 # Surface flags: each one opens or seeds a surface. Every flag here is
 # exercised by at least one scenario below.
@@ -1097,3 +1097,10 @@ group = "calls"
 mode = "demo"
 args = ["--screen", "calls", "--call-link-create"]
 notes = "The Create call link dialog on the shared dialog shell (RIF-76)."
+
+[[scenario]]
+name = "debug-overlay"
+group = "debug"
+mode = "demo"
+args = ["--screen", "chats", "--debug-overlay"]
+notes = "Live performance overlay over the chat list (RIF-268)."

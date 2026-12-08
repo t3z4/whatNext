@@ -147,16 +147,22 @@ gate is a set of scripts, and CI runs the same legs: the
 parity map is docs/CI-PARITY.md, and
 `scripts/check-ci-parity.sh` proves the map mechanically.
 
-On GitHub the gate is `.github/workflows/ci.yml`. It runs on
-every pull request to `main`. Its legs run as parallel jobs,
-one per job, so a failure names its leg without waiting for
-the legs before it: `fmt`, `clippy`, `check`, `tests`,
-`fences`, `locales`, `docs`, and `feature-matrix`, plus the
-Windows, macOS, and ARM test jobs, with a final `gate` job
-that needs them all and is the single check to require for
-`main`. The `fences` job runs in change mode against the pull
-request base, so only violations the change itself introduces
-fail it and inherited drift is printed in full. It never
+On GitHub the gate is `.github/workflows/ci.yml`, priced by
+event. A pull request to `main` runs the fast gate: `changes`
+selects the affected packages (changed crates plus their
+workspace dependents, via `scripts/ci/affected-packages.py`;
+shared ground outside `crates/` falls back to the whole
+workspace), then `fmt`, `clippy` with the `check` leg inside
+it, and `tests` run on that selection, and `static` carries
+the fences in change mode against the pull request base (only
+violations the change itself introduces fail it, inherited
+drift is printed in full), the locale catalogs, and the docs
+and parity checks. A docs-only pull request skips every Rust
+leg and runs only `static`. The full matrix (workspace-wide
+clippy and tests, `feature-matrix`, and the Windows, macOS,
+and ARM test jobs) runs on pushes to `main` and on version
+tags, not on pull requests. A final `gate` job needs every
+leg and is the single check to require for `main`. CI never
 builds the app: there is no release build leg in it, and the
 Build workflow runs only from a version tag, so a pull
 request and a push to `main` produce no artifacts.
@@ -172,7 +178,10 @@ scripts/ci/feature-matrix.sh          # standalone feature resolves
 scripts/check-ci-parity.sh            # workflows and local gate still agree
 ```
 
-The CI legs run exactly that gate shape, one job per leg:
+The local gate legs are that shape, workspace-wide; on a
+pull request CI runs the same legs scoped to the affected
+packages, and on a push to `main` or a version tag it runs
+them workspace-wide:
 
 ```bash
 cargo fmt --all -- --check
@@ -283,15 +292,18 @@ docs/DEVELOPMENT.md (`scripts/dev.sh`), but the gate itself is
 always these commands in the default target dir.
 
 Workflow triggers are the trunk flow, nothing else. The CI
-workflow (`.github/workflows/ci.yml`) runs on every pull
-request to `main`: the parallel `fmt`, `clippy`, `check`,
-`tests`, `fences` (change-scoped against the pull request
-base, inherited drift printed in full), `locales`, `docs`, and
-`feature-matrix` jobs, plus the Windows, macOS, and ARM test
-jobs, all under the final `gate` job. Every leg is required;
-a pull request merges only when the whole matrix is green. A manual
-`workflow_dispatch` run of the same matrix stays available as
-a control run. The Build workflow
+workflow (`.github/workflows/ci.yml`) runs the fast
+affected-packages gate on every pull request to `main`
+(`changes`, `fmt`, `clippy` with `check` inside it, `tests`,
+and `static`, all under the final `gate` job; a docs-only
+pull request runs only `static`), and the full matrix
+(workspace-wide legs, `feature-matrix`, and the Windows,
+macOS, and ARM test jobs) on pushes to `main` and on `v*`
+version tags. A docs-only push to `main` skips the full
+matrix by path filter; a tag always runs it in full. A new
+push cancels the superseded run for the same pull request or
+the same `main` push. A manual `workflow_dispatch` run of the
+full matrix stays available as a control run. The Build workflow
 (`.github/workflows/build.yml`) builds the release app only
 from a version tag: it runs on pushes of `v*` tags, and can be
 run manually with an existing version tag as its input. Pushes
@@ -486,7 +498,7 @@ is no rolling train and no automatic promotion.
 ```sh
 whatNext                 # the real client: link an account (QR or pairing code)
 whatNext --demo          # offline demo mode with sample data
-whatNext --debug         # debug banner, inspector, structured logs
+whatNext --debug         # structured logs (banner and inspector are debug-build only)
 whatNext --theme dark    # color scheme: dark, light, or auto
 ```
 
@@ -494,7 +506,12 @@ The retired `--seed <value>` flag is still accepted and ignored,
 for the QA scripts that pass it; appearance is theme-based now
 and there is no seed system.
 
-Demo mode never touches the network. Live mode stores its session
+Demo mode never touches the network. The debug banner and
+inspector, the demo portrait fixtures and the profiling
+harness compile into debug and test builds only; the release
+binary carries none of them, so a release `--debug` run
+writes structured logs and nothing else, and release demo
+mode paints default avatars. Live mode stores its session
 and archive under the OS data directory (the exact paths are listed
 in Settings > Data & Storage).
 

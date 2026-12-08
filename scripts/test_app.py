@@ -72,16 +72,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Recorded baseline failure family (docs/TESTING.md). These two app
-# tests fail identically on the unmodified base tree; they are
-# pre-existing venue failures, not regressions. Shrink-only: an
-# entry leaves this list only in the commit that fixes or
-# root-causes it.
-BASELINE_FAILURES = (
-    "live::events::chat_state_routing_tests::"
-    "found_channel_card_truncates_a_long_name_before_the_verified_badge",
-    "rich_ui::pickers::tests::demo_sticker_files_as_a_sticker_bubble",
-)
+# Recorded baseline failure family (docs/TESTING.md). Empty: the
+# last two entries (the found-channel card and demo sticker
+# tests) were stale fixtures, fixed in the commit that emptied
+# this list. Shrink-only: an entry leaves this list only in the
+# commit that fixes or root-causes it, and adding a name to make
+# a run green is forbidden.
+BASELINE_FAILURES = ()
 
 # Known environmental flake (docs/TESTING.md). This test reads the
 # machine's ambient settings file, so on some boxes it fails
