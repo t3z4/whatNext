@@ -1426,9 +1426,7 @@ impl App {
                     } else if let Some(action) = action {
                         actions.push(action);
                     }
-                    // Starred locate: scroll the target message to
-                    // the centre of the stream, with the same
-                    // animation the scroll-to-bottom path uses.
+                    // Starred locate: scroll the target to the centre.
                     if self.conversation.scroll_to_message == Some(msg.id) {
                         ui.scroll_to_rect_animation(
                             bubble_rect,
@@ -1439,9 +1437,8 @@ impl App {
                             ),
                         );
                     }
-                    // Starred locate highlight: an accent wash over
-                    // the bubble that fades out over 1.8 s (long
-                    // enough to survive the scroll travel).
+                    // Starred locate highlight: accent wash fading over
+                    // 1.8 s, long enough to survive the scroll travel.
                     if self.conversation.highlight_message == Some(msg.id) {
                         let now_t = ui.ctx().input(|i| i.time);
                         if self.conversation.highlight_started.is_none() {
