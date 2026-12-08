@@ -685,14 +685,14 @@ name = "stage-document"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_doc}"]
-notes = "The document preview screen the attach flow opens on a document pick: the file's card, name and size over the chat backdrop, the caption pill and the send disc. The rig generates the document (a fixed 24 KiB fixture named quarterly-report.pdf) into the shot's temp dir."
+notes = "The full-screen stage the attach flow opens on a document pick: the file's card, name and size over the chat backdrop, the thumbnail strip with its add tile, the caption pill and the send disc. The rig generates the document (a fixed 24 KiB fixture named quarterly-report.pdf) into the shot's temp dir."
 
 [[scenario]]
 name = "stage-photo"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}"]
-notes = "A photo staged in the composer. The rig generates the PNG (a flat two-tone card) into the shot's temp dir."
+notes = "The full-screen photo stage a photo pick opens (RIF-196): the photo at stage size, the edit entry top right, the thumbnail strip, the caption pill with the view-once toggle and the send disc. The rig generates the PNG (a flat two-tone card) into the shot's temp dir."
 
 [[scenario]]
 name = "sent-photo-portrait"

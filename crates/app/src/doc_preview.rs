@@ -1,9 +1,11 @@
-//! The document preview screen: WhatsApp's full-screen
-//! answer to a document pick, drawn over the conversation
-//! panel. The picked file stands in the middle of the chat
-//! backdrop (a document as its card, a photo or video as its
-//! image), the staged set rides as a thumbnail strip when it
-//! holds more than one file, and the caption pill and the
+//! The staged-media stage screen: WhatsApp's full-screen
+//! answer to every pick (RIF-196), drawn over the
+//! conversation panel. The picked file stands in the middle
+//! of the chat backdrop (a document as its card, a photo or
+//! video as its image at stage size), the staged set rides
+//! as a thumbnail strip with an add tile, an editable photo
+//! carries the editor entry, and the caption pill, the
+//! view-once toggle for a single photo or video and the
 //! round accent send button close the bottom. Closing the
 //! screen (the X, or Escape) unstages everything; sending
 //! goes through the same `send_staged` the composer strip
@@ -15,17 +17,13 @@ use core::theme::Tokens;
 use eframe::egui::{Align, CornerRadius, Layout, Pos2, Sense, Stroke, Vec2};
 use state::{StagedKind, StagedMedia};
 
-/// The index of the first document a `stage_files` call
-/// added at or after `base` (the stage length when the call
-/// began), or `None` when the call staged no document: the
-/// document preview screen opens on exactly this index.
-pub(crate) fn first_staged_document(staged: &[StagedMedia], base: usize) -> Option<usize> {
-    staged
-        .iter()
-        .enumerate()
-        .skip(base)
-        .find(|(_, item)| item.kind == StagedKind::Document)
-        .map(|(index, _)| index)
+/// The index of the first file a `stage_files` call added
+/// at or after `base` (the stage length when the call
+/// began), or `None` when the call staged nothing: the
+/// stage screen opens on exactly this index, whatever kind
+/// the file is.
+pub(crate) fn first_staged_item(staged: &[StagedMedia], base: usize) -> Option<usize> {
+    if base < staged.len() { Some(base) } else { None }
 }
 
 /// A byte count the way the document preview's meta line
@@ -57,6 +55,60 @@ fn fit_text(painter: &egui::Painter, text: &str, font: egui::FontId, max_w: f32)
         out.pop();
     }
     format!("{out}…")
+}
+
+
+/// The texture the stage paints for the selected file: a
+/// photo decodes at stage size (the 160 px strip thumbnail
+/// would smear across the screen), cached by path in the
+/// context so switching tiles back and forth decodes once
+/// per file. A video keeps its thumbnail; a failed decode
+/// falls back to the thumbnail too, never to a placeholder.
+fn stage_texture(
+    ui: &egui::Ui,
+    kind: StagedKind,
+    path: &std::path::Path,
+    thumb: Option<(egui::TextureId, Vec2)>,
+) -> Option<(egui::TextureId, Vec2)> {
+// A photo stages at stage size from a real decode
+// (the 160 px strip thumbnail would smear across the
+// screen), cached by path in the context so switching
+// tiles back and forth decodes once per file. A video
+// keeps its thumbnail; a failed decode falls back to
+// the thumbnail too, never to a placeholder.
+if kind == StagedKind::Photo {
+    let key = egui::Id::unique("stage_photo_texture");
+    let cached = ui.ctx().data(|d| {
+        d.get_temp::<(std::path::PathBuf, egui::TextureHandle)>(key)
+    });
+    match cached {
+        Some((cached_path, tex)) if cached_path == *path => {
+            Some((tex.id(), tex.size_vec2()))
+        }
+        _ => image::ImageReader::open(path)
+            .ok()
+            .and_then(|r| r.with_guessed_format().ok())
+            .and_then(|r| r.decode().ok())
+            .map(|img| {
+                let preview = img.thumbnail(1400, 1400);
+                let rgba = preview.to_rgba8();
+                let size = [rgba.width() as usize, rgba.height() as usize];
+                let color =
+                    egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                let tex = ui.ctx().load_texture(
+                    "stage_photo",
+                    color,
+                    egui::TextureOptions::LINEAR,
+                );
+                let out = (tex.id(), tex.size_vec2());
+                ui.ctx().data_mut(|d| d.insert_temp(key, (path.to_path_buf(), tex)));
+                out
+            })
+            .or(thumb)
+    }
+} else {
+    thumb
+};
 }
 
 impl App {
@@ -106,7 +158,8 @@ impl App {
         // that lands on it, so nothing under the screen can
         // be reached.
         let mut close = false;
-        let mut add_more = false;
+        let mut add_more: Option<StagedKind> = None;
+        let mut edit = false;
         let mut send = false;
         egui::Area::new(egui::Id::unique("doc_preview"))
             .order(egui::Order::Foreground)
@@ -115,6 +168,7 @@ impl App {
                 let (scrim, _) = ui.allocate_exact_size(panel.size(), Sense::click());
                 ui.painter().rect_filled(scrim, CornerRadius::ZERO, rgb(t.bg_chat));
                 close = self.draw_doc_close(ui, panel, t);
+                edit = self.draw_stage_edit(ui, panel, t);
                 if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                     close = true;
                 }
@@ -123,9 +177,25 @@ impl App {
                 send = self.draw_doc_caption_row(ui, panel, t);
             });
 
+        // While the editor screen rides above the stage, the
+        // stage's own keys and clicks are inert: Escape there
+        // closes the editor only, never the stage under it,
+        // and Enter in the caption cannot send mid-edit.
+        if self.conversation.photo_editor.is_some() {
+            close = false;
+            send = false;
+            edit = false;
+            add_more = None;
+        }
         let focus_key = egui::Id::unique("doc_preview_caption_focused");
-        if add_more {
-            self.pick_document(&ctx);
+        if edit {
+            let index = self.conversation.composer.doc_preview.unwrap_or(0);
+            crate::photo_editor::open_photo_editor(self, index);
+        }
+        match add_more {
+            Some(StagedKind::Document) => self.pick_document(&ctx),
+            Some(_) => self.pick_photos(&ctx),
+            None => {}
         }
         if close {
             self.discard_staged();
@@ -157,6 +227,41 @@ impl App {
         resp.clicked()
     }
 
+    /// The editor entry at the screen's top right, shown
+    /// only when the selected file is an editable photo:
+    /// true when clicked. The native stage carries its edit
+    /// tools in this corner; crop and rotate live in the
+    /// editor screen it opens.
+    fn draw_stage_edit(&mut self, ui: &mut egui::Ui, panel: egui::Rect, t: Tokens) -> bool {
+        let index = self.conversation.composer.doc_preview.unwrap_or(0);
+        let Some(item) = self.conversation.composer.staged.get(index) else {
+            return false;
+        };
+        if !crate::attach::staged_photo_editable(item) {
+            return false;
+        }
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(panel.right() - 52.0, panel.top() + 12.0),
+            Vec2::splat(40.0),
+        );
+        let resp = ui
+            .interact(rect, egui::Id::unique("stage_edit"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::i18n::t("composer.edit_photo"));
+        if resp.hovered() {
+            ui.painter().circle_filled(rect.center(), 20.0, rgb(t.bg_panel_alt));
+        }
+        crate::icons::draw(
+            ui.painter(),
+            crate::icons::Icon::Edit,
+            rect.center(),
+            22.0,
+            rgb(t.text_primary),
+            rgb(t.bg_chat),
+        );
+        resp.clicked()
+    }
+
     /// The stage: the selected file, centered between the
     /// close row and the strip and caption rows. A file with
     /// a decoded thumbnail shows the image itself; anything
@@ -179,8 +284,10 @@ impl App {
             egui::pos2(panel.left(), panel.top() + 64.0),
             egui::pos2(panel.right(), panel.bottom() - 168.0),
         );
-        if let (true, Some((tex_id, tex_size))) = (kind != StagedKind::Document, thumb) {
-            let scale = (420.0 / tex_size.x).min(300.0 / tex_size.y).min(1.5);
+        let stage_tex = stage_texture(ui, kind, &path, thumb);
+        if let (true, Some((tex_id, tex_size))) = (kind != StagedKind::Document, stage_tex) {
+            let avail = Vec2::new(stage.width() - 96.0, stage.height());
+            let scale = (avail.x / tex_size.x).min(avail.y / tex_size.y);
             let rect = egui::Rect::from_center_size(stage.center(), tex_size * scale);
             ui.painter().image(
                 tex_id,
@@ -233,16 +340,19 @@ impl App {
         );
     }
 
-    /// The thumbnail strip, drawn when the staged set holds
-    /// more than one file: one tile per file, the selected
+    /// The thumbnail strip: one tile per file, the selected
     /// tile ringed in the accent, a remove badge per tile
     /// (removing the last file closes the screen), and an add
-    /// tile at the end. True when the add tile was clicked.
-    fn draw_doc_strip(&mut self, ui: &mut egui::Ui, panel: egui::Rect, t: Tokens) -> bool {
+    /// tile at the end. The add tile returns the selected
+    /// file's kind, so adding to a photo stage picks photos
+    /// and adding to a document stage picks a document.
+    fn draw_doc_strip(
+        &mut self,
+        ui: &mut egui::Ui,
+        panel: egui::Rect,
+        t: Tokens,
+    ) -> Option<StagedKind> {
         let len = self.conversation.composer.staged.len();
-        if len <= 1 {
-            return false;
-        }
         let selected = self.conversation.composer.doc_preview.unwrap_or(0);
         let tile = 54.0;
         let gap = 8.0;
@@ -251,7 +361,7 @@ impl App {
         let y = panel.bottom() - 148.0;
         let mut select: Option<usize> = None;
         let mut remove: Option<usize> = None;
-        let mut add_more = false;
+        let mut add_more: Option<StagedKind> = None;
         for (i, staged_item) in self.conversation.composer.staged.iter().enumerate() {
             let rect = egui::Rect::from_min_size(egui::pos2(x, y), Vec2::splat(tile));
             let resp = ui
@@ -327,7 +437,12 @@ impl App {
             rgb(t.bg_chat),
         );
         if add_resp.clicked() {
-            add_more = true;
+            add_more = self
+                .conversation
+                .composer
+                .staged
+                .get(selected)
+                .map(|item| item.kind);
         }
         if let Some(i) = select {
             self.conversation.composer.doc_preview = Some(i);
@@ -359,9 +474,15 @@ impl App {
         let len = self.conversation.composer.staged.len();
         let row_w = (panel.width() - 48.0).min(680.0);
         let row_x = panel.center().x - row_w / 2.0;
+        // View once rides the caption row for a single photo
+        // or video, the native seat; an album or a document
+        // has no view-once form and shows no toggle.
+        let view_once = len == 1
+            && self.conversation.composer.staged[0].kind != StagedKind::Document;
+        let pill_w = if view_once { row_w - 112.0 } else { row_w - 60.0 };
         let pill = egui::Rect::from_min_size(
             egui::pos2(row_x, panel.bottom() - 76.0),
-            Vec2::new(row_w - 60.0, 48.0),
+            Vec2::new(pill_w, 48.0),
         );
         ui.painter().rect_filled(pill, CornerRadius::same(24), rgb(t.bg_panel_alt));
         let inner = pill.shrink2(Vec2::new(16.0, 6.0));
@@ -383,6 +504,34 @@ impl App {
         }
         let mut send = edit.has_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter));
 
+        if view_once {
+            let on = self.conversation.composer.staged[0].view_once;
+            let tog_c = egui::pos2(row_x + pill_w + 26.0, panel.bottom() - 52.0);
+            let tog = ui
+                .interact(
+                    egui::Rect::from_center_size(tog_c, Vec2::splat(40.0)),
+                    egui::Id::unique("stage_view_once"),
+                    Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(crate::i18n::t("attach.view_once"));
+            if on {
+                ui.painter().circle_filled(tog_c, 20.0, rgb(t.accent));
+            } else if tog.hovered() {
+                ui.painter().circle_filled(tog_c, 20.0, rgb(t.bg_panel_alt));
+            }
+            crate::icons::draw(
+                ui.painter(),
+                crate::icons::Icon::LooksOne,
+                tog_c,
+                22.0,
+                if on { rgb(t.on_accent()) } else { rgb(t.text_secondary) },
+                rgb(t.bg_chat),
+            );
+            if tog.clicked() {
+                self.conversation.composer.staged[0].view_once = !on;
+            }
+        }
         let disc_c = egui::pos2(row_x + row_w - 24.0, panel.bottom() - 52.0);
         let disc = egui::Rect::from_center_size(disc_c, Vec2::splat(48.0));
         let send_resp = ui
@@ -418,7 +567,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{doc_size_label, first_staged_document};
+    use super::{doc_size_label, first_staged_item};
     use crate::state::{StagedKind, StagedMedia};
 
     fn staged_item(kind: StagedKind, name: &str) -> StagedMedia {
@@ -432,21 +581,22 @@ mod tests {
         }
     }
 
-    /// The preview opens on the first document a staging
-    /// call added: documents already staged before the call
-    /// do not count, and a photos-only call opens nothing.
+    /// The stage opens on the first file a staging call
+    /// added, whatever its kind: files staged before the
+    /// call do not count, and a call that staged nothing
+    /// opens nothing.
     #[test]
-    fn first_staged_document_finds_only_new_documents() {
+    fn first_staged_item_opens_on_the_first_new_file() {
         let staged = vec![
             staged_item(StagedKind::Document, "old.pdf"),
             staged_item(StagedKind::Photo, "a.png"),
             staged_item(StagedKind::Document, "new.pdf"),
         ];
-        assert_eq!(first_staged_document(&staged, 1), Some(2));
-        assert_eq!(first_staged_document(&staged, 0), Some(0));
+        assert_eq!(first_staged_item(&staged, 1), Some(1));
+        assert_eq!(first_staged_item(&staged, 0), Some(0));
         let photos = vec![staged_item(StagedKind::Photo, "a.png")];
-        assert_eq!(first_staged_document(&photos, 0), None);
-        assert_eq!(first_staged_document(&staged, 3), None);
+        assert_eq!(first_staged_item(&photos, 0), Some(0));
+        assert_eq!(first_staged_item(&staged, 3), None);
     }
 
     /// The preview's size label follows the document

@@ -60,6 +60,174 @@ fn editor_preview_size(tex: Vec2, avail: Vec2) -> Vec2 {
     tex * scale
 }
 
+/// The editor's current restorable state.
+fn editor_snapshot(editor: &state::PhotoEditor) -> state::EditorSnapshot {
+    state::EditorSnapshot {
+        crop: editor.crop,
+        aspect: editor.aspect,
+        rotations: editor.rotations,
+    }
+}
+
+/// Records the pre-edit state on the undo stack and
+/// invalidates redo: every fresh edit (crop drag, aspect
+/// change, rotate) goes through here first.
+fn push_editor_undo(editor: &mut state::PhotoEditor) {
+    let snapshot = editor_snapshot(editor);
+    editor.undo.push(snapshot);
+    editor.redo.clear();
+}
+
+/// Quarter turns clockwise that take an image turned `from`
+/// to one turned `to`, both modulo 4.
+fn quarter_turns(from: u8, to: u8) -> u8 {
+    (to + 4 - from) % 4
+}
+
+/// Restores a snapshot: crop and aspect outright, the image
+/// by turning it the difference in quarter turns.
+fn restore_editor_snapshot(editor: &mut state::PhotoEditor, snapshot: state::EditorSnapshot) {
+    for _ in 0..quarter_turns(editor.rotations, snapshot.rotations) {
+        editor.image = editor.image.rotate90();
+    }
+    if editor.rotations != snapshot.rotations {
+        editor.texture = None;
+    }
+    editor.rotations = snapshot.rotations;
+    editor.crop = snapshot.crop;
+    editor.aspect = snapshot.aspect;
+}
+
+/// The editor toolbar: close and title left, undo, redo,
+/// rotate, cancel and apply right. Returns the actions in
+/// the order (cancel, apply, rotate, undo, redo).
+fn editor_toolbar(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    can_undo: bool,
+    can_redo: bool,
+) -> (bool, bool, bool, bool, bool) {
+    let (mut cancel, mut apply, mut rotate, mut undo, mut redo) =
+        (false, false, false, false, false);
+ui.horizontal(|ui| {
+    if crate::widgets::icon_button(
+        ui,
+        t,
+        crate::icons::Icon::X,
+        26.0,
+        &crate::i18n::t("common.close"),
+        None,
+    )
+    .clicked()
+    {
+        cancel = true;
+    }
+    crate::widgets::dialog_title(ui, &crate::i18n::t("editor.title"));
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("editor.apply"),
+            crate::widgets::Btn::Primary,
+        )
+        .clicked()
+        {
+            apply = true;
+        }
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("common.cancel"),
+            crate::widgets::Btn::Quiet,
+        )
+        .clicked()
+        {
+            cancel = true;
+        }
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("editor.rotate"),
+            crate::widgets::Btn::Secondary,
+        )
+        .clicked()
+        {
+            rotate = true;
+        }
+        if crate::widgets::button_enabled(
+            ui,
+            t,
+            &crate::i18n::t("editor.redo"),
+            crate::widgets::Btn::Quiet,
+            can_redo,
+        )
+        .clicked()
+        {
+            redo = true;
+        }
+        if crate::widgets::button_enabled(
+            ui,
+            t,
+            &crate::i18n::t("editor.undo"),
+            crate::widgets::Btn::Quiet,
+            can_undo,
+        )
+        .clicked()
+        {
+            undo = true;
+        }
+    });
+});
+    (cancel, apply, rotate, undo, redo)
+}
+
+/// The aspect presets as chips under the toolbar: picking
+/// one records an undo snapshot, then reframes the crop.
+fn editor_aspect_row(app: &mut App, ui: &mut egui::Ui, t: Tokens) {
+// Aspect presets as chips under the
+// toolbar.
+ui.horizontal(|ui| {
+    let aspects = [
+        (crate::i18n::t("editor.aspect_free"), state::CropAspect::Free),
+        (
+            crate::i18n::t("editor.aspect_original"),
+            state::CropAspect::Original,
+        ),
+        ("1:1".to_owned(), state::CropAspect::Square),
+        ("4:3".to_owned(), state::CropAspect::FourThree),
+        ("3:4".to_owned(), state::CropAspect::ThreeFour),
+        ("16:9".to_owned(), state::CropAspect::SixteenNine),
+        ("9:16".to_owned(), state::CropAspect::NineSixteen),
+    ];
+    let current = self
+        .conversation
+        .photo_editor
+        .as_ref()
+        .map(|e| e.aspect)
+        .unwrap_or_default();
+    for (label, aspect) in aspects {
+        if crate::widgets::chip(ui, &label, current == aspect, t).clicked()
+            && current != aspect
+        {
+            if let Some(editor) = &mut app.conversation.photo_editor {
+                push_editor_undo(editor);
+                editor.aspect = aspect;
+                if let Some(ratio) = aspect.ratio(
+                    editor.image.width() as f32
+                        / editor.image.height().max(1) as f32,
+                ) {
+                    editor.crop = reframed_crop(
+                        editor.image.width(),
+                        editor.image.height(),
+                        ratio,
+                    );
+                }
+            }
+        }
+    }
+});
+}
+
 impl App {
     /// Opens the photo editor on the staged photo at `index`
     /// (section 25). The decoded image becomes the working
@@ -88,6 +256,9 @@ impl App {
                     texture: None,
                     crop: [0.0, 0.0, 1.0, 1.0],
                     aspect: state::CropAspect::Free,
+                    rotations: 0,
+                    undo: Vec::new(),
+                    redo: Vec::new(),
                 });
             }
             Err(_) => {
@@ -167,6 +338,14 @@ impl App {
         let mut cancel = false;
         let mut apply = false;
         let mut rotate = false;
+        let mut undo = false;
+        let mut redo = false;
+        let (can_undo, can_redo) = self
+            .conversation
+            .photo_editor
+            .as_ref()
+            .map(|e| (!e.undo.is_empty(), !e.redo.is_empty()))
+            .unwrap_or((false, false));
         let screen = ctx.content_rect();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;
@@ -181,94 +360,14 @@ impl App {
                     .show(ui, |ui| {
                         ui.set_width(screen.width() - 32.0);
                         ui.set_height(screen.height() - 24.0);
-                        ui.horizontal(|ui| {
-                            if crate::widgets::icon_button(
-                                ui,
-                                t,
-                                crate::icons::Icon::X,
-                                26.0,
-                                &crate::i18n::t("common.close"),
-                                None,
-                            )
-                            .clicked()
-                            {
-                                cancel = true;
-                            }
-                            crate::widgets::dialog_title(ui, &crate::i18n::t("editor.title"));
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if crate::widgets::button(
-                                    ui,
-                                    t,
-                                    &crate::i18n::t("editor.apply"),
-                                    crate::widgets::Btn::Primary,
-                                )
-                                .clicked()
-                                {
-                                    apply = true;
-                                }
-                                if crate::widgets::button(
-                                    ui,
-                                    t,
-                                    &crate::i18n::t("common.cancel"),
-                                    crate::widgets::Btn::Quiet,
-                                )
-                                .clicked()
-                                {
-                                    cancel = true;
-                                }
-                                if crate::widgets::button(
-                                    ui,
-                                    t,
-                                    &crate::i18n::t("editor.rotate"),
-                                    crate::widgets::Btn::Secondary,
-                                )
-                                .clicked()
-                                {
-                                    rotate = true;
-                                }
-                            });
-                        });
+                        let (c, a, r, u, d) = editor_toolbar(ui, t, can_undo, can_redo);
+                        cancel |= c;
+                        apply |= a;
+                        rotate |= r;
+                        undo |= u;
+                        redo |= d;
                         ui.add_space(SP_2_5);
-                        // Aspect presets as chips under the
-                        // toolbar.
-                        ui.horizontal(|ui| {
-                            let aspects = [
-                                (crate::i18n::t("editor.aspect_free"), state::CropAspect::Free),
-                                (
-                                    crate::i18n::t("editor.aspect_original"),
-                                    state::CropAspect::Original,
-                                ),
-                                ("1:1".to_owned(), state::CropAspect::Square),
-                                ("4:3".to_owned(), state::CropAspect::FourThree),
-                                ("3:4".to_owned(), state::CropAspect::ThreeFour),
-                                ("16:9".to_owned(), state::CropAspect::SixteenNine),
-                                ("9:16".to_owned(), state::CropAspect::NineSixteen),
-                            ];
-                            let current = self
-                                .conversation
-                                .photo_editor
-                                .as_ref()
-                                .map(|e| e.aspect)
-                                .unwrap_or_default();
-                            for (label, aspect) in aspects {
-                                if crate::widgets::chip(ui, &label, current == aspect, t).clicked()
-                                {
-                                    if let Some(editor) = &mut self.conversation.photo_editor {
-                                        editor.aspect = aspect;
-                                        if let Some(ratio) = aspect.ratio(
-                                            editor.image.width() as f32
-                                                / editor.image.height().max(1) as f32,
-                                        ) {
-                                            editor.crop = reframed_crop(
-                                                editor.image.width(),
-                                                editor.image.height(),
-                                                ratio,
-                                            );
-                                        }
-                                    }
-                                }
-                            }
-                        });
+                        editor_aspect_row(self, ui, t);
                         ui.add_space(SP_2_5);
                         let avail = ui.available_size();
                         self.editor_preview(ui, t, avail);
@@ -276,13 +375,33 @@ impl App {
             });
         if rotate {
             if let Some(editor) = &mut self.conversation.photo_editor {
+                push_editor_undo(editor);
                 editor.image = editor.image.rotate90();
+                editor.rotations = (editor.rotations + 1) % 4;
                 editor.texture = None;
                 // The crop restarts from the full frame in the
                 // rotated space: carrying a rectangle across a
                 // rotation invites off-by-transpose mistakes,
                 // and the full frame is the honest default.
                 editor.crop = [0.0, 0.0, 1.0, 1.0];
+            }
+        }
+        if undo {
+            if let Some(editor) = &mut self.conversation.photo_editor {
+                if let Some(snapshot) = editor.undo.pop() {
+                    let current = editor_snapshot(editor);
+                    editor.redo.push(current);
+                    restore_editor_snapshot(editor, snapshot);
+                }
+            }
+        }
+        if redo {
+            if let Some(editor) = &mut self.conversation.photo_editor {
+                if let Some(snapshot) = editor.redo.pop() {
+                    let current = editor_snapshot(editor);
+                    editor.undo.push(current);
+                    restore_editor_snapshot(editor, snapshot);
+                }
             }
         }
         if cancel {
@@ -379,6 +498,7 @@ impl App {
         // space, with the aspect preset locking the shape.
         let drag_id = egui::Id::unique("photo_editor_drag");
         if resp.drag_started() {
+            push_editor_undo(editor);
             if let Some(pos) = resp.interact_pointer_pos() {
                 let n = Pos2::new(
                     (pos.x - rect.left()) / rect.width(),
@@ -483,7 +603,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{clamped_crop, editor_preview_size, reframed_crop};
+    use super::{clamped_crop, editor_preview_size, quarter_turns, reframed_crop};
 
     #[test]
     fn editor_preview_fills_the_stage_on_the_binding_axis() {
@@ -502,6 +622,17 @@ mod tests {
         // Degenerate inputs paint nothing.
         assert_eq!(editor_preview_size(Vec2::ZERO, Vec2::new(800.0, 800.0)), Vec2::ZERO);
         assert_eq!(editor_preview_size(Vec2::new(320.0, 240.0), Vec2::ZERO), Vec2::ZERO);
+    }
+
+    #[test]
+    /// Undo/redo restore turns the image by the clockwise
+    /// difference, wrapping past a full turn.
+    #[test]
+    fn quarter_turns_wrap_clockwise() {
+        assert_eq!(quarter_turns(0, 0), 0);
+        assert_eq!(quarter_turns(0, 1), 1);
+        assert_eq!(quarter_turns(1, 0), 3);
+        assert_eq!(quarter_turns(3, 1), 2);
     }
 
     #[test]
