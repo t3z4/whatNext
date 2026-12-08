@@ -110,9 +110,8 @@ impl App {
         // The Help destination is the exception: the panel
         // keeps the settings menu (its Help row shows
         // selected) and the page presents in the content area.
-        let help_open = !profile_open
-            && self.shell.settings_dest_open
-            && self.settings.settings_tab == "Help";
+        let help_open =
+            !profile_open && self.shell.settings_dest_open && self.settings.settings_tab == "Help";
         let page_open = !profile_open
             && (self.shell.settings_dest_open || self.panels.settings_blocked_open)
             && !help_open;

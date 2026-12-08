@@ -62,6 +62,7 @@
 "menu.delivered_to" = "Terkirim ke"
 "menu.played_by" = "Diputar oleh"
 "menu.copy_text" = "Salin teks"
+"menu.resend" = "Kirim ulang"
 "menu.delete_for_everyone" = "Hapus untuk semua orang"
 "menu.delete_for_me" = "Hapus untuk saya"
 "menu.delete_title" = "Hapus pesan?"

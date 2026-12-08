@@ -44,7 +44,8 @@
 #   --dry-run     print the plan and check prerequisites, then
 #                 stop before building or signing anything.
 #   --package     on x86_64 Linux, also run the shared Linux
-#                 packaging script and stage the RPM and .deb.
+#                 packaging script and stage the RPM, .deb,
+#                 and AppImage.
 #   --binary P    stage this binary instead of building one.
 #   --skip-build  stage target/release/whatNext as it stands.
 #   --out DIR     output directory (default rehearsal-out/,
@@ -146,6 +147,7 @@ cp install.sh "$out/release/install.sh"
 if [ "$do_package" -eq 1 ]; then
     cp dist/whatNext-linux-x86_64.rpm "$out/release/"
     cp "dist/whatnext_${version}_amd64.deb" "$out/release/"
+    cp dist/whatNext-linux-x86_64.AppImage "$out/release/"
 fi
 
 # SHA256SUMS in the canonical order, restricted to staged files.
@@ -163,9 +165,9 @@ while IFS= read -r name; do
             elif [ -f "$out/release/$name" ]; then
                 sums_order="$sums_order $name"
             fi ;;
-        whatNext-linux-x86_64.rpm|whatnext_*_amd64.deb)
+        whatNext-linux-x86_64.rpm|whatnext_*_amd64.deb|whatNext-linux-x86_64.AppImage)
             [ -f "$out/release/$name" ] && sums_order="$sums_order $name" ;;
-        whatNext-windows*|whatNext-Setup.exe|whatNext-macos-arm64*)
+        whatNext-Setup.exe|whatNext-macos-arm64*)
             : "not staged on this host" ;;
         *)
             sums_order="$sums_order $name" ;;
@@ -249,7 +251,7 @@ echo "negative controls pass: tampered sums and a wrong-key signature are both r
     echo "- Host: $os/$arch"
     echo "- Workspace version: $version"
     echo "- Host asset: $host_asset"
-    echo "- Packaged (RPM and .deb staged): $do_package"
+    echo "- Packaged (RPM, .deb, and AppImage staged): $do_package"
     echo "- Throwaway pubkey (hex, raw 32 bytes): $derived"
     echo "- Pinned release pubkey differs from the throwaway key: yes (checked)"
     echo "- Signature verifies against the rehearsal-pinned key: yes"

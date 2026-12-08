@@ -925,6 +925,10 @@ impl Backend for FakeBackend {
 #[path = "tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "tests_business.rs"]
+mod tests_business;
+
 /// Records the recording chat-state and own-presence commands
 /// in the fake's command log. The fake has no presence or
 /// chat-state surface of its own, so the log is the whole

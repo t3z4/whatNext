@@ -184,6 +184,7 @@ The stress-test tooling (wave 0.7.0, Pillar 4) lives in
   explicitly through the driver, never as part of the suite.
 
 Performance claims follow the expectation format documented in
-the program evidence folder under evidence/dx-perf: measured
-before, stated target, measured after, same box class and same
+the internal program evidence folder at
+~/workspace/zaprust-scratch/whatnext-program/evidence/dx-perf:
+measured before, stated target, measured after, same box class and same
 dataset seed. A claim without that pair is UNVERIFIED.

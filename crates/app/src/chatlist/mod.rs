@@ -1117,14 +1117,53 @@ impl App {
             // honest state: nothing was matched
             // against anything, so "no match" would lie.
             let roster_empty = self.chatlist.chats.is_empty() && !searching;
-            ui.label(
-                RichText::new(crate::i18n::t(if roster_empty {
-                    "chats.none_yet"
-                } else {
-                    "chats.no_match"
-                }))
-                .color(rgb(t.text_secondary)),
-            );
+            // A search with no result keeps the legacy
+            // label: that empty state belongs to RIF-206.
+            // The plain All list names no filter, so it
+            // keeps the legacy label too.
+            let label_name = self.panels.business.label_filter.as_ref().and_then(|id| {
+                self.panels.business.labels.iter().find(|l| &l.id == id).map(|l| l.name.clone())
+            });
+            let filter_name =
+                filters::filter_empty_name(self.chatlist.filter, label_name.as_deref());
+            let mut show_all = false;
+            if roster_empty || searching || filter_name.is_none() {
+                ui.label(
+                    RichText::new(crate::i18n::t(if roster_empty {
+                        "chats.none_yet"
+                    } else {
+                        "chats.no_match"
+                    }))
+                    .color(rgb(t.text_secondary)),
+                );
+            } else {
+                // The native filter empty state: the
+                // message names the filter and centers in
+                // the panel, with the green link back to
+                // All under it. The link is `ui.link`, so
+                // it wears the accent green the theme sets
+                // for hyperlinks, the native link color.
+                ui.vertical_centered(|ui| {
+                    ui.add_space((ui.available_height() * 0.30).max(0.0));
+                    ui.label(
+                        RichText::new(crate::i18n::tf(
+                            "chats.no_chats_in_filter",
+                            "filter",
+                            filter_name.as_deref().unwrap_or_default(),
+                        ))
+                        .color(rgb(t.text_secondary)),
+                    );
+                    ui.add_space(SP_1);
+                    if ui.link(crate::i18n::t("chats.view_all_chats")).clicked() {
+                        show_all = true;
+                    }
+                });
+            }
+            if show_all {
+                self.panels.business.label_filter = None;
+                self.shell.screen = crate::state::Screen::Chats;
+                self.chatlist.filter = ChatFilter::All;
+            }
         }
         if searching {
             self.draw_global_search_results(ui, t);
@@ -1595,6 +1634,35 @@ mod search_tests {
         assert_eq!(search_snippet("one\nlazy\ntwo", "lazy"), "one lazy two");
         // No match: the head stands in.
         assert_eq!(search_snippet("nothing here", "zzz"), "nothing here");
+    }
+
+    /// RIF-251: the Favorites filter with no favorite chats
+    /// paints the native empty state (the message naming the
+    /// filter, plus the link back to All), not the legacy
+    /// top-left "No chats match this filter." The demo set
+    /// carries one favorite (a pinned group maps to
+    /// favorite), so the test clears the flags first.
+    #[test]
+    fn favorites_filter_empty_state_names_the_filter_and_offers_all() {
+        use core::filter::ChatFilter;
+        let (mut app, ctx) = app();
+        for chat in &mut app.chatlist.chats {
+            chat.favorite = false;
+        }
+        app.chatlist.filter = ChatFilter::Favorites;
+        let painted = drive_chat_list(&mut app, &ctx);
+        assert!(
+            painted.iter().any(|text| text == "No chats in Favorites"),
+            "the empty state names the filter: {painted:?}"
+        );
+        assert!(
+            painted.iter().any(|text| text == "View all chats"),
+            "the link back to All paints: {painted:?}"
+        );
+        assert!(
+            !painted.iter().any(|text| text == "No chats match this filter."),
+            "the legacy label is gone: {painted:?}"
+        );
     }
 
     #[test]
