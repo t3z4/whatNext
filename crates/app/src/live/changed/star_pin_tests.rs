@@ -1126,6 +1126,7 @@ pub(super) fn failed_poll_vote_restores_my_selection() {
         question: "Lunch?".to_owned(),
         options: vec![("Deli".to_owned(), 1), ("Sushi".to_owned(), 0)],
         multiple: false,
+        correct: None,
         my_votes: vec![0],
     };
     let mid = open_message(&mut app, &tx, &ctx, poll);
@@ -1215,6 +1216,7 @@ pub(super) fn a_poll_vote_on_a_dead_channel_applies_nothing() {
         question: "Lunch?".to_owned(),
         options: vec![("Deli".to_owned(), 1), ("Sushi".to_owned(), 0)],
         multiple: false,
+        correct: None,
         my_votes: vec![0],
     };
     let mid = open_message(&mut app, &tx, &ctx, poll);

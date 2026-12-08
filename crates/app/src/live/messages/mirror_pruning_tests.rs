@@ -412,6 +412,7 @@ pub(super) fn poll_upsert(id: &str) -> LiveMessage {
         question: "Lunch?".to_owned(),
         options: vec![("Deli".to_owned(), 0), ("Sushi".to_owned(), 0), ("Delivery".to_owned(), 0)],
         multiple: true,
+        correct: None,
         my_votes: Vec::new(),
     };
     msg.poll_secret = Some(vec![7u8; 32]);

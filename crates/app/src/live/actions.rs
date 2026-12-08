@@ -1823,6 +1823,7 @@ mod channel_tests {
             question: "Should the night market run every weekend?".to_owned(),
             options: vec![("Every weekend".to_owned(), 412), ("Once a month".to_owned(), 187)],
             multiple: false,
+            correct: None,
             my_votes: Vec::new(),
         };
         msg

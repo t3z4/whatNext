@@ -1331,6 +1331,7 @@ pub(super) fn a_poll_vote_snapshot_from_an_ended_session_cannot_roll_back_the_ne
                 .map(|(i, name)| (name.to_string(), if my_votes.contains(&i) { 1 } else { 0 }))
                 .collect(),
             multiple: false,
+            correct: None,
             my_votes: my_votes.to_vec(),
         };
         tx.send(BackendEvent::MessageUpsert(msg)).unwrap();

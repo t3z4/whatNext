@@ -226,6 +226,7 @@ impl App {
                         question: draft.question.trim().to_owned(),
                         options: options.iter().map(|(o, _)| o.clone()).collect(),
                         multiple,
+                        correct: None,
                     }
                 };
                 let sent = self.send_backend_outcome(command);
@@ -253,6 +254,7 @@ impl App {
                 question: draft.question.trim().to_owned(),
                 options,
                 multiple,
+                correct: None,
                 my_votes: Vec::new(),
             },
             ..Message::mine(900 + self.conversation.sent_counter, String::new(), "19:36")
