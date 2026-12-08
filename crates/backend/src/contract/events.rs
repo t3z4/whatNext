@@ -2231,8 +2231,10 @@ pub enum BackendEvent {
         contacts: Vec<SavedContact>,
     },
     /// The backend worker panicked and was contained by the
-    /// supervisor. `restarted` says whether the single automatic
-    /// restart was attempted after this crash.
+    /// supervisor. `restarted` says whether an automatic
+    /// restart follows this crash (the supervisor restarts under
+    /// a bounded budget with backoff; `false` means the budget
+    /// is exhausted and the backend stays down) after this crash.
     Crashed {
         /// Short failure summary: the panic message, or the
         /// reason a run returned when it died before or outside a
