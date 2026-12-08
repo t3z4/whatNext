@@ -51,22 +51,25 @@ pub(crate) fn do_join_group(app: &mut crate::state::App) -> bool {
 
 /// Paints the invite preview card for the link currently
 /// typed into the join dialog, when the backend has
-/// reported one for exactly that link: the group avatar
-/// disc, the group's name and member count, its
+/// reported one for exactly that link: the group's photo
+/// (resolved by group JID through the avatar pipeline,
+/// the group default disc until it lands or when the
+/// group has none), its name and member count, its
 /// description when it has one, and who created it when
-/// the server reported a creator. The disc is the group
-/// default avatar; the preview carries no group photo.
+/// the server reported a creator.
 pub(crate) fn draw_join_preview(
-    app: &crate::state::App,
+    app: &mut crate::state::App,
     t: core::theme::Tokens,
     ui: &mut egui::Ui,
 ) {
-    let Some(preview) = &app.panels.groups.join_preview else {
+    let Some(preview) = app.panels.groups.join_preview.clone() else {
         return;
     };
     if preview.link != app.panels.groups.join_link_input.trim() {
         return;
     }
+    app.ensure_avatar(ui.ctx(), &preview.group_jid);
+    let photo = app.live_avatar(&preview.group_jid).map(|tex| tex.id());
     ui.add_space(SP_2);
     egui::Frame::new()
         .fill(rgb(t.bg_panel_alt))
@@ -76,15 +79,22 @@ pub(crate) fn draw_join_preview(
             ui.horizontal(|ui| {
                 let (rect, _) =
                     ui.allocate_exact_size(egui::Vec2::splat(44.0), egui::Sense::hover());
-                let seed = preview.title.bytes().fold(0u8, |acc, b| acc.wrapping_add(b));
-                crate::widgets::paint_avatar(
-                    ui.painter(),
-                    rect.center(),
-                    22.0,
-                    &preview.title,
-                    true,
-                    seed,
-                );
+                match photo {
+                    Some(tex) => {
+                        crate::widgets::paint_photo_avatar(ui.painter(), rect.center(), 22.0, tex);
+                    }
+                    None => {
+                        let seed = preview.title.bytes().fold(0u8, |acc, b| acc.wrapping_add(b));
+                        crate::widgets::paint_avatar(
+                            ui.painter(),
+                            rect.center(),
+                            22.0,
+                            &preview.title,
+                            true,
+                            seed,
+                        );
+                    }
+                }
                 ui.add_space(SP_1);
                 ui.vertical(|ui| {
                     ui.label(
@@ -119,4 +129,60 @@ pub(crate) fn draw_join_preview(
                 );
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The preview card wears the group's own photo once the
+    /// avatar pipeline holds one for the preview's group JID,
+    /// instead of the default group disc it painted before
+    /// the JID reached the card.
+    #[test]
+    fn join_preview_paints_the_group_photo() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
+        app.session.live = None;
+        app.session.live_mode = false;
+        let group_jid = "120363000000000007@g.us";
+        let tex = ctx.load_texture(
+            "join-preview-group",
+            egui::ColorImage::new([4, 4], vec![egui::Color32::from_rgb(40, 160, 90); 16]),
+            egui::TextureOptions::default(),
+        );
+        let photo = tex.id();
+        app.media.live_avatar_textures.insert(group_jid.to_owned(), tex);
+        app.panels.groups.join_link_input = "https://chat.whatsapp.com/example".to_owned();
+        app.panels.groups.join_preview = Some(crate::state::JoinPreview {
+            link: "https://chat.whatsapp.com/example".to_owned(),
+            group_jid: group_jid.to_owned(),
+            title: "Weekend hikers".to_owned(),
+            member_count: 12,
+            description: None,
+            creator_label: None,
+        });
+        let t = app.tokens();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 600.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                draw_join_preview(&mut app, t, ui);
+            });
+        });
+        out.textures_delta.clear();
+        assert!(
+            out.shapes.iter().any(|clipped| match &clipped.shape {
+                egui::Shape::Mesh(mesh) => mesh.texture_id == photo,
+                _ => false,
+            }),
+            "the preview disc paints the group photo texture"
+        );
+    }
 }
