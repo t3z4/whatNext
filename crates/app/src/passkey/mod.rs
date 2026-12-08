@@ -173,7 +173,7 @@ impl PasskeyRequest {
     /// The relying-party id the ceremony signs for: the
     /// server's, or WhatsApp's when the server left the WebAuthn
     /// default in place.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) fn effective_rp_id(&self) -> &str {
         self.rp_id.as_deref().unwrap_or(DEFAULT_RP_ID)
     }
@@ -182,7 +182,7 @@ impl PasskeyRequest {
     /// issued both the challenge and the rpId inside its own
     /// pairing flow, so the origin is derived from that rpId,
     /// never from caller or user input.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) fn origin(&self) -> String {
         format!("https://{}", self.effective_rp_id())
     }

@@ -30,10 +30,8 @@ pub(super) fn stranded_files_cover_both_databases_and_the_key_file() {
     assert!(names.contains(&dir.join("archive.db")), "{names:?}");
     assert!(names.contains(&dir.join("archive.db-wal")), "{names:?}");
     assert!(names.contains(&dir.join("db.key")), "{names:?}");
-    assert!(
-        names.contains(&dir.join("accounts").join("default").join("session.db")),
-        "{names:?}"
-    );
+    let session = dir.join("accounts").join("default").join("session.db");
+    assert!(names.contains(&session), "{names:?}");
     assert!(!names.contains(&dir.join("settings.json")), "settings stay: {names:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

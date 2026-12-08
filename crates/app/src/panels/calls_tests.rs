@@ -66,7 +66,8 @@ fn day_time_line_reads_like_the_reference_log() {
     assert_eq!(day_time_line(&missed), "Thursday, 00:00");
     // A connected call without a recorded duration shows
     // no suffix either.
-    let unrecorded = entry(3, 4, CallDirection::Outgoing, false, crate::live::unix_from_local_wall(3_600));
+    let unrecorded =
+        entry(3, 4, CallDirection::Outgoing, false, crate::live::unix_from_local_wall(3_600));
     assert_eq!(day_time_line(&unrecorded), "Thursday, 01:00");
 }
 
