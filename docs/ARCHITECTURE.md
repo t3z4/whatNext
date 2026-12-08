@@ -81,9 +81,13 @@ phone ⇄ whatsapp-rust ⇄ WhatsappBackend ──events──► app ──► 
 `spawn_backend(factory, config, wake)` runs the backend on its
 own thread (Tokio runtime inside WhatsappBackend). The
 supervisor contains worker panics: a panic becomes
-`Event::Crashed`, the worker is restarted **once**; a second
-failure surfaces a persistent error state. The app never dies
-because the backend did.
+`Event::Crashed` and the worker is restarted from saved state
+under a bounded budget (three restarts, backoff 100 ms / 400 ms /
+1.6 s; a run that stayed up for a minute resets the budget).
+Exhausting the budget surfaces a persistent error state instead
+of a zombie UI. The app never dies because the backend did.
+State files are replaced atomically (sibling temp file, fsync,
+rename), so a crash mid-save never leaves a torn file behind.
 
 Session state is the library's `SqliteStore` under
 `<data dir>/accounts/<account>/`, protocol state only. The

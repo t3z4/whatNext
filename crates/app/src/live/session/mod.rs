@@ -874,7 +874,7 @@ mod logout_tests {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         app.session.live.as_mut().unwrap().fake = false;
         app.session.live.as_mut().unwrap().status =
-            LinkStatus::Failed("The connection failed twice and stopped.".to_owned());
+            LinkStatus::Failed("The connection kept failing and stopped.".to_owned());
         drop(tx);
         app.poll_backend(&ctx);
         assert!(app.session.live.is_some(), "the failure state is kept");
