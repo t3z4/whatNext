@@ -2168,10 +2168,7 @@ mod tests {
         assert!((h - 500.0).abs() < 0.01 && (w - 281.25).abs() < 0.01);
     }
 
-    /// Primary action discs the stage paints: mute,
-    /// speaker, and end everywhere, plus the video toggle
-    /// off Windows, where there is no camera capture to
-    /// offer (see draw_call_active_discs).
+    /// Primary discs: mute, speaker, end, plus video off Windows.
     const PRIMARY_DISCS: usize = if cfg!(target_os = "windows") { 3 } else { 4 };
 
     /// Paints a staged group call (Active, voice, the
@@ -2312,9 +2309,6 @@ mod tests {
 
     #[test]
     fn one_to_one_video_call_stage_fits_the_minimum_window_height() {
-        // The primary discs, one row, all on screen: the
-        // stage has no card frame left to measure. Windows
-        // paints no video disc (no camera capture there).
         let discs = paint_call_variant(320.0, 480.0, true, false, 0);
         assert_eq!(discs.len(), PRIMARY_DISCS, "mute, speaker, video off Windows, end");
         let y = discs[0].1;
@@ -2572,8 +2566,8 @@ mod tests {
     fn group_call_stage_fits_the_minimum_window_height() {
         // At the 320x480 minimum the roster scrolls
         // inside its budget: nothing the stage paints
-        // passes the window's bottom edge, and every
-        // action disc is on screen. There is no text
+        // passes the window's bottom edge, and every disc
+        // is on screen. There is no text
         // assertion here: the roster's unclipped text
         // runs below the fold by design (it scrolls),
         // so only the clipped paint and the discs
@@ -2589,8 +2583,8 @@ mod tests {
         }
         // At a desktop size the budget exceeds the
         // sections' natural height, nothing scrolls: the
-        // primary discs share one row, the group
-        // row's two share a lower one, and all stay on
+        // primary discs share one row, the group row's two
+        // share a lower one, and all stay on
         // screen. Positions are asserted by shape, not
         // pinned, so the layout can move without the
         // test pretending the layout is frozen.
