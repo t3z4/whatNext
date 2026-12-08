@@ -481,9 +481,11 @@ impl App {
         // stays unset, so the first frame after sync completes
         // hands the current value over: the deferral needs no
         // queue of its own.
-        let session_ready = self.session.live.as_ref().is_some_and(|session| {
-            session.status.is_linked() && session.synced_once
-        });
+        let session_ready = self
+            .session
+            .live
+            .as_ref()
+            .is_some_and(|session| session.status.is_linked() && session.synced_once);
         if session_ready {
             if self.settings.link_previews_synced != Some(self.settings.link_previews) {
                 // The synced mark stands only when the handover
@@ -1351,8 +1353,7 @@ mod tests {
     /// reaching the caller and the temp file cleaned up.
     #[test]
     fn write_file_atomic_reports_a_failed_save() {
-        let dir =
-            std::env::temp_dir().join(format!("whatNext-atomic-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("whatNext-atomic-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         let target = dir.join("settings.json");

@@ -2941,11 +2941,9 @@ impl App {
                 d.insert_temp(egui::Id::unique("status_viewer_snap"), viewer.clone());
             });
         }
-        let Some(p) = crate::anim::popup_phase(
-            ctx,
-            "status_viewer",
-            self.panels.updates.viewer.is_some(),
-        ) else {
+        let Some(p) =
+            crate::anim::popup_phase(ctx, "status_viewer", self.panels.updates.viewer.is_some())
+        else {
             return;
         };
         let exiting = self.panels.updates.viewer.is_none();
@@ -3823,7 +3821,7 @@ mod tests {
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here (the calls tests' pattern).
-        let mut app = App::new(Args::parse(), ctx);
+        let mut app = App::new(Args::from_env(), ctx);
         app.session.live = None;
         app.shell.screen = Screen::Updates;
         app
@@ -4502,7 +4500,9 @@ mod tests {
         app.apply_status_received(status("s2", SARAH, "Sarah", "later", 3_000, false));
         let texts = drive_desktop(&ctx, &mut app);
         assert!(
-            texts.iter().any(|x| x == &crate::live::fmt_time(3_000)),
+            texts
+                .iter()
+                .any(|x| x == &format!("Today at {}", crate::live::fmt_time(3_000))),
             "newest status age on the row: {texts:?}"
         );
         assert!(

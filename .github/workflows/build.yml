@@ -2,14 +2,15 @@ name: Build
 
 # Builds the release artifacts for Linux, Windows, and macOS.
 #
-# Triggers: pushes to main (build proof only), pushes of
-# version tags (build plus an automatic signed release), and
-# manual runs. A manual run must name an existing version
-# tag; the build jobs check out that tag and the release job
-# validates the tag, then publishes it from the release
-# environment, whose deployment policy only allows runs
-# from main and from version tags. Pushes to contributor
-# branches (t3z4/*) never trigger it.
+# Triggers: pushes of version tags only (build plus an
+# automatic signed release), and manual runs naming an
+# existing version tag. Nothing else builds the release app:
+# pushes to main and pull requests run the CI matrix in
+# ci.yml, never this workflow. A manual run must name an
+# existing version tag; the build jobs check out that tag
+# and the release job validates the tag, then publishes it
+# from the release environment, whose deployment policy only
+# allows runs from main and from version tags.
 #
 # Windows ships only the installer (whatNext-Setup.exe);
 # Linux ships the raw binary, RPM, .deb, and AppImage.
@@ -24,7 +25,6 @@ name: Build
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -43,8 +43,8 @@ jobs:
     steps:
       # A dispatch checks out the tag by its fully qualified
       # ref, so a branch that happens to share the tag's name
-      # can never be built in its place. Pushes keep
-      # github.ref (the branch for main, the tag for tags).
+      # can never be built in its place. Tag pushes keep
+      # github.ref (the tag).
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}

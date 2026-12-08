@@ -30,7 +30,7 @@ PNG, its pixel dimensions, and its SHA-256.
 Before/after pair for a change, at byte-stable framing:
 
 ```sh
-scripts/shots.sh --pair --base nightly --candidate HEAD chats
+scripts/shots.sh --pair --base main --candidate HEAD chats
 # writes chats-before.png and chats-after.png in the output directory
 ```
 
@@ -91,7 +91,7 @@ Known limits, stated plainly:
 Args parser accepts (`crates/app/src/state/args.rs`), grouped as mode
 flags, surface flags, and treatment-sweep modifiers, and one
 `[[scenario]]` entry per named capture, grouped by surface: chatlist,
-parser accepts 96 flags and the catalog carries 137 scenarios.
+parser accepts 97 flags and the catalog carries 139 scenarios.
 
 The catalog cannot drift silently:
 

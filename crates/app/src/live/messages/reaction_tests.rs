@@ -17,7 +17,7 @@ pub(super) fn live_app() -> (
 ) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     // App::new starts a real live session against this
     // machine's data dir (Args defaults to live), and that
     // start kicks off the deferred archive load on a worker
@@ -1168,7 +1168,10 @@ fn a_community_creation_whose_dispatch_fails_keeps_its_form() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
     app.panels.community_create_name = "Study".to_owned();
     drop(cmd_rx);
-    assert!(!crate::community::community_create::do_create_community(&mut app), "the dialog stays open on a dispatch failure");
+    assert!(
+        !crate::community::community_create::do_create_community(&mut app),
+        "the dialog stays open on a dispatch failure"
+    );
     assert_eq!(app.panels.community_create_name, "Study");
     let notice = app.shell.notice.as_ref().expect("a notice stands");
     assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));

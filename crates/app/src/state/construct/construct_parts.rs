@@ -106,6 +106,7 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
         } else {
             args.info_notice.then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
         },
+        bug_log: crate::bug_center::BugLog::default(),
         error_copied_at: None,
         ui_confirm: None,
         clear_keep_starred: false,
@@ -133,6 +134,10 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
             export_open: false,
             include_bodies: false,
             reveal_bodies: false,
+            dev_protocol: args.dev_protocol,
+            pending_state_dump: args.state_dump.clone().map(std::path::PathBuf::from),
+            pending_bundle: args.diagnostic_bundle,
+            last_dev_request: None,
         },
     }
 }
@@ -411,6 +416,7 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         profile_dock_overlay: false,
         profile_verify: args.verify,
         profile_starred: args.dock_starred,
+        profile_notifications: args.notifications,
         profile_chat_lock: args.chat_lock,
         my_profile: crate::profile::MyProfileState::default(),
         my_profile_open: args.own_business_editor,

@@ -43,11 +43,8 @@ impl App {
     /// Cancel, Escape and a click on the dim discard it.
     pub(crate) fn draw_theme_dialog(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
-        let Some(p) = crate::anim::modal_phase(
-            ctx,
-            "theme_dialog",
-            self.shell.theme_dialog_open,
-        ) else {
+        let Some(p) = crate::anim::modal_phase(ctx, "theme_dialog", self.shell.theme_dialog_open)
+        else {
             return;
         };
         let exiting = !self.shell.theme_dialog_open;
@@ -88,14 +85,7 @@ impl App {
                             ThemeId::Auto => crate::i18n::t("chats_page.theme_system_default"),
                             choice => choice.label().to_owned(),
                         };
-                        if radio_row(
-                            ui,
-                            t,
-                            self.shell.theme_dialog_pick == id,
-                            None,
-                            &label,
-                            "",
-                        ) {
+                        if radio_row(ui, t, self.shell.theme_dialog_pick == id, None, &label, "") {
                             self.shell.theme_dialog_pick = id;
                         }
                     }
@@ -143,7 +133,7 @@ mod tests {
     fn demo_app() -> App {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(crate::state::Args::parse(), &ctx);
+        let mut app = App::new(crate::state::Args::from_env(), &ctx);
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here and wants the plain demo shell.

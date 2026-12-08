@@ -195,16 +195,8 @@ mod tests {
         assert_eq!(&bytes[..8], &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
         assert_eq!(u32::from_be_bytes(bytes[16..20].try_into().unwrap()), 96);
         assert_eq!(u32::from_be_bytes(bytes[20..24].try_into().unwrap()), 96);
-        assert_eq!(
-            bytes,
-            default_avatar_png("628123@s.whatsapp.net"),
-            "same seed, same picture"
-        );
-        assert_ne!(
-            bytes,
-            default_avatar_png("628999@s.whatsapp.net"),
-            "another seed, another hue"
-        );
+        assert_eq!(bytes, default_avatar_png("628123@s.whatsapp.net"), "same seed, same picture");
+        assert_ne!(bytes, default_avatar_png("628999@s.whatsapp.net"), "another seed, another hue");
     }
 
     /// The default avatar carries the person silhouette

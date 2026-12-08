@@ -6,7 +6,7 @@
 //! bodies exist only in the local ring and leave the machine
 //! solely inside an explicitly opted-in bundle.
 
-use crate::state::{App, Notice, Screen};
+use crate::state::{App, Notice, Screen, QA_SURFACES};
 use crate::theme::{SP_1_5, SP_2, SP_2_5};
 use backend::BackendEvent;
 use core::debug;
@@ -431,7 +431,8 @@ impl App {
                 ui.set_width(430.0);
                 ui.label(
                     "The bundle contains: the redacted debug logs, the event \
-                     timeline (JSON), app/build info, and the latest crash \
+                     timeline (JSON), a state summary (counts and mode only, \
+                     no names or bodies), app/build info, and the latest crash \
                      report if one exists. It is written to the app data \
                      dir under debug/, nothing is uploaded anywhere; attach \
                      it to a GitHub issue yourself if you want to share it.",
@@ -474,6 +475,171 @@ impl App {
         }
     }
 
+    /// The machine-readable state dump (RIF-272): mode,
+    /// screen, link status and counts only. Never names,
+    /// titles, JIDs, phone numbers or message bodies, so the
+    /// dump is safe to attach to a bug report or feed an
+    /// agent. Schema versioned; see FOR_YOUR_AGENT.md.
+    pub(crate) fn state_dump_json(&self) -> String {
+        let link = match &self.session.live {
+            Some(session) => format!("{:?}", session.status),
+            None if self.session.live_mode => "starting".to_owned(),
+            None => "demo".to_owned(),
+        };
+        let fake = self.session.live.as_ref().is_some_and(|s| s.fake);
+        let unread: u64 = self.chatlist.chats.iter().map(|c| u64::from(c.unread)).sum();
+        let dump = serde_json::json!({
+            "schema": 1,
+            "app": "whatNext",
+            "version": env!("CARGO_PKG_VERSION"),
+            "git": env!("WHATNEXT_GIT_HASH"),
+            "target": env!("WHATNEXT_TARGET"),
+            "screen": self.shell.screen.name(),
+            "theme": format!("{:?}", self.shell.theme_choice),
+            "single_pane": self.shell.single_pane,
+            "portrait": self.shell.portrait,
+            "conversation_open": self.shell.conversation_open,
+            "live_mode": self.session.live_mode,
+            "fake_backend": fake,
+            "link_status": link,
+            "logged_out": self.session.logged_out,
+            "debug_mode": self.shell.debug.mode,
+            "dev_protocol": self.shell.debug.dev_protocol,
+            "chats": self.chatlist.chats.len(),
+            "unread_total": unread,
+            "selected_chat": self.chatlist.selected_chat,
+            "conversation_messages_loaded": self.conversation.conversation.len(),
+            "notice_present": self.shell.notice.is_some(),
+            "trace_entries": self.shell.debug.trace.entries().len(),
+            "surfaces": QA_SURFACES,
+        });
+        serde_json::to_string_pretty(&dump).unwrap_or_else(|_| "{}".to_owned())
+    }
+
+    /// First-frame consumers for the one-shot dev flags
+    /// (--state-dump, --diagnostic-bundle), called from the
+    /// shell logic pass so they also run while hidden.
+    pub(crate) fn consume_pending_dev_actions(&mut self) {
+        if let Some(path) = self.shell.debug.pending_state_dump.take() {
+            let dump = self.state_dump_json();
+            match write_private(&path, dump.as_bytes()) {
+                Ok(()) => self.trace_push("ui", "state dump written", None),
+                Err(e) => {
+                    self.shell.notice = Some(Notice::error(format!("State dump failed: {e}")));
+                }
+            }
+        }
+        if std::mem::take(&mut self.shell.debug.pending_bundle) {
+            // One-click means no dialog and no bodies, ever.
+            self.shell.debug.include_bodies = false;
+            self.export_debug_bundle();
+        }
+    }
+
+    /// The dev-agent protocol (RIF-273): a local file channel
+    /// under `<data dir>/dev-protocol/`, active only with
+    /// --dev-protocol. The agent writes `request.json`
+    /// (`{"id": "...", "action": "...", ...}`); the app
+    /// answers in `response.json` and consumes the request.
+    /// Actions: state, surfaces, navigate (screen),
+    /// select_chat (chat_id), export_bundle, screenshot.
+    /// See FOR_YOUR_AGENT.md for the full contract.
+    pub(crate) fn poll_dev_protocol(&mut self, ctx: &egui::Context) {
+        if !self.shell.debug.dev_protocol {
+            return;
+        }
+        // Keep polling while the window would otherwise idle.
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        let dir = dev_protocol_dir();
+        let request_path = dir.join("request.json");
+        let Ok(text) = std::fs::read_to_string(&request_path) else {
+            return;
+        };
+        let parsed: Result<serde_json::Value, _> = serde_json::from_str(&text);
+        let (id, response) = match parsed {
+            Ok(req) => {
+                let id = req["id"].as_str().unwrap_or("").to_owned();
+                if !id.is_empty() && self.shell.debug.last_dev_request.as_deref() == Some(&id) {
+                    return;
+                }
+                self.shell.debug.last_dev_request = Some(id.clone());
+                let action = req["action"].as_str().unwrap_or("");
+                let result = self.dev_action(ctx, action, &req);
+                let response = match result {
+                    Ok(value) => serde_json::json!({"id": id, "ok": true, "result": value}),
+                    Err(message) => {
+                        serde_json::json!({"id": id, "ok": false, "error": message})
+                    }
+                };
+                (id, response)
+            }
+            Err(e) => (
+                String::new(),
+                serde_json::json!({"id": "", "ok": false, "error": format!("bad request json: {e}")}),
+            ),
+        };
+        let _ = id;
+        let _ = std::fs::create_dir_all(&dir);
+        let tmp = dir.join("response.json.tmp");
+        if write_private(&tmp, response.to_string().as_bytes()).is_ok() {
+            let _ = std::fs::rename(&tmp, dir.join("response.json"));
+        }
+        let _ = std::fs::remove_file(&request_path);
+    }
+
+    fn dev_action(
+        &mut self,
+        ctx: &egui::Context,
+        action: &str,
+        req: &serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        match action {
+            "state" => serde_json::from_str(&self.state_dump_json())
+                .map_err(|e| format!("state dump did not round-trip: {e}")),
+            "surfaces" => Ok(serde_json::json!({"surfaces": QA_SURFACES})),
+            "navigate" => {
+                let name = req["screen"].as_str().ok_or("navigate needs a screen name")?;
+                let screen = Screen::parse(name)
+                    .ok_or_else(|| format!("unknown screen {name}; see surfaces"))?;
+                self.shell.screen = screen;
+                Ok(serde_json::json!({"screen": screen.name()}))
+            }
+            "select_chat" => {
+                let chat_id = req["chat_id"].as_u64().ok_or("select_chat needs a chat_id")?;
+                if !self.chatlist.chats.iter().any(|c| c.id == chat_id) {
+                    return Err(format!("no chat with id {chat_id} in the list"));
+                }
+                self.chatlist.selected_chat = chat_id;
+                self.shell.conversation_open = true;
+                Ok(serde_json::json!({"selected_chat": chat_id}))
+            }
+            "export_bundle" => {
+                self.shell.debug.include_bodies = false;
+                self.export_debug_bundle();
+                Ok(serde_json::json!({
+                    "bundle": backend::data_dir().join("debug").join("whatNext-debug-bundle.zip").display().to_string()
+                }))
+            }
+            "screenshot" => {
+                let path = dev_protocol_dir().join("screenshot.png");
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
+                    egui::ScreenshotCallback::new(move |image| {
+                        if let Some(png) = encode_png(&image) {
+                            let _ = write_private(&path, &png);
+                        }
+                    }),
+                ));
+                Ok(serde_json::json!({
+                    "screenshot": dev_protocol_dir().join("screenshot.png").display().to_string(),
+                    "note": "written on the next frame"
+                }))
+            }
+            other => Err(format!(
+                "unknown action {other}; actions: state, surfaces, navigate, select_chat, export_bundle, screenshot"
+            )),
+        }
+    }
+
     fn export_debug_bundle(&mut self) {
         let dir = backend::data_dir().join("debug");
         let _ = std::fs::create_dir_all(&dir);
@@ -510,17 +676,17 @@ impl App {
             logs,
             build_info,
             crash_report: crash,
+            state_summary_json: self.state_dump_json(),
         };
         let bytes = match debug::build_bundle(&inputs) {
             Ok(bytes) => bytes,
             Err(e) => {
-                self.shell.notice =
-                    Some(Notice::error(format!("Bundle export failed: {e}")));
+                self.shell.notice = Some(Notice::error(format!("Bundle export failed: {e}")));
                 return;
             }
         };
         let path = dir.join("whatNext-debug-bundle.zip");
-        match std::fs::write(&path, bytes) {
+        match crate::extras::write_file_atomic(&path, &bytes) {
             Ok(()) => {
                 // The bundle can hold redacted message bodies
                 // (only with the user's opt-in above) and sits at
@@ -543,6 +709,46 @@ impl App {
     }
 }
 
+/// The dev-protocol channel directory in the app data dir.
+fn dev_protocol_dir() -> std::path::PathBuf {
+    backend::data_dir().join("dev-protocol")
+}
+
+/// Writes a file owner-only on Unix (state dumps and protocol
+/// responses carry session shape; screenshots carry pixels).
+fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, bytes)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+/// Encodes an egui screenshot as PNG bytes.
+fn encode_png(image: &egui::ColorImage) -> Option<Vec<u8>> {
+    let [width, height] = image.size;
+    let mut rgba = Vec::with_capacity(width * height * 4);
+    for pixel in &image.pixels {
+        rgba.extend_from_slice(&pixel.to_array());
+    }
+    let mut png = Vec::new();
+    let encoder = image::codecs::png::PngEncoder::new(&mut png);
+    image::ImageEncoder::write_image(
+        encoder,
+        &rgba,
+        width as u32,
+        height as u32,
+        image::ExtendedColorType::Rgba8,
+    )
+    .ok()?;
+    Some(png)
+}
+
 /// Trace summary for a sync progress report.
 fn sync_progress_summary(percent: &Option<u32>) -> String {
     match percent {
@@ -560,7 +766,7 @@ mod tests {
     fn debug_app() -> App {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         app.shell.debug.mode = true;
         app
     }
@@ -619,5 +825,44 @@ mod tests {
         }
         assert!(entries[0].summary.starts_with("ChatUpsert "), "{}", entries[0].summary);
         assert!(entries[1].summary.contains("from ***90@s.whatsapp.net"), "{}", entries[1].summary);
+    }
+
+    /// The state dump is counts and mode only: no chat title
+    /// from the demo dataset may appear in it, and it must
+    /// parse as JSON with the documented schema fields.
+    #[test]
+    fn state_dump_carries_counts_not_content() {
+        let app = debug_app();
+        let dump = app.state_dump_json();
+        let value: serde_json::Value = serde_json::from_str(&dump).expect("dump is JSON");
+        assert_eq!(value["schema"], 1);
+        assert_eq!(value["screen"], app.shell.screen.name());
+        assert!(value["chats"].as_u64().is_some());
+        assert!(value["surfaces"].as_array().is_some_and(|s| !s.is_empty()));
+        for chat in &app.chatlist.chats {
+            if chat.title.len() > 3 {
+                assert!(!dump.contains(&chat.title), "chat title leaked: {}", chat.title);
+            }
+        }
+    }
+
+    /// Protocol actions navigate and reject unknown input
+    /// with a named error instead of panicking.
+    #[test]
+    fn dev_actions_navigate_and_reject_unknown() {
+        let mut app = debug_app();
+        let ctx = egui::Context::default();
+        let ok = app
+            .dev_action(&ctx, "navigate", &serde_json::json!({"screen": "settings"}))
+            .expect("navigate works");
+        assert_eq!(ok["screen"], "settings");
+        assert_eq!(app.shell.screen, Screen::Settings);
+        assert!(app.dev_action(&ctx, "navigate", &serde_json::json!({"screen": "nope"})).is_err());
+        assert!(app.dev_action(&ctx, "bogus", &serde_json::json!({})).is_err());
+        assert!(app
+            .dev_action(&ctx, "select_chat", &serde_json::json!({"chat_id": 999_999}))
+            .is_err());
+        let state = app.dev_action(&ctx, "state", &serde_json::json!({})).expect("state works");
+        assert_eq!(state["screen"], "settings");
     }
 }
