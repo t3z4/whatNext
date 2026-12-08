@@ -105,6 +105,9 @@ pub enum Icon {
     CallMissed,
     CallEnd,
     VolumeUp,
+    VolumeOff,
+    Fullscreen,
+    FullscreenExit,
     LogOut,
     Schedule,
     Send,
@@ -252,6 +255,9 @@ pub fn glyph(icon: Icon) -> char {
         Icon::CallMissed => '\u{e0b4}',                           // call_missed
         Icon::CallEnd => '\u{f0bc}',                              // call_end
         Icon::VolumeUp => '\u{e050}',                             // volume_up
+        Icon::VolumeOff => '\u{e04f}',                            // volume_off
+        Icon::Fullscreen => '\u{e5d0}',                           // fullscreen
+        Icon::FullscreenExit => '\u{e5d1}',                       // fullscreen_exit
         Icon::LogOut => '\u{e9ba}',                               // logout
         Icon::Schedule => '\u{efd6}',                             // schedule
         Icon::Send => '\u{e163}',                                 // send
