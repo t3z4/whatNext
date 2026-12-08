@@ -22,6 +22,10 @@ pub(crate) struct DebugState {
     pub(crate) frame_ms: std::collections::VecDeque<f32>,
     /// Backend event arrival instants inside the rate window.
     pub(crate) event_stamps: std::collections::VecDeque<std::time::Instant>,
+    /// Log viewer minimum severity rank (None = all levels).
+    pub(crate) log_max_rank: Option<u8>,
+    /// Log viewer substring filter over target + message.
+    pub(crate) log_filter: String,
 }
 
 /// Runtime animation state: in-flight runs and their edge-detection flags.

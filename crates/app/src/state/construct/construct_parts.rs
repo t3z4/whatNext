@@ -138,6 +138,8 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
             overlay: args.debug_overlay,
             frame_ms: std::collections::VecDeque::new(),
             event_stamps: std::collections::VecDeque::new(),
+            log_max_rank: None,
+            log_filter: String::new(),
         },
     }
 }
