@@ -12,10 +12,10 @@
 //! one matcher (`core::filter::message_text_matches`).
 
 use crate::state::App;
-use crate::theme::{self, rgb, SP_1, SP_2};
+use crate::theme::{self, rgb, SP_2};
 use core::theme::Tokens;
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Pos2, RichText, Sense, Stroke, Vec2,
+    self, Align2, Color32, CornerRadius, FontId, RichText, Sense, Stroke, Vec2,
 };
 
 impl App {
@@ -92,10 +92,9 @@ impl App {
         let query_empty = self.conversation.chat_search.query.trim().is_empty();
         let mut step: Option<i32> = None;
         let mut close = false;
-        egui::Frame::new()
-            .fill(rgb(t.bg_panel))
-            .inner_margin(egui::Margin::symmetric(12, 8))
-            .show(ui, |ui| {
+        egui::Frame::new().fill(rgb(t.bg_panel)).inner_margin(egui::Margin::symmetric(12, 8)).show(
+            ui,
+            |ui| {
                 ui.horizontal(|ui| {
                     let field_w = (ui.available_width() - 190.0).clamp(160.0, 420.0);
                     ui.allocate_ui_with_layout(
@@ -160,7 +159,8 @@ impl App {
                         close = true;
                     }
                 });
-            });
+            },
+        );
         ui.painter().hline(
             ui.max_rect().x_range(),
             ui.cursor().top() - 0.5,
@@ -170,11 +170,7 @@ impl App {
             self.step_search_match(delta);
         }
         let (escape, enter, shift) = ui.ctx().input(|i| {
-            (
-                i.key_pressed(egui::Key::Escape),
-                i.key_pressed(egui::Key::Enter),
-                i.modifiers.shift,
-            )
+            (i.key_pressed(egui::Key::Escape), i.key_pressed(egui::Key::Enter), i.modifiers.shift)
         });
         if escape {
             close = true;

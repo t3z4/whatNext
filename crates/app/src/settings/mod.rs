@@ -1081,5 +1081,4 @@ mod tests {
         // updater compares against.
         assert_eq!(version_label(), env!("CARGO_PKG_VERSION"));
     }
-
 }

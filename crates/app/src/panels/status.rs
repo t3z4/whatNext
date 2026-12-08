@@ -340,7 +340,6 @@ pub(crate) fn status_audience_rows(
     ]
 }
 
-
 /// The cross-post section under the audience list, shared
 /// by the panel's Status privacy page and the Settings
 /// status section: a caption and the Facebook / Instagram
@@ -386,11 +385,7 @@ pub(crate) fn status_cross_post_rows(
             resp.has_focus(),
         );
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            changed = Some(if is_fb {
-                (Some(!on), None)
-            } else {
-                (None, Some(!on))
-            });
+            changed = Some(if is_fb { (Some(!on), None) } else { (None, Some(!on)) });
         }
     }
     changed

@@ -225,8 +225,14 @@ mod tests {
             .expect("contacts is a known mode");
         assert_eq!(written.mode.map(|m| m.to_i32()), Some(2), "CONTACTS");
         assert_eq!(written.user_jid, current.user_jid);
-        let fresh = status_privacy_write(None, "share_with", &["6282@s.whatsapp.net".to_owned()], None, None)
-            .expect("share_with is a known mode");
+        let fresh = status_privacy_write(
+            None,
+            "share_with",
+            &["6282@s.whatsapp.net".to_owned()],
+            None,
+            None,
+        )
+        .expect("share_with is a known mode");
         assert_eq!(fresh.mode.map(|m| m.to_i32()), Some(0), "ALLOW_LIST");
         assert_eq!(fresh.user_jid, vec!["6282@s.whatsapp.net".to_owned()]);
         assert!(fresh.custom_lists.is_empty());

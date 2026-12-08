@@ -1,7 +1,7 @@
 //! App shell: the root frame dispatch, the navigation rail, and the
 //! collapsed-sidebar strip.
 
-use crate::state::{layout_mode_for_content, App, LayoutMode, Notice, Screen};
+use crate::state::{layout_mode_for_content, App, LayoutMode, Screen};
 use crate::theme::{apply_visuals, rgb};
 use eframe::egui::{self};
 
@@ -101,12 +101,8 @@ impl eframe::App for App {
 impl App {
     fn draw_frame_fallback(&mut self, ui: &mut egui::Ui) {
         apply_visuals(ui.ctx(), self.shell.tokens);
-        // The frameless window keeps its titlebar even here,
-        // so it can still be dragged and closed; the titlebar
-        // draw is contained like the frame it replaces.
-        let app = &mut *self;
-        let ui_ref = &mut *ui;
-        let _ = core::crash::guard_subsystem("ui", move || app.draw_titlebar(ui_ref));
+        // The native window frame stays in place even here, so
+        // the window can still be dragged and closed.
         ui.vertical_centered(|ui| {
             ui.add_space(120.0);
             ui.label(
