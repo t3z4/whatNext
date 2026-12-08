@@ -55,9 +55,9 @@ that recipe for one domain.
 - Every PR description states: **what** changed, **why**, and **how it
   was tested**. Any UI or design change must include **before and after
   screenshots**; a UI PR without them is sent back unreviewed.
-- `nightly`, `beta`, and `main` must always build. No direct pushes to
-  `beta` or `main`; work flows from `nightly` to `beta` to `main` by
-  pull request only (see section 8).
+- `main` must always build. No direct pushes to `main`; work flows from
+  short-lived work branches to `main` by pull request only (see
+  section 8).
 
 ## 3. Development setup
 
@@ -208,7 +208,7 @@ scripts/check-change.sh
 ```
 
 It is the local mirror of the CI fences and feature-matrix jobs,
-run against the change's own merge-base with `nightly` (or
+run against the change's own merge-base with `main` (or
 `--base <ref>`): the module fences plain, the fences with
 `--ratchet <base>`, clippy with the workspace lint table, and the
 standalone feature-matrix checks (`backend` default, `calls`, and
@@ -259,8 +259,8 @@ docs/DEVELOPMENT.md (`scripts/dev.sh`), but the gate itself is
 always these commands in the default target dir.
 
 Workflow triggers differ per workflow. The CI workflow
-(`.github/workflows/ci.yml`) and the Nightly workflow are
-manual-only (`workflow_dispatch`). The Build workflow
+(`.github/workflows/ci.yml`) is manual-only
+(`workflow_dispatch`). The Build workflow
 (`.github/workflows/build.yml`) also runs automatically on pushes
 to `main` and on `v*` version tags, and can be run manually with
 an existing version tag as its input.
@@ -474,7 +474,7 @@ and writes named PNGs to `screenshots/local/`.
 ```sh
 scripts/shots.sh --list                 # the scenario catalog
 scripts/shots.sh chats                  # one named scenario
-scripts/shots.sh --pair --base nightly --candidate HEAD chats
+scripts/shots.sh --pair --base main --candidate HEAD chats
 ```
 
 The full method, the determinism rules, and the scenario catalog
