@@ -117,10 +117,8 @@ pub(crate) fn draw_chat_selection_bar(app: &mut App, ui: &mut egui::Ui, t: Token
     // another device, say) leaves the selection with it,
     // so the count never names a chat the bar cannot act
     // on.
-    let selection: HashSet<u64> = selection
-        .into_iter()
-        .filter(|id| app.chatlist.chats.iter().any(|c| c.id == *id))
-        .collect();
+    let selection: HashSet<u64> =
+        selection.into_iter().filter(|id| app.chatlist.chats.iter().any(|c| c.id == *id)).collect();
     store_selection(ui.ctx(), Some(selection.clone()));
     let count = selection.len();
     let armed_id = egui::Id::unique("chat_selection_delete_armed");
@@ -155,63 +153,7 @@ pub(crate) fn draw_chat_selection_bar(app: &mut App, ui: &mut egui::Ui, t: Token
                     .color(rgb(t.text_primary)),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let delete_label = crate::i18n::t(if armed {
-                        "chats.delete_selected_confirm"
-                    } else {
-                        "chats.delete_selected"
-                    });
-                    if count > 0
-                        && crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::Delete,
-                            28.0,
-                            &delete_label,
-                            None,
-                        )
-                        .clicked()
-                    {
-                        pick = BulkPick::Delete;
-                    }
-                    if count > 0
-                        && crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::CheckCircle,
-                            28.0,
-                            &crate::i18n::t("chats.mark_read_selected"),
-                            None,
-                        )
-                        .clicked()
-                    {
-                        pick = BulkPick::MarkRead;
-                    }
-                    if count > 0
-                        && crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::BellOff,
-                            28.0,
-                            &crate::i18n::t("chats.mute_selected"),
-                            None,
-                        )
-                        .clicked()
-                    {
-                        pick = BulkPick::Mute;
-                    }
-                    if count > 0
-                        && crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::Archive,
-                            28.0,
-                            &crate::i18n::t("chats.archive_selected"),
-                            None,
-                        )
-                        .clicked()
-                    {
-                        pick = BulkPick::Archive;
-                    }
+                    pick = selection_bar_actions(ui, t, count, armed);
                 });
             });
         });
@@ -221,6 +163,62 @@ pub(crate) fn draw_chat_selection_bar(app: &mut App, ui: &mut egui::Ui, t: Token
     }
     armed = apply_bulk_pick(app, ui, armed, pick, &selection);
     ui.ctx().data_mut(|d| d.insert_temp(armed_id, armed));
+}
+
+/// The bar's bulk action buttons, right-aligned by the
+/// caller; returns the pick this frame, if any.
+fn selection_bar_actions(ui: &mut egui::Ui, t: Tokens, count: usize, armed: bool) -> BulkPick {
+    let mut pick = BulkPick::None;
+    if count == 0 {
+        return pick;
+    }
+    let delete_label = crate::i18n::t(if armed {
+        "chats.delete_selected_confirm"
+    } else {
+        "chats.delete_selected"
+    });
+    if crate::widgets::icon_button(ui, t, crate::icons::Icon::Delete, 28.0, &delete_label, None)
+        .clicked()
+    {
+        pick = BulkPick::Delete;
+    }
+    if crate::widgets::icon_button(
+        ui,
+        t,
+        crate::icons::Icon::CheckCircle,
+        28.0,
+        &crate::i18n::t("chats.mark_read_selected"),
+        None,
+    )
+    .clicked()
+    {
+        pick = BulkPick::MarkRead;
+    }
+    if crate::widgets::icon_button(
+        ui,
+        t,
+        crate::icons::Icon::BellOff,
+        28.0,
+        &crate::i18n::t("chats.mute_selected"),
+        None,
+    )
+    .clicked()
+    {
+        pick = BulkPick::Mute;
+    }
+    if crate::widgets::icon_button(
+        ui,
+        t,
+        crate::icons::Icon::Archive,
+        28.0,
+        &crate::i18n::t("chats.archive_selected"),
+        None,
+    )
+    .clicked()
+    {
+        pick = BulkPick::Archive;
+    }
+    pick
 }
 
 /// Applies the bar's bulk action through the per-chat
@@ -235,13 +233,8 @@ fn apply_bulk_pick(
 ) -> bool {
     // Roster order, so the commands leave in the order the
     // user read the list in.
-    let ids: Vec<u64> = app
-        .chatlist
-        .chats
-        .iter()
-        .filter(|c| selection.contains(&c.id))
-        .map(|c| c.id)
-        .collect();
+    let ids: Vec<u64> =
+        app.chatlist.chats.iter().filter(|c| selection.contains(&c.id)).map(|c| c.id).collect();
     match pick {
         BulkPick::None => {}
         BulkPick::Archive => {
@@ -264,8 +257,7 @@ fn apply_bulk_pick(
             // row menu's Always choice; an already muted
             // chat keeps its mute end.
             for id in ids {
-                let muted =
-                    app.chatlist.chats.iter().find(|c| c.id == id).is_some_and(|c| c.muted);
+                let muted = app.chatlist.chats.iter().find(|c| c.id == id).is_some_and(|c| c.muted);
                 if !muted {
                     app.apply_mute_for(id, crate::live::MuteChoice::Always);
                 }
@@ -274,8 +266,7 @@ fn apply_bulk_pick(
         }
         BulkPick::MarkRead => {
             for id in ids {
-                let unread =
-                    app.chatlist.chats.iter().find(|c| c.id == id).map_or(0, |c| c.unread);
+                let unread = app.chatlist.chats.iter().find(|c| c.id == id).map_or(0, |c| c.unread);
                 if unread > 0 {
                     crate::live::readmarks::mark_chat_read(app, id);
                 }
