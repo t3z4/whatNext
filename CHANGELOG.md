@@ -8,8 +8,8 @@ versioning.
 
 ### Added
 
+- The photo stage and editor are complete: HD toggle on the stage and in the editor (standard quality caps the long side at 1600 px at send, HD sends the original), pen, text and sticker tools with undo and redo over every edit
 - Channel admins see each post's view count as the eye counter in the bubble, when the server reports it
-
 - Gallery media and document items have a context menu with Forward, Star, Download, Show in chat and Delete
 - Screenshot scenarios for the group settings and invite link dock pages, through a --group-page QA hook
 - The event form has a calendar date picker with month navigation
@@ -30,6 +30,7 @@ versioning.
 ### Fixed
 
 - Main CI platform legs: date, call-disc, and stranded-file tests no longer assume UTC, a Windows video disc, or forward-slash paths; Linux-only desktop-install and passkey code no longer reddens Windows and macOS clippy; a stored language choice no longer flips the active locale mid-session
+- The emoji picker grid flows top-down beside the category rail instead of laying the categories out as columns past the panel edge
 - The new-group next button wears the native forward arrow instead of a chevron
 - The dialpad keypad stays fixed in place: its backspace key wears the native glyph, lookup states no longer shift the keys, and the step no longer scrolls
 - The create-channel description box no longer carries an emoji button; only the name field does, as native

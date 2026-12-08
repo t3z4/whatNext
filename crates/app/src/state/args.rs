@@ -103,6 +103,10 @@ pub(crate) struct Args {
     /// QA hook (--editor): open the photo editor on the staged
     /// photo (screenshots; pairs with --stage).
     pub(crate) editor: bool,
+    /// QA hook (--editor-tools): seed the open editor with a
+    /// pen stroke, placed text and a sticker, HD on
+    /// (screenshots; pairs with --stage --editor).
+    pub(crate) editor_tools: bool,
     /// QA hook (--send-staged): send whatever --stage staged,
     /// so a staged photo lands in the stream as a sent message
     /// (screenshots; pairs with --stage).
@@ -651,12 +655,11 @@ impl Args {
                         i += 1;
                     }
                 }
-                "--editor" => {
+                "--editor" | "--editor-tools" => {
                     args.editor = true;
+                    args.editor_tools = argv[i] == "--editor-tools";
                 }
-                "--send-staged" => {
-                    args.send_staged = true;
-                }
+                "--send-staged" => args.send_staged = true,
                 "--open-viewonce" => {
                     args.open_viewonce = true;
                 }
