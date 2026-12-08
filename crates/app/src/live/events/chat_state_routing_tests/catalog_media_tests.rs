@@ -40,11 +40,12 @@ pub(super) fn a_failed_business_profile_fetch_is_not_redispatched() {
     assert!(cmd_rx.try_recv().is_err(), "a failed own fetch is not re-dispatched per frame");
 }
 
-/// The own business editor's save, end to end on a live
-/// session: the fetched profile seeds the editor, the
-/// edited draft dispatches `UpdateOwnBusinessProfile`
-/// with exactly the edited fields, and the Saved answer
-/// closes the editor and re-reads the profile.
+/// The own business editor's per-field save, end to end
+/// on a live session: the fetched profile seeds the
+/// editor, each committed field dispatches
+/// `UpdateOwnBusinessProfile` with exactly that field,
+/// and the Saved answer closes the editor and re-reads
+/// the profile.
 #[test]
 pub(super) fn own_business_editor_save_dispatches_update_with_the_edited_payload() {
     let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
@@ -62,28 +63,29 @@ pub(super) fn own_business_editor_save_dispatches_update_with_the_edited_payload
     };
     tx.send(BackendEvent::OwnBusinessProfileFetched { profile: Some(profile) }).unwrap();
     drain_all(&mut app, &ctx);
-    app.open_own_business_editor();
+    let mut updates = Vec::new();
+    let mut drain_updates = |cmd_rx: &std::sync::mpsc::Receiver<BackendCommand>| {
+        while let Ok(command) = cmd_rx.try_recv() {
+            if let BackendCommand::UpdateOwnBusinessProfile { update } = command {
+                updates.push(update);
+            }
+        }
+    };
+    app.begin_own_business_field();
     {
         let form = app.panels.business.own_editor.as_mut().expect("the editor is open");
         form.description = "A new description.".to_owned();
-        form.email = "shop@example.com".to_owned();
-        form.websites = "https://shop.example".to_owned();
     }
-    app.save_own_business_editor();
+    app.commit_own_business_field(crate::state::OwnBusinessField::Description);
     assert!(app.panels.business.own_saving, "the save is in flight");
-    let mut saw_update = None;
-    while let Ok(command) = cmd_rx.try_recv() {
-        if let BackendCommand::UpdateOwnBusinessProfile { update } = command {
-            saw_update = Some(update);
-        }
-    }
-    let update = saw_update.expect("the save dispatched UpdateOwnBusinessProfile");
-    assert_eq!(update.description, Some(Some("A new description.".to_owned())));
-    assert_eq!(update.email, Some(Some("shop@example.com".to_owned())));
-    assert_eq!(update.websites, Some(vec!["https://shop.example".to_owned()]));
-    assert_eq!(update.address, None, "the untouched address stays out of the delta");
-    assert_eq!(update.categories, None, "the untouched categories stay out of the delta");
-    assert_eq!(update.hours, None, "the untouched hours stay out of the delta");
+    drain_updates(&cmd_rx);
+    assert_eq!(updates.len(), 1, "one field commit dispatches once");
+    assert_eq!(updates[0].description, Some(Some("A new description.".to_owned())));
+    assert_eq!(updates[0].email, None, "the uncommitted email stays out of the delta");
+    assert_eq!(updates[0].websites, None, "the uncommitted websites stay out of the delta");
+    assert_eq!(updates[0].address, None, "the untouched address stays out of the delta");
+    assert_eq!(updates[0].categories, None, "the untouched categories stay out of the delta");
+    assert_eq!(updates[0].hours, None, "the untouched hours stay out of the delta");
     tx.send(BackendEvent::OwnBusinessProfileSaved).unwrap();
     drain_all(&mut app, &ctx);
     assert!(!app.panels.business.own_saving, "the saving flag clears on the answer");
@@ -95,6 +97,81 @@ pub(super) fn own_business_editor_save_dispatches_update_with_the_edited_payload
         }
     }
     assert!(saw_refetch, "the saved answer re-reads the own profile");
+}
+
+/// The own business editor's name field, end to end on a
+/// live session: committing the name dispatches
+/// `UpdateOwnProfile` with only the name (never the
+/// business delta), and the account read-back closes the
+/// editor; an unchanged name sends nothing and an empty
+/// name is refused in the editor without dispatching.
+#[test]
+pub(super) fn own_business_name_commit_sends_push_name_only() {
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    tx.send(own_profile("Shop Owner", "Account about")).unwrap();
+    drain_all(&mut app, &ctx);
+    let profile = backend::LiveBusinessProfile {
+        description: "The account's own shop.".to_owned(),
+        email: None,
+        websites: Vec::new(),
+        categories: Vec::new(),
+        address: None,
+        hours_timezone: None,
+        hours: Vec::new(),
+    };
+    tx.send(BackendEvent::OwnBusinessProfileFetched { profile: Some(profile) }).unwrap();
+    drain_all(&mut app, &ctx);
+    // Drain any commands the fetches dispatched, so the
+    // commit below is the only dispatch the test counts.
+    while cmd_rx.try_recv().is_ok() {}
+    app.begin_own_business_field();
+    {
+        let form = app.panels.business.own_editor.as_ref().expect("the editor is open");
+        assert_eq!(form.name, "Shop Owner", "the name seeds from the account name");
+    }
+    // Unchanged: closes without sending anything.
+    app.commit_own_business_field(crate::state::OwnBusinessField::Name);
+    assert!(app.panels.business.own_editor.is_none(), "an unchanged name closes the editor");
+    assert!(cmd_rx.try_recv().is_err(), "an unchanged name sends nothing");
+    // Empty: refused in the editor, still nothing sent.
+    app.begin_own_business_field();
+    {
+        let form = app.panels.business.own_editor.as_mut().expect("the editor is open");
+        form.name = "   ".to_owned();
+    }
+    app.commit_own_business_field(crate::state::OwnBusinessField::Name);
+    assert!(app.panels.business.own_editor.is_some(), "an empty name keeps the editor open");
+    assert!(app.panels.business.own_save_failed.is_some(), "the refusal is shown in the editor");
+    assert!(cmd_rx.try_recv().is_err(), "an empty name sends nothing");
+    // Changed: one name-only push-name update.
+    {
+        let form = app.panels.business.own_editor.as_mut().expect("the editor is open");
+        form.name = "Roast House".to_owned();
+    }
+    app.commit_own_business_field(crate::state::OwnBusinessField::Name);
+    assert!(app.panels.business.own_saving, "the save is in flight");
+    assert!(app.panels.business.own_name_saving, "the in-flight save is the name save");
+    assert_eq!(
+        cmd_rx.try_recv().unwrap(),
+        BackendCommand::UpdateOwnProfile {
+            name: Some("Roast House".to_owned()),
+            about: None,
+            photo: None,
+        },
+        "the name commit sends only the push name"
+    );
+    assert!(cmd_rx.try_recv().is_err(), "one field commit dispatches once");
+    // The account read-back closes the editor and clears
+    // the flags; the personal form adopts the new name.
+    tx.send(own_profile("Roast House", "Account about")).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(!app.panels.business.own_saving, "the saving flag clears on the answer");
+    assert!(!app.panels.business.own_name_saving, "the name-save flag clears on the answer");
+    assert!(app.panels.business.own_editor.is_none(), "the editor closes on the answer");
+    assert_eq!(
+        app.panels.my_profile.name, "Roast House",
+        "the personal form adopts the new name"
+    );
 }
 
 /// A first catalog page answered twice does
@@ -117,6 +194,251 @@ pub(super) fn a_duplicate_first_catalog_page_does_not_duplicate_products() {
     app.apply_catalog_fetched(CHAT_JID.to_owned(), vec![product], None);
     let state = app.panels.business.catalogs.get(CHAT_JID).expect("the catalog state exists");
     assert_eq!(state.products.len(), 1, "one first page lands once");
+}
+
+/// One catalog product for the detail tests: a name, a
+/// description, a price with a sale price running, and no
+/// image, so the detail paints from the wire fields only.
+fn a_detail_product() -> backend::LiveProduct {
+    backend::LiveProduct {
+        id: "cold-brew".to_owned(),
+        name: Some("Cold Brew Bottle 250ml".to_owned()),
+        description: Some("Slow-steeped for 18 hours.".to_owned()),
+        price_amount_1000: Some(35_000_000),
+        sale_amount_1000: Some(28_000_000),
+        price_currency: Some("IDR".to_owned()),
+        availability: Some("IN_STOCK".to_owned()),
+        hidden: false,
+        image_url: None,
+    }
+}
+
+/// The texts one catalog paint leaves behind, for the
+/// detail assertions.
+fn catalog_texts(app: &mut crate::state::App, ctx: &egui::Context) -> Vec<String> {
+    let tokens = app.tokens();
+    // Tall enough for the whole detail page: its 320px
+    // image tile alone is most of a short screen, and
+    // egui skips painting labels below the visible rect,
+    // so a short screen would cull the retailer line.
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 900.0));
+    let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+    let mut out = ctx.run_pass(input, |ctx| {
+        let mut root = egui::Ui::new(
+            ctx.clone(),
+            egui::Id::unique("catalog-detail-root"),
+            egui::UiBuilder::new().max_rect(screen),
+        );
+        let mut commands: Vec<BackendCommand> = Vec::new();
+        crate::profile::business::catalog_body(
+            &mut root,
+            tokens,
+            &mut app.panels.business,
+            CHAT_JID,
+            BUSINESS_NAME,
+            &mut commands,
+        );
+    });
+    out.textures_delta.clear();
+    out.shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(g) => Some(g.galley.job.text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The product detail page paints the wire fields: the
+/// name, the sale and regular prices, the description,
+/// and the retailer line naming the business.
+#[test]
+pub(super) fn product_detail_paints_the_wire_fields() {
+    let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
+    app.panels.business.product_detail = Some(crate::state::ProductDetail {
+        jid: CHAT_JID.to_owned(),
+        product: a_detail_product(),
+    });
+    let texts = catalog_texts(&mut app, &ctx);
+    for want in [
+        "Cold Brew Bottle 250ml",
+        "IDR 28,000",
+        "IDR 35,000",
+        "Slow-steeped for 18 hours.",
+        "Sold by Bumi Roast",
+    ] {
+        assert!(texts.iter().any(|t| t.contains(want)), "the detail paints {want}: {texts:?}");
+    }
+}
+
+/// Clicking a catalog row opens that product's detail
+/// page: the list gives way to the detail's retailer
+/// line, which the list never paints.
+#[test]
+pub(super) fn clicking_a_catalog_row_opens_its_product_detail() {
+    let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
+    app.apply_catalog_fetched(CHAT_JID.to_owned(), vec![a_detail_product()], None);
+    let tokens = app.tokens();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 900.0));
+    let mut frame = 0;
+    let mut draw = |app: &mut crate::state::App, events: Vec<egui::Event>| {
+        frame += 1;
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(f64::from(frame) * 0.05),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("catalog-click-root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            let mut commands: Vec<BackendCommand> = Vec::new();
+            crate::profile::business::catalog_body(
+                &mut root,
+                tokens,
+                &mut app.panels.business,
+                CHAT_JID,
+                BUSINESS_NAME,
+                &mut commands,
+            );
+        });
+        out.textures_delta.clear();
+        out
+    };
+    draw(&mut app, Vec::new());
+    let settled = draw(&mut app, Vec::new());
+    // Click the product row's true centre: the centre of
+    // its painted name text, found in the settle pass.
+    let name_rect = settled
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(g)
+                if g.galley.job.text.contains("Cold Brew Bottle 250ml") =>
+            {
+                Some(clipped.shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .expect("the product name paints");
+    let pos = name_rect.center();
+    let btn = |pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    draw(&mut app, vec![egui::Event::PointerMoved(pos)]);
+    draw(&mut app, vec![btn(true)]);
+    draw(&mut app, vec![btn(false)]);
+    let out = draw(&mut app, Vec::new());
+    let texts: Vec<String> = out
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(g) => Some(g.galley.job.text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        texts.iter().any(|t| t.contains("Sold by Bumi Roast")),
+        "the click opened the product detail: {texts:?}"
+    );
+    assert!(
+        app.panels.business.product_detail.as_ref().is_some_and(|d| d.product.id == "cold-brew"),
+        "the detail holds the clicked product"
+    );
+}
+
+/// The detail page's back row returns to the catalog
+/// list: the retailer line leaves with the detail.
+#[test]
+pub(super) fn product_detail_back_row_returns_to_the_catalog() {
+    let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
+    app.apply_catalog_fetched(CHAT_JID.to_owned(), vec![a_detail_product()], None);
+    app.panels.business.product_detail = Some(crate::state::ProductDetail {
+        jid: CHAT_JID.to_owned(),
+        product: a_detail_product(),
+    });
+    let texts = catalog_texts(&mut app, &ctx);
+    assert!(
+        texts.iter().any(|t| t.contains("Sold by Bumi Roast")),
+        "control: the detail paints first: {texts:?}"
+    );
+    // The back row is the painted "Catalog" label; click
+    // its centre the way the row test clicks a row.
+    let tokens = app.tokens();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 900.0));
+    let mut frame = 0;
+    let mut draw = |app: &mut crate::state::App, events: Vec<egui::Event>| {
+        frame += 1;
+        let input = egui::RawInput {
+            screen_rect: Some(screen),
+            time: Some(f64::from(frame) * 0.05),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("catalog-back-root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            let mut commands: Vec<BackendCommand> = Vec::new();
+            crate::profile::business::catalog_body(
+                &mut root,
+                tokens,
+                &mut app.panels.business,
+                CHAT_JID,
+                BUSINESS_NAME,
+                &mut commands,
+            );
+        });
+        out.textures_delta.clear();
+        out
+    };
+    draw(&mut app, Vec::new());
+    let settled = draw(&mut app, Vec::new());
+    let back_rect = settled
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(g) if g.galley.job.text == "Catalog" => {
+                Some(clipped.shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .expect("the detail's back row paints");
+    let pos = back_rect.center();
+    let btn = |pressed: bool| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    draw(&mut app, vec![egui::Event::PointerMoved(pos)]);
+    draw(&mut app, vec![btn(true)]);
+    draw(&mut app, vec![btn(false)]);
+    let out = draw(&mut app, Vec::new());
+    let texts: Vec<String> = out
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(g) => Some(g.galley.job.text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        texts.iter().all(|t| !t.contains("Sold by")),
+        "the back row left the detail: {texts:?}"
+    );
+    assert!(
+        app.panels.business.product_detail.is_none(),
+        "the back row cleared the open detail"
+    );
 }
 
 /// A later page's failure on a visibly empty
@@ -157,6 +479,7 @@ pub(super) fn a_failed_second_page_on_an_empty_catalog_keeps_its_load_more() {
             tokens,
             &mut app.panels.business,
             CHAT_JID,
+            BUSINESS_NAME,
             &mut commands,
         );
     });
@@ -700,6 +1023,7 @@ pub(super) fn catalog_and_product_image_loads_in_flight_at_session_end_are_relea
             tokens,
             &mut app.panels.business,
             CHAT_JID,
+            BUSINESS_NAME,
             &mut commands,
         );
     });
@@ -790,6 +1114,7 @@ pub(super) fn catalog_and_product_image_loads_in_flight_at_session_end_are_relea
             tokens,
             &mut app.panels.business,
             CHAT_JID,
+            BUSINESS_NAME,
             &mut commands,
         );
     });

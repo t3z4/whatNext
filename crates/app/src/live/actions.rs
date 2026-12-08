@@ -313,20 +313,30 @@ impl crate::state::App {
         self.session.code_error = None;
     }
 
-    /// Enters the locked-chats folder: the screen opens
-    /// either way, but its body stays behind the gate until
-    /// the code passes, so this raises the prompt (the entry
-    /// form, or the create form when no code exists yet).
+    /// Enters the locked-chats folder: the code prompt opens
+    /// directly over the chat list (the native one-step flow:
+    /// row, prompt, folder), and only a passing code switches
+    /// the screen to the folder (see `submit_code_prompt`). No
+    /// gate page stands in front of the prompt: a cancelled
+    /// prompt leaves the list exactly as it was.
     pub(crate) fn request_locked_folder(&mut self) {
+        if self.session.folder_unlocked {
+            self.enter_locked_folder();
+            return;
+        }
+        self.open_code_prompt(if self.session.lock_code.is_some() {
+            crate::state::CodePrompt::OpenFolder
+        } else {
+            crate::state::CodePrompt::CreateThenFolder
+        });
+    }
+
+    /// Switches the list into the locked-chats folder: the
+    /// screen and the filter both move, so the folder's rows
+    /// are what the list paints.
+    fn enter_locked_folder(&mut self) {
         self.shell.screen = crate::state::Screen::Locked;
         self.chatlist.filter = core::filter::ChatFilter::Locked;
-        if !self.session.folder_unlocked {
-            self.open_code_prompt(if self.session.lock_code.is_some() {
-                crate::state::CodePrompt::OpenFolder
-            } else {
-                crate::state::CodePrompt::CreateThenFolder
-            });
-        }
     }
 
     /// Submits the open code prompt: verifies the entered
@@ -347,6 +357,7 @@ impl crate::state::App {
                     .is_some_and(|c| c.verify(&self.session.code_entry))
                 {
                     self.session.folder_unlocked = true;
+                    self.enter_locked_folder();
                     self.close_code_prompt();
                 } else {
                     self.session.code_error = Some(crate::state::CodeError::Wrong);
@@ -367,6 +378,7 @@ impl crate::state::App {
                 match prompt {
                     crate::state::CodePrompt::CreateThenFolder => {
                         self.session.folder_unlocked = true;
+                        self.enter_locked_folder();
                     }
                     crate::state::CodePrompt::CreateThenLock(chat_id) => {
                         self.apply_lock_chat(chat_id, true);
@@ -2227,6 +2239,53 @@ mod channel_tests {
         app.session.code_entry = "2468".to_owned();
         app.submit_code_prompt();
         assert!(app.session.folder_unlocked, "the right code opens the folder");
+        assert!(app.session.code_prompt.is_none());
+    }
+
+    /// Row 126 (RIF-160): opening the locked folder raises
+    /// the code prompt over the chat list: the screen stays
+    /// on the list and the folder stays shut until a code
+    /// passes. No gate page stands in front of the prompt,
+    /// and cancelling it leaves the list exactly as it was.
+    #[test]
+    pub(super) fn request_locked_folder_opens_the_prompt_over_the_list() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        app.session.lock_code = Some(core::lockcode::LockCode::new("2468"));
+        app.shell.screen = crate::state::Screen::Chats;
+        app.chatlist.filter = core::filter::ChatFilter::All;
+        app.request_locked_folder();
+        assert!(app.session.code_prompt.is_some(), "the prompt opens on the row click");
+        assert_eq!(
+            app.shell.screen,
+            crate::state::Screen::Chats,
+            "the list stays behind the prompt"
+        );
+        assert_eq!(app.chatlist.filter, core::filter::ChatFilter::All);
+        assert!(!app.session.folder_unlocked, "the folder stays shut");
+        app.close_code_prompt();
+        assert_eq!(
+            app.shell.screen,
+            crate::state::Screen::Chats,
+            "cancelling the prompt leaves the list"
+        );
+        assert_eq!(app.chatlist.filter, core::filter::ChatFilter::All);
+    }
+
+    /// Row 126 (RIF-160): the right code opens the folder:
+    /// the screen and the filter move to Locked only once
+    /// the code passes.
+    #[test]
+    pub(super) fn a_passing_code_opens_the_locked_folder() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        app.session.lock_code = Some(core::lockcode::LockCode::new("2468"));
+        app.shell.screen = crate::state::Screen::Chats;
+        app.chatlist.filter = core::filter::ChatFilter::All;
+        app.request_locked_folder();
+        app.session.code_entry = "2468".to_owned();
+        app.submit_code_prompt();
+        assert!(app.session.folder_unlocked, "the right code opens the folder");
+        assert_eq!(app.shell.screen, crate::state::Screen::Locked, "the folder opens");
+        assert_eq!(app.chatlist.filter, core::filter::ChatFilter::Locked);
         assert!(app.session.code_prompt.is_none());
     }
 

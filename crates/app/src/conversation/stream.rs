@@ -1674,6 +1674,11 @@ impl App {
                 BubbleAction::ContextMenu(id) => {
                     self.conversation.bubble_menu = Some(id);
                 }
+                BubbleAction::FailedDisc(id) => {
+                    // The failed-send disc's click: park the
+                    // Resend/Delete menu in place (RIF-100).
+                    self.conversation.failed_menu = Some(id);
+                }
                 BubbleAction::ContactMessage(name, phone) => {
                     // The contact card's Message row: a chat
                     // with the person, through the same number
