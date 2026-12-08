@@ -62,9 +62,46 @@ mod connect_shell;
 mod conversation;
 mod countries;
 mod crash_ui;
+// The debug inspector, the demo portrait fixtures and the
+// profiling harness are development surfaces: they compile
+// into debug and test builds only, never into the release
+// binary. The release stubs below keep the call sites
+// unconditional and inert: tracing in release comes from
+// `--debug` log files alone, and demo mode paints the
+// default avatar where a fixture portrait would stand.
+#[cfg(any(debug_assertions, test))]
 mod debug_ui;
+#[cfg(not(any(debug_assertions, test)))]
+mod debug_ui {
+    impl crate::state::App {
+        pub(crate) fn trace_push(&mut self, _stage: &str, _summary: &str, _body: Option<String>) {}
+        pub(crate) fn trace_event(&mut self, _event: &backend::BackendEvent) {}
+        pub(crate) fn trace_fake_script(&mut self) {}
+        pub(crate) fn draw_debug_banner(&mut self, _root: &mut egui::Ui) {}
+        pub(crate) fn draw_debug_screen(&mut self, _root: &mut egui::Ui) {}
+    }
+}
 mod deep_link;
+#[cfg(any(debug_assertions, test))]
 mod demo_avatars;
+#[cfg(not(any(debug_assertions, test)))]
+mod demo_avatars {
+    impl crate::state::App {
+        pub(crate) fn demo_avatar(
+            &mut self,
+            _ctx: &egui::Context,
+            _name: &str,
+        ) -> Option<egui::TextureId> {
+            None
+        }
+        pub(crate) fn demo_photos(
+            &mut self,
+            _ctx: &egui::Context,
+        ) -> std::collections::HashMap<u64, egui::TextureId> {
+            std::collections::HashMap::new()
+        }
+    }
+}
 mod desktop_install;
 mod doc_preview;
 mod doodle;
@@ -85,7 +122,24 @@ mod passkey;
 mod player;
 mod portrait;
 mod profile;
+#[cfg(any(debug_assertions, test, feature = "profiling"))]
 mod profiling;
+#[cfg(not(any(debug_assertions, test, feature = "profiling")))]
+mod profiling {
+    pub fn mark(_name: &'static str) {}
+    pub fn start_puffin_server() {}
+    pub struct FrameGuard;
+    impl FrameGuard {
+        pub fn new() -> Self {
+            FrameGuard
+        }
+    }
+    impl Default for FrameGuard {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+}
 mod recorder;
 mod rich_ui;
 #[cfg(test)]

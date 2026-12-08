@@ -19,9 +19,10 @@ labels: crash
 
 ## Debug bundle
 
-<!-- Optional: run with --debug, export a bundle from the
-banner (docs/REAL-TEST-FLOW.md), and attach the zip here.
-Nothing is uploaded automatically. -->
+<!-- Optional: run with --debug and attach the structured
+log from the data dir's debug/ folder. The banner bundle
+export exists in debug builds only. Nothing is uploaded
+automatically. -->
 
 ## Redaction note
 

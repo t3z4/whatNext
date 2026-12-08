@@ -4,6 +4,18 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [Unreleased]
+
+### Removed
+
+- The orphaned app-state resync engine: its Settings surface was
+  removed earlier, so the command, the result events, the replay
+  tagging and the backend run go with it
+- Consumer-less facade re-exports in the live and state modules
+- The debug inspector, demo portrait fixtures and profiling
+  harness from release builds; they compile into debug and test
+  builds only
+
 ## [0.6.0] - 2026-12-08
 
 ### Added

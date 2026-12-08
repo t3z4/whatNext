@@ -457,7 +457,7 @@ promotion.
 ```sh
 whatNext                 # the real client: link an account (QR or pairing code)
 whatNext --demo          # offline demo mode with sample data
-whatNext --debug         # debug banner, inspector, structured logs
+whatNext --debug         # structured logs (banner and inspector are debug-build only)
 whatNext --theme dark    # color scheme: dark, light, or auto
 ```
 
@@ -465,7 +465,12 @@ The retired `--seed <value>` flag is still accepted and ignored,
 for the QA scripts that pass it; appearance is theme-based now
 and there is no seed system.
 
-Demo mode never touches the network. Live mode stores its session
+Demo mode never touches the network. The debug banner and
+inspector, the demo portrait fixtures and the profiling
+harness compile into debug and test builds only; the release
+binary carries none of them, so a release `--debug` run
+writes structured logs and nothing else, and release demo
+mode paints default avatars. Live mode stores its session
 and archive under the OS data directory (the exact paths are listed
 in Settings > Data & Storage).
 
