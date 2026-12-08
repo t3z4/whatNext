@@ -570,9 +570,7 @@ impl App {
         // (scroll to the newest messages, composer use, a sent
         // reply). Flushed after the panel; see live.rs.
         let mut engaged = false;
-        // The right dock slot: the chat info dock, or the
-        // in-chat search panel while a search session holds
-        // the slot (opening search takes it over). Its width
+        // The right dock slot: the chat info dock. Its width
         // glides on the house slide duration; while it closes,
         // the body still renders into the shrinking panel but
         // its intents are discarded. The scalar runs every frame
@@ -580,18 +578,13 @@ impl App {
         // narrow widths the dock overlays the conversation
         // instead of taking layout space (see dock_overlay).
         let zone_rect = root.available_rect_before_wrap();
-        let dock_open = self.panels.profile_open || self.conversation.chat_search.open;
+        let dock_open = self.panels.profile_open;
         let (dock_overlay, dock_target) =
             dock_overlay::dock_layout(zone_rect.width(), self.shell.single_pane, dock_open);
         self.panels.profile_dock_overlay = dock_overlay;
         let dock_secs = (crate::motion::dur::SLIDE / 1000.0) as f32;
         let dock_w = crate::anim::scalar(root, "profile_dock_w", dock_target, dock_secs);
         let dock_exiting = !dock_open;
-        if !self.conversation.chat_search.open && dock_w <= 0.5 {
-            // The slot has fully closed on the search panel:
-            // its content latch releases.
-            self.conversation.chat_search.in_dock = false;
-        }
         if dock_w > 0.5 && !dock_overlay {
             let panel = egui::Panel::right("profile_dock")
                 .exact_size(dock_w)
@@ -889,6 +882,11 @@ impl App {
                     header_frame.response.rect.bottom() - 0.5,
                     Stroke::new(1.0_f32, rgb(t.border)),
                 );
+
+                // The in-chat search strip (WA Web anatomy)
+                // under the header while a search session is
+                // open; it narrows the stream, never the dock.
+                self.draw_chat_search_strip(ui);
 
                 // A blocked direct chat says so under its header,
                 // with the way back right there. The conversation

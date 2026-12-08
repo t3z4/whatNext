@@ -117,7 +117,7 @@ into `mod.rs` or `root.rs`.
 | `business.rs` | `BusinessState`, `OwnBusinessForm`, `OwnBusinessDayForm`, `OwnBusinessCategoryForm`, `LabelPickerTarget` | inside `PanelState` |
 | `pickers.rs` | `UpdateState`, `PickerState` | inside `ShellState` / `MediaState` |
 | `composer.rs` | `ComposerState`, `ParkedComposer`, `TextSelection`, `Notice`, `NoticeKind`, the `impl App` notice methods | inside `ConversationState` |
-| `search.rs` | `GlobalSearch`, `GlobalHit`, `ChatSearch`, `SearchHit`, `PhotoEditor`, `CropAspect` | inside `ShellState` / `ConversationState` / `MediaState` |
+| `search.rs` | `GlobalSearch`, `GlobalHit`, `ChatSearch`, `PhotoEditor`, `CropAspect` | inside `ShellState` / `ConversationState` / `MediaState` |
 | `drafts.rs` | `PollDraft`, `EventDraft`, `StagedMedia`, `StagedKind`, `StagedSendState`, `LocationDraft` | inside `ComposerState` |
 | `tests.rs` | the `state::tests` module (path unchanged) | test only |
 
@@ -327,7 +327,7 @@ API, so callers are unchanged.
 | `schema.rs` | schema version, the migration ladder, the open path, and the one-time maintenance passes (freelist purge, view-once caption scrub, deleted-space reclaim) |
 | `messages.rs` | the message write path (the single owner of the drain path) and message reads: upserts, row decoding, deletes, flag and ref updates, tallies, delivery and reaction writes, starred reads |
 | `chats.rs` | chat rows and renames, favorites, labels, quick replies, the call history, and the JSON export |
-| `search.rs` | the global message search and its `SearchHit` type |
+| `search.rs` | the global message search |
 | `media.rs` | profile picture rows and the sticker references derived from archived messages |
 | `settings_kv.rs` | the `store_meta` key-value settings: blocked chats, sticker favorites, recent-sticker removal cutoffs |
 
