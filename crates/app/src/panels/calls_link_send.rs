@@ -6,7 +6,8 @@
 //! Picking a chat sends the link as a normal text message
 //! through the existing send path, then opens that chat and
 //! closes both dialogs. Closing it without sending returns to
-//! the created link.
+//! the link it came from: the created link, or the join
+//! dialog's preview.
 
 use crate::theme::{rgb, SP_1_5};
 use core::model::Chat;
@@ -81,17 +82,35 @@ pub(super) fn draw_link_send_picker(app: &mut crate::state::App, ctx: &egui::Con
     app.calls.link_send_search = query;
     if let Some(id) = send_to {
         let url = app.calls.link_send_url.clone();
+        let from_join = app.calls.link_send_from_join;
         app.open_call_target(id);
-        app.send_live_text(&url, None);
+        app.send_live_text(&url, None, &[]);
         app.calls.link_send_open = false;
         app.calls.link_send_url.clear();
-        app.calls.link_create_open = false;
-        app.calls.link_created = None;
-        app.calls.link_create_approval = false;
+        app.calls.link_send_from_join = false;
+        if from_join {
+            // A shared join link is consumed like a shared
+            // created one: the join dialog stays closed and a
+            // reopened dialog starts from its entry state.
+            app.calls.link_join_open = false;
+            app.calls.link_preview = None;
+            app.calls.link_error = None;
+            app.calls.link_attempt.clear();
+            app.calls.link_input.clear();
+        } else {
+            app.calls.link_create_open = false;
+            app.calls.link_created = None;
+            app.calls.link_create_approval = false;
+        }
     }
     if close {
         app.calls.link_send_open = false;
-        app.calls.link_create_open = true;
+        if app.calls.link_send_from_join {
+            app.calls.link_join_open = true;
+        } else {
+            app.calls.link_create_open = true;
+        }
+        app.calls.link_send_from_join = false;
     }
 }
 

@@ -122,6 +122,7 @@ impl App {
         };
         echo.quoted_sender = quoted_sender.clone();
         echo.quoted_body = quoted_body.clone();
+        echo.quoted_id = Some(msg_id);
         self.session.protocol_ids.insert(echo_id, proto_id.clone());
         self.push_local_message(chat_id, now, echo);
         if let Some(session) = &mut self.session.live {
@@ -135,6 +136,7 @@ impl App {
                 });
                 archived.quoted_sender = quoted_sender;
                 archived.quoted_body = quoted_body;
+                archived.quoted_id = self.session.protocol_ids.get(&msg_id).cloned();
                 let _ = store.upsert_message(&archived, 0);
             }
         }

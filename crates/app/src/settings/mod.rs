@@ -3,15 +3,22 @@
 //! replaces the chat list while Settings is open: the
 //! account name as its title, a search field under it, the
 //! own avatar large and centred with its thought bubble,
-//! and the native menu rows (Profile, Account, Privacy,
-//! Chats, Notifications, Keyboard shortcuts, Help and
-//! feedback) over a red Log out row at the bottom. Picking
-//! a row shows that destination's existing page in the
-//! content area on the right; until a row is picked the
-//! content area keeps the empty conversation placeholder,
-//! the native landing state. In single-pane mode the panel
-//! takes the whole width and a picked page replaces it,
-//! with the header chevron stepping back to the panel.
+//! and the native menu rows (Profile, Privacy, Chats,
+//! Notifications, Keyboard shortcuts, Help and feedback)
+//! over a red Log out row at the bottom. Every row carries
+//! an action: a row either shows its destination page in
+//! the content area on the right or opens its surface
+//! directly (Profile opens the profile editor, Keyboard
+//! shortcuts opens the shortcuts dialog). There is no
+//! Account page: the account's identity read-back lives on
+//! the profile editor, where the name and About can
+//! actually be edited, and the phone-managed security
+//! notes that filled the rest of that page were dead ends.
+//! Until a row is picked the content area keeps the empty
+//! conversation placeholder, the native landing state. In
+//! single-pane mode the panel takes the whole width and a
+//! picked page replaces it, with the header chevron
+//! stepping back to the panel.
 //!
 //! The panel search filters the panel rows, and below the
 //! filtered rows it offers the registry index below: the
@@ -21,11 +28,11 @@
 //! never renders a second copy of a control.
 //!
 //! Everything here is built into the app; there is no plugin
-//! system. The page modules are account, appearance, chats,
-//! notifications, privacy, shortcuts, about and help.
+//! system. The page modules are appearance (the
+//! theme chooser dialog only; there is no Appearance page),
+//! chats, notifications, privacy, shortcuts, about and help.
 
 mod about;
-mod account;
 mod appearance;
 mod blocked;
 mod chats;
@@ -64,24 +71,6 @@ pub(crate) struct SettingEntry {
 
 const SETTINGS_REGISTRY: &[SettingEntry] = &[
     SettingEntry {
-        id: "appearance.theme",
-        tab: "Appearance",
-        title_en: "Theme",
-        keywords: "dark light auto mode nord monokai gray whatsapp preset palette",
-    },
-    SettingEntry {
-        id: "appearance.font_size",
-        tab: "Appearance",
-        title_en: "Font size",
-        keywords: "zoom interface size scale text",
-    },
-    SettingEntry {
-        id: "appearance.doodle",
-        tab: "Appearance",
-        title_en: "Chat doodle background",
-        keywords: "wallpaper pattern background chat doodle",
-    },
-    SettingEntry {
         id: "chats.theme",
         tab: "Chats",
         title_en: "Theme",
@@ -91,7 +80,13 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         id: "chats.chat_background",
         tab: "Chats",
         title_en: "Default chat theme",
-        keywords: "wallpaper doodle pattern background",
+        keywords: "theme chat default",
+    },
+    SettingEntry {
+        id: "chats.doodle",
+        tab: "Chats",
+        title_en: "Chat doodle background",
+        keywords: "wallpaper pattern background chat doodle",
     },
     SettingEntry {
         id: "chats.spell_check",
@@ -116,12 +111,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         tab: "Chats",
         title_en: "Autoplay animated images",
         keywords: "gif animation move automatically emoji",
-    },
-    SettingEntry {
-        id: "chats.resync_app_state",
-        tab: "Chats",
-        title_en: "Resync app state",
-        keywords: "sync repair resync drift favorites labels privacy out of date sinkronkan sinkronisasi ulang perbaiki data akun favorit label privasi",
     },
     SettingEntry {
         id: "notifications.messages",
@@ -383,36 +372,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "keyboard shortcut ctrl alt w call end",
     },
     SettingEntry {
-        id: "account.name",
-        tab: "Account",
-        title_en: "Name",
-        keywords: "account info profile name",
-    },
-    SettingEntry {
-        id: "account.phone",
-        tab: "Account",
-        title_en: "Phone number",
-        keywords: "account info jid number",
-    },
-    SettingEntry {
-        id: "account.about",
-        tab: "Account",
-        title_en: "About",
-        keywords: "account info status text",
-    },
-    SettingEntry {
-        id: "account.security_notifications",
-        tab: "Account",
-        title_en: "Security notifications",
-        keywords: "security notifications account safety",
-    },
-    SettingEntry {
-        id: "account.two_step",
-        tab: "Account",
-        title_en: "Two-step verification",
-        keywords: "two step verification pin security",
-    },
-    SettingEntry {
         id: "help.help_center",
         tab: "Help",
         title_en: "Help Center",
@@ -634,16 +593,11 @@ pub(super) fn nav_row(
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
         ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
     }
-    let label_rect =
-        egui::Rect::from_min_max(rect.min, Pos2::new(rect.left() + label_w, rect.bottom()));
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(label_rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        |ui| {
-            label_column(ui, t, title, value);
-        },
-    );
+    // No label scope runs here: the glyphs paint below, and
+    // a scope would re-advance the page cursor to the label
+    // block's bottom (see paint_label_column), pulling every
+    // following row up until the rows overlap.
+    paint_label_column(ui, t, rect, label_w, title, value);
     crate::icons::draw(
         ui.painter(),
         crate::icons::Icon::ChevronRight,
@@ -676,8 +630,10 @@ pub(super) fn row_hl_stacked(
 /// One row of the native settings panel: its icon, its
 /// localized title and subtitle, and the destination it
 /// opens. `tab` is the existing settings page the row shows
-/// in the content area; the Profile row has none because it
-/// opens the profile editor, the existing profile surface.
+/// in the content area; the Profile and Keyboard shortcuts
+/// rows have none because they open their surface directly
+/// (the profile editor, the shortcuts dialog) instead of a
+/// page.
 pub(crate) struct SettingsPanelRow {
     pub(crate) id: &'static str,
     pub(crate) icon: crate::icons::Icon,
@@ -688,10 +644,10 @@ pub(crate) struct SettingsPanelRow {
 
 /// The native settings panel's rows, in the native order.
 /// Every row opens a real page or surface of its own:
-/// Profile opens the profile editor, Account lands on the
-/// Account page (the account's own identity read-back and
-/// its security notes), Privacy lands on the Privacy &
-/// Security page (blocked contacts, disappearing messages),
+/// Profile opens the profile editor, Privacy lands on the
+/// Privacy & Security page (blocked contacts, disappearing
+/// messages), Keyboard shortcuts opens the shortcuts dialog
+/// (the native entry's destination, not a page of its own),
 /// and Help and feedback lands on the Help page (Help
 /// Center, Contact us, Privacy Policy). No two rows share
 /// a tab, so the selected state names exactly one row.
@@ -702,13 +658,6 @@ pub(crate) const SETTINGS_PANEL_ROWS: &[SettingsPanelRow] = &[
         title_key: "settings.panel_profile",
         sub_key: "settings.panel_profile_sub",
         tab: None,
-    },
-    SettingsPanelRow {
-        id: "account",
-        icon: crate::icons::Icon::Key,
-        title_key: "settings.panel_account",
-        sub_key: "settings.panel_account_sub",
-        tab: Some("Account"),
     },
     SettingsPanelRow {
         id: "privacy",
@@ -736,7 +685,7 @@ pub(crate) const SETTINGS_PANEL_ROWS: &[SettingsPanelRow] = &[
         icon: crate::icons::Icon::Keyboard,
         title_key: "settings.panel_shortcuts",
         sub_key: "settings.panel_shortcuts_sub",
-        tab: Some("Shortcuts"),
+        tab: None,
     },
     SettingsPanelRow {
         id: "help",
@@ -752,19 +701,19 @@ pub(crate) const SETTINGS_PANEL_ROWS: &[SettingsPanelRow] = &[
 /// query appears in its title or subtitle (the localized
 /// strings the panel paints). An empty query keeps them all.
 /// The panel row a settings page belongs to in the search
-/// grouping: a page the panel opens maps to its own row;
-/// the two pages with no panel row of their own fold under
-/// the row whose native destination carries their content
-/// (Appearance under Chats, whose native page carries the
-/// theme and wallpaper rows; About under Help and feedback,
-/// where the native client keeps its app info).
+/// grouping: a page the panel opens maps to its own row,
+/// and a page with no panel row of its own (About, which
+/// the panel never opens) groups under nothing, so its
+/// rows do not surface in search results. The shortcut
+/// entries are the one exception: their tab names no page
+/// (the panel row opens the shortcuts dialog directly), so
+/// they group under the Keyboard shortcuts row, the surface
+/// a jump to them lands on.
 fn panel_row_for_tab(tab: &str) -> Option<&'static SettingsPanelRow> {
-    let id = match tab {
-        "Appearance" => "chats",
-        "About" => "help",
-        _ => return SETTINGS_PANEL_ROWS.iter().find(|r| r.tab == Some(tab)),
-    };
-    SETTINGS_PANEL_ROWS.iter().find(|r| r.id == id)
+    if tab == "Shortcuts" {
+        return SETTINGS_PANEL_ROWS.iter().find(|r| r.id == "shortcuts");
+    }
+    SETTINGS_PANEL_ROWS.iter().find(|r| r.tab == Some(tab))
 }
 
 fn panel_rows_for_query(query: &str) -> Vec<&'static SettingsPanelRow> {
@@ -888,12 +837,9 @@ pub(crate) fn version_label() -> String {
 /// internally; only the rendering is localized).
 fn tab_label(item: &str) -> String {
     match item {
-        "Appearance" => crate::i18n::t("settings.appearance"),
         "Chats" => crate::i18n::t("settings.chats"),
         "Notifications" => crate::i18n::t("settings.notifications"),
         "Privacy & Security" => crate::i18n::t("settings.privacy"),
-        "Shortcuts" => crate::i18n::t("settings.shortcuts"),
-        "Account" => crate::i18n::t("settings.panel_account"),
         "Help" => crate::i18n::t("settings.panel_help"),
         "About" => crate::i18n::t("settings.about"),
         // Anything else is already a display string.
@@ -934,87 +880,6 @@ fn settings_card(ui: &mut egui::Ui, _t: core::theme::Tokens, body: impl FnOnce(&
     ui.add_space(SP_4);
 }
 
-/// The canonical segmented toggle (DESIGN.md): a surface-2
-/// track, the active segment a surface pill. Selection is tone
-/// alone: no border, no accent fill. Returns the clicked
-/// segment's index. Segment geometry follows the shared chip
-/// (label plus (28, 12) padding) so a row keeps its height
-/// when it converts.
-fn segmented(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    id: &str,
-    options: &[&str],
-    selected: usize,
-) -> Option<usize> {
-    let font = egui::FontId::proportional(crate::theme::TEXT_LABEL);
-    let widths: Vec<f32> = options
-        .iter()
-        .map(|label| {
-            ui.ctx().fonts_mut(|f| {
-                f.layout_no_wrap((*label).to_owned(), font.clone(), egui::Color32::WHITE).size().x
-            }) + 28.0
-        })
-        .collect();
-    let text_h = ui.ctx().fonts_mut(|f| f.row_height(&font));
-    let seg_h = text_h + 12.0;
-    let inset = 2.0;
-    let track_w = widths.iter().sum::<f32>() + inset * 2.0;
-    let track_h = seg_h + inset * 2.0;
-    let (track, _) = ui.allocate_exact_size(egui::vec2(track_w, track_h), egui::Sense::hover());
-    let radius = egui::CornerRadius::same((track_h / 2.0).round() as u8);
-    ui.painter().rect_filled(track, radius, rgb(t.bg_panel_alt));
-    let mut clicked = None;
-    let mut x = track.left() + inset;
-    for (i, label) in options.iter().enumerate() {
-        let rect = egui::Rect::from_min_size(
-            egui::pos2(x, track.top() + inset),
-            egui::vec2(widths[i], seg_h),
-        );
-        x += widths[i];
-        let resp = ui.interact(rect, egui::Id::unique((id, i)), egui::Sense::click());
-        let seg_radius = egui::CornerRadius::same((seg_h / 2.0).round() as u8);
-        if i == selected {
-            ui.painter().rect_filled(rect, seg_radius, rgb(t.bg_panel));
-        } else {
-            let hov = crate::anim::hover_factor(ui, ("segmented", id, i), resp.hovered());
-            let press = crate::anim::press_factor(
-                ui,
-                ("segmented", id, i),
-                resp.is_pointer_button_down_on(),
-            );
-            if hov > 0.001 || press > 0.001 {
-                let fill = core::theme::mix(
-                    core::theme::mix(t.bg_panel_alt, t.bg_panel, hov * 0.55),
-                    core::theme::pressed_step(t.bg_panel),
-                    press,
-                );
-                ui.painter().rect_filled(rect, seg_radius, rgb(fill));
-            }
-        }
-        if resp.has_focus() {
-            ui.painter().rect_stroke(
-                rect,
-                seg_radius,
-                egui::Stroke::new(1.5_f32, rgb(t.accent)),
-                egui::StrokeKind::Inside,
-            );
-        }
-        let color = if i == selected { t.text_primary } else { t.text_secondary };
-        ui.painter().text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            font.clone(),
-            rgb(color),
-        );
-        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            clicked = Some(i);
-        }
-    }
-    clicked
-}
-
 /// Break between rows inside one group: air alone, the
 /// reference client's settings rhythm (rows in a section
 /// carry no hairlines, and neither do the sections
@@ -1033,15 +898,13 @@ fn divider_inset(ui: &mut egui::Ui, _t: core::theme::Tokens, _inset: f32) {
     ui.add_space(SP_2);
 }
 
-/// The height the row grammar gives a label column: the
-/// title (16 px) and the description (14 px), the reference
+/// The height of a label column's own block: the title
+/// (16 px) and the description (14 px), the reference
 /// client's settings text pairing, each wrapped at the
-/// column's capped width, with 6 px of air above and
-/// below (compact pass, owner, 1 Dec 2026), floored at
-/// 44 px so a bare title row still reads as a settings row
-/// instead of a line of text.
-fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
-    let (title_h, desc_h) = ui.ctx().fonts_mut(|f| {
+/// column's capped width, with the column's 3 px line gap
+/// between them and no air around the block.
+fn label_block_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
+    ui.ctx().fonts_mut(|f| {
         let title_h = {
             let galley = f.layout(
                 title.to_owned(),
@@ -1062,9 +925,17 @@ fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
             );
             galley.rows.len() as f32 * f.row_height(&FontId::proportional(14.0)) + 3.0
         };
-        (title_h, desc_h)
-    });
-    (title_h + desc_h + 12.0).max(44.0)
+        title_h + desc_h
+    })
+}
+
+/// The height the row grammar gives a label column: its
+/// block (see label_block_height) with 6 px of air above
+/// and below (compact pass, owner, 1 Dec 2026), floored at
+/// 44 px so a bare title row still reads as a settings row
+/// instead of a line of text.
+fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
+    (label_block_height(ui, title, desc, label_w) + 12.0).max(44.0)
 }
 
 /// A settings row: title + description on the left, control on
@@ -1286,6 +1157,62 @@ fn label_column(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str, desc: &s
     });
 }
 
+/// Paints a row's label column with the painter, the block
+/// centred on the row (or, for a stacked choice row, on the
+/// label band the caller passes as `rect`): the title's
+/// galley at the block's top, the description's under it
+/// with the grammar's 3 px gap, both wrapped at the
+/// column's floored width, the same layout label_block_height
+/// budgets. The glyphs paint instead of rendering through
+/// the row's label scope because the scoped column rides
+/// at the row's top while the row's control (chevron,
+/// switch, the choice track) is centred on the row, so the
+/// text sat above the hover wash's centre (owner report,
+/// 6 Dec 2026). No label scope runs in the rows that paint
+/// this way: the scope the 6 Dec fix kept at zero opacity
+/// "for the rhythm" did the opposite of rhythm, because a
+/// scope re-advances the page cursor to its own min_rect
+/// (egui's scope_builder ends in advance_cursor_after_rect,
+/// which assigns the cursor instead of maxing it), and the
+/// scope's min_rect is the label block centred in the row,
+/// shorter than the row. Every following row then started
+/// too high and consecutive rows' rects overlapped (the
+/// Help index's project and WhatsApp rows overlapped 9 px
+/// on the rig, owner report 7 Dec 2026, RIF-247). The
+/// allocated rect owns the row's advance; the scope is
+/// gone, and the pitch is the row height plus the divider
+/// and the theme's item spacing, the same rhythm the
+/// row_with rows already keep.
+fn paint_label_column(
+    ui: &egui::Ui,
+    t: core::theme::Tokens,
+    rect: egui::Rect,
+    label_w: f32,
+    title: &str,
+    desc: &str,
+) {
+    let block_h = label_block_height(ui, title, desc, label_w);
+    let top = rect.center().y - block_h / 2.0;
+    let painter = ui.painter();
+    let title_galley =
+        painter.layout(title.to_owned(), FontId::proportional(16.0), rgb(t.text_primary), label_w);
+    let title_h = title_galley.size().y;
+    painter.galley(Pos2::new(rect.left(), top), title_galley, rgb(t.text_primary));
+    if !desc.is_empty() {
+        let desc_galley = painter.layout(
+            desc.to_owned(),
+            FontId::proportional(14.0),
+            rgb(t.text_secondary),
+            label_w,
+        );
+        painter.galley(
+            Pos2::new(rect.left(), top + title_h + 3.0),
+            desc_galley,
+            rgb(t.text_secondary),
+        );
+    }
+}
+
 /// The label column of a switch row: the row's height is
 /// budgeted for the floored label width, so the painted
 /// column is built from that same width. Building it from
@@ -1328,15 +1255,10 @@ pub(super) fn switch_row_hl(
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
         ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
     }
-    let label_rect = switch_label_rect(rect, label_w);
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(label_rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        |ui| {
-            label_column(ui, t, title, desc);
-        },
-    );
+    // No label scope runs here either: the glyphs paint
+    // below, and a scope would drag the page cursor up to
+    // the label block's bottom (see paint_label_column).
+    paint_label_column(ui, t, rect, label_w, title, desc);
     let srect = egui::Rect::from_min_size(
         Pos2::new(
             rect.right() - crate::widgets::SWITCH_W,
@@ -1360,88 +1282,18 @@ pub(super) fn switch_row_hl(
     paint_highlight(ui, hl, id, rect, t);
 }
 
-/// Whether a choice row of this width must stack its
-/// segmented track under the label: the side-by-side split
-/// floors the label column at 120 next to a 216 reserve,
-/// and below 336 the two no longer fit without the track
-/// painting over the label text.
-fn choice_row_stacks(width: f32) -> bool {
-    width < 336.0
-}
-
-/// A choice row: the label column on the left, the canonical
-/// segmented toggle on the shared right edge. Returns the
-/// clicked segment's index and the row's rect (for the search
-/// highlight), so a choice inside a card reads as a settings
-/// row instead of a control floating in an empty card.
-pub(super) fn choice_row(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    title: &str,
-    desc: &str,
-    id: &str,
-    options: &[&str],
-    selected: usize,
-) -> (Option<usize>, egui::Rect) {
-    let width = ui.available_width();
-    let label_w = (width - 216.0).max(120.0);
-    // Side by side only while the label column keeps its
-    // floored width next to the track's reserve: below that
-    // the track would paint over the label text, so it
-    // stacks under the label instead, right-aligned.
-    let stacked = choice_row_stacks(width);
-    let label_h = row_height(ui, title, desc, if stacked { width } else { label_w });
-    let track_h =
-        ui.ctx().fonts_mut(|f| f.row_height(&egui::FontId::proportional(crate::theme::TEXT_LABEL)))
-            + 14.0;
-    let height = if stacked { label_h + SP_2 + track_h } else { label_h.max(48.0) };
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    let (label_rect, seg_rect) = if stacked {
-        (
-            egui::Rect::from_min_max(rect.min, Pos2::new(rect.right(), rect.top() + label_h)),
-            egui::Rect::from_min_max(Pos2::new(rect.left(), rect.top() + label_h + SP_2), rect.max),
-        )
-    } else {
-        (
-            egui::Rect::from_min_max(rect.min, Pos2::new(rect.left() + label_w, rect.bottom())),
-            egui::Rect::from_min_max(Pos2::new(rect.right() - 216.0, rect.top()), rect.max),
-        )
-    };
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .max_rect(label_rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        |ui| {
-            label_column(ui, t, title, desc);
-        },
-    );
-    let clicked = ui
-        .scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(seg_rect)
-                .layout(egui::Layout::right_to_left(egui::Align::Center)),
-            |ui| segmented(ui, t, id, options, selected),
-        )
-        .inner;
-    (clicked, rect)
-}
-
 pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
     match title {
         // Every page the settings shell can render: the
-        // panel rows' destinations, plus Appearance and
-        // About, which stay reachable through settings
-        // search (grouped under Chats and Help there).
-        "Settings" => vec![
-            "Account",
-            "Appearance",
-            "Chats",
-            "Notifications",
-            "Privacy & Security",
-            "Shortcuts",
-            "Help",
-            "About",
-        ],
+        // panel rows' destinations, plus About, which
+        // stays reachable through the shell's own dispatch
+        // (it has no panel row and no search grouping). The
+        // shortcut entries are not a page: their tab names
+        // the dialog a search jump opens, so it is not
+        // listed here.
+        "Settings" => {
+            vec!["Chats", "Notifications", "Privacy & Security", "Help", "About"]
+        }
         _ => vec![],
     }
 }
@@ -1451,10 +1303,67 @@ mod tests {
     use super::*;
     use crate::state::Args;
 
-    /// The switch row's painted label column is the floored
-    /// width its height is budgeted for: at a 232 px row the
-    /// unfloored reserve would leave a 24 px sliver, and at
-    /// a wide row the reserve rules unchanged.
+    #[test]
+    fn nav_and_switch_rows_keep_their_allocated_pitch() {
+        // RIF-247: consecutive nav_rows overlapped on the
+        // Help index (the project and WhatsApp rows shared
+        // 9 px) because the invisible label scope re-advanced
+        // the page cursor to the label block's bottom, which
+        // is shorter than the row. A row must consume its
+        // full allocated height plus the theme's item spacing,
+        // so the next row starts exactly one row height and
+        // one divider below: no overlap, no compressed pitch.
+        // The same shape (allocate, then a scope shorter
+        // than the row) lived in switch_row_hl too, so both
+        // are pinned here. choice_row had the same shape
+        // but is gone: RIF-132 deleted it as dead code
+        // (zero callers) before this merge, so no pin for it.
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let t = core::theme::Tokens::dark();
+        let mut steps: Vec<f32> = Vec::new();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.allocate_ui_with_layout(
+                    egui::Vec2::new(720.0, 600.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        let gap = ui.spacing().item_spacing.y;
+                        let mut hl = None;
+                        let y0 = ui.cursor().min.y;
+                        let h_about = row_height(ui, "About", "0.4.3", 512.0);
+                        nav_row(ui, &mut hl, "help.about", t, "About", "0.4.3");
+                        steps.push(ui.cursor().min.y - y0 - h_about - gap);
+                        divider(ui, t);
+                        let y1 = ui.cursor().min.y;
+                        let h_wa = row_height(ui, "WhatsApp help", "", 512.0);
+                        nav_row(ui, &mut hl, "help.whatsapp", t, "WhatsApp help", "");
+                        steps.push(ui.cursor().min.y - y1 - h_wa - gap);
+                        steps.push(y1 - (y0 + h_about + gap + SP_2));
+                        divider(ui, t);
+                        let y2 = ui.cursor().min.y;
+                        let h_sw = row_height(ui, "App lock", "Off", 512.0);
+                        let mut on = false;
+                        switch_row_hl(ui, &mut hl, "privacy.lock", t, "App lock", "Off", &mut on);
+                        steps.push(ui.cursor().min.y - y2 - h_sw - gap);
+                    },
+                );
+            });
+        });
+        out.textures_delta.clear();
+        // Every step is the cursor overshoot past the
+        // row's own advance: zero when the row consumes
+        // exactly its allocated height plus spacing (the
+        // divider step is zero when the divider is exactly
+        // SP_2 after the first row). On the old code the
+        // nav steps read about -11 and -18: the rows sat
+        // that far too high, and consecutive rects
+        // overlapped.
+        for (i, step) in steps.iter().enumerate() {
+            assert!(step.abs() < 0.5, "row step {i} overshoots by {step} px");
+        }
+    }
+
     #[test]
     fn switch_label_rect_uses_the_floored_label_width() {
         let narrow = egui::Rect::from_min_max(Pos2::new(44.0, 32.0), Pos2::new(276.0, 112.0));
@@ -1463,15 +1372,6 @@ mod tests {
         let wide = egui::Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(680.0, 80.0));
         let label_w = (wide.width() - 208.0).max(120.0);
         assert_eq!(switch_label_rect(wide, label_w).width(), 472.0);
-    }
-
-    #[test]
-    fn choice_row_stacks_below_the_side_by_side_fit() {
-        assert!(choice_row_stacks(232.0));
-        assert!(choice_row_stacks(335.0));
-        assert!(!choice_row_stacks(336.0));
-        assert!(!choice_row_stacks(550.0));
-        assert!(!choice_row_stacks(1440.0));
     }
 
     #[test]
@@ -1497,30 +1397,60 @@ mod tests {
 
     #[test]
     fn search_finds_the_theme_row_by_its_indonesian_name() {
-        // The Appearance page paints this row through the
-        // locale system (`appearance.theme` = "Tema" in the
-        // Indonesian catalog), so on an Indonesian system
-        // searching that painted name must find the row, the
-        // way the panel-row search already matches localized
-        // titles. On the unmodified base the haystack is the
-        // English title plus keywords only, so "tema" finds
-        // nothing.
-        assert!(result_ids("tema").contains(&("Appearance", "appearance.theme")));
+        // The Chats page paints this row through the locale
+        // system (`chats.theme` = "Tema" in the Indonesian
+        // catalog), so on an Indonesian system searching
+        // that painted name must find the row, the way the
+        // panel-row search already matches localized titles.
+        assert!(result_ids("tema").contains(&("Chats", "chats.theme")));
     }
 
     #[test]
-    fn search_finds_the_resync_action_by_its_indonesian_name() {
-        assert!(result_ids("sinkronkan").contains(&("Chats", "chats.resync_app_state")));
+    fn removed_appearance_page_and_resync_row_are_not_searchable() {
+        // The Appearance page is gone (the theme choice is
+        // the Chats page's row now) and the Chats page's
+        // Sync / Resync group went with its invented
+        // anatomy: no result names the removed page, and
+        // the resync queries surface nothing.
+        for query in ["font size", "motion", "sinkronkan", "resync app state"] {
+            assert!(
+                settings_search_results(query).iter().all(|(tab, _, _)| *tab != "Appearance"),
+                "the removed page surfaces for {query:?}"
+            );
+        }
+        assert!(settings_search_results("sinkronkan").is_empty());
+        assert!(settings_search_results("resync app state").is_empty());
+    }
+
+    #[test]
+    fn desktop_rows_live_on_the_about_page_not_notifications() {
+        // Keep in system tray and Start at login are desktop
+        // behaviour, not WhatsApp notifications: their rows
+        // left the Notifications page, so no result carries
+        // the old Notifications ids. Their home now is the
+        // About page's App group, and search finds them
+        // there under the About ids the page paints.
+        for query in ["system tray", "start at login", "autostart"] {
+            assert!(
+                !result_ids(query)
+                    .iter()
+                    .any(|(_, id)| *id == "notifications.tray" || *id == "notifications.autostart"),
+                "a removed desktop row surfaces for {query:?}"
+            );
+        }
+        assert!(result_ids("system tray").contains(&("About", "about.tray")));
+        assert!(result_ids("start at login").contains(&("About", "about.autostart")));
+        assert!(result_ids("autostart").contains(&("About", "about.autostart")));
     }
 
     #[test]
     fn search_matches_by_title_and_by_haystack_only_keywords() {
-        assert!(result_ids("theme").contains(&("Appearance", "appearance.theme")));
-        // "nord" is in no title; it only exists in the Theme
-        // row's keyword haystack.
-        assert!(result_ids("nord").contains(&("Appearance", "appearance.theme")));
+        assert!(result_ids("theme").contains(&("Chats", "chats.theme")));
+        // "wallpaper" is in no title; it only exists in the
+        // doodle row's keyword haystack.
+        assert!(result_ids("wallpaper").contains(&("Chats", "chats.doodle")));
         // Matching trims the query and ignores case.
-        assert!(result_ids("  NoRd ").contains(&("Appearance", "appearance.theme")));
+        assert!(result_ids("  WaLlPaPeR ").contains(&("Chats", "chats.doodle")));
     }
 
     #[test]
@@ -1566,6 +1496,74 @@ mod tests {
     }
 
     #[test]
+    fn removed_account_page_is_not_searchable() {
+        // The Account page was a dead end: a read-only name,
+        // phone and About read-back (all three live on the
+        // profile editor, where the name and About are
+        // editable) plus rows whose whole content was a
+        // "managed on your phone" note with no control behind
+        // them (security notifications, two-step verification,
+        // and the change number / request info / delete
+        // account rows the native-anatomy pass added in the
+        // same note form). The page, its panel row and its
+        // registry entries are gone; the queries that used
+        // to find them must not surface a dead result, and
+        // no result may name the removed tab.
+        for query in [
+            "security notifications",
+            "two-step verification",
+            "phone number",
+            "change number",
+            "request account info",
+            "delete account",
+        ] {
+            assert!(
+                settings_search_results(query).iter().all(|(tab, _, _)| *tab != "Account"),
+                "the removed page surfaces for {query:?}"
+            );
+        }
+        for id in [
+            "account.name",
+            "account.phone",
+            "account.about",
+            "account.security_notifications",
+            "account.two_step",
+            "account.change_number",
+            "account.request_info",
+            "account.delete_account",
+        ] {
+            assert!(
+                !SETTINGS_REGISTRY.iter().any(|e| e.id == id),
+                "the removed entry {id} is still registered"
+            );
+        }
+        assert!(!panel_items("Settings").contains(&"Account"));
+        assert!(!SETTINGS_PANEL_ROWS.iter().any(|r| r.id == "account"));
+    }
+
+    #[test]
+    fn open_setting_for_a_shortcut_opens_the_dialog() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = App::new(Args::parse(), &ctx);
+        app.session.live = None;
+        app.session.live_mode = false;
+        app.settings.settings_tab = "Chats";
+        // A shortcut has no page: the jump raises the
+        // shortcuts dialog (the surface that paints the
+        // row's highlight) and leaves the current page
+        // alone, instead of switching to a Shortcuts page
+        // that no longer exists.
+        app.open_setting("Shortcuts", "shortcut_mute", 3.0);
+        assert!(app.shell.shortcuts_open, "the jump opens the shortcuts dialog");
+        assert_eq!(app.settings.settings_tab, "Chats", "no page switch happens");
+        let hl = app.settings.settings_highlight.expect("the jump arms a highlight");
+        assert_eq!(hl.id, "shortcut_mute");
+        assert_eq!(hl.started, 3.0);
+        assert!(app.settings.settings_search.is_empty(), "the search field clears after a jump");
+    }
+
+    #[test]
     fn every_registry_entry_is_painted_by_a_page() {
         // The registry's contract (see SettingEntry): entries
         // exist only for rows the pages actually render, and
@@ -1573,12 +1571,11 @@ mod tests {
         // id the page paints. An entry no page paints is a
         // dead result: the jump switches the page and arms a
         // highlight nothing ever shows or consumes. The
-        // painted ids live in the page sources (the Shortcuts
-        // page paints the ids from the SHORTCUTS table, so
+        // painted ids live in the page sources (the shortcuts
+        // dialog paints the ids from the SHORTCUTS table, so
         // that file is part of the corpus).
         let corpus = concat!(
             include_str!("about.rs"),
-            include_str!("account.rs"),
             include_str!("appearance.rs"),
             include_str!("blocked.rs"),
             include_str!("chats.rs"),
@@ -1629,7 +1626,7 @@ mod tests {
 
     #[test]
     fn search_requires_every_token_to_match() {
-        assert!(result_ids("dark light").contains(&("Appearance", "appearance.theme")));
+        assert!(result_ids("dark light").contains(&("Chats", "chats.theme")));
         assert!(result_ids("dark zzznomatch").is_empty());
         assert!(result_ids("zzznomatch").is_empty());
         assert!(result_ids("").is_empty());
@@ -1665,11 +1662,11 @@ mod tests {
         app.session.live = None;
         app.session.live_mode = false;
         app.settings.settings_search = "gelap".to_owned();
-        app.open_setting("Appearance", "appearance.theme", 2.5);
-        assert_eq!(app.settings.settings_tab, "Appearance");
+        app.open_setting("Chats", "chats.theme", 2.5);
+        assert_eq!(app.settings.settings_tab, "Chats");
         assert!(app.shell.settings_page_open);
         let hl = app.settings.settings_highlight.expect("the jump arms a highlight");
-        assert_eq!(hl.id, "appearance.theme");
+        assert_eq!(hl.id, "chats.theme");
         assert_eq!(hl.started, 2.5);
         assert!(hl.scroll);
         assert!(app.settings.settings_search.is_empty(), "the search field clears after a jump");
@@ -1697,34 +1694,33 @@ mod tests {
     #[test]
     fn panel_rows_carry_the_native_order_and_real_destinations() {
         // The native panel's rows, in its order: Profile
-        // opens the profile editor (no page tab), Account
-        // lands on its own Account page, Privacy on the
-        // Privacy & Security page, Chats, Notifications and
-        // Keyboard shortcuts on their pages, and Help and
-        // feedback on the Help page. No two rows share a
-        // tab, so a selected state names exactly one row.
+        // opens the profile editor and Keyboard shortcuts
+        // opens the shortcuts dialog (neither is a page, so
+        // neither carries a tab), Privacy lands on the
+        // Privacy & Security page, then Chats, Notifications
+        // and Help and feedback on their pages. There is no
+        // Account row: the page it opened was a read-only
+        // dead end (see removed_account_page_is_not_searchable).
+        // No two rows share a tab, so a selected state names
+        // exactly one row.
         let ids: Vec<&str> = SETTINGS_PANEL_ROWS.iter().map(|r| r.id).collect();
-        assert_eq!(
-            ids,
-            ["profile", "account", "privacy", "chats", "notifications", "shortcuts", "help"]
-        );
+        assert_eq!(ids, ["profile", "privacy", "chats", "notifications", "shortcuts", "help"]);
         let tabs: Vec<Option<&str>> = SETTINGS_PANEL_ROWS.iter().map(|r| r.tab).collect();
         assert_eq!(
             tabs,
             [
                 None,
-                Some("Account"),
                 Some("Privacy & Security"),
                 Some("Chats"),
                 Some("Notifications"),
-                Some("Shortcuts"),
+                None,
                 Some("Help"),
             ]
         );
         let mut distinct: Vec<&str> = tabs.iter().flatten().copied().collect();
         distinct.sort_unstable();
         distinct.dedup();
-        assert_eq!(distinct.len(), 6, "each destination tab is carried by exactly one row");
+        assert_eq!(distinct.len(), 4, "each destination tab is carried by exactly one row");
         // Every destination is a page the settings shell can
         // actually render.
         for row in SETTINGS_PANEL_ROWS {
@@ -1748,7 +1744,10 @@ mod tests {
         assert_eq!(ids("profile"), ["profile"]);
         // By subtitle only: "blocked" appears in no title.
         assert_eq!(ids("blocked"), ["privacy"]);
-        assert_eq!(ids("wallpaper"), ["chats"]);
+        // The Chats subtitle no longer promises wallpaper:
+        // the native Chat page carries no wallpaper row, so
+        // the subtitle names what the page really holds.
+        assert!(ids("wallpaper").is_empty());
         // Every token must match, and matching ignores case.
         assert_eq!(ids("Help Center"), ["help"]);
         assert!(ids("profile zzznomatch").is_empty());
@@ -1756,19 +1755,23 @@ mod tests {
 
     #[test]
     fn search_groups_pages_under_the_native_panel_rows() {
-        // The search grouping is the panel taxonomy, not
-        // the old full-screen categories: each renderable
-        // page folds under exactly one panel row, with the
-        // two row-less pages under the rows whose native
-        // destinations carry their content.
-        for tab in panel_items("Settings") {
-            assert!(panel_row_for_tab(tab).is_some(), "{tab} groups under no panel row");
+        // The search grouping is the panel taxonomy itself:
+        // a page groups under its own panel row and nowhere
+        // else. Pages with no panel row (About) group under
+        // nothing instead of being folded under an invented
+        // mapping, and there is no Appearance page at all.
+        for row in SETTINGS_PANEL_ROWS {
+            if let Some(tab) = row.tab {
+                assert_eq!(panel_row_for_tab(tab).map(|r| r.id), Some(row.id));
+            }
         }
-        assert_eq!(panel_row_for_tab("Account").map(|r| r.id), Some("account"));
+        assert_eq!(panel_row_for_tab("Shortcuts").map(|r| r.id), Some("shortcuts"));
+        assert!(panel_row_for_tab("Account").is_none(), "the removed page groups nowhere");
         assert_eq!(panel_row_for_tab("Privacy & Security").map(|r| r.id), Some("privacy"));
-        assert_eq!(panel_row_for_tab("Appearance").map(|r| r.id), Some("chats"));
-        assert_eq!(panel_row_for_tab("About").map(|r| r.id), Some("help"));
         assert_eq!(panel_row_for_tab("Help").map(|r| r.id), Some("help"));
+        assert!(panel_row_for_tab("About").is_none(), "About folds under no panel row");
+        assert!(panel_row_for_tab("Appearance").is_none(), "the removed page groups nowhere");
+        assert!(!panel_items("Settings").contains(&"Appearance"));
     }
 
     #[test]

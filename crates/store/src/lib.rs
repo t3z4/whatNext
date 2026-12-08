@@ -250,6 +250,12 @@ pub const FLAG_VIEW_ONCE_OPENED: i64 = 32;
 /// the star and pin flags.
 pub const FLAG_KEPT: i64 = 64;
 
+/// Message flag: this incoming voice note has been played.
+/// Once played it stays played, so the state is persisted
+/// with the message like the view-once opened flag, instead
+/// of living only in the playback session.
+pub const FLAG_PLAYED: i64 = 128;
+
 /// The rich payload of one message, stored as JSON in the
 /// `messages.data` column (schema v2). Absence (NULL) means a plain
 /// text message with no extras.
@@ -272,6 +278,12 @@ struct MessageData {
     quoted_sender: Option<String>,
     #[serde(default)]
     quoted_body: Option<String>,
+    /// The quoted message's protocol ID, archived so the
+    /// quote block's jump target survives a restart like the
+    /// excerpt does. Rows written before this field existed
+    /// read back as None.
+    #[serde(default)]
+    quoted_id: Option<String>,
     #[serde(default)]
     link_preview: Option<backend::LivePreview>,
     #[serde(default)]
@@ -1490,6 +1502,26 @@ mod tests {
         assert_eq!(msgs[0].0.body, "edited");
     }
 
+    /// The quoted message's protocol ID archives with the
+    /// message, so the quote block's jump target survives a
+    /// restart; a message that quotes nothing archives none.
+    #[test]
+    fn quoted_id_round_trips() {
+        let store = Store::open_in_memory().unwrap();
+        let mut quoted = scripted_messages()[0].clone();
+        quoted.quoted_sender = Some("Sarah Miller".to_owned());
+        quoted.quoted_body = Some("original context".to_owned());
+        quoted.quoted_id = Some("wamid-original".to_owned());
+        store.upsert_message(&quoted, 0).unwrap();
+        let plain = scripted_messages()[1].clone();
+        store.upsert_message(&plain, 0).unwrap();
+        let rows = store.messages(&quoted.chat_jid).unwrap();
+        let loaded = &rows.iter().find(|(m, _)| m.id == quoted.id).unwrap().0;
+        assert_eq!(loaded.quoted_id.as_deref(), Some("wamid-original"));
+        let loaded_plain = &rows.iter().find(|(m, _)| m.id == plain.id).unwrap().0;
+        assert_eq!(loaded_plain.quoted_id, None);
+    }
+
     #[test]
     fn set_message_flags_preserves_the_row() {
         let store = Store::open_in_memory().unwrap();
@@ -1941,6 +1973,37 @@ mod tests {
         assert_eq!(rows[0].0.body, msg.body);
     }
 
+    /// A video's poster reference and wire dimensions round-trip
+    /// with the message, a fetched poster lands in the thumbnail
+    /// slot, and the view-once spend drops the poster reference
+    /// with the rest of the video's fetchable material.
+    #[test]
+    fn poster_ref_dimensions_and_fetched_poster_round_trip() {
+        let store = Store::open_in_memory().unwrap();
+        let mut msg = scripted_messages()[0].clone();
+        msg.video_ref = Some(video_reference());
+        msg.poster_ref = Some(poster_reference());
+        msg.video_width = Some(1280);
+        msg.video_height = Some(720);
+        store.upsert_message(&msg, 0).unwrap();
+        let rows = store.messages(&msg.chat_jid).unwrap();
+        assert_eq!(rows[0].0.poster_ref, Some(poster_reference()));
+        assert_eq!(rows[0].0.video_width, Some(1280));
+        assert_eq!(rows[0].0.video_height, Some(720));
+        assert_eq!(rows[0].0.video_thumbnail, None);
+        // A fetched poster becomes the archived thumbnail.
+        store.set_video_thumbnail(&msg.chat_jid, &msg.id, &video_thumbnail()).unwrap();
+        let rows = store.messages(&msg.chat_jid).unwrap();
+        assert_eq!(rows[0].0.video_thumbnail, Some(video_thumbnail()));
+        // Storing a thumbnail for a missing row is a quiet no-op.
+        store.set_video_thumbnail(&msg.chat_jid, "no-such-id", &video_thumbnail()).unwrap();
+        // The spend drops the poster reference too.
+        store.clear_video_ref(&msg.chat_jid, &msg.id).unwrap();
+        let rows = store.messages(&msg.chat_jid).unwrap();
+        assert_eq!(rows[0].0.poster_ref, None);
+        assert_eq!(rows[0].0.video_thumbnail, None);
+    }
+
     /// A message row whose rich payload no longer decodes:
     /// the bulk read skips exactly that row and reports it,
     /// and a targeted rewrite fails loudly instead of
@@ -1991,37 +2054,6 @@ mod tests {
         }
     }
 
-    /// A video's poster reference and wire dimensions round-trip
-    /// with the message, a fetched poster lands in the thumbnail
-    /// slot, and the view-once spend drops the poster reference
-    /// with the rest of the video's fetchable material.
-    #[test]
-    fn poster_ref_dimensions_and_fetched_poster_round_trip() {
-        let store = Store::open_in_memory().unwrap();
-        let mut msg = scripted_messages()[0].clone();
-        msg.video_ref = Some(video_reference());
-        msg.poster_ref = Some(poster_reference());
-        msg.video_width = Some(1280);
-        msg.video_height = Some(720);
-        store.upsert_message(&msg, 0).unwrap();
-        let rows = store.messages(&msg.chat_jid).unwrap();
-        assert_eq!(rows[0].0.poster_ref, Some(poster_reference()));
-        assert_eq!(rows[0].0.video_width, Some(1280));
-        assert_eq!(rows[0].0.video_height, Some(720));
-        assert_eq!(rows[0].0.video_thumbnail, None);
-        // A fetched poster becomes the archived thumbnail.
-        store.set_video_thumbnail(&msg.chat_jid, &msg.id, &video_thumbnail()).unwrap();
-        let rows = store.messages(&msg.chat_jid).unwrap();
-        assert_eq!(rows[0].0.video_thumbnail, Some(video_thumbnail()));
-        // Storing a thumbnail for a missing row is a quiet no-op.
-        store.set_video_thumbnail(&msg.chat_jid, "no-such-id", &video_thumbnail()).unwrap();
-        // The spend drops the poster reference too.
-        store.clear_video_ref(&msg.chat_jid, &msg.id).unwrap();
-        let rows = store.messages(&msg.chat_jid).unwrap();
-        assert_eq!(rows[0].0.poster_ref, None);
-        assert_eq!(rows[0].0.video_thumbnail, None);
-    }
-
     /// Clearing a photo reference (the view-once spend) removes
     /// exactly the reference: the row, its body and its kind all
     /// survive, and clearing a row that has none (or does not
@@ -2063,6 +2095,28 @@ mod tests {
         assert!(store.set_message_flags(&msg.chat_jid, &msg.id, FLAG_STARRED).unwrap());
         let rows = store.messages(&msg.chat_jid).unwrap();
         assert_eq!(rows[0].1 & FLAG_VIEW_ONCE_OPENED, 0);
+        assert_eq!(rows[0].1, FLAG_STARRED);
+    }
+
+    /// The played state of a voice note persists with the
+    /// message's flags, the same round trip as the view-once
+    /// opened bit: it comes back on reload, so a restart never
+    /// presents a played note as unplayed again.
+    #[test]
+    fn played_flag_survives_a_round_trip() {
+        let store = Store::open_in_memory().unwrap();
+        let msg = scripted_messages()[0].clone();
+        store.upsert_message(&msg, 0).unwrap();
+        assert!(store
+            .set_message_flags(&msg.chat_jid, &msg.id, FLAG_STARRED | FLAG_PLAYED)
+            .unwrap());
+        let rows = store.messages(&msg.chat_jid).unwrap();
+        let flags = rows[0].1;
+        assert_ne!(flags & FLAG_PLAYED, 0, "the played bit is stored");
+        assert_ne!(flags & FLAG_STARRED, 0, "the other bits are untouched");
+        assert!(store.set_message_flags(&msg.chat_jid, &msg.id, FLAG_STARRED).unwrap());
+        let rows = store.messages(&msg.chat_jid).unwrap();
+        assert_eq!(rows[0].1 & FLAG_PLAYED, 0);
         assert_eq!(rows[0].1, FLAG_STARRED);
     }
 

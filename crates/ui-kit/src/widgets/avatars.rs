@@ -529,7 +529,9 @@ pub fn center_crop_uv_for(source: Vec2, target: Vec2) -> egui::Rect {
 fn texture_size(ui: &egui::Ui, tex: egui::TextureId) -> Option<Vec2> {
     let manager = ui.ctx().tex_manager();
     let manager = manager.read();
-    manager.meta(tex).map(|meta| Vec2::new(meta.size[0] as f32, meta.size[1] as f32))
+    manager
+        .meta(tex)
+        .map(|meta| Vec2::new(meta.size[0] as f32, meta.size[1] as f32))
 }
 
 /// The community group row's composite avatar, the native

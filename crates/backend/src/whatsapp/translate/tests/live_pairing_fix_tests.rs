@@ -2182,3 +2182,82 @@ fn absorbed_books_keep_the_resolution_order() {
     assert_eq!(session.sender_label("6281234567890@s.whatsapp.net", ""), "Saved Sarah");
     assert_eq!(session.author_label("123456789012345@lid"), "Saved Sarah");
 }
+
+/// The status conversation in a history sync payload is
+/// the link-time status feed: each carried post becomes a
+/// StatusReceived event (never a chat, never an archived
+/// message), and bookkeeping payloads riding the same
+/// conversation (a sender-key distribution record) are
+/// dropped, not rendered as posts. This is the path the
+/// status detection audit verified end to end; the test
+/// locks it against regression.
+#[test]
+fn history_sync_status_conversation_becomes_status_events() {
+    let author = "6281234567890@s.whatsapp.net";
+    let mut text = wa::Message::default();
+    text.conversation = Some("hello from history".to_owned());
+    let mut post_key = wa::MessageKey::default();
+    post_key.id = Some("status-1".to_owned());
+    post_key.from_me = Some(false);
+    post_key.remote_jid = Some("status@broadcast".to_owned());
+    post_key.participant = Some(author.to_owned());
+    let mut post = wa::WebMessageInfo::default();
+    post.key = MessageField::some(post_key);
+    post.message = MessageField::some(text);
+    post.message_timestamp = Some(1_700_000_000);
+    post.push_name = Some("Sarah".to_owned());
+
+    let mut skdm = wa::Message::default();
+    skdm.sender_key_distribution_message =
+        MessageField::some(wa::message::SenderKeyDistributionMessage::default());
+    let mut skdm_key = wa::MessageKey::default();
+    skdm_key.id = Some("status-skdm".to_owned());
+    skdm_key.from_me = Some(false);
+    skdm_key.remote_jid = Some("status@broadcast".to_owned());
+    skdm_key.participant = Some(author.to_owned());
+    let mut bookkeeping = wa::WebMessageInfo::default();
+    bookkeeping.key = MessageField::some(skdm_key);
+    bookkeeping.message = MessageField::some(skdm);
+    bookkeeping.message_timestamp = Some(1_700_000_100);
+
+    let mut conv = wa::Conversation::default();
+    conv.id = "status@broadcast".to_owned();
+    conv.messages = vec![
+        {
+            let mut e = wa::HistorySyncMsg::default();
+            e.message = MessageField::some(post);
+            e
+        },
+        {
+            let mut e = wa::HistorySyncMsg::default();
+            e.message = MessageField::some(bookkeeping);
+            e
+        },
+    ];
+    let mut sync = wa::HistorySync::default();
+    sync.conversations = vec![conv];
+
+    let (tx, rx) = std::sync::mpsc::sync_channel(16);
+    let sink = EventSink { tx, wake: std::sync::Arc::new(|| {}) };
+    translate_history_sync(&sync, &sink, &mut super::IdentityBook::default());
+    let events: Vec<BackendEvent> = rx.try_iter().collect();
+
+    let statuses: Vec<&crate::LiveStatus> = events
+        .iter()
+        .filter_map(|e| match e {
+            BackendEvent::StatusReceived { status } => Some(status.as_ref()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(statuses.len(), 1, "exactly the one real post is delivered: {events:?}");
+    assert_eq!(statuses[0].id, "status-1");
+    assert_eq!(statuses[0].author_jid, author);
+    assert_eq!(statuses[0].author_name.as_deref(), Some("Sarah"));
+    assert_eq!(statuses[0].body, "hello from history");
+    assert_eq!(statuses[0].timestamp, 1_700_000_000);
+    assert!(!statuses[0].from_me);
+    assert!(
+        events.iter().all(|e| !matches!(e, BackendEvent::ChatUpsert(_) | BackendEvent::MessageUpsert(_))),
+        "the status conversation files no chat and archives no message: {events:?}"
+    );
+}

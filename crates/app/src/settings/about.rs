@@ -396,7 +396,8 @@ impl App {
             );
             if tray_residence != self.services.tray_residence {
                 self.apply_tray_residence(tray_residence);
-            }        });
+            }
+        });
         self.updates_section(ui, t);
         group_label(ui, t, &crate::i18n::t("about_page.people"));
         settings_card(ui, t, |ui| {

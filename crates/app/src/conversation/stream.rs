@@ -30,7 +30,8 @@ impl App {
         // over the fill and under the messages, fixed while they
         // scroll, in the resolved scheme's variant.
         if self.settings.chat_doodle {
-            let dark = self.shell.theme_choice.resolve(true) == core::theme::ThemeId::Dark;
+            let dark =
+                self.shell.theme_choice.resolve(true) == core::theme::ThemeId::Dark;
             crate::doodle::paint(ui.painter(), full_rect, dark);
         }
         let col_margin = side_margin(full_rect.width());
@@ -112,6 +113,27 @@ impl App {
                 if !self.conversation.conversation.iter().any(|m| m.id == target) {
                     self.page_chat_fully(chat.id);
                 }
+            }
+        }
+        // A quoted photo or video outside the retained
+        // window (1b): the quote block's thumbnail resolves
+        // from the conversation like the quote jump does, so
+        // a target the window does not hold would paint
+        // text-only even though the archive holds it. Page
+        // the chat's whole archive in first, the same remedy
+        // the locate above uses; `page_chat_fully` latches
+        // once the archive is exhausted, so a target the
+        // archive does not hold either costs one latched
+        // check per frame and the block stays text-only for
+        // that quote alone (see the FEATURE-MATRIX row).
+        if self.session.live_mode {
+            let quote_target_missing = self
+                .conversation
+                .conversation
+                .iter()
+                .any(|m| quote_target_missing(&self.conversation.conversation, m));
+            if quote_target_missing {
+                self.page_chat_fully(chat.id);
             }
         }
         let locate_pending = self.conversation.scroll_to_message.is_some();
@@ -282,10 +304,19 @@ impl App {
                 } = prepass;
                 // The identity key of one message's sender,
                 // resolved per message in the loop below.
-                let key_of = |m: &Message| sender_key(live_now, &self.session.sender_jids, m);
+                // Owned snapshot: the GIF pump inside the
+                // loop below starts fetches and players
+                // through &mut self, which a closure borrowing
+                // the live map would forbid.
+                let sender_jids_owned = self.session.sender_jids.clone();
+                let key_of = |m: &Message| sender_key(live_now, &sender_jids_owned, m);
+                // Owned id list for the same reason as the
+                // sender key snapshot above: the closure must
+                // not borrow self across the loop's &mut calls.
+                let convo_ids: Vec<u64> =
+                    self.conversation.conversation.iter().map(|m| m.id).collect();
                 let divider_before = |i: usize| {
-                    divider
-                        .is_some_and(|d| d.first_unread_id == self.conversation.conversation[i].id)
+                    divider.is_some_and(|d| d.first_unread_id == convo_ids[i])
                 };
                 // Sender grouping (WhatsApp's rhythm):
                 // consecutive messages from the same sender
@@ -477,6 +508,93 @@ impl App {
                         core::model::MessageKind::Notice(core::model::NoticeKind::Encryption)
                     )
                 });
+                // A GIF animates in place in the stream. The
+                // pump lives in this pre-pass, before the render
+                // loop, because the loop holds a reference into
+                // the conversation that forbids the &mut self
+                // player calls. The shared player can animate
+                // one GIF at a time (the same player the viewer
+                // uses); the first visible GIF owns it, the rest
+                // keep their posters. The viewer path is
+                // untouched: opening the viewer takes the player
+                // over.
+                let mut gif_frame: Option<egui::TextureId> = None;
+                let mut gif_frame_msg: Option<u64> = None;
+                if self.media.viewing_photo.is_none() {
+                    let gif_candidates: Vec<(usize, u64, u32)> = self
+                        .conversation
+                        .conversation
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, m)| match m.kind {
+                            core::model::MessageKind::Video { view_once: false, secs, .. }
+                                if self
+                                    .session
+                                    .live
+                                    .as_ref()
+                                    .is_some_and(|ls| ls.gif_videos.contains(&m.id)) =>
+                            {
+                                Some((i, m.id, secs))
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    for (i, id, secs) in gif_candidates {
+                        if !in_window(iter_of_msg[i]) {
+                            continue;
+                        }
+                        match self.video_play_route(id) {
+                            crate::media::VideoPlayRoute::Idle => {
+                                self.ensure_video_fetch(id, false);
+                            }
+                            crate::media::VideoPlayRoute::Ready => {
+                                self.start_video_player(id, secs);
+                            }
+                            _ => {}
+                        }
+                        let is_current =
+                            self.media.video_player.as_ref().is_some_and(|pl| pl.key == id);
+                        if !is_current {
+                            continue;
+                        }
+                        if let Some(player) = self.media.video_player.as_mut() {
+                            player.pump();
+                            if player.ended && self.settings.animated_autoplay {
+                                player.play();
+                            }
+                            if let Some(frame) = &player.current {
+                                let key = (id, frame.pts.to_bits());
+                                if self.media.video_frame_key != Some(key) {
+                                    let image = egui::ColorImage::from_rgba_unmultiplied(
+                                        [frame.width as usize, frame.height as usize],
+                                        &frame.rgba,
+                                    );
+                                    match &mut self.media.video_frame {
+                                        Some(handle) => {
+                                            handle.set(image, egui::TextureOptions::LINEAR)
+                                        }
+                                        None => {
+                                            self.media.video_frame = Some(ui.ctx().load_texture(
+                                                "gif-frame",
+                                                image,
+                                                egui::TextureOptions::LINEAR,
+                                            ));
+                                        }
+                                    }
+                                    self.media.video_frame_key = Some(key);
+                                }
+                            }
+                            if player.is_playing() {
+                                ui.ctx().request_repaint_after(
+                                    std::time::Duration::from_millis(33),
+                                );
+                            }
+                        }
+                        gif_frame = self.media.video_frame.as_ref().map(|h| h.id());
+                        gif_frame_msg = Some(id);
+                        break;
+                    }
+                }
                 // A manual index (not an iterator) so an album run
                 // can consume its whole run of messages in one step.
                 let mut idx = 0;
@@ -908,6 +1026,72 @@ impl App {
                     } else {
                         None
                     };
+                    // The quote block's media thumbnail: the
+                    // quoted message, resolved from this
+                    // conversation like the quote jump resolves
+                    // it, when it is a photo or a video. Its
+                    // texture is the one its own tile paints
+                    // (the decoded bytes, the wire thumb, the
+                    // video poster, the demo photo), read
+                    // through the same helpers.
+                    let quoted_target = if msg.quoted_body.is_some() {
+                        quoted_media_message(&self.conversation.conversation, msg)
+                            .map(|target| (target.id, target.kind.clone()))
+                    } else {
+                        None
+                    };
+                    let quoted_media = quoted_target.is_some();
+                    let quoted_video = matches!(
+                        quoted_target.as_ref().map(|(_, kind)| kind),
+                        Some(core::model::MessageKind::Video { .. })
+                    );
+                    let mut quoted_thumb = None;
+                    let mut quoted_thumb_size = None;
+                    if let Some((target_id, kind)) = &quoted_target {
+                        match kind {
+                            core::model::MessageKind::Image { .. } => {
+                                if let Some(handle) = self.media.textures.get(target_id) {
+                                    quoted_thumb = Some(handle.id());
+                                    quoted_thumb_size = Some(handle.size_vec2());
+                                }
+                                if quoted_thumb.is_none()
+                                    && self.photo_tile(*target_id) == crate::media::PhotoTile::Demo
+                                {
+                                    if let Some(handle) = &self.media.photo_texture {
+                                        quoted_thumb = Some(handle.id());
+                                        quoted_thumb_size = Some(handle.size_vec2());
+                                    }
+                                }
+                                if quoted_thumb.is_none() {
+                                    if let Some((id, aspect)) = Self::photo_thumb_texture(
+                                        &mut self.media,
+                                        self.session.live.as_ref(),
+                                        ui.ctx(),
+                                        *target_id,
+                                    ) {
+                                        quoted_thumb = Some(id);
+                                        // Only the ratio reaches
+                                        // the cover-crop window, so
+                                        // the aspect stands in for
+                                        // the size here.
+                                        quoted_thumb_size = Some(Vec2::new(aspect, 1.0));
+                                    }
+                                }
+                            }
+                            core::model::MessageKind::Video { .. } => {
+                                if let Some((id, aspect)) = Self::video_thumb_texture(
+                                    &mut self.media,
+                                    self.session.live.as_ref(),
+                                    ui.ctx(),
+                                    *target_id,
+                                ) {
+                                    quoted_thumb = Some(id);
+                                    quoted_thumb_size = Some(Vec2::new(aspect, 1.0));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                     // The media extras for this message: the
                     // sticker's animation state, the embedded
                     // thumbnails of a location, a document and a
@@ -992,6 +1176,71 @@ impl App {
                     } else {
                         None
                     };
+                    let poll_voters: Vec<(String, Vec<usize>)> = {
+                        // The voter list is every ballot, mine
+                        // included: other voters arrive in the
+                        // session's ballot table, while my own
+                        // ballot lives only in the poll's
+                        // my_votes, so my row is built from
+                        // my_votes and my own identity, resolved
+                        // through the same name lookup as the
+                        // other rows. A ballot table that
+                        // already carries my JID (a vote echoed
+                        // back under it) is not listed twice.
+                        let resolve = |jid: &str| -> String {
+                            self.session
+                                .live
+                                .as_ref()
+                                .and_then(|s| s.names.get(jid).cloned())
+                                .unwrap_or_else(|| {
+                                    let user = jid.split('@').next().unwrap_or(jid);
+                                    if jid.ends_with("@s.whatsapp.net") {
+                                        format!("+{user}")
+                                    } else {
+                                        user.to_owned()
+                                    }
+                                })
+                        };
+                        let raw_ballots: Vec<(String, Vec<usize>)> = self
+                            .session
+                            .live
+                            .as_ref()
+                            .and_then(|s| s.poll_ballots.get(&msg.id))
+                            .cloned()
+                            .unwrap_or_default();
+                        let own_jids = self.own_jids();
+                        let mut voters: Vec<(String, Vec<usize>)> = raw_ballots
+                            .iter()
+                            .map(|(jid, picks)| (resolve(jid), picks.clone()))
+                            .collect();
+                        if let core::model::MessageKind::Poll { my_votes, .. } = &msg.kind {
+                            if !my_votes.is_empty()
+                                && !raw_ballots.iter().any(|(jid, _)| own_jids.contains(jid))
+                            {
+                                let own_label = own_jids
+                                    .first()
+                                    .and_then(|jid| {
+                                        self.session
+                                            .live
+                                            .as_ref()
+                                            .and_then(|s| s.names.get(jid).cloned())
+                                    })
+                                    .filter(|label| !label.is_empty())
+                                    .unwrap_or_else(|| {
+                                        let name = self.own_display_name();
+                                        if !name.is_empty() {
+                                            name
+                                        } else if let Some(jid) = own_jids.first() {
+                                            resolve(jid)
+                                        } else {
+                                            "You".to_owned()
+                                        }
+                                    });
+                                voters.push((own_label, my_votes.clone()));
+                            }
+                        }
+                        voters
+                    };
                     let media = MediaCtx {
                         photo: if photo_tile == crate::media::PhotoTile::Demo {
                             self.media.photo_texture.as_ref().map(egui::TextureHandle::id)
@@ -1020,6 +1269,7 @@ impl App {
                             _ => None,
                         },
                         voice_fetch: self.media.voice_fetch.get(&msg.id).copied(),
+                        voice_played: self.media.played_voice.contains(&msg.id),
                         view_once_opened: self.media.opened_view_once.contains(&msg.id),
                         // Live view-once content is not served
                         // to linked devices: the bubble becomes
@@ -1038,6 +1288,9 @@ impl App {
                             .live
                             .as_ref()
                             .is_some_and(|s| s.gif_videos.contains(&msg.id)),
+                        gif_frame: if gif_frame_msg == Some(msg.id) { gif_frame } else { None },
+                        poll_voters,
+                        poll_votes_open: self.conversation.poll_votes_open.contains(&msg.id),
                         location_thumb: location_thumb_pair.map(|(id, _)| id),
                         document_thumb: document_thumb_pair.map(|(id, _)| id),
                         preview_thumb: preview_thumb_pair.map(|(id, _)| id),
@@ -1065,6 +1318,10 @@ impl App {
                             let key = key_by_name.get(name).map(String::as_str).unwrap_or(name);
                             sender_colors.get(key).copied()
                         }),
+                        quoted_media,
+                        quoted_thumb,
+                        quoted_thumb_size,
+                        quoted_video,
                     };
                     // No entrance: a new arrival paints at
                     // rest on the frame it lands (RIF-154);
@@ -1417,6 +1674,61 @@ impl App {
                 BubbleAction::ContextMenu(id) => {
                     self.conversation.bubble_menu = Some(id);
                 }
+                BubbleAction::FailedDisc(id) => {
+                    // The failed-send disc's click: park the
+                    // Resend/Delete menu in place (RIF-100).
+                    self.conversation.failed_menu = Some(id);
+                }
+                BubbleAction::ContactMessage(name, phone) => {
+                    // The contact card's Message row: a chat
+                    // with the person, through the same number
+                    // lookup the new-chat flow uses (an existing
+                    // roster chat is selected by the resolution).
+                    // The new-chat panel opens first, as the
+                    // visible surface for the lookup: its
+                    // checking, not-found and error states land
+                    // in the panel, so a number that is not on
+                    // WhatsApp or a failed lookup is never a
+                    // silent dead click, in demo mode either.
+                    self.panels.new_chat.open = true;
+                    self.panels.new_chat.step = crate::state::NewChatStep::Picker;
+                    self.panels.new_chat.phone = phone.clone();
+                    if self.session.live_mode {
+                        self.start_new_chat_lookup();
+                    } else if let Some(chat) =
+                        self.chatlist.chats.iter().find(|c| c.title == name).map(|c| c.id)
+                    {
+                        self.close_new_chat();
+                        self.select_chat_now(chat);
+                    } else {
+                        self.panels.new_chat.not_found = Some(phone);
+                    }
+                }
+                BubbleAction::ContactAdd(name, phone) => {
+                    // The Add to contacts row: the prefilled
+                    // new-contact form opens, and nothing is
+                    // saved until the form's own Save action
+                    // runs, the native flow. The form is the
+                    // visible surface for the save outcome too.
+                    self.panels.new_chat.open = true;
+                    self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
+                    self.panels.new_chat.first_name = name;
+                    self.panels.new_chat.last_name = String::new();
+                    self.panels.new_chat.phone = phone;
+                    // The form's country and national split
+                    // re-seeds from the composed number, like
+                    // every other entry into the form.
+                    self.panels.new_chat.form_dirty = false;
+                    self.panels.new_chat.save_error = None;
+                }
+                BubbleAction::TogglePollVotes(id) => {
+                    if !self.conversation.poll_votes_open.remove(&id) {
+                        self.conversation.poll_votes_open.insert(id);
+                    }
+                }
+                BubbleAction::JumpToQuote(id) => {
+                    self.jump_to_quoted(id);
+                }
             }
         }
         // Cross-message selection gestures (row 129), against
@@ -1550,8 +1862,10 @@ impl App {
         }
         // End of stream closes the session: the bubble falls
         // back to its idle state (the waveform keeps its heard
-        // fill from the final progress read). While a note plays,
-        // the paint loop follows the engine's real position.
+        // fill from the persisted played record, which the paint
+        // pass consults when no session is active). While a note
+        // plays, the paint loop follows the engine's real
+        // position.
         if let Some(player) = &self.media.voice_player {
             if player.is_ended() {
                 self.media.voice_player = None;
@@ -2302,8 +2616,8 @@ const SYSTEM_PILL_FONT: f32 = 12.0;
 
 /// Which system voice a centered stream row speaks in: the
 /// hierarchy is date = a small solid pill, encryption = a
-/// distinct tinted card, events = a plain centered caption
-/// with no surface at all.
+/// distinct tinted card, events = the same small pill
+/// surface family as the date chips.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum SystemPillKind {
     /// Day and time separators: a small solid pill.
@@ -2311,7 +2625,9 @@ pub(crate) enum SystemPillKind {
     /// The end-to-end encryption notice: a tinted card with
     /// more padding and a smaller corner radius than the pill.
     Encryption,
-    /// Group events and other system rows: plain centered text.
+    /// Group events and other system rows: the same small
+    /// pill surface as the date chips, with the label centered
+    /// on it (see `paint_system_pill`).
     Event,
 }
 
@@ -2346,13 +2662,13 @@ fn system_pill_layout(
 /// Paints the surface for a system row of `kind` at `rect`:
 /// the date pill gets the card-soft step, fully rounded; the
 /// encryption card gets the system chip fill at a card
-/// radius; an event paints nothing (its quietness is the
-/// point). Returns the fill color (the padlock's keyhole is
-/// punched in it).
+/// radius; an event gets the same pill surface as a date.
+/// Returns the fill color (the padlock's keyhole is punched
+/// in it).
 fn paint_system_pill(ui: &egui::Ui, t: Tokens, rect: egui::Rect, kind: SystemPillKind) -> Color32 {
-    if kind == SystemPillKind::Event {
-        return rgb(t.bg_chat);
-    }
+    // Group events sit on the same small pill surface as the
+    // date chips (the native system-row family); the old
+    // bare-text event row is retired.
     let radius =
         if kind == SystemPillKind::Encryption { 12 } else { (rect.height() / 2.0).round() as u8 };
     let fill = if kind == SystemPillKind::Encryption {
@@ -2480,13 +2796,13 @@ fn encryption_notice(ui: &mut egui::Ui, t: Tokens) {
 /// notice tokens), its text centered with the trailing
 /// learn-more span in the bold face, the way the native
 /// client renders the notices the service places in a
-/// conversation. The card is inert: it senses hover only,
-/// so it can never be selected, quoted, replied to or
-/// opened like a participant's message. The learn-more
-/// span's native destination (the service's help page) has
-/// no counterpart in this client, so the span renders in
-/// its native styled form and nothing more: a named gap,
-/// never a fake page.
+/// conversation. The card can never be selected, quoted,
+/// replied to or forwarded like a participant's message;
+/// its one action is the learn-more span's, which opens
+/// the service's help page through the external opener.
+/// The encryption body carries no span at all since the
+/// owner's short form (see `encryption_notice`), so its
+/// card stays inert.
 pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::NoticeKind, body: &str) {
     use core::model::NoticeKind;
     let (fill, ink, icon) = match kind {
@@ -2512,7 +2828,29 @@ pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::Notic
     let job = notice_job(&body, ink, icon, wrap);
     let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
     let size = Vec2::new(galley.size().x + 40.0, (galley.size().y + 21.0).max(23.0));
-    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size.y), Sense::hover());
+    // The learn-more span is a real link: the whole card is
+    // its tap target (the span's exact glyphs are not
+    // hit-tested by the centered job), and clicking opens the
+    // help destination native uses, through the app's normal
+    // external-open path. A body without the span stays inert.
+    let has_span = ["Click to learn", "Tap to learn", "Click for more info"]
+        .iter()
+        .any(|needle| body.contains(needle));
+    let sense = if has_span { Sense::click() } else { Sense::hover() };
+    let (row, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size.y), sense);
+    if has_span {
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if resp.clicked() {
+            let url = if kind == NoticeKind::Encryption {
+                "https://faq.whatsapp.com/general/security-and-privacy/end-to-end-encryption"
+            } else {
+                "https://faq.whatsapp.com/"
+            };
+            crate::bubble::open_external_target(url);
+        }
+    }
     let card = egui::Rect::from_center_size(row.center(), size);
     let painter = ui.painter();
     painter.rect(card, CornerRadius::same(12), fill, Stroke::NONE, egui::StrokeKind::Inside);
@@ -2772,11 +3110,54 @@ fn unread_divider_row(ui: &mut egui::Ui, t: Tokens, count: u32) {
     painter.galley(text_pos, galley, color);
 }
 
+/// The quoted message a quote block's media thumbnail
+/// paints, resolved from the retained conversation exactly
+/// the way the quote jump resolves its target (see
+/// `quote_jump::resolve_quote_target`): the target message
+/// when it is a photo or a video, and `None` for a text
+/// target, an unresolvable quote, or a target the retained
+/// window does not hold (the draw pages the archive in for
+/// that last case before it paints; see `quote_target_missing`).
+fn quoted_media_message<'a>(
+    messages: &'a [core::model::Message],
+    quoting: &core::model::Message,
+) -> Option<&'a core::model::Message> {
+    let target = crate::conversation::quote_jump::resolve_quote_target(messages, quoting)?;
+    messages.iter().find(|m| m.id == target).filter(|m| {
+        matches!(
+            m.kind,
+            core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
+        )
+    })
+}
+
+/// Whether `quoting` names a quote target the retained
+/// window cannot show: it carries a quote whose carried ID
+/// names a message outside the window. The draw uses this
+/// to page the archive in before painting, so a media quote
+/// of an older photo or video still gets its thumbnail once
+/// the archive row lands. Only a named target pages in: a
+/// self-refused quote names nothing, and an excerpt with no
+/// in-window match names no message the draw could
+/// thumbnail, so neither spends the archive page (an
+/// excerpt media quote outside the window stays text-only;
+/// the carried-ID path is the one that pages).
+fn quote_target_missing(messages: &[core::model::Message], quoting: &core::model::Message) -> bool {
+    if quoting.quoted_body.is_none() {
+        return false;
+    }
+    match crate::conversation::quote_jump::resolve_quote_target(messages, quoting) {
+        Some(target) => !messages.iter().any(|m| m.id == target),
+        None => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         assign_sender_colors, clock_minutes, mention_display_spans, prepass_fold,
-        presentation_engages, scroll_gesture_active, substitute_mentions, time_chip_between,
+        presentation_engages, quote_target_missing, quoted_media_message, scroll_gesture_active,
+        substitute_mentions, time_chip_between,
     };
     use core::model::Message;
     use core::theme::Tokens;
@@ -2918,6 +3299,84 @@ mod tests {
         // Left open in a background window: nothing is read.
         assert!(!presentation_engages(true, false));
         assert!(!presentation_engages(false, false));
+    }
+
+    fn media_quoting(id: u64, quoted_id: Option<u64>, sender: &str, excerpt: &str) -> Message {
+        let mut msg = Message::theirs(id, "David", "the reply itself", "17:44");
+        msg.quoted_sender = Some(sender.to_owned());
+        msg.quoted_body = Some(excerpt.to_owned());
+        msg.quoted_id = quoted_id;
+        msg
+    }
+
+    #[test]
+    fn quoted_media_resolution_finds_a_photo_target() {
+        let mut photo = Message::theirs(101, "Sarah", "", "17:32");
+        photo.kind = core::model::MessageKind::Image {
+            caption: "last christmas at the cabin".to_owned(),
+            view_once: false,
+        };
+        let quote = media_quoting(105, Some(101), "Sarah", "last christmas at the cabin");
+        let messages = vec![photo, quote.clone()];
+        let found = quoted_media_message(&messages, &quote).expect("the photo is the target");
+        assert_eq!(found.id, 101);
+        assert!(!quote_target_missing(&messages, &quote));
+    }
+
+    #[test]
+    fn quoted_media_resolution_finds_a_video_target_by_excerpt() {
+        let mut video = Message::theirs(101, "Sarah", "", "17:32");
+        video.kind = core::model::MessageKind::Video {
+            caption: "the dock at golden hour".to_owned(),
+            view_once: false,
+            secs: 34,
+        };
+        let quote = media_quoting(105, None, "Sarah", "the dock at golden hour");
+        let messages = vec![video, quote.clone()];
+        let found = quoted_media_message(&messages, &quote).expect("the video is the target");
+        assert_eq!(found.id, 101);
+    }
+
+    #[test]
+    fn quoted_media_resolution_ignores_a_text_target() {
+        let text = Message::theirs(101, "Sarah", "plain words", "17:32");
+        let quote = media_quoting(105, Some(101), "Sarah", "plain words");
+        let messages = vec![text, quote.clone()];
+        assert!(quoted_media_message(&messages, &quote).is_none());
+        assert!(!quote_target_missing(&messages, &quote), "the text target is in the window");
+    }
+
+    #[test]
+    fn quoted_media_resolution_reports_a_target_outside_the_window() {
+        // The carried ID names a photo that the retained
+        // window does not hold: no thumbnail can resolve
+        // yet, and the missing check is what makes the draw
+        // page the archive in for it.
+        let quote = media_quoting(105, Some(101), "Sarah", "last christmas at the cabin");
+        let messages = vec![quote.clone()];
+        assert!(quoted_media_message(&messages, &quote).is_none());
+        assert!(quote_target_missing(&messages, &quote));
+    }
+
+    #[test]
+    fn a_self_refused_quote_does_not_page_the_archive() {
+        // A quote naming itself is refused outright: it names
+        // no target, so no thumbnail is at stake and the draw
+        // must not spend the archive page on it.
+        let quote = media_quoting(105, Some(105), "Sarah", "last christmas at the cabin");
+        let messages = vec![quote.clone()];
+        assert!(!quote_target_missing(&messages, &quote));
+    }
+
+    #[test]
+    fn an_unresolvable_text_quote_does_not_page_the_archive() {
+        // No message in the window matches the excerpt, and
+        // the quote carries no ID naming one outside it: a
+        // text quote with nothing to thumbnail must not page
+        // the archive in either.
+        let quote = media_quoting(105, None, "Sarah", "words no message carries");
+        let messages = vec![quote.clone()];
+        assert!(!quote_target_missing(&messages, &quote));
     }
 
     #[test]

@@ -178,13 +178,11 @@ impl App {
                 &self.session.code_entry,
                 &self.session.code_entry_repeat,
             )
-            .or(
-                if self.session.code_entry.is_empty() && self.session.code_entry_repeat.is_empty() {
-                    self.session.code_error
-                } else {
-                    None
-                },
-            )
+            .or(if self.session.code_entry.is_empty() && self.session.code_entry_repeat.is_empty() {
+                self.session.code_error
+            } else {
+                None
+            })
         } else {
             None
         };
@@ -230,9 +228,15 @@ impl App {
     ) -> bool {
         if create {
             ui.add_space(SP_1);
-            ui.label(RichText::new(crate::i18n::t("locked.too_short")).size(12.0).color(rgb(
-                if live_error == Some(CodeError::TooShort) { t.danger } else { t.text_faint },
-            )));
+            ui.label(
+                RichText::new(crate::i18n::t("locked.too_short"))
+                    .size(12.0)
+                    .color(rgb(if live_error == Some(CodeError::TooShort) {
+                        t.danger
+                    } else {
+                        t.text_faint
+                    })),
+            );
             ui.add_space(SP_2);
             code_field_label(ui, t, crate::i18n::t("locked.repeat_hint"));
             let shown = *reveal_repeat;
@@ -425,7 +429,9 @@ fn code_prompt_header(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str) {
 /// A code field's label, set above its field (the field
 /// itself carries no hint text; the label is the name).
 fn code_field_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: String) {
-    ui.label(RichText::new(text).font(crate::theme::semibold(12.5)).color(rgb(t.text_primary)));
+    ui.label(
+        RichText::new(text).font(crate::theme::semibold(12.5)).color(rgb(t.text_primary)),
+    );
     ui.add_space(SP_1);
 }
 

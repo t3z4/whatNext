@@ -2045,7 +2045,8 @@ impl App {
                                 "accept",
                             ),
                         ];
-                        if let Some(hit) = call_disc_row(ui, &discs, t, call.action_pending) {
+                        if let Some(hit) = call_disc_row(ui, &discs, t, call.action_pending)
+                        {
                             action = Some(hit.to_owned());
                         }
                     }
@@ -2097,7 +2098,11 @@ impl App {
                                 (rgb(t.bg_panel_alt), rgb(t.text_primary))
                             };
                             discs.push((
-                                if call.video_local { Icon::Videocam } else { Icon::VideocamOff },
+                                if call.video_local {
+                                    Icon::Videocam
+                                } else {
+                                    Icon::VideocamOff
+                                },
                                 video_bg,
                                 video_glyph,
                                 crate::i18n::t("call.video"),
@@ -2111,7 +2116,8 @@ impl App {
                             crate::i18n::t("call.end"),
                             "end",
                         ));
-                        if let Some(hit) = call_disc_row(ui, &discs, t, call.action_pending) {
+                        if let Some(hit) = call_disc_row(ui, &discs, t, call.action_pending)
+                        {
                             action = Some(hit.to_owned());
                         }
                         if call.group

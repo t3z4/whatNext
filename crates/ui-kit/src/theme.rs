@@ -500,12 +500,12 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
 /// The semibold UI family for names and headings: egui has no
 /// weight axis, so weights are separate families. The native
 /// emphasis weight is the Roboto variable `wght` 545
-/// (RIF-219). No variable Roboto face is bundled and egui's
-/// rasterizer cannot instance one, so this family lands on
-/// the closest bundled Roboto face, Medium (500), with Inter
+/// (RIF-219). No variable Roboto face is bundled, so this
+/// family leads with the bundled static Roboto SemiBold face
+/// (600), which brackets 545 from above, with Medium (500)
+/// second for any glyph the SemiBold subset lacks, and Inter
 /// SemiBold (600) behind it per glyph: the rendered emphasis
-/// brackets 545 from both sides, and the typeface stays
-/// Roboto first, like native.
+/// stays Roboto first, like native, at 600 instead of 500.
 pub fn semibold(size: f32) -> egui::FontId {
     egui::FontId::new(size, egui::FontFamily::Name("semibold".into()))
 }
@@ -588,15 +588,21 @@ fn insert_emphasis_families(fonts: &mut egui::FontDefinitions, has_device_emoji:
     fonts.families.insert(
         egui::FontFamily::Name("semibold".into()),
         chain(
-            &["roboto-medium", "roboto", "inter-semibold", "inter"],
+            &["roboto-semibold", "roboto-medium", "roboto", "inter-semibold", "inter"],
             &["noto-arabic-bold", "noto-hebrew-bold"],
         ),
     );
     fonts.families.insert(
         egui::FontFamily::Name("bold".into()),
-        chain(&["roboto-bold", "inter-bold", "bold"], &["noto-arabic-bold", "noto-hebrew-bold"]),
+        chain(
+            &["roboto-bold", "inter-bold", "bold"],
+            &["noto-arabic-bold", "noto-hebrew-bold"],
+        ),
     );
-    fonts.families.insert(egui::FontFamily::Name("oblique".into()), chain(&["oblique"], &[]));
+    fonts.families.insert(
+        egui::FontFamily::Name("oblique".into()),
+        chain(&["oblique"], &[]),
+    );
 }
 
 /// Builds the app's font definitions. `device_emoji` carries
@@ -611,9 +617,9 @@ pub fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefinitions 
     let mut fonts = egui::FontDefinitions::default();
     // Roboto is the UI typeface (the family WhatsApp ships on
     // Android): Regular carries the proportional family, Medium
-    // carries both emphasis families (native emphasis is the
-    // variable weight 545, which no bundled static face hits
-    // exactly; see the helpers above), Bold backs the markdown
+    // carries the medium family, SemiBold (600) carries the
+    // semibold family and brackets the native emphasis weight
+    // 545 from above (RIF-219), Bold backs the markdown
     // family.
     // Inter stays registered behind it in every family: its
     // subset carries symbols the Roboto Latin subset does not,
@@ -621,6 +627,7 @@ pub fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefinitions 
     for (name, bytes) in [
         ("roboto", &include_bytes!("../assets/fonts/roboto-Regular.ttf")[..]),
         ("roboto-medium", &include_bytes!("../assets/fonts/roboto-Medium.ttf")[..]),
+        ("roboto-semibold", &include_bytes!("../assets/fonts/roboto-SemiBold.ttf")[..]),
         ("roboto-bold", &include_bytes!("../assets/fonts/roboto-Bold.ttf")[..]),
     ] {
         fonts
@@ -716,34 +723,6 @@ pub fn font_definitions(device_emoji: Option<Vec<u8>>) -> egui::FontDefinitions 
 mod tests {
     use super::*;
 
-    #[test]
-    fn modal_backdrop_is_the_tinted_wds_family_per_scheme() {
-        // Dark: #111B21 at the modal opacity. Light: the pale
-        // #F0F2F5 wash, never the old flat black dim. Color32
-        // stores premultiplied channels, so the assertions
-        // read the unmultiplied form back.
-        // (Channels are asserted within one step: the
-        // premultiplied storage rounds the smallest channel.)
-        let dark = modal_backdrop(Tokens::dark(), 1.0).to_srgba_unmultiplied();
-        for (got, want) in dark[..3].iter().zip([0x11, 0x1B, 0x21]) {
-            assert!((*got as i16 - want as i16).abs() <= 1, "dark channel {got} vs {want}");
-        }
-        assert!(dark[3] > 140, "the tinted dark scrim is deeper than the old dim");
-        let light = modal_backdrop(Tokens::light(), 1.0).to_srgba_unmultiplied();
-        for (got, want) in light[..3].iter().zip([0xF0, 0xF2, 0xF5]) {
-            assert!((*got as i16 - want as i16).abs() <= 1, "light channel {got} vs {want}");
-        }
-        // The phase scales the alpha, so the scrim fades with
-        // the modal it belongs to.
-        assert_eq!(modal_backdrop(Tokens::dark(), 0.0).a(), 0);
-    }
-
-    #[test]
-    fn dialog_radius_is_the_wds_dialog_step() {
-        assert_eq!(RADIUS_DIALOG, 32);
-        assert_eq!(RADIUS_PANEL, 16, "menus and popovers keep the WDS card radius (RIF-235)");
-    }
-
     /// The emphasis families are built by replacement, so
     /// their chains must name an emoji face explicitly: a
     /// chain of Latin faces alone has no glyph for any emoji
@@ -780,6 +759,31 @@ mod tests {
         }
     }
 
+    /// The semibold family leads with the bundled Roboto
+    /// SemiBold face (600, RIF-219), not Medium (500): native
+    /// emphasis is the variable weight 545, and 600 brackets
+    /// it from above. Medium stays second in the chain as the
+    /// same-coverage safety net for any glyph the SemiBold
+    /// subset lacks, ahead of the Inter SemiBold fallback.
+    #[test]
+    fn semibold_family_leads_with_roboto_semibold() {
+        let defs = font_definitions(None);
+        assert!(
+            defs.font_data.contains_key("roboto-semibold"),
+            "roboto-semibold face is not registered"
+        );
+        let chain = &defs.families[&egui::FontFamily::Name("semibold".into())];
+        assert_eq!(
+            chain.first().map(String::as_str),
+            Some("roboto-semibold"),
+            "semibold chain must lead with the bundled Roboto SemiBold 600 face: {chain:?}"
+        );
+        assert!(
+            chain.iter().any(|f| f == "roboto-medium"),
+            "semibold chain lost its Medium safety net: {chain:?}"
+        );
+    }
+
     /// End to end through the installed font set: an emoji in
     /// emphasis text (names and headings paint in medium and
     /// semibold) resolves to a real glyph, not the
@@ -810,6 +814,34 @@ mod tests {
     }
 
     #[test]
+    fn modal_backdrop_is_the_tinted_wds_family_per_scheme() {
+        // Dark: #111B21 at the modal opacity. Light: the pale
+        // #F0F2F5 wash, never the old flat black dim. Color32
+        // stores premultiplied channels, so the assertions
+        // read the unmultiplied form back.
+        // (Channels are asserted within one step: the
+        // premultiplied storage rounds the smallest channel.)
+        let dark = modal_backdrop(Tokens::dark(), 1.0).to_srgba_unmultiplied();
+        for (got, want) in dark[..3].iter().zip([0x11, 0x1B, 0x21]) {
+            assert!((*got as i16 - want as i16).abs() <= 1, "dark channel {got} vs {want}");
+        }
+        assert!(dark[3] > 140, "the tinted dark scrim is deeper than the old dim");
+        let light = modal_backdrop(Tokens::light(), 1.0).to_srgba_unmultiplied();
+        for (got, want) in light[..3].iter().zip([0xF0, 0xF2, 0xF5]) {
+            assert!((*got as i16 - want as i16).abs() <= 1, "light channel {got} vs {want}");
+        }
+        // The phase scales the alpha, so the scrim fades with
+        // the modal it belongs to.
+        assert_eq!(modal_backdrop(Tokens::dark(), 0.0).a(), 0);
+    }
+
+    #[test]
+    fn dialog_radius_is_the_wds_dialog_step() {
+        assert_eq!(RADIUS_DIALOG, 32);
+        assert_eq!(RADIUS_PANEL, 16, "menus and popovers keep the WDS card radius (RIF-235)");
+    }
+
+    #[test]
     fn type_scale_is_the_wds_ladder() {
         // RIF-214 + RIF-224: sizes and line-heights on the WDS
         // ladder only; the off-ladder steps are gone.
@@ -823,4 +855,5 @@ mod tests {
         assert_eq!(LEADING_BODY2, 20.0);
         assert_eq!(LEADING_BODY3, 16.0);
         assert_eq!(LEADING_TITLE, 32.0);
-    }}
+    }
+}

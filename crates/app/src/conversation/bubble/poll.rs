@@ -9,6 +9,22 @@ pub(super) fn poll_option_row_h(label_h: f32) -> f32 {
     (label_h + 16.0).max(36.0)
 }
 
+/// The View votes row under a poll's options: a hairline over
+/// a 30 px row, the native affordance on a poll that has votes.
+pub(super) const POLL_VOTES_ROW_H: f32 = 30.0;
+/// One expanded voter row under the View votes row.
+pub(super) const POLL_VOTER_ROW_H: f32 = 26.0;
+
+/// The poll block's tail height beyond its options: the View
+/// votes row (only when the poll has any votes at all) plus,
+/// while expanded, one row per voter the backend exposed.
+pub(super) fn poll_votes_block_h(total_votes: u64, voters: usize, open: bool) -> f32 {
+    if total_votes == 0 {
+        return 0.0;
+    }
+    POLL_VOTES_ROW_H + if open { voters as f32 * POLL_VOTER_ROW_H } else { 0.0 }
+}
+
 /// Whether a quiz's correct answer is revealed to this
 /// viewer: the creator always sees it, everyone else only
 /// after voting, matching the official client's quiz

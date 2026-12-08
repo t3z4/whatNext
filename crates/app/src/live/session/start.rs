@@ -536,24 +536,10 @@ impl crate::state::App {
         }
     }
 
-    /// Finishes a staged archive apply whose last chat has
-    /// been seeded: the post-seeding steps run here, in
-    /// order. The formal
-    /// pending load closes last of all, so the events that
-    /// queued behind the staging apply only from the next
-    /// application block on, in their original order.
-    pub(crate) fn finish_archive_apply(
-        &mut self,
-        session: LiveSession,
-        staging: PendingArchiveApply,
-    ) {
-        let PendingArchiveApply { call_records, problems, poll_secrets, .. } = staging;
-        self.session.live = Some(session);
-        // The archive's favorite flags belong to the chats just
-        // loaded: the conversion cannot carry them (they are
-        // not part of the synced chat row), so they are applied
-        // from the archive's own record here.
-        self.apply_stored_favorites();
+    /// Deletes archive rows whose disappearing timer ran out
+    /// while the app was away, and removes each deleted row's
+    /// saved download and cached playback file with it.
+    pub(crate) fn expire_archive_messages(&mut self) {
         // The snapshot is installed; before anything reads the
         // archive, rows whose disappearing timer ran out while
         // the app was away are deleted from the archive itself.
@@ -581,6 +567,27 @@ impl crate::state::App {
                 }
             }
         }
+    }
+
+    /// Finishes a staged archive apply whose last chat has
+    /// been seeded: the post-seeding steps run here, in
+    /// order. The formal
+    /// pending load closes last of all, so the events that
+    /// queued behind the staging apply only from the next
+    /// application block on, in their original order.
+    pub(crate) fn finish_archive_apply(
+        &mut self,
+        session: LiveSession,
+        staging: PendingArchiveApply,
+    ) {
+        let PendingArchiveApply { call_records, problems, poll_secrets, .. } = staging;
+        self.session.live = Some(session);
+        // The archive's favorite flags belong to the chats just
+        // loaded: the conversion cannot carry them (they are
+        // not part of the synced chat row), so they are applied
+        // from the archive's own record here.
+        self.apply_stored_favorites();
+        self.expire_archive_messages();
         if !problems.is_empty() {
             // A partial load: the archive opened and the rest
             // loaded, but something was lost on the way in and
@@ -632,6 +639,14 @@ impl crate::state::App {
         for cmd in poll_secrets {
             self.send_backend(cmd);
         }
+        // The seeded chats' mention badges derive from their
+        // unread tails now that the tails are in the mirror:
+        // the rows were installed with the conversion's zero
+        // (see begin_archive_apply), and the seeding that
+        // files the tails finishes here. When the account's
+        // addresses are not known yet the derivation skips,
+        // and the own-profile landing re-derives instead.
+        self.refresh_mention_badges();
         // The snapshot is fully installed: the formal pending
         // load closes here, which is what releases the held
         // backend events.
@@ -664,6 +679,13 @@ impl crate::state::App {
         // flag.
         if flags & store::FLAG_VIEW_ONCE_OPENED != 0 {
             self.media.opened_view_once.insert(message_id(&m.chat_jid, &m.id));
+        }
+        // A played voice note stays played across
+        // restarts: seed the played set from the
+        // stored flag, the same way as the opened
+        // set above.
+        if flags & store::FLAG_PLAYED != 0 {
+            self.media.played_voice.insert(message_id(&m.chat_jid, &m.id));
         }
         // Archived messages must stay actionable
         // after a restart: per-message live actions

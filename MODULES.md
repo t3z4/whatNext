@@ -209,7 +209,7 @@ Actions, changed-state adoption and the message mirror:
 | `messages/upsert.rs` | the message upsert: filing one incoming or echoed message into the mirror, archive and open conversation | `apply_message_upsert` |
 | `messages/mirror.rs` | mirror bookkeeping around upserts: chat sorting, reactions, receipt pruning, flags, view-once, revokes, typing | `sort_live_chats`, `apply_revoke`, `set_typing` |
 | `messages/polls_events.rs` | poll and event mirror work: votes, responses, edits, retractions, tally persistence | `apply_poll_vote`, `apply_event_response`, `apply_event_edit` |
-| `business.rs` | business surfaces' live wiring: the apply side of business, label and quick-reply events, the matching user actions, archive write-through | `submit_label_editor`, `set_chat_label`, `save_own_business_editor`, `quick_reply_matches` |
+| `business.rs` | business surfaces' live wiring: the apply side of business, label and quick-reply events, the matching user actions, archive write-through | `submit_label_editor`, `set_chat_label`, `commit_own_business_field`, `quick_reply_matches` |
 | `media.rs` | media state: photo, sticker, video and voice fetch and playback bookkeeping, avatars, verified badges | `ensure_photo_fetch`, `ensure_avatar`, `toggle_voice`, `video_tile` |
 | `profile.rs` | own profile and privacy: the profile save path, privacy state and cycling, member row resolution, read engagement | `open_my_profile`, `save_my_profile_in_place`, `cycle_privacy`, `mark_selected_chat_read` |
 | `comment.rs` | channel comments on community announcement posts: the announcement gate, comment target resolution, the comment send with local echo | `send_live_comment`, `live_comment_target` |
@@ -296,14 +296,15 @@ domain handler takes the context plus the command and either
 handles it or hands it back unclaimed.
 
 Split plans for successor files still over 1,500 lines (rule
-6): `contract/events.rs` (2,245) and `contract/types.rs`
-(1,790) are flat enum/type catalogs; if they grow past their
+6): `contract/events.rs` (2,253) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
-the `commands.rs` grouping. `fake/messages.rs` (3,214) splits
-per fixture family (scripted chats, stress, friend threads) if itgrows. `whatsapp/translate/messages.rs` (2,856) splits thehistory-sync payload path from the live-message path if it
+the `commands.rs` grouping. `fake/messages.rs` (3,310) splits
+per fixture family (scripted chats, stress, friend threads) if it
+grows. `whatsapp/translate/messages.rs` (2,869) splits the
+history-sync payload path from the live-message path if it
 grows. `whatsapp/util.rs` (2,909) and `whatsapp/calls.rs`
 (1,768) predate step 8; WP-24 split them along their own
-seams (below). `panels/calls.rs` (1,700) splits the new-call
+seams (below). `panels/calls.rs` (1,652) splits the new-call
 picker, then the create-link dialog, into their own files if
 it grows past its ceiling.
 
@@ -337,7 +338,7 @@ boundaries: `Store::init`, `Store::scrub_view_once_captions_once`,
 (schema), `Store::parse_message_data` (messages), and
 `Store::set_meta_raw` (settings_kv). No public signature
 changed. Split plan for the one successor file over 1,500
-lines (rule 6): `messages.rs` (1,651) splits the read path
+lines (rule 6): `messages.rs` (1,593) splits the read path
 (messages, newest, before, reporting, starred) from the write
 path if it grows past its ceiling.
 

@@ -137,92 +137,6 @@ impl crate::state::App {
     /// context exists), a fresh-enough negative, and finally a
     /// backend fetch, deduplicated per JID. In demo mode the
     /// demo portraits answer instead and no fetch is sent.
-    /// Asks the backend for one identity's certified business
-    /// name, once per identity per session: the answer (or a
-    /// history payload) feeds the name book the surfaces read
-    /// names from. The badge itself hangs on the envelope's
-    /// asserted tier, never on the name. Groups, channels and
-    /// system addresses are never businesses.
-    pub(crate) fn ensure_verified_name(&mut self, jid: &str) {
-        let Some(session) = &mut self.session.live else { return };
-        if session.fake
-            || jid.ends_with("@g.us")
-            || jid.ends_with("@newsletter")
-            || jid == "status@broadcast"
-            || session.verified_names.contains_key(jid)
-            || session.verified_checked.contains(jid)
-        {
-            return;
-        }
-        session.verified_checked.insert(jid.to_owned());
-        // The fetch-once mark stands only when the command
-        // actually left, mirroring the avatar
-        // fetch below: a dead channel would otherwise
-        // strand the mark for the whole session.
-        if session
-            .channels
-            .commands
-            .send(backend::BackendCommand::FetchVerifiedName { jid: jid.to_owned() })
-            .is_err()
-        {
-            session.verified_checked.remove(jid);
-        }
-    }
-
-    /// Brings the materialized chat list's verified flags in
-    /// line with the session's asserted-tier book, so a chat
-    /// badges only when a message envelope has asserted the
-    /// top verification tier for the identity. A certified
-    /// business name alone never badges: every business
-    /// account holds one, verified or not.
-    pub(crate) fn apply_verified_badges(&mut self) {
-        let mut applied = std::collections::HashSet::new();
-        self.apply_verified_badges_into(&mut applied);
-    }
-
-    /// [`App::apply_verified_badges`] against a caller-kept set
-    /// of the chat ids already badged: a chat in the set is not
-    /// written again, every id this call badges joins it, and
-    /// an id whose latest assertion fell below the top tier
-    /// leaves it again as its badge is retracted.
-    /// The chat list keeps the set in its roster-generation memo
-    /// (see chat_list.rs) so the rebuild and the roster scan run
-    /// once per roster generation instead of on every frame;
-    /// the set is only meaningful alongside the
-    /// generation it was built under, and the caller drops it
-    /// when the generation moves.
-    pub(crate) fn apply_verified_badges_into(
-        &mut self,
-        applied: &mut std::collections::HashSet<u64>,
-    ) {
-        let Some(session) = &self.session.live else { return };
-        for chat in &mut self.chatlist.chats {
-            let Some(jid) = session.jids.get(&chat.id) else { continue };
-            // The book's latest assertion for the identity,
-            // under whichever JID form it arrived in. No
-            // assertion at all: no opinion, and the
-            // flag stands as it is; assertions about an
-            // identity live only in this book, while a
-            // channel's own server flag and the demo seed's
-            // marks live outside it.
-            let Some(level) = session.verified_level_resolve(jid) else { continue };
-            if level == "high" {
-                if applied.insert(chat.id) {
-                    chat.verified = true;
-                }
-            } else {
-                // A later assertion below the top tier
-                // retracts the badge within the session:
-                // the book holds the latest
-                // word, not a ratchet, and the id leaves the
-                // applied set so a still later top-tier
-                // assertion badges it again.
-                chat.verified = false;
-                applied.remove(&chat.id);
-            }
-        }
-    }
-
     pub(crate) fn ensure_avatar(&mut self, ctx: &egui::Context, jid: &str) {
         if self.session.live.is_none() {
             return;
@@ -586,6 +500,21 @@ impl crate::state::App {
                 }
                 self.media.voice_fetch.remove(&msg_id);
                 self.media.voice_player = Some(player);
+                // The played record is taken here as well as
+                // at the receipt dispatch: the mirror, not
+                // only the open conversation's copy, knows
+                // whether the note is incoming, and the record
+                // must land even when the conversation copy
+                // has not been rebuilt for this chat yet.
+                let mirror_incoming = self.session.live.as_ref().is_some_and(|s| {
+                    s.messages
+                        .values()
+                        .flatten()
+                        .any(|(_, m)| m.id == msg_id && !m.is_mine())
+                });
+                if mirror_incoming {
+                    self.mark_voice_played(msg_id);
+                }
                 // Playback actually starting is what a played
                 // receipt means, so it is dispatched here, at
                 // the one point every play gesture passes once
@@ -619,6 +548,13 @@ impl crate::state::App {
     /// when the account has receipts off, the same rule as read
     /// receipts. Own notes earn no receipt, and a note without
     /// a protocol ID or a session cannot be addressed.
+    ///
+    /// The local played record is taken here too, before the
+    /// receipt's addressing checks: a note that started playing
+    /// in this client is played in this client whether or not
+    /// its receipt can be addressed (demo mode, a missing
+    /// protocol ID), and the record, not the ephemeral playback
+    /// session, is what the bubble's dot and waveform consult.
     fn note_note_played(&mut self, msg_id: u64) {
         let incoming = self
             .conversation
@@ -629,6 +565,7 @@ impl crate::state::App {
         if !incoming {
             return;
         }
+        self.mark_voice_played(msg_id);
         let Some(session) = &self.session.live else { return };
         let Some(chat_jid) = session.jids.get(&self.chatlist.selected_chat).cloned() else {
             return;

@@ -55,10 +55,6 @@ enum EmptyAction {
     CallNumber,
     /// Open the call-link creation dialog.
     NewCallLink,
-    /// Open the status text composer.
-    TextStatus,
-    /// Open the system picker for a photo or video status.
-    MediaStatus,
 }
 
 /// The bare pictogram a destination's empty state carries,
@@ -527,10 +523,12 @@ impl App {
                         }
                     }
                     Screen::Updates => {
-                        // No actions: the native Status empty
-                        // state is the pictogram, heading and
-                        // line alone. Creation lives in the
-                        // Status panel header's plus menu.
+                        // No actions here: the live Status empty
+                        // state (its two creation ovals included)
+                        // is drawn by `draw_status_placeholder`
+                        // in panels/status.rs; this arm is the
+                        // unreachable fallback and only ever
+                        // paints the pictogram and the lines.
                     }
                     Screen::Channels | Screen::Communities => {
                         // No actions: the native Channels and
@@ -605,6 +603,7 @@ impl App {
             }
             Some(EmptyAction::AddContact) => {
                 self.panels.new_chat.open = true;
+                self.panels.new_chat.form_dirty = false;
                 self.panels.new_chat.step = NewChatStep::ContactForm;
             }
             Some(EmptyAction::InviteFriends) => {
@@ -624,13 +623,6 @@ impl App {
             Some(EmptyAction::NewCallLink) => {
                 self.calls.link_create_open = true;
                 self.calls.link_created = None;
-            }
-            Some(EmptyAction::TextStatus) => {
-                self.panels.updates.composer_open = true;
-                self.panels.updates.error = None;
-            }
-            Some(EmptyAction::MediaStatus) => {
-                self.pick_status_media();
             }
             None => {}
         }

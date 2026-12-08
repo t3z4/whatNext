@@ -16,7 +16,7 @@
 
 use crate::icons::Icon;
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2_5, SP_4};
-use crate::widgets::{button_enabled, text_field, Btn};
+use crate::widgets::text_field;
 use core::theme::Tokens;
 use eframe::egui::{self, RichText, Stroke, Vec2};
 
@@ -177,20 +177,6 @@ impl MyProfileState {
             || self.about.trim() != account.about
             || self.picked_photo.is_some()
             || self.photo_removed
-    }
-
-    /// True when the editor shows a photo right now: a pending
-    /// pick, or the account's (demo: the picked file's) photo
-    /// that was not removed.
-    pub fn has_effective_photo(&self, mode: MyProfileMode) -> bool {
-        match mode {
-            MyProfileMode::Demo => self.photo_path.is_some(),
-            MyProfileMode::Live | MyProfileMode::NotLinked => {
-                self.picked_photo.is_some()
-                    || (!self.photo_removed
-                        && self.account.as_ref().is_some_and(|a| a.photo.is_some()))
-            }
-        }
     }
 
     /// Builds the pending live-mode change from the buffers, or
@@ -383,20 +369,26 @@ pub struct MyProfileIntents {
     /// picker and hands the chosen file's bytes (live) or path
     /// (demo) back into the state.
     pub pick_photo: bool,
-    /// "Remove photo" was clicked: the state already reflects
-    /// the removal; the shell persists it at once through
-    /// the in-place save.
+    /// A photo removal recorded by the editor: the state already
+    /// reflects the removal; the shell persists it at once
+    /// through the in-place save. No UI raises this anymore:
+    /// native Edit profile has no Remove photo button, so the
+    /// field stays only for the state machinery and its tests.
     pub remove_photo: bool,
-    /// The own business section's Edit button was clicked:
-    /// the shell seeds the business editor's draft from the
-    /// fetched own business profile.
-    pub own_business_open: bool,
-    /// The own business editor's Cancel was clicked: the
+    /// The own business section's pencil was clicked: the
+    /// shell seeds the business editor's draft from the
+    /// fetched own business profile and opens that field's
+    /// inline editor.
+    pub own_business_edit: Option<crate::state::OwnBusinessField>,
+    /// The own business editor's commit was clicked: the
+    /// shell sends only that field's delta.
+    pub own_business_commit: Option<crate::state::OwnBusinessField>,
+    /// The own business editor's cancel was clicked: the
     /// shell drops the business draft.
-    pub own_business_close: bool,
-    /// The own business editor's Save was clicked: the
-    /// shell sends the business delta.
-    pub own_business_save: bool,
+    pub own_business_cancel: bool,
+    /// The own business category picker was opened while
+    /// the directory had not landed: the shell fetches it.
+    pub own_business_fetch_categories: bool,
 }
 
 /// Which field the panel's inline editor is open on. View
@@ -585,11 +577,20 @@ pub fn draw_my_profile_body(
                 // actually answer.
                 if let Some(business) = business.as_deref_mut() {
                     ui.add_space(SECTION_GAP);
-                    let business_intents =
-                        super::own_business::draw_own_business_section(ui, t, business);
-                    intents.own_business_open = business_intents.open_editor;
-                    intents.own_business_close = business_intents.close_editor;
-                    intents.own_business_save = business_intents.save_editor;
+                    // The business name is the account name:
+                    // the personal form's name buffer, the
+                    // same value its Name row shows above.
+                    let account_name = state.name.clone();
+                    let business_intents = super::own_business::draw_own_business_section(
+                        ui,
+                        t,
+                        business,
+                        &account_name,
+                    );
+                    intents.own_business_edit = business_intents.edit_field;
+                    intents.own_business_commit = business_intents.commit_field;
+                    intents.own_business_cancel = business_intents.cancel_field;
+                    intents.own_business_fetch_categories = business_intents.fetch_categories;
                 }
             }
         },
@@ -619,7 +620,7 @@ fn draw_editor_form(
     intents: &mut MyProfileIntents,
 ) {
     let saving = state.save_phase == SavePhase::Saving;
-    avatar_block(ui, t, state, mode, saving, intents);
+    avatar_block(ui, t, state, saving, intents);
     ui.add_space(SP_4 + SP_2_5);
     // While a live save is in flight the rows lock: the
     // read-back that resolves it adopts the account values.
@@ -733,8 +734,9 @@ fn name_block(
 }
 
 /// The centred avatar: the whole disc is the change-photo
-/// button (the existing pick intent) and Remove photo
-/// stays reachable under the disc. With a photo, the disc
+/// button (the existing pick intent). Native Edit profile
+/// has no Remove photo button, only the camera-badge disc.
+/// With a photo, the disc
 /// shows it under the small camera badge; without one it
 /// shows the native placeholder instead of the silhouette:
 /// the camera-plus glyph on a dark teal disc, in the pair
@@ -744,7 +746,6 @@ fn avatar_block(
     ui: &mut egui::Ui,
     t: Tokens,
     state: &mut MyProfileState,
-    mode: MyProfileMode,
     saving: bool,
     intents: &mut MyProfileIntents,
 ) {
@@ -782,30 +783,6 @@ fn avatar_block(
                 .clicked()
         {
             intents.pick_photo = true;
-        }
-        if state.has_effective_photo(mode) {
-            ui.add_space(SP_1_5);
-            if button_enabled(
-                ui,
-                t,
-                &crate::i18n::t("profile.my_remove_photo"),
-                Btn::Danger,
-                !saving,
-            )
-            .clicked()
-            {
-                match mode {
-                    MyProfileMode::Demo => state.photo_path = None,
-                    MyProfileMode::Live | MyProfileMode::NotLinked => {
-                        if state.picked_photo.is_some() {
-                            state.picked_photo = None;
-                        } else {
-                            state.photo_removed = true;
-                        }
-                    }
-                }
-                intents.remove_photo = true;
-            }
         }
     });
 }
@@ -1010,6 +987,12 @@ fn profile_row(
             );
         }
     }
+    // The slot scope re-advances the page cursor to the
+    // slot's bottom, 9 px above this row's bottom, so the
+    // row pins the cursor back to its own rect (the
+    // settings rows' RIF-247 defect in miniature: a scope
+    // shorter than its row drags every following row up).
+    ui.advance_cursor_after_rect(rect);
     // A click anywhere on an editable row opens its editor,
     // like the pencil; the other rows' bodies are inert, and
     // only the acting body earns the pointing hand (the copy

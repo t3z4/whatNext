@@ -259,6 +259,9 @@ impl eframe::App for App {
         // folder gate is raised from the chat list, where no
         // conversation popup pass runs.
         self.draw_code_prompt(&ctx);
+        // The update dialog rides with it: the rail raises it
+        // from any screen.
+        self.draw_update_dialog(&ctx);
     }
 }
 

@@ -320,24 +320,48 @@ impl App {
                         .clicked()
                     }),
                     None => tile_add(ui, t, |ui| {
-                        // The pack tiles' skeleton language: the
-                        // same WA glimmer as the sticker tiles
-                        // (see the pulse there), staggered by the
-                        // tile's hash. It
-                        // senses hover only: a click on a tile whose
-                        // bytes have not landed has nothing to send,
-                        // so the tile must not promise one.
-                        let (rect, resp) =
-                            ui.allocate_exact_size(Vec2::new(52.0, 52.0), egui::Sense::hover());
+                        // Two no-texture states share this
+                        // tile. While the by-reference fetch
+                        // is still in flight the tile glimmers
+                        // (the pack tiles' skeleton language,
+                        // staggered by the tile's hash, frozen
+                        // under Motion Off) and senses hover
+                        // only: a click has nothing to send
+                        // yet, so the tile must not promise
+                        // one. Once the bytes have landed
+                        // without producing a texture the
+                        // decode has failed, and it will not
+                        // be retried: the landing handler
+                        // decodes once, and the fetch plan
+                        // never refetches a hash that holds
+                        // bytes. That tile therefore comes to
+                        // rest at full strength with the pack
+                        // tiles' failed look, border included,
+                        // and takes clicks after all: the
+                        // bytes themselves still send, exactly
+                        // as a pack tile whose preview failed
+                        // still sends its file. Before this
+                        // distinction existed the failed tiles
+                        // glimmered forever, indistinguishable
+                        // from stickers still on their way.
+                        let landed =
+                            self.conversation.picker.synced_sticker_bytes.contains_key(hash);
+                        let sense =
+                            if landed { egui::Sense::click() } else { egui::Sense::hover() };
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(52.0, 52.0), sense);
                         let now = ui.ctx().input(|i| i.time);
-                        // The glimmer advances on input time, and
-                        // nothing else repaints while a synced tile
-                        // waits for its texture, so it asks for the
-                        // next frame itself.
-                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
-                        let step = hash.bytes().map(u32::from).sum::<u32>() % 10;
-                        let pulse =
-                            0.25 + 0.60 * crate::motion::glimmer_factor(now, -0.1 * f64::from(step));
+                        let pulse = if landed {
+                            1.0
+                        } else {
+                            // The glimmer advances on input
+                            // time, and nothing else repaints
+                            // while a synced tile waits for its
+                            // texture, so the animated branch
+                            // asks for the next frame itself.
+                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+                            let step = hash.bytes().map(u32::from).sum::<u32>() % 10;
+                            0.25 + 0.60 * crate::motion::glimmer_factor(now, -0.1 * f64::from(step))
+                        };
                         let base = rgb(t.bg_panel_alt);
                         ui.painter().rect_filled(
                             rect,
@@ -349,6 +373,14 @@ impl App {
                                 (255.0 * pulse) as u8,
                             ),
                         );
+                        if landed {
+                            ui.painter().rect_stroke(
+                                rect,
+                                CornerRadius::same(8),
+                                egui::Stroke::new(1.0_f32, rgb(t.border)),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
                         ui.painter().text(
                             rect.center(),
                             egui::Align2::CENTER_CENTER,
@@ -518,97 +550,132 @@ impl App {
                             }
                         }
                     });
-                    ui.horizontal(|ui| {
-                        if crate::widgets::button(ui, t, "Delete pack", crate::widgets::Btn::Danger)
-                            .clicked()
-                        {
-                            // Deleting a pack removes files with no
-                            // undo: it confirms through the shared modal
-                            // (section 24), which also speaks the result.
-                            self.shell.ui_confirm =
-                                Some(crate::state::UiConfirm::DeleteStickerPack {
-                                    dir: pack.dir.clone(),
-                                    name: pack.name.clone(),
-                                });
-                        }
-                    });
                 }
                 ui.add_space(SP_2_5);
-                ui.label(
-                    RichText::new(crate::i18n::t("pickers.new_pack_name"))
-                        .size(12.0)
-                        .color(rgb(t.text_secondary)),
-                );
-                ui.horizontal(|ui| {
-                    crate::widgets::text_field(
-                        ui,
-                        t,
-                        &mut self.conversation.picker.sticker_new_pack,
-                        "",
-                        220.0,
-                    );
-                    if crate::widgets::button(ui, t, "New pack", crate::widgets::Btn::Secondary)
-                        .clicked()
-                        && !self.conversation.picker.sticker_new_pack.trim().is_empty()
-                    {
-                        let name = self.conversation.picker.sticker_new_pack.clone();
-                        match stickers::create_pack(&root, &name) {
-                            Ok(_) => {
-                                self.conversation.picker.sticker_new_pack.clear();
-                                self.refresh_sticker_packs();
+                // Pack management lives behind one toggle at
+                // the end of the tab, not interleaved with the
+                // grids: the native picker this panel mirrors
+                // is browse-and-send only (its packs are
+                // browsed, never managed inline), while local
+                // packs are this app's own extra, so their
+                // delete buttons and create forms keep a home
+                // here without sitting in the picker's primary
+                // surface. The toggle's state rides in the
+                // context's temp data, the same place the
+                // forward picker keeps its snapshot.
+                let manage_id = egui::Id::new("sticker_manage_packs_open");
+                let manage_open = ui.ctx().data(|d| d.get_temp::<bool>(manage_id).unwrap_or(false));
+                if crate::widgets::button(
+                    ui,
+                    t,
+                    &crate::i18n::t("pickers.manage_packs"),
+                    crate::widgets::Btn::Secondary,
+                )
+                .clicked()
+                {
+                    ui.ctx().data_mut(|d| d.insert_temp(manage_id, !manage_open));
+                }
+                if manage_open {
+                    ui.add_space(SP_2);
+                    for pack in &packs {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&pack.name).size(12.0).strong());
+                            if crate::widgets::button(
+                                ui,
+                                t,
+                                "Delete pack",
+                                crate::widgets::Btn::Danger,
+                            )
+                            .clicked()
+                            {
+                                // Deleting a pack removes files with no
+                                // undo: it confirms through the shared modal
+                                // (section 24), which also speaks the result.
+                                self.shell.ui_confirm =
+                                    Some(crate::state::UiConfirm::DeleteStickerPack {
+                                        dir: pack.dir.clone(),
+                                        name: pack.name.clone(),
+                                    });
                             }
-                            Err(e) => {
-                                self.shell.notice = Some(Notice::error(e));
-                                // A create that failed partway can
-                                // leave the pack directory behind;
-                                // the cache re-reads so the row
-                                // exists and can be deleted.
-                                self.refresh_sticker_packs();
-                            }
-                        }
+                        });
                     }
-                });
-                ui.label(
-                    RichText::new(crate::i18n::t("pickers.new_sticker_text"))
-                        .size(12.0)
-                        .color(rgb(t.text_secondary)),
-                );
-                ui.horizontal(|ui| {
-                    crate::widgets::text_field(
-                        ui,
-                        t,
-                        &mut self.conversation.picker.sticker_new_text,
-                        "",
-                        220.0,
+                    ui.add_space(SP_2);
+                    ui.label(
+                        RichText::new(crate::i18n::t("pickers.new_pack_name"))
+                            .size(12.0)
+                            .color(rgb(t.text_secondary)),
                     );
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        "Add text sticker",
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        if let Some(first) = packs.first() {
-                            let text = self.conversation.picker.sticker_new_text.clone();
-                            match stickers::add_text_sticker(&first.dir, &text) {
+                    ui.horizontal(|ui| {
+                        crate::widgets::text_field(
+                            ui,
+                            t,
+                            &mut self.conversation.picker.sticker_new_pack,
+                            "",
+                            220.0,
+                        );
+                        if crate::widgets::button(ui, t, "New pack", crate::widgets::Btn::Secondary)
+                            .clicked()
+                            && !self.conversation.picker.sticker_new_pack.trim().is_empty()
+                        {
+                            let name = self.conversation.picker.sticker_new_pack.clone();
+                            match stickers::create_pack(&root, &name) {
                                 Ok(_) => {
-                                    self.conversation.picker.sticker_new_text.clear();
+                                    self.conversation.picker.sticker_new_pack.clear();
                                     self.refresh_sticker_packs();
                                 }
-                                Err(e) => self.shell.notice = Some(Notice::error(e)),
+                                Err(e) => {
+                                    self.shell.notice = Some(Notice::error(e));
+                                    // A create that failed partway can
+                                    // leave the pack directory behind;
+                                    // the cache re-reads so the row
+                                    // exists and can be deleted.
+                                    self.refresh_sticker_packs();
+                                }
                             }
-                        } else {
-                            self.shell.notice =
-                                Some(Notice::info("Create a pack first.".to_owned()));
                         }
-                    }
-                });
-                ui.label(
-                    RichText::new(crate::i18n::t("pickers.text_stickers_first_pack"))
-                        .size(10.0)
-                        .color(rgb(self.shell.tokens.text_faint)),
-                );
+                    });
+                    ui.label(
+                        RichText::new(crate::i18n::t("pickers.new_sticker_text"))
+                            .size(12.0)
+                            .color(rgb(t.text_secondary)),
+                    );
+                    ui.horizontal(|ui| {
+                        crate::widgets::text_field(
+                            ui,
+                            t,
+                            &mut self.conversation.picker.sticker_new_text,
+                            "",
+                            220.0,
+                        );
+                        if crate::widgets::button(
+                            ui,
+                            t,
+                            "Add text sticker",
+                            crate::widgets::Btn::Secondary,
+                        )
+                        .clicked()
+                        {
+                            if let Some(first) = packs.first() {
+                                let text = self.conversation.picker.sticker_new_text.clone();
+                                match stickers::add_text_sticker(&first.dir, &text) {
+                                    Ok(_) => {
+                                        self.conversation.picker.sticker_new_text.clear();
+                                        self.refresh_sticker_packs();
+                                    }
+                                    Err(e) => self.shell.notice = Some(Notice::error(e)),
+                                }
+                            } else {
+                                self.shell.notice =
+                                    Some(Notice::info("Create a pack first.".to_owned()));
+                            }
+                        }
+                    });
+                    ui.label(
+                        RichText::new(crate::i18n::t("pickers.text_stickers_first_pack"))
+                            .size(10.0)
+                            .color(rgb(self.shell.tokens.text_faint)),
+                    );
+                }
                 missing
             },
         )
@@ -640,8 +707,23 @@ impl App {
         photos
     }
 
-    /// The forward target picker: a small popup listing the other
-    /// chats; one tap forwards the message exactly once.
+    /// Opens the forward picker over one message, from a
+    /// fresh draft: the picks and the search from any
+    /// earlier forward are dropped, so a reopened picker
+    /// never inherits them.
+    pub(crate) fn open_forward_picker(&mut self, msg_id: u64) {
+        self.conversation.forward_targets.clear();
+        self.conversation.forward_search.clear();
+        self.conversation.forward_from = Some(msg_id);
+    }
+
+    /// The forward target picker: the native "Forward
+    /// message to" modal: a search field, the recent chats
+    /// in a section, multi-select with the accent check disc
+    /// on picked rows, the picked chats as removable chips,
+    /// and the round green send button once at least one
+    /// chat is picked. A row tap toggles the pick; only the
+    /// send button forwards, to every picked chat at once.
     pub(crate) fn draw_forward_picker(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
         if let Some(id) = self.conversation.forward_from {
@@ -677,7 +759,28 @@ impl App {
                 )
             })
             .collect();
-        let mut chosen: Option<u64> = None;
+        // The search text is drafted locally and written
+        // back after the draw, so the field below borrows
+        // no app state while the popup closure runs.
+        let mut query = self.conversation.forward_search.clone();
+        let picked = self.conversation.forward_targets.clone();
+        // The picked rows' display data, cloned out up
+        // front for the chips strip (the rows paint inside
+        // closures that only borrow the painter).
+        let picked_rows: Vec<(u64, String, u8, bool, Option<egui::TextureId>)> = picked
+            .iter()
+            .filter_map(|id| targets.iter().find(|(tid, _, _, _, _)| tid == id).cloned())
+            .collect();
+        let shown: Vec<&(u64, String, u8, bool, Option<egui::TextureId>)> = targets
+            .iter()
+            .filter(|(_, title, _, _, _)| forward_target_matches(title, &query))
+            .collect();
+        let searching = !query.trim().is_empty();
+        let list_h = forward_target_list_height(shown.len(), searching);
+        let mut toggled: Option<u64> = None;
+        let mut cap_hit = false;
+        let mut removed: Option<u64> = None;
+        let mut send = false;
         let mut close = false;
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
@@ -694,82 +797,48 @@ impl App {
                     ui.set_opacity(fwd_p);
                 }
                 show_popup(self.dialog_frame(), self.shell.tokens, ui, |ui| {
-                    ui.set_width(crate::widgets::dialog_content_width(ctx));
+                    // The footer is laid out first
+                    // (bottom-up) so the list above it gets
+                    // the remaining height: the send button
+                    // sits at the dialog's bottom right once
+                    // at least one chat is picked, the same
+                    // wrap the new-group participant picker
+                    // uses. The whole dialog is disabled while
+                    // it exits, send button included.
                     ui.add_enabled_ui(!exiting, |ui| {
-                        crate::widgets::dialog_title(ui, &crate::i18n::t("forward.title"));
-                        ui.add_space(SP_2);
-                        crate::widgets::show_scroll_area(
-                            ui,
-                            "forward_targets",
-                            egui::ScrollArea::vertical()
-                                .max_height(320.0)
-                                .auto_shrink([false, true]),
-                            |ui| {
-                                for (id, display_title, seed, group, photo) in &targets {
-                                    // One row, one click target:
-                                    // the avatar slot is part of
-                                    // the row itself, covered by
-                                    // its wash and click.
-                                    let row = crate::widgets::list_row(
-                                        ui,
-                                        t,
-                                        ("forward_target", *id),
-                                        36.0,
-                                        false,
-                                        egui::Sense::click(),
-                                    );
-                                    let center =
-                                        egui::pos2(row.rect.left() + 13.0, row.rect.center().y);
-                                    // A chat with a resolved
-                                    // photo wears it, clipped to
-                                    // the disc the same way the
-                                    // chat list's photo branch
-                                    // paints it. The rest keep
-                                    // the same no-photo avatar
-                                    // the chat list paints for
-                                    // this chat (the initial in
-                                    // the identity's tint pair,
-                                    // the group tile for groups).
-                                    if let Some(tex) = photo {
-                                        crate::widgets::paint_photo_avatar(
-                                            ui.painter(),
-                                            center,
-                                            13.0,
-                                            *tex,
-                                        );
-                                    } else {
-                                        crate::widgets::paint_avatar(
-                                            ui.painter(),
-                                            center,
-                                            13.0,
-                                            display_title,
-                                            *group,
-                                            *seed,
-                                        );
-                                    }
-                                    ui.painter().text(
-                                        egui::pos2(row.rect.left() + 36.0, row.rect.center().y),
-                                        egui::Align2::LEFT_CENTER,
-                                        crate::widgets::ellipsize(
-                                            ui,
-                                            display_title,
-                                            crate::theme::medium(12.0),
-                                            (row.rect.right() - 10.0 - (row.rect.left() + 36.0))
-                                                .max(0.0),
-                                        ),
-                                        crate::theme::medium(12.0),
-                                        rgb(t.text_primary),
-                                    );
-                                    if row
-                                        .response
-                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                        .clicked()
-                                    {
-                                        chosen = Some(*id);
+                        ui.with_layout(egui::Layout::bottom_up(egui::Align::RIGHT), |ui| {
+                            if !picked.is_empty() {
+                                ui.add_space(SP_2);
+                                if forward_send_button(ui, t) {
+                                    send = true;
+                                }
+                            }
+                            ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                                ui.set_width(crate::widgets::dialog_content_width(ctx));
+                                crate::widgets::dialog_title(ui, &crate::i18n::t("forward.title"));
+                                ui.add_space(SP_2);
+                                crate::widgets::search_pill(
+                                    ui,
+                                    t,
+                                    egui::Id::unique("forward_search"),
+                                    &crate::i18n::t("forward.search"),
+                                    &mut query,
+                                );
+                                if !picked_rows.is_empty() {
+                                    if let Some(id) = forward_picked_chips(ui, t, &picked_rows) {
+                                        removed = Some(id);
                                     }
                                 }
-                            },
-                        );
+                                let list_out = ui.allocate_ui_with_layout(
+                                    egui::vec2(crate::widgets::dialog_content_width(ctx), list_h),
+                                    egui::Layout::top_down(egui::Align::LEFT),
+                                    |ui| forward_target_list(ui, t, &shown, &picked, searching),
+                                );
+                                if let Some(id) = list_out.inner {
+                                    toggled = Some(id);
+                                }
+                            });
+                        });
                     });
                 });
             });
@@ -779,12 +848,28 @@ impl App {
             ctx.content_rect().center(),
             fwd_p,
         );
-        if let Some(target) = chosen {
-            self.do_forward(msg_id, target);
+        self.conversation.forward_search = query;
+        if let Some(id) = toggled {
+            if !toggle_forward_target(&mut self.conversation.forward_targets, id) {
+                cap_hit = true;
+            }
+        }
+        if cap_hit {
+            self.shell.notice = Some(Notice::info(crate::i18n::t("forward.limit_five")));
+        }
+        if let Some(id) = removed {
+            self.conversation.forward_targets.retain(|t| *t != id);
+        }
+        if send {
+            for target in self.conversation.forward_targets.clone() {
+                self.do_forward(msg_id, target);
+            }
             close = true;
         }
         if close {
             self.conversation.forward_from = None;
+            self.conversation.forward_targets.clear();
+            self.conversation.forward_search.clear();
         }
     }
 
@@ -1096,10 +1181,281 @@ fn emoji_button(ui: &mut egui::Ui, emoji: &str) -> bool {
     .clicked()
 }
 
+/// WhatsApp's per-forward cap: one forwarded message goes
+/// to at most five chats at once.
+pub(crate) const FORWARD_MAX_TARGETS: usize = 5;
+
+/// Whether one forward target matches the picker's search:
+/// a case-insensitive substring of the chat title, with an
+/// empty query matching every target. Pure, so the filter is
+/// testable without a UI.
+fn forward_target_matches(title: &str, query: &str) -> bool {
+    let query = query.trim();
+    if query.is_empty() {
+        return true;
+    }
+    title.to_lowercase().contains(&query.to_lowercase())
+}
+
+/// Toggles one chat id in the forward picker's pick list, in
+/// pick order. Returns false when the pick would pass the
+/// five-chat cap, leaving the list untouched; the caller
+/// reports the refusal. Pure, so the cap is testable without
+/// a UI.
+fn toggle_forward_target(targets: &mut Vec<u64>, id: u64) -> bool {
+    if let Some(pos) = targets.iter().position(|t| *t == id) {
+        targets.remove(pos);
+        true
+    } else if targets.len() >= FORWARD_MAX_TARGETS {
+        false
+    } else {
+        targets.push(id);
+        true
+    }
+}
+
+/// One picked chat's chip on the forward picker: the chat's
+/// photo (or initials avatar), the name, and a trailing x,
+/// on a pill. Returns true when the x is clicked (the pick
+/// is removed). The new-group participant picker's chip,
+/// repainted for a chat instead of a contact.
+fn forward_target_chip(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    title: &str,
+    seed: u8,
+    group: bool,
+    photo: Option<egui::TextureId>,
+) -> bool {
+    let mut remove = false;
+    egui::Frame::new()
+        .fill(rgb(t.bg_panel_alt))
+        .corner_radius(egui::CornerRadius::same(14))
+        .inner_margin(egui::Margin::symmetric(10, 4))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::hover());
+                if let Some(tex) = photo {
+                    crate::widgets::paint_photo_avatar(ui.painter(), rect.center(), 12.0, tex);
+                } else {
+                    crate::widgets::paint_avatar(
+                        ui.painter(),
+                        rect.center(),
+                        12.0,
+                        title,
+                        group,
+                        seed,
+                    );
+                }
+                ui.label(RichText::new(title).size(13.0).color(rgb(t.text_primary)));
+                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
+                crate::icons::draw(
+                    ui.painter(),
+                    crate::icons::Icon::X,
+                    rect.center(),
+                    crate::icons::SIZE_BADGE,
+                    rgb(t.text_secondary),
+                    rgb(t.bg_panel_alt),
+                );
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    remove = true;
+                }
+            });
+        });
+    remove
+}
+
+/// The forward picker's round green send button: the
+/// native forward affordance, a 48 px accent disc with a
+/// light send glyph, at the dialog's bottom right. Returns
+/// true when clicked. The new-group flow's action button,
+/// with the send glyph instead of the next check.
+fn forward_send_button(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(48.0), egui::Sense::click());
+    ui.painter().circle_filled(rect.center(), 24.0, rgb(t.accent));
+    crate::icons::draw(
+        ui.painter(),
+        crate::icons::Icon::Send,
+        rect.center(),
+        // Derived scale: half the 48 px hit box, the FAB's
+        // own proportion.
+        24.0,
+        rgb(t.on_accent()),
+        rgb(t.accent),
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// One forward target row: the avatar slot is part of the
+/// row itself, covered by its wash and click, with the
+/// accent check disc on a picked row and nothing at all on
+/// an unpicked one. Returns true when clicked (a click
+/// toggles the pick; nothing forwards here).
+fn forward_target_row(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    id: u64,
+    title: &str,
+    seed: u8,
+    group: bool,
+    photo: Option<egui::TextureId>,
+    selected: bool,
+) -> bool {
+    let row = crate::widgets::list_row(
+        ui,
+        t,
+        ("forward_target", id),
+        36.0,
+        selected,
+        egui::Sense::click(),
+    );
+    let center = egui::pos2(row.rect.left() + 13.0, row.rect.center().y);
+    // A chat with a resolved photo wears it, clipped to
+    // the disc the same way the chat list's photo branch
+    // paints it. The rest keep the same no-photo avatar the
+    // chat list paints for this chat (the initial in the
+    // identity's tint pair, the group tile for groups).
+    if let Some(tex) = photo {
+        crate::widgets::paint_photo_avatar(ui.painter(), center, 13.0, tex);
+    } else {
+        crate::widgets::paint_avatar(ui.painter(), center, 13.0, title, group, seed);
+    }
+    // The title stops short of the check disc's zone at
+    // the right edge, so a long name never runs under it.
+    ui.painter().text(
+        egui::pos2(row.rect.left() + 36.0, row.rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        crate::widgets::ellipsize(
+            ui,
+            title,
+            crate::theme::medium(12.0),
+            (row.rect.right() - 52.0 - (row.rect.left() + 36.0)).max(0.0),
+        ),
+        crate::theme::medium(12.0),
+        rgb(t.text_primary),
+    );
+    // WhatsApp paints the accent disc with its check on a
+    // picked row and nothing at all on an unpicked one.
+    if selected {
+        let disc = egui::pos2(row.rect.right() - 26.0, row.rect.center().y);
+        ui.painter().circle_filled(disc, 11.0, rgb(t.accent));
+        crate::icons::draw(
+            ui.painter(),
+            crate::icons::Icon::Check,
+            disc,
+            crate::icons::SIZE_ROW,
+            rgb(t.on_accent()),
+            rgb(t.accent),
+        );
+    }
+    row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// The forward picker's list height: the scroll area's
+/// viewport, sized to its content up to the 320 pt cap, so
+/// the dialog shows eight rows when the roster is long and
+/// stays compact when it is short. The Area sizes itself
+/// to its content, so without this fixed allocation the
+/// viewport collapses to whatever height the area happens
+/// to converge on (about four rows in an 800 px window).
+/// The pitch is the row height (36) plus the layout's row
+/// gap, measured at 38.7 in the headless harness; the
+/// section header and the empty state are one spaced label
+/// each (SP_2 + a 13 pt line + SP_1).
+fn forward_target_list_height(shown: usize, searching: bool) -> f32 {
+    const ROW_PITCH: f32 = 39.0;
+    const LABEL_BLOCK: f32 = SP_2 + 17.0 + SP_1;
+    if shown == 0 {
+        return LABEL_BLOCK;
+    }
+    let header = if searching { 0.0 } else { LABEL_BLOCK };
+    (header + shown as f32 * ROW_PITCH).min(320.0)
+}
+
+/// The forward picker's target list: the scroll area with
+/// the Recent chats section over the unfiltered list (a
+/// search shows its matches flat, with no section to
+/// name), or the no-match line when the filter is empty.
+/// Returns the toggled target, if a row was clicked.
+fn forward_target_list(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    shown: &[&(u64, String, u8, bool, Option<egui::TextureId>)],
+    picked: &[u64],
+    searching: bool,
+) -> Option<u64> {
+    let mut toggled = None;
+    crate::widgets::show_scroll_area(
+        ui,
+        "forward_targets",
+        egui::ScrollArea::vertical().max_height(320.0).auto_shrink([false, true]),
+        |ui| {
+            if shown.is_empty() {
+                ui.add_space(SP_2);
+                ui.label(
+                    RichText::new(crate::i18n::t("chats.no_match"))
+                        .size(13.0)
+                        .color(rgb(t.text_faint)),
+                );
+                ui.add_space(SP_1);
+                return;
+            }
+            if !searching {
+                ui.add_space(SP_2);
+                ui.label(
+                    RichText::new(crate::i18n::t("forward.recent_chats"))
+                        .size(13.0)
+                        .color(rgb(t.text_secondary)),
+                );
+                ui.add_space(SP_1);
+            }
+            for target in shown {
+                let id = target.0;
+                if forward_target_row(
+                    ui,
+                    t,
+                    id,
+                    &target.1,
+                    target.2,
+                    target.3,
+                    target.4,
+                    picked.contains(&id),
+                ) {
+                    toggled = Some(id);
+                }
+            }
+        },
+    );
+    toggled
+}
+
+/// The forward picker's picked-chips strip: one removable
+/// chip per picked chat, above the target list. Returns the
+/// removed target, if a chip's x was clicked.
+fn forward_picked_chips(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    picked_rows: &[(u64, String, u8, bool, Option<egui::TextureId>)],
+) -> Option<u64> {
+    let mut remove = None;
+    ui.add_space(SP_2);
+    ui.horizontal_wrapped(|ui| {
+        for target in picked_rows {
+            if forward_target_chip(ui, t, &target.1, target.2, target.3, target.4) {
+                remove = Some(target.0);
+            }
+        }
+    });
+    remove
+}
+
 #[cfg(test)]
 mod tests {
+    use super::forward_target_matches;
     use super::sticker_webp;
     use super::synced_sticker_fetch_plan;
+    use super::toggle_forward_target;
+    use super::Message;
     use super::MessageKind;
     use super::SYNCED_STICKER_FETCH_BUDGET;
 
@@ -1171,13 +1527,19 @@ mod tests {
         app
     }
 
-    fn run_picker(app: &mut App, ctx: &egui::Context, time: f64) -> egui::FullOutput {
+    fn run_picker(
+        app: &mut App,
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        time: f64,
+    ) -> egui::FullOutput {
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(1280.0, 800.0),
             )),
             time: Some(time),
+            events,
             ..Default::default()
         };
         let mut out = ctx.run_pass(input, |ctx| app.draw_forward_picker(ctx));
@@ -1185,6 +1547,45 @@ mod tests {
         // deltas; clear them so dropping the output is quiet.
         out.textures_delta.clear();
         out
+    }
+
+    /// Runs one headless frame of the media picker at the
+    /// screenshot rig's viewport (1440x900), the same
+    /// harness shape as [`run_picker`].
+    fn run_sticker_picker(app: &mut App, ctx: &egui::Context, time: f64) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 900.0),
+            )),
+            time: Some(time),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.draw_picker(ctx));
+        out.textures_delta.clear();
+        out
+    }
+
+    /// The painted bounds of one output shape, for the
+    /// shapes the picker paints: frame rects, tile
+    /// skeletons and their labels, texture meshes, discs.
+    fn shape_bounds(shape: &egui::Shape) -> Option<egui::Rect> {
+        match shape {
+            egui::Shape::Rect(r) => Some(r.rect),
+            egui::Shape::Text(t) => Some(egui::Rect::from_min_size(t.pos, t.galley.size())),
+            egui::Shape::Mesh(m) => {
+                let mut bounds: Option<egui::Rect> = None;
+                for v in &m.vertices {
+                    let point = egui::Rect::from_min_size(v.pos, egui::Vec2::ZERO);
+                    bounds = Some(bounds.map_or(point, |b| b.union(point)));
+                }
+                bounds
+            }
+            egui::Shape::Circle(c) => {
+                Some(egui::Rect::from_center_size(c.center, egui::Vec2::splat(2.0 * c.radius)))
+            }
+            _ => None,
+        }
     }
 
     fn paints_texture(out: &egui::FullOutput, tex: egui::TextureId) -> bool {
@@ -1332,6 +1733,151 @@ mod tests {
         );
     }
 
+    /// The sticker picker is a bounded panel: its content
+    /// is 340 pt wide inside the popup frame (364 with the
+    /// frame's margins), anchored at the picker's fixed
+    /// position (430 pt from the screen's left edge, the
+    /// frost underlay padding it to 420..804). However many
+    /// stickers a pack holds, the tiles wrap into rows
+    /// inside that panel; nothing the picker paints may
+    /// leave the underlay's bounds. A pack with far more
+    /// stickers than one row holds is the case that used
+    /// to stretch the panel across the whole window.
+    #[test]
+    fn sticker_picker_stays_bounded_with_a_large_pack() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        // Stage the large pack on the real feature dir
+        // (the refresh test's pattern), under a probe name
+        // this test removes again before it asserts.
+        let root = crate::extras::feature_state_dir().join("stickers");
+        let name = format!("bounds-probe-{}", std::process::id());
+        let dir = stickers::create_pack(&root, &name).expect("the probe pack is created");
+        let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([180, 60, 60, 255]));
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .expect("png encode");
+        let png = png.into_inner();
+        for i in 0..20 {
+            std::fs::write(dir.join(format!("s{i:02}.png")), &png).expect("sticker file");
+        }
+        app.conversation.picker.open = true;
+        app.conversation.picker.tab = "stickers".to_owned();
+        let mut out = None;
+        for i in 0..4 {
+            out = Some(run_sticker_picker(&mut app, &ctx, f64::from(i) * 0.05));
+        }
+        let out = out.expect("the picker painted");
+        stickers::delete_pack(&dir).expect("the probe pack is removed");
+        assert!(paints_text(&out, &name), "control: the probe pack section painted");
+        let mut max_x = f32::MIN;
+        let mut min_x = f32::MAX;
+        let mut tile_rows: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
+        let mut tiles = 0usize;
+        for clipped in &out.shapes {
+            if let egui::Shape::Text(t) = &clipped.shape {
+                if t.galley.job.text == "Sticker" {
+                    tiles += 1;
+                    tile_rows.insert((t.pos.y / 10.0).round() as i32);
+                }
+            }
+            if let Some(rect) = shape_bounds(&clipped.shape) {
+                max_x = max_x.max(rect.max.x);
+                min_x = min_x.min(rect.min.x);
+            }
+        }
+        assert!(tiles >= 15, "control: the probe pack's tiles painted as skeletons ({tiles})");
+        assert!(
+            tile_rows.len() >= 3,
+            "the tiles wrap into rows inside the panel ({} row bands)",
+            tile_rows.len()
+        );
+        assert!(
+            max_x <= 806.0,
+            "nothing the picker paints leaves the panel's right edge (max x {max_x})"
+        );
+        assert!(
+            min_x >= 418.0,
+            "nothing the picker paints leaves the panel's left edge (min x {min_x})"
+        );
+    }
+
+    /// A synced tile whose bytes landed but produced no
+    /// texture (the landing decode failed, and it is never
+    /// retried) rests at full strength with a border, the
+    /// pack tiles' failed look, instead of glimmering
+    /// forever like a sticker still being fetched. The
+    /// still-fetching tile next to it keeps glimmering.
+    #[test]
+    fn synced_tile_with_undecodable_bytes_comes_to_rest() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        let landed = "landed-hash".to_owned();
+        let fetching = "fetching-hash".to_owned();
+        let hashes = vec![landed.clone(), fetching.clone()];
+        app.conversation.picker.open = true;
+        app.conversation.picker.tab = "stickers".to_owned();
+        // The first frame plays the opening transition,
+        // which clears the synced scan cache; the staging
+        // lands after it, the way a resolved archive scan
+        // would.
+        let mut warm = run_sticker_picker(&mut app, &ctx, 0.0);
+        warm.textures_delta.clear();
+        app.session.live_mode = true;
+        app.conversation.picker.synced_sticker_refs = Some(scan_of(&hashes));
+        app.session.synced_sticker_favorites.insert(landed.clone());
+        app.session.synced_sticker_favorites.insert(fetching.clone());
+        // A removal at the scan's own timestamp covers the
+        // use, so both hashes stay out of Recents and each
+        // paints exactly once, in Favorites.
+        app.session.synced_recent_sticker_removals.insert(landed.clone(), 0);
+        app.session.synced_recent_sticker_removals.insert(fetching.clone(), 0);
+        // The landed tile's bytes are in (they arrived with
+        // the fetch), but no texture was ever made from
+        // them: the decode failed on landing.
+        app.conversation.picker.synced_sticker_bytes.insert(landed, vec![1, 2, 3]);
+        let mut out = None;
+        for i in 1..4 {
+            out = Some(run_sticker_picker(&mut app, &ctx, f64::from(i) * 0.05));
+        }
+        let out = out.expect("the picker painted");
+        // The synced sections paint first in the tab, in
+        // scan order, so the first two tile fills in paint
+        // order are the two Favorites tiles (the landed one
+        // first). Pack tiles paint below them and are not
+        // consulted: the packs on disk are shared with the
+        // suite's other tests, so their number and labels
+        // are not this test's business.
+        let mut fills: Vec<(egui::Rect, u8)> = Vec::new();
+        let mut bordered: Vec<egui::Rect> = Vec::new();
+        for clipped in &out.shapes {
+            if let egui::Shape::Rect(r) = &clipped.shape {
+                let s = r.rect.size();
+                if (50.0..=54.0).contains(&s.x) && (50.0..=54.0).contains(&s.y) {
+                    if r.stroke.width > 0.0 {
+                        bordered.push(r.rect);
+                    } else if r.fill.a() > 0 {
+                        fills.push((r.rect, r.fill.a()));
+                    }
+                }
+            }
+        }
+        assert!(fills.len() >= 2, "control: both synced tiles painted");
+        let (landed_rect, landed_alpha) = fills[0];
+        let (_, fetching_alpha) = fills[1];
+        assert_eq!(bordered.first(), Some(&landed_rect), "the landed tile wears a border");
+        // The panel is still fading in over these frames,
+        // so the tiles are compared against each other,
+        // not against absolute alpha values: the rested
+        // tile paints at full strength (the fade's opacity
+        // alone), the glimmering one strictly below it.
+        assert!(
+            landed_alpha > fetching_alpha,
+            "the landed tile rests at full strength ({landed_alpha}) while the fetching tile glimmers ({fetching_alpha})"
+        );
+    }
+
     #[test]
     fn sticker_webp_produces_a_512_square_webp() {
         // A small non-square PNG, like the packs render.
@@ -1371,8 +1917,8 @@ mod tests {
         app.conversation.forward_from = Some(9001);
         // The first frame only sizes the popup area; the rows
         // are readable on the second.
-        let _ = run_picker(&mut app, &ctx, 0.0);
-        let painted = run_picker(&mut app, &ctx, 0.05);
+        let _ = run_picker(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_picker(&mut app, &ctx, Vec::new(), 0.05);
         assert!(paints_text(&painted, "Liam Walker"), "control: the picker painted its rows");
         assert!(
             paints_texture(&painted, portrait),
@@ -1424,8 +1970,8 @@ mod tests {
             "control: the funnel resolves the channel's own picture"
         );
         app.conversation.forward_from = Some(9001);
-        let _ = run_picker(&mut app, &ctx, 0.0);
-        let painted = run_picker(&mut app, &ctx, 0.05);
+        let _ = run_picker(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_picker(&mut app, &ctx, Vec::new(), 0.05);
         assert!(paints_texture(&painted, group_photo), "the group row wears its own picture");
         assert!(paints_texture(&painted, channel_photo), "the channel row wears its own picture");
     }
@@ -1463,5 +2009,211 @@ mod tests {
         assert!(!photos.contains_key(&group.id), "demo groups have no photo to resolve");
         assert!(!photos.contains_key(&990), "nothing is invented for a photo-less DM");
         assert!(!photos.contains_key(&app.chatlist.selected_chat), "the open chat is not a target");
+    }
+
+    /// The centre of the last painted label `label`: the
+    /// row's copy when the picked-chips strip paints the same
+    /// name above it.
+    fn row_label_centre(out: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
+        out.shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.job.text == label => {
+                    let size = text.galley.size();
+                    Some(egui::pos2(text.pos.x + size.x / 2.0, text.pos.y + size.y / 2.0))
+                }
+                _ => None,
+            })
+            .last()
+    }
+
+    /// Presses and releases the primary button at `at`,
+    /// driving `draw_forward_picker` for both halves of the
+    /// click (the menus.rs click harness, for this picker).
+    fn click(app: &mut App, ctx: &egui::Context, at: egui::Pos2, time: f64) {
+        let press = vec![
+            egui::Event::PointerMoved(at),
+            egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ];
+        let _ = run_picker(app, ctx, press, time);
+        let release = vec![egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }];
+        let _ = run_picker(app, ctx, release, time + 0.05);
+    }
+
+    /// The centre of the send button's disc in a frame's
+    /// output shapes: the only disc above 20 px the picker
+    /// paints (the check discs are 11 px and the avatars
+    /// 13 px). The radius is matched loosely, not exactly:
+    /// the popup's enter scale shrinks every painted radius
+    /// a little while the dialog fades in, so the 24 px disc
+    /// reads a touch under 24 in a mid-animation frame.
+    fn fab_centre(out: &egui::FullOutput) -> Option<egui::Pos2> {
+        out.shapes.iter().find_map(|clipped| match &clipped.shape {
+            egui::Shape::Circle(c) if c.radius > 20.0 => Some(c.center),
+            _ => None,
+        })
+    }
+
+    /// The filter is a case-insensitive substring of the
+    /// chat title, and an empty query matches everything.
+    #[test]
+    fn forward_target_matches_is_case_insensitive() {
+        assert!(forward_target_matches("Liam Walker", ""));
+        assert!(forward_target_matches("Liam Walker", "  "));
+        assert!(forward_target_matches("Liam Walker", "liam"));
+        assert!(forward_target_matches("Liam Walker", "LIAM"));
+        assert!(forward_target_matches("Liam Walker", "Walker"));
+        assert!(!forward_target_matches("Liam Walker", "ethan"));
+    }
+
+    /// The five-chat cap: picks toggle off freely, a sixth
+    /// pick is refused, and the refusal leaves the list
+    /// untouched.
+    #[test]
+    fn toggle_forward_target_caps_at_five() {
+        let mut targets = vec![1, 2, 3, 4, 5];
+        assert!(!toggle_forward_target(&mut targets, 6));
+        assert_eq!(targets, vec![1, 2, 3, 4, 5]);
+        assert!(toggle_forward_target(&mut targets, 3), "unpicking still works at the cap");
+        assert_eq!(targets, vec![1, 2, 4, 5]);
+        assert!(toggle_forward_target(&mut targets, 6), "the freed slot takes a new pick");
+        assert_eq!(targets, vec![1, 2, 4, 5, 6]);
+    }
+
+    /// The unfiltered list carries the Recent chats section
+    /// header and the native title.
+    #[test]
+    fn forward_picker_shows_the_recent_chats_section() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        app.conversation.forward_from = Some(9001);
+        let _ = run_picker(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_picker(&mut app, &ctx, Vec::new(), 0.05);
+        assert!(paints_text(&painted, "Recent chats"), "the section header paints");
+        assert!(paints_text(&painted, "Forward message to"), "the native title paints");
+    }
+
+    /// The search filters the target list by title: only
+    /// the match paints, and the section header stays off
+    /// a filtered list.
+    #[test]
+    fn forward_search_filters_targets_by_title() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        app.conversation.forward_from = Some(9001);
+        app.conversation.forward_search = "liam".to_owned();
+        let _ = run_picker(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_picker(&mut app, &ctx, Vec::new(), 0.05);
+        assert!(paints_text(&painted, "Liam Walker"), "the match paints");
+        assert!(!paints_text(&painted, "Ethan Brooks"), "a non-match does not paint");
+        assert!(!paints_text(&painted, "Recent chats"), "no section header on a filtered list");
+    }
+
+    /// A row tap toggles the pick and forwards nothing:
+    /// the picker stays open, no copy lands anywhere, and
+    /// a second tap unpicks.
+    #[test]
+    fn forward_row_tap_toggles_the_pick_and_forwards_nothing() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        app.conversation.forward_from = Some(9001);
+        let liam = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.title == "Liam Walker")
+            .expect("the demo set carries Liam")
+            .id;
+        let before: Vec<usize> = app.chatlist.chats.iter().map(|c| c.messages.len()).collect();
+        let _ = run_picker(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_picker(&mut app, &ctx, Vec::new(), 0.05);
+        let at = row_label_centre(&painted, "Liam Walker").expect("the picker painted its rows");
+        click(&mut app, &ctx, at, 0.10);
+        assert_eq!(app.conversation.forward_targets, vec![liam], "the tap picked the row");
+        assert!(app.conversation.forward_from.is_some(), "the picker stays open after a pick");
+        let after: Vec<usize> = app.chatlist.chats.iter().map(|c| c.messages.len()).collect();
+        assert_eq!(before, after, "a pick forwards nothing");
+        // The chips strip moved the rows down since the
+        // first tap, so the row's centre is re-measured
+        // before the second tap.
+        let painted = run_picker(&mut app, &ctx, Vec::new(), 0.20);
+        let at =
+            row_label_centre(&painted, "Liam Walker").expect("the row still paints after a pick");
+        click(&mut app, &ctx, at, 0.25);
+        assert!(app.conversation.forward_targets.is_empty(), "a second tap unpicks");
+    }
+
+    /// The send button forwards to every picked chat at
+    /// once and closes the picker, clearing the draft.
+    #[test]
+    fn forward_send_button_forwards_to_every_picked_target_and_closes() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        app.conversation.conversation =
+            vec![Message::theirs(9001, "Alice", "hello there", "09:41")];
+        app.conversation.forward_from = Some(9001);
+        let liam = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.title == "Liam Walker")
+            .expect("the demo set carries Liam")
+            .id;
+        let ethan = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.title == "Ethan Brooks")
+            .expect("the demo set carries Ethan")
+            .id;
+        app.conversation.forward_targets = vec![liam, ethan];
+        let _ = run_picker(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_picker(&mut app, &ctx, Vec::new(), 0.05);
+        let at = fab_centre(&painted).expect("the send button paints once a chat is picked");
+        click(&mut app, &ctx, at, 0.10);
+        assert_eq!(app.conversation.forward_from, None, "the send closes the picker");
+        assert!(app.conversation.forward_targets.is_empty(), "the draft clears on send");
+        for title in ["Liam Walker", "Ethan Brooks"] {
+            let chat = app.chatlist.chats.iter().find(|c| c.title == title).expect("demo chat");
+            assert!(chat.messages.iter().any(|m| m.forwarded), "the copy landed in {title}");
+        }
+    }
+
+    /// The sixth pick is refused at the cap: the list
+    /// stays at five and the picker reports it. The five
+    /// picks are the later chats, so the first rows stay
+    /// unpicked: the headless viewport shows only the
+    /// first few rows, and a row below the fold is painted
+    /// but not clickable, so the refused pick has to target
+    /// a visible row.
+    #[test]
+    fn forward_cap_refuses_the_sixth_pick() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        app.conversation.forward_from = Some(9001);
+        // Five picks: City News Daily, Maple Street
+        // Neighbors, Emma Wilson, Downtown Book Club, Rust
+        // Weekly. Liam Walker stays unpicked and visible.
+        app.conversation.forward_targets = vec![5, 6, 7, 8, 9];
+        let _ = run_picker(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_picker(&mut app, &ctx, Vec::new(), 0.05);
+        let at = row_label_centre(&painted, "Liam Walker").expect("the next row paints");
+        click(&mut app, &ctx, at, 0.10);
+        assert_eq!(
+            app.conversation.forward_targets,
+            vec![5, 6, 7, 8, 9],
+            "the sixth pick is refused"
+        );
+        assert!(app.shell.notice.is_some(), "the refusal is reported");
     }
 }

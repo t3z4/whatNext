@@ -36,6 +36,20 @@ pub fn text_field_password(
     text_field_impl(ui, t, value, hint, width, true, 1)
 }
 
+/// Multiline variant of [`text_field`] (descriptions and
+/// other free text): the same recessed frame and focus ring,
+/// with `rows` visible lines.
+pub fn text_field_multiline(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    value: &mut String,
+    hint: &str,
+    width: f32,
+    rows: usize,
+) -> egui::Response {
+    text_field_impl(ui, t, value, hint, width, false, rows)
+}
+
 /// Password field with a show/hide toggle: the eye at the
 /// field's right edge flips the masking, so a typed code can
 /// be checked before it is submitted (the secret-code
@@ -75,11 +89,7 @@ pub fn text_field_password_reveal(
                 rgb(t.text_secondary),
                 field_fill(t),
             );
-            if iresp
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(toggle_hint)
-                .clicked()
-            {
+            if iresp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(toggle_hint).clicked() {
                 *revealed = !*revealed;
             }
             resp
@@ -96,20 +106,6 @@ pub fn text_field_password_reveal(
         );
     }
     resp
-}
-
-/// Multiline variant of [`text_field`] (descriptions and
-/// other free text): the same recessed frame and focus ring,
-/// with `rows` visible lines.
-pub fn text_field_multiline(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    value: &mut String,
-    hint: &str,
-    width: f32,
-    rows: usize,
-) -> egui::Response {
-    text_field_impl(ui, t, value, hint, width, false, rows)
 }
 
 fn text_field_impl(

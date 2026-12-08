@@ -44,6 +44,16 @@ impl App {
             chats.iter().find(|c| c.id == 1).map_or(0, |c| c.unread),
             &conversation,
         );
+        // The --tab QA hook names the settings page a
+        // screenshot or test run lands on. Keyboard shortcuts
+        // is not a page: its hook opens the shortcuts dialog
+        // over the settings landing instead of naming a tab.
+        let tab_arg = std::env::args()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .find(|w| w[0] == "--tab")
+            .map(|w| w[1].clone());
+        let tab_opens_shortcuts = tab_arg.as_deref() == Some("shortcuts");
         let mut app = Self {
             settings: SettingsState {
                 settings_search: args.settings_search.clone().unwrap_or_default(),
@@ -53,25 +63,21 @@ impl App {
                 spell_check: true,
                 spell_personal: Vec::new(),
                 spell_personal_text: String::new(),
-                spell_dict_expanded: false,
                 spell_checker: None,
                 spell_names_chat: None,
                 replace_emoticons: true,
                 animated_autoplay: true,
-                settings_tab: match std::env::args()
-                    .collect::<Vec<_>>()
-                    .windows(2)
-                    .find(|w| w[0] == "--tab")
-                    .map(|w| w[1].as_str())
-                {
+                settings_tab: match tab_arg.as_deref() {
                     Some("chats") => "Chats",
                     Some("notifications") => "Notifications",
                     Some("privacy") => "Privacy & Security",
-                    Some("shortcuts") => "Shortcuts",
-                    Some("account") => "Account",
                     Some("help") => "Help",
                     Some("about") => "About",
-                    _ => "Appearance",
+                    // The Appearance page is gone; its tab
+                    // name (and the no-flag default, which
+                    // used to land there) now lands on the
+                    // Chats page, where the theme row lives.
+                    _ => "Chats",
                 },
                 notify_messages: true,
                 notify_groups: true,
@@ -100,11 +106,11 @@ impl App {
                 portrait: false,
                 conversation_open: false,
                 settings_page_open: false,
-                settings_dest_open: std::env::args().any(|a| a == "--tab")
+                settings_dest_open: (std::env::args().any(|a| a == "--tab")
+                    && !tab_opens_shortcuts)
                     || args.settings_search.is_some(),
                 settings_painted_frame: None,
-                shortcuts_open: false,
-                shortcuts_page_seen: false,
+                shortcuts_open: tab_opens_shortcuts,
                 theme_dialog_open: false,
                 theme_dialog_pick: args.theme,
                 account_menu_open: args.account_menu,
@@ -184,7 +190,11 @@ impl App {
                 selected_chat: 1,
                 pending_select_chat: None,
                 pending_community: None,
-                filter: args.screen.filter(),
+                filter: if args.screen == crate::state::Screen::Chats {
+                    args.chat_filter.unwrap_or_else(|| args.screen.filter())
+                } else {
+                    args.screen.filter()
+                },
                 search: String::new(),
                 qa_scroll_top: args.scroll_top,
                 qa_scroll_to: args.scroll_to,
@@ -218,6 +228,7 @@ impl App {
                     reply_to: None,
                     comment_to: None,
                     editing_id: None,
+                    mentions: Vec::new(),
                 },
                 unread_divider: initial_divider,
                 scroll_bottom_requested: false,
@@ -237,6 +248,7 @@ impl App {
                 pending_event_edits: std::collections::HashMap::new(),
                 event_edit_draft: None,
                 event_guests: std::collections::HashMap::new(),
+                poll_votes_open: std::collections::HashSet::new(),
                 pending_chat_actions: std::collections::HashMap::new(),
                 pending_lock_actions: std::collections::HashMap::new(),
                 pending_favorites: std::collections::HashMap::new(),
@@ -296,11 +308,14 @@ impl App {
                 detached_chat: None,
                 staged_send: None,
                 bubble_menu: None,
+                failed_menu: None,
                 menu_choice: None,
                 text_selection: None,
                 selection_chat: None,
                 selection_drag: false,
                 forward_from: None,
+                forward_targets: Vec::new(),
+                forward_search: String::new(),
                 typing_sent_for: None,
                 recording_sent_for: None,
             },
@@ -314,8 +329,16 @@ impl App {
                     muted_expanded: false,
                     portrait_search_open: false,
                     portrait_search: String::new(),
-                    status_privacy_mode: "contacts".to_owned(),
+                    status_privacy_mode: args
+                        .status_privacy_picker
+                        .or(args.status_privacy_page)
+                        .unwrap_or("contacts")
+                        .to_owned(),
                     status_privacy_list: Vec::new(),
+                    privacy_open: args.status_privacy_page.is_some()
+                        || args.status_privacy_picker.is_some(),
+                    privacy_picker: args.status_privacy_picker.map(str::to_owned),
+                    privacy_picker_draft: Vec::new(),
                     status_privacy_synced: false,
                     viewer: None,
                     composer_open: false,
@@ -458,6 +481,7 @@ impl App {
                 link_created: None,
                 link_send_open: false,
                 link_send_url: String::new(),
+                link_send_from_join: false,
                 link_send_search: String::new(),
                 link_join_open: args.calls_join_link || args.calls_join_link_preview,
                 link_input: if args.calls_join_link_preview {
@@ -570,6 +594,8 @@ impl App {
                     manual: false,
                     startup_done: false,
                     target: None,
+                    dialog_open: false,
+                    progress: None,
                 },
             },
             media: MediaState {
@@ -586,6 +612,7 @@ impl App {
                     crate::extras::MAX_MEDIA_TEXTURES,
                 ),
                 opened_view_once: std::collections::HashSet::new(),
+                played_voice: std::collections::HashSet::new(),
                 viewing_photo: if args.open_viewonce { Some(112) } else { None },
                 photo_fetch: std::collections::HashMap::new(),
                 downloads: std::collections::HashSet::new(),
@@ -728,6 +755,14 @@ impl App {
             }
             app.open_status_viewer(Some("628111@s.whatsapp.net".to_owned()), false, 0);
         }
+        if args.status_composer && !app.session.live_mode {
+            // QA hook: open the status composer on a seeded
+            // text draft, so screenshots can reach the
+            // composer without clicking through the panel.
+            // Demo mode only: the draft is a rig fixture.
+            app.panels.updates.composer_open = true;
+            app.panels.updates.draft = "A quiet Sunday morning".to_owned();
+        }
         if let Some(id) = args.select_chat {
             // The demo announcement chat can be selected directly (screenshots,
             // debugging): it takes the detached slot, never a chat-list place.
@@ -837,7 +872,7 @@ impl App {
             if let Some(msg) = app.conversation.conversation.first() {
                 let msg_id = msg.id;
                 if args.forward_picker {
-                    app.conversation.forward_from = Some(msg_id);
+                    app.open_forward_picker(msg_id);
                 }
                 if args.menu_choice {
                     app.conversation.menu_choice = Some(crate::state::MenuChoice::DeleteForms {
@@ -898,6 +933,35 @@ impl App {
                 app.conversation.reaction_picker_id = Some(msg.id);
             }
         }
+        if args.failed_message {
+            // QA hook: mark the open conversation's last own
+            // message Failed, the state a real send failure
+            // lands in (delivery Failed, "Not sent" meta, and
+            // the error disc beside the bubble). The showcase
+            // data keeps its Sending clock; only this hook
+            // flips it, so no other scenario's baseline moves,
+            // and the chat-list preview is untouched (the
+            // flipped message is not the conversation's last).
+            if let Some(msg) =
+                app.conversation.conversation.iter_mut().rev().find(|m| m.sender.is_none())
+            {
+                msg.delivery = Some(core::model::Delivery::Failed);
+            }
+        }
+        if args.failed_menu {
+            // QA hook: stage the failed-send disc menu open on
+            // the open conversation's last failed own message
+            // (the rig cannot click the disc). Pairs with
+            // --failed-message: without a failed message there
+            // is no disc to hang the menu from.
+            if let Some(msg) =
+                app.conversation.conversation.iter().rev().find(|m| {
+                    m.sender.is_none() && m.delivery == Some(core::model::Delivery::Failed)
+                })
+            {
+                app.conversation.failed_menu = Some(msg.id);
+            }
+        }
         if args.message_menu {
             // QA hook: stage the message context menu open
             // on the open conversation's last message (the
@@ -944,6 +1008,12 @@ impl App {
             // profile dock (performed on its first draw).
             app.panels.business.catalog_qa_open = true;
         }
+        if args.product_detail {
+            // QA hook: stage the first catalog product's
+            // detail open once the catalog lands (the
+            // catalog body performs the staging on draw).
+            app.panels.business.product_detail_qa_open = true;
+        }
         if args.own_business_editor {
             // QA hook: stage the own business profile editor
             // open inside the Edit profile panel (performed
@@ -965,6 +1035,12 @@ impl App {
             app.settings.settings_tab = "Help";
             app.shell.settings_dest_open = true;
             app.shell.settings_page_open = true;
+        }
+        if args.update_stage > 0 {
+            // QA hook: stage one of the sidebar update states
+            // (badge, offer dialog, download progress, restart
+            // ready) on the demo release.
+            app.seed_qa_update(args.update_stage);
         }
         if args.disappearing {
             // QA hook: open the profile dock on the
@@ -1159,6 +1235,7 @@ impl App {
             poll_draft: self.conversation.composer.poll_draft.take(),
             location_draft: self.conversation.composer.location_draft.take(),
             event_draft: self.conversation.composer.event_draft.take(),
+            mentions: std::mem::take(&mut self.conversation.composer.mentions),
         };
         self.conversation.composer.staged_chat = None;
         if parked.is_empty() {
@@ -1175,6 +1252,7 @@ impl App {
             self.conversation.composer.poll_draft = parked.poll_draft;
             self.conversation.composer.location_draft = parked.location_draft;
             self.conversation.composer.event_draft = parked.event_draft;
+            self.conversation.composer.mentions = parked.mentions;
             if !self.conversation.composer.staged.is_empty() {
                 self.conversation.composer.staged_chat = Some(next);
             }
