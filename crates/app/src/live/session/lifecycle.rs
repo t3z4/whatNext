@@ -370,6 +370,16 @@ impl crate::state::App {
         // member list the same way.
         self.panels.groups.create_pending = false;
         self.panels.groups.participant_add_awaiting = None;
+        // Channel follow and create waits belonged to the
+        // ended run too (RIF-191): their outcome events can
+        // never arrive now, so a surviving follow mark would
+        // refuse that channel's next follow forever and a
+        // surviving create mark would refuse every later
+        // channel create, with its staged picture applied to
+        // a channel this run did not create.
+        self.panels.channel_follow_pending.clear();
+        self.panels.channel_create_pending = false;
+        self.panels.pending_channel_create_picture = None;
         // An open order dialog belonged to the ended run:
         // its answer can never arrive now, and the dialog's
         // Loading state has no other way out.
