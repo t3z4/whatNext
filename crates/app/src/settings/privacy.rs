@@ -15,9 +15,9 @@
 //! nothing does not ship (see the chats page's media rows
 //! for the same rule).
 
+use super::*;
 use crate::empty_states::composed as empty;
 use crate::icons::Icon;
-use super::*;
 
 impl App {
     pub(crate) fn page_privacy(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {

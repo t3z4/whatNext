@@ -278,4 +278,3 @@ pub(super) fn draw_recent_rows(
     );
     (open, out.inner_rect.top() + out.content_size.y)
 }
-
