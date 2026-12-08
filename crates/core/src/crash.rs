@@ -61,6 +61,57 @@ pub struct CrashReport {
     pub location: Option<String>,
     /// Captured backtrace (redacted; may be a note when unavailable).
     pub backtrace: String,
+    /// Name of the thread that panicked, when it had one
+    /// (redacted). Thread names are the subsystem labels the
+    /// app spawns workers under (`whatNext-backend`, the UI
+    /// thread, media workers), so this is the first triage
+    /// signal in a report. Absent in reports written before
+    /// this field existed; those still parse.
+    #[serde(default)]
+    pub thread: Option<String>,
+    /// The subsystem the panic is attributed to, derived at
+    /// capture from the thread name and the panic location
+    /// (see [`subsystem_for`]): `ui`, `backend`, `store`,
+    /// `core`, `media`, or `unknown`. Absent in older
+    /// reports; those still parse.
+    #[serde(default)]
+    pub subsystem: Option<String>,
+}
+
+/// Attributes a panic to a subsystem from the panicking
+/// thread's name first (the app names its workers for their
+/// subsystem) and the panic location second (the crate path
+/// in `file:line:column`). Pure and total: anything
+/// unrecognised is `unknown`, never a guess dressed as fact.
+#[must_use]
+pub fn subsystem_for(thread: Option<&str>, location: Option<&str>) -> &'static str {
+    if let Some(thread) = thread {
+        let thread = thread.to_ascii_lowercase();
+        if thread.contains("backend") {
+            return "backend";
+        }
+        if thread.contains("media") || thread.contains("video") || thread.contains("audio") {
+            return "media";
+        }
+        if thread == "main" || thread.contains("ui") {
+            return "ui";
+        }
+    }
+    if let Some(location) = location {
+        let location = location.replace('\\', "/");
+        for (needle, subsystem) in [
+            ("crates/backend/", "backend"),
+            ("crates/store/", "store"),
+            ("crates/core/", "core"),
+            ("crates/app/", "ui"),
+            ("crates/ui-kit/", "ui"),
+        ] {
+            if location.contains(needle) {
+                return subsystem;
+            }
+        }
+    }
+    "unknown"
 }
 
 impl CrashReport {
@@ -84,6 +135,21 @@ impl CrashReport {
         location: Option<String>,
         backtrace: String,
     ) -> Self {
+        Self::capture_on_thread(app_version, panic_message, location, backtrace, None)
+    }
+
+    /// [`CrashReport::capture`] with the panicking thread's
+    /// name: the panic hook passes it, and the subsystem
+    /// attribution is derived from it and the location.
+    #[must_use]
+    pub fn capture_on_thread(
+        app_version: &str,
+        panic_message: String,
+        location: Option<String>,
+        backtrace: String,
+        thread: Option<String>,
+    ) -> Self {
+        let subsystem = subsystem_for(thread.as_deref(), location.as_deref()).to_owned();
         Self {
             app_version: app_version.to_owned(),
             os: std::env::consts::OS.to_owned(),
@@ -92,6 +158,8 @@ impl CrashReport {
             panic_message: scrub_secrets(&panic_message),
             location: location.as_deref().map(scrub_secrets),
             backtrace: scrub_secrets(&backtrace),
+            thread: thread.as_deref().map(scrub_secrets),
+            subsystem: Some(subsystem),
         }
     }
 
@@ -119,13 +187,15 @@ impl CrashReport {
     #[must_use]
     pub fn full_text(&self) -> String {
         scrub_for_display(&format!(
-            "whatNext {version} crash report\nOS: {os} ({arch})\nTime (unix): {ts}\nPanic: {msg}\nLocation: {loc}\n\nBacktrace:\n{bt}",
+            "whatNext {version} crash report\nOS: {os} ({arch})\nTime (unix): {ts}\nSubsystem: {subsystem}\nThread: {thread}\nPanic: {msg}\nLocation: {loc}\n\nBacktrace:\n{bt}",
             version = self.app_version,
             os = self.os,
             arch = self.arch,
             ts = self.timestamp_unix,
             msg = self.panic_message,
             loc = self.location.as_deref().unwrap_or("unknown"),
+            subsystem = self.subsystem.as_deref().unwrap_or("unknown"),
+            thread = self.thread.as_deref().unwrap_or("unknown"),
             bt = self.backtrace,
         ))
     }
@@ -135,6 +205,7 @@ impl CrashReport {
         self.panic_message = scrub(&self.panic_message, home);
         self.location = self.location.as_deref().map(|l| scrub(l, home));
         self.backtrace = scrub(&self.backtrace, home);
+        self.thread = self.thread.as_deref().map(|t| scrub(t, home));
     }
 
     /// Writes the report as `crash-<timestamp>-<pid>-<counter>.json`
@@ -155,6 +226,7 @@ impl CrashReport {
             self.panic_message = scrub_secrets(&self.panic_message);
             self.location = self.location.as_deref().map(scrub_secrets);
             self.backtrace = scrub_secrets(&self.backtrace);
+            self.thread = self.thread.as_deref().map(scrub_secrets);
         }
         std::fs::create_dir_all(dir)?;
         let path = unique_report_path(dir, self.timestamp_unix);
@@ -203,6 +275,7 @@ impl CrashReport {
         report.panic_message = scrub_secrets(&report.panic_message);
         report.location = report.location.as_deref().map(scrub_secrets);
         report.backtrace = scrub_secrets(&report.backtrace);
+        report.thread = report.thread.as_deref().map(scrub_secrets);
         Ok(report)
     }
 }
@@ -821,6 +894,8 @@ mod tests {
             panic_message: "boom".to_owned(),
             location: None,
             backtrace: "bt".to_owned(),
+            thread: None,
+            subsystem: None,
         }
     }
 
@@ -857,6 +932,52 @@ mod tests {
             !names.iter().any(|n| n.starts_with("crash-1700000000-")),
             "oldest pruned: {names:?}"
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn subsystem_attribution_prefers_thread_then_location() {
+        assert_eq!(subsystem_for(Some("whatNext-backend"), None), "backend");
+        assert_eq!(subsystem_for(Some("main"), Some("crates/backend/src/lib.rs:1:1")), "ui");
+        assert_eq!(subsystem_for(None, Some("crates/store/src/lib.rs:9:3")), "store");
+        assert_eq!(subsystem_for(None, Some("crates\\app\\src\\main.rs:9:3")), "ui");
+        assert_eq!(subsystem_for(Some("tokio-runtime-worker"), None), "unknown");
+        assert_eq!(subsystem_for(None, None), "unknown");
+    }
+
+    #[test]
+    fn capture_on_thread_records_thread_and_subsystem() {
+        let report = CrashReport::capture_on_thread(
+            "9.9.9-pin",
+            "boom".to_owned(),
+            Some("crates/backend/src/lib.rs:1:1".to_owned()),
+            "bt".to_owned(),
+            Some("whatNext-backend".to_owned()),
+        );
+        assert_eq!(report.thread.as_deref(), Some("whatNext-backend"));
+        assert_eq!(report.subsystem.as_deref(), Some("backend"));
+        assert!(report.full_text().contains("Subsystem: backend"), "{}", report.full_text());
+        assert!(report.full_text().contains("Thread: whatNext-backend"));
+    }
+
+    #[test]
+    fn a_report_written_before_thread_context_still_parses() {
+        let dir = temp_dir("legacy-report");
+        let path = dir.join("crash-1.json");
+        let raw = serde_json::json!({
+            "app_version": "0.0.0",
+            "os": "linux",
+            "arch": "x86_64",
+            "timestamp_unix": 1,
+            "panic_message": "boom",
+            "location": null,
+            "backtrace": "bt",
+        });
+        std::fs::write(&path, raw.to_string()).unwrap();
+        let loaded = CrashReport::read_from(&path).unwrap();
+        assert_eq!(loaded.thread, None);
+        assert_eq!(loaded.subsystem, None);
+        assert!(loaded.full_text().contains("Subsystem: unknown"));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

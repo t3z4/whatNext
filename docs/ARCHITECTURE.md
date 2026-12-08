@@ -197,15 +197,25 @@ not cover the WhatsApp connection.
 
 ## Crash safety
 
-- A global panic hook (installed first in `main`) writes a
-  structured, redacted crash report (JSON) to
+- A global panic hook (installed first in `main`, once)
+  writes a structured, redacted crash report (JSON) to
   `<data dir>/crashes/`, never message bodies, credentials, or
-  phone numbers; home paths are reduced to `~`. There is no
-  crash banner or crash details modal, the native behaviour:
-  the bug center (below) is the sole crash surface, listing
-  the pending report on the next start, and dismissing or
-  reporting it there records the dismissal so it does not
-  return. The issue flow uses one repo constant
+  phone numbers; home paths are reduced to `~`. The report
+  carries the panicking thread's name and a subsystem
+  attribution (`ui`, `backend`, `store`, `core`, `media`, or
+  `unknown`) derived from the thread name and panic
+  location, so a report names the subsystem that died
+  before anyone reads the backtrace; reports written before
+  those fields existed still parse. The hook body itself
+  runs contained, so a failure while capturing cannot abort
+  the process or lose the original panic, and the default
+  hook is not chained because it would print the raw,
+  unredacted payload to stderr. There is no crash banner or
+  crash details modal, the native behaviour: the bug center
+  (below) is the sole crash surface, listing the pending
+  report on the next start, and dismissing or reporting it
+  there records the dismissal so it does not return. The
+  issue flow uses one repo constant
   (`core::crash::GITHUB_REPO` = `t3z4/whatNext`, the official
   public repo) and the `open` crate with a clipboard fallback.
 - The workspace keeps `panic = "unwind"` (never `abort`) so

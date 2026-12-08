@@ -71,6 +71,10 @@ versioning.
 ### Fixed
 
 - The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
+- Crash reports now name the panicking thread and the
+  subsystem it belongs to, the panic hook installs once and
+  cannot itself abort the process while capturing, and
+  older crash reports still load
 - Recoverable live-path failures no longer panic: poisoned
   locale, tray, and credential locks recover, an unclaimed
   or misrouted backend command shows an error for that one
