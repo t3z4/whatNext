@@ -4,7 +4,14 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
-## [0.7.0] - 2026-12-08
+## [Unreleased]
+
+### Fixed
+
+- Panel empty states for search, Starred and Archived use
+  the composed native anatomy
+
+## [.7.0] - 2026-12-08
 
 ### Added
 

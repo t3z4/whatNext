@@ -266,7 +266,8 @@
 "communities.see_examples" = "See example communities"
 
 # ---- starred messages ----
-"starred.empty" = "Nothing starred yet. Star a message and it shows up here."
+"starred.empty" = "Nothing starred yet"
+"starred.empty_caption" = "Star a message and it shows up here."
 
 # ---- my profile (own profile editing) ----
 "profile.my_title" = "My profile"

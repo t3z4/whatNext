@@ -39,6 +39,7 @@
 "chats.message_yourself" = "Kirim pesan ke diri sendiri"
 "chats.no_contacts" = "Tidak ada kontak ditemukan"
 "chats.no_match" = "Tidak ada chat yang cocok dengan filter ini."
+"chats.no_match_caption" = "Coba pencarian atau filter lain."
 "chats.no_chats_in_filter" = "Tidak ada obrolan di {filter}"
 "chats.view_all_chats" = "Lihat semua obrolan"
 "chats.none_yet" = "Belum ada chat. Mulai yang baru."
