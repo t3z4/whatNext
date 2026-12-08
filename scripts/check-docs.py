@@ -22,6 +22,9 @@ allowlist inside this script:
      declared in the root Cargo.toml. The feature matrix and the
      testing/box docs are excluded by design: they cite pinned
      library and protocol versions, which are not the app version.
+     A future or historical app version is reworded without a
+     literal instead of allowlisted, so a stale literal can never
+     hide behind an exemption.
   3. Workspace members: every crate named in the root Cargo.toml
      member list is named in CONTRIBUTING.md and in
      docs/ARCHITECTURE.md.
