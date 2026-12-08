@@ -182,7 +182,7 @@ pub fn modal_shadow(t: Tokens) -> egui::Shadow {
 }
 
 /// The one backdrop dim for modal surfaces (account modal,
-/// profile panels, the crash details dialog): every modal darkens
+/// profile panels): every modal darkens
 /// the app behind it by the same amount, scaled by the surface's
 /// popup phase progress `p` so the dim fades in and out with the
 /// modal it belongs to. The photo viewer is the deliberate
