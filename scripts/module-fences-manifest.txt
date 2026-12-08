@@ -62,7 +62,6 @@ implapp crates/app/src/chatlist/mod.rs
 implapp crates/app/src/chatlist/rows.rs
 implapp crates/app/src/connect.rs
 implapp crates/app/src/conversation/composer.rs
-implapp crates/app/src/conversation/message_select.rs
 implapp crates/app/src/conversation/mod.rs
 implapp crates/app/src/conversation/search_panel.rs
 implapp crates/app/src/conversation/stream.rs
@@ -381,9 +380,6 @@ statefield ConversationState reaction_picker_anchor
 statefield ConversationState reaction_picker_expanded
 statefield ConversationState reaction_picker_id
 statefield ConversationState recording_sent_for
-statefield ConversationState selected_messages
-statefield ConversationState selecting_messages
-statefield ConversationState selection_chat_id
 statefield ConversationState scroll_bottom_requested
 statefield ConversationState scroll_to_message
 statefield ConversationState selection_chat
@@ -493,7 +489,6 @@ statefield PanelState privacy_subpage
 statefield PanelState profile_chat_lock
 statefield PanelState profile_dock_overlay
 statefield PanelState profile_form_for
-statefield PanelState profile_group_page
 statefield PanelState profile_notifications
 statefield PanelState profile_open
 statefield PanelState profile_starred

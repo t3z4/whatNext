@@ -116,7 +116,7 @@ pub(crate) fn profile_dock_reset_form(app: &mut App, chat: &Chat) {
             app.shell.disappearing_open = false;
             app.panels.profile_starred = false;
             app.panels.profile_chat_lock = false;
-            app.panels.profile_group_page = None;
+            app.panels.groups.profile_group_page = None;
             app.panels.profile_notifications = false;
         }
         app.panels.profile_form_for = Some(chat.id);
@@ -534,8 +534,8 @@ pub(crate) fn draw_profile_dock_header_row(
                     app.panels.profile_notifications = false;
                 } else if lock_page {
                     app.panels.profile_chat_lock = false;
-                } else if app.panels.profile_group_page.is_some() {
-                    app.panels.profile_group_page = None;
+                } else if app.panels.groups.profile_group_page.is_some() {
+                    app.panels.groups.profile_group_page = None;
                 } else {
                     dock.close = true;
                 }
@@ -556,7 +556,7 @@ pub(crate) fn draw_profile_dock_header_row(
                 });
             } else if starred_page
                 || lock_page
-                || app.panels.profile_group_page.is_some()
+                || app.panels.groups.profile_group_page.is_some()
                 || app.panels.profile_notifications
             {
                 let page_title = crate::i18n::t(if starred_page {
@@ -566,7 +566,7 @@ pub(crate) fn draw_profile_dock_header_row(
                 } else if app.panels.profile_notifications {
                     "profile.notification_settings"
                 } else {
-                    match app.panels.profile_group_page {
+                    match app.panels.groups.profile_group_page {
                         Some("invite") => "profile.invite_link",
                         Some("reported") => "profile.reported_messages",
                         Some("requests") => "profile.member_requests",
@@ -639,7 +639,7 @@ pub(crate) fn draw_profile_dock_header(
     let subpage = verify
         || starred_page
         || lock_page
-        || app.panels.profile_group_page.is_some()
+        || app.panels.groups.profile_group_page.is_some()
         || app.panels.profile_notifications;
     draw_profile_dock_header_row(app, ui, dock, verify, starred_page, lock_page, subpage);
     ui.add_space(crate::theme::SP_2);
@@ -667,8 +667,8 @@ pub(crate) fn profile_dock_escape(app: &mut App, dock: &mut ProfileDockCtx) {
             app.panels.profile_notifications = false;
         } else if app.panels.profile_chat_lock {
             app.panels.profile_chat_lock = false;
-        } else if app.panels.profile_group_page.is_some() {
-            app.panels.profile_group_page = None;
+        } else if app.panels.groups.profile_group_page.is_some() {
+            app.panels.groups.profile_group_page = None;
         } else if app.panels.profile_verify {
             app.panels.profile_verify = false;
         } else {
@@ -736,7 +736,7 @@ pub(crate) fn draw_profile_dock_takeovers(
         super::super::subpages::chat_lock_body(ui, dock.t, dock.chat.locked, &mut dock.intents);
         return true;
     }
-    if let Some(page) = app.panels.profile_group_page {
+    if let Some(page) = app.panels.groups.profile_group_page {
         // The group management pages take the dock body
         // over from their rows in the group info body: the
         // settings form, the invite link page, reported

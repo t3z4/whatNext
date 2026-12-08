@@ -258,9 +258,6 @@ pub(crate) fn initial_conversation(
 ) -> ConversationState {
     ConversationState {
         conversation,
-        selecting_messages: false,
-        selected_messages: std::collections::HashSet::new(),
-        selection_chat_id: 0,
         composer: initial_composer(args),
         unread_divider: initial_divider,
         scroll_bottom_requested: false,
@@ -369,6 +366,7 @@ pub(crate) fn initial_updates(args: &Args) -> UpdatesState {
 
 pub(crate) fn initial_groups() -> GroupsState {
     GroupsState {
+        profile_group_page: None,
         live_members: std::collections::HashMap::new(),
         own_admin: std::collections::HashMap::new(),
         members_requested: std::collections::HashSet::new(),
@@ -429,7 +427,6 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         profile_starred: args.dock_starred,
         profile_notifications: args.notifications,
         profile_chat_lock: args.chat_lock,
-        profile_group_page: None,
         my_profile: crate::profile::MyProfileState::default(),
         my_profile_open: args.own_business_editor,
         joined_community_groups: std::collections::HashSet::new(),

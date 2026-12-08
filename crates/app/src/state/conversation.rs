@@ -15,15 +15,6 @@ use core::model::{Chat, Message};
 /// struct at modularization step 3b.
 pub(crate) struct ConversationState {
     pub(crate) conversation: Vec<Message>,
-    /// Message multi-select mode (the header menu's Select
-    /// messages): while it stands, bubble clicks toggle
-    /// `selected_messages` instead of acting on messages.
-    pub(crate) selecting_messages: bool,
-    /// The multi-selected message ids of the open chat.
-    pub(crate) selected_messages: std::collections::HashSet<u64>,
-    /// The chat the multi-selection belongs to; switching
-    /// chats drops it.
-    pub(crate) selection_chat_id: u64,
     /// Composer state: the draft and parked per-chat drafts, staged media and captions, the poll and location drafts, quote and edit targets, and the composer's measured stack heights.
     pub(crate) composer: ComposerState,
     /// The unread divider for the open conversation, snapshotted

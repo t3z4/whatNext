@@ -318,7 +318,7 @@ impl App {
                 close = true;
             }
             Some("select") => {
-                self.start_message_selection(chat.id);
+                message_select::start_message_selection(ctx, chat.id);
                 close = true;
             }
             Some("favorite") => {
@@ -868,7 +868,7 @@ impl App {
                 );
                 self.draw_chat_search_strip(ui);
 
-                self.draw_message_selection_bar(ui, t);
+                message_select::draw_message_selection_bar(self, ui, t);
                 chrome::draw_blocked_strip(self, ui, t, &chat);
 
                 let (scroll_out, full_rect) = self.draw_stream(
