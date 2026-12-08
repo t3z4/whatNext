@@ -295,7 +295,7 @@ mod tests {
     /// builds, the same install the blocked page's tests
     /// use.
     fn demo_app(ctx: &egui::Context) -> crate::state::App {
-        let mut app = crate::state::App::new(crate::state::Args::parse(), ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.shell.notice = None;

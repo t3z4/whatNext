@@ -2723,7 +2723,7 @@ mod tests {
     /// first frame.
     fn menu_app(ctx: &egui::Context) -> App {
         crate::theme::install_fonts(ctx);
-        let mut app = App::new(Args::parse(), ctx);
+        let mut app = App::new(Args::from_env(), ctx);
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here and wants the plain demo shell.

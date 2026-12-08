@@ -27,7 +27,9 @@
 //! Flags: `--theme dark|light|auto`,
 //! `--screen chats|channels|groups|settings|connect`,
 //! `--collapsed`, `--live`, `--demo`,
-//! `--fake-backend`, `--fake-linked`.
+//! `--fake-backend`, `--fake-linked`. Dev-agent flags
+//! (`--surface`, `--state-dump`, `--diagnostic-bundle`,
+//! `--dev-protocol`) are documented in FOR_YOUR_AGENT.md.
 #![forbid(unsafe_code)]
 // Release builds on Windows are GUI-subsystem binaries:
 // no console window opens alongside the app. Debug builds
@@ -274,7 +276,7 @@ fn main() -> eframe::Result {
     // parsing only reads argv (no side effects), and the Held
     // branch below needs the captured deep link, if any, so it
     // can forward it to the running instance before exiting.
-    let args = Args::parse();
+    let args = Args::from_env();
     // One instance per data directory: every instance
     // shares the archive, the session state, and the
     // linked account, so a second full instance would

@@ -2174,7 +2174,7 @@ mod tests {
     /// and the action discs' centers.
     fn paint_group_call(width: f32, height: f32) -> (f32, Vec<(f32, f32)>) {
         let ctx = eframe::egui::Context::default();
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
         let mut call = CallUi::fresh(
             "call-1",
             7,
@@ -2238,7 +2238,7 @@ mod tests {
         participants: usize,
     ) -> Vec<(f32, f32)> {
         let ctx = eframe::egui::Context::default();
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
         let mut call = CallUi::fresh(
             "call-1",
             7,
@@ -2327,7 +2327,7 @@ mod tests {
         // waiting call is presented instead and no summary
         // paints.
         let ctx = eframe::egui::Context::default();
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
         let mut call = CallUi::fresh(
             "call-1",
             7,
@@ -2366,7 +2366,7 @@ mod tests {
         // tile's fixed 88x62; the tile must not paint above
         // the stage (over the stage and the window edge).
         let ctx = eframe::egui::Context::default();
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
         let mut call = CallUi::fresh(
             "call-1",
             7,
@@ -2439,7 +2439,7 @@ mod tests {
     #[test]
     fn the_stage_placeholder_glyph_stays_inside_a_shrunken_stage() {
         let ctx = eframe::egui::Context::default();
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
         let mut call = CallUi::fresh(
             "call-1",
             7,
@@ -2501,7 +2501,7 @@ mod tests {
     #[test]
     fn the_stage_caption_chip_stays_inside_a_shrunken_stage() {
         let ctx = eframe::egui::Context::default();
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
         let mut call = CallUi::fresh(
             "call-1",
             7,

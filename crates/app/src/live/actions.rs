@@ -1611,7 +1611,7 @@ mod channel_tests {
     ) {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         // App::new starts a real live session against this
         // machine's data dir (Args defaults to live), and that
         // start kicks off the deferred archive load on a worker
