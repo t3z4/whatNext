@@ -39,8 +39,15 @@ fn validate_event_draft(draft: &EventDraft) -> Result<EventFields, &'static str>
     let end_time = if draft.end_time.trim().is_empty() {
         None
     } else {
-        let Some(end_wall) =
-            core::rich::parse_event_datetime(draft.date.trim(), draft.end_time.trim())
+        // The end carries its own date, so an event may run
+        // past midnight; an empty end date reads as the start
+        // date (the seeded shape before the user moves it).
+        let end_date = if draft.end_date.trim().is_empty() {
+            draft.date.trim()
+        } else {
+            draft.end_date.trim()
+        };
+        let Some(end_wall) = core::rich::parse_event_datetime(end_date, draft.end_time.trim())
         else {
             return Err("event.error_start");
         };
@@ -273,15 +280,13 @@ impl App {
             return;
         };
         let (date, start) = crate::live::fmt_event_form_fields(*start_time);
-        // The form's end field is same-day only: an end on
-        // another day (or none) starts empty rather than
-        // silently moving the event when saved untouched.
-        let end = if *end_time > 0
-            && crate::live::local_day(*end_time) == crate::live::local_day(*start_time)
-        {
-            crate::live::fmt_event_form_fields(*end_time).1
+        // The end keeps its own date, so a cross-day end
+        // pre-fills whole instead of being dropped; no end
+        // seeds the end date with the start date.
+        let (end_date, end) = if *end_time > 0 {
+            crate::live::fmt_event_form_fields(*end_time)
         } else {
-            String::new()
+            (date.clone(), String::new())
         };
         self.conversation.event_edit_draft = Some((
             chat_id,
@@ -291,6 +296,7 @@ impl App {
                 description: description.clone(),
                 date,
                 start_time: start,
+                end_date,
                 end_time: end,
                 location: location.clone(),
                 link: join_link.clone(),
@@ -335,8 +341,7 @@ impl App {
                 }
                 if *end_time > 0
                     && !draft.end_time.trim().is_empty()
-                    && crate::live::local_day(*end_time) == crate::live::local_day(*start_time)
-                    && draft.date.trim() == crate::live::fmt_event_form_fields(*end_time).0
+                    && draft.end_date.trim() == crate::live::fmt_event_form_fields(*end_time).0
                     && draft.end_time.trim() == crate::live::fmt_event_form_fields(*end_time).1
                 {
                     fields.end_time = Some(*end_time);
@@ -576,8 +581,9 @@ impl App {
 }
 
 /// Renders the event form's fields into an open popup: name,
-/// description, the date field with its calendar picker and
-/// day stepper, the time fields with quarter-hour steppers
+/// description, the start and end date fields with their
+/// calendar pickers and day steppers, the time fields with
+/// quarter-hour steppers
 /// (typing still works in every field), location, link, the
 /// two switches, and the validation error when one is parked
 /// on the draft.
@@ -632,8 +638,25 @@ fn event_form_fields(
             }
         }
     });
-    event_calendar_picker(ui, t, draft, edit);
+    event_calendar_picker(ui, t, &mut draft.date, edit, false);
     ui.horizontal(|ui| {
+        if ui.button("-").clicked() {
+            if let Some(d) = core::rich::shift_event_date(&draft.end_date, -1) {
+                draft.end_date = d;
+            }
+        }
+        crate::widgets::text_field(
+            ui,
+            t,
+            &mut draft.end_date,
+            "YYYY-MM-DD",
+            (field_w * 0.42).max(90.0),
+        );
+        if ui.button("+").clicked() {
+            if let Some(d) = core::rich::shift_event_date(&draft.end_date, 1) {
+                draft.end_date = d;
+            }
+        }
         if ui.button("-").clicked() {
             if let Some(v) = core::rich::shift_event_time(&draft.end_time, -15) {
                 draft.end_time = v;
@@ -644,7 +667,7 @@ fn event_form_fields(
             t,
             &mut draft.end_time,
             &crate::i18n::t("event.end_hint"),
-            (field_w * 0.8).max(90.0),
+            (field_w * 0.28).max(70.0),
         );
         if ui.button("+").clicked() {
             if let Some(v) = core::rich::shift_event_time(&draft.end_time, 15) {
@@ -652,6 +675,7 @@ fn event_form_fields(
             }
         }
     });
+    event_calendar_picker(ui, t, &mut draft.end_date, edit, true);
     crate::widgets::text_field(
         ui,
         t,
@@ -660,9 +684,20 @@ fn event_form_fields(
         field_w,
     );
     crate::widgets::text_field(ui, t, &mut draft.link, &crate::i18n::t("event.link"), field_w);
+    // The native video-call row: the videocam glyph the event
+    // card itself wears, the Video call label, then the switch.
     ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::hover());
+        crate::icons::draw(
+            ui.painter(),
+            crate::icons::Icon::Videocam,
+            rect.center(),
+            crate::icons::SIZE_MENU,
+            rgb(t.text_secondary),
+            rgb(t.bg_panel),
+        );
+        ui.label(crate::i18n::t("event.join_call"));
         crate::widgets::switch(ui, &mut draft.scheduled_call, t);
-        ui.label(crate::i18n::t("event.scheduled_call"));
     });
     ui.horizontal(|ui| {
         crate::widgets::switch(ui, &mut draft.extra_guests, t);
@@ -683,16 +718,22 @@ fn event_form_fields(
 fn event_calendar_picker(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
-    draft: &mut EventDraft,
+    date: &mut String,
     edit: bool,
+    end: bool,
 ) {
-    let key = egui::Id::unique(("event_calendar", edit));
+    let key = egui::Id::unique(("event_calendar", edit, end));
     let mut shown: Option<(i64, u32)> = ui.data(|d| d.get_temp(key));
-    if ui.button(crate::i18n::t("event.pick_date")).clicked() {
+    let label = crate::i18n::t(if end {
+        "event.pick_end_date"
+    } else {
+        "event.pick_date"
+    });
+    if ui.button(label).clicked() {
         shown = if shown.is_some() {
             None
         } else {
-            let seed = core::rich::event_date_parts(draft.date.trim())
+            let seed = core::rich::event_date_parts(date.trim())
                 .or_else(|| core::rich::event_date_parts(&crate::state::today_string()));
             seed.map(|(year, month, _)| (year, month))
         };
@@ -721,7 +762,7 @@ fn event_calendar_picker(
                     );
                 }
             });
-            let selected = core::rich::event_date_parts(draft.date.trim());
+            let selected = core::rich::event_date_parts(date.trim());
             let cells = leading + days;
             for row in 0..cells.div_ceil(7) {
                 ui.horizontal(|ui| {
@@ -738,7 +779,7 @@ fn event_calendar_picker(
                             .color(rgb(if is_selected { t.accent } else { t.text_primary }));
                         let text = if is_selected { text.strong() } else { text };
                         if ui.add_sized([cell_w, 32.0], egui::Button::new(text)).clicked() {
-                            draft.date = format!("{year:04}-{month:02}-{day:02}");
+                            *date = format!("{year:04}-{month:02}-{day:02}");
                             shown = None;
                         }
                     }
@@ -747,4 +788,41 @@ fn event_calendar_picker(
         }
     }
     ui.data_mut(|d| d.insert_temp(key, shown));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn draft(end_date: &str, end_time: &str) -> EventDraft {
+        EventDraft {
+            name: "Team sync".to_owned(),
+            date: "2026-12-12".to_owned(),
+            start_time: "10:00".to_owned(),
+            end_date: end_date.to_owned(),
+            end_time: end_time.to_owned(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn event_end_may_run_past_midnight() {
+        let fields = validate_event_draft(&draft("2026-12-13", "11:00")).expect("cross-day end");
+        let end = fields.end_time.expect("end kept");
+        assert!(end > fields.start_time + 23 * 3600, "end lands the next day");
+    }
+
+    #[test]
+    fn event_end_before_the_start_is_rejected() {
+        assert_eq!(
+            validate_event_draft(&draft("2026-12-11", "11:00")).err(),
+            Some("event.error_end")
+        );
+    }
+
+    #[test]
+    fn event_without_an_end_time_has_no_end() {
+        let fields = validate_event_draft(&draft("2026-12-13", "")).expect("no end");
+        assert_eq!(fields.end_time, None);
+    }
 }
