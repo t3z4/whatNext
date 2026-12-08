@@ -101,12 +101,9 @@ impl eframe::App for App {
 impl App {
     fn draw_frame_fallback(&mut self, ui: &mut egui::Ui) {
         apply_visuals(ui.ctx(), self.shell.tokens);
-        // The frameless window keeps its titlebar even here,
-        // so it can still be dragged and closed; the titlebar
-        // draw is contained like the frame it replaces.
-        let app = &mut *self;
-        let ui_ref = &mut *ui;
-        let _ = core::crash::guard_subsystem("ui", move || app.draw_titlebar(ui_ref));
+        // The platform frame stays up even here, so the
+        // window can still be dragged and closed while the
+        // fallback shows.
         ui.vertical_centered(|ui| {
             ui.add_space(120.0);
             ui.label(
