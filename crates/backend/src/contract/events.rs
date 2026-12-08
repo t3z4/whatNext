@@ -356,7 +356,7 @@ pub enum BackendEvent {
         /// The recommended channels, in the server's order.
         channels: Vec<LiveChannel>,
     },
-    /// A [`BackendCommand::FetchChannelDirectory`] failed; the app keeps the directory it already had. `message` is why, in user words; `detail` is the technical cause the error report shows as its Details, never displayed directly.
+    /// A [`BackendCommand::FetchChannelDirectory`] failed; the app keeps the directory it already had. `message` is why, in user words; `detail` is the technical cause for the log, never displayed directly.
     ChannelDirectoryFailed {
         message: String,
         detail: String,

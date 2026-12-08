@@ -36,13 +36,13 @@ pub(super) fn the_panel_asks_for_the_directory_once_per_answer() {
 }
 
 /// The directory failure banner names the surface, the
-/// cause, and the retry, and the notice carries the
-/// technical detail so the error report's Details field is
-/// no longer none (RIF-249: the 0.4.6 banner read
+/// cause, and the retry (RIF-249: the 0.4.6 banner read
 /// "Loading the channel directory failed: it failed; try
-/// again" with Details: none).
+/// again"). The technical detail rides to the log only;
+/// the banner is a plain error notice since RIF-99 dropped
+/// the error-report rig.
 #[test]
-pub(super) fn a_directory_failure_names_the_surface_and_keeps_its_detail() {
+pub(super) fn a_directory_failure_names_surface_cause_and_retry() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     tx.send(BackendEvent::ChannelDirectoryFailed {
         message: "Loading the channel directory failed: the request timed out".to_owned(),
@@ -57,15 +57,13 @@ pub(super) fn a_directory_failure_names_the_surface_and_keeps_its_detail() {
         "banner names the surface, cause, and retry: {}",
         notice.text
     );
-    assert_eq!(notice.source.as_deref(), Some("IQ request timed out"));
-    assert_eq!(notice.context.as_deref(), Some("channel directory"));
+    assert_eq!(notice.kind, crate::state::NoticeKind::Error);
     assert!(!app.panels.channel_find_loading, "the failure settles the loading state");
 }
 
 /// The owner's exact 0.4.6 wording still gets a specific
 /// frame: even an unclassified backend message is wrapped
-/// with the surface and the retry, and its detail rides
-/// along to the report instead of Details: none.
+/// with the surface and the retry.
 #[test]
 pub(super) fn the_owners_generic_wording_still_gets_a_specific_frame() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
@@ -82,8 +80,5 @@ pub(super) fn the_owners_generic_wording_still_gets_a_specific_frame() {
         "banner frames even the generic wording: {}",
         notice.text
     );
-    assert_eq!(
-        notice.source.as_deref(),
-        Some("MEX GraphQL error: code=500, message='Fatal server error'")
-    );
+    assert_eq!(notice.kind, crate::state::NoticeKind::Error);
 }

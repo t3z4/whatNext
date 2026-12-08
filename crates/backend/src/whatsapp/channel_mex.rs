@@ -133,7 +133,7 @@ pub(super) fn channels_from_directory(data: &serde_json::Value) -> Vec<LiveChann
 }
 
 /// The reason a directory fetch failed, in user words, and
-/// the technical detail the error report carries. The
+/// the technical detail the log carries. The
 /// library's `MexError` is matched by variant, not by words:
 /// the `Display` of the `Request` variant is only `IQ request
 /// failed`, so the shared word classifier would flatten a
@@ -160,30 +160,36 @@ fn directory_failure(error: &whatsapp_rust::MexError) -> (String, String) {
 }
 
 /// A fatal GraphQL answer for the directory query: the code
-/// decides the reason, the message stays in the detail. A 404
-/// is the server saying there is nothing here (the username
-/// read treats it the same way); a stale persisted-query id
-/// is the request itself no longer recognised, matching the
-/// library's own stale-query heuristic; anything else the
-/// server refused is said as a refusal, never as the generic
-/// fallback, with the code and message kept for the report.
+/// decides the reason, the message stays in the detail. A
+/// stale persisted-query id is the request itself no longer
+/// recognised, matching the library's own stale-query
+/// heuristic, and it wins over the code: the server answers
+/// that failure with a 404 too, and reading it as "nothing
+/// here" would hide a broken request behind an empty
+/// directory. A 429 is rate limiting by code alone, whatever
+/// words ride with it. A bare 404 is the server saying there
+/// is nothing here (the username read treats it the same
+/// way); anything else the server refused is said as a
+/// refusal, never as the generic fallback, with the code and
+/// message kept for the log.
 fn graphql_failure(code: i32, message: &str) -> (String, String) {
     let detail = format!("MEX GraphQL error: code={code}, message='{message}'");
     let m = message.to_lowercase();
-    if code == 404 {
-        ("WhatsApp has no recommended channels for this account".to_owned(), detail)
-    } else if m.contains("doc_id")
+    if m.contains("doc_id")
         || m.contains("persistedquery")
         || m.contains("persisted query")
         || m.contains("document not found")
         || m.contains("unknown query")
     {
         ("WhatsApp no longer recognises this directory request".to_owned(), detail)
-    } else if (m.contains("rate") && m.contains("limit"))
+    } else if code == 429
+        || (m.contains("rate") && m.contains("limit"))
         || m.contains("too many requests")
         || m.contains("429")
     {
         ("WhatsApp is rate limiting this account; wait a while and try again".to_owned(), detail)
+    } else if code == 404 {
+        ("WhatsApp has no recommended channels for this account".to_owned(), detail)
     } else if m.contains("timed out") || m.contains("timeout") || m.contains("deadline") {
         ("it took too long; check the connection and try again".to_owned(), detail)
     } else if m.contains("connection")
@@ -208,7 +214,7 @@ fn graphql_failure(code: i32, message: &str) -> (String, String) {
 /// An IQ-level failure of the directory query, matched by
 /// variant like `send_failure`: a timeout is a timeout, a
 /// dropped connection is a connection problem, and a server
-/// error is a refusal whose code the report keeps. Anything
+/// error is a refusal whose code the log keeps. Anything
 /// unclassified says only that the request could not be
 /// completed, never a cause the error does not prove.
 fn iq_failure(iq: &whatsapp_rust::request::IqError) -> (String, String) {
@@ -447,6 +453,27 @@ mod tests {
     fn a_graphql_rate_limit_message_says_rate_limiting() {
         let (reason, _) = super::graphql_failure(500, "too many requests from this account");
         assert_eq!(reason, "WhatsApp is rate limiting this account; wait a while and try again");
+    }
+
+    /// The stale-query wording wins over its 404 code: the
+    /// server answers a dead persisted query with 404, and
+    /// reading that as an empty directory would hide the
+    /// broken request.
+    #[test]
+    fn a_404_persisted_query_not_found_is_not_an_empty_directory() {
+        let (reason, detail) =
+            super::graphql_failure(404, "PersistedQueryNotFound for doc_id 25806748772361516");
+        assert_eq!(reason, "WhatsApp no longer recognises this directory request");
+        assert!(detail.contains("code=404"), "{detail}");
+    }
+
+    /// A 429 code is rate limiting by itself, even when the
+    /// message carries no rate-limit words.
+    #[test]
+    fn a_graphql_429_code_says_rate_limiting() {
+        let (reason, detail) = super::graphql_failure(429, "Fatal server error");
+        assert_eq!(reason, "WhatsApp is rate limiting this account; wait a while and try again");
+        assert!(detail.contains("code=429"), "{detail}");
     }
 
     #[test]
