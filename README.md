@@ -49,6 +49,9 @@ an actual build, on the demo dataset.
 
 ## Install
 
+Full steps for every platform are in
+[docs/INSTALL.md](docs/INSTALL.md).
+
 ### Linux (RPM)
 
 One line, using the install script. It downloads the latest
@@ -76,6 +79,17 @@ install it yourself:
 
 ```sh
 sudo apt install ./whatnext_0.6.0_amd64.deb
+```
+
+### Linux (AppImage)
+
+Download the AppImage, make it executable, and run it.
+No installation and no administrator rights needed:
+
+```sh
+curl -LO https://github.com/t3z4/whatNext/releases/latest/download/whatNext-linux-x86_64.AppImage
+chmod +x whatNext-linux-x86_64.AppImage
+./whatNext-linux-x86_64.AppImage
 ```
 
 ### Windows

@@ -31,7 +31,6 @@ $ErrorActionPreference = "Stop"
 if ($Stage -eq "Package") {
     $version = (Select-String -Path Cargo.toml -Pattern '^version = ' | Select-Object -First 1).Line -replace '.*"(.*)".*', '$1'
     New-Item -ItemType Directory -Force dist, setup | Out-Null
-    Copy-Item target/release/whatNext.exe dist/whatNext-windows-x86_64.exe
     Copy-Item target/release/whatNext.exe setup/whatNext.exe
     # Stage the dictionary notice and license texts for the
     # installer (see the .iss [Files] entries): they ship
@@ -78,11 +77,11 @@ if ($Stage -eq "Package") {
     exit 0
 }
 
-# Stage Sign: signs the shipped exe and the installer. The
-# staged exe embedded in the installer was already signed inside
+# Stage Sign: signs the installer, the only Windows asset.
+# The staged exe embedded in it was already signed inside
 # the Package stage, before Inno Setup ran.
 if (-not $env:WINDOWS_CERT_PFX_BASE64 -and -not $env:WINDOWS_CERT_PASSWORD) {
-    Write-Host "Authenticode secrets are not configured; shipping unsigned Windows binaries. First launch shows the SmartScreen prompt."
+    Write-Host "Authenticode secrets are not configured; shipping an unsigned Windows installer. First launch shows the SmartScreen prompt."
     exit 0
 }
 if (-not $env:WINDOWS_CERT_PFX_BASE64 -or -not $env:WINDOWS_CERT_PASSWORD) {
@@ -94,13 +93,13 @@ try {
     [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
     $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
     if (-not $signtool) { throw "signtool.exe not found on the runner" }
-    foreach ($file in @("dist/whatNext-windows-x86_64.exe", "dist/whatNext-Setup.exe")) {
+    foreach ($file in @("dist/whatNext-Setup.exe")) {
         & $signtool sign /f $cert /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         & $signtool verify /pa $file
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
-    Write-Host "signed: dist/whatNext-windows-x86_64.exe and dist/whatNext-Setup.exe"
+    Write-Host "signed: dist/whatNext-Setup.exe"
 } finally {
     Remove-Item $cert -Force -ErrorAction SilentlyContinue
 }
