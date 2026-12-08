@@ -41,22 +41,16 @@ pub(crate) fn sticker_manage_section(
         for pack in packs {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(&pack.name).size(12.0).strong());
-                if crate::widgets::button(
-                    ui,
-                    t,
-                    "Delete pack",
-                    crate::widgets::Btn::Danger,
-                )
-                .clicked()
+                if crate::widgets::button(ui, t, "Delete pack", crate::widgets::Btn::Danger)
+                    .clicked()
                 {
                     // Deleting a pack removes files with no
                     // undo: it confirms through the shared modal
                     // (section 24), which also speaks the result.
-                    app.shell.ui_confirm =
-                        Some(crate::state::UiConfirm::DeleteStickerPack {
-                            dir: pack.dir.clone(),
-                            name: pack.name.clone(),
-                        });
+                    app.shell.ui_confirm = Some(crate::state::UiConfirm::DeleteStickerPack {
+                        dir: pack.dir.clone(),
+                        name: pack.name.clone(),
+                    });
                 }
             });
         }
@@ -74,8 +68,7 @@ pub(crate) fn sticker_manage_section(
                 "",
                 220.0,
             );
-            if crate::widgets::button(ui, t, "New pack", crate::widgets::Btn::Secondary)
-                .clicked()
+            if crate::widgets::button(ui, t, "New pack", crate::widgets::Btn::Secondary).clicked()
                 && !app.conversation.picker.sticker_new_pack.trim().is_empty()
             {
                 let name = app.conversation.picker.sticker_new_pack.clone();
@@ -108,13 +101,8 @@ pub(crate) fn sticker_manage_section(
                 "",
                 220.0,
             );
-            if crate::widgets::button(
-                ui,
-                t,
-                "Add text sticker",
-                crate::widgets::Btn::Secondary,
-            )
-            .clicked()
+            if crate::widgets::button(ui, t, "Add text sticker", crate::widgets::Btn::Secondary)
+                .clicked()
             {
                 if let Some(first) = packs.first() {
                     let text = app.conversation.picker.sticker_new_text.clone();
@@ -126,8 +114,7 @@ pub(crate) fn sticker_manage_section(
                         Err(e) => app.shell.notice = Some(Notice::error(e)),
                     }
                 } else {
-                    app.shell.notice =
-                        Some(Notice::info("Create a pack first.".to_owned()));
+                    app.shell.notice = Some(Notice::info("Create a pack first.".to_owned()));
                 }
             }
         });
