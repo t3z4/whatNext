@@ -46,9 +46,16 @@ impl Store {
     ///
     /// The match runs in SQL over the `search_text` column,
     /// which stores each row's lowercased searchable text from
-    /// write time (see `searchable_text`), using `instr` for
-    /// exact substring semantics: a zero-hit search decodes no
-    /// payloads at all. Only candidate rows are decoded, to
+    /// write time (see `searchable_text`). A needle of three
+    /// or more characters goes through the trigram FTS5 index
+    /// over that column (schema v19) as a quoted phrase, which
+    /// is the same substring test served from the index
+    /// instead of a scan of every row; `instr` still verifies
+    /// each candidate, so the index can only narrow the rows
+    /// read, never change what matches. A shorter needle has
+    /// no trigram to look up and keeps the `instr` scan. A
+    /// zero-hit search decodes no payloads at all. Only
+    /// candidate rows are decoded, to
     /// apply the deleted and view-once rules and to build the
     /// hit; a candidate whose payload does not decode is
     /// corrupt and is skipped, like every other reader skips
@@ -63,13 +70,31 @@ impl Store {
         if needle.is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
-        let mut stmt = self.conn.prepare(
-            "SELECT chat_jid, id, sender, body, timestamp, from_me, flags, data
-             FROM messages
-             WHERE instr(search_text, ?1) > 0
-             ORDER BY timestamp DESC, id DESC, chat_jid DESC",
-        )?;
-        let rows = stmt.query_map(params![needle], |row| {
+        // The trigram tokenizer indexes 3-character
+        // substrings, so it can only answer needles at least
+        // that long. The needle rides as a quoted FTS5 phrase
+        // (embedded quotes doubled, the FTS5 escaping rule),
+        // which keeps every other character literal: `%`, `_`,
+        // `-` and spaces match as themselves, exactly as the
+        // scan matched them.
+        let phrase = (needle.chars().count() >= 3)
+            .then(|| format!("\"{}\"", needle.replace('"', "\"\"")));
+        let mut stmt = self.conn.prepare(match phrase {
+            Some(_) => {
+                "SELECT m.chat_jid, m.id, m.sender, m.body, m.timestamp, m.from_me, m.flags, m.data
+                 FROM messages_fts
+                 JOIN messages m ON m.rowid = messages_fts.rowid
+                 WHERE messages_fts MATCH ?1 AND instr(m.search_text, ?2) > 0
+                 ORDER BY m.timestamp DESC, m.id DESC, m.chat_jid DESC"
+            }
+            None => {
+                "SELECT chat_jid, id, sender, body, timestamp, from_me, flags, data
+                 FROM messages
+                 WHERE instr(search_text, ?2) > 0
+                 ORDER BY timestamp DESC, id DESC, chat_jid DESC"
+            }
+        })?;
+        let rows = stmt.query_map(params![phrase, needle], |row| {
             let data_text: Option<String> = row.get(7)?;
             let sender: Option<String> = row.get(2)?;
             Ok((

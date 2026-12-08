@@ -791,6 +791,71 @@ impl Store {
                     )?;
                     tx.execute_batch("PRAGMA user_version = 18;")?;
                 }
+                18 => {
+                    // v19: the trigram full-text index over
+                    // search_text. Search was a substring scan
+                    // over every row (8.8 s at 1M messages in
+                    // the 0.6.0 baseline), so its cost tracked
+                    // archive size instead of hit count. An
+                    // external-content FTS5 table with the
+                    // trigram tokenizer indexes every 3-character
+                    // substring of search_text, which turns a
+                    // phrase MATCH into the same substring test
+                    // the scan ran, served from the index.
+                    // columnsize=0: nothing ranks by bm25, so
+                    // the per-column size table is dead weight.
+                    // Triggers keep the index in step with the
+                    // content table; the update trigger skips
+                    // rewrites that leave search_text unchanged
+                    // (a re-sync upsert of the same message),
+                    // which would otherwise pay a delete plus
+                    // insert in the index for no change. The
+                    // rebuild populates the index from the rows
+                    // already archived, in the same transaction,
+                    // so a crash mid-migration retries the whole
+                    // step instead of leaving a half-built index
+                    // at the new version. A file with no
+                    // messages table (see add_column_if_missing)
+                    // has nothing to index and skips the step's
+                    // DDL, like the v15 and v17 index steps.
+                    let search_column_exists: bool = tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('messages')
+                         WHERE name = 'search_text')",
+                        [],
+                        |row| row.get(0),
+                    )?;
+                    if search_column_exists {
+                        tx.execute_batch(
+                            "CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+                                search_text,
+                                content = 'messages',
+                                content_rowid = 'rowid',
+                                tokenize = 'trigram',
+                                columnsize = 0
+                            );
+                            CREATE TRIGGER IF NOT EXISTS messages_fts_ai
+                            AFTER INSERT ON messages BEGIN
+                                INSERT INTO messages_fts (rowid, search_text)
+                                VALUES (new.rowid, new.search_text);
+                            END;
+                            CREATE TRIGGER IF NOT EXISTS messages_fts_ad
+                            AFTER DELETE ON messages BEGIN
+                                INSERT INTO messages_fts (messages_fts, rowid, search_text)
+                                VALUES ('delete', old.rowid, old.search_text);
+                            END;
+                            CREATE TRIGGER IF NOT EXISTS messages_fts_au
+                            AFTER UPDATE OF search_text ON messages
+                            WHEN old.search_text IS NOT new.search_text BEGIN
+                                INSERT INTO messages_fts (messages_fts, rowid, search_text)
+                                VALUES ('delete', old.rowid, old.search_text);
+                                INSERT INTO messages_fts (rowid, search_text)
+                                VALUES (new.rowid, new.search_text);
+                            END;
+                            INSERT INTO messages_fts (messages_fts) VALUES ('rebuild');",
+                        )?;
+                    }
+                    tx.execute_batch("PRAGMA user_version = 19;")?;
+                }
                 _ => return Err(StoreError::BadSchemaVersion(version)),
             }
             tx.commit()?;
