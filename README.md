@@ -7,7 +7,36 @@
 
 <p align="center">An unofficial WhatsApp client for desktop, written in Rust.</p>
 
-![Chats](docs/assets/whatNext-chats.jpg)
+<p align="center">
+  <a href="https://github.com/t3z4/whatNext/stargazers"><img src="https://img.shields.io/github/stars/t3z4/whatNext" alt="GitHub stars"></a>
+  <a href="https://github.com/t3z4/whatNext/releases"><img src="https://img.shields.io/github/v/release/t3z4/whatNext" alt="Latest release"></a>
+  <a href="https://github.com/t3z4/whatNext/releases"><img src="https://img.shields.io/github/downloads/t3z4/whatNext/total" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/t3z4/whatNext" alt="License: MIT"></a>
+  <a href="https://github.com/t3z4/whatNext/actions/workflows/ci.yml"><img src="https://github.com/t3z4/whatNext/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+</p>
+
+![Chats](docs/assets/showcase-home.png)
+
+## What's new in 0.6.0
+
+0.6.0 continues the parity wave: settings, bubbles, mentions, status,
+and the calls panel ship in their native sliced form, with dead code
+and orphan locale keys cleaned up. The interface is sliced surface by
+surface against native WhatsApp, with every deviation tracked in the
+audit and fixed in the open. Every screenshot on this page comes from
+an actual build, on the demo dataset.
+
+## Screenshots
+
+| Conversation | Communities |
+| --- | --- |
+| ![Conversation](docs/assets/showcase-conversation.png) | ![Communities](docs/assets/showcase-community.png) |
+| Group chat, with quotes, replies, and media | Communities, with announcements and member groups |
+
+| Channels | Settings |
+| --- | --- |
+| ![Channels](docs/assets/showcase-channels.png) | ![Settings](docs/assets/showcase-settings.png) |
+| Channels, with discovery | Settings, with profile, privacy, and chats |
 
 ## Features
 
@@ -19,6 +48,9 @@
 - Desktop notifications
 
 ## Install
+
+Full steps for every platform are in
+[docs/INSTALL.md](docs/INSTALL.md).
 
 ### Linux (RPM)
 
@@ -41,12 +73,23 @@ sudo dnf install ./whatNext-linux-x86_64.rpm
 ### Linux (Debian and Ubuntu)
 
 Download the `.deb` for the release, for example
-`whatnext_0.3.0_amd64.deb`, from
+`whatnext_0.6.0_amd64.deb`, from
 [Releases](https://github.com/t3z4/whatNext/releases) and
 install it yourself:
 
 ```sh
-sudo apt install ./whatnext_0.3.0_amd64.deb
+sudo apt install ./whatnext_0.6.0_amd64.deb
+```
+
+### Linux (AppImage)
+
+Download the AppImage, make it executable, and run it.
+No installation and no administrator rights needed:
+
+```sh
+curl -LO https://github.com/t3z4/whatNext/releases/latest/download/whatNext-linux-x86_64.AppImage
+chmod +x whatNext-linux-x86_64.AppImage
+./whatNext-linux-x86_64.AppImage
 ```
 
 ### Windows

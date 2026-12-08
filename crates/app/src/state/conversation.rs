@@ -282,6 +282,9 @@ pub(crate) struct ConversationState {
     pub(crate) staged_send: Option<StagedSendState>,
     /// Message whose context menu is open (secondary click), if any.
     pub(crate) bubble_menu: Option<u64>,
+    /// Message whose failed-send disc menu is open (disc
+    /// click), if any: Resend / Delete in place (RIF-100).
+    pub(crate) failed_menu: Option<u64>,
     /// A follow-up choice the context menu parked: the delete
     /// form picker or the pin duration picker, drawn as its own
     /// dialog by `draw_menu_choice` once the menu has closed.
@@ -295,6 +298,13 @@ pub(crate) struct ConversationState {
     pub(crate) selection_drag: bool,
     /// Message id waiting for a forward target (picker popup).
     pub(crate) forward_from: Option<u64>,
+    /// The forward picker's picked target chats, in pick
+    /// order: the multi-select draft the send button
+    /// forwards to, cleared when the picker opens or closes.
+    pub(crate) forward_targets: Vec<u64>,
+    /// The forward picker's search text, filtering the
+    /// target list by chat title; cleared with the picks.
+    pub(crate) forward_search: String,
     /// The chat a composing chat-state was sent to and not yet
     /// paused, if any (typing-indicator de-duplication). Per-chat:
     /// a single global flag orphaned the composing state on the old

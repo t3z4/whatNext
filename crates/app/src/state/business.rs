@@ -36,16 +36,38 @@ pub(crate) struct OwnBusinessCategoryForm {
     pub(crate) keep: bool,
 }
 
+/// One field of the own business profile, for the
+/// per-field edit rhythm: the summary shows every field
+/// read-only with its own pencil, and committing one field
+/// sends only that field's delta. The business name is the
+/// account name, edited here through the push-name path
+/// (`UpdateOwnProfile`); it never rides the business
+/// profile delta, which carries no name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OwnBusinessField {
+    Name,
+    Description,
+    Email,
+    Address,
+    Websites,
+    Categories,
+    Hours,
+}
+
 /// The own business profile editor's draft: every field
 /// the `UpdateOwnBusinessProfile` delta can carry, seeded
-/// from the fetched own profile. The contract profile has
-/// no business name field (the business's display name is
-/// the account name, edited in the profile form above);
-/// what it carries is description, email, address,
-/// websites, categories and opening hours, and those are
-/// exactly the fields here.
+/// from the fetched own profile, plus the business name,
+/// seeded from the account name and saved through the
+/// push-name path instead of the business delta. The
+/// contract profile has no business name field; the
+/// business's display name is the account name, and this
+/// draft carries it so the section can edit it first, the
+/// way the native business info panel lists the name
+/// first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OwnBusinessForm {
+    /// The business name (the account name).
+    pub(crate) name: String,
     pub(crate) description: String,
     pub(crate) email: String,
     pub(crate) address: String,
@@ -76,9 +98,11 @@ fn hhmm_to_minutes(text: &str) -> Option<u32> {
 }
 
 impl OwnBusinessForm {
-    /// Seeds the draft from one fetched own profile.
-    pub(crate) fn seed(profile: &backend::LiveBusinessProfile) -> Self {
+    /// Seeds the draft from one fetched own profile and
+    /// the account name (the business name).
+    pub(crate) fn seed(profile: &backend::LiveBusinessProfile, account_name: &str) -> Self {
         Self {
+            name: account_name.to_owned(),
             description: profile.description.clone(),
             email: profile.email.clone().unwrap_or_default(),
             address: profile.address.clone().unwrap_or_default(),
@@ -135,30 +159,128 @@ impl OwnBusinessForm {
         &self,
         profile: &backend::LiveBusinessProfile,
     ) -> Result<Option<backend::LiveBusinessProfileUpdate>, ()> {
-        let text_delta = |form: &str, current: Option<&str>| -> Option<Option<String>> {
-            let form = form.trim();
-            let form_opt = if form.is_empty() { None } else { Some(form.to_owned()) };
-            if form_opt.as_deref() == current {
-                None
-            } else {
-                Some(form_opt)
+        let mut update = backend::LiveBusinessProfileUpdate::default();
+        for field in [
+            OwnBusinessField::Description,
+            OwnBusinessField::Address,
+            OwnBusinessField::Hours,
+            OwnBusinessField::Categories,
+            OwnBusinessField::Websites,
+            OwnBusinessField::Email,
+        ] {
+            self.fill_field_update(field, profile, &mut update)?;
+        }
+        if update == backend::LiveBusinessProfileUpdate::default() {
+            Ok(None)
+        } else {
+            Ok(Some(update))
+        }
+    }
+
+    /// Builds the delta for one field only, for the
+    /// per-field edit rhythm: committing one field sends
+    /// exactly that field's change, and the rest of the
+    /// profile stays untouched. Same `Ok(None)` / `Err(())`
+    /// contract as [`build_update`](Self::build_update).
+    /// The name carries no business delta (it travels on
+    /// `UpdateOwnProfile`): `Ok(None)` for it always.
+    pub(crate) fn build_field_update(
+        &self,
+        field: OwnBusinessField,
+        profile: &backend::LiveBusinessProfile,
+    ) -> Result<Option<backend::LiveBusinessProfileUpdate>, ()> {
+        let mut update = backend::LiveBusinessProfileUpdate::default();
+        self.fill_field_update(field, profile, &mut update)?;
+        if update == backend::LiveBusinessProfileUpdate::default() {
+            Ok(None)
+        } else {
+            Ok(Some(update))
+        }
+    }
+
+    /// The business name's delta against the account
+    /// name, for the push-name save: `Ok(None)` when the
+    /// draft names the account as it already is,
+    /// `Ok(Some(name))` with the trimmed new name when it
+    /// changed, `Err(())` when the draft is empty or all
+    /// whitespace (WhatsApp requires a name; the caller
+    /// words that for the user).
+    pub(crate) fn name_delta(&self, current_name: &str) -> Result<Option<String>, ()> {
+        let new = self.name.trim();
+        if new.is_empty() {
+            return Err(());
+        }
+        if new == current_name.trim() {
+            Ok(None)
+        } else {
+            Ok(Some(new.to_owned()))
+        }
+    }
+
+    /// Fills `update` with one field's delta against the
+    /// fetched profile, leaving the other fields alone.
+    /// Returns `Err(())` when the hours field carries a
+    /// `specific_hours` day whose time is not `HH:MM`.
+    fn fill_field_update(
+        &self,
+        field: OwnBusinessField,
+        profile: &backend::LiveBusinessProfile,
+        update: &mut backend::LiveBusinessProfileUpdate,
+    ) -> Result<(), ()> {
+        match field {
+            OwnBusinessField::Name => {
+                // The name travels on UpdateOwnProfile, never
+                // the business delta: nothing to fill here.
             }
-        };
-        let description = text_delta(&self.description, Some(profile.description.as_str()));
-        let email = text_delta(&self.email, profile.email.as_deref());
-        let address = text_delta(&self.address, profile.address.as_deref());
-        let websites: Vec<String> = self
-            .websites
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .map(str::to_owned)
-            .collect();
-        let websites = if websites == profile.websites { None } else { Some(websites) };
-        let kept: Vec<String> =
-            self.categories.iter().filter(|c| c.keep).map(|c| c.id.clone()).collect();
-        let current_ids: Vec<String> = profile.categories.iter().map(|c| c.id.clone()).collect();
-        let categories = if kept == current_ids { None } else { Some(kept) };
+            OwnBusinessField::Description => {
+                update.description =
+                    text_delta(&self.description, Some(profile.description.as_str()));
+            }
+            OwnBusinessField::Email => {
+                update.email = text_delta(&self.email, profile.email.as_deref());
+            }
+            OwnBusinessField::Address => {
+                update.address = text_delta(&self.address, profile.address.as_deref());
+            }
+            OwnBusinessField::Websites => {
+                let websites: Vec<String> = self
+                    .websites
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                if websites != profile.websites {
+                    update.websites = Some(websites);
+                }
+            }
+            OwnBusinessField::Categories => {
+                let kept: Vec<String> =
+                    self.categories.iter().filter(|c| c.keep).map(|c| c.id.clone()).collect();
+                let current_ids: Vec<String> =
+                    profile.categories.iter().map(|c| c.id.clone()).collect();
+                if kept != current_ids {
+                    update.categories = Some(kept);
+                }
+            }
+            OwnBusinessField::Hours => {
+                update.hours = self.build_hours_update(profile)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Builds the hours half of a delta against the fetched
+    /// profile: `None` when neither the days, the timezone
+    /// nor the note changed (an all-closed seeded week
+    /// against an empty profile counts as unchanged, so
+    /// the rows alone never send an hours delta).
+    /// `Err(())` means a `specific_hours` day carries a
+    /// time that is not `HH:MM`.
+    fn build_hours_update(
+        &self,
+        profile: &backend::LiveBusinessProfile,
+    ) -> Result<Option<backend::LiveBusinessHoursUpdate>, ()> {
         let mut days = Vec::with_capacity(self.days.len());
         for day in &self.days {
             let (open, close) = if day.mode == "specific_hours" {
@@ -186,11 +308,9 @@ impl OwnBusinessForm {
         };
         let days_changed = days != profile.hours
             && !(profile.hours.is_empty() && days.iter().all(|d| d.mode == "closed"));
-        let hours = if days_changed
-            || timezone != profile.hours_timezone
-            || !self.hours_note.trim().is_empty()
+        if days_changed || timezone != profile.hours_timezone || !self.hours_note.trim().is_empty()
         {
-            Some(backend::LiveBusinessHoursUpdate {
+            Ok(Some(backend::LiveBusinessHoursUpdate {
                 timezone,
                 note: {
                     let note = self.hours_note.trim();
@@ -201,23 +321,24 @@ impl OwnBusinessForm {
                     }
                 },
                 days,
-            })
+            }))
         } else {
-            None
-        };
-        let update = backend::LiveBusinessProfileUpdate {
-            description,
-            email,
-            address,
-            websites,
-            categories,
-            hours,
-        };
-        if update == backend::LiveBusinessProfileUpdate::default() {
             Ok(None)
-        } else {
-            Ok(Some(update))
         }
+    }
+}
+
+/// One text field's delta against the fetched value:
+/// `None` when unchanged, `Some(None)` when cleared,
+/// `Some(Some(text))` when set. A blank draft reads as
+/// cleared, matching the form's empty-means-absent rule.
+fn text_delta(form: &str, current: Option<&str>) -> Option<Option<String>> {
+    let form = form.trim();
+    let form_opt = if form.is_empty() { None } else { Some(form.to_owned()) };
+    if form_opt.as_deref() == current {
+        None
+    } else {
+        Some(form_opt)
     }
 }
 
@@ -299,6 +420,14 @@ pub(crate) struct BusinessState {
     /// The JID whose catalog the profile dock is showing
     /// instead of the profile sections.
     pub(crate) catalog_open_for: Option<String>,
+    /// The open product detail inside the catalog: the
+    /// product whose row was clicked, shown instead of the
+    /// catalog list until its back row returns.
+    pub(crate) product_detail: Option<crate::state::ProductDetail>,
+    /// QA hook (--product-detail): stage the first
+    /// catalog product's detail open once the catalog lands
+    /// (screenshots only).
+    pub(crate) product_detail_qa_open: bool,
     /// The open order details dialog.
     pub(crate) order_dialog: Option<OrderDialog>,
     /// The account's own business profile: outer `None`
@@ -314,16 +443,22 @@ pub(crate) struct BusinessState {
     pub(crate) own_editor: Option<OwnBusinessForm>,
     /// An own business profile save is in flight.
     pub(crate) own_saving: bool,
+    /// Whether the in-flight own business save is a
+    /// business-name save (on `UpdateOwnProfile`, not the
+    /// business delta): its landing is the account
+    /// read-back, not the business saved event, so the
+    /// landing has to know which save to close.
+    pub(crate) own_name_saving: bool,
     /// The own business profile save's failure, in user
     /// words, shown inside the editor.
     pub(crate) own_save_failed: Option<String>,
     /// The business category directory, once fetched
     /// (`None` until a fetch lands): the pickable id and
-    /// name pairs a category picker will offer. The fetch
-    /// is backend-only for now (no surface sends it yet),
-    /// but its answers are stored here so the directory is
-    /// ready when a picker opens.
+    /// name pairs the own business editor's category picker
+    /// offers, fetched on demand when the picker opens.
     pub(crate) business_categories: Option<Vec<backend::LiveBusinessCategory>>,
+    /// A category directory fetch is in flight.
+    pub(crate) business_categories_fetching: bool,
     /// The category directory fetch's failure, in user
     /// words (`None` when the last fetch landed or none
     /// has run).
@@ -363,14 +498,18 @@ impl BusinessState {
             catalogs: std::collections::HashMap::new(),
             product_images: ProductImageMap::new(),
             catalog_open_for: None,
+            product_detail: None,
+            product_detail_qa_open: false,
             order_dialog: None,
             own_profile: None,
             own_profile_failed: None,
             own_profile_fetching: false,
             own_editor: None,
             own_saving: false,
+            own_name_saving: false,
             own_save_failed: None,
             business_categories: None,
+            business_categories_fetching: false,
             business_categories_failed: None,
             own_editor_qa_open: false,
             id_counter: 0,
