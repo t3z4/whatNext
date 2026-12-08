@@ -23,10 +23,10 @@ pub(crate) use crate::widgets::{
 mod filters;
 mod header;
 mod kebab;
-mod row_menu;
-mod rows;
 mod list_body_parts;
 mod list_body_rows;
+mod row_menu;
+mod rows;
 
 use filters::{filter_label_key, VerifiedBadgeMemo};
 pub(crate) use filters::{roster_counts, FilterMemo};
