@@ -100,7 +100,7 @@ pub(crate) use stranded::{key_decision, move_stranded_data_aside, KeyDecision};
 pub(crate) use timefmt::{
     civil_from_days, day_label_display, event_tile_parts, fmt_day, fmt_day_canonical,
     fmt_event_form_fields, fmt_event_when, fmt_time, last_seen_label, local_day,
-    unix_from_local_wall, MONTH_NAMES,
+    next_local_round_hour, unix_from_local_wall, MONTH_NAMES,
 };
 
 /// The mute duration choices (design standard section 24), matching the durations WhatsApp itself presents. The header overflow menu no longer offers them (the native menu carries no mute rows); the chat-row context menu carries the three durations natively (S7) and is the UI caller, alongside the mute tests.
@@ -208,8 +208,8 @@ pub(crate) const SYNC_SORT_FLUSH_INTERVAL: u32 = 16;
 #[cfg(test)]
 mod time_format_tests {
     use super::timefmt::{
-        fmt_day_in_zone, fmt_time_in_zone, local_day_in_zone, unix_from_wall_in_zone,
-        utc_offset_in_zone,
+        fmt_day_in_zone, fmt_time_in_zone, local_day_in_zone, next_local_round_hour_in_zone,
+        unix_from_wall_in_zone, utc_offset_in_zone,
     };
 
     fn zone(name: &str) -> Option<tz::TimeZoneRef<'static>> {
@@ -280,6 +280,41 @@ mod time_format_tests {
         assert_eq!(fmt_time_in_zone(ts, zone("America/New_York")), "01:30");
         // 2026-11-30 16:28 in Makassar is 08:28 UTC.
         assert_eq!(unix_from_wall_in_zone(1_796_056_080, zone("Asia/Makassar")), 1_796_027_280);
+    }
+
+    /// The new-event prefill rounds to the next whole
+    /// LOCAL hour. Rounding on the UTC grid instead
+    /// opened the form at :30 in half-hour zones (and
+    /// :45 in quarter-hour ones), because the result was
+    /// only then formatted locally.
+    #[test]
+    fn next_round_hour_uses_the_local_grid() {
+        // 2026-11-30 08:28 UTC is 13:58 in Kolkata
+        // (UTC+5:30): the next whole local hour is 14:00,
+        // two minutes later at 08:30 UTC, not 14:30.
+        let now = 1_796_027_280;
+        let next = next_local_round_hour_in_zone(now, zone("Asia/Kolkata"));
+        assert_eq!(next, 1_796_027_400);
+        assert_eq!(fmt_time_in_zone(next, zone("Asia/Kolkata")), "14:00");
+        // Exactly on the hour still moves to the next one.
+        let on_hour = next_local_round_hour_in_zone(next, zone("Asia/Kolkata"));
+        assert_eq!(fmt_time_in_zone(on_hour, zone("Asia/Kolkata")), "15:00");
+        // Quarter-hour offset: 08:28 UTC is 14:13 in
+        // Kathmandu (UTC+5:45), so next is 15:00 local.
+        let next = next_local_round_hour_in_zone(now, zone("Asia/Kathmandu"));
+        assert_eq!(next, 1_796_030_100);
+        assert_eq!(fmt_time_in_zone(next, zone("Asia/Kathmandu")), "15:00");
+        // Whole-hour zones keep the old behavior: 16:28 in
+        // Makassar (UTC+8) rounds to 17:00, 09:00 UTC.
+        let next = next_local_round_hour_in_zone(now, zone("Asia/Makassar"));
+        assert_eq!(next, 1_796_029_200);
+        assert_eq!(fmt_time_in_zone(next, zone("Asia/Makassar")), "17:00");
+        // A next hour inside the spring-forward gap shifts
+        // forward to a whole local hour: 01:30 EST on
+        // 2026-03-08 in New York rounds to 03:00 EDT.
+        let next = next_local_round_hour_in_zone(1_772_951_400, zone("America/New_York"));
+        assert_eq!(next, 1_772_953_200);
+        assert_eq!(fmt_time_in_zone(next, zone("America/New_York")), "03:00");
     }
 }
 
