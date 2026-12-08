@@ -31,11 +31,15 @@
 //! row carry their real backing (RIF-198): upload quality
 //! recompresses still photos on send (1600 px Standard,
 //! 4096 px HD; GIFs, videos and documents keep their
-//! bytes), the auto-download rows gate the on-view media
+//! bytes), the auto-download row gates the on-view media
 //! fetch (photos and video posters/bytes; voice notes and
 //! documents still fetch on the user's tap, as native),
 //! and the default chat theme tints the conversation
-//! ground. The same record lives in
+//! ground. There is no native Auto-download quality
+//! row on this panel, so none is drawn. The values are
+//! local to this client: whatsapp-rust exposes no
+//! app-state setting for them, so they do not sync with
+//! the phone. The same record lives in
 //! docs/FEATURE-MATRIX.md.
 
 use super::*;
@@ -133,7 +137,7 @@ impl App {
     }
 
     /// Which media row stands expanded (egui temp data:
-    /// 0 none, 1 upload, 2 quality, 3 media, 4 theme).
+    /// 0 none, 1 upload, 3 media, 4 theme).
     fn chats_expanded(ui: &egui::Ui) -> u8 {
         ui.ctx().data(|d| d.get_temp::<u8>(egui::Id::unique("chats_media_expanded"))).unwrap_or(0)
     }
@@ -142,8 +146,8 @@ impl App {
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("chats_media_expanded"), value));
     }
 
-    /// The Media card: upload quality, auto-download
-    /// quality and auto-download media, each a chevron row
+    /// The Media card: upload quality and auto-download
+    /// media, each a chevron row
     /// expanding its picker in place.
     pub(crate) fn chats_media_card(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let expanded = Self::chats_expanded(ui);
@@ -176,41 +180,6 @@ impl App {
                     ) && self.settings.media_upload_hd != hd
                     {
                         self.settings.media_upload_hd = hd;
-                        let _ = self.persist_settings();
-                    }
-                }
-            }
-            divider(ui, t);
-            let quality_value = crate::i18n::t(match self.settings.auto_download_quality {
-                1 => "chats_page.quality_standard",
-                2 => "chats_page.quality_hd",
-                _ => "chats_page.quality_auto",
-            });
-            if nav_row(
-                ui,
-                "chats.auto_download_quality",
-                t,
-                &crate::i18n::t("chats_page.auto_download_quality"),
-                &quality_value,
-            ) {
-                Self::set_chats_expanded(ui, if expanded == 2 { 0 } else { 2 });
-            }
-            if expanded == 2 {
-                for (value, key) in [
-                    (0u8, "chats_page.quality_auto"),
-                    (1, "chats_page.quality_standard"),
-                    (2, "chats_page.quality_hd"),
-                ] {
-                    if radio_row(
-                        ui,
-                        t,
-                        self.settings.auto_download_quality == value,
-                        None,
-                        &crate::i18n::t(key),
-                        "",
-                    ) && self.settings.auto_download_quality != value
-                    {
-                        self.settings.auto_download_quality = value;
                         let _ = self.persist_settings();
                     }
                 }

@@ -1991,11 +1991,10 @@ impl App {
         for id in pending_poster_fetches {
             self.ensure_poster_fetch(id);
         }
-        // Auto-download videos at Auto/HD quality: the
-        // bytes fetch on view, so opening the viewer
-        // plays at once. Standard quality and the videos
-        // toggle off both leave the fetch to the open.
-        if self.settings.auto_download_videos && self.settings.auto_download_quality != 1 {
+        // Auto-download videos: the bytes fetch on view,
+        // so opening the viewer plays at once. The toggle
+        // off leaves the fetch to the open.
+        if self.settings.auto_download_videos {
             for id in pending_video_fetches {
                 self.ensure_video_fetch(id, false);
             }

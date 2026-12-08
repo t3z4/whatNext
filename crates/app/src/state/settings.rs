@@ -63,14 +63,9 @@ pub(crate) struct SettingsState {
     /// Standard (photos recompress to a 1600 px long edge
     /// on send), true is HD (4096 px). Persisted.
     pub(crate) media_upload_hd: bool,
-    /// Auto-download quality: 0 Auto, 1 Standard (the wire
-    /// thumbnail paints, full bytes wait for the viewer),
-    /// 2 HD (full bytes fetch on view). Persisted.
-    pub(crate) auto_download_quality: u8,
     /// Auto-download media: full photos fetch on view.
     pub(crate) auto_download_photos: bool,
-    /// Auto-download media: video posters and, at Auto/HD
-    /// quality, video bytes fetch on view.
+    /// Auto-download media: video posters and
     pub(crate) auto_download_videos: bool,
     /// Default chat theme: 0 the app theme's own chat
     /// ground, 1..=6 a wallpaper tint (see

@@ -957,6 +957,7 @@ pub(crate) fn message_bubble(
     let meta_text = meta_display_text(failed, msg.edited, &msg.time);
     let derived = media::derived_labels(ui, msg, &media, &meta_text, small_font.clone());
     let meta_w = derived.meta_text_w
+        + tail::views_meta_w(ui, msg, small_font.clone())
         + if msg.starred { 15.0 } else { 0.0 }
         + meta_glyph_reserve(sending, ticks);
 
@@ -1002,8 +1003,7 @@ pub(crate) fn message_bubble(
         .body_last_line_w
         .unwrap_or_else(|| body_galley.rows.last().map_or(0.0, |r| r.row.size.x));
     // Text bubbles keep the meta on the last line by widening the
-    // bubble to fit it (WhatsApp's rule): a one-word message stays
-    // one compact line instead of growing a second meta row.
+    // bubble to fit it (WhatsApp's rule), not a second meta row.
     let meta_inline =
         matches!(msg.kind, MessageKind::Text) && last_line_w + meta_w + 14.0 <= inner_max;
     if meta_inline {

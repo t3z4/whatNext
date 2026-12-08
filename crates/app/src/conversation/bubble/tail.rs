@@ -6,6 +6,24 @@
 
 use super::*;
 
+/// The channel post view counter's label: the compact
+/// count WhatsApp paints beside the eye glyph in the
+/// bubble's meta row. Only a post whose history entry
+/// carried the counter has one (the server reports it to
+/// the channel's admins alone), so `None` paints nothing
+/// rather than a fabricated zero.
+pub(crate) fn views_label(msg: &Message) -> Option<String> {
+    msg.views_count.map(core::filter::format_count)
+}
+
+/// The meta-row width the view counter reserves: the eye
+/// glyph, its gap to the count, the count itself, and the
+/// gap before the time. Zero when the post carries no
+/// counter, so ordinary bubbles measure exactly as before.
+pub(crate) fn views_meta_w(ui: &egui::Ui, msg: &Message, font: FontId) -> f32 {
+    views_label(msg).map_or(0.0, |label| 12.0 + 3.0 + measure_text(ui, &label, font) + 8.0)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_tail(
     ui: &mut egui::Ui,
@@ -49,6 +67,22 @@ pub(super) fn paint_tail(
         if msg.delivery == Some(Delivery::Read) { rgb(t.tick_read) } else { rgb(t.text_faint) };
     let meta_color = if failed { rgb(t.danger) } else { rgb(t.text_faint) };
     let mut mx = rect.right() - pad_x - meta_w;
+    if let Some(label) = views_label(msg) {
+        // The channel admin's view counter: eye glyph and
+        // compact count ahead of the time, in the meta
+        // row's faint colour like the rest of the row.
+        crate::icons::draw(
+            painter,
+            crate::icons::Icon::Eye,
+            Pos2::new(mx + 6.0, meta_y + 6.0),
+            crate::icons::SIZE_BADGE,
+            rgb(t.text_faint),
+            bubble_color,
+        );
+        let g = layout_text(ui, &label, small_font.clone(), meta_color, meta_w + 4.0);
+        painter.galley(Pos2::new(mx + 15.0, meta_y), g, meta_color);
+        mx += views_meta_w(ui, msg, small_font.clone());
+    }
     if msg.starred {
         crate::icons::draw(
             painter,

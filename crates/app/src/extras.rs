@@ -213,8 +213,6 @@ impl App {
             v["default_ephemeral_secs"].as_u64().unwrap_or(0) as u32;
         self.settings.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
         self.settings.media_upload_hd = v["media_upload_hd"].as_bool().unwrap_or(false);
-        self.settings.auto_download_quality =
-            v["auto_download_quality"].as_u64().unwrap_or(0).min(2) as u8;
         self.settings.auto_download_photos =
             v["auto_download_photos"].as_bool().unwrap_or(true);
         self.settings.auto_download_videos =
@@ -423,7 +421,6 @@ impl App {
             "default_ephemeral_secs": self.settings.default_ephemeral_secs,
             "chat_doodle": self.settings.chat_doodle,
             "media_upload_hd": self.settings.media_upload_hd,
-            "auto_download_quality": self.settings.auto_download_quality,
             "auto_download_photos": self.settings.auto_download_photos,
             "auto_download_videos": self.settings.auto_download_videos,
             "default_chat_theme": self.settings.default_chat_theme,

@@ -8,6 +8,8 @@ versioning.
 
 ### Added
 
+- Channel admins see each post's view count as the eye counter in the bubble, when the server reports it
+
 - Gallery media and document items have a context menu with Forward, Star, Download, Show in chat and Delete
 - Screenshot scenarios for the group settings and invite link dock pages, through a --group-page QA hook
 - The event form has a calendar date picker with month navigation
@@ -37,6 +39,8 @@ versioning.
 
 - Panel empty states for search, Starred and Archived use
   the composed native anatomy
+- The join-group preview card shows the group's own photo
+  instead of the default group disc
 - Calls Recent and Bug Center no longer copy chat history
   or crash reports on every frame, and Recent rows are
   virtualized, fixing the hang on open

@@ -70,7 +70,6 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
         default_ephemeral_secs: 0,
         chat_doodle: true,
         media_upload_hd: false,
-        auto_download_quality: 0,
         auto_download_photos: true,
         auto_download_videos: true,
         default_chat_theme: 0,

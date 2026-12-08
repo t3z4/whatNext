@@ -574,7 +574,6 @@ statefield SessionState unread_live
 statefield SessionState username_lookup_in_flight
 statefield SettingsState animated_autoplay
 statefield SettingsState auto_download_photos
-statefield SettingsState auto_download_quality
 statefield SettingsState auto_download_videos
 statefield SettingsState chat_doodle
 statefield SettingsState contrast

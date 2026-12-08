@@ -66,11 +66,10 @@ impl crate::state::App {
     /// their fixture photo instead.
     pub(crate) fn ensure_photo_fetch(&mut self, msg_id: u64) {
         // The auto-download policy (Settings > Chats,
-        // RIF-198): with photos off, or at Standard
-        // quality, the wire thumbnail paints and the full
-        // bytes wait for an explicit open (the viewer
-        // calls `fetch_photo_now`).
-        if !self.settings.auto_download_photos || self.settings.auto_download_quality == 1 {
+        // RIF-198): with photos off, the wire thumbnail
+        // paints and the full bytes wait for an explicit
+        // open (the viewer calls `fetch_photo_now`).
+        if !self.settings.auto_download_photos {
             return;
         }
         self.fetch_photo_now(msg_id);
