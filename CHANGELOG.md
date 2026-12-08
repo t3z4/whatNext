@@ -36,6 +36,20 @@ versioning.
 
 - Panel empty states for search, Starred and Archived use
   the composed native anatomy
+- Calls Recent and Bug Center no longer copy chat history
+  or crash reports on every frame, and Recent rows are
+  virtualized, fixing the hang on open
+- A refused channel directory backs off instead of
+  re-asking and re-banner-ing on every Channels show;
+  the cached recommendations stand
+- Empty states across panels, pickers, profile and
+  settings use the composed native anatomy instead of
+  bare top-left text
+- The Meta AI placeholder avatar uses WhatsApp's own
+  glyph on the neutral disc, placeholder initials are
+  optically centred, button-like controls carry the
+  pointer cursor, and loading buttons and the channel
+  Follow pill show the shared spinner
 
 ### Changed
 
@@ -53,6 +67,9 @@ versioning.
 
 ### Removed
 
+- The switch-account icon and the BETA label from the rail,
+  matching native; the profile avatar at the bottom left
+  remains the account door
 - The carousel card from the demo conversation, replaced by an
   everyday photo a group member sent
 - The Labels panel kebab menu, whose only row duplicated the

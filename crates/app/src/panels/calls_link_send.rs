@@ -11,7 +11,7 @@
 
 use crate::theme::{rgb, SP_1_5};
 use core::model::Chat;
-use eframe::egui::{self, CornerRadius, Pos2, RichText, Sense, Vec2};
+use eframe::egui::{self, CornerRadius, Pos2, Sense, Vec2};
 
 /// The Send link picker's entry point: the centered dialog
 /// shell over the destination rows.
@@ -66,14 +66,14 @@ pub(super) fn draw_link_send_picker(app: &mut crate::state::App, ctx: &egui::Con
             );
             ui.add_space(SP_1_5);
             if no_targets {
-                ui.label(
-                    RichText::new(crate::i18n::t(if query.trim().is_empty() {
+                crate::widgets::empty_state(
+                    ui,
+                    t,
+                    &crate::i18n::t(if query.trim().is_empty() {
                         "calls.picker_empty"
                     } else {
                         "search.no_results"
-                    }))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
+                    }),
                 );
             } else {
                 send_to = link_send_rows(ui, t, &targets, &photos);

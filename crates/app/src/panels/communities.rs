@@ -600,11 +600,7 @@ fn draw_community_admin_sections(
         if admin.link_picker_open {
             ui.add_space(SP_2);
             if admin.link_candidates.is_empty() {
-                ui.label(
-                    RichText::new(crate::i18n::t("community.no_link_candidates"))
-                        .size(tokens::TEXT_LABEL)
-                        .color(rgb(t.text_faint)),
-                );
+                crate::widgets::empty_state(ui, t, &crate::i18n::t("community.no_link_candidates"));
             }
             for cand in &admin.link_candidates {
                 if other_group_row(
@@ -2351,6 +2347,8 @@ mod avatar_photo_tests {
             channels_list_requested: false,
             channel_directory: Vec::new(),
             channel_directory_requested: false,
+            channel_directory_failures: 0,
+            channel_directory_retry_at: None,
             channel_info_requested: HashSet::new(),
             history_armed: HashSet::new(),
             paged_chats: HashSet::new(),
