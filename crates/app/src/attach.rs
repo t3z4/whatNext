@@ -372,13 +372,14 @@ impl App {
         // The stage belongs to the chat it was attached in;
         // `send_staged` refuses to send it anywhere else.
         self.conversation.composer.staged_chat = Some(self.chatlist.selected_chat);
-        // WhatsApp answers a document pick with its preview
-        // screen, not with a strip in the composer: when this
-        // call staged a document, the screen opens on the
-        // first one it added. A photos-only call keeps the
-        // strip and the photo editor, as before.
+        // WhatsApp answers every pick with its full-screen
+        // stage, not with a strip in the composer: the screen
+        // opens on the first file this call added, photo,
+        // video or document alike (RIF-196). The composer
+        // strip remains only for a stage restored without the
+        // screen.
         if let Some(index) =
-            crate::doc_preview::first_staged_document(&self.conversation.composer.staged, base)
+            crate::doc_preview::first_staged_item(&self.conversation.composer.staged, base)
         {
             self.conversation.composer.doc_preview = Some(index);
         }

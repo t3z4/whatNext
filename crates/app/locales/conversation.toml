@@ -120,6 +120,8 @@
 "attach.contact_search" = "Search contacts"
 "editor.title" = "Edit photo"
 "editor.rotate" = "Rotate"
+"editor.undo" = "Undo"
+"editor.redo" = "Redo"
 "editor.apply" = "Apply"
 "editor.aspect_free" = "Free"
 "editor.aspect_original" = "Original"
