@@ -2058,8 +2058,8 @@ impl App {
         let lookup_error = self.panels.new_chat.error.clone();
         // The self-chat entry's title: the native "@username
         // (You)" form when the account carries a username
-        // (demo mode seeds one; the live backend model has no
-        // username field, see `App::own_username`), else the
+        // (the live read-back or the demo seed, see
+        // `App::own_username`), else the
         // account's own name with the (You) suffix, else its
         // own number, over the line.
         let own_name = self.own_display_name();

@@ -619,6 +619,7 @@ pub(super) fn own_profile(name: &str, about: &str) -> BackendEvent {
         name: name.to_owned(),
         about: about.to_owned(),
         photo: None,
+        username: None,
         jid: String::new(),
         lid: String::new(),
     })
