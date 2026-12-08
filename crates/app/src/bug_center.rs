@@ -387,13 +387,7 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
             });
             ui.add_space(SP_2);
             if entries.is_empty() {
-                ui.label(
-                    RichText::new(crate::i18n::t("bug_center.empty"))
-                        .size(TEXT_BODY2)
-                        .color(rgb(t.text_secondary)),
-                );
-                ui.add_space(SP_2);
-                if text_action(ui, &crate::i18n::t("bug_center.report_bug"), rgb(t.accent)) {
+                if bug_center_empty(ui, t) {
                     report_bug = true;
                 }
                 return;
@@ -427,6 +421,30 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
         let url = core::crash::bug_issue_url();
         crate::crash_ui::open_or_copy(app, root, &url);
     }
+}
+
+/// The empty center: the composed native anatomy every other
+/// list panel uses (glyph disc, title, caption, and the Report
+/// a bug action centered under it). The bare top-left label
+/// this replaces read as stray text, not an empty state.
+/// Returns whether the action was clicked.
+fn bug_center_empty(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
+    ui.add_space((ui.available_height() * 0.22).max(0.0));
+    crate::widgets::empty_state_composed(
+        ui,
+        t,
+        crate::icons::Icon::BugReport,
+        &crate::i18n::t("bug_center.empty"),
+        &crate::i18n::t("bug_center.empty_caption"),
+    );
+    let mut clicked = false;
+    ui.vertical_centered(|ui| {
+        ui.add_space(SP_2);
+        if ui.link(crate::i18n::t("bug_center.report_bug")).clicked() {
+            clicked = true;
+        }
+    });
+    clicked
 }
 
 /// The entry list itself, split out of the panel paint so the
@@ -645,6 +663,54 @@ mod tests {
         let errors: Vec<&BugEntry> =
             app.shell.bug_log.entries.iter().filter(|e| e.kind == BugKind::Error).collect();
         assert_eq!(errors.len(), 1, "a second frame must not log it again");
+    }
+
+    /// The empty center paints the composed anatomy (title,
+    /// caption, centered report action), not the old bare
+    /// one-sentence label at the panel's top-left.
+    #[test]
+    fn the_empty_center_paints_title_caption_and_report_action() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = demo_app(&ctx);
+        app.shell.bug_log.clear();
+        let screen = egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+        let mut shapes = Vec::new();
+        for _ in 0..3 {
+            let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ctx| {
+                let mut root = egui::Ui::new(
+                    ctx.clone(),
+                    egui::Id::unique("bug_center_empty_test_root"),
+                    egui::UiBuilder::new().max_rect(screen),
+                );
+                draw_bug_center_panel(&mut app, &mut root);
+            });
+            out.textures_delta.clear();
+            shapes = out.shapes;
+        }
+        let painted: Vec<(String, f32)> = shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => {
+                    Some((text.galley.job.text.clone(), text.pos.x + text.galley.size().x / 2.0))
+                }
+                _ => None,
+            })
+            .collect();
+        for want in ["No errors yet", "When something fails, it shows up here.", "Report a bug"] {
+            assert!(painted.iter().any(|(text, _)| text == want), "{want} paints: {painted:?}");
+        }
+        assert!(
+            !painted.iter().any(|(text, _)| text.contains("No errors yet. When")),
+            "the legacy bare sentence is gone: {painted:?}"
+        );
+        // Title and action share one center line, well right of
+        // the panel inset a top-left label would hug.
+        let center =
+            |want: &str| painted.iter().find(|(text, _)| text == want).map(|(_, x)| *x).unwrap();
+        assert!((center("No errors yet") - center("Report a bug")).abs() < 2.0, "{painted:?}");
+        assert!(center("No errors yet") > 100.0, "centered, not top-left: {painted:?}");
     }
 
     #[test]
