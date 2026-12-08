@@ -56,6 +56,20 @@ ignored). On a `pids.max`-capped machine a plain run may show extra venue
 failures the chunked run does not; that difference is the venue,
 and the isolation step is how a name is proven to belong to it.
 
+## Partitioned runs on gate boxes
+
+The sharded gate (`scripts/gate_orchestrate.py`)
+splits the same suite across test boxes:
+`scripts/gate-classify-nextest.py --partition=i/n` runs partition
+`i` of `n` of every scope under cargo nextest (hash partitioning
+assigns each test to exactly one partition, so the union is the
+whole suite), deals the doctest scopes round-robin, and re-runs
+its own partition's failures in isolation with the classification
+below. The driver aggregates the partitions into the single test
+step and fails it closed if any partition is missing or
+unrecorded, so partitioning changes wall time only, never scope
+or verdict.
+
 ## Classification
 
 A failure is printed with exactly one of these labels:
