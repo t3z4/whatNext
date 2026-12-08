@@ -44,7 +44,7 @@
 
 "connect.start_fresh" = "Start fresh"
 "connect.start_fresh_title" = "Start fresh?"
-"connect.start_fresh_body" = "The key that unlocks your saved chats cannot be read, so the chats and the linked account on this computer cannot be opened. Starting fresh sets them aside in a backup folder inside whatNext's data folder and starts over like a first run. You will need to link your phone again."
+"connect.start_fresh_body" = "Your saved chats cannot be opened. Starting fresh sets them aside in a backup folder and starts over. You will need to link your phone again."
 "connect.link_with_number" = "Log in with phone number"
 "connect.link_with_qr" = "Log in with QR code"
 "connect.could_not_connect_dot" = "Could not connect."
