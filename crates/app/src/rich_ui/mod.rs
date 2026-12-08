@@ -16,6 +16,7 @@ mod interactive;
 mod menus;
 mod pickers;
 mod poll;
+mod sticker_manage;
 mod sticker_pack;
 
 use backend::BackendCommand;
@@ -1751,9 +1752,7 @@ impl App {
             return false;
         }
         self.panels.groups.create_error = None;
-        // The participants come from the picker page, never
-        // from typed text (see group_create for the address
-        // each picked contact sends).
+        // Participants come from the picker page, never typed text.
         let participants =
             group_create::participant_addresses(&self.panels.groups.create_participants);
         if self.session.live.is_some() {
@@ -1762,17 +1761,18 @@ impl App {
                 participants,
             });
             if !dispatched {
-                // The form keeps its contents, no pending
-                // flag is armed and the dispatch error
-                // stands: an unanswered Busy would strand,
-                // and the next unrelated group upsert would
+                // The form keeps its contents and no pending
+                // flag is armed: an unanswered Busy would
+                // strand, and the next group upsert would
                 // falsely claim this creation.
-                // False keeps the page open, as a
-                // validation failure does.
                 return false;
             }
             self.panels.groups.create_name.clear();
             self.panels.groups.create_participants.clear();
+            // The pick waits for the answering upsert
+            // (creation carries no picture).
+            self.panels.groups.pending_create_picture =
+                self.panels.groups.create_picture.take().map(|(bytes, _)| bytes);
             // Busy while the command is in flight; the
             // answering group upsert replaces it with the Info
             // outcome, so the banner never reads "Creating…"
@@ -1783,7 +1783,8 @@ impl App {
         }
         self.panels.groups.create_name.clear();
         self.panels.groups.create_participants.clear();
-        // Demo: a local group entry at the top of the list.
+        // Demo: a local group entry; the pick drops (no photo store).
+        self.panels.groups.create_picture = None;
         let new_id = self.chatlist.chats.iter().map(|c| c.id).max().unwrap_or(0) + 1;
         let subtitle = if participants.is_empty() {
             "Group created in demo mode".to_owned()

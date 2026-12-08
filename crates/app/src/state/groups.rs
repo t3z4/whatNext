@@ -94,11 +94,10 @@ pub(crate) struct GroupsState {
     pub(crate) join_link_input: String,
     pub(crate) join_link_error: Option<String>,
     /// The invite preview the backend last reported for the
-    /// join dialog: the link it was fetched for, the group's
-    /// name and its member count. Joining asks for the
-    /// preview first, like the official client, and only the
-    /// preview's own link can be joined from it.
-    pub(crate) join_preview: Option<(String, String, u32)>,
+    /// join dialog. Joining asks for the preview first, like
+    /// the official client, and only the preview's own link
+    /// can be joined from it.
+    pub(crate) join_preview: Option<JoinPreview>,
     /// The account's own member label per group, as
     /// the backend last reported it (its own participant row
     /// or a confirmed set). Drives the label editor's draft.
@@ -156,6 +155,20 @@ pub(crate) struct GroupsState {
     /// search text (separate from the new-chat picker's, so
     /// the two pages never fight over one buffer).
     pub(crate) create_search: String,
+    /// Create-group form: the picked group picture, the
+    /// prepared square JPEG bytes plus the decoded preview
+    /// texture. Creation itself carries no picture, so the
+    /// bytes are sent as a SetGroupPicture for the new group
+    /// once its answering upsert lands (see
+    /// `pending_create_picture`), the channel create's
+    /// pattern.
+    pub(crate) create_picture: Option<(Vec<u8>, egui::TextureHandle)>,
+    /// A create dispatched to the backend whose answering
+    /// group upsert has not landed yet: the picture to set
+    /// on the new group. Cleared when the creation fails or
+    /// the session ends, so a stale pick never rides a
+    /// later group.
+    pub(crate) pending_create_picture: Option<Vec<u8>>,
 }
 
 /// Which step of the unified new-chat popup is showing: the
@@ -228,4 +241,17 @@ pub(crate) struct NewChatContact {
     /// privacy refuses the lookup, or the answer has not
     /// landed yet.
     pub(crate) about: String,
+}
+
+/// One invite-link preview as the join dialog paints it:
+/// the link it was fetched for, the group's name, member
+/// count and description, and the creator's resolved
+/// display label (never a raw JID).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct JoinPreview {
+    pub(crate) link: String,
+    pub(crate) title: String,
+    pub(crate) member_count: u32,
+    pub(crate) description: Option<String>,
+    pub(crate) creator_label: Option<String>,
 }

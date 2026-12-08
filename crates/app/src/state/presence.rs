@@ -44,13 +44,10 @@ pub(crate) struct AnimState {
     /// The picker tab shown last frame (tab-edge detect).
     pub(crate) picker_tab_was: String,
     /// The picker is playing its exit run: still drawn, fading
-    /// and sinking, until the run completes.
+    /// out, until the run completes.
     pub(crate) picker_closing: bool,
     /// How many animations were started this session (debug).
     pub(crate) started: u32,
-    /// The photo viewer's reveal run: spinner while loading, then
-    /// the photo crossfades in. Restarted on every open.
-    pub(crate) viewer_reveal: Option<crate::motion::Anim>,
     /// Running settings-page switch fade (a tab change or the
     /// blocked page opening or closing), on the motion system's
     /// SWITCH duration.

@@ -2,45 +2,6 @@
 
 use super::*;
 
-/// One global message-search result (design standard section
-/// 25): a message in some chat whose visible text matched the
-/// chat list's search query.
-#[allow(dead_code)]
-pub(crate) struct GlobalHit {
-    /// The chat the message belongs to (app chat id).
-    pub(crate) chat_id: u64,
-    /// The message's app id, for the stream locate.
-    pub(crate) msg_id: u64,
-    /// The chat's display title.
-    pub(crate) chat_title: String,
-    /// The sender's display name (`None` for own messages).
-    pub(crate) sender: Option<String>,
-    /// The matched text, windowed around the match.
-    pub(crate) snippet: String,
-    /// The result's date line (chat-list date language).
-    pub(crate) when: String,
-}
-
-/// The chat list's global message search: results are cached
-/// against the exact query string and recomputed only when it
-/// changes, never per frame.
-#[derive(Default)]
-#[allow(dead_code)]
-pub(crate) struct GlobalSearch {
-    /// The query the cached hits belong to.
-    pub(crate) query: String,
-    /// The stamp of the inputs the cached hits were
-    /// computed from: the archive's content
-    /// revision and the roster's lock/title fold in live
-    /// mode, the per-chat message folds in demo mode. A
-    /// matching query with a moved stamp recomputes.
-    pub(crate) stamp: u64,
-    /// The cached hits, newest first.
-    pub(crate) hits: Vec<GlobalHit>,
-    /// Whether more hits exist beyond the shown cap.
-    pub(crate) capped: bool,
-}
-
 /// The in-chat search session: the WA Web strip under the
 /// conversation header (query field, match count, previous
 /// and next arrows, close), stepping through the open
