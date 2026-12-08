@@ -33,14 +33,11 @@ cat <<EOF
 Feature checklist for domain: $domain
 Full playbook: docs/FEATURE-DEV.md (MODULES.md wins on conflict)
 
-Lane
-  [ ] One branch off nightly for this job alone
+Path
+  [ ] One branch off staging for this job alone, named <type>/<slug>
   [ ] Regression test first for a behavioral fix (red, then green)
-  [ ] scripts/check-change.sh, then the full gate on a box
-      (scripts/box-gate.sh; docs/BOX-WORKFLOW.md)
-  [ ] Evidence: gate bundle totals, inventory hash, exact HEAD
-  [ ] Pull request to nightly (.github/pull_request_template.md)
-  [ ] Promotion by pull request: nightly to beta to main
+  [ ] scripts/check-change.sh, then the full gate (CONTRIBUTING.md section 4)
+  [ ] Pull request to staging (.github/pull_request_template.md)
 
 1. Contract (crates/backend/src/contract/)
   [ ] Command variant in commands.rs, answering event in

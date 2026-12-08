@@ -6,11 +6,11 @@
 # Status: this script is NOT yet called by build.yml. The Linux
 # packaging extraction (package-linux.sh) is wired into its
 # workflow job; the Windows extraction is not, because no
-# Windows runner is available in the local or box workflow to
+# Windows runner is available locally to
 # prove the moved steps end to end, and an unproven change to
 # the release path is worse than a documented mirror. The
 # parity checker (scripts/check-ci-parity.sh) reports this as a
-# known, intentional gap, and docs/CI-PARITY.md records it.
+# known, intentional gap.
 # When a Windows control run proves this script, the workflow
 # steps shrink to two calls:
 #   pwsh -File scripts/ci/package-windows.ps1 -Stage Package

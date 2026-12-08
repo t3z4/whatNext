@@ -18,14 +18,12 @@ test.
 ## Why not plain `cargo test --workspace`
 
 The non-app suites are stable in a single process. The app suite
-is not, on constrained venues: the worker boxes cap `pids.max` at
-512, and one long-lived test process for the whole app suite
-starves threads under that cap. The result is a venue-shaped
+is not, on constrained machines: some CI and container venues cap
+`pids.max` at 512, and one long-lived test process for the whole app suite
+starves threads under that cap. The result is a machine-shaped
 failure population, dozens of names in `live::events` panicking in
 shared test helpers, that appears and disappears with the machine
-rather than the tree. The gate records established the proof
-method below during modularization; this document and the runner
-are that method, written into the repo.
+rather than the tree. This document and the runner are that method.
 
 ## The method
 
@@ -54,13 +52,7 @@ are that method, written into the repo.
 
 Totals are printed per part and combined: non-app, app, and the
 workspace total in the gate's own terms (passed / failed /
-ignored). On the tree this runner landed on, a plain
-`cargo test --workspace --no-fail-fast` run and the runner agree
-exactly: 2123 passed, 2 failed, 10 ignored, where the 2 failures
-are the recorded baseline pair below. The app inventory on that
-tree is 1314 tests, SHA-256
-`4f257e3e2cf22f75d14a0d85f3a71b146a9b4263bdc44ec031772095b40e644e`.
-On a `pids.max`-capped box a plain run may show extra venue
+ignored). On a `pids.max`-capped machine a plain run may show extra venue
 failures the chunked run does not; that difference is the venue,
 and the isolation step is how a name is proven to belong to it.
 
@@ -107,15 +99,15 @@ forbidden; a new failure is investigated, not recorded away.
 - `state::tests::theme_choice_round_trips_through_the_settings_document`
 
 This test reads the machine's ambient settings file, so its
-result depends on state outside the tree. On some boxes it fails
+result depends on state outside the tree. On some machines it fails
 identically on the unmodified base tree. The historical
-mechanism, measured on a worker box: `App::new` loads the
+mechanism: `App::new` loads the
 ambient settings document, and when that document's motion
 setting was `full`, the theme apply started a crossfade instead
 of snapping the token set, so the test's token assertion saw
-the old (dark) set. Wave 0.6.0 removed both the motion setting
-and the theme crossfade (RIF-174), so theme applies snap now
-and that mechanism is gone; any remaining failure is the
+the old (dark) set. The motion setting and the theme
+crossfade are gone, so theme applies snap now and that
+mechanism is gone; any remaining failure is the
 ambient-file dependence itself. The runner reports it as a
 suspected flake and fails the run (see Classification);
 clearing it takes a base control run, for example:
@@ -127,12 +119,12 @@ cargo test -p app -- --exact state::tests::theme_choice_round_trips_through_the_
 ```
 
 If the name fails there too, the failure is environmental; note
-it in the gate evidence as such. If it passes there, the failure
+it in the pull request as such. If it passes there, the failure
 on your tree is real.
 
 ## Inventory
 
-Gate evidence reconciles test inventories by name, not by count.
+Test inventories are reconciled by name, not by count.
 The runner prints the sorted app inventory's SHA-256 in every
 run, and can print, save, and diff inventories:
 
@@ -165,7 +157,7 @@ isolation re-run.
 
 ## Performance tooling
 
-The stress-test tooling (wave 0.7.0, Pillar 4) lives in
+The stress-test tooling lives in
 `tools/perf/` and is documented there, not in this file:
 
 - `tools/perf/synthgen.py` generates seeded synthetic datasets
@@ -176,15 +168,13 @@ The stress-test tooling (wave 0.7.0, Pillar 4) lives in
   what each scenario measures and the pass threshold it is
   judged against.
 - `tools/perf/run_stress.sh` drives the store-level scenarios
-  in one command on a worker box and writes
+  in one command and writes
   `stress-summary.json`.
 - `crates/store/tests/perf_synthgen.rs` loads a generated
   dataset into a real store and measures ingest, reopen, search
   and heaviest-chat load. It is an ignored bench test; run it
   explicitly through the driver, never as part of the suite.
 
-Performance claims follow the expectation format documented in
-the internal program evidence folder at
-~/workspace/zaprust-scratch/whatnext-program/evidence/dx-perf:
-measured before, stated target, measured after, same box class and same
-dataset seed. A claim without that pair is UNVERIFIED.
+Performance claims state the measured before, the target, and
+the measured after, on the same machine class and the same
+dataset seed. A claim without that pair is unverified.

@@ -23,7 +23,7 @@ manually. -->
 ## Debug bundle
 
 <!-- Optional: run with --debug, export a bundle from the
-banner (docs/REAL-TEST-FLOW.md), and attach the zip here.
+banner, and attach the zip here.
 Nothing is uploaded automatically. -->
 
 ## Redaction note

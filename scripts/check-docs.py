@@ -13,14 +13,12 @@ allowlist inside this script:
      directory (the MODULES.md table convention), or when a file
      with that basename exists in the tree. Tokens containing glob
      characters must match at least one file. In MODULES.md only
-     table rows are scanned, plus the line-count claims below:
-     the "Legacy debt" section is a dated historical record, not a
-     present-tense claim.
+     table rows are scanned, plus the line-count claims below.
   2. Version strings: every X.Y.Z literal in the product docs
      (README, CONTRIBUTING, MODULES, ARCHITECTURE, I18N, examples,
      RELEASE-SIGNING, the PR template) equals the workspace version
      declared in the root Cargo.toml. The feature matrix and the
-     testing/box docs are excluded by design: they cite pinned
+     testing docs are excluded by design: they cite pinned
      library and protocol versions, which are not the app version.
   3. Workspace members: every crate named in the root Cargo.toml
      member list is named in CONTRIBUTING.md and in
@@ -53,7 +51,6 @@ DOCS = [
     "docs/I18N.md",
     "docs/FEATURE-MATRIX.md",
     "docs/TESTING.md",
-    "docs/BOX-WORKFLOW.md",
     "docs/FEATURE-DEV.md",
     "docs/PLATFORM-FEATURES.md",
     "docs/STATE-FIELDS.md",
@@ -163,8 +160,10 @@ def check_paths(doc, text):
             continue
         if tok.endswith("/"):
             base = tok.rstrip("/")
-            if "/" not in base and base in GITIGNORED:
-                continue  # a generated directory (target/, ...), not a source claim
+            if base in GITIGNORED or any(
+                base == g or base.startswith(g + "/") for g in GITIGNORED
+            ):
+                continue  # a generated directory (target/, screenshots/local/, ...), not a source claim
             if not any(f.startswith(base + "/") for f in FILES) and base not in FILES:
                 if Path(base).name not in DIRNAMES and not resolves(base):
                     fail(doc, f"named directory does not exist: {tok}")
@@ -191,7 +190,7 @@ def main():
     cargo = (ROOT / "Cargo.toml").read_text()
     version = re.search(r'^\[workspace\.package\][^\[]*?^version\s*=\s*"([^"]+)"', cargo, re.S | re.M).group(1)
     version_docs = [d for d in DOCS if d not in (
-        "docs/FEATURE-MATRIX.md", "docs/TESTING.md", "docs/BOX-WORKFLOW.md",
+        "docs/FEATURE-MATRIX.md", "docs/TESTING.md",
         "docs/STATE-FIELDS.md",
     )] + [MODULES]
     for doc in version_docs:

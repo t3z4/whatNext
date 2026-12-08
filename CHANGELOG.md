@@ -8,6 +8,8 @@ versioning.
 
 ### Removed
 
+- Internal process documents (worker-box workflow, merge queue, CI parity audit) from the public repo; contributor docs now describe the staging pull-request flow, and stale claims in the remaining docs are corrected
+
 - The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal; a crash report stays on disk for diagnosis and nothing about it is shown on the next start, matching native
 
 ## [0.6.0] - 2026-12-08

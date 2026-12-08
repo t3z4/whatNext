@@ -3,8 +3,7 @@
 Before/after screenshot pairs are a one-command, reproducible artifact
 of this repo, produced by `scripts/shots.sh` (driver:
 `scripts/shots.py`, scenario catalog: `scripts/shots.toml`). The rig
-productizes the capture method the slicing and business programs ran
-by hand: build the app, run it headless under Xvfb with a scripted
+builds the app, run it headless under Xvfb with a scripted
 backend and a fresh data home, size the window, wait a fixed settle
 time, capture the screen to a PNG.
 
@@ -12,8 +11,7 @@ time, capture the screen to a PNG.
 
 Requirements on the capture machine: `cargo`, `Xvfb`, `xdotool`,
 `dbus-run-session`, one capture tool (`scrot`, ImageMagick `import`,
-or `ffmpeg`), and `python3`. Heavy captures belong on a worker box,
-not a laptop-class VM (see `docs/BOX-WORKFLOW.md`).
+or `ffmpeg`), and `python3`.
 
 ```sh
 scripts/shots.sh --list                 # the scenario catalog
@@ -30,7 +28,7 @@ PNG, its pixel dimensions, and its SHA-256.
 Before/after pair for a change, at byte-stable framing:
 
 ```sh
-scripts/shots.sh --pair --base nightly --candidate HEAD chats
+scripts/shots.sh --pair --base staging --candidate HEAD chats
 # writes chats-before.png and chats-after.png in the output directory
 ```
 
@@ -89,8 +87,8 @@ Args parser accepts (`crates/app/src/state/args.rs`), grouped as mode
 flags, surface flags, and treatment-sweep modifiers, and one
 `[[scenario]]` entry per named capture, grouped by surface: chatlist,
 conversation, panels, profile, calls, settings, connect. At the
-catalog's landing the parser accepts 64 flags and the catalog carries
-85 scenarios.
+parser accepts 94 flags and the catalog carries
+129 scenarios.
 
 The catalog cannot drift silently:
 
@@ -107,8 +105,7 @@ it adds no QA hooks to the app.
 
 ## Scenario notes
 
-- `own-business-editor` is the capture the business profile work ran
-  by hand before this rig existed: fake backend, fake business
+- `own-business-editor`: fake backend, fake business
   fixture (`WHATNEXT_FAKE_BUSINESS=1`), `--screen settings
   --own-business-editor`.
 - `connect-passkey-gate` is the passkey gate's capture: fake
@@ -137,7 +134,7 @@ it adds no QA hooks to the app.
   shot records the catalog surface as it opens for that chat.
 - `treatment-sweep` exercises the candidate-capture treatment hooks
   (`--emboss`, `--ladder`, `--warmth`, `--saturation`, `--contrast`)
-  in one run. Since wave 0.6.0 (RIF-227) the shipped treatment is
+  in one run. The shipped treatment is
   flat, so the first three hooks parse but resolve to the flat
   treatment; `--saturation` and `--contrast` still restamp the
   calibration for that run only. Nothing persists.

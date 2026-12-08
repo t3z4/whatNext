@@ -1,8 +1,8 @@
 # Feature development: the vertical slice playbook
 
-How a feature or fix lands in whatNext, end to end: the lane a
-change travels (branch, tests, preflight, gate, evidence, review,
-merge, promotion), and, inside that lane, the vertical slice a
+How a feature or fix lands in whatNext, end to end: the path a
+change travels (branch, tests, preflight, gate, review, merge),
+and, inside that path, the vertical slice a
 protocol-visible feature is built as (contract, real backend,
 fake backend, app adoption, UI, locales, persistence, tests,
 feature matrix, demo reachability).
@@ -13,28 +13,26 @@ document owns the details, this one links to it instead of
 restating it. If a step here ever conflicts with `MODULES.md`,
 `MODULES.md` wins.
 
-## The lane, in one view
+## The path, in one view
 
-1. Branch one short-lived branch off `nightly`, one job per
-   branch. Nothing else shares the branch.
+1. Branch one short-lived branch off `staging`, named
+   `<type>/<slug>`, one job per branch. Nothing else shares the
+   branch.
 2. Build the slice (next section), tests included, in the same
    commits as the code they cover. A behavioral fix lands
    red-then-green: the regression test first, shown failing on
    the unmodified code, then the fix that turns it green.
 3. Run the fast loop while iterating (`docs/DEVELOPMENT.md`),
    then the change preflight (`scripts/check-change.sh`), then
-   the full gate on a worker box (`docs/BOX-WORKFLOW.md`).
-4. Record the evidence: the gate bundle (totals, inventory hash,
-   HEAD) and, for a program lane, the lane's evidence file. A
-   result without its bundle is not a result.
-5. Open the pull request to `nightly` using
+   the full gate (CONTRIBUTING.md section 4).
+4. Open the pull request to `staging` using
    `.github/pull_request_template.md`: what, why, how it was
    tested, and before/after screenshots for any UI change.
-6. The coordinator merges the branch into `nightly` after review
-   and a green gate. Promotion is by pull request only:
-   `nightly` to `beta`, then `beta` to `main`. No direct pushes
-   to `beta` or `main`, ever (CONTRIBUTING.md section 8).
-7. Docs move in the same commit as the code they describe
+5. The pull request merges when the gate is green and the
+   review is done. `staging` is promoted to `main` in one pull
+   request per release; releases are tags on `main`
+   (CONTRIBUTING.md section 8).
+6. Docs move in the same commit as the code they describe
    (the docs-truth rule, last section). A change that alters a
    version, a behavior, a surface, or a limit updates its docs
    in that commit, not in a later cleanup.
@@ -399,7 +397,7 @@ and settle path, and the per-layer tests. Build a ceremony
 feature from that document; build everything else from the
 slice above.
 
-## Preflight, gate, evidence, review
+## Preflight, gate, review
 
 Setup and the fast loop come first (`scripts/setup.sh`,
 `scripts/dev.sh`; `docs/DEVELOPMENT.md`). Then, in order:
@@ -412,12 +410,12 @@ scripts/check-docs.py
 ```
 
 Commit subjects are checked before pushing with
-`scripts/check-commits.sh origin/nightly..HEAD`, the same command
+`scripts/check-commits.sh origin/staging..HEAD`, the same command
 CONTRIBUTING.md section 8 names.
 
-- `scripts/check-change.sh` is the DX-05 preflight: the local
+- `scripts/check-change.sh` is the change preflight: the local
   mirror of the CI fences and feature-matrix jobs, run against
-  the change's merge-base with `nightly` (or `--base <ref>`).
+  the change's merge-base with `staging` (or `--base <ref>`).
   It runs the module fences plain and with `--ratchet <base>`,
   clippy with the workspace lint table, and the standalone
   feature-matrix checks, and it separates violations the change
@@ -430,42 +428,24 @@ CONTRIBUTING.md section 8 names.
   The docs checker verifies that paths named in the dev docs
   exist, that version literals match the workspace version,
   and that this document's claims stay true of the tree.
-- `scripts/test-app.sh` is the DX-01 runner: non-app suites
+- `scripts/test-app.sh` is the test runner: non-app suites
   directly, the app suite in fresh-process chunks, failures
   re-run in isolation and classified against the recorded
-  baseline and the known flake in `docs/TESTING.md`. The full
-  gate also runs the plain workspace test command on a box;
-  the runner is how its failures are read.
+  baseline and the known flake in `docs/TESTING.md`.
 - The full gate is the one in CONTRIBUTING.md section 4 (fmt,
   workspace check, clippy with warnings denied, workspace
   tests, the standalone `backend` and `store` checks, the
-  fences plain and with `--ratchet`), run on a worker box
-  through `scripts/box-gate.sh` (DX-12; `docs/BOX-WORKFLOW.md`):
-
-```bash
-scripts/box-gate.sh --box <box-id> --branch <branch>
-```
-
-  Heavy work never runs on the maintainer machine, and pushes
-  are SSH-only from the maintainer side; boxes carry no SSH
-  key and never push.
-- Evidence: the box bundle (`meta.txt`, `gate.log`,
-  `summary.txt`, `inventory.txt`, `inventory.sha256`, laid out
-  in `docs/BOX-WORKFLOW.md`) plus the pull request's tested
-  section. Report totals in the gate's own terms (passed,
-  failed, ignored, by name for failures), the inventory hash,
-  and the exact HEAD the gate ran at.
+  fences plain and with `--ratchet`).
 - Review: one pull request, one intention. Reviewers check the
   gate, the tests per layer, the screenshots, and the docs
   updates. A red check is not reviewed until it is green.
 
 ## Promotion and release
 
-- Merge to `nightly` is by pull request, rebase or fast-forward
-  only; history on the long-lived branches is linear.
-- `nightly` promotes to `beta` and `beta` to `main` by pull
-  request, in that order, with no direct feature work on either
-  branch (CONTRIBUTING.md section 8).
+- Work merges to `staging` by pull request, one pull request
+  per job, with a merge commit. Never cherry-pick.
+- `staging` promotes to `main` in one pull request per
+  release, with no direct feature work on `main`.
 - Stable releases are tags on `main`; the release notes format
   and the changelog rules are in CONTRIBUTING.md section 8 and
   the pull request template. A user-visible change carries its

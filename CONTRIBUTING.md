@@ -41,11 +41,10 @@ Feature status and honest limits live in
 [`docs/FEATURE-MATRIX.md`](docs/FEATURE-MATRIX.md); the system design
 lives in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Adding a
 feature or a fix follows the playbook in
-[`docs/FEATURE-DEV.md`](docs/FEATURE-DEV.md): the lane a change
-travels (branch, tests, preflight, box gate, evidence, review,
-promotion) and the vertical slice a protocol-visible feature is
-built as, layer by layer, with worked examples traced through
-this tree. `scripts/new-feature-checklist.sh <domain>` prints
+[`docs/FEATURE-DEV.md`](docs/FEATURE-DEV.md): the path a change
+travels (branch, tests, preflight, gate, review) and the
+vertical slice a protocol-visible feature is built as, layer by
+layer, with worked examples traced through this tree. `scripts/new-feature-checklist.sh <domain>` prints
 that recipe for one domain.
 
 ## 2. Ground rules
@@ -55,9 +54,9 @@ that recipe for one domain.
 - Every PR description states: **what** changed, **why**, and **how it
   was tested**. Any UI or design change must include **before and after
   screenshots**; a UI PR without them is sent back unreviewed.
-- `main` must always build. No direct pushes to `main`; work flows from
-  short-lived work branches to `main` by pull request only (see
-  section 8).
+- `main` and `staging` must always build. No direct pushes to
+  either; work flows from short-lived work branches to `staging`
+  by pull request only (see section 8).
 
 ## 3. Development setup
 
@@ -143,9 +142,9 @@ Crate names in this repo are short on purpose:
 ## 4. The checks
 
 Every PR must pass this gate locally before it is opened. The
-gate is a set of scripts, and CI runs the same scripts: the
-parity map is docs/CI-PARITY.md, and
-`scripts/check-ci-parity.sh` proves the map mechanically.
+gate is a set of scripts, and CI runs the same scripts;
+`scripts/check-ci-parity.sh` proves the workflows and the local
+gate still agree mechanically.
 
 ```bash
 scripts/check-modules.sh              # module fences
@@ -180,8 +179,8 @@ scripts/test-app.sh
 It runs the non-app suites directly and the app suite in
 fresh-process chunks, re-runs every failure in isolation, and
 reports each failure as known baseline, suspected flake, venue
-population, or real. On constrained boxes a single-process app
-run starves threads and produces venue failures that say nothing
+population, or real. On constrained machines a single-process
+app run starves threads and produces failures that say nothing
 about the tree. The method, the recorded baseline failures, and
 the one known environmental flake are documented in
 docs/TESTING.md.
@@ -193,17 +192,6 @@ features without `calls`, or no default features) would
 otherwise slip through, and the store crate is never resolved
 on its own by the workspace build.
 
-Heavy gates run on a worker box, not on the maintainer machine:
-`scripts/box-gate.sh` resumes a box, syncs the branch, runs this
-section's gate plus the module fences there, and collects the evidence
-bundle. The full workflow (box selection, lifecycle, patch transfer,
-disk hygiene, evidence layout) is docs/BOX-WORKFLOW.md.
-
-Lanes land through the merge queue (`scripts/merge_queue.py`, gate
-wrapper `scripts/merge_queue_gate.py`): one full gate per batch of
-up to five ticketed lanes, `main` only ever fast-forwards to the
-exact gated SHA. The ticket, batch, bisect, manifest, and reporting
-rules are docs/MERGE-QUEUE.md.
 
 ### The change preflight
 
@@ -240,8 +228,8 @@ leg while the full-app Windows compile gap stands. The
 cross targets must be installed first (`rustup target
 add x86_64-pc-windows-gnu aarch64-apple-darwin`).
 
-Measured on the reference box (large aarch64, stable rustc) at
-the time this landed: the fences-only run takes 0.5 seconds; the
+Measured on a large aarch64 machine (stable rustc): the
+fences-only run takes 0.5 seconds; the
 full run takes about 7.5 minutes, dominated by running the cargo
 legs on both the candidate and the base tree. Every fence
 violation message names the rule, the measured size, the ceiling,
@@ -414,37 +402,38 @@ type(scope): subject
   `feat(app): motion settings, micro-animations and localization`,
   `docs: fix contributor guide references and changelog structure`.
 - Check your subjects before pushing with
-  `scripts/check-commits.sh origin/main..HEAD`. No CI job runs
+  `scripts/check-commits.sh origin/staging..HEAD`. No CI job runs
   this check; the maintainer verifies commit subjects again at
   review.
 
 ### Branches and releases
 
-GitHub Flow: `main` plus short-lived work branches. `main` is the
-only long-lived branch. There is no rolling train and no automatic
-promotion.
+`staging` is the integration branch and `main` is the release
+branch. Work lands on `staging` first and is promoted to `main`
+in one pull request per release.
 
-- `main` is the only long-lived branch and is always releasable. It
-  receives no direct feature work and no direct pushes.
-- Branch short-lived work branches off `main`
-  (`t3z4/<issue-key>-<slug>`, for example
-  `t3z4/RIF-261-contributing-github-flow`) and open a pull request
-  back to `main`. One pull request per job.
-- A pull request merges only when the gate is green against the
-  `main` baseline and the review is done. A conflicting pull request
-  never merges; if the gate fails because of the pull request's own
-  changes, the pull request does not merge and `main` stays untouched.
-- Merge pull requests with a merge commit. Rebase your branch onto
-  `main` to resolve conflicts before merging. Never cherry-pick
-  commits onto `main`, and never replay commits selectively:
-  cherry-picking silently drops commits.
-- Releases are tags on `main` (`v0.6.0`, `v0.7.0`, ...). Pushing a
+- `main` and `staging` are always releasable. Neither receives
+  direct feature work or direct pushes.
+- Branch short-lived work branches off `staging`, named
+  `<type>/<slug>` with the Conventional Commits types above
+  (for example `fix/composer-icon-alignment`), and open a pull
+  request back to `staging`. One pull request per job.
+- A pull request merges only when the gate is green and the
+  review is done. A conflicting pull request never merges; if
+  the gate fails because of the pull request's own changes, the
+  pull request does not merge and `staging` stays untouched.
+  A combination that breaks on `staging` is fixed forward with
+  a follow-up pull request.
+- Merge pull requests with a merge commit. Rebase your branch
+  onto `staging` to resolve conflicts before merging. Never
+  cherry-pick commits onto `staging` or `main`, and never
+  replay commits selectively: cherry-picking silently drops
+  commits.
+- Releases are tags on `main` (`v0.6.0` and later). Pushing a
   tag runs the Build workflow, which builds all three platforms
   (`linux-x86_64`, `windows-x86_64`, `macos-arm64`) and publishes
   the release with signed checksums. The same workflow can be run
-  manually from the Actions tab with an existing tag as input. The
-  next release is the big 0.7.0 or 0.8.0; its version is decided at
-  release time by scope.
+  manually from the Actions tab with an existing tag as input.
 - Automated builds run on `main` only (plus version tags). Every
   other workflow is manual-only via workflow_dispatch.
 - SemVer. Release notes live in `docs/releases/v<version>.md`:

@@ -1,7 +1,7 @@
 # Stress scenario catalog
 
 Six rig-runnable stress scenarios for the whatNext performance
-tooling (RIF-82, WAVE-0.7.0 Pillar 4). Each scenario names its
+tooling. Each scenario names its
 scale tier, what it measures, and the pass threshold it is judged
 against. Every number reported from a scenario run is a measured
 number from the run itself: frame time p95, memory ceiling,
@@ -11,7 +11,7 @@ invented values.
 ## How to run
 
 Store-level scenarios (S1 store part, S3, S4) run in one command
-on a worker box:
+in one command:
 
 ```bash
 tools/perf/run_stress.sh --tier 10k --seed 7 --workdir /tmp/stress-10k
@@ -26,14 +26,12 @@ under Xvfb) against a dataset-loaded app; that wiring is a later
 hardening lane's job, and the catalog says so per scenario
 instead of pretending it exists.
 
-Box class and dataset seed are part of every result: a number
-without them is not comparable to another run. The box class for
-all proof runs so far is the Upstash large box (8 vCPU, 16 GiB,
-aarch64). Same box class, same seed, same scenario, before and
-after: that is the only comparison the expectation format
-accepts.
+Machine class and dataset seed are part of every result: a
+number without them is not comparable to another run. Same
+machine class, same seed, same scenario, before and after: that
+is the only comparison that counts.
 
-## Thresholds (WAVE-0.7.0 Pillar 4, headline targets)
+## Thresholds (headline targets)
 
 - Frame time p95 within the 16.7 ms frame budget (60 fps) for
   chat-list scroll and in-chat scroll at the top tier (1M
@@ -46,8 +44,8 @@ accepts.
   set by the baseline run and then treated as a regression fence.
 
 These are proposals until the first baseline measurement lands:
-the baseline may revise them, with the measured evidence written
-in the parent issue RIF-80. Once set, they are the fence.
+the baseline may revise them, with the measured evidence
+recorded. Once set, they are the fence.
 
 ## S1: cold start with a giant archive
 
@@ -147,7 +145,7 @@ in the parent issue RIF-80. Once set, they are the fence.
   `media_gallery.thumbnails_decoded`.
 - Note: this scenario is written against per-chat galleries,
   not the global Media Hub. The global hub is being removed
-  under RIF-86 (composite surface, against the primitives-only
+  (composite surface, against the primitives-only
   rule), so no scenario in this catalog may depend on it.
 
 ## Output shape
@@ -161,7 +159,7 @@ the drain bench) and the driver merges them into
 {
   "tier": "10k",
   "seed": 7,
-  "box_class": "upstash-large-aarch64",
+  "box_class": "large-aarch64",
   "manifest": { "messages": 10000, "chats": 500 },
   "measurements": { "search": { "common_ms": 12.3 } }
 }

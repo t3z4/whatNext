@@ -19,9 +19,16 @@ uses and drawn as text from the bundled font. See
 
 ## Fonts
 
-- **Inter** 4.1 (subsets: Regular, Medium, SemiBold, Bold, plus
-  Italic for markdown), SIL Open Font License 1.1. See
-  `crates/app/assets/fonts/`.
+- **Roboto** (Regular, Medium, SemiBold, Bold), the UI typeface,
+  SIL Open Font License 1.1.
+- **Inter** 4.1 (subsets: Regular, Medium, SemiBold, Bold), the
+  fallback face, SIL Open Font License 1.1.
+- **Liberation Sans** Bold and Italic for markdown, and
+  **Noto Sans Arabic** and **Noto Sans Hebrew** as script
+  fallbacks, SIL Open Font License 1.1.
+
+See `crates/ui-kit/assets/fonts/NOTICE.md` for the full font
+notices.
 
 ## Libraries (selection)
 
@@ -38,10 +45,9 @@ uses and drawn as text from the bundled font. See
 
 ## Theming
 
-whatNext bundles no third-party palettes. Its themes are dynamic
-color: every surface and accent is generated in the app from a
-single seed color, in dark, light, and system-following
-variants.
+whatNext bundles no third-party palettes. Its dark and light
+themes are design tokens in the app, following the native
+WhatsApp surface values.
 
 A generated THIRD-PARTY-LICENSES file (e.g. via `cargo about`)
 is not yet produced; this hand-maintained list is the current
