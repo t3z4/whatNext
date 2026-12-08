@@ -881,7 +881,6 @@ impl App {
         let mut delete_pick: Option<bool> = None;
         let mut pin_pick: Option<backend::PinDuration> = None;
         let mut mute_pick: Option<crate::live::MuteChoice> = None;
-        let mut list_pick: Option<(String, String)> = None;
         let list_data = ctx.data(|d| {
             d.get_temp::<(String, Vec<core::model::MsgListSection>)>(egui::Id::unique(
                 "menu_choice_list",
@@ -893,6 +892,39 @@ impl App {
         if crate::widgets::dialog_backdrop(ctx, "menu_choice", t, p) && !exiting {
             cancel = true;
         }
+        // A list pick is not a menu choice dialog: it draws
+        // as its own bottom sheet (the native selection
+        // sheet), not the centered card the delete, pin and
+        // mute choices share.
+        if let crate::state::MenuChoice::ListPick { msg_id, chat_id } = choice {
+            let pick = self.draw_list_sheet(ctx, t, p, exiting, &list_data, &mut cancel);
+            if let Some((row_id, row_title)) = pick {
+                self.conversation.menu_choice = None;
+                // Bound to the chat the sheet opened in, and
+                // revalidated against the live message: the
+                // sheet renders from a snapshot, and a message
+                // revoked or edited meanwhile must not be
+                // answered with a row it no longer offers.
+                if chat_id == self.chatlist.selected_chat
+                    && self.conversation.conversation.iter().any(|m| {
+                        m.id == msg_id
+                            && matches!(
+                                &m.kind,
+                                core::model::MessageKind::ListMsg { sections, .. }
+                                    if sections
+                                        .iter()
+                                        .flat_map(|s| &s.rows)
+                                        .any(|r| r.id == row_id)
+                            )
+                    })
+                {
+                    self.answer_interactive(msg_id, true, row_id, row_title);
+                }
+            } else if cancel {
+                self.conversation.menu_choice = None;
+            }
+            return;
+        }
         egui::Area::new(egui::Id::unique("menu_choice"))
             .pivot(Align2::CENTER_CENTER)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -903,14 +935,7 @@ impl App {
                 }
                 let frame = self.dialog_frame();
                 show_popup(frame, t, ui, |ui| {
-                    // The list sheet is wider than the menu's
-                    // own choice dialogs: its rows carry a
-                    // title and a description side by side in
-                    // one line each.
-                    ui.set_width(match choice {
-                        crate::state::MenuChoice::ListPick { .. } => 400.0,
-                        _ => crate::widgets::dialog_content_width(ctx),
-                    });
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| match choice {
                         crate::state::MenuChoice::DeleteForms { everyone, for_me, .. } => {
                             crate::widgets::dialog_title(ui, &crate::i18n::t("menu.delete_title"));
@@ -955,48 +980,7 @@ impl App {
                         }
                         MenuChoice::PinDuration { .. } => pin_sheet(ui, t, &mut pin_pick),
                         MenuChoice::MuteDuration { .. } => mute_sheet(ui, t, &mut mute_pick),
-                        MenuChoice::ListPick { .. } => {
-                            // The selection sheet of a list
-                            // message: its title, then each
-                            // section's rows under the
-                            // section's own heading, read from
-                            // the snapshot taken while the
-                            // sheet was open. A pick answers
-                            // the message with that row.
-                            if let Some((title, sections)) = &list_data {
-                                ui.label(RichText::new(title).size(15.0).strong());
-                                ui.add_space(SP_2);
-                                egui::ScrollArea::vertical()
-                                    .max_height(360.0)
-                                    .auto_shrink([false, true])
-                                    .show(ui, |ui| {
-                                        for section in sections {
-                                            if !section.title.is_empty() {
-                                                ui.label(
-                                                    RichText::new(&section.title)
-                                                        .size(12.0)
-                                                        .color(rgb(t.text_faint)),
-                                                );
-                                                ui.add_space(SP_1);
-                                            }
-                                            for row in &section.rows {
-                                                if crate::widgets::menu_item_stacked(
-                                                    ui,
-                                                    t,
-                                                    &row.title,
-                                                    &row.description,
-                                                )
-                                                .clicked()
-                                                {
-                                                    list_pick =
-                                                        Some((row.id.clone(), row.title.clone()));
-                                                }
-                                            }
-                                            ui.add_space(SP_1);
-                                        }
-                                    });
-                            }
-                        }
+                        MenuChoice::ListPick { .. } => {}
                     });
                     // The delete alert carries its own
                     // Cancel button among the stacked
@@ -1030,37 +1014,7 @@ impl App {
                     self.conversation.menu_choice = None;
                 }
             }
-            crate::state::MenuChoice::ListPick { msg_id, chat_id } => {
-                if let Some((row_id, row_title)) = list_pick {
-                    self.conversation.menu_choice = None;
-                    // Bound to the chat the sheet opened in,
-                    // like the other choices: a pick after a
-                    // chat switch dispatches nothing. The pick
-                    // is also revalidated against the live
-                    // message, like the pin pick below: the
-                    // sheet renders from a snapshot taken when
-                    // it opened, and a message revoked or
-                    // edited meanwhile must not be answered
-                    // with a row it no longer offers.
-                    if chat_id == self.chatlist.selected_chat
-                        && self.conversation.conversation.iter().any(|m| {
-                            m.id == msg_id
-                                && matches!(
-                                    &m.kind,
-                                    core::model::MessageKind::ListMsg { sections, .. }
-                                        if sections
-                                            .iter()
-                                            .flat_map(|s| &s.rows)
-                                            .any(|r| r.id == row_id)
-                                )
-                        })
-                    {
-                        self.answer_interactive(msg_id, true, row_id, row_title);
-                    }
-                } else if cancel {
-                    self.conversation.menu_choice = None;
-                }
-            }
+            crate::state::MenuChoice::ListPick { .. } => {}
             crate::state::MenuChoice::PinDuration { msg_id, chat_id } => {
                 if let Some(duration) = pin_pick {
                     self.conversation.menu_choice = None;
@@ -1084,6 +1038,94 @@ impl App {
             }
             MenuChoice::MuteDuration { chat_id } => mute_apply(self, chat_id, mute_pick, cancel),
         }
+    }
+
+    /// The list message's selection sheet: a bottom-anchored
+    /// sheet of its own, the native construction, instead of
+    /// the centered choice card. The title heads the sheet
+    /// with a close button, each section's rows stack under
+    /// the section's heading, and one tap answers. Dismissal
+    /// is the close button, the backdrop or Escape; there is
+    /// no Cancel row. Returns the picked row, if any.
+    fn draw_list_sheet(
+        &mut self,
+        ctx: &egui::Context,
+        t: core::theme::Tokens,
+        p: f32,
+        exiting: bool,
+        list_data: &Option<(String, Vec<core::model::MsgListSection>)>,
+        cancel: &mut bool,
+    ) -> Option<(String, String)> {
+        let mut pick: Option<(String, String)> = None;
+        let screen = ctx.content_rect();
+        let width = (screen.width() - 32.0).clamp(280.0, 520.0);
+        egui::Area::new(egui::Id::unique("list_sheet"))
+            .pivot(Align2::CENTER_BOTTOM)
+            .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -16.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                if p < 0.999 {
+                    ui.set_opacity(p);
+                }
+                let frame = self.dialog_frame();
+                show_popup(frame, t, ui, |ui| {
+                    ui.set_width(width);
+                    ui.add_enabled_ui(!exiting, |ui| {
+                        if let Some((title, sections)) = list_data {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(title).size(15.0).strong());
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if crate::widgets::icon_button(
+                                            ui,
+                                            t,
+                                            crate::icons::Icon::X,
+                                            28.0,
+                                            &crate::i18n::t("common.cancel"),
+                                            None,
+                                        )
+                                        .clicked()
+                                        {
+                                            *cancel = true;
+                                        }
+                                    },
+                                );
+                            });
+                            ui.add_space(SP_2);
+                            egui::ScrollArea::vertical()
+                                .max_height((screen.height() * 0.6).max(160.0))
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    for section in sections {
+                                        if !section.title.is_empty() {
+                                            ui.label(
+                                                RichText::new(&section.title)
+                                                    .size(12.0)
+                                                    .color(rgb(t.text_faint)),
+                                            );
+                                            ui.add_space(SP_1);
+                                        }
+                                        for row in &section.rows {
+                                            if crate::widgets::menu_item_stacked(
+                                                ui,
+                                                t,
+                                                &row.title,
+                                                &row.description,
+                                            )
+                                            .clicked()
+                                            {
+                                                pick = Some((row.id.clone(), row.title.clone()));
+                                            }
+                                        }
+                                        ui.add_space(SP_1);
+                                    }
+                                });
+                        }
+                    });
+                });
+            });
+        pick
     }
 
     pub(crate) fn draw_reaction_picker(&mut self, ctx: &egui::Context) {
@@ -2016,8 +2058,8 @@ impl App {
         let lookup_error = self.panels.new_chat.error.clone();
         // The self-chat entry's title: the native "@username
         // (You)" form when the account carries a username
-        // (demo mode seeds one; the live backend model has no
-        // username field, see `App::own_username`), else the
+        // (the live read-back or the demo seed, see
+        // `App::own_username`), else the
         // account's own name with the (You) suffix, else its
         // own number, over the line.
         let own_name = self.own_display_name();
@@ -2144,11 +2186,7 @@ impl App {
             }
             if contacts.is_empty() {
                 ui.add_space(SP_2);
-                ui.label(
-                    RichText::new(crate::i18n::t("chats.no_contacts"))
-                        .size(13.0)
-                        .color(rgb(t.text_faint)),
-                );
+                crate::widgets::empty_state(ui, t, &crate::i18n::t("chats.no_contacts"));
                 ui.add_space(SP_1);
             } else {
                 // Alphabetical sections: '#' first (names

@@ -160,7 +160,7 @@ pub(crate) fn draw_participants_page(
     ui.with_layout(egui::Layout::bottom_up(egui::Align::RIGHT), |ui| {
         if !app.panels.groups.create_participants.is_empty() {
             ui.add_space(SP_2);
-            if action_button(ui, t, crate::icons::Icon::ChevronRight) {
+            if action_button(ui, t, crate::icons::Icon::ArrowForward) {
                 *go_next = true;
             }
         }
@@ -213,9 +213,7 @@ fn draw_participant_list(app: &mut crate::state::App, ui: &mut egui::Ui, t: core
     app.ensure_picker_abouts(&contacts);
     if contacts.is_empty() {
         ui.add_space(SP_2);
-        ui.label(
-            RichText::new(crate::i18n::t("chats.no_contacts")).size(13.0).color(rgb(t.text_faint)),
-        );
+        crate::widgets::empty_state(ui, t, &crate::i18n::t("chats.no_contacts"));
         ui.add_space(SP_1);
         return;
     }

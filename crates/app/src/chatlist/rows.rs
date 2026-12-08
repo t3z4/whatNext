@@ -270,14 +270,18 @@ impl App {
 
 impl App {
     /// The account's own @username, for the surfaces that show
-    /// the native "@username (You)" self form. The backend
-    /// model carries no username anywhere today: `OwnProfile`
-    /// and the app's `AccountProfile` hold name, JID, LID,
-    /// About and photo only, and a saved contact is name and
-    /// JIDs only, so in live mode there is no username to wire
-    /// and this stays empty (the name form stands there). Demo
-    /// mode answers from the demo account's seed.
+    /// the native "@username (You)" self form. Live mode
+    /// answers from the own-profile read-back, which carries
+    /// the reserved username when the account has one; before
+    /// that read-back lands, or when none is reserved, this
+    /// stays empty and the name form stands. Demo mode
+    /// answers from the demo account's seed.
     pub(crate) fn own_username(&self) -> String {
+        if let Some(account) = &self.panels.my_profile.account {
+            if let Some(username) = &account.username {
+                return username.clone();
+            }
+        }
         if let Some(demo) = self.demo_account() {
             return demo.username.to_owned();
         }
@@ -397,6 +401,7 @@ pub(crate) fn chat_row_impl(
     community_avatar: Option<(u8, Option<egui::TextureId>)>,
     menu_chevron: bool,
     force_hover: bool,
+    search_query: &str,
 ) -> ChatRowOutcome {
     // The community parent line: a group that belongs to a
     // community carries the community's name as a line above
@@ -530,12 +535,15 @@ pub(crate) fn chat_row_impl(
         title_font.clone(),
         title_budget,
     ));
-    let title_rect = painter.text(
+    let title_rect = paint_highlighted(
+        ui,
+        painter,
         Pos2::new(text_left, rect.top() + title_dy),
-        egui::Align2::LEFT_CENTER,
-        title,
+        &title,
         title_font,
         rgb(t.text_primary),
+        rgb(t.accent),
+        search_query,
     );
     if chat.verified {
         crate::widgets::verified_badge(
@@ -713,12 +721,15 @@ pub(crate) fn chat_row_impl(
         right_limit - x,
     ));
     if row_state.is_none() && !preview.is_empty() {
-        painter.text(
+        paint_highlighted(
+            ui,
+            painter,
             Pos2::new(x, line_y),
-            egui::Align2::LEFT_CENTER,
-            preview,
+            &preview,
             snippet_font,
             rgb(t.text_secondary),
+            rgb(t.accent),
+            search_query,
         );
     }
     // The unread badge's width, kept for the pin indicator

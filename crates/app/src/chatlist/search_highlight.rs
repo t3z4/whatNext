@@ -1,0 +1,117 @@
+//! Search-term highlighting on chat rows: while the chat
+//! list search carries a query, the matching substring of a
+//! row's title and preview paints in the accent colour, the
+//! way WhatsApp Web and the desktop app mark why a row
+//! matched. Only the painted (already ellipsized) text is
+//! marked, so a match cut off by the ellipsis simply does
+//! not paint.
+
+use eframe::egui::{self, FontId, Pos2};
+
+/// The spans of `text` that match `query`, as
+/// `(byte_range, is_match)` pairs covering the whole text in
+/// order. Matching is case-insensitive and non-overlapping;
+/// an empty query matches nothing. Comparison runs over
+/// lowercased chars so byte ranges always land on the
+/// original text's char boundaries.
+pub(crate) fn highlight_spans(text: &str, query: &str) -> Vec<(std::ops::Range<usize>, bool)> {
+    let query = query.trim();
+    if query.is_empty() || text.is_empty() {
+        return vec![(0..text.len(), false)];
+    }
+    let text_chars: Vec<(usize, char)> = text.char_indices().collect();
+    let query_chars: Vec<char> = query.chars().flat_map(char::to_lowercase).collect();
+    let mut spans = Vec::new();
+    let mut span_start = 0usize;
+    let mut i = 0usize;
+    while i < text_chars.len() {
+        let matches = i + query_chars.len() <= text_chars.len()
+            && text_chars[i..i + query_chars.len()]
+                .iter()
+                .flat_map(|(_, c)| c.to_lowercase())
+                .eq(query_chars.iter().copied());
+        if matches {
+            let match_start = text_chars[i].0;
+            let match_end =
+                text_chars.get(i + query_chars.len()).map_or(text.len(), |(byte, _)| *byte);
+            if span_start < match_start {
+                spans.push((span_start..match_start, false));
+            }
+            spans.push((match_start..match_end, true));
+            span_start = match_end;
+            i += query_chars.len();
+        } else {
+            i += 1;
+        }
+    }
+    if span_start < text.len() {
+        spans.push((span_start..text.len(), false));
+    }
+    if spans.is_empty() {
+        spans.push((0..text.len(), false));
+    }
+    spans
+}
+
+/// Paints `text` left-aligned at `pos`, with query matches
+/// in `accent` and the rest in `base`. Returns the painted
+/// rect, like `Painter::text`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_highlighted(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    pos: Pos2,
+    text: &str,
+    font: FontId,
+    base: egui::Color32,
+    accent: egui::Color32,
+    query: &str,
+) -> egui::Rect {
+    let mut x = pos.x;
+    let mut rect = egui::Rect::from_min_size(pos, egui::Vec2::ZERO);
+    for (range, is_match) in highlight_spans(text, query) {
+        let span = &text[range];
+        if span.is_empty() {
+            continue;
+        }
+        let color = if is_match { accent } else { base };
+        let span_rect =
+            painter.text(Pos2::new(x, pos.y), egui::Align2::LEFT_CENTER, span, font.clone(), color);
+        x +=
+            ui.ctx().fonts_mut(|f| f.layout_no_wrap(span.to_owned(), font.clone(), color).size().x);
+        rect = rect.union(span_rect);
+    }
+    rect
+}
+
+#[cfg(test)]
+mod tests {
+    use super::highlight_spans;
+
+    #[test]
+    fn spans_mark_case_insensitive_matches() {
+        assert_eq!(highlight_spans("Emma Wilson", "emma"), vec![(0..4, true), (4..11, false)]);
+        assert_eq!(
+            highlight_spans("the the", "THE"),
+            vec![(0..3, true), (3..4, false), (4..7, true)]
+        );
+    }
+
+    #[test]
+    fn spans_without_a_match_cover_the_text_once() {
+        assert_eq!(highlight_spans("Emma", "zz"), vec![(0..4, false)]);
+        assert_eq!(highlight_spans("Emma", "  "), vec![(0..4, false)]);
+        assert_eq!(highlight_spans("", "emma"), vec![(0..0, false)]);
+    }
+
+    #[test]
+    fn spans_stay_on_char_boundaries() {
+        // Multi-byte chars before and inside the match: the
+        // ranges must slice the original text cleanly.
+        let text = "Café Über";
+        for (range, _) in highlight_spans(text, "über") {
+            assert!(text.get(range).is_some());
+        }
+        assert_eq!(highlight_spans(text, "fé"), vec![(0..2, false), (2..5, true), (5..11, false)]);
+    }
+}

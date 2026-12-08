@@ -1073,14 +1073,14 @@ impl App {
                             })
                             .collect();
                         if shown.is_empty() {
-                            ui.label(
-                                RichText::new(crate::i18n::t(if contacts.is_empty() {
+                            crate::widgets::empty_state(
+                                ui,
+                                t,
+                                &crate::i18n::t(if contacts.is_empty() {
                                     "attach.contact_empty"
                                 } else {
                                     "search.no_results"
-                                }))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
+                                }),
                             );
                         }
                         for (chat_id, name, phone) in shown {

@@ -6,8 +6,10 @@
 //! viewer, a document downloads through the same path as
 //! its bubble, a video, sticker or carousel locates its
 //! message in the stream, and a link opens through the
-//! system opener. Every item also carries a context menu
-//! (Download / Show in chat) so no action is click-only. Like
+//! system opener. Every media and document item also carries
+//! a context menu with the message actions its bubble menu
+//! offers (Forward, Star, Download, Show in chat, Delete),
+//! gated by the same rules, so no action is click-only. Like
 //! the dock bodies, this is a free function over state pieces;
 //! the clicks it gathers land in [`GalleryActions`] and the
 //! panel applies them after the draw.
@@ -33,10 +35,75 @@ pub(crate) struct GalleryActions {
     pub locate: Option<u64>,
     /// Download this message's media or document.
     pub download: Option<u64>,
+    /// Toggle this message's star.
+    pub star: Option<u64>,
+    /// Open the forward picker for this message.
+    pub forward: Option<u64>,
+    /// Open the delete-forms dialog for this message.
+    pub delete: Option<u64>,
     /// Start the display fetch for these photo messages.
     pub fetch_photos: Vec<u64>,
     /// Start the display fetch for these sticker messages.
     pub fetch_stickers: Vec<u64>,
+}
+
+/// Which rows one gallery item's context menu offers. The
+/// rules mirror the bubble menu: view-once media is never
+/// forwarded or downloaded, channels carry no forward, star
+/// or delete-for-me, and Delete shows only when a delete
+/// form applies (mine anywhere, anyone's outside channels;
+/// a group admin's everyone form rides the same row).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct GalleryMenuRows {
+    pub forward: bool,
+    pub star: bool,
+    pub download: bool,
+    pub delete: bool,
+}
+
+pub(crate) fn gallery_menu_rows(view_once: bool, mine: bool, in_channel: bool) -> GalleryMenuRows {
+    GalleryMenuRows {
+        forward: !view_once && !in_channel,
+        star: !in_channel,
+        download: !view_once,
+        delete: mine || !in_channel,
+    }
+}
+
+/// One gallery item's context menu, shared by media cells
+/// and document rows: the picks land in `actions` and the
+/// panel applies them after the draw.
+fn item_context_menu(
+    ui: &mut egui::Ui,
+    msg: &Message,
+    in_channel: bool,
+    actions: &mut GalleryActions,
+) {
+    let rows = gallery_menu_rows(msg.is_view_once(), msg.sender.is_none(), in_channel);
+    if rows.forward && ui.button(crate::i18n::t("menu.forward")).clicked() {
+        actions.forward = Some(msg.id);
+        ui.close();
+    }
+    if rows.star
+        && ui
+            .button(crate::i18n::t(if msg.starred { "menu.unstar" } else { "menu.star" }))
+            .clicked()
+    {
+        actions.star = Some(msg.id);
+        ui.close();
+    }
+    if rows.download && ui.button(crate::i18n::t("viewer.download")).clicked() {
+        actions.download = Some(msg.id);
+        ui.close();
+    }
+    if ui.button(crate::i18n::t("profile.gallery_show_in_chat")).clicked() {
+        actions.locate = Some(msg.id);
+        ui.close();
+    }
+    if rows.delete && ui.button(crate::i18n::t("common.delete")).clicked() {
+        actions.delete = Some(msg.id);
+        ui.close();
+    }
 }
 
 /// Paints a texture into a cell with cover cropping (the cell
@@ -111,6 +178,7 @@ pub(crate) fn profile_gallery_body(
     demo_allowed: bool,
     source: &[Message],
     section: GallerySection,
+    in_channel: bool,
     actions: &mut GalleryActions,
 ) {
     // Back row: the way back to the profile. The native
@@ -180,9 +248,11 @@ pub(crate) fn profile_gallery_body(
     );
     ui.add_space(SP_2_5);
     match section {
-        GallerySection::Media => media_section(ui, t, media, live, demo_allowed, source, actions),
+        GallerySection::Media => {
+            media_section(ui, t, media, live, demo_allowed, source, in_channel, actions)
+        }
         GallerySection::Links => links_section(ui, t, source),
-        GallerySection::Docs => docs_section(ui, t, source, actions),
+        GallerySection::Docs => docs_section(ui, t, source, in_channel, actions),
     }
 }
 
@@ -192,6 +262,7 @@ pub(crate) fn profile_gallery_body(
 /// decides by); videos paint their embedded frame; stickers
 /// their bytes; view-once and carousel cells are placeholders
 /// that locate the message, never content.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn media_section(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -199,6 +270,7 @@ pub(crate) fn media_section(
     live: Option<&crate::live::LiveSession>,
     demo_allowed: bool,
     source: &[Message],
+    in_channel: bool,
     actions: &mut GalleryActions,
 ) {
     let items = core::model::gallery_media(source);
@@ -219,7 +291,7 @@ pub(crate) fn media_section(
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for msg in row {
-                media_cell(ui, t, media, live, demo_allowed, &ctx, msg, cell, actions);
+                media_cell(ui, t, media, live, demo_allowed, &ctx, msg, cell, in_channel, actions);
             }
         });
         ui.add_space(gap);
@@ -238,6 +310,7 @@ pub(crate) fn media_cell(
     ctx: &egui::Context,
     msg: &Message,
     cell: f32,
+    in_channel: bool,
     actions: &mut GalleryActions,
 ) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(cell), Sense::click());
@@ -252,16 +325,7 @@ pub(crate) fn media_cell(
     // not-yet-loaded tile stands on.
     painter.rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_MICRO), rgb(t.bg_panel_alt));
     let view_once = msg.is_view_once();
-    resp.clone().context_menu(|ui| {
-        if !view_once && ui.button(crate::i18n::t("viewer.download")).clicked() {
-            actions.download = Some(msg.id);
-            ui.close();
-        }
-        if ui.button(crate::i18n::t("profile.gallery_show_in_chat")).clicked() {
-            actions.locate = Some(msg.id);
-            ui.close();
-        }
-    });
+    resp.clone().context_menu(|ui| item_context_menu(ui, msg, in_channel, actions));
     match &msg.kind {
         MessageKind::Image { .. } if !view_once => {
             let tex = crate::state::App::photo_thumb_texture(media, live, ctx, msg.id)
@@ -503,20 +567,27 @@ fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
 /// The Docs section: one row per document, newest first, the
 /// file's name over its size and date. A click downloads the
 /// document through its bubble's own path; the context menu
-/// also offers Show in chat.
+/// carries the same message actions as a media cell.
 pub(crate) fn docs_section(
     ui: &mut egui::Ui,
     t: Tokens,
     source: &[Message],
+    in_channel: bool,
     actions: &mut GalleryActions,
 ) {
     let rows: Vec<&Message> = core::model::gallery_docs(source).into_iter().collect();
-    docs_rows(ui, t, &rows, actions);
+    docs_rows(ui, t, &rows, in_channel, actions);
 }
 
 /// The Docs rows themselves: `rows` are the section's
 /// documents in source order; the rows paint newest first.
-fn docs_rows(ui: &mut egui::Ui, t: Tokens, rows: &[&Message], actions: &mut GalleryActions) {
+fn docs_rows(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    rows: &[&Message],
+    in_channel: bool,
+    actions: &mut GalleryActions,
+) {
     if rows.is_empty() {
         native_empty_state(
             ui,
@@ -589,19 +660,37 @@ fn docs_rows(ui: &mut egui::Ui, t: Tokens, rows: &[&Message], actions: &mut Gall
             egui::FontId::proportional(12.0),
             rgb(t.text_secondary),
         );
-        resp.clone().context_menu(|ui| {
-            if ui.button(crate::i18n::t("viewer.download")).clicked() {
-                actions.download = Some(msg.id);
-                ui.close();
-            }
-            if ui.button(crate::i18n::t("profile.gallery_show_in_chat")).clicked() {
-                actions.locate = Some(msg.id);
-                ui.close();
-            }
-        });
+        resp.clone().context_menu(|ui| item_context_menu(ui, msg, in_channel, actions));
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             actions.download = Some(msg.id);
         }
         ui.add_space(SP_HALF);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gallery_menu_rows;
+
+    #[test]
+    fn gallery_menu_offers_message_actions_outside_channels() {
+        let rows = gallery_menu_rows(false, false, false);
+        assert!(rows.forward && rows.star && rows.download && rows.delete);
+    }
+
+    #[test]
+    fn gallery_menu_never_forwards_or_downloads_view_once() {
+        let rows = gallery_menu_rows(true, true, false);
+        assert!(!rows.forward && !rows.download);
+        assert!(rows.star && rows.delete);
+    }
+
+    #[test]
+    fn gallery_menu_in_channel_keeps_only_download_and_own_delete() {
+        let other = gallery_menu_rows(false, false, true);
+        assert!(other.download);
+        assert!(!other.forward && !other.star && !other.delete);
+        let mine = gallery_menu_rows(false, true, true);
+        assert!(mine.delete && !mine.forward && !mine.star);
     }
 }

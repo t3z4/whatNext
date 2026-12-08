@@ -204,7 +204,7 @@ pub(crate) enum MenuChoice {
     /// chat even if the selection moved while the dialog was
     /// parked.
     MuteDuration { chat_id: u64 },
-    /// Pick one row of this list message: the dialog names
+    /// Pick one row of this list message: the sheet names
     /// the message's sections and rows (read back from the
     /// message at draw time), and picking a row answers the
     /// message with it. Opened from the bubble's opener row,

@@ -1525,13 +1525,13 @@ pub(super) fn channel_info_dock_keeps_the_follower_sample_on_screen_for_a_guest(
 
 
 /// The one poll builder (a channel draft here) paints the
-/// question field, one field row per option, the
-/// multiple-answers checkbox and the Cancel / Send row;
-/// the options scroll under a height cap, so at 12 options
-/// Cancel and Send stay on the 480 height instead of
-/// painting offscreen below it.
+/// question field, one field row per option, the option
+/// counter, the multiple-answers switch and the round send
+/// disc; the options scroll under a height cap, so at 12
+/// options the counter and switch stay on the 480 height
+/// instead of painting offscreen below it.
 #[test]
-pub(super) fn channel_poll_builder_keeps_cancel_and_send_on_screen_at_twelve_options() {
+pub(super) fn channel_poll_builder_keeps_counter_and_switch_on_screen_at_twelve_options() {
     const CHANNEL_JID: &str = "120363000000000003@newsletter";
     let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::ChatUpsert(LiveChat {
@@ -1573,26 +1573,26 @@ pub(super) fn channel_poll_builder_keeps_cancel_and_send_on_screen_at_twelve_opt
         out = Some(pass);
     }
     let out = out.expect("the poll composer pass paints");
-    let cancel = painted_text_rect(&out, "Cancel").expect("control: the Cancel button paints");
-    let send = painted_text_rect(&out, "Send poll").expect("control: the Send button paints");
-    let first_option =
-        painted_text_rect(&out, "1.").expect("control: the first option label paints");
+    let counter = painted_text_rect(&out, "12/12").expect("control: the option counter paints");
+    let multiple = painted_text_rect(&out, "Allow multiple answers")
+        .expect("control: the multiple-answers switch label paints");
+    let title = painted_text_rect(&out, "Create poll").expect("control: the title paints");
     assert!(
-        cancel.top() >= 0.0 && cancel.bottom() <= 480.0,
-        "the Cancel button paints at {:.1}..{:.1} vertically, outside the 480 height",
-        cancel.top(),
-        cancel.bottom()
+        counter.top() >= 0.0 && counter.bottom() <= 480.0,
+        "the counter paints at {:.1}..{:.1} vertically, outside the 480 height",
+        counter.top(),
+        counter.bottom()
     );
     assert!(
-        send.top() >= 0.0 && send.bottom() <= 480.0,
-        "the Send button paints at {:.1}..{:.1} vertically, outside the 480 height",
-        send.top(),
-        send.bottom()
+        multiple.top() >= 0.0 && multiple.bottom() <= 480.0,
+        "the switch label paints at {:.1}..{:.1} vertically, outside the 480 height",
+        multiple.top(),
+        multiple.bottom()
     );
     assert!(
-        first_option.top() >= 0.0,
-        "the first option label paints at {:.1}, above the top of the 480 height",
-        first_option.top()
+        title.top() >= 0.0,
+        "the title paints at {:.1}, above the top of the 480 height",
+        title.top()
     );
 }
 

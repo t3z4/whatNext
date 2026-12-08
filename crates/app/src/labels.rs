@@ -9,6 +9,8 @@
 //! lands in `live::business` (optimistic apply with rollback
 //! for saves and toggles, ack-gated deletes).
 
+use crate::empty_states::composed as empty;
+use crate::icons::Icon;
 use crate::state::{App, LabelPickerTarget, Screen};
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_3};
 use core::theme::Tokens;
@@ -264,7 +266,7 @@ impl App {
                 });
                 ui.add_space(SP_2_5);
                 if labels.is_empty() && self.panels.business.label_editor.is_none() {
-                    crate::widgets::empty_state(ui, t, &crate::i18n::t("labels.empty"));
+                    empty(ui, t, Icon::Label, "labels.empty", "labels.empty_caption");
                 }
                 if !labels.is_empty() || self.panels.business.label_editor.is_some() {
                     crate::widgets::show_scroll_area_at_panel_edge(
@@ -362,6 +364,12 @@ impl App {
                         &crate::i18n::t("labels.name"),
                         ui.available_width(),
                     );
+                    // Native caps the name at 100 characters
+                    // (WAWeb `LABEL_NAME_MAX_LENGTH`, the
+                    // editor field's maxLength).
+                    if form.name.chars().count() > 100 {
+                        form.name = form.name.chars().take(100).collect();
+                    }
                 }
                 ui.add_space(SP_2);
                 ui.label(
@@ -370,38 +378,9 @@ impl App {
                         .color(rgb(t.text_secondary)),
                 );
                 ui.add_space(SP_1);
-                // The palette: twenty swatches in two rows;
-                // the chosen one wears a ring.
-                let mut picked: Option<i32> = None;
-                for row in 0..2 {
-                    ui.horizontal(|ui| {
-                        for col in 0..10 {
-                            let index = row * 10 + col;
-                            let color = crate::live::label_color(index);
-                            let (rect, resp) =
-                                ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
-                            ui.painter().circle_filled(rect.center(), 8.0, rgb(color));
-                            let chosen = self
-                                .panels
-                                .business
-                                .label_editor
-                                .as_ref()
-                                .is_some_and(|f| f.color == index);
-                            if chosen {
-                                ui.painter().circle_stroke(
-                                    rect.center(),
-                                    10.5,
-                                    egui::Stroke::new(2.0, rgb(t.text_primary)),
-                                );
-                            }
-                            if resp.clicked() {
-                                picked = Some(index);
-                            }
-                        }
-                    });
-                    ui.add_space(4.0);
-                }
-                if let (Some(index), Some(form)) = (picked, &mut self.panels.business.label_editor)
+                let current = self.panels.business.label_editor.as_ref().map(|f| f.color);
+                if let (Some(index), Some(form)) =
+                    (draw_label_color_grid(ui, current), &mut self.panels.business.label_editor)
                 {
                     form.color = index;
                 }
@@ -505,11 +484,7 @@ impl App {
                     );
                     ui.add_space(SP_2);
                     if labels.is_empty() {
-                        ui.label(
-                            RichText::new(crate::i18n::t("labels.empty"))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
-                        );
+                        crate::widgets::empty_state(ui, t, &crate::i18n::t("labels.empty"));
                     }
                     for label in &labels {
                         let on = active_ids.contains(&label.id);
@@ -638,4 +613,80 @@ pub(crate) fn paint_label_tag(
         rgb(stepped),
     );
     x + w
+}
+
+/// The editor's color grid in native geometry (WAWeb
+/// `WAWebLabelColorPanel`): the twenty colors chunked five
+/// to a row, each a 35 pt circle with 10 pt side margins
+/// and 9 pt between rows; the chosen one wears a ring in
+/// its own color. Returns the picked index.
+fn draw_label_color_grid(ui: &mut egui::Ui, current: Option<i32>) -> Option<i32> {
+    let mut picked = None;
+    for row in 0..4 {
+        ui.horizontal(|ui| {
+            for col in 0..5 {
+                let index = row * 5 + col;
+                let color = crate::live::label_color(index);
+                ui.add_space(10.0);
+                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(35.0), Sense::click());
+                ui.painter().circle_filled(rect.center(), 17.5, rgb(color));
+                if current == Some(index) {
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        19.5,
+                        egui::Stroke::new(2.0, rgb(color)),
+                    );
+                }
+                ui.add_space(10.0);
+                if resp.clicked() {
+                    picked = Some(index);
+                }
+            }
+        });
+        ui.add_space(9.0);
+    }
+    picked
+}
+
+/// Native label-name validation (WAWeb
+/// `WAWebLabelEditInput`): an empty name and a name another
+/// label already carries (case-insensitive, the label's own
+/// name excluded) are refused before any save leaves.
+/// Returns the locale key for the inline error.
+pub(crate) fn label_name_error(
+    labels: &[backend::LiveLabel],
+    draft_id: Option<&str>,
+    name: &str,
+) -> Option<&'static str> {
+    if name.is_empty() {
+        return Some("labels.name_required");
+    }
+    let duplicate = labels
+        .iter()
+        .any(|l| Some(l.id.as_str()) != draft_id && l.name.trim().eq_ignore_ascii_case(name));
+    duplicate.then_some("labels.name_in_use")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::label_name_error;
+
+    fn a_label(id: &str, name: &str) -> backend::LiveLabel {
+        backend::LiveLabel {
+            id: id.into(),
+            name: name.into(),
+            color: 3,
+            predefined_id: None,
+            list_type: None,
+        }
+    }
+
+    #[test]
+    fn a_duplicate_label_name_is_refused_before_save() {
+        let labels = [a_label("l1", "One")];
+        assert_eq!(label_name_error(&labels, None, "one"), Some("labels.name_in_use"));
+        assert_eq!(label_name_error(&labels, Some("l1"), "ONE"), None, "own name allowed");
+        assert_eq!(label_name_error(&labels, None, ""), Some("labels.name_required"));
+        assert_eq!(label_name_error(&labels, None, "Two"), None);
+    }
 }

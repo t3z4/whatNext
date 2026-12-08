@@ -580,11 +580,7 @@ fn category_picker(
         .cloned()
         .collect();
     if offered.is_empty() {
-        ui.label(
-            RichText::new(crate::i18n::t("business.categories_empty"))
-                .size(12.0)
-                .color(rgb(t.text_secondary)),
-        );
+        crate::widgets::empty_state(ui, t, &crate::i18n::t("business.categories_empty"));
         return;
     }
     for category in offered {
