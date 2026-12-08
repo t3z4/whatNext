@@ -305,7 +305,7 @@ handles it or hands it back unclaimed.
 Split plans for successor files still over 1,500 lines (rule
 6): `contract/events.rs` (2,219) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
-the `commands.rs` grouping. `fake/messages.rs` (3,321) splits
+the `commands.rs` grouping. `fake/messages.rs` (3,318) splits
 per fixture family (scripted chats, stress, friend threads) if it
 grows. `whatsapp/translate/messages.rs` (2,863) splits the
 history-sync payload path from the live-message path if it
