@@ -306,6 +306,8 @@ pub(crate) fn initial_conversation(
         stream_last_offset: 0.0,
         stream_last_viewport: 0.0,
         stream_was_bottom: true,
+        stream_scroll_memory: std::collections::HashMap::new(),
+        stream_restore_offset: None,
         highlight_message: None,
         highlight_started: None,
         chat_search: ChatSearch::default(),

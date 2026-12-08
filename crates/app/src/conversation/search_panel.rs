@@ -15,7 +15,7 @@
 use crate::state::App;
 use crate::theme::{self, rgb, SP_1, SP_2};
 use core::theme::Tokens;
-use eframe::egui::{self, CornerRadius, FontId, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Align2, CornerRadius, FontId, RichText, Sense, Stroke, Vec2};
 
 impl App {
     /// Opens the in-chat search strip: the session arms its
@@ -392,7 +392,7 @@ fn match_label(current: Option<usize>, len: usize, query_empty: bool) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use super::step_match;
+    use super::{match_label, step_match};
 
     #[test]
     fn stepping_clamps_at_both_ends() {

@@ -104,16 +104,16 @@ impl App {
                     }
                     ui.set_width(340.0);
                     ui.set_height(340.0);
+                    // Native anatomy: the icon tab row sits
+                    // on top of the pane, not as text chips
+                    // along the bottom (RIF-199).
+                    let active = self.conversation.picker.tab.clone();
+                    self.picker_tab_row(ui, t, &active);
+                    crate::widgets::soft_separator(ui, t);
                     match self.conversation.picker.tab.as_str() {
                         "stickers" => self.picker_stickers_tab(ui),
                         _ => self.picker_emoji_tab(ui, t),
                     }
-                    // One tab row for every tab, along the
-                    // bottom, so the panel's chrome stays put
-                    // as the user switches tabs.
-                    crate::widgets::soft_separator(ui, t);
-                    let active = self.conversation.picker.tab.clone();
-                    self.picker_tab_row(ui, t, &active);
                 });
             });
         self.dismiss_picker_on_click_away(ctx, was_open, panel_resp.response.rect);
@@ -208,10 +208,10 @@ impl App {
         });
     }
 
-    /// The emoji tab: the shared search pill on top, the Recent
+    /// The emoji tab: the shared search pill, the Recent
     /// strip, then the categorized grid. The tab row lives
-    /// outside the panes now (draw_picker paints it along the
-    /// bottom for both tabs).
+    /// outside the panes (draw_picker paints it on top for
+    /// both tabs).
     fn picker_emoji_tab(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         // The picker is the color-emoji font's first-need
         // surface: opening it drives the lazy install, so the

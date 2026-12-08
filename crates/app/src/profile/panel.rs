@@ -710,6 +710,9 @@ impl App {
             self.conversation.highlight_message = Some(id);
             self.conversation.highlight_started = None;
         }
+        if let Some(id) = gallery_actions.download {
+            self.download_media(id);
+        }
         for id in gallery_actions.fetch_photos {
             self.ensure_photo_fetch(id);
         }
