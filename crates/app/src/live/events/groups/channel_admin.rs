@@ -127,6 +127,31 @@ pub(super) fn try_apply_mute(app: &mut App, event: BackendEvent) -> Option<Backe
     None
 }
 
+/// Sends a picture picked on the channel create page to
+/// the new channel now that its JID has landed: creation
+/// itself carries no picture, so the pending bytes are set
+/// on the channel here (the community create's
+/// pending-picture pattern). A failure to set it answers
+/// through the ChannelPictureFailed notice, never here.
+pub(super) fn set_created_channel_picture(app: &mut App, jid: &str) {
+    app.panels.channel_create_pending = false;
+    if let Some(picture) = app.panels.pending_channel_create_picture.take() {
+        app.send_backend(BackendCommand::SetChannelPicture {
+            jid: jid.to_owned(),
+            image: Some(picture),
+        });
+    }
+}
+
+/// Settles a failed channel create: the in-flight mark
+/// and the pending picture clear together, so the retry
+/// re-stashes the bytes from the preview still on the
+/// page and a later created event cannot claim them.
+pub(super) fn clear_failed_channel_create(app: &mut App) {
+    app.panels.channel_create_pending = false;
+    app.panels.pending_channel_create_picture = None;
+}
+
 /// The channel fixture the follower-sample routing test
 /// paints the info dialog from: an owned channel with no
 /// invite code and no description.
