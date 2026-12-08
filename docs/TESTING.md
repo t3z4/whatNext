@@ -56,6 +56,27 @@ ignored). On a `pids.max`-capped machine a plain run may show extra venue
 failures the chunked run does not; that difference is the venue,
 and the isolation step is how a name is proven to belong to it.
 
+## Platform-shaped tests
+
+The full matrix runs only on pushes to main, so a test that
+quietly assumes the pull-request venue (Linux, UTC) stays green
+until it reddens main. Three shapes bit at once in December
+2026 and are the pattern to avoid: date and weekday labels
+built from raw epoch or UTC day starts (the windows-arm runner
+sits west of UTC, so the epoch is the previous local day; name
+the local wall time and convert it), call action disc counts
+that ignore the Windows row having no video disc (no camera
+capture there), and path comparisons through the display form
+(the separator is a backslash on Windows; compare paths).
+The same venue blindness hides in clippy: code only the
+Linux engine constructs (the passkey ceremony types, the
+desktop installer) is dead code on Windows and macOS, so it
+is cfg-gated or carries a cfg_attr allow there. And process
+globals are venue too: the stored-language test once flipped
+the active locale for every parallel test asserting English
+copy, because recording the override re-resolved the active
+locale; the active locale is fixed at activation now.
+
 ## Partitioned runs on gate boxes
 
 The sharded gate (`scripts/gate_orchestrate.py`)

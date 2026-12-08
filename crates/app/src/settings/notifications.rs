@@ -132,11 +132,13 @@ mod tests {
     /// Restores an environment variable on drop, so a test that
     /// redirects a home directory cannot leak the redirection
     /// into another test on a panic.
+    #[cfg(target_os = "linux")]
     struct EnvGuard {
         key: &'static str,
         previous: Option<String>,
     }
 
+    #[cfg(target_os = "linux")]
     impl EnvGuard {
         fn set(key: &'static str, value: &str) -> Self {
             let previous = std::env::var(key).ok();
@@ -145,6 +147,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     impl Drop for EnvGuard {
         fn drop(&mut self) {
             match &self.previous {
@@ -159,6 +162,7 @@ mod tests {
     /// at different homes (one of them also chmodding its
     /// autostart directory read-only) must not run at the same
     /// time, or one test's sync lands in the other's home.
+    #[cfg(target_os = "linux")]
     static AUTOSTART_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// A flip whose save fails rolls the OS entry back: the

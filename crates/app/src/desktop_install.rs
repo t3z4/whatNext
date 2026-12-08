@@ -42,6 +42,7 @@ pub(crate) fn desktop_entry(exec_path: &std::path::Path) -> String {
 /// marker names the set in the installed tree, so a stale
 /// install is identifiable from the files alone. Set 1 was the
 /// bare black mark; set 2 is the plate set below.
+#[cfg(target_os = "linux")]
 const ICON_SET_VERSION: &str = "2";
 
 /// The themed icon payloads: the plate rasters (the white mark
@@ -65,6 +66,7 @@ fn icon_payloads() -> [(u32, &'static [u8]); 8] {
 
 /// Writes one file only when its content differs, so a steady
 /// state costs one comparison per file per launch.
+#[cfg(target_os = "linux")]
 fn write_if_changed(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     if std::fs::read(path).is_ok_and(|cur| cur == bytes) {
         return Ok(());
@@ -78,6 +80,7 @@ fn write_if_changed(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()>
 /// Installs (or refreshes) the user-level desktop entry and
 /// themed icons. Called once at startup on Linux; every error
 /// is swallowed by the caller-visible `()` contract.
+#[cfg(target_os = "linux")]
 pub(crate) fn ensure_desktop_integration() {
     let Some(dirs) = directories::BaseDirs::new() else { return };
     let data = dirs.data_dir();

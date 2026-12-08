@@ -629,10 +629,12 @@ pub(super) fn presence_watch_subscribes_and_reports_drive_the_header_line() {
     drain_all(&mut app, &ctx);
     assert_eq!(app.header_subtitle(&chat), "online");
 
-    // Offline, last seen at 01:00 today (UTC, the grid the
-    // app's clock labels use): the line names that instant.
+    // Offline, last seen at 01:00 today on the local wall
+    // grid the app's clock labels use: the line names that
+    // instant. A UTC day start is yesterday evening west
+    // of UTC, so the wall time is converted, not assumed.
     let now = i64::try_from(crate::state::now_unix()).unwrap();
-    let seen = now.div_euclid(86_400) * 86_400 + 3_600;
+    let seen = crate::live::unix_from_local_wall(crate::live::local_day(now) * 86_400 + 3_600);
     tx.send(BackendEvent::PresenceReceived {
         chat_jid: CHAT_JID.to_owned(),
         online: false,
@@ -813,15 +815,18 @@ pub(super) fn group_header_line_lists_the_fetched_member_names() {
 #[test]
 pub(super) fn last_seen_label_names_today_yesterday_and_older_days() {
     let now = i64::try_from(crate::state::now_unix()).unwrap();
-    let day_start = now.div_euclid(86_400) * 86_400;
-    let today = day_start + 3_600;
+    // Wall-grid day starts converted to instants: a UTC
+    // day start falls on the previous local day west of
+    // UTC, which would name every label one day early.
+    let day_start = crate::live::local_day(now) * 86_400;
+    let today = crate::live::unix_from_local_wall(day_start + 3_600);
     assert_eq!(last_seen_label(today), format!("last seen today at {}", fmt_time(today)));
-    let yesterday = day_start - 3_600;
+    let yesterday = crate::live::unix_from_local_wall(day_start - 3_600);
     assert_eq!(
         last_seen_label(yesterday),
         format!("last seen yesterday at {}", fmt_time(yesterday))
     );
-    let older = day_start - 3 * 86_400 + 3_600;
+    let older = crate::live::unix_from_local_wall(day_start - 3 * 86_400 + 3_600);
     assert_eq!(
         last_seen_label(older),
         format!("last seen {} at {}", fmt_day(older), fmt_time(older))
