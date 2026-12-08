@@ -118,6 +118,9 @@ pub(crate) struct Args {
     /// treatment for this run only; nothing persists.
     pub(crate) treatment_override: TreatmentOverride,
     pub(crate) debug: bool,
+    /// QA hook (--debug-overlay): debug mode with the live
+    /// performance overlay already open (screenshots).
+    pub(crate) debug_overlay: bool,
     pub(crate) select_chat: Option<u64>,
     pub(crate) scroll_to: Option<usize>,
     pub(crate) picker: Option<String>,
@@ -378,6 +381,7 @@ impl Args {
             fake_backend: false,
             fake_linked: false,
             debug: false,
+            debug_overlay: false,
             select_chat: None,
             scroll_to: None,
             picker: None,
@@ -852,8 +856,12 @@ impl Args {
                 }
                 "--debug" => {
                     // Opt-in debug mode: banner + inspector +
-                    // structured tracing (docs/REAL-TEST-FLOW.md).
+                    // structured tracing.
                     args.debug = true;
+                }
+                "--debug-overlay" => {
+                    args.debug = true;
+                    args.debug_overlay = true;
                 }
                 "--saturation" => {
                     if let Some(v) = argv.get(i + 1) {

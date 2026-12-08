@@ -351,15 +351,16 @@ impl App {
     /// Records one frame duration for the overlay and answers the
     /// F9 toggle. Only called in debug mode, so a normal session
     /// pays nothing for the overlay.
-    pub(crate) fn record_debug_frame(&mut self, ctx: &egui::Context) {
+    pub(crate) fn record_debug_frame(&mut self, ctx: &egui::Context, cpu_usage: Option<f32>) {
         if ctx.input(|i| i.key_pressed(egui::Key::F9)) {
             self.shell.debug.overlay = !self.shell.debug.overlay;
         }
         let now = std::time::Instant::now();
-        if let Some(last) = self.shell.debug.last_frame {
-            let ms = now.duration_since(last).as_secs_f32() * 1000.0;
-            // A hidden window or a debugger pause is not a frame
-            // cost; gaps past a second would poison the graph.
+        // CPU time of the previous frame (eframe), not the wall
+        // interval between frames: an idle app repainting at the
+        // overlay cadence would otherwise read as a 100 ms frame.
+        if let Some(cpu) = cpu_usage {
+            let ms = cpu * 1000.0;
             if ms < 1000.0 {
                 self.shell.debug.frame_ms.push_back(ms);
                 while self.shell.debug.frame_ms.len() > 180 {
@@ -367,7 +368,6 @@ impl App {
                 }
             }
         }
-        self.shell.debug.last_frame = Some(now);
         let cutoff = now - std::time::Duration::from_secs(5);
         while self
             .shell
@@ -403,7 +403,7 @@ impl App {
         let event_rate = self.shell.debug.event_stamps.len() as f32 / 5.0;
         let queued = self.session.event_queue.len();
         egui::Window::new("Performance")
-            .id(egui::Id::new("debug_overlay"))
+            .id(egui::Id::unique("debug_overlay"))
             .collapsible(false)
             .resizable(false)
             .title_bar(false)

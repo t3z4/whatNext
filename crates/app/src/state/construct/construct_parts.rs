@@ -135,9 +135,8 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
             export_open: false,
             include_bodies: false,
             reveal_bodies: false,
-            overlay: false,
+            overlay: args.debug_overlay,
             frame_ms: std::collections::VecDeque::new(),
-            last_frame: None,
             event_stamps: std::collections::VecDeque::new(),
         },
     }

@@ -52,7 +52,7 @@ impl eframe::App for App {
         crate::deep_link::poll_link_inbox(self, ctx);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let _frame_guard = crate::profiling::FrameGuard::new();
         #[cfg(feature = "profiling")]
         puffin::profile_scope!("frame_ui");
@@ -152,7 +152,7 @@ impl eframe::App for App {
         self.tray_frame(&ctx);
 
         if self.shell.debug.mode {
-            self.record_debug_frame(&ctx);
+            self.record_debug_frame(&ctx, frame.info().cpu_usage);
             self.draw_debug_banner(ui);
             if self.shell.debug.overlay {
                 self.draw_debug_overlay(ui);
