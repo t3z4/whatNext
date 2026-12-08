@@ -37,6 +37,8 @@ versioning.
 
 - Panel empty states for search, Starred and Archived use
   the composed native anatomy
+- The join-group preview card shows the group's own photo
+  instead of the default group disc
 - Calls Recent and Bug Center no longer copy chat history
   or crash reports on every frame, and Recent rows are
   virtualized, fixing the hang on open
