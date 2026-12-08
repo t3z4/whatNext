@@ -15,6 +15,24 @@ fn picker_about_line(about: &str) -> String {
     about.lines().collect::<Vec<_>>().join(" ").trim().to_owned()
 }
 
+/// The saved name for a roster chat's address: the direct
+/// saved entry first, then the entry under its canonical
+/// form, so a LID-addressed chat whose phone form is saved
+/// still resolves. `None` means the address book does not
+/// know this person.
+fn picker_saved_name<'a>(
+    session: Option<&'a crate::live::LiveSession>,
+    jid: Option<&str>,
+) -> Option<&'a String> {
+    session.and_then(|s| {
+        let direct = jid.and_then(|j| s.saved_contacts.get(j));
+        let via_form = jid
+            .and_then(|j| s.saved_contact_forms.get(j))
+            .and_then(|canonical| s.saved_contacts.get(canonical));
+        direct.or(via_form)
+    })
+}
+
 impl crate::state::App {
     /// Applies a favorite toggle for one chat: the mirror flips at once, in live mode the flag is written through to the
     /// archive so it survives restarts, and the change goes out through the backend as a chat action: favorites are an
@@ -1147,16 +1165,18 @@ impl crate::state::App {
         self.panels.new_chat.save_error = None;
     }
 
-    /// The new-chat popup's contact list: every person the
-    /// user can start a chat with, merged from the roster's
+    /// The new-chat popup's contact list: every saved person
+    /// the user can start a chat with, merged from the roster's
     /// direct chats and the session's saved contacts, sorted
-    /// by name. A roster chat and a saved contact for the
-    /// same person merge into one row (the saved name wins,
-    /// it is the name the user chose); a saved contact with
-    /// no chat yet resolves through the lookup path on
-    /// click. The self chat is not a row here (the popup
-    /// paints it as its own entry), and locked chats stay
-    /// behind the locked folder's gate, as everywhere else.
+    /// by name. In a live session a roster chat lists only
+    /// when the person is saved; a past chat with an unsaved
+    /// number is not a contact (RIF-257). A roster chat and a
+    /// saved contact for the same person merge into one row
+    /// (the saved name wins); a saved contact with no chat yet
+    /// resolves through the lookup path on click. With no live
+    /// session (demo mode) there is no saved signal to gate
+    /// on, so the demo roster lists as before. The self chat
+    /// is not a row here, and locked chats stay gated.
     pub(crate) fn new_chat_contacts(&self) -> Vec<crate::state::NewChatContact> {
         let own_jids = self.own_jids();
         let own: Vec<&str> = own_jids.iter().map(String::as_str).collect();
@@ -1209,13 +1229,12 @@ impl crate::state::App {
                     represented.insert(jid.to_owned());
                 }
             }
-            let saved_name = session.and_then(|s| {
-                let direct = jid.and_then(|j| s.saved_contacts.get(j));
-                let via_form = jid
-                    .and_then(|j| s.saved_contact_forms.get(j))
-                    .and_then(|canonical| s.saved_contacts.get(canonical));
-                direct.or(via_form)
-            });
+            let saved_name = picker_saved_name(session, jid);
+            // Saved people only in a live session (RIF-257):
+            // an unsaved number is a past chat, not a contact.
+            if session.is_some() && saved_name.is_none() {
+                continue;
+            }
             let name = saved_name.cloned().unwrap_or_else(|| chat.title.clone());
             let phone = match jid {
                 Some(j) if j.ends_with("@s.whatsapp.net") => {
@@ -2416,294 +2435,9 @@ mod channel_tests {
 }
 
 #[cfg(test)]
-mod new_chat_tests {
-    use super::*;
-    use crate::state::{App, Args, NewChatContact};
-
-    fn contact(name: &str, phone: &str, chat_id: Option<u64>) -> NewChatContact {
-        NewChatContact {
-            name: name.to_owned(),
-            phone: phone.to_owned(),
-            username: String::new(),
-            chat_id,
-            jid: String::new(),
-            about: String::new(),
-        }
-    }
-
-    /// The picker About flow end to end on the harness:
-    /// ensure_picker_abouts dispatches one single-contact
-    /// fetch for the shown contact not yet asked about, a
-    /// second pass asks nothing while the first is in
-    /// flight, and the ContactAbout answer lands in the
-    /// session cache the picker rows read.
-    #[test]
-    fn picker_abouts_fetch_once_and_fill_the_rows() {
-        let (mut app, evt_tx, ctx, cmd_rx) = super::channel_tests::live_app();
-        let jid = "15550101@s.whatsapp.net";
-        let chat_id = crate::live::jid_id(jid);
-        let mut chat = core::model::demo_chats()
-            .into_iter()
-            .find(|c| c.kind == core::model::ChatKind::Dm)
-            .expect("the demo seed carries a DM");
-        chat.id = chat_id;
-        chat.title = "Picker Person".to_owned();
-        app.chatlist.chats = vec![chat];
-        app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
-        let contacts = app.new_chat_contacts();
-        app.ensure_picker_abouts(&contacts);
-        let mut commands = Vec::new();
-        while let Ok(cmd) = cmd_rx.try_recv() {
-            commands.push(cmd);
-        }
-        assert!(
-            commands.iter().any(|cmd| matches!(
-                cmd,
-                BackendCommand::FetchContactAbout { chat_jid } if chat_jid == jid
-            )),
-            "one single-contact fetch for the shown contact: {commands:?}"
-        );
-        assert!(
-            app.session.contact_about_requested.contains(jid),
-            "the ask rides the shared fetch-once set"
-        );
-        let contacts = app.new_chat_contacts();
-        app.ensure_picker_abouts(&contacts);
-        assert!(cmd_rx.try_recv().is_err(), "the in-flight ask is not repeated");
-        evt_tx
-            .send(BackendEvent::ContactAbout {
-                chat_jid: jid.to_owned(),
-                about: "At the gym".to_owned(),
-            })
-            .unwrap();
-        app.poll_backend(&ctx);
-        let contacts = app.new_chat_contacts();
-        let person = contacts
-            .iter()
-            .find(|c| c.name == "Picker Person")
-            .expect("the seeded DM is a picker contact");
-        assert_eq!(person.about, "At the gym");
-    }
-
-    /// A picker About dispatch that never left releases
-    /// its fetch-once mark, so a later pass on a live
-    /// channel asks again. The picker rides the same
-    /// single-contact fetch and the same requested set as
-    /// the profile dock: one ask per contact per session,
-    /// whichever surface shows the contact first, and the
-    /// one answer fills the cache both surfaces read.
-    #[test]
-    fn picker_about_dispatch_failure_releases_the_fetch_once_mark() {
-        let (mut app, _evt_tx, _ctx, cmd_rx) = super::channel_tests::live_app();
-        let jid = "15550101@s.whatsapp.net";
-        let chat_id = crate::live::jid_id(jid);
-        let mut chat = core::model::demo_chats()
-            .into_iter()
-            .find(|c| c.kind == core::model::ChatKind::Dm)
-            .expect("the demo seed carries a DM");
-        chat.id = chat_id;
-        chat.title = "Picker Person".to_owned();
-        app.chatlist.chats = vec![chat];
-        app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
-        drop(cmd_rx);
-        let contacts = app.new_chat_contacts();
-        app.ensure_picker_abouts(&contacts);
-        assert!(
-            !app.session.contact_about_requested.contains(jid),
-            "an About fetch that never left releases its requested mark"
-        );
-        let (cmd_tx, cmd_rx2) = std::sync::mpsc::channel::<BackendCommand>();
-        app.session.live.as_mut().unwrap().channels.commands = cmd_tx;
-        let contacts = app.new_chat_contacts();
-        app.ensure_picker_abouts(&contacts);
-        let mut commands = Vec::new();
-        while let Ok(cmd) = cmd_rx2.try_recv() {
-            commands.push(cmd);
-        }
-        assert!(
-            commands.iter().any(|cmd| matches!(
-                cmd,
-                BackendCommand::FetchContactAbout { chat_jid } if chat_jid == jid
-            )),
-            "a later pass dispatches the About fetch again: {commands:?}"
-        );
-    }
-
-    /// A multiline About reaches the picker row as one
-    /// line (CodeRabbit Minor on PR #235): the row's
-    /// snippet slot is single-line, so interior line
-    /// breaks become spaces and the rest of the text is
-    /// preserved.
-    #[test]
-    fn picker_about_is_single_line() {
-        let (mut app, _evt_tx, _ctx, _cmd_rx) = super::channel_tests::live_app();
-        let jid = "15550101@s.whatsapp.net";
-        let chat_id = crate::live::jid_id(jid);
-        let mut chat = core::model::demo_chats()
-            .into_iter()
-            .find(|c| c.kind == core::model::ChatKind::Dm)
-            .expect("the demo seed carries a DM");
-        chat.id = chat_id;
-        chat.title = "Picker Person".to_owned();
-        app.chatlist.chats = vec![chat];
-        app.session.live.as_mut().unwrap().jids.insert(chat_id, jid.to_owned());
-        app.session
-            .contact_about
-            .insert(jid.to_owned(), "First line\nsecond line\r\nthird line".to_owned());
-        let contacts = app.new_chat_contacts();
-        let person = contacts
-            .iter()
-            .find(|c| c.name == "Picker Person")
-            .expect("the seeded DM is a picker contact");
-        assert_eq!(person.about, "First line second line third line");
-    }
-
-    /// The picker search matches names case-insensitively
-    /// and numbers by any digit fragment, and an empty query
-    /// keeps the whole list in order.
-    #[test]
-    fn picker_filter_matches_names_and_number_fragments() {
-        let list = vec![
-            contact("Emma Wilson", "10000000007", None),
-            contact("Mike Johnson", "10000000004", Some(4)),
-            contact("Sarah Miller", "10000000001", Some(1)),
-        ];
-        assert_eq!(filter_new_chat_contacts(&list, "").len(), 3, "empty keeps all");
-        assert_eq!(filter_new_chat_contacts(&list, "  ").len(), 3, "blank keeps all");
-        let by_name = filter_new_chat_contacts(&list, "WILSON");
-        assert_eq!(by_name.len(), 1);
-        assert_eq!(by_name[0].name, "Emma Wilson");
-        let by_number = filter_new_chat_contacts(&list, "0004");
-        assert_eq!(by_number.len(), 1);
-        assert_eq!(by_number[0].name, "Mike Johnson");
-        let formatted = filter_new_chat_contacts(&list, "+1 (000) 000-0007");
-        assert_eq!(formatted.len(), 1, "formatting strips to the digit fragment");
-        assert_eq!(formatted[0].name, "Emma Wilson");
-        assert!(filter_new_chat_contacts(&list, "nobody").is_empty());
-    }
-
-    /// The demo roster feeds the picker: direct chats only,
-    /// each carrying its chat id for a direct select, sorted
-    /// by name, with no person listed twice.
-    #[test]
-    fn picker_list_comes_from_the_demo_roster_dms() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::for_test(), &ctx);
-        app.session.live = None;
-        app.session.live_mode = false;
-        let contacts = app.new_chat_contacts();
-        assert!(!contacts.is_empty(), "the demo roster has people");
-        let mut seen = std::collections::HashSet::new();
-        for row in &contacts {
-            let id = row.chat_id.expect("a demo row is a roster chat");
-            assert!(seen.insert(id), "no chat listed twice");
-            let chat =
-                app.chatlist.chats.iter().find(|c| c.id == id).expect("the row's chat exists");
-            assert_eq!(chat.kind, core::model::ChatKind::Dm, "direct chats only");
-            assert!(!chat.locked, "locked chats stay behind their gate");
-        }
-        let names: Vec<String> = contacts.iter().map(|c| c.name.to_lowercase()).collect();
-        let mut sorted = names.clone();
-        sorted.sort();
-        assert_eq!(names, sorted, "the list is sorted by name");
-    }
-
-    /// Dialpad digit entry: keys append in press order, the
-    /// same string the panel's input shows and Enter submits.
-    #[test]
-    fn dialpad_digits_append_in_order() {
-        let mut phone = String::new();
-        for key in ["6", "2", "8", "1", "2", "3", "4"] {
-            dialpad_press(&mut phone, key);
-        }
-        assert_eq!(phone, "6281234");
-    }
-
-    /// Dialpad backspace removes the last character and is a
-    /// no-op on an empty number.
-    #[test]
-    fn dialpad_backspace_pops_and_stops_at_empty() {
-        let mut phone = "62".to_owned();
-        dialpad_press(&mut phone, "<");
-        assert_eq!(phone, "6");
-        dialpad_press(&mut phone, "<");
-        assert_eq!(phone, "");
-        dialpad_press(&mut phone, "<");
-        assert_eq!(phone, "", "backspace on empty changes nothing");
-    }
-
-    /// Dialpad plus handling: a leading plus is kept, a plus
-    /// after any character (or a second plus) is ignored, so
-    /// the typed number carries at most the one head plus.
-    #[test]
-    fn dialpad_plus_only_leads() {
-        let mut phone = String::new();
-        dialpad_press(&mut phone, "+");
-        assert_eq!(phone, "+");
-        dialpad_press(&mut phone, "+");
-        assert_eq!(phone, "+", "a second plus changes nothing");
-        dialpad_press(&mut phone, "6");
-        dialpad_press(&mut phone, "+");
-        assert_eq!(phone, "+6", "a plus after digits changes nothing");
-    }
-
-    /// The submit threshold: seven digits submit, six do not,
-    /// and the leading plus or formatting never counts.
-    #[test]
-    fn dialpad_submit_needs_seven_digits() {
-        assert!(!dialpad_can_submit(""));
-        assert!(!dialpad_can_submit("123456"));
-        assert!(!dialpad_can_submit("+12345"));
-        assert!(dialpad_can_submit("1234567"));
-        assert!(dialpad_can_submit("+62 812-3456"), "formatting does not count, digits do");
-    }
-
-    /// The form's split: the longest dial code that prefixes
-    /// the number names the country, and the rest is the
-    /// national part the form's phone field carries.
-    #[test]
-    fn split_international_names_the_country_and_the_national_part() {
-        let (country, national) = split_international("+62 812-3456-7890");
-        assert_eq!(country.iso, "ID");
-        assert_eq!(national, "81234567890");
-        let (country, national) = split_international("+44 20 7946 0958");
-        assert_eq!(country.iso, "GB");
-        assert_eq!(national, "2079460958");
-        // A shared zone code (+1) still splits; the country is
-        // one of the zone's, and the national part is exact.
-        let (country, national) = split_international("+1 202 555 0123");
-        assert_eq!(country.dial, "1");
-        assert_eq!(national, "2025550123");
-    }
-
-    /// A number no dial code prefixes splits as the locale
-    /// country with every digit national, and an empty number
-    /// splits empty: the form opens on the default country
-    /// with a blank field, never on a guessed one.
-    #[test]
-    fn split_international_falls_back_to_the_locale_country() {
-        let (country, national) = split_international("999999");
-        assert_eq!(country.iso, crate::countries::default_country().iso);
-        assert_eq!(national, "999999");
-        let (_, national) = split_international("");
-        assert_eq!(national, "");
-    }
-
-    /// The form's Save gate: a first name and a composed
-    /// number over the seven-digit threshold, nothing less.
-    #[test]
-    fn new_contact_can_save_needs_a_name_and_a_plausible_number() {
-        assert!(new_contact_can_save("Nadia", "62", "812345678"));
-        assert!(!new_contact_can_save("", "62", "812345678"), "no name, no save");
-        assert!(!new_contact_can_save("  ", "62", "812345678"), "a blank name is no name");
-        assert!(!new_contact_can_save("Nadia", "62", "8123"), "five digits total is too few");
-        assert!(!new_contact_can_save("Nadia", "62", ""), "no number, no save");
-    }
-}
-
-#[cfg(test)]
 mod channel_admin_tests;
 
 #[cfg(test)]
 mod channel_directory_tests;
+#[cfg(test)]
+mod new_chat_tests;

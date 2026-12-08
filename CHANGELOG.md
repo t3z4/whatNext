@@ -9,6 +9,9 @@ versioning.
 ### Added
 
 - Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs
+### Fixed
+
+- The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
 
 ### Removed
 
