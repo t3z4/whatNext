@@ -4501,8 +4501,17 @@ mod tests {
         app.apply_status_received(status("s1", SARAH, "Sarah", "morning", 1_000, false));
         app.apply_status_received(status("s2", SARAH, "Sarah", "later", 3_000, false));
         let texts = drive_desktop(&ctx, &mut app);
+        // The subtitle is the age label ("Today at HH:MM"),
+        // not the bare clock time. The label follows the
+        // process-wide locale, which a parallel test can
+        // flip to Indonesian mid-run, so both wordings
+        // count; either way it ends with the newest time.
+        let newest = crate::live::fmt_time(3_000);
         assert!(
-            texts.iter().any(|x| x == &crate::live::fmt_time(3_000)),
+            texts.iter().any(|x| {
+                (x.starts_with("Today at ") || x.starts_with("Hari Ini Pukul "))
+                    && x.ends_with(&newest)
+            }),
             "newest status age on the row: {texts:?}"
         );
         assert!(
