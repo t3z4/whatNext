@@ -31,6 +31,24 @@ pub enum ChatFilter {
 }
 
 impl ChatFilter {
+    /// Parses a filter name from a QA hook value (`--filter favorites`).
+    /// The names are the screen names the rail and the filter chips
+    /// already use, lowercased; anything else is not a filter.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "all" => Some(Self::All),
+            "unread" => Some(Self::Unread),
+            "private" | "personal" => Some(Self::Private),
+            "favorites" | "favourites" => Some(Self::Favorites),
+            "groups" => Some(Self::Groups),
+            "channels" => Some(Self::Channels),
+            "archived" => Some(Self::Archived),
+            "locked" => Some(Self::Locked),
+            _ => None,
+        }
+    }
+
     /// Whether a chat passes this filter.
     #[must_use]
     pub fn matches(self, chat: &Chat) -> bool {
@@ -848,6 +866,22 @@ mod tests {
     fn starred_messages_empty_when_nothing_starred() {
         let chats = demo_chats();
         assert!(starred_messages(&chats).is_empty());
+    }
+
+    #[test]
+    fn filter_parse_names_the_chip_and_destination_filters() {
+        assert_eq!(ChatFilter::parse("all"), Some(ChatFilter::All));
+        assert_eq!(ChatFilter::parse("unread"), Some(ChatFilter::Unread));
+        assert_eq!(ChatFilter::parse("favorites"), Some(ChatFilter::Favorites));
+        assert_eq!(ChatFilter::parse("Favorites"), Some(ChatFilter::Favorites));
+        assert_eq!(ChatFilter::parse("favourites"), Some(ChatFilter::Favorites));
+        assert_eq!(ChatFilter::parse("groups"), Some(ChatFilter::Groups));
+        assert_eq!(ChatFilter::parse("channels"), Some(ChatFilter::Channels));
+        assert_eq!(ChatFilter::parse("archived"), Some(ChatFilter::Archived));
+        assert_eq!(ChatFilter::parse("locked"), Some(ChatFilter::Locked));
+        assert_eq!(ChatFilter::parse("personal"), Some(ChatFilter::Private));
+        assert_eq!(ChatFilter::parse("starred"), None);
+        assert_eq!(ChatFilter::parse(""), None);
     }
 }
 

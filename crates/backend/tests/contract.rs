@@ -1413,15 +1413,19 @@ fn send_media_with_empty_bytes_fails_the_named_send() {
             ephemeral_secs: 0,
         })
         .unwrap();
-    let events = collect_until(&ch.events, 5, |e| {
-        matches!(e, BackendEvent::MessageSendFailed { message_id, .. } if message_id == "id-empty-1")
-    });
+    let events = collect_until(
+        &ch.events,
+        5,
+        |e| matches!(e, BackendEvent::MessageSendFailed { message_id, .. } if message_id == "id-empty-1"),
+    );
     assert!(
-        events.iter().any(|e| matches!(e, BackendEvent::MessageSendFailed { chat_jid, message_id, failure }
+        events.iter().any(
+            |e| matches!(e, BackendEvent::MessageSendFailed { chat_jid, message_id, failure }
             if chat_jid == "10000000001@s.whatsapp.net"
                 && message_id == "id-empty-1"
                 && failure.kind == SendFailureKind::Rejected
-                && failure.stage == SendFailureStage::Other)),
+                && failure.stage == SendFailureStage::Other)
+        ),
         "empty media must fail its own named send, not the generic error event: {events:?}"
     );
     assert!(

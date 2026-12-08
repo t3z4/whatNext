@@ -940,13 +940,15 @@ pub(super) fn channel_info_dock_block_row_blocks_the_channel_on_click() {
 }
 
 
-/// The Updates feed row's second line is the age alone
-/// (native: the subtitle is the time), so there is no
-/// preview + count composition to overflow the row: the
-/// long status body never paints in the row, no count
-/// suffix paints, and the age text ends inside the row.
+/// The Updates feed row's subtitle is the post time alone
+/// (S11): no content preview, no "N updates" count. A long
+/// status body therefore never paints in the row, and the
+/// count suffix never appears either; the age label
+/// ("Today at HH:MM") is the row's only subtitle, inside
+/// the row's right edge (row right - 8) in the 440-wide
+/// panel.
 #[test]
-pub(super) fn feed_row_second_line_is_the_age_alone_within_the_row() {
+pub(super) fn status_feed_row_subtitle_is_the_age_label_alone() {
     const AUTHOR_JID: &str = "6286666666666@s.whatsapp.net";
     let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let body = "The quick brown fox jumps over the lazy dog. ".repeat(5);
@@ -1004,25 +1006,40 @@ pub(super) fn feed_row_second_line_is_the_age_alone_within_the_row() {
         "control: the author name ends at {:.1}, past the row's text edge (432)",
         author.right()
     );
-    // The row's second line is the age alone: no count
-    // suffix and no preview body paint in the row.
+    // The row paints no count suffix and no content
+    // preview: the subtitle is the age label alone.
+    // (On the old code the row painted "{preview} · 3 updates",
+    // so both absences below fail there.)
     assert!(
-        !out.shapes.iter().any(|clipped| matches!(&clipped.shape,
-            egui::Shape::Text(shape) if shape.galley.job.text.contains("updates"))),
-        "no count suffix paints in the feed row"
+        !out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) => shape.galley.job.text.contains("3 updates"),
+            _ => false,
+        }),
+        "the feed row still paints the \"3 updates\" count suffix"
     );
     assert!(
-        !out.shapes.iter().any(|clipped| matches!(&clipped.shape,
-            egui::Shape::Text(shape) if shape.galley.job.text.contains("The quick brown fox"))),
-        "no status preview paints in the feed row"
+        !out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) => shape.galley.job.text.contains("quick brown fox"),
+            _ => false,
+        }),
+        "the feed row still paints the status body preview"
     );
-    // Discriminating: the panel row spans x 16..440,
-    // so the age text must end by row right - 8 (432).
-    let age = painted_text_rect(&out, "Just now").expect("the feed row's age paints");
+    // Discriminating: the panel row spans x 16..440, so the
+    // age-label subtitle must end by row right - 8 (432).
+    let subtitle = out
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text.starts_with("Today at ") => {
+                Some(clipped.shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .expect("the feed row's age-label subtitle paints");
     assert!(
-        age.right() <= 432.5,
-        "the feed age ends at {:.1}, past the row's right edge minus its inset (432)",
-        age.right()
+        subtitle.right() <= 432.5,
+        "the feed subtitle ends at {:.1}, past the row's right edge minus its inset (432)",
+        subtitle.right()
     );
 }
 
