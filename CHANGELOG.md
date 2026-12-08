@@ -74,6 +74,11 @@ versioning.
 - Gallery documents download on click, and every gallery
   item carries a Download / Show in chat context menu
 
+### Fixed
+
+- The event form steps date and time with picker buttons
+  and uses native switches instead of stock checkboxes
+
 ## [0.7.0] - 2026-12-08
 
 ### Added
