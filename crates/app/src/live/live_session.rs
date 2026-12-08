@@ -52,14 +52,10 @@ pub(crate) struct LiveSession {
     /// `syncing` is true from a (re)connect until the backend
     /// reports the sync complete or sync activity goes quiet
     /// (see `poll_backend`), and `synced_once` records that at
-    /// least one full catch-up has completed this session (the
-    /// chat list's status row reads these; design standard
-    /// section 14). The percentage the row may show is kept in
-    /// `sync_percent` below under strict honesty rules: only a
-    /// number the library actually reported, max-clamped within
-    /// the episode, never extrapolated, and 100 reserved for a
-    /// real completion event. Phases that report no number keep
-    /// the row indeterminate.
+    /// least one full catch-up has completed this session. The
+    /// state drives roster and sort cadence only; the native
+    /// chat list paints no sync row, so no progress number or
+    /// phase label is kept for display.
     pub(crate) syncing: bool,
     /// The catch-up drain was interrupted before finishing
     /// (the backend's `SyncInterrupted`): the client is not
@@ -76,31 +72,6 @@ pub(crate) struct LiveSession {
     pub(crate) sync_last_activity: Option<std::time::Instant>,
     /// Whether a catch-up sync has completed this session.
     pub(crate) synced_once: bool,
-    /// The strongest history-sync progress stamp the library has
-    /// reported for the current sync episode, when it reported
-    /// one at all. The stamp is the phone's own per-chunk number
-    /// with no monotonicity promise, so the session keeps the
-    /// maximum and displays it as reported, never extrapolated;
-    /// phases that report no number leave this `None` and the
-    /// status row stays indeterminate. Set to 100 only by a real
-    /// completion event. Reset when a new episode begins.
-    pub(crate) sync_percent: Option<u32>,
-    /// When the current sync episode truly completed. The status
-    /// row shows its short completed state (with the 100 above)
-    /// while this is fresh, then clears; a new progress report
-    /// cancels the hold because a new episode has begun.
-    pub(crate) sync_completed_at: Option<std::time::Instant>,
-    /// The episode's reported progress has reached its ceiling
-    /// (the max-clamped 99) and sync work is still being
-    /// applied after it: the honest "finishing" phase, in which
-    /// the remaining work is real but carries no number. Set by
-    /// [`LiveSession::note_sync_work_applied`] (the drain notes
-    /// every applied event) and by
-    /// [`LiveSession::note_app_state_patch`]; cleared on sync
-    /// completion, on sync interruption, and when a new episode
-    /// begins. Never set from an extrapolated or invented
-    /// progress value: it is a phase label, not a number.
-    pub(crate) sync_finishing: bool,
     /// Chats whose unread badge a history upsert seeded from the
     /// payload's own count. Their history messages carry the
     /// already-counted marker and must not increment the badge a

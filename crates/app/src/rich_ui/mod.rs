@@ -1014,7 +1014,7 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.panels.contact_picker_open = false;
         }
-        let contacts: Vec<(String, String)> = self
+        let contacts: Vec<(u64, String, String)> = self
             .chatlist
             .chats
             .iter()
@@ -1025,7 +1025,7 @@ impl App {
                 if user.chars().all(|ch| ch.is_ascii_digit())
                     && !crate::live::is_unresolved_identifier(&c.title)
                 {
-                    Some((c.title.clone(), user.to_owned()))
+                    Some((c.id, c.title.clone(), user.to_owned()))
                 } else {
                     None
                 }
@@ -1048,23 +1048,93 @@ impl App {
                     ui.add_enabled_ui(!exiting, |ui| {
                         crate::widgets::dialog_title(ui, &crate::i18n::t("attach.contact"));
                         ui.add_space(SP_2);
-                        if contacts.is_empty() {
+                        // Native picker search (RIF-221): the
+                        // query lives in egui temp data, keyed
+                        // to this picker, and filters by name
+                        // or number as it is typed.
+                        let query_id = egui::Id::unique("contact_picker_query");
+                        let mut query: String =
+                            ui.ctx().data(|d| d.get_temp(query_id)).unwrap_or_default();
+                        crate::widgets::search_pill(
+                            ui,
+                            t,
+                            egui::Id::unique("contact_picker_search"),
+                            &crate::i18n::t("attach.contact_search"),
+                            &mut query,
+                        );
+                        ui.ctx().data_mut(|d| d.insert_temp(query_id, query.clone()));
+                        ui.add_space(SP_2);
+                        let needle = query.trim().to_lowercase();
+                        let shown: Vec<&(u64, String, String)> = contacts
+                            .iter()
+                            .filter(|(_, name, phone)| {
+                                needle.is_empty()
+                                    || name.to_lowercase().contains(&needle)
+                                    || phone.contains(&needle)
+                            })
+                            .collect();
+                        if shown.is_empty() {
                             ui.label(
-                                RichText::new(crate::i18n::t("attach.contact_empty"))
-                                    .size(12.0)
-                                    .color(rgb(t.text_secondary)),
+                                RichText::new(crate::i18n::t(if contacts.is_empty() {
+                                    "attach.contact_empty"
+                                } else {
+                                    "search.no_results"
+                                }))
+                                .size(12.0)
+                                .color(rgb(t.text_secondary)),
                             );
                         }
-                        for (name, phone) in &contacts {
-                            if crate::widgets::menu_item_icon(
+                        for (chat_id, name, phone) in shown {
+                            // The native row: the contact's
+                            // photo (or initials avatar), the
+                            // name, and the number under it.
+                            let row = crate::widgets::list_row_std(
                                 ui,
                                 t,
-                                Some(crate::icons::Icon::Person),
+                                ("contact_picker_row", *chat_id),
+                                false,
+                                egui::Sense::click(),
+                            );
+                            let photo = self.chat_avatar_photo_for(
+                                ui.ctx(),
+                                *chat_id,
+                                core::model::ChatKind::Dm,
                                 name,
-                                Some(&format!("+{phone}")),
-                            )
-                            .clicked()
-                            {
+                            );
+                            if let Some(tex) = photo {
+                                crate::widgets::paint_photo_avatar(
+                                    ui.painter(),
+                                    row.avatar_center(),
+                                    25.0,
+                                    tex,
+                                );
+                            } else {
+                                crate::widgets::paint_avatar(
+                                    ui.painter(),
+                                    row.avatar_center(),
+                                    25.0,
+                                    name,
+                                    false,
+                                    menus::new_chat_seed(name, phone),
+                                );
+                            }
+                            crate::widgets::paint_row_title(
+                                ui,
+                                &row,
+                                name,
+                                crate::theme::medium(17.0),
+                                rgb(t.text_primary),
+                                row.rect.width() - 86.0,
+                            );
+                            crate::widgets::paint_row_snippet(
+                                ui,
+                                &row,
+                                &format!("+{phone}"),
+                                egui::FontId::proportional(14.0),
+                                rgb(t.text_secondary),
+                                row.rect.right() - 14.0,
+                            );
+                            if row.response.clicked() {
                                 picked = Some((name.clone(), phone.clone()));
                             }
                         }

@@ -1028,8 +1028,6 @@ fn composer_state_parks_and_restores_per_chat() {
         question: "Lunch?".to_owned(),
         options: vec!["Yes".to_owned(), "No".to_owned()],
         multiple: false,
-        quiz: false,
-        correct: None,
         channel: None,
     });
     app.conversation.composer.location_draft = Some(LocationDraft {

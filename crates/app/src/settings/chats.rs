@@ -97,10 +97,8 @@ impl App {
             self.spell_section(ui, t);
             divider(ui, t);
             let mut v = self.settings.replace_emoticons;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "chats.replace_emoticons",
                 t,
                 &crate::i18n::t("chats_page.replace_emoticons"),
                 &crate::i18n::t("chats_page.replace_emoticons_caption"),
@@ -112,10 +110,8 @@ impl App {
             }
             divider(ui, t);
             let mut v = self.settings.enter_sends;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "chats.enter_sends",
                 t,
                 &crate::i18n::t("chats_page.enter_sends"),
                 &crate::i18n::t("chats_page.enter_sends_caption"),
@@ -127,10 +123,8 @@ impl App {
             }
             divider(ui, t);
             let mut v = self.settings.animated_autoplay;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "chats.animated_autoplay",
                 t,
                 &crate::i18n::t("chats_page.animated_autoplay"),
                 &crate::i18n::t("chats_page.animated_autoplay_caption"),
@@ -155,14 +149,7 @@ impl App {
                 ThemeId::Auto => crate::i18n::t("chats_page.theme_system_default"),
                 choice => choice.label().to_owned(),
             };
-            if nav_row(
-                ui,
-                &mut self.settings.settings_highlight,
-                "chats.theme",
-                t,
-                &crate::i18n::t("chats.theme"),
-                &theme_value,
-            ) {
+            if nav_row(ui, "chats.theme", t, &crate::i18n::t("chats.theme"), &theme_value) {
                 // The native client answers this row with
                 // its theme chooser dialog, not a page jump.
                 open_theme = true;
@@ -170,7 +157,6 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "chats.chat_background",
                 t,
                 &crate::i18n::t("chats_page.chat_background"),
@@ -192,10 +178,8 @@ impl App {
             // Display group is its native home now that the
             // Appearance page is gone.
             let mut doodle = self.settings.chat_doodle;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "chats.doodle",
                 t,
                 &crate::i18n::t("appearance.doodle"),
                 &crate::i18n::t("appearance.doodle_caption"),
@@ -223,10 +207,8 @@ impl App {
     /// it belongs to is on.
     fn spell_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let mut v = self.settings.spell_check;
-        switch_row_hl(
+        switch_row_with(
             ui,
-            &mut self.settings.settings_highlight,
-            "chats.spell_check",
             t,
             &crate::i18n::t("chats_page.spell_check"),
             &crate::i18n::t("chats_page.spell_check_caption"),

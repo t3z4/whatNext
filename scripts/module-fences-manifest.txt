@@ -18,7 +18,6 @@ file crates/app/src/connect.rs 1679
 file crates/app/src/conversation/bubble/mod.rs 1584
 file crates/app/src/conversation/composer.rs 2155
 file crates/app/src/conversation/mod.rs 1138
-file crates/app/src/conversation/search_panel.rs 1067
 file crates/app/src/conversation/stream.rs 3408
 file crates/app/src/extras.rs 1373
 file crates/app/src/latex.rs 1006
@@ -36,7 +35,6 @@ file crates/app/src/profile/my_profile.rs 1041
 file crates/app/src/rich_ui/menus.rs 4111
 file crates/app/src/rich_ui/mod.rs 1770
 file crates/app/src/rich_ui/pickers.rs 2285
-file crates/app/src/settings/mod.rs 1788
 file crates/app/src/video.rs 2483
 file crates/backend/src/contract/commands.rs 1700
 file crates/backend/src/contract/events.rs 2253
@@ -589,7 +587,6 @@ statefield SettingsState notify_sound
 statefield SettingsState read_receipts
 statefield SettingsState replace_emoticons
 statefield SettingsState saturation
-statefield SettingsState settings_highlight
 statefield SettingsState settings_search
 statefield SettingsState settings_tab
 statefield SettingsState spell_check

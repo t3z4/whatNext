@@ -21,22 +21,12 @@ impl App {
         group_label(ui, t, &crate::i18n::t("notifications.alerts"));
         settings_card(ui, t, |ui| {
             let mut v = self.settings.notify_messages;
-            switch_row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "notifications.messages",
-                t,
-                &crate::i18n::t("notifications.messages"),
-                "",
-                &mut v,
-            );
+            switch_row_with(ui, t, &crate::i18n::t("notifications.messages"), "", &mut v);
             self.settings.notify_messages = v;
             divider(ui, t);
             let mut v = self.settings.notify_groups;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "notifications.groups",
                 t,
                 &crate::i18n::t("notifications.groups"),
                 &crate::i18n::t("notifications.groups_caption"),
@@ -47,22 +37,12 @@ impl App {
         group_label(ui, t, &crate::i18n::t("notifications.sound_preview"));
         settings_card(ui, t, |ui| {
             let mut v = self.settings.notify_sound;
-            switch_row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "notifications.sound",
-                t,
-                &crate::i18n::t("notifications.sound"),
-                "",
-                &mut v,
-            );
+            switch_row_with(ui, t, &crate::i18n::t("notifications.sound"), "", &mut v);
             self.settings.notify_sound = v;
             divider(ui, t);
             let mut v = self.settings.notify_preview;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "notifications.preview",
                 t,
                 &crate::i18n::t("notifications.preview"),
                 &crate::i18n::t("notifications.preview_caption"),

@@ -1536,8 +1536,6 @@ pub(super) fn channel_poll_builder_keeps_cancel_and_send_on_screen_at_twelve_opt
         question: "Lunch?".to_owned(),
         options: (1..=12).map(|n| format!("Option {n:02}")).collect(),
         multiple: false,
-        quiz: false,
-        correct: None,
         channel: Some(chat_id),
     });
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
