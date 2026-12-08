@@ -217,7 +217,10 @@ signature over SHA256SUMS (SHA256SUMS.sig), and the app pins
 the release signing public key and refuses a release whose
 signature does not verify, so a substituted checksum file
 cannot bless a substituted binary.
-On Linux, an AppImage path from the environment is
+The Linux release ships an AppImage asset
+(`whatNext-linux-x86_64.AppImage`, packed by
+`scripts/ci/package-appimage.sh`); install steps are in
+`docs/INSTALL.md`. On Linux, an AppImage path from the environment is
 only treated as the install target when it exists, is a
 file, and proves it is this app's own AppImage: an ELF
 carrying the AppImage type-2 marker, or the running

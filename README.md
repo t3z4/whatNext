@@ -7,7 +7,40 @@
 
 <p align="center">An unofficial WhatsApp client for desktop, written in Rust.</p>
 
-![Chats](docs/assets/whatNext-chats.jpg)
+<p align="center">
+  <a href="https://github.com/t3z4/whatNext/stargazers"><img src="https://img.shields.io/github/stars/t3z4/whatNext" alt="GitHub stars"></a>
+  <a href="https://github.com/t3z4/whatNext/releases"><img src="https://img.shields.io/github/v/release/t3z4/whatNext" alt="Latest release"></a>
+  <a href="https://github.com/t3z4/whatNext/releases"><img src="https://img.shields.io/github/downloads/t3z4/whatNext/total" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/t3z4/whatNext" alt="License: MIT"></a>
+  <a href="https://github.com/t3z4/whatNext/actions/workflows/ci.yml"><img src="https://github.com/t3z4/whatNext/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+</p>
+
+![Chats](docs/assets/showcase-home.png)
+
+## Contents
+
+- [What's new in 0.6.0](#whats-new-in-060)
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Install](#install)
+- [Build from source](#build-from-source)
+- [Disclaimer](#disclaimer)
+
+## What's new in 0.6.0
+
+0.6.0 continues the parity wave. See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
+
+## Screenshots
+
+| Conversation | Communities |
+| --- | --- |
+| ![Conversation](docs/assets/showcase-conversation.png) | ![Communities](docs/assets/showcase-community.png) |
+| Group chat, with quotes, replies, and media | Communities, with announcements and member groups |
+
+| Channels | Settings |
+| --- | --- |
+| ![Channels](docs/assets/showcase-channels.png) | ![Settings](docs/assets/showcase-settings.png) |
+| Channels, with discovery | Settings, with profile, privacy, and chats |
 
 ## Features
 
@@ -20,6 +53,9 @@
 
 ## Install
 
+Full steps for every platform are in
+[docs/INSTALL.md](docs/INSTALL.md).
+
 ### Linux (RPM)
 
 One line, using the install script. It downloads the latest
@@ -30,39 +66,18 @@ updates, or repairs whatNext in place:
 curl -fsSL https://github.com/t3z4/whatNext/releases/latest/download/install.sh | sh
 ```
 
-Or download `whatNext-linux-x86_64.rpm` from
-[Releases](https://github.com/t3z4/whatNext/releases) and
-install it yourself:
+### Linux (AppImage)
+
+Download the AppImage, make it executable, and run it.
+No installation and no administrator rights needed:
 
 ```sh
-sudo dnf install ./whatNext-linux-x86_64.rpm
+curl -LO https://github.com/t3z4/whatNext/releases/latest/download/whatNext-linux-x86_64.AppImage
+chmod +x whatNext-linux-x86_64.AppImage
+./whatNext-linux-x86_64.AppImage
 ```
 
-### Linux (Debian and Ubuntu)
-
-Download the `.deb` for the release, for example
-`whatnext_0.3.0_amd64.deb`, from
-[Releases](https://github.com/t3z4/whatNext/releases) and
-install it yourself:
-
-```sh
-sudo apt install ./whatnext_0.3.0_amd64.deb
-```
-
-### Windows
-
-Download `whatNext-Setup.exe` from
-[Releases](https://github.com/t3z4/whatNext/releases) and
-run it. It installs per user, no administrator rights
-needed, and adds a Start menu shortcut. Run it again to
-update or repair.
-
-### macOS (Apple Silicon)
-
-Download `whatNext-macos-arm64.dmg` from
-[Releases](https://github.com/t3z4/whatNext/releases),
-open it, and drag whatNext into Applications. The macOS
-build is arm64 only; there is no Intel build.
+For Debian and Ubuntu, Windows, and macOS, see [docs/INSTALL.md](docs/INSTALL.md).
 
 Run whatNext, then link your phone with the QR code or a pairing code, the same way as WhatsApp Web.
 

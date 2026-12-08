@@ -541,8 +541,6 @@ impl App {
         // dialog_frame / modal_backdrop, implemented here to
         // the same values; merge reconciliation keeps one copy.)
         let mut close = false;
-        let mut copy = false;
-        let mut report_it = false;
         if !exiting && root.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
@@ -566,72 +564,9 @@ impl App {
         // clips it. Its height is its content's: no fixed
         // height, the frame sizes to what it carries.
         let width = (area.width() - 24.0).min(400.0);
-        egui::Area::new(egui::Id::unique("crash_details"))
-            .pivot(egui::Align2::CENTER_CENTER)
-            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-            .order(egui::Order::Foreground)
-            .show(root.ctx(), |ui| {
-                if det_p < 0.999 {
-                    ui.set_opacity(det_p);
-                }
-                let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
-                let _modal = frame.show(ui, |ui| {
-                    ui.set_width(width - 48.0);
-                    ui.label(
-                        RichText::new(crate::i18n::t("crash.details_title")).size(20.0).strong(),
-                    );
-                    ui.add_space(crate::theme::SP_2);
-                    ui.label(
-                        RichText::new(crate::i18n::tf(
-                            "crash.details_body",
-                            "version",
-                            &report.app_version,
-                        ))
-                        .size(15.0)
-                        .color(rgb(t.text_secondary)),
-                    );
-                    ui.add_space(crate::theme::SP_6);
-                    ui.horizontal(|ui| {
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("common.close"),
-                            crate::widgets::Btn::Quiet,
-                        )
-                        .clicked()
-                        {
-                            close = true;
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                &crate::i18n::t("crash.report"),
-                                crate::widgets::Btn::Primary,
-                            )
-                            .clicked()
-                            {
-                                report_it = true;
-                            }
-                            let copy_label = crate::i18n::t(if self.shell.crash_copied {
-                                "crash.copied"
-                            } else {
-                                "crash.copy"
-                            });
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                &copy_label,
-                                crate::widgets::Btn::Secondary,
-                            )
-                            .clicked()
-                            {
-                                copy = true;
-                            }
-                        });
-                    });
-                });
-            });
+        let (dialog_close, copy, report_it) =
+            crash_details_dialog(root, t, det_p, width, self.shell.crash_copied, &report);
+        close |= dialog_close;
         if copy && !exiting {
             root.ctx().copy_text(report.full_text());
             self.shell.crash_copied = true;
@@ -645,6 +580,83 @@ impl App {
             self.shell.crash_details_open = false;
         }
     }
+}
+
+/// The crash details dialog itself: the shared dialog chrome around the crash title, the
+/// versioned body, and the Close / Report / Copy actions. Returns (close, copy, report_it).
+fn crash_details_dialog(
+    root: &mut egui::Ui,
+    t: core::theme::Tokens,
+    det_p: f32,
+    width: f32,
+    copied: bool,
+    report: &core::crash::CrashReport,
+) -> (bool, bool, bool) {
+    let mut close = false;
+    let mut copy = false;
+    let mut report_it = false;
+    egui::Area::new(egui::Id::unique("crash_details"))
+        .pivot(egui::Align2::CENTER_CENTER)
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .order(egui::Order::Foreground)
+        .show(root.ctx(), |ui| {
+            if det_p < 0.999 {
+                ui.set_opacity(det_p);
+            }
+            let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
+            let _modal = frame.show(ui, |ui| {
+                ui.set_width(width - 48.0);
+                ui.label(RichText::new(crate::i18n::t("crash.details_title")).size(20.0).strong());
+                ui.add_space(crate::theme::SP_2);
+                ui.label(
+                    RichText::new(crate::i18n::tf(
+                        "crash.details_body",
+                        "version",
+                        &report.app_version,
+                    ))
+                    .size(15.0)
+                    .color(rgb(t.text_secondary)),
+                );
+                ui.add_space(crate::theme::SP_6);
+                ui.horizontal(|ui| {
+                    if crate::widgets::button(
+                        ui,
+                        t,
+                        &crate::i18n::t("common.close"),
+                        crate::widgets::Btn::Quiet,
+                    )
+                    .clicked()
+                    {
+                        close = true;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if crate::widgets::button(
+                            ui,
+                            t,
+                            &crate::i18n::t("crash.report"),
+                            crate::widgets::Btn::Primary,
+                        )
+                        .clicked()
+                        {
+                            report_it = true;
+                        }
+                        let copy_label =
+                            crate::i18n::t(if copied { "crash.copied" } else { "crash.copy" });
+                        if crate::widgets::button(
+                            ui,
+                            t,
+                            &copy_label,
+                            crate::widgets::Btn::Secondary,
+                        )
+                        .clicked()
+                        {
+                            copy = true;
+                        }
+                    });
+                });
+            });
+        });
+    (close, copy, report_it)
 }
 
 #[cfg(test)]

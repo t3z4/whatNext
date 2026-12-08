@@ -78,7 +78,7 @@ Known limits, stated plainly:
   A scenario whose surface renders a wall-clock time can differ
   across runs that straddle a minute boundary; `--verify-stability`
   reports the truth either way instead of hiding it.
-- `locked-open` starts with the locked folder's gate passed, but the
+- `locked-open` starts with the locked folder unlocked, but the
   folder only has contents when a lock code exists in the data home;
   on the rig's fresh HOME the shot shows the empty folder.
 

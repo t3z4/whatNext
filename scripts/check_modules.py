@@ -240,7 +240,7 @@ LOCALE_DOMAINS = {
         "conversation", "chat", "composer", "attach", "emoji", "viewer",
         "photo", "video", "voice", "poll", "view_once", "stickers",
         "editor", "pickers", "picker", "forward", "menu", "event",
-        "message", "export",
+        "message", "export", "contact",
     },
     "calls": {"call", "calls"},
     "panels": {
