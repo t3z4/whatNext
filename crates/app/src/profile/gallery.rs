@@ -262,6 +262,7 @@ pub(crate) fn profile_gallery_body(
 /// decides by); videos paint their embedded frame; stickers
 /// their bytes; view-once and carousel cells are placeholders
 /// that locate the message, never content.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn media_section(
     ui: &mut egui::Ui,
     t: Tokens,
