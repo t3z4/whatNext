@@ -176,7 +176,8 @@ mod tests {
             ],
             ..Default::default()
         };
-        let _ = ctx.run_ui(raw, |_| {});
+        let mut out = ctx.run_ui(raw, |_| {});
+        out.textures_delta.clear();
         // run_ui consumed the frame input; read through a
         // second frame carrying the same drop, the way the
         // conversation draw reads it mid-frame.
@@ -185,9 +186,10 @@ mod tests {
             ..Default::default()
         };
         let mut paths = Vec::new();
-        let _ = ctx.run_ui(raw, |ui| {
+        let mut out = ctx.run_ui(raw, |ui| {
             paths = take_dropped_paths(ui.ctx());
         });
+        out.textures_delta.clear();
         assert_eq!(paths.as_slice(), std::slice::from_ref(&file));
         let _ = std::fs::remove_file(file);
     }
@@ -200,14 +202,16 @@ mod tests {
             ..Default::default()
         };
         let mut hovering = false;
-        let _ = ctx.run_ui(raw, |ui| {
+        let mut out = ctx.run_ui(raw, |ui| {
             hovering = files_hovering(ui.ctx());
         });
+        out.textures_delta.clear();
         assert!(hovering);
         let mut hovering = true;
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             hovering = files_hovering(ui.ctx());
         });
+        out.textures_delta.clear();
         assert!(!hovering, "no hover, no overlay");
     }
 }
