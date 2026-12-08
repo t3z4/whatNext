@@ -49,10 +49,7 @@ impl App {
         }
         if let Some(session) = &self.session.live {
             let canonical = |j: &str| {
-                session
-                    .saved_contact_forms
-                    .get(j)
-                    .map_or_else(|| j.to_owned(), Clone::clone)
+                session.saved_contact_forms.get(j).map_or_else(|| j.to_owned(), Clone::clone)
             };
             if canonical(&address) == canonical(&contact) {
                 return true;
@@ -73,10 +70,8 @@ impl App {
             return digits(jid);
         }
         if let Some(session) = &self.session.live {
-            if let Some(canonical) = session
-                .saved_contact_forms
-                .get(jid)
-                .filter(|c| c.ends_with("@s.whatsapp.net"))
+            if let Some(canonical) =
+                session.saved_contact_forms.get(jid).filter(|c| c.ends_with("@s.whatsapp.net"))
             {
                 return digits(canonical);
             }
@@ -469,11 +464,9 @@ impl App {
                         .filter_map(|c| {
                             let rows = self.panels.groups.live_members.get(&c.id)?;
                             let names: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
-                            rows.iter()
-                                .any(|r| self.member_row_is_contact(&r.address, jid))
-                                .then(|| {
-                                    (c.id, c.title.clone(), c.community.clone(), names.join(", "))
-                                })
+                            rows.iter().any(|r| self.member_row_is_contact(&r.address, jid)).then(
+                                || (c.id, c.title.clone(), c.community.clone(), names.join(", ")),
+                            )
                         })
                         .collect()
                 } else {
@@ -686,7 +679,8 @@ impl App {
         crate::widgets::show_scroll_area_inset_right(
             ui,
             "profile_dock_scroll",
-            egui::ScrollArea::vertical(), DOCK_BODY_GUTTER,
+            egui::ScrollArea::vertical(),
+            DOCK_BODY_GUTTER,
             |ui| {
                 if super::business::draw_catalog_when_open(
                     ui,
@@ -1843,10 +1837,8 @@ impl App {
             // outcome would otherwise act on this form (a
             // landed save starts a lookup for this number, a
             // landed lookup opens the old contact's chat).
-            let number = user_id_line
-                .as_deref()
-                .map(|jid| self.contact_phone_form(jid))
-                .unwrap_or_default();
+            let number =
+                user_id_line.as_deref().map(|jid| self.contact_phone_form(jid)).unwrap_or_default();
             self.panels.new_chat.first_name = chat.title.clone();
             self.panels.new_chat.last_name = String::new();
             self.panels.new_chat.phone = number;

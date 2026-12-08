@@ -5,6 +5,7 @@
 # docs/I18N.md.
 
 "call.unknown" = "Tidak dikenal"
+"calls.search_hint" = "Cari nama, nomor, atau @namapengguna"
 "call.join_link" = "Gabung dengan tautan"
 "call.link_kind_video" = "Tautan panggilan video"
 "call.link_kind_audio" = "Tautan panggilan suara"
@@ -16,3 +17,4 @@
 "call.join_call" = "Gabung panggilan"
 
 "call.send_link_via_whatsapp" = "Kirim tautan via WhatsApp"
+"call.share_link" = "Bagikan tautan"

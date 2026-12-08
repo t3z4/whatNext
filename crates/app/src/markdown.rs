@@ -46,90 +46,15 @@ pub(crate) fn parse_mentions(text: &str, spans: &[String]) -> Vec<(String, Style
     let mut out: Vec<(String, Style)> = Vec::new();
     let mut cur = String::new();
     let mut i = 0;
-    let flush = |out: &mut Vec<(String, Style)>, cur: &mut String, style: Style| {
-        if !cur.is_empty() {
-            out.push((std::mem::take(cur), style));
-        }
-    };
     while i < chars.len() {
         let c = chars[i];
-        // Mentions at a word boundary (WhatsApp highlights these).
-        if c == '@' && (i == 0 || chars[i - 1].is_whitespace()) {
-            // A resolved span for this message, longest match:
-            // the whole display name is the mention, however
-            // many words it has.
-            let span_len = span_chars
-                .iter()
-                .find(|s| {
-                    chars[i..].starts_with(s.as_slice())
-                        && chars
-                            .get(i + s.len())
-                            .is_none_or(|next| !next.is_alphanumeric() && *next != '_')
-                })
-                .map(Vec::len);
-            if let Some(len) = span_len {
-                flush(&mut out, &mut cur, Style::default());
-                out.push((
-                    chars[i..i + len].iter().collect(),
-                    Style { mention: true, ..Style::default() },
-                ));
-                i += len;
-                continue;
-            }
-            // Number form: `@+<digits>`, the way a phone mention
-            // is written and the way the display fallback formats
-            // one. The `+` is part of the mention; without this
-            // rule the token scan below stops before it starts
-            // and the number paints as raw text.
-            if i + 2 < chars.len() && chars[i + 1] == '+' && chars[i + 2].is_ascii_digit() {
-                let mut j = i + 2;
-                while j < chars.len() && chars[j].is_ascii_digit() {
-                    j += 1;
-                }
-                flush(&mut out, &mut cur, Style::default());
-                out.push((
-                    chars[i..j].iter().collect(),
-                    Style { mention: true, ..Style::default() },
-                ));
-                i = j;
-                continue;
-            }
-            // Single token: `@word`.
-            let mut j = i + 1;
-            while j < chars.len()
-                && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '.')
-            {
-                j += 1;
-            }
-            if j > i + 1 {
-                flush(&mut out, &mut cur, Style::default());
-                out.push((
-                    chars[i..j].iter().collect(),
-                    Style { mention: true, ..Style::default() },
-                ));
-                i = j;
-                continue;
-            }
+        if let Some(next) = try_mention(&chars, &span_chars, i, &mut out, &mut cur) {
+            i = next;
+            continue;
         }
-        // Links: an http(s) URL at a word boundary is one
-        // segment in the link style. The run goes to the
-        // next whitespace, with trailing sentence
-        // punctuation and unmatched closing brackets trimmed
-        // back out (see `url_char_len`).
-        if (c == 'h' || c == 'H')
-            && (i == 0
-                || chars[i - 1].is_whitespace()
-                || matches!(chars[i - 1], '(' | '[' | '{' | '"' | '\''))
-        {
-            if let Some(len) = url_char_len(&chars, i) {
-                flush(&mut out, &mut cur, Style::default());
-                out.push((
-                    chars[i..i + len].iter().collect(),
-                    Style { link: true, ..Style::default() },
-                ));
-                i += len;
-                continue;
-            }
+        if let Some(next) = try_link(&chars, i, &mut out, &mut cur) {
+            i = next;
+            continue;
         }
         let marker = match c {
             '*' => Some((Style { bold: true, ..Style::default() }, '*')),
@@ -144,7 +69,7 @@ pub(crate) fn parse_mentions(text: &str, spans: &[String]) -> Vec<(String, Style
                 let end = i + 1 + rel;
                 let inner: String = chars[i + 1..end].iter().collect();
                 if !inner.is_empty() && !inner.starts_with(' ') && !inner.ends_with(' ') {
-                    flush(&mut out, &mut cur, Style::default());
+                    flush_segment(&mut out, &mut cur, Style::default());
                     out.push((inner, style));
                     i = end + 1;
                     continue;
@@ -154,7 +79,7 @@ pub(crate) fn parse_mentions(text: &str, spans: &[String]) -> Vec<(String, Style
         cur.push(c);
         i += 1;
     }
-    flush(&mut out, &mut cur, Style::default());
+    flush_segment(&mut out, &mut cur, Style::default());
     out
 }
 
@@ -206,6 +131,111 @@ fn url_char_len(chars: &[char], start: usize) -> Option<usize> {
         return None;
     }
     Some(len)
+}
+
+/// Tries to parse a mention starting at `i` (a word-boundary
+/// `@`): a resolved span (longest match), a `@+<digits>` phone
+/// form, or a single `@word` token. Returns the index just
+/// past the mention when one starts here, else None.
+fn try_mention(
+    chars: &[char],
+    span_chars: &[Vec<char>],
+    i: usize,
+    out: &mut Vec<(String, Style)>,
+    cur: &mut String,
+) -> Option<usize> {
+    if chars[i] != '@' || !(i == 0 || chars[i - 1].is_whitespace()) {
+        return None;
+    }
+        // A resolved span for this message, longest match:
+        // the whole display name is the mention, however
+        // many words it has.
+        let span_len = span_chars
+            .iter()
+            .find(|s| {
+                chars[i..].starts_with(s.as_slice())
+                    && chars
+                        .get(i + s.len())
+                        .is_none_or(|next| !next.is_alphanumeric() && *next != '_')
+            })
+            .map(Vec::len);
+        if let Some(len) = span_len {
+            flush_segment(out, cur, Style::default());
+            out.push((
+                chars[i..i + len].iter().collect(),
+                Style { mention: true, ..Style::default() },
+            ));
+            return Some(i + len);
+        }
+        // Number form: `@+<digits>`, the way a phone mention
+        // is written and the way the display fallback formats
+        // one. The `+` is part of the mention; without this
+        // rule the token scan below stops before it starts
+        // and the number paints as raw text.
+        if i + 2 < chars.len() && chars[i + 1] == '+' && chars[i + 2].is_ascii_digit() {
+            let mut j = i + 2;
+            while j < chars.len() && chars[j].is_ascii_digit() {
+                j += 1;
+            }
+            flush_segment(out, cur, Style::default());
+            out.push((
+                chars[i..j].iter().collect(),
+                Style { mention: true, ..Style::default() },
+            ));
+            return Some(j);
+        }
+        // Single token: `@word`.
+        let mut j = i + 1;
+        while j < chars.len()
+            && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '.')
+        {
+            j += 1;
+        }
+        if j > i + 1 {
+            flush_segment(out, cur, Style::default());
+            out.push((
+                chars[i..j].iter().collect(),
+                Style { mention: true, ..Style::default() },
+            ));
+            return Some(j);
+        }
+    None
+}
+
+/// Tries to parse a link starting at `i` (an http(s) URL at a
+/// word boundary). Returns the index just past the URL when
+/// one starts here, else None.
+fn try_link(
+    chars: &[char],
+    i: usize,
+    out: &mut Vec<(String, Style)>,
+    cur: &mut String,
+) -> Option<usize> {
+    let c = chars[i];
+        if (c == 'h' || c == 'H')
+            && (i == 0
+                || chars[i - 1].is_whitespace()
+                || matches!(chars[i - 1], '(' | '[' | '{' | '"' | '\''))
+        {
+            if let Some(len) = url_char_len(&chars, i) {
+                flush_segment(out, cur, Style::default());
+                out.push((
+                    chars[i..i + len].iter().collect(),
+                    Style { link: true, ..Style::default() },
+                ));
+                return Some(i + len);
+            }
+        }
+    None
+}
+
+/// Pushes the pending plain segment, if any, in the given
+/// style, and clears it: the shared flush for the mention,
+/// link and marker arms.
+fn flush_segment(out: &mut Vec<(String, Style)>, cur: &mut String, style: Style) {
+    if !cur.is_empty() {
+        out.push((std::mem::take(cur), style));
+    }
 }
 
 /// The URL spans of a body in RENDERED byte offsets: the
