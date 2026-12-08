@@ -343,6 +343,13 @@ pub struct Tokens {
     pub doodle: Rgb,
     /// Danger / destructive.
     pub danger: Rgb,
+    /// Warning tone: the yellow triangle of the native
+    /// sync-paused row on the Settings home. Not part of
+    /// the 18-token custom-theme format: documents written
+    /// before this token existed fall back to the dark
+    /// value (see `default_warning`).
+    #[serde(default = "default_warning")]
+    pub warning: Rgb,
     /// Read-tick color (the blue ticks familiar from `WhatsApp`).
     pub tick_read: Rgb,
     /// Text color of system chips (encryption notices): the
@@ -433,6 +440,12 @@ fn default_nav_selected_glyph() -> Rgb {
 
 /// The serde default for [`Tokens::notice_business`]: the
 /// measured native dark business-notice surface.
+/// The serde default for [`Tokens::warning`]: the dark
+/// scheme's warning yellow.
+fn default_warning() -> Rgb {
+    Rgb(0xFF, 0xC5, 0x31)
+}
+
 fn default_notice_business() -> Rgb {
     Rgb(0x1D, 0x1F, 0x1F)
 }
@@ -487,6 +500,7 @@ impl Tokens {
             system_chip: m(self.system_chip, other.system_chip),
             doodle: m(self.doodle, other.doodle),
             danger: m(self.danger, other.danger),
+            warning: m(self.warning, other.warning),
             tick_read: m(self.tick_read, other.tick_read),
             system_text: m(self.system_text, other.system_text),
             notice_business: m(self.notice_business, other.notice_business),
@@ -568,6 +582,7 @@ impl Tokens {
             system_chip: Rgb(0x1D, 0x1F, 0x1F),
             doodle: Rgb(0x1D, 0x1F, 0x1F),
             danger: Rgb(0xF1, 0x5C, 0x6D),
+            warning: Rgb(0xFF, 0xC5, 0x31),
             tick_read: Rgb(0x53, 0xBD, 0xEB),
             system_text: Rgb(0xFF, 0xD2, 0x79),
             notice_business: Rgb(0x1D, 0x1F, 0x1F),
@@ -628,6 +643,7 @@ impl Tokens {
             system_chip: Rgb(0xFF, 0xF0, 0xD4),
             doodle: Rgb(0xDC, 0xD4, 0xC6),
             danger: Rgb(0xEA, 0x00, 0x38),
+            warning: Rgb(0xF0, 0xB4, 0x29),
             tick_read: Rgb(0x00, 0x7B, 0xFC),
             system_text: Rgb(0x11, 0x1B, 0x21),
             notice_business: Rgb(0xD5, 0xFD, 0xED),
@@ -691,6 +707,7 @@ impl Tokens {
             system_chip: map(self.system_chip),
             doodle: map(self.doodle),
             danger: map(self.danger),
+            warning: map(self.warning),
             tick_read: map(self.tick_read),
             system_text: map(self.system_text),
             notice_business: map(self.notice_business),

@@ -8,6 +8,8 @@ versioning.
 
 ### Added
 
+- The Settings home shows the native sync-paused warning row while a catch-up sync stands interrupted
+
 - Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs
 ### Fixed
 

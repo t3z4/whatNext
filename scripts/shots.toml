@@ -712,6 +712,16 @@ args = ["--screen", "settings", "--settings-search", "privacy"]
 notes = "Settings with the search field seeded."
 
 [[scenario]]
+name = "settings-sync-paused"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_SYNC_PAUSED = "1" }
+args = ["--screen", "settings"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The Settings home with the sync-paused fixture: the conditional warning row (yellow triangle, two lines) over the menu rows. Candidate-only check: the fixture exists only on the fixed side, so a base pair captures the plain panel; the row paint is also pinned by the settings shell unit test."
+
+[[scenario]]
 name = "settings-blocked"
 group = "settings"
 mode = "demo"
