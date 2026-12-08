@@ -32,6 +32,7 @@ versioning.
 
 ### Fixed
 
+- The QR gate tests run against a fresh data home of their own under the data-dir lock, so the logged-out relink test no longer opens a parallel test's archive and flakes when that archive is locked or keyed differently
 - Database key tests use their own keyring service instead of the production one
 - Windows clippy leg: the Linux and macOS autostart file helpers are now gated to those platforms (plus tests), so they no longer read as dead code on Windows
 - macOS test leg: frame tests no longer create a real tray menu off the main thread
