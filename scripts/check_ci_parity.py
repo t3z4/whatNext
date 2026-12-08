@@ -4,8 +4,7 @@ are the same thing, mechanically.
 
 Checks, all derived from the files themselves:
 
-  1. Triggers. ci.yml and nightly.yml are workflow_dispatch
-     only; build.yml triggers are exactly push to main, push of
+  1. Triggers. ci.yml is workflow_dispatch only; build.yml triggers are exactly push to main, push of
      v* tags, and workflow_dispatch with a required tag input;
      pr-gate.yml triggers are exactly pull requests into
      staging, pushes to staging, and workflow_dispatch, and it
@@ -94,7 +93,6 @@ def job_block(workflow_text, job):
 # --- 1. triggers -------------------------------------------------
 
 ci = read(".github/workflows/ci.yml")
-nightly = read(".github/workflows/nightly.yml")
 build = read(".github/workflows/build.yml")
 
 
@@ -111,7 +109,7 @@ def trigger_block(text):
     return ""
 
 
-for name, text in (("ci.yml", ci), ("nightly.yml", nightly)):
+for name, text in (("ci.yml", ci),):
     trig = trigger_block(text)
     if "workflow_dispatch:" not in trig:
         fail(f"{name}: workflow_dispatch trigger missing")
@@ -203,8 +201,6 @@ if "scripts/ci/linux-deps.sh --release" not in build:
     fail("build.yml: Linux job does not call linux-deps.sh --release")
 if "scripts/ci/package-linux.sh" not in build:
     fail("build.yml: Linux job does not call package-linux.sh")
-if "scripts/ci/linux-deps.sh" not in nightly:
-    fail("nightly.yml: Linux dependency step does not call linux-deps.sh")
 
 # --- 3. script contents ------------------------------------------
 
