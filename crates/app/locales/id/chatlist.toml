@@ -84,10 +84,10 @@
 
 # ---- mark all read + lists (post-catalog additions) ----
 "lists.new_entry" = "Daftar baru"
-"lists.intro_title" = "Kelola obrolan Anda dengan Daftar"
-"lists.intro_filters" = "Semua daftar yang Anda buat menjadi filter di bagian atas tab Chat."
+"lists.intro_title" = "Atur obrolan Anda dengan Daftar"
+"lists.intro_filters" = "Daftar apa pun yang Anda buat menjadi filter di bagian atas tab Chat Anda."
 "lists.intro_private" = "Hanya Anda yang bisa melihat daftar Anda."
-"lists.intro_edit" = "Edit daftar kapan saja di Pengaturan di telepon."
+"lists.intro_edit" = "Edit daftar Anda kapan saja di Pengaturan."
 "lists.continue" = "Lanjut"
 "lists.create_title" = "Buat daftar baru"
 "lists.name_label" = "Nama daftar"

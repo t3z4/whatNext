@@ -355,6 +355,10 @@ pub(crate) fn apply_dialog_args(app: &mut App, args: &Args) {
         // QA hook: open the contact-share picker.
         app.panels.contact_picker_open = true;
     }
+    if args.lists_intro {
+        // QA hook: open the Lists intro popup.
+        app.panels.business.lists_intro_open = true;
+    }
 }
 
 pub(crate) fn apply_channel_args(app: &mut App, args: &Args) {

@@ -98,6 +98,12 @@ pub(crate) enum Pictogram {
     /// screenshot, the panel background turned into alpha like
     /// the destination pictograms above.
     CommunitiesIntro,
+    /// The Lists intro popup's illustration: WhatsApp Web's
+    /// WDSIllustrationWdsIllContactFilters artwork (240 x 120),
+    /// rendered from the vendored WA Web bundle's own SVG paths
+    /// at twice the display size, alpha where the artwork is
+    /// bare. WAWebListsIntroPopup centres it over the title.
+    ListsIntro,
 }
 
 impl Pictogram {
@@ -110,6 +116,7 @@ impl Pictogram {
             Self::CommunitiesIntro => {
                 include_bytes!("../assets/empty-states/communities-intro.png")
             }
+            Self::ListsIntro => include_bytes!("../assets/empty-states/lists-intro.png"),
         }
     }
 
@@ -120,6 +127,7 @@ impl Pictogram {
             Self::Channels => "empty-pictogram-channels",
             Self::Communities => "empty-pictogram-communities",
             Self::CommunitiesIntro => "empty-pictogram-communities-intro",
+            Self::ListsIntro => "empty-pictogram-lists-intro",
         }
     }
 
@@ -131,6 +139,7 @@ impl Pictogram {
             Self::Channels => Vec2::new(83.0, 83.0),
             Self::Communities => Vec2::new(96.0, 64.0),
             Self::CommunitiesIntro => Vec2::new(168.0, 156.0),
+            Self::ListsIntro => Vec2::new(240.0, 120.0),
         }
     }
 }
@@ -144,14 +153,15 @@ pub(crate) fn pictogram_texture(
     pictogram: Pictogram,
 ) -> Option<egui::TextureId> {
     thread_local! {
-        static CACHE: std::cell::RefCell<[Option<Option<egui::TextureHandle>>; 4]> =
-            const { std::cell::RefCell::new([None, None, None, None]) };
+        static CACHE: std::cell::RefCell<[Option<Option<egui::TextureHandle>>; 5]> =
+            const { std::cell::RefCell::new([None, None, None, None, None]) };
     }
     let idx = match pictogram {
         Pictogram::Status => 0,
         Pictogram::Channels => 1,
         Pictogram::Communities => 2,
         Pictogram::CommunitiesIntro => 3,
+        Pictogram::ListsIntro => 4,
     };
     CACHE.with(|cell| {
         let mut slots = cell.borrow_mut();

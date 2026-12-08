@@ -19,4 +19,6 @@ pub(crate) const WDS_GLYPHS: &[(Icon, char, &str, &str)] = &[
     (Icon::MetaAi, '\u{e006}', "wds-ic-logo-meta-ai", "wds-ic-logo-meta-ai"),
     (Icon::Verified, '\u{e007}', "wds-ic-verified", "wds-ic-verified"),
     (Icon::CalendarSearch, '\u{e008}', "wds-ic-calendar-search", "wds-ic-calendar-search"),
+    (Icon::SwitchAccount, '\u{e009}', "wds-ic-switch-account", "wds-ic-switch-account"),
+    (Icon::LockPerson, '\u{e00a}', "wds-ic-lock-person", "wds-ic-lock-person"),
 ];

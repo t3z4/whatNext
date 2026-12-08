@@ -56,6 +56,9 @@ versioning.
   optically centred, button-like controls carry the
   pointer cursor, and loading buttons and the channel
   Follow pill show the shared spinner
+- The Lists intro popup carries the native contact-filters
+  illustration, title and row icons, and the create page
+  section reads Included like native
 
 ### Changed
 

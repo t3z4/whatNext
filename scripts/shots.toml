@@ -37,7 +37,7 @@ flags = [
     "--community-scroll", "--create-community", "--calls-filter", "--filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
     "--call-link-create", "--poll-builder", "--event-builder", "--location-dialog",
-    "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
+    "--forward-picker", "--menu-choice", "--join-group", "--contact-picker", "--lists-intro",
     "--attach-menu",
     "--channel-info", "--channel-poll",
     "--verify", "--dock-starred", "--chat-lock", "--notifications", "--disappearing", "--group-page",
@@ -1151,6 +1151,13 @@ group = "panels"
 mode = "demo"
 args = ["--screen", "groups", "--join-group"]
 notes = "The join-group-via-link dialog on the shared dialog shell (RIF-76)."
+
+[[scenario]]
+name = "modal-lists-intro"
+group = "panels"
+mode = "demo"
+args = ["--screen", "chats", "--lists-intro"]
+notes = "The Lists intro popup (WAWebListsIntroPopup): contact-filters illustration, title, three icon rows, Continue (RIF-229)."
 
 [[scenario]]
 name = "dock-channel-info"
