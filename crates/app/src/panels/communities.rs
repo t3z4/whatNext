@@ -34,7 +34,7 @@
 //! `App::join_community_group`.
 
 use crate::state::{App, Notice};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_SECTION};
+use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_SECTION};
 use crate::tokens;
 use crate::widgets::icon_button;
 use core::model::{
@@ -1682,10 +1682,7 @@ impl App {
                 .frame(
                     egui::Frame::new()
                         .fill(rgb(t.bg_panel))
-                        .inner_margin(egui::Margin::symmetric(
-                            crate::theme::LIST_PANEL_INSET_X,
-                            8,
-                        )),
+                        .inner_margin(egui::Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
                 )
                 .show(root, |ui| {
                     community_create::draw_create_community_page(self, ui);

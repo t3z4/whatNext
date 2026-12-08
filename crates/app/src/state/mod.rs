@@ -59,9 +59,10 @@ pub(crate) use catalog::{
     CatalogState, LabelForm, ListsCreateDraft, OrderDialog, OrderDialogState, ProductDetail,
     ProductImageMap, ProductImageState,
 };
+#[cfg(test)]
+pub(crate) use composer::NOTICE_INFO_TTL;
 pub(crate) use composer::{
     ComposerState, MentionPick, Notice, NoticeAction, NoticeKind, ParkedComposer, TextSelection,
-    NOTICE_INFO_TTL,
 };
 pub(crate) use drafts::{
     CameraCapture, EventDraft, LocationDraft, PollDraft, StagedKind, StagedMedia, StagedSendState,
@@ -70,9 +71,11 @@ pub(crate) use groups::{
     GroupPermissions, GroupsState, MemberRow, NewChatContact, NewChatStep, ReportedRow,
 };
 pub(crate) use layout::{
-    composer_left, layout_mode_for_content, layout_mode_for_size, list_panel_width, LayoutMode,
-    Screen, CHAT_MIN_WIDTH, LIST_PANEL_MIN_WIDTH, LIST_PANEL_WIDTH, RAIL_WIDTH,
+    composer_left, layout_mode_for_content, list_panel_width, LayoutMode, Screen, CHAT_MIN_WIDTH,
+    RAIL_WIDTH,
 };
+#[cfg(test)]
+pub(crate) use layout::{layout_mode_for_size, LIST_PANEL_MIN_WIDTH, LIST_PANEL_WIDTH};
 pub(crate) use pickers::{PickerState, StickerPackView, UpdateState};
 pub(crate) use presence::{
     AnimState, ContactPresence, DebugState, PhotoFetchState, VoiceFetchState,
@@ -82,7 +85,7 @@ pub(crate) use prompts::{
     validate_new_code, CodeError, CodePrompt, ConfirmFocusGuard, MenuChoice, PairMode, UiConfirm,
 };
 pub(crate) use root::{now_unix, today_string, unread_divider_for, App, UnreadDivider};
-pub(crate) use search::{ChatSearch, CropAspect, GlobalHit, GlobalSearch, PhotoEditor};
+pub(crate) use search::{ChatSearch, CropAspect, PhotoEditor};
 pub(crate) use surfaces::QA_SURFACES;
 
 #[cfg(test)]

@@ -544,7 +544,6 @@ pub fn draw_my_profile_body(
         );
     });
     ui.add_space(SP_4);
-    let mut business = business;
     crate::widgets::show_scroll_area_at_panel_edge(
         ui,
         "my_profile_editor",
@@ -575,7 +574,7 @@ pub fn draw_my_profile_body(
                 // The host passes the business state only in
                 // live mode, where the own-profile fetch can
                 // actually answer.
-                if let Some(business) = business.as_deref_mut() {
+                if let Some(business) = business {
                     ui.add_space(SECTION_GAP);
                     // The business name is the account name:
                     // the personal form's name buffer, the

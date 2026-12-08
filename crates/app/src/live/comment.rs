@@ -13,16 +13,6 @@ use crate::state::App;
 
 use super::message_id;
 
-/// Whether the open chat is a community announcement
-/// group: the backend's community tag for a parent group
-/// maps the chat to itself in `chat_parents`. Only an
-/// announcement group's posts can be commented on (the
-/// library's comments facade refuses every other origin),
-/// so this is the gate for the Comment affordance.
-pub(crate) fn open_chat_is_announcement(app: &App) -> bool {
-    app.session.chat_parents.get(&app.chatlist.selected_chat) == Some(&app.chatlist.selected_chat)
-}
-
 /// The comment target the armed `composer.comment_to`
 /// names, resolved at send time like the reply quote: the
 /// parent post's protocol ID, its author's JID, and whether

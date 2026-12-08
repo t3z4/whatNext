@@ -2466,4 +2466,3 @@ fn send_comment_to_a_non_group_chat_is_refused_by_name() {
     }
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
-

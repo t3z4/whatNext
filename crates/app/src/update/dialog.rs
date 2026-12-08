@@ -191,6 +191,7 @@ fn title_for(phase: &UpdatePhase, staged_installer: bool) -> (String, Option<(St
 
 /// The phase's body. Returns true when the release-page link
 /// was clicked (a system-package install's update path).
+#[allow(clippy::too_many_arguments)]
 fn body(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,

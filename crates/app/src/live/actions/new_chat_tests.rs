@@ -246,7 +246,7 @@ fn picker_lists_saved_people_only_in_a_live_session() {
         .expect("the demo seed carries a channel")
         .clone();
     let mut chats = Vec::new();
-    let mut seed_dm = |chats: &mut Vec<core::model::Chat>, jid: &str, title: &str| {
+    let seed_dm = |chats: &mut Vec<core::model::Chat>, jid: &str, title: &str| {
         let mut chat = dm.clone();
         chat.id = crate::live::jid_id(jid);
         chat.title = title.to_owned();

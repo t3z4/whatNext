@@ -1411,7 +1411,8 @@ fn layout_mode_switches_at_the_breakpoint() {
     // keeps the rail together with the square, the 4:3
     // landscape, the milder landscape rectangle and the
     // mild portrait rectangle (4:3 stood up, 1.33).
-    for (w, h) in [(720.0, 1280.0)] {
+    {
+        let (w, h) = (720.0, 1280.0);
         assert_eq!(layout_mode_for_size(w, h), LayoutMode::Portrait, "{w}x{h}");
     }
     for (w, h) in [(480.0, 800.0), (800.0, 800.0), (1024.0, 768.0), (900.0, 700.0), (768.0, 1024.0)]

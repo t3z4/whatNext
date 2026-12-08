@@ -89,7 +89,7 @@ pub(crate) fn paint_call_stage_caption(
     call: &CallUi,
     rect: egui::Rect,
 ) {
-    let t = app.shell.tokens;
+    let _t = app.shell.tokens;
     let sharing_jid = call.participants.iter().find(|p| p.sharing).map(|p| p.jid.clone());
     let caption = if let Some(jid) = &sharing_jid {
         Some(format!(

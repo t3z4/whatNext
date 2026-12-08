@@ -749,6 +749,27 @@ pub(super) fn a_failed_create_clears_the_pending_picture_and_mark() {
     assert!(app.panels.channel_create_error.is_some(), "the failure is stated in place");
 }
 
+/// A channel create interrupted by the session ending
+/// releases its in-flight mark and pending picture: the
+/// ended run's created and failed events can never
+/// arrive, so neither may strand into the next session.
+#[test]
+pub(super) fn releasing_in_flight_state_clears_a_pending_channel_create() {
+    let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
+    drain_all(&mut app, &ctx);
+    app.panels.channel_create_pending = true;
+    app.panels.pending_channel_create_picture = Some(vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3]);
+    app.release_in_flight_state();
+    assert!(
+        !app.panels.channel_create_pending,
+        "the in-flight mark is released with the session"
+    );
+    assert!(
+        app.panels.pending_channel_create_picture.is_none(),
+        "the pending picture is released with the session"
+    );
+}
+
 
 /// One headless pass of the profile dock at the dock's
 /// real width (408) on a screen of the given height: the

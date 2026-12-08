@@ -765,10 +765,7 @@ pub(super) fn history_message(
     // yet files nothing, the live filing's own rule: no empty
     // bubble, and no unsupported placeholder in its place.
     let bot_chunk_text = match proto.protocol_message.as_option().and_then(bot_reply_payload) {
-        Some(edited) => match structured_text(edited) {
-            Some(text) => Some(text),
-            None => return None,
-        },
+        Some(edited) => Some(structured_text(edited)?),
         None => None,
     };
     let is_bot_chunk = bot_chunk_text.is_some();

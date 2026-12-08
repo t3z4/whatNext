@@ -9,6 +9,7 @@ pub(crate) enum LabelPickerTarget {
     /// A chat, by app chat id.
     Chat(u64),
     /// One message: (chat id, message id).
+    #[allow(dead_code)]
     Message(u64, u64),
 }
 
@@ -155,6 +156,7 @@ impl OwnBusinessForm {
     /// touch. `Ok(None)` means nothing changed. `Err(())`
     /// means a `specific_hours` day carries a time that is
     /// not `HH:MM`; the caller words that for the user.
+    #[allow(dead_code)]
     pub(crate) fn build_update(
         &self,
         profile: &backend::LiveBusinessProfile,

@@ -118,11 +118,11 @@ fn receipt_state_row(
     });
 }
 
-/// The message-info receipt sections (Read by / Played by /
-/// Delivered to, then the message-level status rows) for the
-/// centred message-info popup. Returns whether anything was
-/// painted, so the caller knows whether the delivery fallback
-/// is still owed.
+// The message-info receipt sections (Read by / Played by /
+// Delivered to, then the message-level status rows) for the
+// centred message-info popup. Returns whether anything was
+// painted, so the caller knows whether the delivery fallback
+// is still owed.
 
 /// The message-info popup header: the title row with its
 /// close button, then the message itself as a mini bubble,
@@ -1513,8 +1513,7 @@ impl App {
                                 // carries its target chat and
                                 // sends through the channel
                                 // contract.
-                                let channel =
-                                    in_channel.then_some(self.chatlist.selected_chat);
+                                let channel = in_channel.then_some(self.chatlist.selected_chat);
                                 self.conversation.composer.poll_draft =
                                     Some(super::poll::new_poll_draft(channel));
                             }
@@ -1939,14 +1938,7 @@ impl App {
             super::group_create::apply_panel_actions(self, step, back, group_next, group_create);
             back = false;
         }
-        new_chat::apply_new_chat_outcomes(
-            self,
-            lookup_username,
-            save,
-            dial_start,
-            back,
-            close,
-        );
+        new_chat::apply_new_chat_outcomes(self, lookup_username, save, dial_start, back, close);
     }
 
     /// The profile photo for one picker contact row,
@@ -2000,12 +1992,7 @@ impl App {
             &mut self.panels.new_chat.search,
         );
         ui.add_space(SP_1_5);
-        new_chat::username_lookup_block(
-            ui,
-            t,
-            &mut self.panels.new_chat,
-            lookup_username,
-        );
+        new_chat::username_lookup_block(ui, t, &mut self.panels.new_chat, lookup_username);
         let contacts = crate::live::filter_new_chat_contacts(
             &self.new_chat_contacts(),
             &self.panels.new_chat.search,

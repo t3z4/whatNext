@@ -323,7 +323,7 @@ pub(crate) fn profile_dock_common_groups(
             .into_iter()
             .filter_map(|(id, _, _, members_line)| {
                 let group = app.chatlist.chats.iter().find(|c| c.id == id).cloned()?;
-                let photo = app.chat_avatar_photo(&ctx, &group);
+                let photo = app.chat_avatar_photo(ctx, &group);
                 Some(super::super::contact::CommonGroup {
                     caption: group.community.clone(),
                     chat: group,

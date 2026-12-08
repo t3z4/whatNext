@@ -1,7 +1,5 @@
 //! Debug, animation and presence fetch state.
 
-use super::*;
-
 /// Debug mode state (see debug_ui.rs): the trace ring, its clock and the inspector toggles.
 pub(crate) struct DebugState {
     /// Debug mode (--debug): banner, inspector, tracing.

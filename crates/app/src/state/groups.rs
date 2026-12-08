@@ -1,7 +1,5 @@
 //! Group membership and permissions state.
 
-use super::*;
-
 /// One resolved group-member row for the profile panel. The
 /// address is the participant JID, used only as the target of
 /// backend commands; it is never rendered. The label is the

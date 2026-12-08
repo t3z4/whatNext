@@ -588,7 +588,7 @@ impl crate::state::App {
             return;
         };
         if let Some(event) = calls::try_apply(self, ctx, event) {
-            assert!(false, "unhandled backend event in the dispatch: {event:?}");
+            panic!("unhandled backend event in the dispatch: {event:?}");
         }
     }
 

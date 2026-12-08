@@ -1,7 +1,5 @@
 //! Time conversion and formatting: unix timestamps to local days and display strings. Split out of `live/mod.rs` under the module fences successor-swap pattern (see MODULES.md).
 
-use super::*;
-
 /// The device's local zone, resolved once: the `TZ`
 /// environment variable when it names an IANA zone, else
 /// the system zone. `None` when neither resolves, in

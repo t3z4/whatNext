@@ -99,6 +99,7 @@ pub(crate) enum ShortcutSection {
 /// key press never fires a chorded action by accident.
 pub(crate) struct Shortcut {
     /// The settings registry row id.
+    #[allow(dead_code)]
     pub id: &'static str,
     /// The i18n key of the action's name.
     pub label_key: &'static str,

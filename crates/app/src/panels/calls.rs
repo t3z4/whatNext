@@ -50,6 +50,7 @@ mod calls_link_send;
 use calls_favorites::{
     draw_favorites_section, favorite_chats, favorites_all_open, set_favorites_all_open,
 };
+#[cfg(test)]
 use calls_link_join::link_creator_name;
 
 /// The demo call history, seeded from the demo contacts and
@@ -89,7 +90,6 @@ pub(crate) fn demo_call_log(now: i64) -> Vec<CallEntry> {
         entry(9, 11, CallKind::Voice, CallDirection::Outgoing, false, 61, now - 6 * D - H / 2),
     ]
 }
-
 /// Talk time the way the reference status lines write it:
 /// "2 min 11 s", "45 s", "2 min", "1 h 5 min".
 fn format_duration_label(secs: u32) -> String {

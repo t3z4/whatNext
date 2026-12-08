@@ -445,8 +445,8 @@ fn drain_inbox(data_dir: &std::path::Path, budget: &mut InboxBudget) -> Vec<Stri
             break;
         }
         budget.files -= 1;
-        match std::fs::read(&path) {
-            Ok(bytes) => match String::from_utf8(bytes) {
+        if let Ok(bytes) = std::fs::read(&path) {
+            match String::from_utf8(bytes) {
                 Ok(text) => {
                     budget.bytes -= text.len();
                     links.push(text);
@@ -455,8 +455,7 @@ fn drain_inbox(data_dir: &std::path::Path, budget: &mut InboxBudget) -> Vec<Stri
                 Err(_) => {
                     let _ = std::fs::remove_file(&path);
                 }
-            },
-            Err(_) => {}
+            }
         }
     }
     links
