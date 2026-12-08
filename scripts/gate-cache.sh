@@ -110,6 +110,12 @@ gate_cache_enable() {
         fi
     fi
     if [ -n "$_gc_remote" ]; then
+        if sccache --show-stats 2>/dev/null | grep -qi "read.only"; then
+            echo "gate cache: remote backend $_gc_remote is read-only;" \
+                 "aborting" >&2
+            echo "remote-$_gc_remote-read-only" > "$_gc_out/cache-mode.txt"
+            return 2
+        fi
         echo "remote-$_gc_remote" > "$_gc_out/cache-mode.txt"
     else
         echo "local" > "$_gc_out/cache-mode.txt"

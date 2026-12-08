@@ -27,9 +27,8 @@ which runs the verified sharded gate driver
 and exits 0 only when its baseline adjudication of the evidence is
 green. Placeholders: {tip} {base} {evidence_dir} {batch_id}
 {worktree}. Every gate run gets its own throwaway worktree checked
-out at {tip} as cwd, never the shared queue repository, so parallel
-bisect halves cannot check out over each other or gate the wrong
-tree.
+out at {tip} as cwd, never the shared queue repository, so bisect
+halves cannot check out over each other or gate the wrong tree.
 
 Ticket (one JSON object per lane in the queue file):
   {
@@ -58,7 +57,6 @@ Exit codes: 0 ok, 2 ticket/plan rejected, 3 batch waiting for flush,
 """
 
 import argparse
-import concurrent.futures
 import hashlib
 import json
 import os
@@ -78,8 +76,7 @@ FLUSH_MINUTES = 15
 RETIRE_QUEUE_THRESHOLD = 2
 REVIEW_AFTER_LANES = 19
 FAIL_LINE = re.compile(r"(?i)\b(FAIL(?:ED)?|ERROR)\b[: ]+([A-Za-z0-9_:\-./]+)")
-# git worktree add/remove on one repository is not safe to race;
-# gate execution itself runs in parallel, bookkeeping is serial.
+# git worktree add/remove on one repository is not safe to race.
 WORKTREE_LOCK = threading.Lock()
 
 
@@ -356,8 +353,10 @@ def run_gate(template, repo, tip, base, evidence_dir, batch_id, label,
 
 def bisect(repo, base_sha, lanes, gate_template, evidence_dir, batch_id,
            manifest, manifest_path, worktree_parent):
-    """Parallel bisect of a red batch. Returns (guilty_lane_ids, records).
-    Halves are staged and gated in parallel. If both halves are green
+    """Bisect of a red batch. Returns (guilty_lane_ids, records).
+    Halves are staged, then gated one after the other: both halves
+    resolve the same gate box pool, so parallel gates would clear and
+    pause each other's boxes mid-run. If both halves are green
     but the whole was red, that is a lane interaction: the last lane in
     merge order is ejected and the interaction set is recorded, not
     just the ejected lane."""
@@ -396,14 +395,13 @@ def bisect(repo, base_sha, lanes, gate_template, evidence_dir, batch_id,
             staged.append((half, included, ejects, tip))
         write_manifest(manifest_path, manifest)
         # Each half gates in its own worktree (run_gate) and its own
-        # evidence dir; the two threads share nothing mutable.
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(
-                lambda s: run_gate(
-                    gate_template, repo, s[3], base_sha,
-                    Path(evidence_dir) / f"bisect-{s[3][:8]}",
-                    batch_id, "bisect", worktree_parent)
-                if s[1] else {"green": False, "failing": []}, staged))
+        # evidence dir, sequentially: the gate box pool is shared.
+        results = [
+            run_gate(gate_template, repo, s[3], base_sha,
+                     Path(evidence_dir) / f"bisect-{s[3][:8]}",
+                     batch_id, "bisect", worktree_parent)
+            if s[1] else {"green": False, "failing": []}
+            for s in staged]
         records = [{"lanes": [l["lane_id"] for l in half],
                     "included": [l["lane_id"] for l in included],
                     "staging_ejects": [e["lane_id"] for e in ejects],

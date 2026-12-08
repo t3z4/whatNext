@@ -210,9 +210,9 @@ def main():
         na_passed += p
         na_failed += f
         na_ignored += ig
-        if rc != 0 and not saw:
+        if rc != 0 and not names:
             hard_error = True
-            print("  nextest failed with no test events; its output:")
+            print("  nextest failed with no recorded failed test; its output:")
             for line in out.splitlines()[-25:]:
                 print(f"    {line}")
         for name in names:
@@ -252,9 +252,9 @@ def main():
         "nextest (app)",
     )
     app_passed, app_failed, app_ignored, app_names, saw = parse_nextest_json(out)
-    if rc != 0 and not saw:
+    if rc != 0 and not app_names:
         hard_error = True
-        print("  nextest failed with no test events; its output:")
+        print("  nextest failed with no recorded failed test; its output:")
         for line in out.splitlines()[-25:]:
             print(f"    {line}")
     print(

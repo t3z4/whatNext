@@ -24,7 +24,7 @@ export CARGO_TARGET_DIR="$REPO/target"
 # Shared compile cache (scripts/gate-cache.sh): sccache in front of
 # rustc, remote backend when the operator configured one on the box.
 # Fail-closed when a remote backend is configured but broken.
-. "$REPO/scripts/gate-cache.sh"
+. "$HOME/gate-cache.sh"
 gate_cache_enable "$OUT" || exit 2
 : > "$OUT/rest-summary.txt"
 run_step() {

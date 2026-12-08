@@ -108,10 +108,12 @@ else
 fi
 git checkout -B "$branch" "origin/$branch"
 export CARGO_TARGET_DIR="\$DIR/target"
-# Shared compile cache: same sccache setup as the sharded gate
-# (scripts/gate-cache.sh). A configured-but-broken remote cache
-# aborts the runner instead of silently gating uncached.
-. "\$DIR/scripts/gate-cache.sh"
+# Shared compile cache: same sccache setup as the sharded gate.
+# The helper is uploaded from the tool revision running this gate,
+# not read from the gated checkout, so branches predating it still
+# report completion. A configured-but-broken remote cache aborts
+# the runner instead of silently gating uncached.
+. "\$HOME/gate-cache.sh"
 gate_cache_enable "\$OUT" || { echo 2 > "\$OUT/exit-code"; echo done > "\$OUT/status"; exit 2; }
 {
     echo "branch: $branch"
@@ -160,6 +162,9 @@ EOF
 )
 
 echo "starting gate for $branch on the box"
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+cache_encoded=$(base64 < "$script_dir/gate-cache.sh" | tr -d '\n')
+box_exec "printf '%s' '$cache_encoded' | base64 -d > \$HOME/gate-cache.sh"
 encoded=$(printf '%s' "$runner" | base64 | tr -d '\n')
 box_exec "printf '%s' '$encoded' | base64 -d > \$HOME/run-box-gate.sh && chmod +x \$HOME/run-box-gate.sh && nohup \$HOME/run-box-gate.sh >/dev/null 2>&1 &"
 

@@ -107,15 +107,27 @@ else:
         ratchet_text = ""
     if "preflight verdict:" not in ratchet_text:
         reasons.append("fences-ratchet log has no verdict (script error)")
-new_fences = section_count(f"{out}/steps/fences-ratchet.log",
-                           "NEW fence violations introduced by this change:")
-if new_fences < 0:
-    reasons.append("fences-ratchet log unreadable")
-elif new_fences > 0:
-    reasons.append(f"fences-ratchet: {new_fences} NEW violations")
+for header, label in (
+        ("NEW fence violations introduced by this change:", "NEW"),
+        ("WORSENED fence violations (grew past the base):", "WORSENED"),
+        ("RATCHET violations versus the base:", "RATCHET")):
+    count = section_count(f"{out}/steps/fences-ratchet.log", header)
+    if count < 0:
+        reasons.append("fences-ratchet log unreadable")
+        break
+    if count > 0:
+        reasons.append(f"fences-ratchet: {count} {label} violations")
 for name in ("locales", "icons", "no-evidence"):
     if exits.get(name) not in ("0",):
         reasons.append(f"{name} exit {exits.get(name)}")
+for name in ("docs-tip", "docs-base"):
+    try:
+        docs_text = open(f"{out}/steps/{name}.log").read()
+    except OSError:
+        docs_text = ""
+    if ("check-docs: documentation drift found:" not in docs_text
+            and "check-docs: docs match the tree" not in docs_text):
+        reasons.append(f"{name} checker did not complete (script error)")
 tip_docs = problem_set(f"{out}/steps/docs-tip.log")
 base_docs = problem_set(f"{out}/steps/docs-base.log")
 new_docs = sorted(tip_docs - base_docs)
