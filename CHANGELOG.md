@@ -28,6 +28,9 @@ versioning.
 
 ### Removed
 
+- The switch-account icon and the BETA label from the rail,
+  matching native; the profile avatar at the bottom left
+  remains the account door
 - The orphaned app-state resync engine: its Settings surface was
   removed earlier, so the command, the result events, the replay
   tagging and the backend run go with it

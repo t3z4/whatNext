@@ -1,6 +1,5 @@
 use crate::state::{App, Screen, RAIL_WIDTH};
 use crate::theme::{rgb, SP_1, SP_2};
-use crate::tokens;
 use crate::widgets::rail_button;
 use core::filter::total_unread;
 use core::theme::Tokens;
@@ -14,19 +13,17 @@ impl App {
     //
     // Order follows the reference rail (REPORT section 2.1):
     // Chats, Calls, Status, Channels, Communities, Meta AI,
-    // swap, then the lower set: the BETA label and the own
-    // avatar at the bottom. The gallery icon between swap and
-    // BETA does not ship: it opened the cross-chat Media hub,
-    // an invented composite with no native counterpart
-    // (WhatsApp galleries are per chat), removed in RIF-86.
-    // The swap icon opens the account popup, this app's
-    // account surface: true multi-account switching is not
-    // available on linked devices, so the entry is labelled
-    // Account rather than Switch account, and it is never a
-    // dead button. The Meta AI flower always shows; its click
-    // still needs an offered bot (see `meta_ai_chat_id`),
-    // otherwise it is a no-op. The update entry (owner order,
-    // RIF-77) sits above the BETA label.
+    // then the lower set with the own avatar at the bottom.
+    // There is no switch-account icon and no BETA label: the
+    // profile avatar at the bottom left is the account door,
+    // matching native. The gallery icon does not ship either:
+    // it opened the cross-chat Media hub, an invented
+    // composite with no native counterpart (WhatsApp
+    // galleries are per chat), removed in RIF-86. The Meta AI
+    // flower always shows; its click still needs an offered
+    // bot (see `meta_ai_chat_id`), otherwise it is a no-op.
+    // The update entry (owner order, RIF-77) sits above the
+    // bug center entry.
     pub(crate) fn draw_rail(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let unread = total_unread(&self.chatlist.chats);
@@ -94,23 +91,9 @@ impl App {
                         ui.add_space(SP_1);
                     }
                     self.rail_meta_ai_entry(ui, t);
-                    ui.add_space(SP_1);
-                    self.rail_swap_entry(ui, t);
-                    ui.add_space(SP_1);
                     ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
                         ui.add_space(SP_2);
                         self.rail_profile_entry(ui, t);
-                        ui.add_space(SP_1);
-                        // The BETA label, directly above the avatar
-                        // as in the reference rail (REPORT section
-                        // 2.1; RIF-184). Its size and shade are not
-                        // measured in the corpus: micro type in the
-                        // secondary tone.
-                        ui.label(
-                            egui::RichText::new("BETA")
-                                .size(tokens::TEXT_MICRO)
-                                .color(rgb(t.text_secondary)),
-                        );
                         ui.add_space(SP_1);
                         self.rail_bug_center_entry(ui, t);
                         ui.add_space(SP_1);
@@ -149,18 +132,6 @@ impl App {
         let label = crate::i18n::t("nav.meta_ai");
         if rail_button(ui, crate::icons::Icon::MetaAi, &label, selected, 0, false, t) {
             self.open_meta_ai_chat();
-        }
-    }
-
-    /// The account-swap icon, directly after Meta AI (REPORT section
-    /// 2.1). It opens the account popup, this app's account surface
-    /// (RIF-184): true multi-account switching is not available on
-    /// linked devices, so the entry is labelled Account, not Switch
-    /// account.
-    fn rail_swap_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        let label = crate::i18n::t("nav.account");
-        if rail_button(ui, crate::icons::Icon::SwapHoriz, &label, false, 0, false, t) {
-            self.toggle_account_menu(ui.ctx());
         }
     }
 
@@ -234,8 +205,7 @@ impl App {
     /// Toggles the account popup. The opening frame is recorded
     /// because the popup is drawn later in this same frame and
     /// its outside-click check must not read this click as a
-    /// dismissal. Shared by the avatar entry and the swap icon
-    /// (RIF-184).
+    /// dismissal.
     fn toggle_account_menu(&mut self, ctx: &egui::Context) {
         self.shell.account_menu_open = !self.shell.account_menu_open;
         if self.shell.account_menu_open {
