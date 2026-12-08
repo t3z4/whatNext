@@ -381,7 +381,13 @@ impl App {
     /// disappears.
     pub(crate) fn tray_frame(&mut self, ctx: &egui::Context) {
         use core::filter::total_unread;
-        if self.services.tray_residence && self.services.tray.is_none() {
+        // Tests never create a real tray: the frame step
+        // runs on test threads, and the macOS menu panics
+        // off the main thread (muda requires it), while
+        // the other backends would register a real icon
+        // for a suite that only paints frames. The close
+        // decisions are unit-tested without a backend.
+        if !cfg!(test) && self.services.tray_residence && self.services.tray.is_none() {
             let session = TraySession::default();
             if let Some(backend) = new_backend(
                 ctx,
