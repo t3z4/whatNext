@@ -312,6 +312,9 @@ impl App {
             ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_HEADING)));
         });
         ui.add_space(SP_4);
+        if back {
+            self.session.privacy_exceptions_open = None;
+        }
         back
     }
 
@@ -320,6 +323,10 @@ impl App {
     /// online audience group, and the native footnote.
     fn privacy_last_seen_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let title = crate::i18n::t("privacy.last_seen");
+        if self.session.privacy_exceptions_open.as_deref() == Some("last") {
+            self.privacy_exceptions_picker(ui, t, "last", &title);
+            return;
+        }
         if self.privacy_subpage_header(ui, t, &title) {
             self.panels.privacy_subpage = None;
             return;
@@ -350,6 +357,10 @@ impl App {
         title_key: &'static str,
     ) {
         let title = crate::i18n::t(title_key);
+        if self.session.privacy_exceptions_open.as_deref() == Some(category) {
+            self.privacy_exceptions_picker(ui, t, category, &title);
+            return;
+        }
         if self.privacy_subpage_header(ui, t, &title) {
             self.panels.privacy_subpage = None;
             return;
@@ -406,15 +417,12 @@ impl App {
     /// The four-audience radio group of one listable
     /// category (last, profile, status, groupadd): the
     /// three plain audiences plus "My contacts except…",
-    /// which reveals the exception-list editor under the
-    /// radios. Opening the editor is UI state only: nothing
-    /// is recorded and nothing is sent, so merely looking
-    /// at the editor cannot flip the category to its
-    /// exception-list value on the account. A contact
-    /// toggle re-sends the whole list as it now stands
-    /// through [`App::set_privacy_exceptions`], the dispatch
-    /// that sets the category to `contact_blacklist` with
-    /// exactly that list.
+    /// which drills to the exception contact picker page
+    /// (see [`App::privacy_exceptions_picker`]). Opening
+    /// the picker is UI state only: nothing is recorded
+    /// and nothing is sent, so merely looking at it cannot
+    /// flip the category to its exception-list value on
+    /// the account.
     fn privacy_audience_radios(
         &mut self,
         ui: &mut egui::Ui,
@@ -423,36 +431,71 @@ impl App {
         confirm_label: &str,
     ) {
         let current = self.session.privacy_state.get(category).cloned().unwrap_or_default();
-        let editor_open = current == "contact_blacklist"
-            || self.session.privacy_exceptions_open.as_deref() == Some(category);
         let mut pick: Option<&'static str> = None;
-        let mut open_editor = false;
-        let mut close_editor = false;
+        let mut open_picker = false;
         for value in ["all", "contacts", "contact_blacklist", "none"] {
             let label = crate::live::privacy_value_label(value);
-            let selected =
-                if value == "contact_blacklist" { editor_open } else { current == value };
-            if radio_row(ui, t, selected, None, &label, "") {
+            if radio_row(ui, t, current == value, None, &label, "") {
                 if value == "contact_blacklist" {
-                    open_editor = true;
+                    open_picker = true;
                 } else {
                     pick = Some(value);
-                    close_editor = true;
                 }
             }
         }
-        let mut exception_edits: Vec<Vec<String>> = Vec::new();
-        if editor_open {
-            ui.add_space(SP_2);
+        if current == "contact_blacklist" {
+            let count =
+                self.session.privacy_exception_lists.get(category).map_or(0, Vec::len).to_string();
+            ui.add_space(SP_1);
             ui.label(
-                RichText::new(crate::i18n::t("privacy.exceptions_caption"))
+                RichText::new(crate::i18n::tf("privacy.status_excluded_count", "count", &count))
                     .size(14.0)
                     .color(rgb(t.text_secondary)),
             );
-            ui.add_space(SP_1);
-            let contacts = self.privacy_contact_options();
-            let chosen =
-                self.session.privacy_exception_lists.get(category).cloned().unwrap_or_default();
+        }
+        if let Some(value) = pick {
+            if value != current {
+                self.request_set_privacy(category, value, confirm_label);
+            }
+        }
+        if open_picker {
+            self.session.privacy_exceptions_open = Some(category.to_owned());
+        }
+    }
+
+    /// The exception contact picker: its own page under
+    /// the audience page it was opened from, with a back
+    /// header, never an inline checklist under the radios.
+    /// Opening it is UI state only; a contact toggle
+    /// re-sends the whole list as it now stands through
+    /// [`App::set_privacy_exceptions`], the dispatch that
+    /// sets the category to `contact_blacklist` with
+    /// exactly that list.
+    fn privacy_exceptions_picker(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        category: &'static str,
+        title: &str,
+    ) {
+        if self.privacy_subpage_header(ui, t, title) {
+            return;
+        }
+        ui.label(
+            RichText::new(crate::i18n::t("privacy.exceptions_caption"))
+                .size(14.0)
+                .color(rgb(t.text_secondary)),
+        );
+        ui.add_space(SP_2);
+        let contacts = self.privacy_contact_options();
+        if contacts.is_empty() {
+            crate::widgets::empty_state(ui, t, &crate::i18n::t("updates.privacy_no_contacts"));
+            return;
+        }
+        let chosen =
+            self.session.privacy_exception_lists.get(category).cloned().unwrap_or_default();
+        let mut exception_edits: Vec<Vec<String>> = Vec::new();
+        settings_card(ui, t, |ui| {
             for (jid, name) in &contacts {
                 // The mirror names people in the forms their
                 // picks were recorded in, the rows carry
@@ -468,18 +511,7 @@ impl App {
                     exception_edits.push(self.privacy_exception_toggled(&chosen, jid, checked));
                 }
             }
-        }
-        if let Some(value) = pick {
-            if value != current {
-                self.request_set_privacy(category, value, confirm_label);
-            }
-        }
-        if open_editor {
-            self.session.privacy_exceptions_open = Some(category.to_owned());
-        } else if close_editor && self.session.privacy_exceptions_open.as_deref() == Some(category)
-        {
-            self.session.privacy_exceptions_open = None;
-        }
+        });
         for next in exception_edits {
             self.set_privacy_exceptions(category, next);
         }
