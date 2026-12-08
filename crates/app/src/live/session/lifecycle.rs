@@ -100,8 +100,8 @@ impl crate::state::App {
 
     /// Starts the new-chat picker's username lookup (see
     /// `crate::live::actions::username_lookup`).
-    pub(crate) fn start_username_lookup(&mut self, username: String, with_key: bool) {
-        crate::live::actions::username_lookup::start_username_lookup(self, username, with_key);
+    pub(crate) fn start_username_lookup(&mut self, username: String) {
+        crate::live::actions::username_lookup::start_username_lookup(self, username);
     }
 
     pub(crate) fn send_backend(&mut self, cmd: BackendCommand) {

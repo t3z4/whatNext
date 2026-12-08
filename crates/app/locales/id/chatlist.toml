@@ -20,8 +20,6 @@
 "chats.checking_username" = "Memeriksa nama pengguna..."
 "chats.username_not_found" = "Tidak ada akun WhatsApp yang menggunakan {username}."
 "chats.username_key_required" = "{username} meminta kunci nama pengguna sebelum dapat ditemukan."
-"chats.username_key_hint" = "Kunci nama pengguna"
-"chats.username_key_try" = "Cari"
 "chats.add_contact" = "Tambah kontak"
 "chats.new_contact_title" = "Kontak baru"
 "chats.first_name" = "Nama depan"
