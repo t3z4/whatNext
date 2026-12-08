@@ -24,7 +24,7 @@ pub(crate) enum Screen {
 impl Screen {
     /// Every top-level screen, for the QA surface catalog and
     /// the dev protocol (RIF-271/RIF-273).
-    pub(crate) const ALL: [Self; 13] = [
+    pub(crate) const ALL: [Self; 14] = [
         Self::Chats,
         Self::Calls,
         Self::Channels,
@@ -35,6 +35,7 @@ impl Screen {
         Self::Locked,
         Self::Labels,
         Self::Updates,
+        Self::BugCenter,
         Self::Settings,
         Self::Connect,
         Self::Debug,
@@ -54,6 +55,7 @@ impl Screen {
             Self::Locked => "locked",
             Self::Labels => "labels",
             Self::Updates => "updates",
+            Self::BugCenter => "bug-center",
             Self::Settings => "settings",
             Self::Connect => "connect",
             Self::Debug => "debug",

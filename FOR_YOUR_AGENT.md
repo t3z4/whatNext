@@ -17,7 +17,7 @@ cargo run -p app -- --debug                     # banner, inspector, tracing to 
 `--surface <name>` opens a top-level screen or a dialog/panel
 surface at startup. Names: `chats`, `calls`, `channels`,
 `groups`, `communities`, `starred`, `archived`, `locked`,
-`labels`, `updates`, `settings`, `connect`, `debug`,
+`labels`, `updates`, `bug-center`, `settings`, `connect`, `debug`,
 `new-chat`, `new-contact`, `new-group`, `new-group-info`,
 `create-community`, `calls-picker`, `call-link-create`,
 `calls-join-link`, `profile`, `verify`, `catalog`, `help`,

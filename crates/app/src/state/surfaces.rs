@@ -102,6 +102,7 @@ pub(crate) const QA_SURFACES: &[&str] = &[
     "locked",
     "labels",
     "updates",
+    "bug-center",
     "settings",
     "connect",
     "debug",
