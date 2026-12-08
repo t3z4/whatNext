@@ -1057,7 +1057,7 @@ mod fingerprint_tests {
         // private outside state.rs, so the demo roster is
         // seeded directly: the fingerprint reads the roster
         // and the filter state, nothing else.
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.chatlist.chats = core::model::demo_chats();
@@ -1079,7 +1079,7 @@ mod fingerprint_tests {
     fn global_search_refresh_follows_in_place_changes() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.chatlist.chats = core::model::demo_chats();
@@ -1219,10 +1219,7 @@ mod meta_ai_row_tests {
             "no standalone AI chip text paints next to the name: {painted:?}"
         );
         let check = crate::icons::glyph(crate::icons::Icon::Check);
-        let with_badge = painted
-            .iter()
-            .filter(|text| text.contains(check))
-            .count();
+        let with_badge = painted.iter().filter(|text| text.contains(check)).count();
         let (mut plain_app, plain_ctx) = app_with_meta_ai(false);
         let without_badge = drive_chat_list(&mut plain_app, &plain_ctx)
             .iter()

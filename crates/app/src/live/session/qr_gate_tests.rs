@@ -15,7 +15,7 @@ use crate::state::{App, Args};
 pub(super) fn app() -> (App, egui::Context) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     // App::new may have attempted a real live start against
     // this machine's data dir; the gate tests own the state
     // from here.

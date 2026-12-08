@@ -120,7 +120,11 @@ fn paint_row_label(ui: &egui::Ui, rect: egui::Rect, x: f32, max_w: f32, label: &
 /// only inside a disabled scope, so a menu playing its exit
 /// animation (drawn disabled) can never be clicked through.
 fn menu_sense(ui: &egui::Ui) -> egui::Sense {
-    if ui.is_enabled() { egui::Sense::click() } else { egui::Sense::hover() }
+    if ui.is_enabled() {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    }
 }
 
 /// Paints one menu row's hover and pressed wash through the
@@ -445,7 +449,14 @@ fn menu_item_disc_row(
         egui::Color32::WHITE,
         rgb(t.bg_panel),
     );
-    paint_row_label(ui, rect, rect.left() + 38.0, (width - 38.0 - 16.0).max(0.0), label, t.text_primary);
+    paint_row_label(
+        ui,
+        rect,
+        rect.left() + 38.0,
+        (width - 38.0 - 16.0).max(0.0),
+        label,
+        t.text_primary,
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -562,7 +573,7 @@ pub fn menu_popup<R>(
 
 #[cfg(test)]
 mod tests {
-    use super::{MENU_MAX_W, MENU_MIN_W, MENU_WIDE_MAX_W, resolve_menu_width};
+    use super::{resolve_menu_width, MENU_MAX_W, MENU_MIN_W, MENU_WIDE_MAX_W};
 
     #[test]
     fn sizing_pass_claims_the_measured_content_width() {

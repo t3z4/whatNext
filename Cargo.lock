@@ -188,7 +188,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "app"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "backend",
  "base64 0.22.1",
@@ -541,7 +541,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "backend"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "camera",
  "core",
@@ -1002,7 +1002,7 @@ dependencies = [
 
 [[package]]
 name = "camera"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -1282,7 +1282,7 @@ checksum = "413d67b29ef1021b4d60f4aa1e925ca031751e213832b4b1d588fae623c05c60"
 
 [[package]]
 name = "core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -3833,7 +3833,7 @@ checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
 name = "macos-url"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
@@ -6665,14 +6665,14 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stickers"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "image",
 ]
 
 [[package]]
 name = "store"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "backend",
  "core",
@@ -7375,7 +7375,7 @@ dependencies = [
 
 [[package]]
 name = "ui-kit"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "core",
  "egui",

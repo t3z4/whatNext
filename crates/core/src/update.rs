@@ -83,9 +83,7 @@ impl Version {
             // while derived `Eq` compares the raw strings, so
             // `1.0.0-01` and `1.0.0-1` would compare equal without
             // being equal. A single `0` is a valid identifier.
-            if ids.iter().any(|id| {
-                is_numeric_id(id) && id.len() > 1 && id.starts_with('0')
-            }) {
+            if ids.iter().any(|id| is_numeric_id(id) && id.len() > 1 && id.starts_with('0')) {
                 return None;
             }
             ids
@@ -292,18 +290,31 @@ struct RawAsset {
     size: u64,
 }
 
+/// The Windows installer asset: the only Windows file a release
+/// publishes. It is an installer, not the app binary, so the
+/// updater launches it after verification instead of swapping it
+/// in place of the running executable.
+pub const WINDOWS_INSTALLER_ASSET: &str = "whatNext-Setup.exe";
+
+/// True when a release asset is an installer to launch after
+/// verification, rather than a binary to swap into place.
+#[must_use]
+pub fn is_installer_asset(name: &str) -> bool {
+    name == WINDOWS_INSTALLER_ASSET
+}
+
 /// The release asset file name for an OS and CPU architecture pair,
-/// exactly as the Release workflow publishes it. Windows binaries
-/// carry the `.exe` suffix; Linux and macOS binaries have none.
-/// Returns `None` for platforms with no published binary (for
-/// example macOS on Intel, which the project does not ship).
+/// exactly as the Release workflow publishes it. Windows ships
+/// only the per-user installer, and only for x86_64; Linux and
+/// macOS ship raw binaries. Returns `None` for platforms with no
+/// published download (for example macOS on Intel or Windows on
+/// ARM, which the project does not ship).
 #[must_use]
 pub(crate) fn asset_name_for(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
         ("linux", "x86_64") => Some("whatNext-linux-x86_64"),
         ("linux", "aarch64") => Some("whatNext-linux-arm64"),
-        ("windows", "x86_64") => Some("whatNext-windows-x86_64.exe"),
-        ("windows", "aarch64") => Some("whatNext-windows-arm64.exe"),
+        ("windows", "x86_64") => Some(WINDOWS_INSTALLER_ASSET),
         ("macos", "aarch64") => Some("whatNext-macos-arm64"),
         _ => None,
     }
@@ -341,11 +352,7 @@ pub fn verify_sums_signature(sums: &[u8], signature_text: &str) -> bool {
 /// [`verify_sums_signature`] against a caller-supplied key: the
 /// seam the fixture test uses to verify a real signature made
 /// with its own test keypair, without touching the release key.
-fn verify_sums_signature_with_key(
-    sums: &[u8],
-    signature_text: &str,
-    pubkey: &[u8; 32],
-) -> bool {
+fn verify_sums_signature_with_key(sums: &[u8], signature_text: &str, pubkey: &[u8; 32]) -> bool {
     use base64::Engine;
     // Whitespace is stripped before decoding: a
     // signature file wrapped at 76 columns (a `base64` call
@@ -356,8 +363,7 @@ fn verify_sums_signature_with_key(
     let Ok(sig) = base64::engine::general_purpose::STANDARD.decode(compact) else {
         return false;
     };
-    let key =
-        ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, *pubkey);
+    let key = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, *pubkey);
     key.verify(sums, &sig).is_ok()
 }
 
@@ -623,8 +629,7 @@ mod tests {
         "assets": [
             { "name": "whatNext-linux-x86_64", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-linux-x86_64", "size": 45952768 },
             { "name": "whatNext-linux-arm64", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-linux-arm64", "size": 44201088 },
-            { "name": "whatNext-windows-x86_64.exe", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-windows-x86_64.exe", "size": 39752704 },
-            { "name": "whatNext-windows-arm64.exe", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-windows-arm64.exe", "size": 34813440 },
+            { "name": "whatNext-Setup.exe", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-Setup.exe", "size": 39752704 },
             { "name": "whatNext-macos-arm64", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-macos-arm64", "size": 36900272 },
             { "name": "whatnext_0.2.0_amd64.deb", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatnext_0.2.0_amd64.deb", "size": 21000000 },
             { "name": "whatNext-linux-x86_64.rpm", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-linux-x86_64.rpm", "size": 21000001 },
@@ -784,8 +789,8 @@ mod tests {
         assert_eq!(rel.tag, "v0.2.0");
         assert_eq!(rel.version, Version::parse("0.2.0").unwrap());
         assert!(rel.notes.contains("One-click updates"));
-        // Exact names per platform, Windows with .exe, and never a
-        // package file where a raw binary is wanted.
+        // Exact names per platform, the Windows installer, and
+        // never a package file where a raw binary is wanted.
         assert_eq!(
             rel.asset_for("linux", "x86_64").map(|a| a.name.as_str()),
             Some("whatNext-linux-x86_64")
@@ -796,12 +801,13 @@ mod tests {
         );
         assert_eq!(
             rel.asset_for("windows", "x86_64").map(|a| a.name.as_str()),
-            Some("whatNext-windows-x86_64.exe")
+            Some("whatNext-Setup.exe")
         );
-        assert_eq!(
-            rel.asset_for("windows", "aarch64").map(|a| a.name.as_str()),
-            Some("whatNext-windows-arm64.exe")
-        );
+        // No Windows ARM build is published, so there is no asset
+        // to offer there, and the x86_64 asset is the installer.
+        assert!(rel.asset_for("windows", "aarch64").is_none());
+        assert!(is_installer_asset("whatNext-Setup.exe"));
+        assert!(!is_installer_asset("whatNext-linux-x86_64"));
         assert_eq!(
             rel.asset_for("macos", "aarch64").map(|a| a.name.as_str()),
             Some("whatNext-macos-arm64")
@@ -863,8 +869,8 @@ mod tests {
         // the release path uses, with the test key standing in
         // for the embedded release key.
         const TEST_PUBKEY: [u8; 32] = [
-            44, 87, 136, 251, 215, 53, 177, 232, 169, 55, 172, 0, 244, 5, 150, 1, 69, 173, 19,
-            30, 95, 191, 216, 86, 107, 129, 194, 136, 216, 98, 53, 68,
+            44, 87, 136, 251, 215, 53, 177, 232, 169, 55, 172, 0, 244, 5, 150, 1, 69, 173, 19, 30,
+            95, 191, 216, 86, 107, 129, 194, 136, 216, 98, 53, 68,
         ];
         const SUMS: &[u8] =
             b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  whatNext-linux-x86_64\n";
@@ -895,14 +901,14 @@ mod tests {
         assert!(!verify_sha256(b"abd", ABC_HASH));
         let sums = format!(
             "{ABC_HASH}  whatNext-linux-x86_64\n\
-             e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *whatNext-windows-x86_64.exe\n\
+             e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *whatNext-Setup.exe\n\
              garbage line\n"
         );
         let parsed = parse_sha256sums(&sums);
         assert_eq!(parsed.len(), 2);
         assert_eq!(expected_hash(&parsed, "whatNext-linux-x86_64"), Some(ABC_HASH));
         assert_eq!(
-            expected_hash(&parsed, "whatNext-windows-x86_64.exe"),
+            expected_hash(&parsed, "whatNext-Setup.exe"),
             Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
         );
         assert!(expected_hash(&parsed, "whatNext-macos-arm64").is_none());
@@ -924,9 +930,7 @@ mod tests {
             InstallKind::SystemPackage
         );
         assert_eq!(
-            classify_install_path(Path::new(
-                "/Applications/whatNext.app/Contents/MacOS/whatNext"
-            )),
+            classify_install_path(Path::new("/Applications/whatNext.app/Contents/MacOS/whatNext")),
             InstallKind::SystemPackage
         );
         assert_eq!(
@@ -934,10 +938,7 @@ mod tests {
             InstallKind::SystemPackage
         );
         // User space: portable copies and AppImages keep one-click.
-        assert_eq!(
-            classify_install_path(Path::new("/home/user/whatNext")),
-            InstallKind::Portable
-        );
+        assert_eq!(classify_install_path(Path::new("/home/user/whatNext")), InstallKind::Portable);
         assert_eq!(
             classify_install_path(Path::new("/home/user/.local/bin/whatNext")),
             InstallKind::Portable

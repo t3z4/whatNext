@@ -430,6 +430,8 @@
 "profile.add_member_tag" = "Add member tag"
 "profile.search_members" = "Search members"
 "profile.mute_notifications" = "Mute notifications"
+"profile.notification_settings" = "Notification settings"
+"profile.notifications_body" = "When notifications are muted, new messages in this group arrive without an alert."
 "profile.see_all_more" = "See all ({count} more)"
 "profile.and_more" = "… and {count} more"
 

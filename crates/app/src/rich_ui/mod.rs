@@ -774,8 +774,7 @@ impl App {
     /// centered dialog.
     fn draw_location_dialog(&mut self, ctx: &egui::Context) {
         let open = self.conversation.composer.location_draft.is_some();
-        let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open)
-        else {
+        let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open) else {
             return;
         };
         let t = self.shell.tokens;
@@ -898,8 +897,7 @@ impl App {
                     // the error when it sent one).
                     if capture.error.is_none() {
                         capture.ready = false;
-                        capture.error =
-                            Some(crate::i18n::t("attach.camera_failed"));
+                        capture.error = Some(crate::i18n::t("attach.camera_failed"));
                     }
                     break;
                 }
@@ -1006,11 +1004,9 @@ impl App {
     /// to put on a card and is not listed, and an empty roster
     /// says so instead of showing a dead list.
     fn draw_contact_picker(&mut self, ctx: &egui::Context) {
-        let Some(p) = crate::anim::popup_phase(
-            ctx,
-            "contact_picker",
-            self.panels.contact_picker_open,
-        ) else {
+        let Some(p) =
+            crate::anim::popup_phase(ctx, "contact_picker", self.panels.contact_picker_open)
+        else {
             return;
         };
         let exiting = !self.panels.contact_picker_open;
@@ -1118,11 +1114,8 @@ impl App {
             ))
             .observe(self.shell.ui_confirm.as_ref())
         });
-        let Some(p) = crate::anim::modal_phase(
-            ctx,
-            "ui_confirm",
-            self.shell.ui_confirm.is_some(),
-        ) else {
+        let Some(p) = crate::anim::modal_phase(ctx, "ui_confirm", self.shell.ui_confirm.is_some())
+        else {
             return;
         };
         let exiting = self.shell.ui_confirm.is_none();
@@ -1210,7 +1203,7 @@ impl App {
                 String::new(),
                 crate::i18n::t("event.cancel_confirm"),
             ),
-            _ => channel_confirm::pre_confirm_text(&confirm).unwrap(),
+            _ => channel_confirm::pre_confirm_text(&confirm).unwrap_or_default(),
         };
         // Initial-focus bookkeeping, decided by the guard
         // observed before the phase return above: the safe
@@ -1223,10 +1216,7 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             decision = Some(false);
         }
-        if !exiting
-            && focus_frame.enter_allowed
-            && ctx.input(|i| i.key_pressed(egui::Key::Enter))
-        {
+        if !exiting && focus_frame.enter_allowed && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
             decision = Some(true);
         }
         egui::Area::new(egui::Id::unique("ui_confirm_dim"))
@@ -1446,7 +1436,6 @@ impl App {
         crate::widgets::dialog_frame(self.shell.tokens)
     }
 }
-
 
 impl App {
     /// Forwards one message into another chat. Live mode relays
