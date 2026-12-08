@@ -7,12 +7,21 @@
 //! (the open chat's working copy replaces its stored messages),
 //! draws the panel, and opens a chat when a row is clicked,
 //! asking the stream to scroll to and highlight that message.
+//!
+//! Anatomy (RIF-215): back chevron and title only in the
+//! header, no kebab (its only row duplicated the chevron);
+//! the shared search pill; rows on the chat list's own
+//! geometry, title at the chat row's title size, a plain
+//! second line (kind word and time for media, the snippet
+//! otherwise, never a custom chip pill), and the star
+//! marker at the right inset where a chat row keeps its
+//! badges.
 
 use crate::state::{App, Screen};
 use crate::theme::{rgb, SP_2};
 use core::filter::ChatFilter;
 use core::model::{Chat, Message, MessageKind, PreviewMedia};
-use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, Sense, Vec2};
+use eframe::egui::{self, FontId, Margin, Pos2, Sense};
 
 /// The text in a starred row's second line for messages that do
 /// not get a kind chip: the body text (an image caption counts
@@ -44,10 +53,11 @@ pub(crate) fn snippet(msg: &Message) -> String {
     }
 }
 
-/// The kind chip's label for a starred row, or `None` when the
-/// row shows the text snippet instead. Media kinds get a chip
-/// carrying the shared `PreviewMedia` wording; the voice label
-/// drops its duration so the chip stays compact ("Photo 6:03
+/// The kind word for a starred row's second line, or `None`
+/// when the row shows the text snippet instead. Media kinds
+/// carry the shared `PreviewMedia` wording as plain text;
+/// the voice label drops its duration so the line stays
+/// compact ("Photo 6:03
 /// PM", not "Voice message · 0:42 6:03 PM").
 fn chip_label(msg: &Message) -> Option<&'static str> {
     match PreviewMedia::of(&msg.kind) {
@@ -423,15 +433,12 @@ impl App {
                     .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
             .show(root, |ui| {
-                // Header: the shared panel treatment, the
-                // destination title at semibold 22 and the
-                // panel kebab. The back chevron stays: Starred
-                // is a sub-page off the chat list (in portrait
-                // it is a full-screen page with no bottom bar),
-                // so its return door is real, and the kebab
-                // carries that same door, the duplication the
-                // other panels' kebabs use for their primary
-                // action.
+                // Header: back chevron and the destination
+                // title only. Starred is a sub-page off the
+                // chat list (in portrait it is a full-screen
+                // page with no bottom bar), so its return
+                // door is the chevron; a kebab whose only
+                // row repeats that door is not drawn.
                 ui.horizontal(|ui| {
                     if crate::widgets::icon_button(
                         ui,
@@ -446,35 +453,6 @@ impl App {
                         back = true;
                     }
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.starred"));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let kebab = crate::widgets::panel_kebab(
-                            ui,
-                            t,
-                            &crate::i18n::t("conversation.more_options"),
-                        );
-                        egui::Popup::menu(&kebab)
-                            .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-                            .width(220.0)
-                            .show(|ui| {
-                                if crate::widgets::menu_item_icon(
-                                    ui,
-                                    t,
-                                    Some(crate::icons::Icon::ChevronLeft),
-                                    &crate::i18n::t("common.back"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    back = true;
-                                    ui.close();
-                                }
-                            });
-                        crate::anim::stock_popup_enter(
-                            ui.ctx(),
-                            egui::Popup::default_response_id(&kebab),
-                            kebab.rect.center(),
-                        );
-                    });
                 });
                 ui.add_space(SP_2);
                 // Search pill, the shared list-panel component.
@@ -575,64 +553,39 @@ impl App {
                             let title_text = core::bidi::display(&crate::widgets::ellipsize(
                                 ui,
                                 title,
-                                crate::theme::medium(15.0),
+                                crate::theme::medium(crate::tokens::chatlist::TITLE_SIZE),
                                 title_budget,
                             ));
                             painter.text(
                                 Pos2::new(text_left, rect.top() + crate::chat_list::TITLE_DY),
                                 egui::Align2::LEFT_CENTER,
                                 title_text,
-                                crate::theme::medium(15.0),
+                                crate::theme::medium(crate::tokens::chatlist::TITLE_SIZE),
                                 rgb(t.text_primary),
                             );
-                            // Second line: a kind chip for media, the
-                            // text snippet for plain text, and the star
+                            // Second line: the kind word and time for
+                            // media, the text snippet otherwise, and the star
                             // marker at the right inset.
                             let line2_y = rect.top() + crate::chat_list::SNIPPET_DY;
                             let budget = (rect.right() - 28.0 - text_left).max(0.0);
-                            if let Some(kind) = chip_label(msg) {
-                                let chip_text = format!("{kind} {}", twelve_hour(&msg.time));
-                                let chip_font = FontId::proportional(12.0);
-                                let chip_w = ui.ctx().fonts_mut(|f| {
-                                    f.layout_no_wrap(
-                                        chip_text.clone(),
-                                        chip_font.clone(),
-                                        rgb(t.text_secondary),
-                                    )
-                                    .size()
-                                    .x
-                                }) + 16.0;
-                                let chip_rect = egui::Rect::from_min_size(
-                                    Pos2::new(text_left, line2_y - 9.0),
-                                    Vec2::new(chip_w.min(budget), 19.0),
-                                );
-                                painter.rect_filled(
-                                    chip_rect,
-                                    CornerRadius::same((chip_rect.height() / 2.0).round() as u8),
-                                    rgb(t.bg_panel_alt),
-                                );
-                                painter.text(
-                                    chip_rect.center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    chip_text,
-                                    chip_font,
-                                    rgb(t.text_secondary),
-                                );
+                            let line = if let Some(kind) = chip_label(msg) {
+                                format!("{kind} {}", twelve_hour(&msg.time))
                             } else {
-                                let line = core::bidi::display(&crate::widgets::ellipsize(
-                                    ui,
-                                    &snippet(msg),
-                                    FontId::proportional(12.0),
-                                    budget,
-                                ));
-                                painter.text(
-                                    Pos2::new(text_left, line2_y),
-                                    egui::Align2::LEFT_CENTER,
-                                    line,
-                                    FontId::proportional(12.0),
-                                    rgb(t.text_secondary),
-                                );
-                            }
+                                snippet(msg)
+                            };
+                            let line = core::bidi::display(&crate::widgets::ellipsize(
+                                ui,
+                                &line,
+                                FontId::proportional(12.0),
+                                budget,
+                            ));
+                            painter.text(
+                                Pos2::new(text_left, line2_y),
+                                egui::Align2::LEFT_CENTER,
+                                line,
+                                FontId::proportional(12.0),
+                                rgb(t.text_secondary),
+                            );
                             crate::icons::draw(
                                 painter,
                                 crate::icons::Icon::Star,
