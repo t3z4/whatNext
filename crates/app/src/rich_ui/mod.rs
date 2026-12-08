@@ -1210,7 +1210,7 @@ impl App {
                 String::new(),
                 crate::i18n::t("event.cancel_confirm"),
             ),
-            _ => channel_confirm::pre_confirm_text(&confirm).unwrap(),
+            _ => channel_confirm::pre_confirm_text(&confirm).unwrap_or_default(),
         };
         // Initial-focus bookkeeping, decided by the guard
         // observed before the phase return above: the safe

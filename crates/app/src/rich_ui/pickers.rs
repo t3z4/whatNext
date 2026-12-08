@@ -621,7 +621,7 @@ impl App {
                 // surface. The toggle's state rides in the
                 // context's temp data, the same place the
                 // forward picker keeps its snapshot.
-                let manage_id = egui::Id::new("sticker_manage_packs_open");
+                let manage_id = egui::Id::unique("sticker_manage_packs_open");
                 let manage_open = ui.ctx().data(|d| d.get_temp::<bool>(manage_id).unwrap_or(false));
                 if crate::widgets::button(
                     ui,

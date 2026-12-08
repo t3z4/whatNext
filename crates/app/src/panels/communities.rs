@@ -721,7 +721,7 @@ pub fn community_home(
                     .fill(rgb(t.bg_panel))
                     .inner_margin(egui::Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 10)),
             )
-            .show_inside(ui, |ui| {
+            .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
                     if crate::widgets::button(
                         ui,

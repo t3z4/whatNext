@@ -47,6 +47,7 @@
 "about_page.status_available_generic" = "Versi baru tersedia."
 "about_page.status_downloading" = "Mengunduh pembaruan..."
 "about_page.status_ready" = "Pembaruan terpasang. Mulai ulang whatNext untuk menyelesaikan."
+"about_page.status_ready_installer" = "Penginstal sudah diunduh dan terverifikasi. Jalankan untuk menyelesaikan pembaruan."
 "about_page.version_check" = "Pemeriksaan versi"
 "about_page.check_updates" = "Periksa pembaruan"
 "about_page.auto_check" = "Pemeriksaan otomatis"
@@ -57,6 +58,7 @@
 "about_page.update_now" = "Perbarui sekarang"
 "about_page.finish" = "Selesai"
 "about_page.restart_now" = "Mulai ulang sekarang"
+"about_page.install_now" = "Pasang sekarang"
 
 # ---- update dialog (the rail update button's popup) ----
 "about_page.dialog_title_checking" = "Memeriksa pembaruan"
@@ -73,6 +75,7 @@
 "about_page.dialog_later" = "Nanti saja"
 "about_page.dialog_retry" = "Coba lagi"
 "about_page.dialog_ready_body" = "Versi {version} sudah terpasang. Mulai ulang whatNext untuk memakainya."
+"about_page.dialog_ready_body_installer" = "Penginstal versi {version} sudah diunduh dan terverifikasi. Jalankan untuk menyelesaikan pembaruan; whatNext akan tertutup selama pemasangan."
 "about_page.app" = "Aplikasi"
 "about_page.live_mode" = "Mode langsung"
 "about_page.live_mode_test" = "Mode langsung (mode uji)"
@@ -125,6 +128,7 @@
 "about_page.failure_updates_folder" = "whatNext tidak dapat membuat folder pembaruannya, jadi tidak ada yang diubah."
 "about_page.failure_swap_failed" = "Versi baru tidak dapat dipasang. Versi Anda saat ini tidak berubah."
 "about_page.failure_restart_failed" = "Pembaruan terpasang, tetapi salinan baru tidak dapat dimulai. Silakan buka kembali whatNext sendiri."
+"about_page.failure_installer_launch_failed" = "Penginstal tidak dapat dimulai, jadi tidak ada yang terpasang. whatNext masih berjalan; silakan coba Pasang sekarang lagi."
 
 # ---- settings: appearance ----
 "appearance.theme" = "Tema"
