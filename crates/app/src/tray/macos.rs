@@ -240,7 +240,7 @@ impl TrayBackend for MacTray {
                 // A failed title update is cosmetic and
                 // must never take the frame step down with
                 // it.
-                let _ = icon.set_title(title.as_deref());
+                icon.set_title(title.as_deref());
                 self.last_title = Some(title);
             }
             if self.last_tooltip.as_deref() != Some(tooltip.as_str()) {

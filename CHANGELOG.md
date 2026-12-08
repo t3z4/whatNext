@@ -31,6 +31,7 @@ versioning.
 
 ### Fixed
 
+- macOS clippy leg: the tray title update no longer binds its unit value
 - A new event opens on the next whole local hour in half-hour and quarter-hour time zones too, instead of at :30 or :45 from rounding on the UTC grid
 
 - Main CI platform legs: date, call-disc, and stranded-file tests no longer assume UTC, a Windows video disc, or forward-slash paths; Linux-only desktop-install and passkey code no longer reddens Windows and macOS clippy; a stored language choice no longer flips the active locale mid-session
