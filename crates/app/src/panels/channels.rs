@@ -702,7 +702,7 @@ impl App {
     /// the answer lands (the timeout fallback covers a
     /// backend that never answers); in demo mode there is
     /// nothing to load.
-    fn open_channel_find_page(&mut self) {
+    pub(crate) fn open_channel_find_page(&mut self) {
         self.panels.channel_find_page_open = true;
         self.panels.channel_find_opened_at = Some(std::time::Instant::now());
         if self.session.live_mode {
