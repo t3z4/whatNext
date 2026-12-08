@@ -447,6 +447,25 @@ fn comment_parent_linkage_round_trips() {
 }
 
 #[test]
+fn views_count_round_trips() {
+    let store = Store::open_in_memory().unwrap();
+    let chat = &scripted_chats()[0];
+    store.upsert_chat(chat).unwrap();
+    let mut post = LiveMessage::text("v1", chat.jid.clone(), None, "post", 100, false);
+    post.views_count = Some(128);
+    store.upsert_message(&post, 0).unwrap();
+    let plain = LiveMessage::text("v2", chat.jid.clone(), None, "post", 200, false);
+    store.upsert_message(&plain, 0).unwrap();
+    // A rewrite stating no counter must not erase the archived one.
+    let rewrite = LiveMessage::text("v1", chat.jid.clone(), None, "post", 100, false);
+    store.upsert_message(&rewrite, 0).unwrap();
+    let msgs: Vec<LiveMessage> =
+        store.messages(&chat.jid).unwrap().into_iter().map(|(m, _)| m).collect();
+    assert_eq!(msgs.iter().find(|m| m.id == "v1").unwrap().views_count, Some(128));
+    assert_eq!(msgs.iter().find(|m| m.id == "v2").unwrap().views_count, None);
+}
+
+#[test]
 fn rekey_message_migrates_the_pending_row_to_the_assigned_id() {
     let store = Store::open_in_memory().unwrap();
     let chat = &scripted_chats()[0];
