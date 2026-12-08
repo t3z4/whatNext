@@ -264,7 +264,7 @@ pub(super) fn status_privacy_writes(
     cmd_rx
         .try_iter()
         .filter_map(|cmd| match cmd {
-            BackendCommand::SetStatusPrivacy { mode, jids } => Some((mode, jids)),
+            BackendCommand::SetStatusPrivacy { mode, jids, .. } => Some((mode, jids)),
             _ => None,
         })
         .collect()

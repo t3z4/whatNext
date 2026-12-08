@@ -8,6 +8,8 @@ versioning.
 
 ### Added
 
+- Status privacy gains the Facebook and Instagram cross-post switches, writing the account record's share flags
+
 - Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs
 - Bug center in the sidebar: error notices and the pending crash
   report are collected in one list, with copy and GitHub report

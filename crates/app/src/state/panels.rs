@@ -440,6 +440,12 @@ pub(crate) struct UpdatesState {
     /// carry: the exceptions for `except`, the share list for
     /// `share_with`, the included people for `close_friends`.
     pub(crate) status_privacy_list: Vec<String>,
+    /// Cross-post my status to Facebook / Instagram: the
+    /// synced record's share flags, adopted with the audience
+    /// and edited on the Status privacy page. Both default
+    /// off, the record's unset state.
+    pub(crate) status_share_fb: bool,
+    pub(crate) status_share_ig: bool,
     /// The Status privacy page is open inside the Status
     /// panel (from the header kebab's Status privacy item):
     /// it replaces the feed until backed out of, the panel's
