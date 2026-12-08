@@ -23,7 +23,11 @@ use state::{StagedKind, StagedMedia};
 /// stage screen opens on exactly this index, whatever kind
 /// the file is.
 pub(crate) fn first_staged_item(staged: &[StagedMedia], base: usize) -> Option<usize> {
-    if base < staged.len() { Some(base) } else { None }
+    if base < staged.len() {
+        Some(base)
+    } else {
+        None
+    }
 }
 
 /// A byte count the way the document preview's meta line
@@ -57,7 +61,6 @@ fn fit_text(painter: &egui::Painter, text: &str, font: egui::FontId, max_w: f32)
     format!("{out}…")
 }
 
-
 /// The texture the stage paints for the selected file: a
 /// photo decodes at stage size (the 160 px strip thumbnail
 /// would smear across the screen), cached by path in the
@@ -70,45 +73,38 @@ fn stage_texture(
     path: &std::path::Path,
     thumb: Option<(egui::TextureId, Vec2)>,
 ) -> Option<(egui::TextureId, Vec2)> {
-// A photo stages at stage size from a real decode
-// (the 160 px strip thumbnail would smear across the
-// screen), cached by path in the context so switching
-// tiles back and forth decodes once per file. A video
-// keeps its thumbnail; a failed decode falls back to
-// the thumbnail too, never to a placeholder.
-if kind == StagedKind::Photo {
-    let key = egui::Id::unique("stage_photo_texture");
-    let cached = ui.ctx().data(|d| {
-        d.get_temp::<(std::path::PathBuf, egui::TextureHandle)>(key)
-    });
-    match cached {
-        Some((cached_path, tex)) if cached_path == *path => {
-            Some((tex.id(), tex.size_vec2()))
+    // A photo stages at stage size from a real decode
+    // (the 160 px strip thumbnail would smear across the
+    // screen), cached by path in the context so switching
+    // tiles back and forth decodes once per file. A video
+    // keeps its thumbnail; a failed decode falls back to
+    // the thumbnail too, never to a placeholder.
+    if kind == StagedKind::Photo {
+        let key = egui::Id::unique("stage_photo_texture");
+        let cached =
+            ui.ctx().data(|d| d.get_temp::<(std::path::PathBuf, egui::TextureHandle)>(key));
+        match cached {
+            Some((cached_path, tex)) if cached_path == *path => Some((tex.id(), tex.size_vec2())),
+            _ => image::ImageReader::open(path)
+                .ok()
+                .and_then(|r| r.with_guessed_format().ok())
+                .and_then(|r| r.decode().ok())
+                .map(|img| {
+                    let preview = img.thumbnail(1400, 1400);
+                    let rgba = preview.to_rgba8();
+                    let size = [rgba.width() as usize, rgba.height() as usize];
+                    let color = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                    let tex =
+                        ui.ctx().load_texture("stage_photo", color, egui::TextureOptions::LINEAR);
+                    let out = (tex.id(), tex.size_vec2());
+                    ui.ctx().data_mut(|d| d.insert_temp(key, (path.to_path_buf(), tex)));
+                    out
+                })
+                .or(thumb),
         }
-        _ => image::ImageReader::open(path)
-            .ok()
-            .and_then(|r| r.with_guessed_format().ok())
-            .and_then(|r| r.decode().ok())
-            .map(|img| {
-                let preview = img.thumbnail(1400, 1400);
-                let rgba = preview.to_rgba8();
-                let size = [rgba.width() as usize, rgba.height() as usize];
-                let color =
-                    egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-                let tex = ui.ctx().load_texture(
-                    "stage_photo",
-                    color,
-                    egui::TextureOptions::LINEAR,
-                );
-                let out = (tex.id(), tex.size_vec2());
-                ui.ctx().data_mut(|d| d.insert_temp(key, (path.to_path_buf(), tex)));
-                out
-            })
-            .or(thumb)
-    }
-} else {
-    thumb
-};
+    } else {
+        thumb
+    };
 }
 
 impl App {
@@ -437,12 +433,7 @@ impl App {
             rgb(t.bg_chat),
         );
         if add_resp.clicked() {
-            add_more = self
-                .conversation
-                .composer
-                .staged
-                .get(selected)
-                .map(|item| item.kind);
+            add_more = self.conversation.composer.staged.get(selected).map(|item| item.kind);
         }
         if let Some(i) = select {
             self.conversation.composer.doc_preview = Some(i);
@@ -477,8 +468,8 @@ impl App {
         // View once rides the caption row for a single photo
         // or video, the native seat; an album or a document
         // has no view-once form and shows no toggle.
-        let view_once = len == 1
-            && self.conversation.composer.staged[0].kind != StagedKind::Document;
+        let view_once =
+            len == 1 && self.conversation.composer.staged[0].kind != StagedKind::Document;
         let pill_w = if view_once { row_w - 112.0 } else { row_w - 60.0 };
         let pill = egui::Rect::from_min_size(
             egui::pos2(row_x, panel.bottom() - 76.0),

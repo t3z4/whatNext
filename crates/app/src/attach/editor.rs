@@ -62,11 +62,7 @@ fn editor_preview_size(tex: Vec2, avail: Vec2) -> Vec2 {
 
 /// The editor's current restorable state.
 fn editor_snapshot(editor: &state::PhotoEditor) -> state::EditorSnapshot {
-    state::EditorSnapshot {
-        crop: editor.crop,
-        aspect: editor.aspect,
-        rotations: editor.rotations,
-    }
+    state::EditorSnapshot { crop: editor.crop, aspect: editor.aspect, rotations: editor.rotations }
 }
 
 /// Records the pre-edit state on the undo stack and
@@ -109,123 +105,110 @@ fn editor_toolbar(
 ) -> (bool, bool, bool, bool, bool) {
     let (mut cancel, mut apply, mut rotate, mut undo, mut redo) =
         (false, false, false, false, false);
-ui.horizontal(|ui| {
-    if crate::widgets::icon_button(
-        ui,
-        t,
-        crate::icons::Icon::X,
-        26.0,
-        &crate::i18n::t("common.close"),
-        None,
-    )
-    .clicked()
-    {
-        cancel = true;
-    }
-    crate::widgets::dialog_title(ui, &crate::i18n::t("editor.title"));
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        if crate::widgets::button(
+    ui.horizontal(|ui| {
+        if crate::widgets::icon_button(
             ui,
             t,
-            &crate::i18n::t("editor.apply"),
-            crate::widgets::Btn::Primary,
-        )
-        .clicked()
-        {
-            apply = true;
-        }
-        if crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("common.cancel"),
-            crate::widgets::Btn::Quiet,
+            crate::icons::Icon::X,
+            26.0,
+            &crate::i18n::t("common.close"),
+            None,
         )
         .clicked()
         {
             cancel = true;
         }
-        if crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("editor.rotate"),
-            crate::widgets::Btn::Secondary,
-        )
-        .clicked()
-        {
-            rotate = true;
-        }
-        if crate::widgets::button_enabled(
-            ui,
-            t,
-            &crate::i18n::t("editor.redo"),
-            crate::widgets::Btn::Quiet,
-            can_redo,
-        )
-        .clicked()
-        {
-            redo = true;
-        }
-        if crate::widgets::button_enabled(
-            ui,
-            t,
-            &crate::i18n::t("editor.undo"),
-            crate::widgets::Btn::Quiet,
-            can_undo,
-        )
-        .clicked()
-        {
-            undo = true;
-        }
+        crate::widgets::dialog_title(ui, &crate::i18n::t("editor.title"));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("editor.apply"),
+                crate::widgets::Btn::Primary,
+            )
+            .clicked()
+            {
+                apply = true;
+            }
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("common.cancel"),
+                crate::widgets::Btn::Quiet,
+            )
+            .clicked()
+            {
+                cancel = true;
+            }
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("editor.rotate"),
+                crate::widgets::Btn::Secondary,
+            )
+            .clicked()
+            {
+                rotate = true;
+            }
+            if crate::widgets::button_enabled(
+                ui,
+                t,
+                &crate::i18n::t("editor.redo"),
+                crate::widgets::Btn::Quiet,
+                can_redo,
+            )
+            .clicked()
+            {
+                redo = true;
+            }
+            if crate::widgets::button_enabled(
+                ui,
+                t,
+                &crate::i18n::t("editor.undo"),
+                crate::widgets::Btn::Quiet,
+                can_undo,
+            )
+            .clicked()
+            {
+                undo = true;
+            }
+        });
     });
-});
     (cancel, apply, rotate, undo, redo)
 }
 
 /// The aspect presets as chips under the toolbar: picking
 /// one records an undo snapshot, then reframes the crop.
 fn editor_aspect_row(app: &mut App, ui: &mut egui::Ui, t: Tokens) {
-// Aspect presets as chips under the
-// toolbar.
-ui.horizontal(|ui| {
-    let aspects = [
-        (crate::i18n::t("editor.aspect_free"), state::CropAspect::Free),
-        (
-            crate::i18n::t("editor.aspect_original"),
-            state::CropAspect::Original,
-        ),
-        ("1:1".to_owned(), state::CropAspect::Square),
-        ("4:3".to_owned(), state::CropAspect::FourThree),
-        ("3:4".to_owned(), state::CropAspect::ThreeFour),
-        ("16:9".to_owned(), state::CropAspect::SixteenNine),
-        ("9:16".to_owned(), state::CropAspect::NineSixteen),
-    ];
-    let current = self
-        .conversation
-        .photo_editor
-        .as_ref()
-        .map(|e| e.aspect)
-        .unwrap_or_default();
-    for (label, aspect) in aspects {
-        if crate::widgets::chip(ui, &label, current == aspect, t).clicked()
-            && current != aspect
-        {
-            if let Some(editor) = &mut app.conversation.photo_editor {
-                push_editor_undo(editor);
-                editor.aspect = aspect;
-                if let Some(ratio) = aspect.ratio(
-                    editor.image.width() as f32
-                        / editor.image.height().max(1) as f32,
-                ) {
-                    editor.crop = reframed_crop(
-                        editor.image.width(),
-                        editor.image.height(),
-                        ratio,
-                    );
+    // Aspect presets as chips under the
+    // toolbar.
+    ui.horizontal(|ui| {
+        let aspects = [
+            (crate::i18n::t("editor.aspect_free"), state::CropAspect::Free),
+            (crate::i18n::t("editor.aspect_original"), state::CropAspect::Original),
+            ("1:1".to_owned(), state::CropAspect::Square),
+            ("4:3".to_owned(), state::CropAspect::FourThree),
+            ("3:4".to_owned(), state::CropAspect::ThreeFour),
+            ("16:9".to_owned(), state::CropAspect::SixteenNine),
+            ("9:16".to_owned(), state::CropAspect::NineSixteen),
+        ];
+        let current = self.conversation.photo_editor.as_ref().map(|e| e.aspect).unwrap_or_default();
+        for (label, aspect) in aspects {
+            if crate::widgets::chip(ui, &label, current == aspect, t).clicked() && current != aspect
+            {
+                if let Some(editor) = &mut app.conversation.photo_editor {
+                    push_editor_undo(editor);
+                    editor.aspect = aspect;
+                    if let Some(ratio) = aspect
+                        .ratio(editor.image.width() as f32 / editor.image.height().max(1) as f32)
+                    {
+                        editor.crop =
+                            reframed_crop(editor.image.width(), editor.image.height(), ratio);
+                    }
                 }
             }
         }
-    }
-});
+    });
 }
 
 impl App {
