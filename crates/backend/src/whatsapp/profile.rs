@@ -49,15 +49,25 @@ pub(super) async fn fetch_own_profile(client: &Client) -> OwnProfile {
     // know it yet; the profile still reads back.
     let jid = client.pn().map(|jid| jid.to_non_ad().to_string()).unwrap_or_default();
     let lid = client.lid().map(|lid| lid.to_non_ad().to_string()).unwrap_or_default();
-    let (about, photo) = match client.pn() {
+    let (about, photo, username) = match client.pn() {
         Some(jid) => {
             let about = fetch_about(client, &jid).await;
             let photo = fetch_own_picture(client, &jid).await;
-            (about, photo)
+            // The reserved username rides the user-info query
+            // against the account's own address, the same
+            // query that answers a contact's public identity.
+            // It degrades on its own like the other parts: no
+            // answer reads as no username, never a failure.
+            let username = fetch_contact_info(client, &jid.to_non_ad().to_string())
+                .await
+                .ok()
+                .flatten()
+                .and_then(|info| info.username);
+            (about, photo, username)
         }
-        None => (String::new(), None),
+        None => (String::new(), None, None),
     };
-    OwnProfile { name, jid, lid, about, photo }
+    OwnProfile { name, jid, lid, about, photo, username }
 }
 
 /// One identity's About (its text status), read with a USync

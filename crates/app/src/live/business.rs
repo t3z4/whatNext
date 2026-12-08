@@ -441,17 +441,16 @@ impl crate::state::App {
     }
 
     /// Submits the label editor: validates, applies at once
-    /// with a snapshot, and sends the save. The editor stays
-    /// open until the sync echo settles it or the failure
-    /// lands inline.
+    /// with a snapshot, and sends the save.
     pub(crate) fn submit_label_editor(&mut self) {
         let (draft_name, draft_id, color) = match &self.panels.business.label_editor {
             Some(form) => (form.name.clone(), form.id.clone(), form.color),
             None => return,
         };
         let name = draft_name.trim().to_owned();
-        if name.is_empty() {
-            self.panels.business.label_editor_error = Some(crate::i18n::t("labels.name_required"));
+        let labels = &self.panels.business.labels;
+        if let Some(key) = crate::labels::label_name_error(labels, draft_id.as_deref(), &name) {
+            self.panels.business.label_editor_error = Some(crate::i18n::t(key));
             self.panels.business.label_editor_error_reportable = false;
             return;
         }
