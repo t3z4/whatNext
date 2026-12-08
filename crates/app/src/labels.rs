@@ -264,13 +264,7 @@ impl App {
                 });
                 ui.add_space(SP_2_5);
                 if labels.is_empty() && self.panels.business.label_editor.is_none() {
-                    crate::widgets::empty_state_composed(
-                        ui,
-                        t,
-                        crate::icons::Icon::Label,
-                        &crate::i18n::t("labels.empty"),
-                        &crate::i18n::t("labels.empty_caption"),
-                    );
+                    crate::empty_states::labels_empty(ui, t);
                 }
                 if !labels.is_empty() || self.panels.business.label_editor.is_some() {
                     crate::widgets::show_scroll_area_at_panel_edge(

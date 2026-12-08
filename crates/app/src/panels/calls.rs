@@ -710,13 +710,7 @@ impl App {
                             crate::empty_states::calls_empty_state(ui, t);
                             content_bottom = Some(ui.cursor().bottom());
                         } else if rows.is_empty() {
-                            crate::widgets::empty_state_composed(
-                                ui,
-                                t,
-                                crate::icons::Icon::Search,
-                                &crate::i18n::t("calls.no_match"),
-                                &crate::i18n::t("chats.no_match_caption"),
-                            );
+                            crate::empty_states::calls_no_match(ui, t, None);
                             content_bottom = Some(ui.cursor().bottom());
                         } else {
                             if !favorites.is_empty() {
@@ -1011,26 +1005,7 @@ impl App {
                 if source_empty {
                     crate::empty_states::calls_empty_state(ui, t);
                 } else if rows.is_empty() {
-                    // Same inset scroll area as the Recent rows:
-                    // with several favorites above, the composed
-                    // block can reach the bottom bar, and the
-                    // caption must stay reachable above it.
-                    crate::widgets::show_scroll_area_at_panel_edge(
-                        ui,
-                        "calls_no_match_page",
-                        egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(
-                            egui::Margin { bottom: nav_inset as i8, ..Default::default() },
-                        ),
-                        |ui| {
-                            crate::widgets::empty_state_composed(
-                                ui,
-                                t,
-                                crate::icons::Icon::Search,
-                                &crate::i18n::t("calls.no_match"),
-                                &crate::i18n::t("chats.no_match_caption"),
-                            );
-                        },
-                    );
+                    crate::empty_states::calls_no_match(ui, t, Some(nav_inset));
                 } else {
                     // The section header, bold like the
                     // reference's "Terbaru".

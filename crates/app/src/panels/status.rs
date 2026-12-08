@@ -706,13 +706,7 @@ impl App {
         // authors with anything unviewed; Viewed the rest.
         let rows = self.feed_rows();
         if rows.is_empty() {
-            crate::widgets::empty_state_composed(
-                ui,
-                t,
-                crate::icons::Icon::Status,
-                &crate::i18n::t("updates.empty"),
-                &crate::i18n::t("updates.empty_caption"),
-            );
+            crate::empty_states::status_empty(ui, t);
             return;
         }
         let mut header_shown = false;
@@ -1645,13 +1639,7 @@ impl App {
         ui.add_space(SP_3);
         let contacts = self.privacy_contact_options();
         if contacts.is_empty() {
-            crate::widgets::empty_state_composed(
-                ui,
-                t,
-                crate::icons::Icon::Person,
-                &crate::i18n::t("updates.privacy_no_contacts"),
-                &crate::i18n::t("updates.privacy_no_contacts_caption"),
-            );
+            crate::empty_states::privacy_no_contacts(ui, t);
             return;
         }
         for (jid, name) in &contacts {

@@ -727,3 +727,56 @@ pub(crate) fn calls_empty_state(ui: &mut egui::Ui, t: core::theme::Tokens) {
     );
     painter.galley(hint_rect.min, hint_galley, rgb(t.text_secondary));
 }
+
+/// A composed list-panel empty state by locale keys, so call
+/// sites stay one line inside the fenced panel functions.
+pub(crate) fn composed(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    icon: crate::icons::Icon,
+    title: &str,
+    caption: &str,
+) {
+    let (title, caption) = (crate::i18n::t(title), crate::i18n::t(caption));
+    crate::widgets::empty_state_composed(ui, t, icon, &title, &caption);
+}
+
+/// The calls search/filter no-match state. In portrait the
+/// caller passes the bottom-bar inset and the block rides the
+/// same inset scroll area as the Recent rows, so its caption
+/// stays reachable above the bar however many favorites sit
+/// above it; the wide panel passes `None`.
+pub(crate) fn calls_no_match(ui: &mut egui::Ui, t: Tokens, nav_inset: Option<f32>) {
+    let draw = |ui: &mut egui::Ui| {
+        composed(ui, t, crate::icons::Icon::Search, "calls.no_match", "chats.no_match_caption");
+    };
+    match nav_inset {
+        Some(inset) => crate::widgets::show_scroll_area_at_panel_edge(
+            ui,
+            "calls_no_match_page",
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .content_margin(egui::Margin { bottom: inset as i8, ..Default::default() }),
+            draw,
+        ),
+        None => draw(ui),
+    }
+}
+
+pub(crate) fn labels_empty(ui: &mut egui::Ui, t: Tokens) {
+    composed(ui, t, crate::icons::Icon::Label, "labels.empty", "labels.empty_caption");
+}
+
+pub(crate) fn status_empty(ui: &mut egui::Ui, t: Tokens) {
+    composed(ui, t, crate::icons::Icon::Status, "updates.empty", "updates.empty_caption");
+}
+
+pub(crate) fn privacy_no_contacts(ui: &mut egui::Ui, t: Tokens) {
+    composed(
+        ui,
+        t,
+        crate::icons::Icon::Person,
+        "updates.privacy_no_contacts",
+        "updates.privacy_no_contacts_caption",
+    );
+}
