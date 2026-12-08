@@ -104,8 +104,7 @@ fn portrait_kebab_menu(ui: &mut egui::Ui, t: Tokens) -> PortraitPick {
         (crate::icons::Icon::CheckCircle, "chats.select_chats", PortraitPick::SelectChats),
         (crate::icons::Icon::Settings, "nav.settings", PortraitPick::Settings),
     ] {
-        if crate::widgets::menu_item_icon(ui, t, Some(icon), &crate::i18n::t(key), None).clicked()
-        {
+        if crate::widgets::menu_item_icon(ui, t, Some(icon), &crate::i18n::t(key), None).clicked() {
             pick = value;
             ui.close();
         }
