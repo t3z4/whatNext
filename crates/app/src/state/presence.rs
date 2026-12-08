@@ -25,10 +25,6 @@ pub(crate) struct DebugState {
     pub(crate) pending_bundle: bool,
     /// Last dev-protocol request id handled (dedupe).
     pub(crate) last_dev_request: Option<String>,
-    /// A protocol screenshot was requested and the viewport
-    /// command sent; the captured image lands as an egui
-    /// event on a later frame.
-    pub(crate) pending_screenshot: bool,
 }
 
 /// Runtime animation state: in-flight runs and their edge-detection flags.

@@ -550,23 +550,6 @@ impl App {
         }
         // Keep polling while the window would otherwise idle.
         ctx.request_repaint_after(std::time::Duration::from_millis(250));
-        if self.shell.debug.pending_screenshot {
-            let shot = ctx.input(|i| {
-                i.events.iter().find_map(|e| match e {
-                    egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                    _ => None,
-                })
-            });
-            if let Some(image) = shot {
-                self.shell.debug.pending_screenshot = false;
-                let dir = dev_protocol_dir();
-                let _ = std::fs::create_dir_all(&dir);
-                let path = dir.join("screenshot.png");
-                if let Some(png) = encode_png(&image) {
-                    let _ = write_private(&path, &png);
-                }
-            }
-        }
         let dir = dev_protocol_dir();
         let request_path = dir.join("request.json");
         let Ok(text) = std::fs::read_to_string(&request_path) else {
@@ -638,8 +621,14 @@ impl App {
                 }))
             }
             "screenshot" => {
-                self.shell.debug.pending_screenshot = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+                let path = dev_protocol_dir().join("screenshot.png");
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
+                    egui::ScreenshotCallback::new(move |image| {
+                        if let Some(png) = encode_png(&image) {
+                            let _ = write_private(&path, &png);
+                        }
+                    }),
+                ));
                 Ok(serde_json::json!({
                     "screenshot": dev_protocol_dir().join("screenshot.png").display().to_string(),
                     "note": "written on the next frame"
