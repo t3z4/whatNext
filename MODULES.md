@@ -58,6 +58,7 @@ sees `App`, session state, or the backend.
 | `attach.rs` | the attach flow: portal file picking, staging above the composer, media sends; also the location form and the voice recorder wiring | `ConversationState` | `cargo test -p app attach::` |
 | `bug_center.rs` | the bug center panel: the session error log, area and cause classification, copy and GitHub report actions | `ShellState` | `cargo test -p app bug_center::` |
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray/`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
+| `debug_ui.rs` | debug banner/inspector, trace ring UI, diagnostic bundle export, JSON state dump, dev-agent protocol channel (FOR_YOUR_AGENT.md) | `DebugState` in `ShellState` | `cargo test -p app debug_ui::` |
 | `passkey/`, `connect_passkey.rs` | the passkey link gate: the ceremony seam and platform engine in `passkey/`, the gate's connect-card panel in `connect_passkey.rs`; the pattern is `docs/PLATFORM-FEATURES.md` | `SessionState` (on `LiveSession`) | `cargo test -p app passkey::` |
 
 WP-24 landed the final state split: `state/mod.rs` is now a
@@ -168,7 +169,7 @@ Session (`live/session/`): start, lifecycle, outbound path.
 |---|---|---|
 | `session/mod.rs` | session module root, the staged archive apply state (`PendingArchiveApply`) | `note_window_visibility` |
 | `session/start.rs` | session start (fresh or live) and the deferred archive load with its staged snapshot apply | `start_fresh`, `start_live`, `poll_archive_load`, `advance_archive_apply` |
-| `session/lifecycle.rs` | lifecycle while live: presence publication, the backend command channel, log out, app-state resync, teardown | `send_backend`, `log_out`, `start_app_state_resync`, `end_live_session`, `request_pair_code` |
+| `session/lifecycle.rs` | lifecycle while live: presence publication, the backend command channel, log out, teardown | `send_backend`, `log_out`, `end_live_session`, `request_pair_code` |
 | `session/sending.rs` | the outbound message path: quoting, local echoes, sending, sent confirmations, resend of failures | `send_live_text`, `push_local_message`, `apply_message_sent`, `resend_failed_message` |
 | `session/passkey_link.rs` | the passkey gate's session plumbing and the in-app ceremony thread | `confirm_passkey_link`, `start_passkey_ceremony`, `poll_passkey_ceremony` |
 | `session/archive_load.rs` | archive snapshot loading from the store and apply-slice arithmetic | `load_archive_snapshot`, `archive_slice_len` |
@@ -186,7 +187,7 @@ each returns the event unclaimed when it is not theirs.
 | `events/intake.rs` | per-frame intake: the capped channel top-up and the logged chat-row flush | `top_up_event_queue`, `upsert_chats_logged` | none directly (moves events and chat rows) |
 | `events/chat_merge.rs` | upsert merge protections: fields an upsert cannot know are preserved | `protect_mute` | none directly (called from the upsert path) |
 | `events/receipt_split.rs` | receipt ID chunking for the event drain | `split_receipt_ids` | none directly |
-| `events/sync.rs` | session and sync events: pairing, connection lifecycle, sync progress, app-state adoption order | `try_apply` | `Connected`, `ConnectionLost`, `LoggedOut`, `Crashed`, `QrCode`, `QrExpired`, `PairCode`, `SyncProgress`, `SyncCompleted`, `SyncInterrupted`, `AppStateResynced`, `AppStateResyncFailed`, `PasskeyRequired`, `PasskeyConfirmation`, `PasskeyFailed`, `TemporaryBan`, `AccountRestricted`, `MetaAiOffered`, `JoinRequestPending`, `Error` |
+| `events/sync.rs` | session and sync events: pairing, connection lifecycle, sync progress, app-state adoption order | `try_apply` | `Connected`, `ConnectionLost`, `LoggedOut`, `Crashed`, `QrCode`, `QrExpired`, `PairCode`, `SyncProgress`, `SyncCompleted`, `SyncInterrupted`, `PasskeyRequired`, `PasskeyConfirmation`, `PasskeyFailed`, `TemporaryBan`, `AccountRestricted`, `MetaAiOffered`, `JoinRequestPending`, `Error` |
 | `events/messages.rs` | message events: upserts, receipts, reactions, edits, revokes, media bytes, history pages, status posts | `try_apply` | `MessageUpsert`, `MessageSent`, `MessageEdited`, `MessageRevoked`, `MessageDeletedForMe`, `Receipt`, `ReactionUpdate`, `PollVote`, `EventResponse`, `EventEdited`, `HistoryPageFetched`, `MediaSaved`, `MediaRefreshed`, the media byte/failure family (`PhotoBytes`, `VideoBytes`, `VoiceBytes`, `StickerBytes` and their `*FetchFailed`), the changed family (`MuteChanged`, `PinChanged`, `LockChanged`, `ArchiveChanged`, `ChatReadChanged`, `DisappearingChanged`, `StarChanged`, `FavoritesSync`, `LinkPreviewsChanged`) and the matching `*Failed` action failures |
 | `events/messages/landing.rs` | landing handlers for fetched media files and the shared deletion guard | `settle_media_saved`, `settle_video_ready`, `sweep_if_chat_deleted` | called from `messages::try_apply` for `MediaSaved` / `VideoReady` |
 | `events/messages/download.rs` | the `MediaDownloadFailed` settle and the one ZIP settle it may perform | `apply_failed` | called from `messages::try_apply` |
@@ -302,11 +303,11 @@ domain handler takes the context plus the command and either
 handles it or hands it back unclaimed.
 
 Split plans for successor files still over 1,500 lines (rule
-6): `contract/events.rs` (2,253) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
+6): `contract/events.rs` (2,219) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
-the `commands.rs` grouping. `fake/messages.rs` (3,310) splits
+the `commands.rs` grouping. `fake/messages.rs` (3,321) splits
 per fixture family (scripted chats, stress, friend threads) if it
-grows. `whatsapp/translate/messages.rs` (2,869) splits the
+grows. `whatsapp/translate/messages.rs` (2,866) splits the
 history-sync payload path from the live-message path if it
 grows. `whatsapp/util.rs` (2,909) and `whatsapp/calls.rs`
 (1,768) predate step 8; WP-24 split them along their own
@@ -344,7 +345,7 @@ boundaries: `Store::init`, `Store::scrub_view_once_captions_once`,
 (schema), `Store::parse_message_data` (messages), and
 `Store::set_meta_raw` (settings_kv). No public signature
 changed. Split plan for the one successor file over 1,500
-lines (rule 6): `messages.rs` (1,593) splits the read path
+lines (rule 6): `messages.rs` (1,594) splits the read path
 (messages, newest, before, reporting, starred) from the write
 path if it grows past its ceiling.
 
@@ -483,6 +484,20 @@ verifies this against a base commit; it runs locally and
 pre-push, against the change's own base (CI runs the plain fence
 pass, per "Where the fences run" above). Loosening any limit
 requires the repository owner's explicit approval.
+
+Trunk re-baseline (8 Dec 2026, owner-approved): merges had
+drifted main to 98 fence violations against the manifest
+(33 files and 38 functions over their ceilings, 6 new oversize
+files, 14 new oversize functions, 2 new `impl App` files, and
+5 new domain state fields), so the manifest ceilings were
+reset once to the measured sizes on trunk, in the same pass
+tightening what had shrunk (3 file and 35 function ceilings
+lowered; 17 stale `bigfn` and 8 stale `statefield` entries
+removed). No limit in `scripts/module-fences.conf` or
+`clippy.toml` changed. The manifest header records the
+re-baseline; from that baseline the ratchet rule above applies
+again in full, and `--ratchet` against pre-re-baseline refs
+reports the reset as loosening by design.
 
 Tightening schedule: each modularization split step lowered the
 clippy thresholds to the new measured maximum of the tree and

@@ -102,7 +102,9 @@ pub(crate) fn segment(text: &str) -> Vec<Segment> {
     };
     while i < bytes.len() {
         // `\[...\]` display and `\(...\)` inline.
-        if bytes[i] == b'\\' && i + 1 < bytes.len() && (bytes[i + 1] == b'[' || bytes[i + 1] == b'(')
+        if bytes[i] == b'\\'
+            && i + 1 < bytes.len()
+            && (bytes[i + 1] == b'[' || bytes[i + 1] == b'(')
         {
             let display = bytes[i + 1] == b'[';
             let closer = if display { "\\]" } else { "\\)" };
@@ -296,11 +298,8 @@ fn render_math_uncached(
         }
         let font = slot.as_ref()?.as_ref()?;
         let size_dim = latex_rust::Dim::ratio((size * 1000.0) as i64, 1000);
-        let style = if display {
-            latex_rust::MathStyle::Display
-        } else {
-            latex_rust::MathStyle::Text
-        };
+        let style =
+            if display { latex_rust::MathStyle::Display } else { latex_rust::MathStyle::Text };
         let ast = latex_rust::parse(tex).ok()?;
         let boxed = latex_rust::layout_with_em_size_pt(&ast, font, style, &size_dim).ok()?;
         // The box model measures in ems (a capital's height
@@ -354,11 +353,7 @@ fn render_math_uncached(
             image,
             egui::TextureOptions::LINEAR,
         );
-        Some(Arc::new(Rendered {
-            handle,
-            size: Vec2::new(width, height + depth),
-            ascent: height,
-        }))
+        Some(Arc::new(Rendered { handle, size: Vec2::new(width, height + depth), ascent: height }))
     })
 }
 
@@ -453,7 +448,15 @@ struct Flow {
 
 impl Flow {
     fn new(wrap: f32, leading: f32) -> Self {
-        Flow { rows: Vec::new(), cur: Vec::new(), cur_w: 0.0, cur_ascent: 0.0, cur_descent: 0.0, wrap, leading }
+        Flow {
+            rows: Vec::new(),
+            cur: Vec::new(),
+            cur_w: 0.0,
+            cur_ascent: 0.0,
+            cur_descent: 0.0,
+            wrap,
+            leading,
+        }
     }
 
     fn flush(&mut self) {
@@ -463,11 +466,7 @@ impl Flow {
         let natural = self.cur_ascent + self.cur_descent;
         let height = natural.max(self.leading);
         let baseline = self.cur_ascent + (height - natural) * 0.35;
-        self.rows.push(PaintRow {
-            height,
-            baseline,
-            atoms: std::mem::take(&mut self.cur),
-        });
+        self.rows.push(PaintRow { height, baseline, atoms: std::mem::take(&mut self.cur) });
         self.cur_w = 0.0;
         self.cur_ascent = 0.0;
         self.cur_descent = 0.0;
@@ -476,7 +475,11 @@ impl Flow {
     /// An empty row (a blank source line).
     fn blank(&mut self) {
         self.flush();
-        self.rows.push(PaintRow { height: self.leading, baseline: self.leading * 0.55, atoms: Vec::new() });
+        self.rows.push(PaintRow {
+            height: self.leading,
+            baseline: self.leading * 0.55,
+            atoms: Vec::new(),
+        });
     }
 
     fn place(&mut self, mut atom: Atom) {
@@ -729,7 +732,17 @@ pub(crate) fn body_layout(
     if let Some(hit) = LAYOUT_CACHE.with(|c| c.borrow().get(&key).cloned()) {
         return Some(hit);
     }
-    let built = build_body_layout(ui, text, size, color, code_bg, mention_color, wrap, leading, mention_spans)?;
+    let built = build_body_layout(
+        ui,
+        text,
+        size,
+        color,
+        code_bg,
+        mention_color,
+        wrap,
+        leading,
+        mention_spans,
+    )?;
     LAYOUT_CACHE.with(|c| {
         let mut cache = c.borrow_mut();
         if cache.len() >= LAYOUT_CACHE_CAP {
@@ -754,16 +767,8 @@ fn build_body_layout(
 ) -> Option<Arc<BodyLayout>> {
     let leading_px = leading.unwrap_or(size * 1.2);
     // The width of one prose space, the gap unit between atoms.
-    let space_galley = word_galley(
-        ui,
-        " ",
-        Style::default(),
-        size,
-        color,
-        code_bg,
-        mention_color,
-        leading,
-    );
+    let space_galley =
+        word_galley(ui, " ", Style::default(), size, color, code_bg, mention_color, leading);
     let space_w = space_galley.size().x;
     let mut flow = Flow::new(wrap, leading_px);
     let mut any_math = false;
@@ -821,8 +826,17 @@ fn build_body_layout(
                     kind: PaintKind::Galley(marker_galley, baseline),
                 });
                 flow_segments(
-                    &mut flow, ui, item, size, color, code_bg, mention_color, leading,
-                    mention_spans, space_w, &mut any_math,
+                    &mut flow,
+                    ui,
+                    item,
+                    size,
+                    color,
+                    code_bg,
+                    mention_color,
+                    leading,
+                    mention_spans,
+                    space_w,
+                    &mut any_math,
                 );
                 flow.flush();
             }
@@ -831,8 +845,17 @@ fn build_body_layout(
                     flow.blank();
                 } else {
                     flow_segments(
-                        &mut flow, ui, l, size, color, code_bg, mention_color, leading,
-                        mention_spans, space_w, &mut any_math,
+                        &mut flow,
+                        ui,
+                        l,
+                        size,
+                        color,
+                        code_bg,
+                        mention_color,
+                        leading,
+                        mention_spans,
+                        space_w,
+                        &mut any_math,
                     );
                     flow.flush();
                 }
@@ -848,10 +871,8 @@ fn build_body_layout(
         .iter()
         .map(|r| r.atoms.last().map_or(0.0, |a| a.x + atom_width(&a.kind)))
         .fold(0.0f32, f32::max);
-    let last_line_w = rows
-        .last()
-        .and_then(|r| r.atoms.last().map(|a| a.x + atom_width(&a.kind)))
-        .unwrap_or(0.0);
+    let last_line_w =
+        rows.last().and_then(|r| r.atoms.last().map(|a| a.x + atom_width(&a.kind))).unwrap_or(0.0);
     Some(Arc::new(BodyLayout {
         size: Vec2::new(width.min(wrap), height),
         last_line_w,
@@ -890,7 +911,15 @@ fn flow_segments(
             Segment::Text(text) => {
                 for (piece, style) in markdown::parse_mentions(&text, mention_spans) {
                     push_words(
-                        flow, ui, &piece, style, size, color, code_bg, mention_color, leading,
+                        flow,
+                        ui,
+                        &piece,
+                        style,
+                        size,
+                        color,
+                        code_bg,
+                        mention_color,
+                        leading,
                         space_w,
                     );
                 }
@@ -899,7 +928,16 @@ fn flow_segments(
                 *any_math = true;
                 let raw = format!("${tex}$");
                 push_math(
-                    flow, ui, &tex, raw, false, size, color, code_bg, mention_color, leading,
+                    flow,
+                    ui,
+                    &tex,
+                    raw,
+                    false,
+                    size,
+                    color,
+                    code_bg,
+                    mention_color,
+                    leading,
                     space_w,
                 );
             }
@@ -909,7 +947,16 @@ fn flow_segments(
                 let mut solo = Flow::new(flow.wrap, flow.leading);
                 let raw = format!("$${tex}$$");
                 push_math(
-                    &mut solo, ui, &tex, raw, true, size, color, code_bg, mention_color, leading,
+                    &mut solo,
+                    ui,
+                    &tex,
+                    raw,
+                    true,
+                    size,
+                    color,
+                    code_bg,
+                    mention_color,
+                    leading,
                     space_w,
                 );
                 let mut rows = solo.finish();
@@ -949,7 +996,10 @@ mod tests {
     #[test]
     fn inline_math_splits_out_with_its_source() {
         let segs = segment("Bernoulli: $P + \\frac{1}{2}\\rho v^2$ tetap");
-        assert_eq!(kinds("Bernoulli: $P + \\frac{1}{2}\\rho v^2$ tetap"), vec!["text", "inline", "text"]);
+        assert_eq!(
+            kinds("Bernoulli: $P + \\frac{1}{2}\\rho v^2$ tetap"),
+            vec!["text", "inline", "text"]
+        );
         assert_eq!(segs[1], Segment::Inline("P + \\frac{1}{2}\\rho v^2".to_owned()));
     }
 

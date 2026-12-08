@@ -1378,9 +1378,12 @@ mod tests {
         }
         // Every strength step resolves flat, so the QA override
         // cannot re-raise a surface.
-        for strength in
-            [EmbossStrength::Off, EmbossStrength::Subtle, EmbossStrength::Light, EmbossStrength::Medium]
-        {
+        for strength in [
+            EmbossStrength::Off,
+            EmbossStrength::Subtle,
+            EmbossStrength::Light,
+            EmbossStrength::Medium,
+        ] {
             for dark in [true, false] {
                 assert_eq!(Treatment::from_strength(strength, dark), Treatment::for_scheme(dark));
             }

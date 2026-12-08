@@ -72,7 +72,6 @@ pub(super) fn live_app() -> (
         passkey_ceremony: Default::default(),
         fake: true,
         logout_requested: false,
-        app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         photo_refs: HashMap::new(),
@@ -170,7 +169,14 @@ pub(super) fn expiry_prunes_helper_entries_of_the_expired_message_only() {
         let pid = if mid == old_mid { "old-pid" } else { "new-pid" };
         app.session.protocol_ids.insert(mid, pid.to_owned());
         app.session.sender_jids.insert(mid, "6281234567890@s.whatsapp.net".to_owned());
-        app.session.receipt_log.insert(mid, vec![crate::state::ReceiptEntry { kind: ReceiptKind::Read, at: "09:05".to_owned(), actor: None }]);
+        app.session.receipt_log.insert(
+            mid,
+            vec![crate::state::ReceiptEntry {
+                kind: ReceiptKind::Read,
+                at: "09:05".to_owned(),
+                actor: None,
+            }],
+        );
         app.conversation.my_reactions.insert(mid, "thumbs-up".to_owned());
         app.conversation.reaction_actors.insert(
             format!("{chat_id}:{mid}"),

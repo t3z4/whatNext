@@ -45,9 +45,19 @@ accepts.
 - Memory ceiling stated and held at the top tier; the number is
   set by the baseline run and then treated as a regression fence.
 
-These are proposals until the first baseline measurement lands:
-the baseline may revise them, with the measured evidence written
-in the parent issue RIF-80. Once set, they are the fence.
+The first baseline measurement landed on 8 Dec 2026 (RIF-260,
+seed 7, Upstash large aarch64, store-level scenarios S1 reopen,
+S3, S4 plus the S5 drain): `tools/perf/baseline-0.6.0.json`.
+Measured verdicts against the proposals above: store reopen
+3.9 ms at 1m, heaviest-chat paging 0.2 ms median at every tier,
+drain ingest roughly 28k to 49k rows/s. Search misses the
+300 ms proposal by a wide margin: 383.1 ms common at 100k,
+8782.4 ms common and 5425.7 ms rare at 1m, because search is a
+full scan whose cost tracks archive size, not hit count. The
+300 ms line stays the target; the baseline numbers are the
+fence a search fix must beat, and frame-level scenarios (S2,
+S5 frame part, S6) remain not measured until the rig can drive
+a dataset-loaded archive.
 
 ## S1: cold start with a giant archive
 

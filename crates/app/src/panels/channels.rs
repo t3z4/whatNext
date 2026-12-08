@@ -1,7 +1,6 @@
 //! Channels surface: the dedicated left panel
 //! behind the rail's Channels entry, the channel
-//! conversation's follower bar, the channel info dock, and
-//! the channel poll composer.
+//! conversation's follower bar, and the channel info dock.
 //!
 //! The panel follows the owner's left-panel rule: channels
 //! are a list surface, and the conversation stays on the
@@ -1742,126 +1741,6 @@ impl crate::state::App {
         }
     }
 
-    /// The channel poll composer: question, options, the
-    /// multiple-answers toggle, and the post action. Posting
-    /// goes through CreateChannelPoll; the poll itself lands
-    /// in the stream from the backend's history, and its
-    /// failure is a banner.
-    pub(crate) fn draw_channel_poll_composer(&mut self, ctx: &egui::Context) {
-        let Some(chat_id) = self.panels.channel_poll_for else {
-            return;
-        };
-        let t = self.tokens();
-        let mut send = false;
-        let mut cancel = false;
-        cancel |= crate::widgets::dialog_dismissed(ctx, "channel_poll", t);
-        egui::Window::new(crate::i18n::t("channels.poll_title"))
-            .title_bar(false)
-            .collapsible(false)
-            .resizable(false)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .frame(crate::widgets::dialog_frame(t))
-            .show(ctx, |ui| {
-                ui.set_width(crate::widgets::dialog_content_width(ctx));
-                crate::widgets::dialog_title(ui, &crate::i18n::t("channels.poll_title"));
-                ui.add_space(SP_2);
-                let field_w = ui.available_width().max(120.0);
-                crate::widgets::text_field(
-                    ui,
-                    t,
-                    &mut self.panels.channel_poll_question,
-                    &crate::i18n::t("channels.poll_question"),
-                    field_w,
-                );
-                // The options list scrolls between the pinned
-                // question field above and the pinned toggle
-                // and Cancel / Send row below: at 12 options
-                // the unscrolled content totals about 620 px
-                // centred on the 480 height, which pushed the
-                // action row below the bottom edge.
-                // The cap follows the same derivation: the
-                // screen height minus the dialog frame, the
-                // title row, the question field, the add row,
-                // the toggle and the action row (about 350 px
-                // of chrome at the 480 minimum height, the
-                // dialog shell's taller frame and title
-                // included).
-                let options_max = (ui.ctx().content_rect().height() - 272.0).max(120.0);
-                egui::ScrollArea::vertical().max_height(options_max).show(ui, |ui| {
-                    for (i, opt) in self.panels.channel_poll_options.iter_mut().enumerate() {
-                        ui.horizontal(|ui| {
-                            ui.label(format!("{}.", i + 1));
-                            crate::widgets::text_field(
-                                ui,
-                                t,
-                                opt,
-                                &crate::i18n::tf("channels.poll_option", "n", &(i + 1).to_string()),
-                                ui.available_width().max(80.0),
-                            );
-                        });
-                    }
-                });
-                let mut add_option = false;
-                if self.panels.channel_poll_options.len() < 12
-                    && crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("channels.poll_add_option"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                {
-                    add_option = true;
-                }
-                if add_option {
-                    self.panels.channel_poll_options.push(String::new());
-                }
-                ui.checkbox(
-                    &mut self.panels.channel_poll_multiple,
-                    crate::i18n::t("channels.poll_multiple"),
-                );
-                let (c, s) = crate::widgets::dialog_actions(
-                    ui,
-                    t,
-                    &crate::i18n::t("common.cancel"),
-                    &crate::i18n::t("channels.poll_send"),
-                    crate::widgets::Btn::Primary,
-                );
-                cancel |= c;
-                send |= s;
-            });
-        if cancel {
-            self.panels.channel_poll_for = None;
-        }
-        if send {
-            let options: Vec<String> = self
-                .panels
-                .channel_poll_options
-                .iter()
-                .map(|o| o.trim().to_owned())
-                .filter(|o| !o.is_empty())
-                .collect();
-            if self.panels.channel_poll_question.trim().is_empty() || options.len() < 2 {
-                self.shell.notice = Some(Notice::info(crate::i18n::t("channels.poll_needs")));
-            } else if let Some(jid) = self.live_jid(chat_id) {
-                let dispatched = self.send_backend_outcome(BackendCommand::CreateChannelPoll {
-                    jid,
-                    question: self.panels.channel_poll_question.trim().to_owned(),
-                    options,
-                    multiple: self.panels.channel_poll_multiple,
-                });
-                if dispatched {
-                    // The form is consumed only once the
-                    // command has left; on a dispatch
-                    // failure the draft stays for a retry.
-                    self.panels.channel_poll_for = None;
-                    self.panels.channel_poll_question.clear();
-                    self.panels.channel_poll_options = vec![String::new(), String::new()];
-                    self.panels.channel_poll_multiple = false;
-                }
-            }
-        }
-    }
 }
 
 /// A Channels row context-menu pick, applied after the
