@@ -80,10 +80,70 @@ jobs:
       - name: CI parity
         run: scripts/check-ci-parity.sh
 
-  # Linux is the strict gate: fmt + check + clippy -D warnings
-  # + tests. No release build here: the app is built for release
-  # only from a version tag (build.yml).
-  linux:
+  # The Linux legs run as parallel jobs, one leg per job, so a
+  # failure names its leg without waiting for the legs before
+  # it. The commands are the gate script's legs verbatim
+  # (scripts/ci/gate.sh --with-check --skip-release locally);
+  # scripts/check-ci-parity.sh proves the two stay equal. No
+  # release build here: the app is built for release only from
+  # a version tag (build.yml).
+  fmt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain (stable + rustfmt)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System dependencies (egui / winit / whatsapp-rust on Linux)
+        run: scripts/ci/linux-deps.sh
+
+      - name: Rust toolchain (stable + clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci-clippy
+
+      - name: Clippy (warnings denied)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System dependencies (egui / winit / whatsapp-rust on Linux)
+        run: scripts/ci/linux-deps.sh
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci-check
+
+      - name: Workspace check
+        run: cargo check --workspace --all-targets
+
+  tests:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -92,19 +152,16 @@ jobs:
       - name: System dependencies (egui / winit / whatsapp-rust on Linux)
         run: scripts/ci/linux-deps.sh
 
-      - name: Rust toolchain (stable + rustfmt + clippy)
+      - name: Rust toolchain (stable)
         uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci-tests
 
-      # The gate script is the gate: the same commands a
-      # developer runs locally (CONTRIBUTING.md section 4).
-      # scripts/check-ci-parity.sh proves the two stay equal.
-      - name: Gate (format, check, clippy, tests)
-        run: scripts/ci/gate.sh --with-check --skip-release
+      - name: Tests
+        run: cargo test --workspace
 
   # Feature combinations the workspace build cannot see: the app crate
   # enables backend's `calls` feature, so feature unification hides a
@@ -217,7 +274,8 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      # Tests only: the x86_64 linux job owns the format, check,
+      # Tests only: the x86_64 fmt, check, and clippy jobs own
+      # the format, check,
       # and clippy legs.
       - name: Gate (tests)
         run: scripts/ci/gate.sh --skip-fmt --skip-clippy --skip-release
@@ -248,3 +306,22 @@ jobs:
 
       - name: Tests
         run: cargo test --workspace
+
+  # The single required check: needs every leg above and fails
+  # when any leg failed or was cancelled, so branch protection
+  # (and a human reading the pull request) has one name to
+  # require for main.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [fmt, clippy, check, tests, fences, locales, docs,
+            feature-matrix, windows, macos, linux-arm, windows-arm]
+    if: always()
+    steps:
+      - name: All legs green
+        run: |
+          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "true" ]; then
+            echo "ci gate: a leg failed or was cancelled" >&2
+            exit 1
+          fi
+          echo "ci gate: ok"

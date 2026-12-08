@@ -11,12 +11,13 @@ still true; run it after touching any workflow or gate script.
 
 | CI job (file) | Shared script | Local command |
 |---|---|---|
+| fmt, clippy, check, tests (`.github/workflows/ci.yml`) | none, the cargo commands of `scripts/ci/gate.sh` plus its `--with-check` leg, one job each | `scripts/ci/gate.sh --with-check --skip-release` |
 | fences (`.github/workflows/ci.yml`) | `scripts/check-change.sh --fences-only --base <pr-base>` | `scripts/check-change.sh --fences-only` |
 | locales (`.github/workflows/ci.yml`) | `scripts/check-locales.sh` | `scripts/check-locales.sh` |
 | docs (`.github/workflows/ci.yml`) | `scripts/check-docs.sh`, `scripts/check-ci-parity.sh` | same |
-| linux (`.github/workflows/ci.yml`) | `scripts/ci/gate.sh --with-check --skip-release` | same |
+| gate (`.github/workflows/ci.yml`) | needs every leg above | n/a, the single required check |
 | feature-matrix (`.github/workflows/ci.yml`) | `scripts/ci/feature-matrix.sh` | `scripts/ci/feature-matrix.sh` |
-| linux, feature-matrix, linux-arm deps (`.github/workflows/ci.yml`) | `scripts/ci/linux-deps.sh` | `scripts/ci/linux-deps.sh` |
+| clippy, check, tests, feature-matrix, linux-arm deps (`.github/workflows/ci.yml`) | `scripts/ci/linux-deps.sh` | `scripts/ci/linux-deps.sh` |
 | windows, macos, windows-arm (`.github/workflows/ci.yml`) | none (see gaps) | `scripts/ci/gate.sh` on the matching host |
 | Linux deps, release flavor (`.github/workflows/build.yml`) | `scripts/ci/linux-deps.sh --release` | same |
 | binary-name guard, all three build jobs (`.github/workflows/build.yml`) | `scripts/ci/verify-binary-name.sh` | same |
@@ -25,8 +26,9 @@ still true; run it after touching any workflow or gate script.
 | macOS packaging (`.github/workflows/build.yml`) | `packaging/macos/assemble-app.sh`, `packaging/macos/make-dmg.sh` | same scripts on a Mac |
 | release staging and signing (`.github/workflows/build.yml`) | asset order in `scripts/ci/release-assets.txt` | `scripts/release-rehearsal.sh` |
 
-The CI linux job runs `scripts/ci/gate.sh --with-check
---skip-release`: the format check, the workspace check, clippy
+The CI fmt, clippy, check, and tests jobs run the legs of
+`scripts/ci/gate.sh --with-check --skip-release` in parallel:
+the format check, the workspace check, clippy
 with warnings denied over the whole workspace with all
 features, and the workspace tests. The release build of the
 app is not a CI leg; it happens only from a version tag in
@@ -107,7 +109,9 @@ Measured against the tree this work branched from:
 - Every CI leg is required, including windows and macos
   clippy with warnings denied; there is no informational leg.
   The ARM CI jobs run no format, check, or clippy leg; the
-  x86_64 linux job owns those legs.
+  x86_64 fmt, check, and clippy jobs own those legs. The
+  final `gate` job needs every leg and is the single check
+  to require for `main`.
 - The fences leg is change-scoped in CI, through the same
   preflight a developer runs: only new, worsened, or
   ratchet-loosening violations against the pull request base

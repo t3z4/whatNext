@@ -1,12 +1,12 @@
 #!/bin/sh
-# The Linux gate: exactly the legs the linux job of
-# .github/workflows/ci.yml runs, in the same order. The
-# workflow calls this script with --with-check --skip-release
-# (the release app builds only from a version tag, in
-# build.yml); a developer runs the same script locally, where
-# the default shape also proves the release build, so the two
-# cannot drift apart; scripts/check-ci-parity.sh proves the
-# wiring mechanically.
+# The Linux gate: exactly the legs the fmt, clippy, check,
+# and tests jobs of .github/workflows/ci.yml run in parallel.
+# Locally this script runs them in order; pass --with-check
+# --skip-release to mirror CI exactly (the release app builds
+# only from a version tag, in build.yml). The default shape
+# also proves the release build. Either way the two cannot
+# drift apart; scripts/check-ci-parity.sh proves the wiring
+# mechanically.
 #
 # Usage: scripts/ci/gate.sh [--with-check] [--skip-test]
 #        [--skip-release] [--skip-fmt] [--skip-clippy]
@@ -17,7 +17,7 @@
 #                   cargo build --release -p app
 #   --with-check    also run cargo check --workspace
 #                   --all-targets, after the format leg. The
-#                   CI linux job passes this flag, so the
+#                   CI check job runs this leg, so the
 #                   check leg is a required pull request leg
 #                   even though clippy --all-targets type
 #                   checks the same targets.

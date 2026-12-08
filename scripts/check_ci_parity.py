@@ -12,16 +12,18 @@ Checks, all derived from the files themselves:
      release app builds only from a version tag. There is no
      nightly workflow. Any widening fails here before it can
      ship quietly.
-  2. Wiring. The ci.yml fences, locales, docs, linux,
-     feature-matrix, and linux-arm jobs call the shared
-     scripts and carry no inline cargo or apt commands of
-     their own. No ci.yml job builds the release app and no
-     leg is informational (continue-on-error).
+  2. Wiring. The ci.yml fmt, clippy, check, and tests jobs run
+     the gate script's cargo legs verbatim, one job each; the
+     fences, locales, docs, feature-matrix, and linux-arm jobs
+     call the shared scripts. The gate job needs every leg.
+     No ci.yml job builds the release app and no leg is
+     informational (continue-on-error).
      build.yml calls the shared binary-name guard in all three
      build jobs, the shared Linux deps script in its Linux job,
      and the shared Linux packaging script there.
   3. Script contents. gate.sh carries the exact cargo commands
-     of the ci.yml linux job; feature-matrix.sh carries the
+     of the ci.yml fmt, clippy, check, and tests jobs;
+     feature-matrix.sh carries the
      exact cargo commands of the feature-matrix job; the
      check_change.py cargo legs are a subset of the union of
      the two scripts (the preflight never runs a leg CI does
@@ -39,7 +41,8 @@ Checks, all derived from the files themselves:
 
 Known intentional gaps are printed as warnings, not failures:
 the ARM CI jobs run no fmt, check, or clippy leg (the x86_64
-linux job owns those legs), the Windows packaging script is a
+fmt, check, and clippy jobs own those legs), the Windows
+packaging script is a
 documented mirror that build.yml does not call yet, and the
 macOS signing steps stay inline because they are bound to
 runner secrets.
@@ -101,6 +104,9 @@ build = read(".github/workflows/build.yml")
 if (ROOT / ".github/workflows/nightly.yml").is_file():
     fail("nightly.yml exists again (the release app builds only "
          "from a version tag; there is no nightly channel)")
+if (ROOT / ".github/workflows/pr-gate.yml").is_file():
+    fail("pr-gate.yml exists again (its legs live in ci.yml; "
+         "there is one CI workflow)")
 
 
 def trigger_block(text):
@@ -145,13 +151,36 @@ if "cargo build --release" in ci:
     fail("ci.yml: builds the release app; that happens only "
          "from a version tag in build.yml")
 
+for job, cmd in (("fmt", "cargo fmt --all -- --check"),
+                 ("clippy", "cargo clippy --workspace --all-targets "
+                            "--all-features -- -D warnings"),
+                 ("check", "cargo check --workspace --all-targets"),
+                 ("tests", "cargo test --workspace"),
+                 ("fences", "scripts/check-change.sh --fences-only"),
+                 ("locales", "scripts/check-locales.sh"),
+                 ("docs", "scripts/check-docs.sh"),
+                 ("docs", "scripts/check-ci-parity.sh")):
+    block = job_block(ci, job)
+    if not block:
+        fail(f"ci.yml: job {job} not found")
+    elif cmd not in block:
+        fail(f"ci.yml: job {job} does not run {cmd}")
+for job in ("clippy", "check", "tests"):
+    if "scripts/ci/linux-deps.sh" not in job_block(ci, job):
+        fail(f"ci.yml: job {job} does not call linux-deps.sh")
+gate_block = job_block(ci, "gate")
+for leg in ("fmt", "clippy", "check", "tests", "fences", "locales",
+            "docs", "feature-matrix", "windows", "macos",
+            "linux-arm", "windows-arm"):
+    if leg not in gate_block:
+        fail(f"ci.yml: gate job does not need the {leg} leg")
+
 # --- 2. wiring ---------------------------------------------------
 
 for job, script in (("fences", "scripts/check-change.sh"),
                     ("locales", "scripts/check-locales.sh"),
                     ("docs", "scripts/check-docs.sh"),
                     ("docs", "scripts/check-ci-parity.sh"),
-                    ("linux", "scripts/ci/gate.sh"),
                     ("feature-matrix", "scripts/ci/feature-matrix.sh"),
                     ("linux-arm", "scripts/ci/linux-deps.sh"),
                     ("linux-arm", "scripts/ci/gate.sh")):
@@ -162,8 +191,7 @@ for job, script in (("fences", "scripts/check-change.sh"),
     if script not in block:
         fail(f"ci.yml: job {job} does not call {script}")
 
-linux_block = job_block(ci, "linux")
-for job in ("linux", "feature-matrix", "linux-arm"):
+for job in ("feature-matrix", "linux-arm"):
     block = job_block(ci, job)
     for line in block.splitlines():
         stripped = line.strip()
@@ -191,7 +219,7 @@ for cmd in ("cargo fmt --all -- --check",
             "cargo test --workspace",
             "cargo build --release -p app"):
     if cmd not in gate:
-        fail(f"gate.sh: missing the ci.yml linux command: {cmd}")
+        fail(f"gate.sh: missing the ci.yml leg command: {cmd}")
 
 fm = read("scripts/ci/feature-matrix.sh")
 for cmd in ("cargo check -p backend\n",
@@ -278,7 +306,7 @@ contributing = read("CONTRIBUTING.md")
 section4 = contributing.split("## 4. The checks", 1)[-1].split("## 5.", 1)[0]
 for needle in ("scripts/ci/gate.sh", "scripts/ci/feature-matrix.sh",
                "scripts/check-modules.sh", "scripts/check-ci-parity.sh",
-               "docs/CI-PARITY.md"):
+               ".github/workflows/ci.yml", "docs/CI-PARITY.md"):
     if needle not in section4:
         fail(f"CONTRIBUTING.md section 4 does not name {needle}")
 if not (ROOT / "docs" / "CI-PARITY.md").is_file():
@@ -287,7 +315,7 @@ if not (ROOT / "docs" / "CI-PARITY.md").is_file():
 # --- intentional gaps (warnings) ----------------------------------
 
 warn("ci.yml linux-arm and windows-arm jobs: no fmt, check, or "
-     "clippy leg; the x86_64 linux job owns those legs")
+     "clippy leg; the x86_64 fmt, check, and clippy jobs own those legs")
 warn("scripts/ci/package-windows.ps1 mirrors build.yml but is "
      "not called by it yet (no Windows runner to prove the move)")
 warn("build.yml macOS signing and notarizing steps stay inline: "
