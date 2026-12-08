@@ -12,6 +12,9 @@ versioning.
 ### Fixed
 
 - The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
+### Changed
+
+- The rail carries a BETA label and a swap icon, drops the Channels dot, and always shows Meta AI
 
 ### Removed
 
