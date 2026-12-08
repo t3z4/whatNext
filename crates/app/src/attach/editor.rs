@@ -607,7 +607,6 @@ mod tests {
         assert_eq!(editor_preview_size(Vec2::new(320.0, 240.0), Vec2::ZERO), Vec2::ZERO);
     }
 
-    #[test]
     /// Undo/redo restore turns the image by the clockwise
     /// difference, wrapping past a full turn.
     #[test]
