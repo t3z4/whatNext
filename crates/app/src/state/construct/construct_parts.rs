@@ -400,12 +400,13 @@ pub(crate) fn initial_groups() -> GroupsState {
         create_name: String::new(),
         create_participants: Vec::new(),
         create_search: String::new(),
+        create_picture: None,
+        pending_create_picture: None,
     }
 }
 
 pub(crate) fn initial_panels(args: &Args) -> PanelState {
     PanelState {
-        starred_search: String::new(),
         updates: initial_updates(args),
         qa_community_scroll: args.community_scroll,
         qa_new_chat_scroll: args.new_chat_scroll,

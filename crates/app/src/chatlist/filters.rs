@@ -184,6 +184,20 @@ fn label_icon(label: &backend::LiveLabel) -> crate::icons::Icon {
     }
 }
 
+/// Whether one synced label is a custom list: the
+/// protocol's own classification (whatsapp-rust
+/// `ChatLabel::is_custom`): a modern custom list carries
+/// `ListType` 5, a legacy one omits the kind and has no
+/// predefined id, and every other kind is a built-in or
+/// predefined business label, never a list the user made.
+pub(super) fn is_custom_list(label: &backend::LiveLabel) -> bool {
+    match label.list_type {
+        Some(5) => true,
+        None | Some(0) => label.predefined_id.is_none(),
+        Some(_) => false,
+    }
+}
+
 /// The filter row's chevron button and the labels
 /// dropdown it opens: one row per label (its list-kind
 /// icon, the name, its tagged-chat count in the hint
@@ -215,7 +229,12 @@ pub(super) fn filter_labels_button(
         rgb(t.text_secondary),
         rgb(t.bg_panel_alt),
     );
-    let mut labels: Vec<&backend::LiveLabel> = business.labels.iter().collect();
+    // The dropdown is the Lists door: custom lists only.
+    // Built-in kinds already have their chips in the row,
+    // and predefined business labels belong to the Labels
+    // panel, not mixed into this menu.
+    let mut labels: Vec<&backend::LiveLabel> =
+        business.labels.iter().filter(|label| is_custom_list(label)).collect();
     labels.sort_by(|a, b| a.name.cmp(&b.name));
     let counts = label_chat_counts(&business.chat_labels);
     let mut pick = FilterLabelPick::None;
@@ -310,7 +329,7 @@ impl App {
     /// opens first; with lists already present, the door
     /// goes straight to the create page.
     pub(crate) fn open_lists_create(&mut self) {
-        if self.panels.business.labels.is_empty() {
+        if !self.panels.business.labels.iter().any(is_custom_list) {
             self.panels.business.lists_intro_open = true;
         } else {
             self.panels.business.lists_create = Some(crate::state::ListsCreateDraft {
@@ -354,6 +373,17 @@ impl App {
         self.submit_label_editor();
         let created = self.panels.business.label_editor.as_ref().and_then(|form| form.id.clone());
         self.panels.business.label_editor = None;
+        // The created entry is a custom list, and says so
+        // locally at once: the wire save carries no kind
+        // (the library's label upsert omits it, the legacy
+        // shape other clients read as custom), so without
+        // the stamp the new list would sit in the store
+        // kindless until a sync echo classified it.
+        if let Some(id) = &created {
+            if let Some(slot) = self.panels.business.labels.iter_mut().find(|l| &l.id == id) {
+                slot.list_type = Some(5);
+            }
+        }
         let Some(id) = created else {
             self.panels.business.lists_create = Some(draft);
             return;
@@ -1169,57 +1199,61 @@ mod filter_row_tests {
         assert_eq!(icon(None), Icon::Label, "a kind that never arrived wears the tag");
     }
 
-    /// The open dropdown paints an icon on every label
-    /// row: the built-in lists wear their own glyphs and
-    /// the custom lists the tag, where before every label
-    /// row painted bare text (the owner's report). Glyphs
-    /// are counted closed vs open, so painting elsewhere
-    /// in the list cannot satisfy the assertions.
+    /// The dropdown is the Lists door: custom lists only.
+    /// Built-in kinds (their chips already sit in the row)
+    /// and predefined business labels (the Labels panel's
+    /// own surface) never mix into this menu.
     #[test]
-    fn dropdown_rows_paint_their_list_kind_icons() {
+    fn dropdown_lists_custom_lists_only() {
         let ctx = egui::Context::default();
         let mut app = demo_app(&ctx);
-        for (id, name, list_type) in [
-            ("b1", "Unread", 1),
-            ("b2", "Groups", 2),
-            ("b3", "Favourites", 3),
-            ("b4", "Communities", 6),
+        for (id, name, list_type, predefined_id) in [
+            ("b1", "BuiltinUnread", Some(1), None),
+            ("b2", "BuiltinGroups", Some(2), None),
+            ("b3", "PredefinedLead", Some(4), Some(11)),
+            ("b4", "LegacyList", None, None),
         ] {
             app.panels.business.labels.push(backend::LiveLabel {
                 id: id.into(),
                 name: name.into(),
                 color: 0,
-                predefined_id: None,
-                list_type: Some(list_type),
+                predefined_id,
+                list_type,
             });
         }
-        let watched: Vec<(char, &str)> = vec![
-            (crate::icons::glyph(crate::icons::Icon::Mail), "unread"),
-            (crate::icons::glyph(crate::icons::Icon::Group), "groups"),
-            (crate::icons::glyph(crate::icons::Icon::Star), "favorites"),
-            (crate::icons::glyph(crate::icons::Icon::Label), "custom"),
-            (
-                crate::icons::wds_glyph(crate::icons::Icon::Communities)
-                    .expect("the communities glyph is a WDS slot"),
-                "communities",
-            ),
-        ];
-        let glyph_count = |out: &egui::FullOutput, glyph: char| {
-            texts(out).iter().filter(|text| text.contains(glyph)).count()
-        };
         let mut frame = 0;
         let closed = settle(&mut app, &ctx, &mut frame, 4);
-        let before: Vec<usize> = watched.iter().map(|(g, _)| glyph_count(&closed, *g)).collect();
         let chevron = text_rect(&closed, "\u{e5cf}").expect("the chevron glyph paints");
         click(&mut app, &ctx, &mut frame, chevron.center());
         let open = settle(&mut app, &ctx, &mut frame, 2);
-        for (index, (glyph, kind)) in watched.iter().enumerate() {
-            assert!(
-                glyph_count(&open, *glyph) > before[index],
-                "the open dropdown paints the {kind} icon: {:?}",
-                texts(&open)
-            );
-        }
+        let painted = texts(&open);
+        let has = |needle: &str| painted.iter().any(|text| text.contains(needle));
+        assert!(has("ITK"), "custom lists list: {painted:?}");
+        assert!(has("LegacyList"), "legacy kindless lists list: {painted:?}");
+        assert!(!has("BuiltinUnread"), "built-in kinds stay out: {painted:?}");
+        assert!(!has("BuiltinGroups"), "built-in kinds stay out: {painted:?}");
+        assert!(!has("PredefinedLead"), "predefined labels stay out: {painted:?}");
+    }
+
+    /// The custom-list classification is the protocol's:
+    /// kind 5 and the legacy kindless shape are lists,
+    /// every other kind is not.
+    #[test]
+    fn custom_list_classification_follows_the_protocol() {
+        let label = |list_type: Option<i32>, predefined_id: Option<i32>| backend::LiveLabel {
+            id: "x".into(),
+            name: "x".into(),
+            color: 0,
+            predefined_id,
+            list_type,
+        };
+        assert!(super::is_custom_list(&label(Some(5), None)));
+        assert!(super::is_custom_list(&label(None, None)));
+        assert!(super::is_custom_list(&label(Some(0), None)));
+        assert!(!super::is_custom_list(&label(None, Some(11))));
+        assert!(!super::is_custom_list(&label(Some(4), Some(11))));
+        assert!(!super::is_custom_list(&label(Some(1), None)));
+        assert!(!super::is_custom_list(&label(Some(13), None)));
     }
 
     /// Every counted chip paints its live count, Favorites
