@@ -391,29 +391,35 @@ pub(super) fn paint_media(
                 // the centre disc is a dark translucent circle
                 // with a white glyph, and the duration rides on
                 // a dark scrim chip so it survives bright frames.
+                // On an ultra-wide frame's short strip both
+                // controls shrink and clamp inside the tile
+                // instead of spilling over the caption
+                // (RIF-253); the tile keeps its source aspect.
+                let dur = format!("{}:{:02}", secs / 60, secs % 60);
+                let g = layout_text(ui, &dur, FontId::proportional(10.0), Color32::WHITE, 60.0);
+                let controls = video_tile_controls(img_rect, g.size().x + 10.0);
                 let c = img_rect.center();
                 let disc_fill = Color32::from_rgba_unmultiplied(0, 0, 0, 150);
-                painter.circle_filled(c, 22.0, disc_fill);
+                painter.circle_filled(c, controls.disc_r, disc_fill);
                 crate::icons::draw(
                     painter,
                     crate::icons::Icon::Play,
                     c,
-                    crate::icons::SIZE_CONTROL,
+                    controls.glyph,
                     Color32::WHITE,
                     disc_fill,
                 );
-                let dur = format!("{}:{:02}", secs / 60, secs % 60);
-                let g = layout_text(ui, &dur, FontId::proportional(10.0), Color32::WHITE, 60.0);
-                let chip = Rect::from_min_size(
-                    Pos2::new(x + 6.0, y + tile.y - 22.0),
-                    Vec2::new(g.size().x + 10.0, 16.0),
-                );
+                let chip = controls.chip;
                 painter.rect_filled(
                     chip,
                     CornerRadius::same(4),
                     Color32::from_rgba_unmultiplied(0, 0, 0, 160),
                 );
-                painter.galley(Pos2::new(chip.left() + 5.0, chip.top() + 2.0), g, Color32::WHITE);
+                painter.galley(
+                    Pos2::new(chip.left() + 5.0, chip.top() + (chip.height() - g.size().y) / 2.0),
+                    g,
+                    Color32::WHITE,
+                );
                 if media.video_gif {
                     // A GIF animates in place: the live frame
                     // texture paints over the poster and no play
@@ -434,7 +440,8 @@ pub(super) fn paint_media(
                     // (the duration owns the bottom-left): a
                     // short strip rect at the top makes the
                     // shared badge painter land there.
-                    let strip = Rect::from_min_size(Pos2::new(x, y), Vec2::new(inner_w, 26.0));
+                    let strip =
+                        Rect::from_min_size(Pos2::new(x, y), Vec2::new(tile.x, tile.y.min(26.0)));
                     paint_tile_badge(ui, painter, strip, "GIF", t);
                 }
                 if !caption.is_empty() {

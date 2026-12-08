@@ -39,7 +39,7 @@ mod voice;
 use media::{
     carousel_block_h, carousel_card_h, cover_uv, doc_card_h, doc_dl_rect, doc_dl_w, paint_opened_receipt,
     paint_tile_badge, paint_view_once_row, paint_view_once_special_row, photo_tile_size,
-    sticker_dims,
+    sticker_dims, video_tile_controls,
     view_once_special_size, CAROUSEL_CARDS_PER_ROW, CAROUSEL_MAX_BUTTONS_PER_CARD,
     CAROUSEL_MAX_CARDS, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_DISC, DOC_DL, DOC_GAP, DOC_ROW_H,
     DOC_THUMB_H, VIEW_ONCE_THUMB,
@@ -1218,8 +1218,9 @@ mod tests {
         album_grid, carousel_block_h, chevron_fade_alpha, chevron_rect, clock_span, cover_uv,
         doc_card_h, doc_dl_rect, failed_disc_rect, human_size, is_placeholder_time,
         meta_display_text, meta_glyph_reserve, photo_tile_size, poll_option_row_h, preview_site,
-        reaction_strip_layout, tail_points, tick_span, view_once_special_size, voice_dl_rect,
-        voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W, BUBBLE_RADIUS, BUBBLE_SHARE,
+        reaction_strip_layout, tail_points, tick_span, video_tile_controls, view_once_special_size,
+        voice_dl_rect, voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W, BUBBLE_RADIUS,
+        BUBBLE_SHARE,
         CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H,
         FAILED_DISC_D, MAX_BUBBLE_W, META_GLYPH_SIZE,
     };
@@ -1326,6 +1327,47 @@ mod tests {
         // With no known aspect the tile keeps the long-standing
         // 300 by 200 card until the bytes land.
         assert_eq!(photo_tile_size(None, 300.0), Vec2::new(300.0, 200.0));
+    }
+
+    #[test]
+    fn ultra_wide_video_tile_controls_stay_inside_the_tile() {
+        // RIF-253 critic regression: a 15:1 frame paints a
+        // 300 by 20 strip, and the full-size 44 px play disc
+        // plus the duration chip anchored 22 px above the
+        // tile's bottom spilled over the caption under it.
+        // The controls shrink and clamp inside the strip; the
+        // tile keeps its honest 20 px height, with no floor
+        // restored.
+        for aspect in [15.0, 19.9] {
+            let tile = photo_tile_size(Some(aspect), 300.0);
+            assert_eq!(tile.x, 300.0);
+            assert!(tile.y < 21.0, "aspect {aspect}: tile {} tall", tile.y);
+            let rect = Rect::from_min_size(Pos2::new(10.0, 10.0), tile);
+            let controls = video_tile_controls(rect, 34.0);
+            let c = rect.center();
+            assert!(c.y - controls.disc_r >= rect.top(), "aspect {aspect}: disc top");
+            assert!(c.y + controls.disc_r <= rect.bottom(), "aspect {aspect}: disc bottom");
+            assert!(controls.glyph < crate::icons::SIZE_CONTROL);
+            assert!(controls.chip.top() >= rect.top(), "aspect {aspect}: chip top");
+            assert!(
+                controls.chip.bottom() <= rect.bottom(),
+                "aspect {aspect}: chip bottom {} past tile bottom {}",
+                controls.chip.bottom(),
+                rect.bottom()
+            );
+            assert!(controls.chip.left() >= rect.left());
+            assert!(controls.chip.right() <= rect.right());
+        }
+        // Ordinary heights keep the long-standing geometry:
+        // 22 px disc, control-size glyph, 16 px chip 6 px
+        // above the tile's bottom.
+        let rect = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(300.0, 200.0));
+        let controls = video_tile_controls(rect, 34.0);
+        assert_eq!(controls.disc_r, 22.0);
+        assert_eq!(controls.glyph, crate::icons::SIZE_CONTROL);
+        assert_eq!(controls.chip.height(), 16.0);
+        assert_eq!(rect.bottom() - controls.chip.bottom(), 6.0);
+        assert_eq!(controls.chip.left(), rect.left() + 6.0);
     }
 
     #[test]

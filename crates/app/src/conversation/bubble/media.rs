@@ -100,6 +100,35 @@ pub(crate) fn photo_tile_size(aspect: Option<f32>, max_w: f32) -> Vec2 {
 /// long-standing 300 by 200 card proportion's height.
 pub(super) const PHOTO_TILE_FALLBACK_H: f32 = 200.0;
 
+/// The play disc and duration chip a video tile paints, sized
+/// to stay inside the tile. An ultra-wide frame is an honest
+/// short strip (300 by 20 at a 15:1 aspect, RIF-253): the
+/// full-size 44 px disc and the chip anchored 22 px above the
+/// tile's bottom both spilled over the caption below it. The
+/// controls shrink and clamp inside the strip instead; the
+/// tile itself keeps its source aspect, with no height floor
+/// restored. At ordinary heights the geometry is unchanged:
+/// a 22 px disc radius, the control-size glyph, and a 16 px
+/// chip 6 px above the tile's bottom.
+pub(super) struct VideoTileControls {
+    pub(super) disc_r: f32,
+    pub(super) glyph: f32,
+    pub(super) chip: Rect,
+}
+
+pub(super) fn video_tile_controls(tile: Rect, chip_w: f32) -> VideoTileControls {
+    let disc_r = 22.0_f32.min((tile.height() / 2.0 - 2.0).max(0.0));
+    let glyph = crate::icons::SIZE_CONTROL * disc_r / 22.0;
+    let chip_h = 16.0_f32.min((tile.height() - 4.0).max(0.0));
+    let max_offset = (tile.height() - 2.0 - chip_h).max(0.0);
+    let offset = (tile.height() - 22.0).clamp(2.0_f32.min(max_offset), max_offset);
+    let chip = Rect::from_min_size(
+        Pos2::new(tile.left() + 6.0, tile.top() + offset),
+        Vec2::new(chip_w.min((tile.width() - 12.0).max(0.0)), chip_h),
+    );
+    VideoTileControls { disc_r, glyph, chip }
+}
+
 /// The cover-crop UV window for painting a texture of size
 /// `tex_size` into a cell of size `cell`: the texture fills
 /// the cell and its overflow is cropped symmetrically, so the
@@ -412,12 +441,22 @@ pub(super) fn paint_tile_badge(
     t: Tokens,
 ) {
     let g = layout_text(ui, label, FontId::proportional(10.0), rgb(t.text_primary), 80.0);
+    // Clamp the chip inside the tile it rides: on an
+    // ultra-wide video's short strip the fixed 20 px anchor
+    // put the badge's bottom past the tile (RIF-253).
+    let chip_h = 15.0_f32.min((tile.height() - 4.0).max(0.0));
+    let max_offset = (tile.height() - 2.0 - chip_h).max(0.0);
+    let offset = (tile.height() - 20.0).clamp(2.0_f32.min(max_offset), max_offset);
     let chip = Rect::from_min_size(
-        Pos2::new(tile.left() + 6.0, tile.bottom() - 20.0),
-        Vec2::new(g.size().x + 10.0, 15.0),
+        Pos2::new(tile.left() + 6.0, tile.top() + offset),
+        Vec2::new(g.size().x + 10.0, chip_h),
     );
     painter.rect_filled(chip, CornerRadius::same(4), rgb(t.bg_panel_alt));
-    painter.galley(Pos2::new(chip.left() + 5.0, chip.top() + 1.5), g, rgb(t.text_primary));
+    painter.galley(
+        Pos2::new(chip.left() + 5.0, chip.top() + (chip_h - g.size().y) / 2.0),
+        g,
+        rgb(t.text_primary),
+    );
 }
 
 /// Side of the view-once row's thumbnail square: the row is
