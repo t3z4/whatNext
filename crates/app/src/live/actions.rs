@@ -1611,7 +1611,7 @@ mod channel_tests {
     ) {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         // App::new starts a real live session against this
         // machine's data dir (Args defaults to live), and that
         // start kicks off the deferred archive load on a worker
@@ -1674,7 +1674,6 @@ mod channel_tests {
             times: HashMap::new(),
             fake: true,
             logout_requested: false,
-            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: std::collections::HashSet::new(),
             poll_ballots: HashMap::new(),
@@ -2074,11 +2073,8 @@ mod channel_tests {
         drain_all(&mut app, &ctx);
         assert!(app.panels.channel_found.is_none(), "no card for a failed lookup");
         assert!(
-            app.shell
-                .notice
-                .as_ref()
-                .is_some_and(|n| n.kind == crate::state::NoticeKind::Error
-                    && n.text.contains("could not be found")),
+            app.shell.notice.as_ref().is_some_and(|n| n.kind == crate::state::NoticeKind::Error
+                && n.text.contains("could not be found")),
             "the failure is stated in the banner: {:?}",
             app.shell.notice.as_ref().map(|n| &n.text)
         );

@@ -566,7 +566,11 @@ pub fn unseen_report(dir: &Path) -> Option<CrashReport> {
 /// Returns I/O errors.
 pub fn mark_seen(dir: &Path, timestamp_unix: i64) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    std::fs::write(dir.join("seen"), timestamp_unix.to_string())
+    // Atomic replacement (sibling temp + rename): a crash mid-write
+    // must not leave a torn marker that resurrects every report.
+    let tmp = dir.join("seen.tmp");
+    std::fs::write(&tmp, timestamp_unix.to_string())?;
+    std::fs::rename(&tmp, dir.join("seen"))
 }
 
 /// Builds the prefilled GitHub "new issue" URL for a crash
@@ -650,8 +654,8 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .join(format!("whatNext-crash-test-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("whatNext-crash-test-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

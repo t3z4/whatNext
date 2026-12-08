@@ -387,11 +387,13 @@ pub(super) fn click_action(
             // the card's button-like paint promises. The
             // target still passes the shared scheme allowlist
             // when the action lands.
-            if let (Some(embed), Some(preview)) =
-                (frame.embed.as_ref(), msg.link_preview.as_ref())
+            if let (Some(embed), Some(preview)) = (frame.embed.as_ref(), msg.link_preview.as_ref())
             {
                 let card = Rect::from_min_size(
-                    Pos2::new(rect.left() + pad_x, rect.top() + pad_top + sender_h + fwd_h + quote_h),
+                    Pos2::new(
+                        rect.left() + pad_x,
+                        rect.top() + pad_top + sender_h + fwd_h + quote_h,
+                    ),
                     Vec2::new(inner_w, embed.card_h),
                 );
                 if card.contains(pos) {
@@ -412,7 +414,8 @@ pub(super) fn click_action(
             if frame.meta_ai || crate::markdown::has_block_structure(frame.body_text) {
                 return None;
             }
-            let spans = crate::markdown::link_segments(frame.body_text, &frame.layout.mention_spans);
+            let spans =
+                crate::markdown::link_segments(frame.body_text, &frame.layout.mention_spans);
             if spans.is_empty() {
                 return None;
             }

@@ -79,8 +79,7 @@ pub(super) fn paint_tail(
             .map(|(emoji, count)| {
                 // Native suppresses the count for a single
                 // reaction: the pill is the emoji alone.
-                let label =
-                    if *count == 1 { emoji.clone() } else { format!("{emoji} {count}") };
+                let label = if *count == 1 { emoji.clone() } else { format!("{emoji} {count}") };
                 let w = measure_text(ui, &label, small_font.clone()) + 13.0;
                 (label, w)
             })

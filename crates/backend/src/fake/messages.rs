@@ -279,12 +279,12 @@ fn scripted_poll() -> LiveMessage {
     poll
 }
 
-    /// Sarah's event: she is going (her ballot is scripted with
-    /// it, so the card's tally and the archived ballots agree),
-    /// I have not answered yet. The creation secret is a
-    /// placeholder like the poll's: the fake does no event
-    /// crypto, the bytes are a stand-in the app archives and
-    /// re-registers next session.
+/// Sarah's event: she is going (her ballot is scripted with
+/// it, so the card's tally and the archived ballots agree),
+/// I have not answered yet. The creation secret is a
+/// placeholder like the poll's: the fake does no event
+/// crypto, the bytes are a stand-in the app archives and
+/// re-registers next session.
 fn scripted_event() -> LiveMessage {
     let mut event = LiveMessage::text(
         "fake-event-1",
@@ -315,8 +315,8 @@ fn scripted_event() -> LiveMessage {
     event
 }
 
-    /// My own event in the same chat: the edit and cancel
-    /// targets for the demo, with no answers yet.
+/// My own event in the same chat: the edit and cancel
+/// targets for the demo, with no answers yet.
 fn scripted_my_event() -> LiveMessage {
     let mut my_event =
         LiveMessage::text("fake-event-mine-1", FAKE_DM_JID, None, "", 1_700_000_285, true);
@@ -340,6 +340,7 @@ fn scripted_my_event() -> LiveMessage {
     my_event
 }
 
+/// The scripted demo message set, in timestamp order.
 pub fn scripted_messages() -> Vec<LiveMessage> {
     // The poll sits after the three-photo album run: the archive
     // returns messages in timestamp order, so the scripted vector
@@ -1214,7 +1215,12 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
                 action: None,
                 index: 1,
             },
-            crate::LiveButton { id: "3".to_owned(), text: "Cancel".to_owned(), action: None, index: 2 },
+            crate::LiveButton {
+                id: "3".to_owned(),
+                text: "Cancel".to_owned(),
+                action: None,
+                index: 2,
+            },
         ],
         flavor: crate::LiveButtonsFlavor::Buttons,
     };
@@ -1504,9 +1510,19 @@ pub(crate) fn scripted_group_messages() -> Vec<LiveMessage> {
         footer: "Tap to answer".to_owned(),
         flavor: crate::LiveButtonsFlavor::Buttons,
         buttons: vec![
-            crate::LiveButton { id: "1".to_owned(), text: "Yes".to_owned(), action: None, index: 0 },
+            crate::LiveButton {
+                id: "1".to_owned(),
+                text: "Yes".to_owned(),
+                action: None,
+                index: 0,
+            },
             crate::LiveButton { id: "2".to_owned(), text: "No".to_owned(), action: None, index: 1 },
-            crate::LiveButton { id: "3".to_owned(), text: "Maybe".to_owned(), action: None, index: 2 },
+            crate::LiveButton {
+                id: "3".to_owned(),
+                text: "Maybe".to_owned(),
+                action: None,
+                index: 2,
+            },
         ],
     };
     // A business template message in the shape carriers send:
@@ -1954,9 +1970,7 @@ pub(super) fn emit_linked_script(
     // offer lands right after the connect, the same point the
     // real backend's connect-time directory fetch reports it.
     if meta_ai_fixture_enabled() {
-        events.emit(BackendEvent::MetaAiOffered {
-            chat_jid: Some(FAKE_META_AI_JID.to_owned()),
-        });
+        events.emit(BackendEvent::MetaAiOffered { chat_jid: Some(FAKE_META_AI_JID.to_owned()) });
     }
     // The fake has no catch-up to run: its scripted roster IS the
     // synced state, so the sync completes immediately, the same
@@ -2296,7 +2310,6 @@ pub(super) fn try_handle_messages(
                 }
                 ctx.events.emit(BackendEvent::MessageUpsert(reply));
             }
-
         }
         BackendCommand::SendComment { chat_jid, send_id, parent_id, body, .. } => {
             super::comment::send_comment(
@@ -2806,7 +2819,6 @@ pub(super) fn try_handle_messages(
                 ctx.events.emit(BackendEvent::MessageDeletedForMe {
                     chat_jid,
                     message_id,
-                    from_snapshot_replay: false,
                 });
             }
         }
@@ -2844,7 +2856,6 @@ pub(super) fn try_handle_messages(
                     chat_jid,
                     delete_starred: !keep_starred,
                     last_message_timestamp: None,
-                    from_snapshot_replay: false,
                 });
             }
         }
@@ -2862,7 +2873,7 @@ pub(super) fn try_handle_messages(
             } else {
                 ctx.chat_state.remove(&chat_jid);
                 ctx.message_state.retain(|(chat, _), _| *chat != chat_jid);
-                ctx.events.emit(BackendEvent::ChatDeleted { chat_jid, from_snapshot_replay: false });
+                ctx.events.emit(BackendEvent::ChatDeleted { chat_jid });
             }
         }
         BackendCommand::MarkChatUnread { chat_jid } => {
