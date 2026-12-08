@@ -83,9 +83,7 @@ impl Version {
             // while derived `Eq` compares the raw strings, so
             // `1.0.0-01` and `1.0.0-1` would compare equal without
             // being equal. A single `0` is a valid identifier.
-            if ids.iter().any(|id| {
-                is_numeric_id(id) && id.len() > 1 && id.starts_with('0')
-            }) {
+            if ids.iter().any(|id| is_numeric_id(id) && id.len() > 1 && id.starts_with('0')) {
                 return None;
             }
             ids
@@ -354,11 +352,7 @@ pub fn verify_sums_signature(sums: &[u8], signature_text: &str) -> bool {
 /// [`verify_sums_signature`] against a caller-supplied key: the
 /// seam the fixture test uses to verify a real signature made
 /// with its own test keypair, without touching the release key.
-fn verify_sums_signature_with_key(
-    sums: &[u8],
-    signature_text: &str,
-    pubkey: &[u8; 32],
-) -> bool {
+fn verify_sums_signature_with_key(sums: &[u8], signature_text: &str, pubkey: &[u8; 32]) -> bool {
     use base64::Engine;
     // Whitespace is stripped before decoding: a
     // signature file wrapped at 76 columns (a `base64` call
@@ -369,8 +363,7 @@ fn verify_sums_signature_with_key(
     let Ok(sig) = base64::engine::general_purpose::STANDARD.decode(compact) else {
         return false;
     };
-    let key =
-        ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, *pubkey);
+    let key = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, *pubkey);
     key.verify(sums, &sig).is_ok()
 }
 
@@ -876,8 +869,8 @@ mod tests {
         // the release path uses, with the test key standing in
         // for the embedded release key.
         const TEST_PUBKEY: [u8; 32] = [
-            44, 87, 136, 251, 215, 53, 177, 232, 169, 55, 172, 0, 244, 5, 150, 1, 69, 173, 19,
-            30, 95, 191, 216, 86, 107, 129, 194, 136, 216, 98, 53, 68,
+            44, 87, 136, 251, 215, 53, 177, 232, 169, 55, 172, 0, 244, 5, 150, 1, 69, 173, 19, 30,
+            95, 191, 216, 86, 107, 129, 194, 136, 216, 98, 53, 68,
         ];
         const SUMS: &[u8] =
             b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  whatNext-linux-x86_64\n";
@@ -937,9 +930,7 @@ mod tests {
             InstallKind::SystemPackage
         );
         assert_eq!(
-            classify_install_path(Path::new(
-                "/Applications/whatNext.app/Contents/MacOS/whatNext"
-            )),
+            classify_install_path(Path::new("/Applications/whatNext.app/Contents/MacOS/whatNext")),
             InstallKind::SystemPackage
         );
         assert_eq!(
@@ -947,10 +938,7 @@ mod tests {
             InstallKind::SystemPackage
         );
         // User space: portable copies and AppImages keep one-click.
-        assert_eq!(
-            classify_install_path(Path::new("/home/user/whatNext")),
-            InstallKind::Portable
-        );
+        assert_eq!(classify_install_path(Path::new("/home/user/whatNext")), InstallKind::Portable);
         assert_eq!(
             classify_install_path(Path::new("/home/user/.local/bin/whatNext")),
             InstallKind::Portable

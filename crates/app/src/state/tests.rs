@@ -1382,7 +1382,8 @@ fn a_recording_finished_in_its_own_chat_still_sends() {
 /// window, and any milder rectangle, is not portrait.
 #[test]
 fn layout_mode_switches_at_the_breakpoint() {
-    use super::{layout_mode_for_size, LayoutMode, PORTRAIT_MIN_ASPECT, SINGLE_PANE_BREAKPOINT};
+    use super::layout::{PORTRAIT_MIN_ASPECT, SINGLE_PANE_BREAKPOINT};
+    use super::{layout_mode_for_size, LayoutMode};
     // The breakpoint is the width budget's narrow
     // floor: rail + list at its narrow floor +
     // conversation at its narrow floor. (The desktop
@@ -1455,9 +1456,10 @@ fn layout_mode_switches_at_the_breakpoint() {
 /// from there.
 #[test]
 fn conversation_pane_renders_at_the_threshold_width() {
+    use super::layout::{CHAT_FLOOR_WIDTH, SINGLE_PANE_BREAKPOINT};
     use super::{
-        layout_mode_for_size, list_panel_width, LayoutMode, CHAT_FLOOR_WIDTH, CHAT_MIN_WIDTH,
-        LIST_PANEL_MIN_WIDTH, LIST_PANEL_WIDTH, RAIL_WIDTH, SINGLE_PANE_BREAKPOINT,
+        layout_mode_for_size, list_panel_width, LayoutMode, CHAT_MIN_WIDTH, LIST_PANEL_MIN_WIDTH,
+        LIST_PANEL_WIDTH, RAIL_WIDTH,
     };
     assert_eq!(
         SINGLE_PANE_BREAKPOINT,

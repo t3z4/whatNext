@@ -34,13 +34,14 @@ Feature checklist for domain: $domain
 Full playbook: docs/FEATURE-DEV.md (MODULES.md wins on conflict)
 
 Lane
-  [ ] One branch off nightly for this job alone
+  [ ] One branch off main for this job alone
   [ ] Regression test first for a behavioral fix (red, then green)
   [ ] scripts/check-change.sh, then the full gate on a box
       (scripts/box-gate.sh; docs/BOX-WORKFLOW.md)
   [ ] Evidence: gate bundle totals, inventory hash, exact HEAD
-  [ ] Pull request to nightly (.github/pull_request_template.md)
-  [ ] Promotion by pull request: nightly to beta to main
+  [ ] Pull request to main (.github/pull_request_template.md)
+  [ ] Merge to main by pull request, branch deleted after merge
+  [ ] Required CI matrix green on the pull request
 
 1. Contract (crates/backend/src/contract/)
   [ ] Command variant in commands.rs, answering event in

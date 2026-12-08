@@ -39,11 +39,7 @@ fn a_streamed_reply_files_under_one_id_with_the_final_text_last() {
     let chunks = [
         (rich_chunk(&["Photosynthesis is"]), None, "REPLY1"),
         (rich_chunk(&["Photosynthesis is", "how plants"]), Some("REPLY1"), "REPLY2"),
-        (
-            rich_chunk(&["Photosynthesis is", "how plants", "make food."]),
-            Some("REPLY1"),
-            "REPLY3",
-        ),
+        (rich_chunk(&["Photosynthesis is", "how plants", "make food."]), Some("REPLY1"), "REPLY3"),
     ];
     let mut filed: Vec<(String, String)> = Vec::new();
     for (protocol, edit_target, chunk_id) in &chunks {

@@ -102,8 +102,7 @@ pub(crate) fn contact_number_line(app: &App, jid: &str) -> Option<String> {
         return crate::live::is_plausible_phone_user(user).then(|| format!("+{user}"));
     }
     if jid.ends_with("@lid") {
-        if let Some(pn) =
-            app.session.contact_info.get(jid).and_then(|info| info.pn_jid.as_deref())
+        if let Some(pn) = app.session.contact_info.get(jid).and_then(|info| info.pn_jid.as_deref())
         {
             let user = user_of(pn);
             if crate::live::is_plausible_phone_user(user) {
