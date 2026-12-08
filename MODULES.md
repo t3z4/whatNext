@@ -58,6 +58,7 @@ sees `App`, session state, or the backend.
 | `attach.rs` | the attach flow: portal file picking, staging above the composer, media sends; also the location form and the voice recorder wiring | `ConversationState` | `cargo test -p app attach::` |
 | `bug_center.rs` | the bug center panel: the session error log, area and cause classification, copy and GitHub report actions | `ShellState` | `cargo test -p app bug_center::` |
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray/`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
+| `debug_ui.rs` | debug banner/inspector, trace ring UI, diagnostic bundle export, JSON state dump, dev-agent protocol channel (FOR_YOUR_AGENT.md) | `DebugState` in `ShellState` | `cargo test -p app debug_ui::` |
 | `passkey/`, `connect_passkey.rs` | the passkey link gate: the ceremony seam and platform engine in `passkey/`, the gate's connect-card panel in `connect_passkey.rs`; the pattern is `docs/PLATFORM-FEATURES.md` | `SessionState` (on `LiveSession`) | `cargo test -p app passkey::` |
 
 WP-24 landed the final state split: `state/mod.rs` is now a
@@ -302,7 +303,7 @@ domain handler takes the context plus the command and either
 handles it or hands it back unclaimed.
 
 Split plans for successor files still over 1,500 lines (rule
-6): `contract/events.rs` (2,255) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
+6): `contract/events.rs` (2,257) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
 the `commands.rs` grouping. `fake/messages.rs` (3,324) splits
 per fixture family (scripted chats, stress, friend threads) if it

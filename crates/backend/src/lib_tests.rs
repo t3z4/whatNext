@@ -336,7 +336,7 @@ fn crashed_summary_is_scrubbed_before_it_is_emitted() {
     // summary is scrubbed too.
     let mut saw_final_crash = false;
     let mut saw_error = false;
-    for _ in 0..4 {
+    for _ in 0..8 {
         match channels.events.recv_timeout(Duration::from_secs(5)) {
             Ok(BackendEvent::Crashed { summary, restarted: false }) => {
                 assert_summary_is_scrubbed(&summary);
@@ -350,7 +350,7 @@ fn crashed_summary_is_scrubbed_before_it_is_emitted() {
             break;
         }
     }
-    assert!(saw_final_crash, "second crash must be reported as not restarted");
+    assert!(saw_final_crash, "final crash must be reported as not restarted");
     assert!(saw_error, "a persistent Error event must follow the give-up");
     drop(channels.commands);
 }
@@ -463,7 +463,7 @@ fn second_panic_surfaces_a_persistent_error() {
     );
     let mut saw_final_crash = false;
     let mut saw_error = false;
-    for _ in 0..4 {
+    for _ in 0..8 {
         match channels.events.recv_timeout(Duration::from_secs(5)) {
             Ok(BackendEvent::Crashed { restarted: false, .. }) => saw_final_crash = true,
             Ok(BackendEvent::Error { .. }) => saw_error = true,
@@ -474,7 +474,7 @@ fn second_panic_surfaces_a_persistent_error() {
             break;
         }
     }
-    assert!(saw_final_crash, "second crash must be reported as not restarted");
+    assert!(saw_final_crash, "final crash must be reported as not restarted");
     assert!(saw_error, "a persistent Error event must follow");
 }
 
@@ -490,7 +490,7 @@ fn commands_fail_visibly_after_the_supervisor_gives_up() {
     );
     let mut saw_final_crash = false;
     let mut saw_error = false;
-    for _ in 0..4 {
+    for _ in 0..8 {
         match channels.events.recv_timeout(Duration::from_secs(5)) {
             Ok(BackendEvent::Crashed { restarted: false, .. }) => saw_final_crash = true,
             Ok(BackendEvent::Error { .. }) => saw_error = true,
@@ -604,7 +604,7 @@ fn second_startup_failure_surfaces_a_persistent_error() {
     );
     let mut saw_final_crash = false;
     let mut saw_error = false;
-    for _ in 0..4 {
+    for _ in 0..8 {
         match channels.events.recv_timeout(Duration::from_secs(5)) {
             Ok(BackendEvent::Crashed { summary, restarted: false }) => {
                 assert!(
@@ -621,7 +621,7 @@ fn second_startup_failure_surfaces_a_persistent_error() {
             break;
         }
     }
-    assert!(saw_final_crash, "second startup failure must be reported as not restarted");
+    assert!(saw_final_crash, "final startup failure must be reported as not restarted");
     assert!(saw_error, "a persistent Error event must follow");
 }
 
@@ -636,7 +636,7 @@ fn commands_fail_visibly_after_startup_failures_give_up() {
     );
     let mut saw_final_crash = false;
     let mut saw_error = false;
-    for _ in 0..4 {
+    for _ in 0..8 {
         match channels.events.recv_timeout(Duration::from_secs(5)) {
             Ok(BackendEvent::Crashed { restarted: false, .. }) => saw_final_crash = true,
             Ok(BackendEvent::Error { .. }) => saw_error = true,
@@ -677,6 +677,20 @@ impl Backend for CleanExitBackend {
         // asked to shut down before anything else happened does.
         Ok(())
     }
+}
+
+#[test]
+fn restart_policy_budgets_backoff_and_resets_after_a_healthy_run() {
+    let policy = RestartPolicy::DEFAULT;
+    let died_fast = Duration::from_millis(10);
+    assert_eq!(policy.next_backoff(0, died_fast), Some(Duration::from_millis(100)));
+    assert_eq!(policy.next_backoff(1, died_fast), Some(Duration::from_millis(400)));
+    assert_eq!(policy.next_backoff(2, died_fast), Some(Duration::from_millis(1600)));
+    assert_eq!(policy.next_backoff(3, died_fast), None);
+    assert_eq!(
+        policy.next_backoff(3, Duration::from_secs(61)),
+        Some(Duration::from_millis(100))
+    );
 }
 
 #[test]

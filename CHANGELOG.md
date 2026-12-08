@@ -8,6 +8,7 @@ versioning.
 
 ### Added
 
+- Dev-agent tooling: `--surface` opens any screen or dialog by name, `--state-dump` writes a JSON state summary (counts and mode only), `--diagnostic-bundle` exports the one-click debug bundle with that summary inside, and `--dev-protocol` drives the running app over a local file channel (state, navigate, select chat, surfaces, bundle, screenshot); contract in FOR_YOUR_AGENT.md
 - Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs
 - Bug center in the sidebar: error notices and the pending crash
   report are collected in one list, with copy and GitHub report
