@@ -706,7 +706,7 @@ mod tests {
             .iter()
             .filter_map(|clipped| match &clipped.shape {
                 egui::Shape::Text(text) => {
-                    Some((text.galley.job.text.clone(), text.pos.x + text.galley.size().x / 2.0))
+                    Some((text.galley.job.text.clone(), text.pos.x + text.galley.rect.center().x))
                 }
                 _ => None,
             })
