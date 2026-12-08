@@ -523,10 +523,12 @@ impl App {
                         }
                     }
                     Screen::Updates => {
-                        // No actions: the native Status empty
-                        // state is the pictogram, heading and
-                        // line alone. Creation lives in the
-                        // Status panel header's plus menu.
+                        // No actions here: the live Status empty
+                        // state (its two creation ovals included)
+                        // is drawn by `draw_status_placeholder`
+                        // in panels/status.rs; this arm is the
+                        // unreachable fallback and only ever
+                        // paints the pictogram and the lines.
                     }
                     Screen::Channels | Screen::Communities => {
                         // No actions: the native Channels and

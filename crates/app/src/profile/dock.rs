@@ -55,6 +55,20 @@ pub(super) fn profile_header(
             paint_chat_avatar_photo(ui.painter(), rect.center(), 48.0, chat, photo);
         }
     });
+    profile_title_block(ui, t, chat, title, subtitle);
+}
+
+/// The centred name + subtitle block both headers share: the
+/// name row measured and centred as one unit (badges included),
+/// scrolling inside the title margin when it overflows, and one
+/// subtitle line under it.
+pub(super) fn profile_title_block(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    chat: &Chat,
+    title: &str,
+    subtitle: &str,
+) {
     ui.add_space(SP_2);
     // The name row is painted on one measured line. egui has no
     // primitive that centres a row of siblings as a group
@@ -839,17 +853,16 @@ pub(super) fn info_bottom_rows(
                 intents.delete_chat = true;
             }
         }
-        InfoDanger::ExitGroup => {
-            if dock_info_row(
-                ui,
-                t,
-                Some((Icon::LogOut, t.danger)),
-                &crate::i18n::t("profile.exit_group"),
-                None,
-                None,
-                t.danger,
-            )
-            .clicked()
+        InfoDanger::ExitGroup | InfoDanger::ExitCommunity => {
+            // The two leave rows are the same row with a
+            // different label: the community's name rides the
+            // confirm, the chat's title rides the group's.
+            let label = crate::i18n::t(match danger {
+                InfoDanger::ExitCommunity => "profile.exit_community",
+                _ => "profile.exit_group",
+            });
+            if dock_info_row(ui, t, Some((Icon::LogOut, t.danger)), &label, None, None, t.danger)
+                .clicked()
             {
                 intents.exit_group = true;
             }
@@ -866,6 +879,11 @@ pub(super) enum InfoDanger {
     /// native Report group row is absent: reports in this
     /// client are per message, there is no group report.)
     ExitGroup,
+    /// A community panel: Exit community under Clear chat.
+    /// Leaving the announcement group is leaving the
+    /// community, so the row reuses the leave-group confirm
+    /// with the community's name.
+    ExitCommunity,
 }
 
 /// The user (DM contact) body in the native contact-info

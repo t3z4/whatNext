@@ -1,10 +1,17 @@
 # Bundled fonts
 
-`roboto-Regular.ttf`, `roboto-Medium.ttf` and `roboto-Bold.ttf` are
-builds of **Roboto** (© Google LLC, https://github.com/googlefonts/roboto),
-licensed under the Apache License 2.0 (full text: `ROBOTO-LICENSE.txt`
-in this folder). Latin subsets as served by Google Fonts. Roboto is
-the app's UI typeface, the family WhatsApp uses on Android.
+`roboto-Regular.ttf`, `roboto-Medium.ttf`, `roboto-SemiBold.ttf` and
+`roboto-Bold.ttf` are builds of **Roboto** (Copyright 2011 The Roboto
+Project Authors, https://github.com/googlefonts/roboto-classic),
+licensed under the SIL Open Font License 1.1 (full text:
+`ROBOTO-LICENSE.txt` in this folder; the license URL is also in
+each file's name table). The SemiBold face is instanced at weight
+600 from the Roboto variable font in the Google Fonts repository
+(`https://github.com/google/fonts/raw/main/ofl/roboto/Roboto%5Bwdth%2Cwght%5D.ttf`,
+version 3.015; 2026) and subsetted with fontTools to the same
+codepoints as the sibling faces. Latin subsets as served by
+Google Fonts. Roboto is the app's UI typeface, the family
+WhatsApp uses on Android.
 
 `bold.ttf` and `oblique.ttf` are builds of
 **Liberation Sans Bold** and **Liberation Sans Italic**

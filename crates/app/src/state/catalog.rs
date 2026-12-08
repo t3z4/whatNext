@@ -101,6 +101,18 @@ impl CatalogState {
     }
 }
 
+/// One open product detail: the business JID the catalog
+/// belongs to and the product itself, cloned out of the
+/// catalog state so the detail view does not borrow the
+/// catalog it draws from. Set by clicking a catalog row,
+/// cleared by the detail's back row (or when the catalog
+/// itself closes).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ProductDetail {
+    pub(crate) jid: String,
+    pub(crate) product: backend::LiveProduct,
+}
+
 /// A product image's fetch state, by image URL.
 pub(crate) enum ProductImageState {
     /// The fetch is in flight.
