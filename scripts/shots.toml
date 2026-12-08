@@ -45,7 +45,8 @@ flags = [
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
-    "--status-privacy-page", "--status-privacy-picker", "--status-viewer", "--tab",
+    "--status-privacy-page", "--status-privacy-picker", "--status-viewer",
+    "--status-feed", "--status-composer", "--tab",
 ]
 
 # Treatment sweep flags: restamp the surface treatment for one run.
