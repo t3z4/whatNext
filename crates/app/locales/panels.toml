@@ -278,6 +278,7 @@
 "groups.new_title" = "New group"
 "groups.add_participants" = "Add participants"
 "groups.name_label" = "Group subject"
+"groups.add_photo" = "Add photo"
 "groups.name_required" = "Give the group a name first."
 "groups.join_title" = "Join group"
 "groups.join_label" = "Invite link"

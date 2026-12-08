@@ -355,6 +355,7 @@ pub(super) fn try_apply(
             // no stale pending flag may let a later unrelated
             // group upsert claim the outcome.
             app.panels.groups.create_pending = false;
+            app.panels.groups.pending_create_picture = None;
             // Backend error text is largely library error
             // Display output and can embed server-supplied
             // strings and identifiers. Everything below

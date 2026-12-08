@@ -156,6 +156,20 @@ pub(crate) struct GroupsState {
     /// search text (separate from the new-chat picker's, so
     /// the two pages never fight over one buffer).
     pub(crate) create_search: String,
+    /// Create-group form: the picked group picture, the
+    /// prepared square JPEG bytes plus the decoded preview
+    /// texture. Creation itself carries no picture, so the
+    /// bytes are sent as a SetGroupPicture for the new group
+    /// once its answering upsert lands (see
+    /// `pending_create_picture`), the channel create's
+    /// pattern.
+    pub(crate) create_picture: Option<(Vec<u8>, egui::TextureHandle)>,
+    /// A create dispatched to the backend whose answering
+    /// group upsert has not landed yet: the picture to set
+    /// on the new group. Cleared when the creation fails or
+    /// the session ends, so a stale pick never rides a
+    /// later group.
+    pub(crate) pending_create_picture: Option<Vec<u8>>,
 }
 
 /// Which step of the unified new-chat popup is showing: the
