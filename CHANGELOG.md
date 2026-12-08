@@ -8,6 +8,7 @@ versioning.
 
 ### Added
 
+- Gallery media and document items have a context menu with Forward, Star, Download, Show in chat and Delete
 - Screenshot scenarios for the group settings and invite link dock pages, through a --group-page QA hook
 - The event form has a calendar date picker with month navigation
 - Emoji category rail and skin-tone selector in the picker
