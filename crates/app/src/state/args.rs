@@ -131,6 +131,9 @@ pub(crate) struct Args {
     /// export the bundle (logs + state summary + build info,
     /// bodies excluded) on the first frame, no dialog.
     pub(crate) diagnostic_bundle: bool,
+    /// QA hook (--debug-overlay): debug mode with the live
+    /// performance overlay already open (screenshots).
+    pub(crate) debug_overlay: bool,
     pub(crate) select_chat: Option<u64>,
     pub(crate) scroll_to: Option<usize>,
     pub(crate) picker: Option<String>,
@@ -397,6 +400,7 @@ impl Args {
             dev_protocol: false,
             state_dump: None,
             diagnostic_bundle: false,
+            debug_overlay: false,
             select_chat: None,
             scroll_to: None,
             picker: None,
@@ -897,6 +901,12 @@ impl Args {
                         args.apply_surface(v);
                         i += 1;
                     }
+                    // structured tracing.
+                    args.debug = true;
+                }
+                "--debug-overlay" => {
+                    args.debug = true;
+                    args.debug_overlay = true;
                 }
                 "--saturation" => {
                     if let Some(v) = argv.get(i + 1) {
