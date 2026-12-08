@@ -112,3 +112,4 @@
 "poll.view_votes" = "Lihat suara"
 "message.deleted" = "Pesan ini telah dihapus"
 "message.deleted_mine" = "Anda menghapus pesan ini"
+"attach.drop_hint" = "Lepaskan file untuk mengirim"

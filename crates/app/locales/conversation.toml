@@ -39,6 +39,7 @@
 # ---- composer hint bar ----
 # ---- attach menu and composer attachments ----
 "attach.menu" = "Attach: photos, documents, location, poll"
+"attach.drop_hint" = "Drop files to send"
 "attach.photo_video" = "Photo & video"
 "attach.document" = "Document"
 "attach.location" = "Location"
