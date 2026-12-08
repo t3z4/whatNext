@@ -239,6 +239,14 @@ impl crate::state::App {
         // ended session, and its fetch-once mark would
         // suppress the next session's refetch, leaving the
         // stale roster and admin flag in place.
+        // A channel create in flight belonged to the ended
+        // session: neither its created nor its failed event
+        // can arrive now, so the in-flight mark and the
+        // pending picture go with it, or Create stays
+        // disabled and the picture is spent by a later
+        // session's unrelated create.
+        self.panels.channel_create_pending = false;
+        self.panels.pending_channel_create_picture = None;
         self.panels.groups.live_members.clear();
         self.panels.groups.own_admin.clear();
         self.panels.groups.own_member_labels.clear();
