@@ -1457,9 +1457,10 @@ fn layout_mode_switches_at_the_breakpoint() {
 /// from there.
 #[test]
 fn conversation_pane_renders_at_the_threshold_width() {
+    use super::layout::{CHAT_FLOOR_WIDTH, LIST_PANEL_MIN_WIDTH, LIST_PANEL_WIDTH};
     use super::{
-        layout_mode_for_size, list_panel_width, LayoutMode, CHAT_FLOOR_WIDTH, CHAT_MIN_WIDTH,
-        LIST_PANEL_MIN_WIDTH, LIST_PANEL_WIDTH, RAIL_WIDTH, SINGLE_PANE_BREAKPOINT,
+        layout_mode_for_size, list_panel_width, LayoutMode, CHAT_MIN_WIDTH, RAIL_WIDTH,
+        SINGLE_PANE_BREAKPOINT,
     };
     assert_eq!(
         SINGLE_PANE_BREAKPOINT,
@@ -1504,7 +1505,8 @@ fn conversation_pane_renders_at_the_threshold_width() {
 /// floor.
 #[test]
 fn list_panel_width_follows_the_native_rule() {
-    use super::{list_panel_width, LIST_PANEL_WIDTH, RAIL_WIDTH};
+    use super::layout::LIST_PANEL_WIDTH;
+    use super::{list_panel_width, RAIL_WIDTH};
     assert_eq!(LIST_PANEL_WIDTH, 440.0, "the settled native panel width");
     let close = |a: f32, b: f32| (a - b).abs() < 0.01;
     // (window, panel, conversation) across the graded
