@@ -71,8 +71,8 @@ pub(crate) use groups::{
     GroupPermissions, GroupsState, MemberRow, NewChatContact, NewChatStep, ReportedRow,
 };
 pub(crate) use layout::{
-    composer_left, layout_mode_for_content, list_panel_width, LayoutMode, Screen,
-    CHAT_MIN_WIDTH, RAIL_WIDTH,
+    composer_left, layout_mode_for_content, list_panel_width, LayoutMode, Screen, CHAT_MIN_WIDTH,
+    RAIL_WIDTH,
 };
 #[cfg(test)]
 pub(crate) use layout::{layout_mode_for_size, LIST_PANEL_MIN_WIDTH, LIST_PANEL_WIDTH};

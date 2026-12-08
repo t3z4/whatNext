@@ -726,10 +726,7 @@ pub(super) fn delete_chat_removes_and_sends() {
         app.chatlist.chats.iter().any(|c| c.id == chat_id),
         "the chat stays until the server confirms"
     );
-    tx.send(BackendEvent::ChatDeleted {
-        chat_jid: GROUP_JID.to_owned(),
-    })
-    .unwrap();
+    tx.send(BackendEvent::ChatDeleted { chat_jid: GROUP_JID.to_owned() }).unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
     assert!(app.conversation.pending_chat_deletes.is_empty(), "the wait is settled");
@@ -826,10 +823,7 @@ pub(super) fn confirming_the_parked_delete_chat_sends_the_command() {
         app.chatlist.chats.iter().any(|c| c.id == chat_id),
         "the chat stays until the server confirms"
     );
-    tx.send(BackendEvent::ChatDeleted {
-        chat_jid: GROUP_JID.to_owned(),
-    })
-    .unwrap();
+    tx.send(BackendEvent::ChatDeleted { chat_jid: GROUP_JID.to_owned() }).unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
 }

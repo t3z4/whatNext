@@ -371,7 +371,6 @@ impl TraceRing {
     }
 }
 
-
 /// One structured log record captured for the in-app log viewer.
 #[derive(Debug, Clone)]
 pub struct LogEntry {

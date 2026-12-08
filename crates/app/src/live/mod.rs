@@ -102,11 +102,6 @@ pub(crate) use timefmt::{
     fmt_event_form_fields, fmt_event_when, fmt_time, last_seen_label, local_day,
     unix_from_local_wall, MONTH_NAMES,
 };
-#[cfg(test)]
-pub(crate) use timefmt::{
-    fmt_day_in_zone, fmt_time_in_zone, local_day_in_zone, unix_from_wall_in_zone,
-    utc_offset_in_zone,
-};
 
 /// The mute duration choices (design standard section 24), matching the durations WhatsApp itself presents. The header overflow menu no longer offers them (the native menu carries no mute rows); the chat-row context menu carries the three durations natively (S7) and is the UI caller, alongside the mute tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

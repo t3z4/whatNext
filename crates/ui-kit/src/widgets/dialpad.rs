@@ -118,12 +118,9 @@ fn dialpad_keypad(ui: &mut egui::Ui, t: Tokens, id_salt: &'static str) -> Option
     for row in KEYS.chunks(3) {
         ui.columns(3, |cols| {
             for (col, (main, sub)) in cols.iter_mut().zip(row.iter()) {
-                let (rect, resp) = col.allocate_exact_size(
-                    Vec2::new(col.available_width(), 64.0),
-                    Sense::click(),
-                );
-                let hov =
-                    crate::anim::hover_factor(col, (id_salt, "key", *main), resp.hovered());
+                let (rect, resp) =
+                    col.allocate_exact_size(Vec2::new(col.available_width(), 64.0), Sense::click());
+                let hov = crate::anim::hover_factor(col, (id_salt, "key", *main), resp.hovered());
                 if hov > 0.001 {
                     col.painter().rect_filled(
                         rect,

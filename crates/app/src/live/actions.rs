@@ -337,6 +337,7 @@ impl crate::state::App {
     /// the screen to the folder (see `submit_code_prompt`). No
     /// gate page stands in front of the prompt: a cancelled
     /// prompt leaves the list exactly as it was.
+    #[allow(dead_code)]
     pub(crate) fn request_locked_folder(&mut self) {
         if self.session.folder_unlocked {
             self.enter_locked_folder();
