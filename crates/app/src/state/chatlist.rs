@@ -56,9 +56,10 @@ pub(crate) struct ChatListState {
     /// QA hook (--labels-menu): hold the filter row's
     /// labels dropdown open (screenshots).
     pub(crate) labels_menu_open: bool,
-    /// QA hook (--row-menu): stage the first chat's row
-    /// context menu open over the list (screenshots).
-    pub(crate) qa_row_menu: bool,
+    /// QA hooks (--row-menu / --hover-row): stage the first
+    /// chat row's context menu, or its hover menu chevron,
+    /// over the list (screenshots).
+    pub(crate) qa_row_menu: RowMenuQa,
     /// QA hook (--list-menu): stage the chat list's kebab
     /// menu open over the list (screenshots).
     pub(crate) qa_list_menu: bool,
@@ -67,6 +68,14 @@ pub(crate) struct ChatListState {
     /// frame it opened on (the opening frame's own click is
     /// exempt from the click-outside dismissal).
     pub(crate) row_menu: Option<RowMenuState>,
+}
+
+/// Which row-menu surface a QA hook stages, if any.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RowMenuQa {
+    Off,
+    Menu,
+    Hover,
 }
 
 /// The open chat-row context menu (see

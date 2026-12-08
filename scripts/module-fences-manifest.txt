@@ -13,7 +13,6 @@
 file crates/app/src/attach.rs 1874
 file crates/app/src/call_ui.rs 2642
 file crates/app/src/chatlist/filters.rs 1462
-file crates/app/src/chatlist/mod.rs 1236
 file crates/app/src/connect.rs 1679
 file crates/app/src/conversation/bubble/mod.rs 1584
 file crates/app/src/conversation/composer.rs 2155

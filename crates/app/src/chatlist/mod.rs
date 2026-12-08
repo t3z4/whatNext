@@ -25,6 +25,7 @@ mod header;
 mod kebab;
 mod list_body_parts;
 mod list_body_rows;
+mod row_hover;
 mod row_menu;
 mod rows;
 
@@ -32,12 +33,15 @@ use filters::{filter_label_key, VerifiedBadgeMemo};
 pub(crate) use filters::{roster_counts, FilterMemo};
 #[cfg(test)]
 use rows::preview_adds_beyond_label;
-use rows::RowPick;
 #[allow(unused_imports)] // chat_preview_display is called from test code only
 pub(crate) use rows::{
-    chat_has_parent_line, chat_preview_display, chat_preview_line, chat_row, is_self_chat,
+    chat_has_parent_line, chat_preview_display, chat_preview_line, is_self_chat,
     preview_sender_for_label, self_chat_title, strip_device_part, window_visible,
 };
+
+pub(crate) use row_hover::chat_row;
+use row_hover::{hover_menu_rect, ChatRowOutcome};
+use rows::{chat_row_impl, RowPick};
 
 use list_body_parts::*;
 use list_body_rows::*;

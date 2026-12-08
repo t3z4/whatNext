@@ -193,7 +193,13 @@ pub(crate) fn initial_chatlist(chats: Vec<core::model::Chat>, args: &Args) -> Ch
         filter_memo: std::cell::RefCell::new(None),
         header_menu_open: args.header_menu,
         labels_menu_open: args.labels_menu,
-        qa_row_menu: args.row_menu,
+        qa_row_menu: if args.row_menu {
+            crate::state::RowMenuQa::Menu
+        } else if args.hover_row {
+            crate::state::RowMenuQa::Hover
+        } else {
+            crate::state::RowMenuQa::Off
+        },
         qa_list_menu: args.list_menu,
         row_menu: None,
     }

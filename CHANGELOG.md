@@ -8,6 +8,8 @@ versioning.
 
 ### Added
 
+- Hovering a chat row shows the down-arrow menu button at its right end, opening the same row menu as right-click
+
 - Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left
 
 ### Fixed
