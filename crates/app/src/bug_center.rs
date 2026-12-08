@@ -195,7 +195,6 @@ impl BugLog {
         self.remove_entry(index);
     }
 
-
     /// Removes one entry, keeping the seen count honest: only
     /// a seen entry (before the seen watermark) lowers it.
     fn remove_entry(&mut self, index: usize) {
@@ -429,7 +428,6 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
         crate::crash_ui::open_or_copy(app, root, &url);
     }
 }
-
 
 /// The entry list itself, split out of the panel paint so the
 /// panel stays under the module fence's 100-line function limit:
