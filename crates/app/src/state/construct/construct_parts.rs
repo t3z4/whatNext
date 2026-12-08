@@ -230,6 +230,8 @@ pub(crate) fn initial_picker(args: &Args) -> PickerState {
         tab: args.picker.clone().unwrap_or_else(|| "emoji".to_owned()),
         emoji_search: String::new(),
         sticker_search: String::new(),
+        emoji_skin_tone: 0,
+        emoji_category_jump: None,
         emoji_recents: crate::rich_ui::emoji::load_recents(),
         sticker_packs: Vec::new(),
         sticker_new_pack: String::new(),

@@ -8,6 +8,7 @@ versioning.
 
 ### Added
 
+- Emoji category rail and skin-tone selector in the picker
 - Sticker search in the picker, filtering local packs by pack and sticker name
 - The video viewer's transport bar gains mute (when the video has sound) and fullscreen, like native
 - Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left

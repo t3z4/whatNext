@@ -66,6 +66,7 @@
 # ---- emoji picker ----
 "emoji.tab" = "Emoji"
 "emoji.search_hint" = "Search emoji"
+"emoji.skin_tone" = "Skin tone"
 "emoji.recent" = "Recent"
 "emoji.smileys_people" = "Smileys & People"
 "emoji.animals" = "Animals & Nature"
