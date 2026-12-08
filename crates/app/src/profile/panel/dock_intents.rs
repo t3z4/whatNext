@@ -53,6 +53,7 @@ pub(crate) fn apply_profile_dock_actions(app: &mut App, dock: &mut ProfileDockCt
                 });
             }
         }
+    }
     if dock.intents.open_notifications {
         app.panels.profile_notifications = true;
     }
