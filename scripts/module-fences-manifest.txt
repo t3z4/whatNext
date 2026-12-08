@@ -349,7 +349,6 @@ statefield PanelState channel_poll_for
 statefield PanelState channel_poll_multiple
 statefield PanelState channel_poll_options
 statefield PanelState channel_poll_question
-statefield PanelState communities_expanded
 statefield PanelState community_create_error
 statefield PanelState community_create_name
 statefield PanelState community_create_open
