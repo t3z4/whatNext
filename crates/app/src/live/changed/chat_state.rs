@@ -381,7 +381,7 @@ impl crate::state::App {
     /// unread, so a zero badge would hide the state the server
     /// just asserted.
     /// App-state arrivals are sync activity too (QC1614-A0-5
-    /// W3): while a catch-up is running they hold the sync row,
+    /// W3): while a catch-up is running they hold the episode open,
     /// exactly as a history chunk does.
     pub(crate) fn stamp_sync_activity(&mut self) {
         if let Some(session) = &mut self.session.live {
