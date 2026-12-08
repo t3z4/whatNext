@@ -178,7 +178,6 @@ the store, and the clock are not root fields: they live inside
 
 | Old path | New path |
 |---|---|
-| `app.starred_search` | `app.panels.starred_search` |
 | `app.updates` | `app.panels.updates` |
 | `app.qa_community_scroll` | `app.panels.qa_community_scroll` |
 | `app.groups` | `app.panels.groups` |
