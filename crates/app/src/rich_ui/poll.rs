@@ -551,6 +551,20 @@ fn poll_option_grip(
     Some((from, to))
 }
 
+/// A fresh poll draft for the composer builder: an empty
+/// question, two blank options, no toggles set. `channel`
+/// targets the draft at a channel chat (the same builder,
+/// the channel send contract); `None` targets the selected
+/// chat.
+pub(crate) fn new_poll_draft(channel: Option<u64>) -> crate::state::PollDraft {
+    crate::state::PollDraft {
+        question: String::new(),
+        options: vec![String::new(), String::new()],
+        multiple: false,
+        channel,
+    }
+}
+
 #[cfg(test)]
 mod poll_builder_tests {
     use super::{move_poll_option, normalize_poll_options, poll_draft_valid};
@@ -600,19 +614,5 @@ mod poll_builder_tests {
         assert!(!poll_draft_valid("", &opts(&["A", "B"])));
         assert!(!poll_draft_valid("Q?", &opts(&["A", ""])));
         assert!(poll_draft_valid("Q?", &opts(&["A", "B", ""])));
-    }
-}
-
-/// A fresh poll draft for the composer builder: an empty
-/// question, two blank options, no toggles set. `channel`
-/// targets the draft at a channel chat (the same builder,
-/// the channel send contract); `None` targets the selected
-/// chat.
-pub(crate) fn new_poll_draft(channel: Option<u64>) -> crate::state::PollDraft {
-    crate::state::PollDraft {
-        question: String::new(),
-        options: vec![String::new(), String::new()],
-        multiple: false,
-        channel,
     }
 }
