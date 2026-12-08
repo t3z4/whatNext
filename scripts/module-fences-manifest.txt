@@ -27,7 +27,6 @@ file crates/app/src/profile/panel.rs 2342
 file crates/app/src/rich_ui/menus.rs 2926
 file crates/app/src/rich_ui/mod.rs 1617
 file crates/app/src/rich_ui/pickers.rs 1446
-file crates/app/src/settings/mod.rs 1754
 file crates/app/src/state/construct.rs 1134
 file crates/app/src/video.rs 2483
 file crates/backend/src/contract/commands.rs 1613
@@ -536,7 +535,6 @@ statefield SettingsState notify_sound
 statefield SettingsState read_receipts
 statefield SettingsState replace_emoticons
 statefield SettingsState saturation
-statefield SettingsState settings_highlight
 statefield SettingsState settings_search
 statefield SettingsState settings_tab
 statefield SettingsState spell_check

@@ -18,10 +18,9 @@
 //! Meta's pages, for the WhatsApp service and the reader's
 //! WhatsApp account, not this app's support). Two owners
 //! stay apart: no sub-page mixes them. The About page
-//! still exists behind settings search (its update rows
-//! live there); the About sub-page's version, license and
-//! creator rows are the same rows, painted with the same
-//! registry ids.
+//! still exists behind the launch screen argument (its
+//! update rows live there); the About sub-page's version,
+//! license and creator rows are the same rows.
 
 use super::*;
 
@@ -181,7 +180,6 @@ impl App {
         settings_card(ui, t, |ui| {
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "help.about",
                 t,
                 &crate::i18n::t("help_page.about_row"),
@@ -192,7 +190,6 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "help.github",
                 t,
                 &crate::i18n::t("help_page.group_project"),
@@ -203,7 +200,6 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "help.whatsapp",
                 t,
                 &crate::i18n::t("help_page.group_whatsapp"),
@@ -227,13 +223,11 @@ impl App {
     }
 
     /// The About sub-page: the app facts, the same rows
-    /// (and registry ids) the About page paints.
+    /// the About page paints.
     fn help_about_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         settings_card(ui, t, |ui| {
-            row_hl(
+            row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "about.version",
                 t,
                 &crate::i18n::t("about_page.version"),
                 "",
@@ -242,10 +236,8 @@ impl App {
                 },
             );
             divider(ui, t);
-            row_hl(
+            row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "about.license",
                 t,
                 &crate::i18n::t("about_page.license"),
                 "",
@@ -254,10 +246,8 @@ impl App {
                 },
             );
             divider(ui, t);
-            row_hl(
+            row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "about.created_by",
                 t,
                 &crate::i18n::t("about_page.created_by"),
                 "",
@@ -296,10 +286,8 @@ impl App {
             divider(ui, t);
             self.releases_row(ui, t);
             divider(ui, t);
-            row_hl(
+            row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "help.contact_us",
                 t,
                 &crate::i18n::t("help_page.contact_us"),
                 "",
@@ -331,10 +319,8 @@ impl App {
         );
         ui.add_space(SP_2);
         settings_card(ui, t, |ui| {
-            row_hl(
+            row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "help.help_center",
                 t,
                 &crate::i18n::t("help_page.help_center"),
                 "",
@@ -343,10 +329,8 @@ impl App {
                 },
             );
             divider(ui, t);
-            row_hl(
+            row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "help.privacy_policy",
                 t,
                 &crate::i18n::t("help_page.privacy_policy"),
                 "",
@@ -377,20 +361,16 @@ impl App {
             ui.hyperlink_to(link_text.clone(), &repo_url);
         };
         if super::single_control_row_stacks(ui.available_width(), title_w, control_w) {
-            super::row_hl_stacked(
+            super::row_stacked(
                 ui,
-                &mut self.settings.settings_highlight,
-                "help.github",
                 t,
                 "GitHub",
                 "",
                 control,
             );
         } else {
-            row_hl(
+            row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "help.github",
                 t,
                 "GitHub",
                 "",
@@ -412,20 +392,16 @@ impl App {
             ui.hyperlink_to(link_text.clone(), &releases_url);
         };
         if super::single_control_row_stacks(ui.available_width(), title_w, link_w) {
-            super::row_hl_stacked(
+            super::row_stacked(
                 ui,
-                &mut self.settings.settings_highlight,
-                "help.releases",
                 t,
                 &title,
                 "",
                 control,
             );
         } else {
-            row_hl(
+            row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "help.releases",
                 t,
                 &title,
                 "",
@@ -469,17 +445,17 @@ mod tests {
         // The WhatsApp pair paints inside the WhatsApp help
         // sub-page, so the jump has to open it, or the
         // highlight fires on a surface not on screen.
-        app.open_setting("Help", "help.help_center", 1.0);
+        app.open_setting("Help", "help.help_center");
         assert_eq!(app.settings.settings_tab, "Help");
         assert_eq!(app.panels.help_subpage, Some("whatsapp"));
-        app.open_setting("Help", "help.privacy_policy", 2.0);
+        app.open_setting("Help", "help.privacy_policy");
         assert_eq!(app.panels.help_subpage, Some("whatsapp"));
         // Contact us paints inside the project sub-page.
-        app.open_setting("Help", "help.contact_us", 3.0);
+        app.open_setting("Help", "help.contact_us");
         assert_eq!(app.panels.help_subpage, Some("github"));
         // A jump anywhere else clears a stale Help sub-page,
         // so its rows are never hidden behind one.
-        app.open_setting("Chats", "chats.theme", 4.0);
+        app.open_setting("Chats", "chats.theme");
         assert_eq!(app.panels.help_subpage, None);
     }
 

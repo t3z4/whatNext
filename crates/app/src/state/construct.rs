@@ -57,7 +57,6 @@ impl App {
         let mut app = Self {
             settings: SettingsState {
                 settings_search: args.settings_search.clone().unwrap_or_default(),
-                settings_highlight: None,
                 zoom_percent: 100,
                 enter_sends: true,
                 spell_check: true,

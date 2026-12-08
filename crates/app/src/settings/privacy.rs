@@ -56,7 +56,6 @@ impl App {
             );
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.last_seen",
                 t,
                 &crate::i18n::t("privacy.last_seen"),
@@ -67,7 +66,6 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.profile_photo",
                 t,
                 &crate::i18n::t("privacy.profile_photo"),
@@ -78,7 +76,6 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.about_row",
                 t,
                 &crate::i18n::t("privacy.about_row"),
@@ -89,7 +86,6 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.status_privacy",
                 t,
                 &crate::i18n::t("privacy.status_row"),
@@ -99,10 +95,8 @@ impl App {
             }
             divider(ui, t);
             let mut v = self.settings.read_receipts;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "privacy.read_receipts",
                 t,
                 &crate::i18n::t("privacy.read_receipts"),
                 &crate::i18n::t("privacy.read_receipts_caption"),
@@ -118,7 +112,6 @@ impl App {
                 crate::extras::ephemeral_duration_label(self.settings.default_ephemeral_secs);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.default_timer",
                 t,
                 &crate::i18n::t("privacy.default_timer"),
@@ -131,7 +124,6 @@ impl App {
         settings_card(ui, t, |ui| {
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.groups",
                 t,
                 &crate::i18n::t("privacy.groups_row"),
@@ -142,7 +134,6 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.call_adds",
                 t,
                 &crate::i18n::t("privacy.calls_row"),
@@ -159,7 +150,6 @@ impl App {
             };
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.blocked",
                 t,
                 &crate::i18n::t("privacy.blocked"),
@@ -170,7 +160,6 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.app_lock",
                 t,
                 &crate::i18n::t("privacy.app_lock"),
@@ -299,13 +288,6 @@ impl App {
             self.settings.link_previews = !self.settings.link_previews;
             let _ = self.persist_settings();
         }
-        paint_highlight(
-            ui,
-            &mut self.settings.settings_highlight,
-            id,
-            rect,
-            t,
-        );
     }
 
     /// One Privacy sub-page in place of the row list: the
@@ -596,16 +578,9 @@ impl App {
             self.panels.privacy_subpage = None;
             return;
         }
-        let scoped = ui.scope(|ui| {
+        ui.scope(|ui| {
             self.lock_code_section(ui, t);
         });
-        paint_highlight(
-            ui,
-            &mut self.settings.settings_highlight,
-            "privacy.lock_code",
-            scoped.response.rect,
-            t,
-        );
     }
 
     /// The status privacy editor of the Status picker page:
@@ -672,13 +647,6 @@ impl App {
                 );
             });
         });
-        paint_highlight(
-            ui,
-            &mut self.settings.settings_highlight,
-            "privacy.status_privacy",
-            scoped.response.rect,
-            t,
-        );
         if let Some((mode, jids)) = change {
             self.set_status_privacy(&mode, jids);
         }
@@ -764,10 +732,8 @@ impl App {
             if has_code {
                 divider(ui, t);
                 let mut v = self.session.app_lock_enabled;
-                switch_row_hl(
+                switch_row_with(
                     ui,
-                    &mut self.settings.settings_highlight,
-                    "privacy.app_lock",
                     t,
                     &crate::i18n::t("privacy.app_lock"),
                     &crate::i18n::t("privacy.app_lock_caption"),

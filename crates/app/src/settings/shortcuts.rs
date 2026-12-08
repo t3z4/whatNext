@@ -70,7 +70,6 @@ impl App {
                                 shortcut_columns(
                                     ui,
                                     t,
-                                    &mut self.settings.settings_highlight,
                                     &main,
                                 );
                                 ui.add_space(SP_4);
@@ -87,7 +86,6 @@ impl App {
                                 shortcut_columns(
                                     ui,
                                     t,
-                                    &mut self.settings.settings_highlight,
                                     &calls,
                                 );
                             });
@@ -118,36 +116,24 @@ impl App {
 /// left column, odd rows down the right, and each visual row
 /// pairs a left entry with the right entry native puts next
 /// to it.
-fn shortcut_columns(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    hl: &mut Option<SettingHighlight>,
-    rows: &[&Shortcut],
-) {
+fn shortcut_columns(ui: &mut egui::Ui, t: core::theme::Tokens, rows: &[&Shortcut]) {
     ui.columns(2, |cols| {
         for (i, shortcut) in rows.iter().enumerate() {
-            shortcut_row(&mut cols[i % 2], t, hl, shortcut);
+            shortcut_row(&mut cols[i % 2], t, shortcut);
         }
     });
 }
 
 /// One dialog row: the action label on the left, its key-cap
-/// chips right-aligned. A settings-search highlight armed for
-/// this row paints here, like every other settings row.
-fn shortcut_row(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    hl: &mut Option<SettingHighlight>,
-    shortcut: &Shortcut,
-) {
+/// chips right-aligned.
+fn shortcut_row(ui: &mut egui::Ui, t: core::theme::Tokens, shortcut: &Shortcut) {
     // The 12 px right inset keeps the key caps clear of the
     // dialog's scroll bar, which floats over the content's
     // right edge.
-    let (rect, _) = ui.allocate_exact_size(
+    let (_rect, _) = ui.allocate_exact_size(
         Vec2::new((ui.available_width() - 12.0).max(0.0), 45.0),
         Sense::hover(),
     );
-    paint_highlight(ui, hl, shortcut.id, rect, t);
     ui.painter().text(
         Pos2::new(rect.left(), rect.center().y),
         egui::Align2::LEFT_CENTER,
