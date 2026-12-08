@@ -140,8 +140,8 @@ appfield services
 appfield media
 
 # Oversize functions: path, name, current line count.
-bigfn crates/app/src/attach.rs draw_photo_editor 135
-bigfn crates/app/src/attach.rs editor_preview 184
+bigfn crates/app/src/attach/editor.rs draw_photo_editor 135
+bigfn crates/app/src/attach/editor.rs editor_preview 184
 bigfn crates/app/src/business.rs draw_order_dialog 151
 bigfn crates/app/src/chatlist/filters.rs draw_lists_create_page 262
 bigfn crates/app/src/connect.rs connect_code_panel 133
