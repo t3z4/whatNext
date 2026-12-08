@@ -491,7 +491,7 @@ impl App {
         ui.add_space(SP_2);
         let contacts = self.privacy_contact_options();
         if contacts.is_empty() {
-            empty(ui, t, Icon::Person, "updates.privacy_no_contacts", "updates.privacy_no_contacts_caption");
+            empty(ui, t, Icon::Person, "updates.privacy_none", "updates.privacy_none_caption");
             return;
         }
         let chosen =
