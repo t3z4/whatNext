@@ -166,6 +166,7 @@ WANTED = [
     ("RemoveCircleOutline", ["remove_circle_outline"]),
     ("Timer", ["timer"]),
     ("ArrowBack", ["arrow_back"]),
+    ("ArrowForward", ["arrow_forward"]),
     ("AtSign", ["alternate_email"]),
     ("AddPhoto", ["add_a_photo"]),
     ("Update", ["update"]),

@@ -139,6 +139,7 @@ pub enum Icon {
     RemoveCircleOutline,
     Timer,
     ArrowBack,
+    ArrowForward,
     AtSign,
     AddPhoto,
     MetaAi,
@@ -190,7 +191,7 @@ pub fn glyph(icon: Icon) -> char {
         // reach this font: draw() routes them to the WDS fonts
         // (see wds_glyph below); these arms keep the table total.
         Icon::Megaphone | Icon::Channel => '\u{ef49}', // campaign
-        Icon::Communities => '\u{f233}',               // groups (WDS in draw)
+        Icon::Communities | Icon::Group => '\u{f233}', // groups (Communities is WDS in draw)
         Icon::Blocks => '\u{e87b}',                    // extension
         Icon::Settings => '\u{e8b8}',                  // settings
         Icon::Attach => '\u{e226}',                    // attach_file
@@ -216,7 +217,6 @@ pub fn glyph(icon: Icon) -> char {
         Icon::ChevronLeft => '\u{e5cb}',               // chevron_left
         Icon::ChevronRight => '\u{e5cc}',              // chevron_right
         Icon::Sparkles => '\u{e65f}',                  // auto_awesome
-        Icon::Group => '\u{f233}',                     // groups
         Icon::Play => '\u{e037}',                      // play_arrow
         Icon::Pause => '\u{e034}',                     // pause
         Icon::ChevronDown => '\u{e5cf}',               // expand_more
@@ -286,6 +286,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::RemoveCircleOutline => '\u{f08f}',                  // remove_circle_outline
         Icon::Timer => '\u{e425}',                                // timer
         Icon::ArrowBack => '\u{e5c4}',                            // arrow_back
+        Icon::ArrowForward => '\u{e5c8}',                         // arrow_forward
         Icon::AtSign => '\u{e0e6}',                               // alternate_email
         Icon::AddPhoto => '\u{e439}',                             // add_a_photo
         // MetaAi and Verified never reach this font either:

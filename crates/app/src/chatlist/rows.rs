@@ -397,6 +397,7 @@ pub(crate) fn chat_row_impl(
     community_avatar: Option<(u8, Option<egui::TextureId>)>,
     menu_chevron: bool,
     force_hover: bool,
+    search_query: &str,
 ) -> ChatRowOutcome {
     // The community parent line: a group that belongs to a
     // community carries the community's name as a line above
@@ -530,12 +531,15 @@ pub(crate) fn chat_row_impl(
         title_font.clone(),
         title_budget,
     ));
-    let title_rect = painter.text(
+    let title_rect = paint_highlighted(
+        ui,
+        painter,
         Pos2::new(text_left, rect.top() + title_dy),
-        egui::Align2::LEFT_CENTER,
-        title,
+        &title,
         title_font,
         rgb(t.text_primary),
+        rgb(t.accent),
+        search_query,
     );
     if chat.verified {
         crate::widgets::verified_badge(
@@ -713,12 +717,15 @@ pub(crate) fn chat_row_impl(
         right_limit - x,
     ));
     if row_state.is_none() && !preview.is_empty() {
-        painter.text(
+        paint_highlighted(
+            ui,
+            painter,
             Pos2::new(x, line_y),
-            egui::Align2::LEFT_CENTER,
-            preview,
+            &preview,
             snippet_font,
             rgb(t.text_secondary),
+            rgb(t.accent),
+            search_query,
         );
     }
     // The unread badge's width, kept for the pin indicator
