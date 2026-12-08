@@ -79,7 +79,7 @@ KNOWN_NON_KEYS = {"no.such.key"}
 # fence-side copy the DX-11 checker enforces before tests run.
 ID_COMPLETE_DOMAINS = ("common", "chatlist", "settings")
 ID_PRIMARY_PREFIXES = {
-    "shell": ("nav.", "sync.", "account.", "lockscreen.", "shortcuts."),
+    "shell": ("nav.", "sync.", "account.", "shortcuts."),
     "conversation": ("conversation.", "menu.", "chat."),
     "panels": ("empty.", "groups.", "group."),
 }

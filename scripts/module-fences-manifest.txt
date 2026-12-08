@@ -169,7 +169,6 @@ bigfn crates/app/src/live/events/sync.rs try_apply 444
 bigfn crates/app/src/live/profile.rs mark_selected_chat_read 104
 bigfn crates/app/src/live/replay.rs archive_load_replay 135
 bigfn crates/app/src/lock_ui.rs draw_code_prompt 155
-bigfn crates/app/src/lock_ui.rs draw_lock_screen 118
 bigfn crates/app/src/markdown.rs parse_mentions 101
 bigfn crates/app/src/panels/calls.rs draw_call_picker 197
 bigfn crates/app/src/panels/calls.rs draw_calls_panel 183
@@ -203,7 +202,6 @@ bigfn crates/app/src/settings/blocked.rs page_blocked 233
 bigfn crates/app/src/settings/chats.rs page_chats 105
 bigfn crates/app/src/settings/help.rs page_help 115
 bigfn crates/app/src/settings/notifications.rs page_notifications 102
-bigfn crates/app/src/settings/privacy.rs lock_code_section 157
 bigfn crates/app/src/settings/shell.rs settings_panel_body 102
 bigfn crates/app/src/shell/mod.rs ui 203
 bigfn crates/app/src/shell/rail.rs draw_rail 138
@@ -388,8 +386,6 @@ statefield Services tray_hide_notice_shown
 statefield Services tray_last_unread
 statefield Services tray_residence
 statefield Services update
-statefield SessionState app_lock_enabled
-statefield SessionState app_locked_now
 statefield SessionState archive_load
 statefield SessionState archive_load_gen
 statefield SessionState archive_reopen
@@ -421,10 +417,6 @@ statefield SessionState live_presence
 statefield SessionState live_start_error
 statefield SessionState live_typing
 statefield SessionState lock_code
-statefield SessionState lock_current_entry
-statefield SessionState lock_form_error
-statefield SessionState lock_logout_armed
-statefield SessionState lock_new_entry
 statefield SessionState logged_out
 statefield SessionState own_presence_sent
 statefield SessionState pair_code_shown

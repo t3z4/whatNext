@@ -775,6 +775,13 @@ args = ["--screen", "chats", "--update-ready"]
 notes = "The update dialog with the staged demo update installed: Restart now and Later."
 
 [[scenario]]
+name = "privacy"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "privacy"]
+notes = "Settings > Privacy main page. The app-lock row and form are gone (RIF-102); the lock code gates only the locked-chats folder."
+
+[[scenario]]
 name = "privacy-last-seen"
 group = "settings"
 mode = "demo"
@@ -822,13 +829,6 @@ group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--privacy-page", "timer"]
 notes = "Settings > Privacy on the default message timer sub-page."
-
-[[scenario]]
-name = "privacy-app-lock"
-group = "settings"
-mode = "demo"
-args = ["--screen", "settings", "--privacy-page", "app_lock"]
-notes = "Settings > Privacy on the app lock sub-page."
 
 [[scenario]]
 name = "connect"
