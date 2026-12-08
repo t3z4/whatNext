@@ -19,10 +19,8 @@ file crates/app/src/conversation/composer.rs 2155
 file crates/app/src/conversation/mod.rs 1138
 file crates/app/src/conversation/stream.rs 3408
 file crates/app/src/extras.rs 1373
-file crates/app/src/latex.rs 1006
 file crates/app/src/live/actions.rs 2439
 file crates/app/src/live/business.rs 2211
-file crates/app/src/live/events/groups.rs 1002
 file crates/app/src/live/events/messages.rs 1439
 file crates/app/src/live/events/mod.rs 1249
 file crates/app/src/panels/calls.rs 1650
@@ -118,7 +116,6 @@ implapp crates/app/src/shell/layout.rs
 implapp crates/app/src/shell/mod.rs
 implapp crates/app/src/shell/rail.rs
 implapp crates/app/src/shell/router.rs
-implapp crates/app/src/shell/titlebar.rs
 implapp crates/app/src/shell/viewer.rs
 implapp crates/app/src/shortcuts.rs
 implapp crates/app/src/spell.rs
@@ -229,7 +226,6 @@ bigfn crates/app/src/settings/blocked.rs page_blocked 222
 bigfn crates/app/src/settings/privacy.rs privacy_home 137
 bigfn crates/app/src/shell/mod.rs ui 179
 bigfn crates/app/src/shell/rail.rs draw_rail 110
-bigfn crates/app/src/shell/titlebar.rs draw_titlebar 154
 bigfn crates/app/src/shell/viewer.rs draw_photo_viewer 543
 bigfn crates/app/src/shortcuts.rs handle_shortcuts 194
 bigfn crates/app/src/state/args.rs parse 535
@@ -244,7 +240,6 @@ bigfn crates/backend/src/fake/contacts.rs try_handle_contacts 108
 bigfn crates/backend/src/fake/groups.rs try_handle_groups 426
 bigfn crates/backend/src/fake/messages.rs demo_script 153
 bigfn crates/backend/src/fake/messages.rs scripted_friend_messages 165
-bigfn crates/backend/src/fake/messages.rs scripted_group_messages 227
 bigfn crates/backend/src/fake/messages.rs scripted_messages 219
 bigfn crates/backend/src/fake/messages.rs scripted_stress_messages 541
 bigfn crates/backend/src/fake/messages.rs try_handle_messages 1133
@@ -396,6 +391,8 @@ statefield ConversationState stream_was_bottom
 statefield ConversationState text_selection
 statefield ConversationState typing_sent_for
 statefield ConversationState unread_divider
+statefield ConversationState stream_scroll_memory
+statefield ConversationState stream_restore_offset
 statefield MediaState avatar_decode_failed
 statefield MediaState avatar_textures
 statefield MediaState downloads
@@ -623,3 +620,4 @@ statefield ShellState theme_dialog_open
 statefield ShellState theme_dialog_pick
 statefield ShellState tokens
 statefield ShellState ui_confirm
+statefield ShellState ui_panic_count
