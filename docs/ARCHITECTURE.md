@@ -302,7 +302,7 @@ resident memory, archive size, backend event rate, queued
 events; unmeasurable values read "n/a"), and `tracing` spans to
 rotating logs under
 `<data dir>/debug/`. Redaction (`core::debug`) runs at the
-trace choke point and again at bundle export; gate decisions
+trace choke point and again at bundle export (logs, timeline, counts-only state summary, build info, latest crash); gate decisions
 are provably identical with debug on or off.
 
 ## Verification

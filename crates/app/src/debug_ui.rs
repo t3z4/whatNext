@@ -603,7 +603,8 @@ impl App {
                 ui.set_width(430.0);
                 ui.label(
                     "The bundle contains: the redacted debug logs, the event \
-                     timeline (JSON), app/build info, and the latest crash \
+                     timeline (JSON), a state summary (counts and status \
+                     only), app/build info, and the latest crash \
                      report if one exists. It is written to the app data \
                      dir under debug/, nothing is uploaded anywhere; attach \
                      it to a GitHub issue yourself if you want to share it.",
@@ -677,11 +678,43 @@ impl App {
             env!("WHATNEXT_GIT_HASH"),
             env!("WHATNEXT_TARGET"),
         );
+        // State summary: counts and status only, no identifiers,
+        // so the bundle is attachable to a public issue as-is.
+        let (fps, p95) = frame_stats(
+            &self.shell.debug.frame_ms.iter().copied().collect::<Vec<_>>(),
+        );
+        let log_counts = core::debug::log_ring().lock().map_or_else(
+            |_| "unavailable".to_owned(),
+            |ring| {
+                let all = ring.filtered(None, "", usize::MAX);
+                let errors = all.iter().filter(|e| e.level == "error").count();
+                let warns = all.iter().filter(|e| e.level == "warn").count();
+                format!("{} captured ({errors} error, {warns} warn)", all.len())
+            },
+        );
+        let state_summary = format!(
+            "mode: {}\nconnection: {}\nchats loaded: {}\nqueued backend events: {}\n\
+             frame p95: {p95:.1} ms ({fps:.0} fps)\nlog records: {log_counts}\n\
+             archive: {}\nmemory: {}",
+            if self.session.live_mode { "live" } else { "demo" },
+            match &self.session.live {
+                Some(s) => format!("{:?}", s.status),
+                None => "not started".to_owned(),
+            },
+            self.chatlist.chats.len(),
+            self.session.event_queue.len(),
+            self.session
+                .archive_reopen
+                .as_ref()
+                .map_or_else(|| "n/a".to_owned(), |(path, _)| format_bytes(file_family_bytes(path))),
+            resident_bytes().map_or_else(|| "n/a".to_owned(), format_bytes),
+        );
         let inputs = debug::BundleInputs {
             timeline_json: self.shell.debug.trace.export_json(self.shell.debug.include_bodies),
             logs,
             build_info,
             crash_report: crash,
+            state_summary,
         };
         let bytes = match debug::build_bundle(&inputs) {
             Ok(bytes) => bytes,
