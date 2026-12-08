@@ -298,7 +298,6 @@ pub(crate) fn apply_dialog_args(app: &mut App, args: &Args) {
                 question: "Lunch?".to_owned(),
                 options: vec!["Yes".to_owned(), "No".to_owned()],
                 multiple: false,
-                correct: None,
             });
         }
         if args.event_builder {
