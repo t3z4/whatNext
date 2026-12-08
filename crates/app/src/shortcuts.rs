@@ -845,7 +845,7 @@ mod tests {
     /// the demo roster loaded, no live session behind it.
     fn handler_app(ctx: &egui::Context) -> App {
         crate::theme::install_fonts(ctx);
-        let mut app = App::new(crate::state::Args::parse(), ctx);
+        let mut app = App::new(crate::state::Args::from_env(), ctx);
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here and wants the plain demo shell.

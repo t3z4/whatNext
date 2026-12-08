@@ -183,6 +183,17 @@ Rules of thumb:
   section 4 in the default target dir. The fast loop being green
   is not the gate being green.
 
+## Driving the app as an agent
+
+`--surface <name>` opens any screen or dialog surface at
+startup, `--state-dump <path>` writes a machine-readable JSON
+state summary (counts and mode only), `--diagnostic-bundle`
+exports the one-click debug bundle, and `--dev-protocol`
+opens a local file channel (state, navigate, select_chat,
+surfaces, export_bundle, screenshot) for driving the running
+app. The full contract is in `FOR_YOUR_AGENT.md` at the repo
+root; keep it in lockstep with the code.
+
 ### Why there is no [profile.dev] override
 
 Measured on the reference box (below), a `[profile.dev]`
