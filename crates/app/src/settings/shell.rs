@@ -535,61 +535,6 @@ impl App {
     }
 
 
-/// The conditional sync-paused warning row of the native
-/// Settings home: a yellow triangle with two lines beside
-/// it, shown only while the catch-up drain stands
-/// interrupted (the session's `sync_paused`). It is a
-/// status row, not a destination: no click target.
-fn settings_sync_paused_row(ui: &mut egui::Ui, t: core::theme::Tokens) {
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::hover());
-    let center = Pos2::new(rect.left() + 22.0, rect.center().y);
-    let half = 11.0;
-    ui.painter().add(egui::Shape::convex_polygon(
-        vec![
-            Pos2::new(center.x, center.y - half),
-            Pos2::new(center.x + half, center.y + half * 0.8),
-            Pos2::new(center.x - half, center.y + half * 0.8),
-        ],
-        rgb(t.warning),
-        egui::Stroke::NONE,
-    ));
-    ui.painter().text(
-        Pos2::new(center.x, center.y + 3.0),
-        egui::Align2::CENTER_CENTER,
-        "!",
-        crate::theme::semibold(13.0),
-        rgb(t.bg_panel),
-    );
-    let text_x = rect.left() + 52.0;
-    let wrap = (rect.right() - text_x).max(80.0);
-    let title = crate::widgets::ellipsize(
-        ui,
-        &crate::i18n::t("settings.sync_paused"),
-        crate::theme::medium(16.0),
-        wrap,
-    );
-    ui.painter().text(
-        Pos2::new(text_x, rect.top() + 8.0),
-        egui::Align2::LEFT_TOP,
-        title,
-        crate::theme::medium(16.0),
-        rgb(t.text_primary),
-    );
-    let sub = crate::widgets::ellipsize(
-        ui,
-        &crate::i18n::t("settings.sync_paused_sub"),
-        FontId::proportional(14.0),
-        wrap,
-    );
-    ui.painter().text(
-        Pos2::new(text_x, rect.top() + 30.0),
-        egui::Align2::LEFT_TOP,
-        sub,
-        FontId::proportional(14.0),
-        rgb(t.text_secondary),
-    );
-}
 
     /// The panel's centred identity block: the thought
     /// bubble over a large own avatar. The bubble carries
@@ -899,6 +844,62 @@ fn settings_sync_paused_row(ui: &mut egui::Ui, t: core::theme::Tokens) {
             Some(SettingHighlight { id, started: now, scroll: true });
         self.settings.settings_search.clear();
     }
+}
+
+/// The conditional sync-paused warning row of the native
+/// Settings home: a yellow triangle with two lines beside
+/// it, shown only while the catch-up drain stands
+/// interrupted (the session's `sync_paused`). It is a
+/// status row, not a destination: no click target.
+fn settings_sync_paused_row(ui: &mut egui::Ui, t: core::theme::Tokens) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::hover());
+    let center = Pos2::new(rect.left() + 22.0, rect.center().y);
+    let half = 11.0;
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![
+            Pos2::new(center.x, center.y - half),
+            Pos2::new(center.x + half, center.y + half * 0.8),
+            Pos2::new(center.x - half, center.y + half * 0.8),
+        ],
+        rgb(t.warning),
+        egui::Stroke::NONE,
+    ));
+    ui.painter().text(
+        Pos2::new(center.x, center.y + 3.0),
+        egui::Align2::CENTER_CENTER,
+        "!",
+        crate::theme::semibold(13.0),
+        rgb(t.bg_panel),
+    );
+    let text_x = rect.left() + 52.0;
+    let wrap = (rect.right() - text_x).max(80.0);
+    let title = crate::widgets::ellipsize(
+        ui,
+        &crate::i18n::t("settings.sync_paused"),
+        crate::theme::medium(16.0),
+        wrap,
+    );
+    ui.painter().text(
+        Pos2::new(text_x, rect.top() + 8.0),
+        egui::Align2::LEFT_TOP,
+        title,
+        crate::theme::medium(16.0),
+        rgb(t.text_primary),
+    );
+    let sub = crate::widgets::ellipsize(
+        ui,
+        &crate::i18n::t("settings.sync_paused_sub"),
+        FontId::proportional(14.0),
+        wrap,
+    );
+    ui.painter().text(
+        Pos2::new(text_x, rect.top() + 30.0),
+        egui::Align2::LEFT_TOP,
+        sub,
+        FontId::proportional(14.0),
+        rgb(t.text_secondary),
+    );
 }
 
 #[cfg(test)]
