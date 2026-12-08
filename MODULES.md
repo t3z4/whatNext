@@ -478,6 +478,20 @@ pre-push, against the change's own base (CI runs the plain fence
 pass, per "Where the fences run" above). Loosening any limit
 requires the repository owner's explicit approval.
 
+Trunk re-baseline (8 Dec 2026, owner-approved): merges had
+drifted main to 98 fence violations against the manifest
+(33 files and 38 functions over their ceilings, 6 new oversize
+files, 14 new oversize functions, 2 new `impl App` files, and
+5 new domain state fields), so the manifest ceilings were
+reset once to the measured sizes on trunk, in the same pass
+tightening what had shrunk (3 file and 35 function ceilings
+lowered; 17 stale `bigfn` and 8 stale `statefield` entries
+removed). No limit in `scripts/module-fences.conf` or
+`clippy.toml` changed. The manifest header records the
+re-baseline; from that baseline the ratchet rule above applies
+again in full, and `--ratchet` against pre-re-baseline refs
+reports the reset as loosening by design.
+
 Tightening schedule: each modularization split step lowered the
 clippy thresholds to the new measured maximum of the tree and
 removed or lowered the manifest entries for the files it split.
