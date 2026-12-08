@@ -368,7 +368,8 @@ pub(super) fn measure_kind(
                 };
                 content_w = content_w.max(measure_text(ui, &label, row_font) + 26.0);
             }
-            let when_h = event_row_h(ui, when, (inner_max - EVENT_TILE - 8.0).max(40.0), text_color);
+            let when_h =
+                event_row_h(ui, when, (inner_max - EVENT_TILE - 8.0).max(40.0), text_color);
             let location_h = if location.is_empty() {
                 0.0
             } else {

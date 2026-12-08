@@ -267,8 +267,7 @@ pub fn starred_messages(chats: &[Chat]) -> Vec<(u64, &str, &crate::model::Messag
 pub fn starred_in_messages(
     messages: &[crate::model::Message],
 ) -> Vec<&crate::model::Message> {
-    let mut out: Vec<&crate::model::Message> =
-        messages.iter().filter(|msg| msg.starred).collect();
+    let mut out: Vec<&crate::model::Message> = messages.iter().filter(|msg| msg.starred).collect();
     out.sort_by_key(|msg| std::cmp::Reverse(starred_sort_key(msg)));
     out
 }
