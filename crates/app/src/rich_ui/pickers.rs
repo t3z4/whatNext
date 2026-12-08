@@ -6,7 +6,6 @@ impl App {
     /// Re-reads the local sticker packs from disk into
     /// the picker's cache. Called when the picker opens,
     /// when the stickers tab is switched to, and after a
-    /// pack is created, filled, or deleted; the draw path
     /// itself never lists the packs, so an open picker
     /// costs no filesystem work per frame.
     pub(crate) fn refresh_sticker_packs(&mut self) {
@@ -545,7 +544,6 @@ impl App {
 
     fn picker_stickers_tab(&mut self, ui: &mut egui::Ui) {
         let t = self.shell.tokens;
-        let root = crate::extras::feature_state_dir().join("stickers");
         // Native sticker search, over the names this client
         // actually holds: local pack names and sticker file
         // names. A pack whose name matches keeps all its
@@ -584,7 +582,7 @@ impl App {
         // device's files.
         // The whole tab scrolls, like the emoji
         // tab: without a scroll area the content (synced
-        // sections, packs, the pack forms) grew the panel
+        // sections and packs) grew the panel
         // past its 340 px and out over the composer, where
         // it ate the send button's clicks.
         let missing = crate::widgets::show_scroll_area(
@@ -714,10 +712,6 @@ impl App {
                             }
                         }
                     });
-                }
-                ui.add_space(SP_2_5);
-                if query.is_empty() {
-                    super::sticker_manage::sticker_manage_section(self, ui, t, &packs, &root);
                 }
                 missing
             },
@@ -1763,13 +1757,15 @@ mod tests {
         let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
         let root = crate::extras::feature_state_dir().join("stickers");
         let name = format!("refresh-probe-{}", std::process::id());
-        let dir = stickers::create_pack(&root, &name).expect("the probe pack is created");
+        let dir = root.join(&name);
+        std::fs::create_dir_all(&dir).expect("the probe pack dir is created");
+        std::fs::write(dir.join("name.txt"), &name).expect("the probe pack is named");
         app.refresh_sticker_packs();
         assert!(
             app.conversation.picker.sticker_packs.iter().any(|p| p.name == name),
             "a refresh lists the pack that exists on disk"
         );
-        stickers::delete_pack(&dir).expect("the probe pack is removed");
+        std::fs::remove_dir_all(&dir).expect("the probe pack is removed");
         app.refresh_sticker_packs();
         assert!(
             !app.conversation.picker.sticker_packs.iter().any(|p| p.name == name),
@@ -1799,7 +1795,9 @@ mod tests {
         // this test removes again before it asserts.
         let root = crate::extras::feature_state_dir().join("stickers");
         let name = format!("bounds-probe-{}", std::process::id());
-        let dir = stickers::create_pack(&root, &name).expect("the probe pack is created");
+        let dir = root.join(&name);
+        std::fs::create_dir_all(&dir).expect("the probe pack dir is created");
+        std::fs::write(dir.join("name.txt"), &name).expect("the probe pack is named");
         let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([180, 60, 60, 255]));
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::ImageRgba8(img)
@@ -1816,7 +1814,7 @@ mod tests {
             out = Some(run_sticker_picker(&mut app, &ctx, f64::from(i) * 0.05));
         }
         let out = out.expect("the picker painted");
-        stickers::delete_pack(&dir).expect("the probe pack is removed");
+        std::fs::remove_dir_all(&dir).expect("the probe pack is removed");
         assert!(paints_text(&out, &name), "control: the probe pack section painted");
         let mut max_x = f32::MIN;
         let mut min_x = f32::MAX;

@@ -304,12 +304,6 @@ pub(crate) enum UiConfirm {
     /// or ReportToAdminsFailed.
     #[allow(dead_code)]
     ReportToAdmins { chat_id: u64, msg_id: u64, name: String },
-    /// Delete a local sticker pack (design standard
-    /// section 24): the pack's folder is removed from disk,
-    /// which no undo in this client can reverse, so it
-    /// confirms like the other destructive actions; the
-    /// deletion's result is reported, never swallowed.
-    DeleteStickerPack { dir: std::path::PathBuf, name: String },
     /// Delete one of my own status updates (design standard
     /// section 24): the revoke fans out to the status's whole
     /// audience and cannot be undone, so it confirms like the
@@ -451,7 +445,6 @@ mod confirm_tests {
             UiConfirm::DeactivateCommunity { parent_id: 1, name: s("n") },
             UiConfirm::ReportSpam { chat_id: 1, msg_id: 1, name: s("n") },
             UiConfirm::ReportToAdmins { chat_id: 1, msg_id: 1, name: s("n") },
-            UiConfirm::DeleteStickerPack { dir: std::path::PathBuf::from("p"), name: s("n") },
             UiConfirm::DeleteStatus { message_id: s("m") },
             UiConfirm::LogOut,
             UiConfirm::DeleteLabel { label_id: s("l"), name: s("n") },
@@ -460,9 +453,9 @@ mod confirm_tests {
     }
 
     #[test]
-    fn destructive_classification_covers_all_22_variants() {
+    fn destructive_classification_covers_all_21_variants() {
         let all = all_variants();
-        assert_eq!(all.len(), 22, "the UiConfirm family has 22 variants");
+        assert_eq!(all.len(), 21, "the UiConfirm family has 21 variants");
         let accent: Vec<&UiConfirm> = all.iter().filter(|c| !c.is_destructive()).collect();
         assert_eq!(accent.len(), 8, "exactly the eight non-destructive variants take the accent");
         let destructive: Vec<&UiConfirm> = all.iter().filter(|c| c.is_destructive()).collect();
