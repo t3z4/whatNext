@@ -318,9 +318,7 @@ pub(in crate::whatsapp) async fn decline_ringing_call<F, Fut>(
 {
     let stored = lock_cache(incoming).clone();
     let Some(event) = stored else {
-        events.emit(BackendEvent::Error {
-            message: "No call is in progress.".to_owned(),
-        });
+        events.emit(BackendEvent::Error { message: "No call is in progress.".to_owned() });
         return;
     };
     let Event::IncomingCall(ic) = &*event else {
@@ -348,7 +346,6 @@ pub(in crate::whatsapp) async fn decline_ringing_call<F, Fut>(
             .emit(BackendEvent::Error { message: format!("Rejecting the call failed: {words}") }),
     }
 }
-
 
 /// Creates a call link of the asked kind and answers with its
 /// URL.

@@ -471,21 +471,9 @@ pub(crate) fn chat_row(
             row.surface,
         );
     } else if own_account {
-        crate::widgets::paint_chat_avatar_photo_own(
-            painter,
-            center,
-            AVATAR_R,
-            chat,
-            photo,
-        );
+        crate::widgets::paint_chat_avatar_photo_own(painter, center, AVATAR_R, chat, photo);
     } else {
-        crate::widgets::paint_chat_avatar_photo(
-            painter,
-            center,
-            AVATAR_R,
-            chat,
-            photo,
-        );
+        crate::widgets::paint_chat_avatar_photo(painter, center, AVATAR_R, chat, photo);
     }
     // Title line: the timestamp is measured first and the title
     // is handed exactly the width that remains (minus the badges

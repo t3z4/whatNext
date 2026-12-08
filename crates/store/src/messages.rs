@@ -315,9 +315,10 @@ impl Store {
             my_reaction,
             quoted_sender: msg.quoted_sender.clone(),
             quoted_body: msg.quoted_body.clone(),
-            quoted_id: msg.quoted_id.clone().or_else(|| {
-                stored_reactions.as_ref().and_then(|data| data.quoted_id.clone())
-            }),
+            quoted_id: msg
+                .quoted_id
+                .clone()
+                .or_else(|| stored_reactions.as_ref().and_then(|data| data.quoted_id.clone())),
             link_preview: msg.link_preview.clone(),
             edited: msg.edited,
             forwarded: msg.forwarded,

@@ -207,8 +207,7 @@ fn picker_list_comes_from_the_demo_roster_dms() {
     for row in &contacts {
         let id = row.chat_id.expect("a demo row is a roster chat");
         assert!(seen.insert(id), "no chat listed twice");
-        let chat =
-            app.chatlist.chats.iter().find(|c| c.id == id).expect("the row's chat exists");
+        let chat = app.chatlist.chats.iter().find(|c| c.id == id).expect("the row's chat exists");
         assert_eq!(chat.kind, core::model::ChatKind::Dm, "direct chats only");
         assert!(!chat.locked, "locked chats stay behind their gate");
     }
@@ -275,25 +274,16 @@ fn picker_lists_saved_people_only_in_a_live_session() {
     ] {
         live.jids.insert(crate::live::jid_id(jid), jid.to_owned());
     }
-    live.saved_contacts
-        .insert("6281111111111@s.whatsapp.net".to_owned(), "Saved Andi".to_owned());
-    live.saved_contacts
-        .insert("6282222222222@s.whatsapp.net".to_owned(), "Lid Person".to_owned());
+    live.saved_contacts.insert("6281111111111@s.whatsapp.net".to_owned(), "Saved Andi".to_owned());
+    live.saved_contacts.insert("6282222222222@s.whatsapp.net".to_owned(), "Lid Person".to_owned());
     live.saved_contact_forms
         .insert("10000000099@lid".to_owned(), "6282222222222@s.whatsapp.net".to_owned());
-    live.saved_contacts
-        .insert("6283333333333@s.whatsapp.net".to_owned(), "No Chat Yet".to_owned());
+    live.saved_contacts.insert("6283333333333@s.whatsapp.net".to_owned(), "No Chat Yet".to_owned());
     let contacts = app.new_chat_contacts();
     let names: Vec<&str> = contacts.iter().map(|c| c.name.as_str()).collect();
     assert!(names.contains(&"Saved Andi"), "a saved DM lists: {names:?}");
-    assert!(
-        names.contains(&"Lid Person"),
-        "a LID chat whose phone form is saved lists: {names:?}"
-    );
-    assert!(
-        names.contains(&"No Chat Yet"),
-        "a saved contact with no chat yet lists: {names:?}"
-    );
+    assert!(names.contains(&"Lid Person"), "a LID chat whose phone form is saved lists: {names:?}");
+    assert!(names.contains(&"No Chat Yet"), "a saved contact with no chat yet lists: {names:?}");
     assert!(
         !names.iter().any(|n| n.starts_with('+')),
         "no raw-number row reaches the list: {names:?}"

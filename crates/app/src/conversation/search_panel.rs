@@ -189,7 +189,6 @@ impl App {
         }
     }
 
-
     /// The header row: back arrow (closes the panel) and the
     /// Cari Pesan title.
     fn draw_search_header(&mut self, ui: &mut egui::Ui, t: Tokens, exiting: bool) {
@@ -230,11 +229,7 @@ impl App {
         ui.horizontal(|ui| {
             let (cal_rect, cal_resp) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::click());
             if cal_resp.hovered() {
-                ui.painter().rect_filled(
-                    cal_rect,
-                    CornerRadius::same(17),
-                    hover_fill(t),
-                );
+                ui.painter().rect_filled(cal_rect, CornerRadius::same(17), hover_fill(t));
             }
             crate::icons::draw(
                 ui.painter(),
@@ -343,14 +338,12 @@ impl App {
                         ),
                 );
                 if has_query {
-                    let (x_rect, x_resp) =
-                        ui.allocate_exact_size(Vec2::new(26.0, ui.available_height()), Sense::click());
+                    let (x_rect, x_resp) = ui.allocate_exact_size(
+                        Vec2::new(26.0, ui.available_height()),
+                        Sense::click(),
+                    );
                     if x_resp.hovered() {
-                        ui.painter().circle_filled(
-                            x_rect.center(),
-                            11.0,
-                            hover_fill(t),
-                        );
+                        ui.painter().circle_filled(x_rect.center(), 11.0, hover_fill(t));
                     }
                     crate::icons::draw(
                         ui.painter(),
@@ -502,8 +495,7 @@ impl App {
         let (rect, resp) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::click());
         if resp.hovered() {
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(6), hover_fill(t));
+            ui.painter().rect_filled(rect, CornerRadius::same(6), hover_fill(t));
         }
         let left = rect.left() + SP_1;
         let mut y = rect.top() + 5.0;
@@ -628,10 +620,8 @@ impl App {
         anchor: egui::Rect,
         today: i64,
     ) {
-        let (year, month) = (
-            self.conversation.chat_search.cal_year,
-            self.conversation.chat_search.cal_month,
-        );
+        let (year, month) =
+            (self.conversation.chat_search.cal_year, self.conversation.chat_search.cal_month);
         let month_start = core::filter::civil_day_ordinal(year, month, 1);
         let lead = weekday_of(month_start);
         let dim = days_in_month(year, month);
@@ -655,13 +645,9 @@ impl App {
                     ui.set_width(254.0);
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new(format!(
-                                "{} {}",
-                                crate::i18n::month_name(month),
-                                year
-                            ))
-                            .font(theme::semibold(14.0))
-                            .color(rgb(t.text_primary)),
+                            RichText::new(format!("{} {}", crate::i18n::month_name(month), year))
+                                .font(theme::semibold(14.0))
+                                .color(rgb(t.text_primary)),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if month_nav_button(ui, t, crate::icons::Icon::ChevronRight, can_next) {
@@ -680,19 +666,12 @@ impl App {
                     }
                 });
             });
-        if ui
-            .ctx()
-            .input(|i| i.pointer.any_click())
-            && !area.response.rect.contains(
-                ui.ctx()
-                    .input(|i| i.pointer.interact_pos())
-                    .unwrap_or(Pos2::ZERO),
-            )
-            && !anchor.contains(
-                ui.ctx()
-                    .input(|i| i.pointer.interact_pos())
-                    .unwrap_or(Pos2::ZERO),
-            )
+        if ui.ctx().input(|i| i.pointer.any_click())
+            && !area
+                .response
+                .rect
+                .contains(ui.ctx().input(|i| i.pointer.interact_pos()).unwrap_or(Pos2::ZERO))
+            && !anchor.contains(ui.ctx().input(|i| i.pointer.interact_pos()).unwrap_or(Pos2::ZERO))
         {
             self.conversation.chat_search.cal_open = false;
         }
@@ -720,18 +699,16 @@ impl App {
         today: i64,
     ) -> Option<i64> {
         let mut picked = None;
-        egui::Grid::new("chat_search_calendar_grid")
-            .num_columns(7)
-            .spacing([2.0, 2.0])
-            .show(ui, |ui| {
+        egui::Grid::new("chat_search_calendar_grid").num_columns(7).spacing([2.0, 2.0]).show(
+            ui,
+            |ui| {
                 for n in 0..7 {
                     let letter = crate::i18n::t(&format!("time.weekday_{n}"))
                         .chars()
                         .next()
                         .unwrap_or(' ')
                         .to_string();
-                    let (cell, _) =
-                        ui.allocate_exact_size(Vec2::new(34.0, 22.0), Sense::hover());
+                    let (cell, _) = ui.allocate_exact_size(Vec2::new(34.0, 22.0), Sense::hover());
                     ui.painter().text(
                         cell.center(),
                         Align2::CENTER_CENTER,
@@ -757,7 +734,8 @@ impl App {
                         ui.end_row();
                     }
                 }
-            });
+            },
+        );
         picked
     }
 
@@ -800,14 +778,9 @@ fn month_nav_button(ui: &mut egui::Ui, t: Tokens, icon: crate::icons::Icon, enab
         if enabled { Sense::click() } else { Sense::hover() },
     );
     if enabled && resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(14), hover_fill(t));
+        ui.painter().rect_filled(rect, CornerRadius::same(14), hover_fill(t));
     }
-    let color = if enabled {
-        rgb(t.text_primary)
-    } else {
-        rgb(t.text_faint)
-    };
+    let color = if enabled { rgb(t.text_primary) } else { rgb(t.text_faint) };
     crate::icons::draw(ui.painter(), icon, rect.center(), 18.0, color, rgb(t.bg_panel));
     enabled && resp.clicked()
 }
@@ -828,16 +801,11 @@ fn calendar_day(
         if enabled { Sense::click() } else { Sense::hover() },
     );
     if enabled && resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(6), hover_fill(t));
+        ui.painter().rect_filled(rect, CornerRadius::same(6), hover_fill(t));
     }
     let is_today = ordinal == today;
     if is_today {
-        ui.painter().circle_stroke(
-            rect.center(),
-            13.0,
-            Stroke::new(1.5, rgb(t.accent)),
-        );
+        ui.painter().circle_stroke(rect.center(), 13.0, Stroke::new(1.5, rgb(t.accent)));
     }
     let (font, color) = if !enabled {
         (FontId::proportional(13.0), rgb(t.text_faint))
@@ -846,13 +814,7 @@ fn calendar_day(
     } else {
         (FontId::proportional(13.0), rgb(t.text_primary))
     };
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        day.to_string(),
-        font,
-        color,
-    );
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, day.to_string(), font, color);
     enabled && resp.clicked()
 }
 
@@ -873,8 +835,7 @@ fn weekday_of(ordinal: i64) -> usize {
 /// the next month's first day.
 fn days_in_month(y: i64, m: u32) -> u32 {
     let (ny, nm) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
-    (core::filter::civil_day_ordinal(ny, nm, 1) - core::filter::civil_day_ordinal(y, m, 1))
-        as u32
+    (core::filter::civil_day_ordinal(ny, nm, 1) - core::filter::civil_day_ordinal(y, m, 1)) as u32
 }
 
 /// Byte ranges of the (already lowercased) needle inside
@@ -933,11 +894,7 @@ fn window_snippet(text: &str, ranges: &[(usize, usize)]) -> (String, Vec<(usize,
         start = end.saturating_sub(MAX_CHARS);
     }
     let start_byte = chars[start];
-    let end_byte = if end == chars.len() {
-        text.len()
-    } else {
-        chars[end]
-    };
+    let end_byte = if end == chars.len() { text.len() } else { chars[end] };
     let mut out = String::new();
     if start > 0 {
         out.push('\u{2026}');
@@ -992,10 +949,8 @@ fn snippet_job(text: &str, needle: &str, width: f32, t: Tokens) -> egui::text::L
     if cursor < window.len() {
         job.append(&window[cursor..], 0.0, plain);
     }
-    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-        egui::TextWrapMode::Truncate,
-        width,
-    );
+    job.wrap =
+        egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Truncate, width);
     job
 }
 
@@ -1029,10 +984,7 @@ mod tests {
 
     #[test]
     fn ranges_fold_case() {
-        assert_eq!(
-            match_ranges("A Gift and a gift", "gift"),
-            vec![(2, 6), (13, 17)]
-        );
+        assert_eq!(match_ranges("A Gift and a gift", "gift"), vec![(2, 6), (13, 17)]);
         assert!(match_ranges("nothing here", "gift").is_empty());
         assert!(match_ranges("gift", "").is_empty());
     }

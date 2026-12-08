@@ -452,11 +452,12 @@ fn write_bundle<W: std::io::Write + std::io::Seek>(
     let mut zip = zip::ZipWriter::new(sink);
     let opts = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
-    let mut add = |zip: &mut zip::ZipWriter<W>, name: &str, text: &str| -> Result<(), BundleError> {
-        zip.start_file(name, opts)?;
-        zip.write_all(redact(text).as_bytes())?;
-        Ok(())
-    };
+    let add =
+        |zip: &mut zip::ZipWriter<W>, name: &str, text: &str| -> Result<(), BundleError> {
+            zip.start_file(name, opts)?;
+            zip.write_all(redact(text).as_bytes())?;
+            Ok(())
+        };
     add(&mut zip, "timeline.json", &inputs.timeline_json)?;
     add(&mut zip, "build-info.txt", &inputs.build_info)?;
     for (name, text) in &inputs.logs {
@@ -631,10 +632,7 @@ mod tests {
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
             .expect("the built bundle is a readable zip");
         let names: Vec<String> = zip.file_names().map(ToOwned::to_owned).collect();
-        assert_eq!(
-            names,
-            vec!["timeline.json", "build-info.txt", "logs/app.log", "README.txt"]
-        );
+        assert_eq!(names, vec!["timeline.json", "build-info.txt", "logs/app.log", "README.txt"]);
         let mut info = zip.by_name("build-info.txt").unwrap();
         let mut text = String::new();
         std::io::Read::read_to_string(&mut info, &mut text).unwrap();

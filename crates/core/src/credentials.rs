@@ -638,8 +638,7 @@ impl CredentialStore {
     #[must_use]
     pub fn keys_for(&self, slot: &str) -> Vec<String> {
         let name = env_var_name(slot);
-        let from_env =
-            std::env::var(&name).ok().or_else(|| self.overrides.get(&name).cloned());
+        let from_env = std::env::var(&name).ok().or_else(|| self.overrides.get(&name).cloned());
         if let Some(raw) = from_env {
             let keys: Vec<String> =
                 raw.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
@@ -920,8 +919,7 @@ mod tests {
     fn file_backend_rewrite_is_atomic_and_leaves_no_temp() {
         // A second save replaces the file (rename, not
         // truncate-in-place) and leaves no temp file behind.
-        let dir =
-            std::env::temp_dir().join(format!("whatNext-cred-atomic-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("whatNext-cred-atomic-{}", std::process::id()));
         let path = dir.join("secrets.json");
         let backend = FileBackend::new(path.clone());
         backend
