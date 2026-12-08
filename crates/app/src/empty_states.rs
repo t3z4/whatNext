@@ -746,3 +746,27 @@ pub(crate) fn calls_empty_state(ui: &mut egui::Ui, t: core::theme::Tokens) {
     );
     painter.galley(hint_rect.min, hint_galley, rgb(t.text_secondary));
 }
+
+/// The calls search/filter no-match state. In portrait the
+/// caller passes the bottom-bar inset and the block rides the
+/// same inset scroll area as the Recent rows, so its caption
+/// stays reachable above the bar however many favorites sit
+/// above it; the wide panel passes `None`.
+pub(crate) fn calls_no_match(ui: &mut egui::Ui, t: Tokens, nav_inset: Option<f32>) {
+    let draw = |ui: &mut egui::Ui| {
+        composed(ui, t, crate::icons::Icon::Search, "calls.no_match", "chats.no_match_caption");
+    };
+    match nav_inset {
+        Some(inset) => {
+            crate::widgets::show_scroll_area_at_panel_edge(
+                ui,
+                "calls_no_match_page",
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .content_margin(egui::Margin { bottom: inset as i8, ..Default::default() }),
+                draw,
+            );
+        }
+        None => draw(ui),
+    }
+}
