@@ -253,17 +253,12 @@ impl App {
                 // the panel is the editor page: its title is New/Edit
                 // label, back closes the editor, and there is no plus.
                 let editor_open = self.panels.business.label_editor.is_some();
-                let editor_title = if self
-                    .panels
-                    .business
-                    .label_editor
-                    .as_ref()
-                    .is_some_and(|f| f.id.is_some())
-                {
-                    "labels.edit"
-                } else {
-                    "labels.new"
-                };
+                let editor_title =
+                    if self.panels.business.label_editor.as_ref().is_some_and(|f| f.id.is_some()) {
+                        "labels.edit"
+                    } else {
+                        "labels.new"
+                    };
                 ui.horizontal(|ui| {
                     if crate::widgets::icon_button(
                         ui,
@@ -387,9 +382,7 @@ impl App {
         }
         ui.add_space(SP_2);
         ui.label(
-            RichText::new(crate::i18n::t("labels.color"))
-                .size(12.0)
-                .color(rgb(t.text_secondary)),
+            RichText::new(crate::i18n::t("labels.color")).size(12.0).color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_1);
         let current = self.panels.business.label_editor.as_ref().map(|f| f.color);
