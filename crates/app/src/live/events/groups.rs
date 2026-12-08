@@ -213,6 +213,7 @@ pub(super) fn try_apply(
             app.panels.channel_create_name.clear();
             app.panels.channel_create_desc.clear();
             app.panels.channel_create_error = None;
+            app.panels.channel_create_picture = None;
             // The picked picture rides the creation: the
             // pending bytes are set on the new channel now
             // that its JID has landed.

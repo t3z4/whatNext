@@ -508,6 +508,12 @@ pub(super) fn a_picked_create_picture_is_set_on_the_created_channel() {
     while cmd_rx.try_recv().is_ok() {}
     let picture = vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
     app.panels.pending_channel_create_picture = Some(picture.clone());
+    let tex = ctx.load_texture(
+        "test_channel_create_photo",
+        egui::ColorImage::filled([2, 2], egui::Color32::RED),
+        egui::TextureOptions::default(),
+    );
+    app.panels.channel_create_picture = Some((picture.clone(), tex));
     tx.send(BackendEvent::ChannelCreated {
         channel: backend::LiveChannel {
             jid: JID.to_owned(),
@@ -539,6 +545,10 @@ pub(super) fn a_picked_create_picture_is_set_on_the_created_channel() {
     assert!(
         app.panels.pending_channel_create_picture.is_none(),
         "the pending picture is consumed by the created event"
+    );
+    assert!(
+        app.panels.channel_create_picture.is_none(),
+        "the create page preview is cleared by the created event"
     );
 }
 
