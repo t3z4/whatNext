@@ -94,29 +94,7 @@ impl Store {
     /// [`Store::upsert_messages`], against any connection handle
     /// (the store's own, or a transaction borrowing it).
     fn write_message(conn: &Connection, msg: &LiveMessage, flags: i64) -> Result<(), StoreError> {
-        // A view-once message's caption is part of its sealed
-        // payload: the live mirror keeps it (the viewer shows it
-        // with the media itself), but the archive must not. A
-        // view-once row is stored with an empty body and an
-        // empty kind caption; the kind and the view-once flag
-        // survive, so after a restart the message still renders
-        // as the view-once placeholder, with no caption left to
-        // leak. Rows written before this rule are scrubbed by
-        // the one-time pass in `init` (they are identifiable:
-        // the flag is part of the stored data).
-        let stored_kind = match &msg.kind {
-            backend::LiveMessageKind::Text => None,
-            backend::LiveMessageKind::Media { media, seconds, size_bytes, .. } if msg.view_once => {
-                Some(backend::LiveMessageKind::Media {
-                    media: *media,
-                    caption: String::new(),
-                    seconds: *seconds,
-                    size_bytes: *size_bytes,
-                })
-            }
-            other => Some(other.clone()),
-        };
-        let stored_body = if msg.view_once { "" } else { msg.body.as_str() };
+        let (stored_kind, stored_body) = batch_write::sealed_kind_body(msg);
         // A poll's tallies, my votes and per-voter ballots are
         // aggregated state the app builds from vote events; a
         // re-delivered creation payload always carries zero

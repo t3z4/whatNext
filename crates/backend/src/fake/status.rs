@@ -273,6 +273,18 @@ pub(super) fn try_handle_status(
                     .push(format!("status_mute:{author_jid}:{muted}"));
             }
         }
+        _ => return try_handle_status_privacy(ctx, cmd),
+    }
+    Ok(ArmFlow::Done)
+}
+
+/// Status privacy commands, split from try_handle_status.
+#[allow(clippy::result_large_err)]
+pub(super) fn try_handle_status_privacy(
+    ctx: &mut FakeCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<ArmFlow, BackendCommand> {
+    match cmd {
         BackendCommand::SetStatusPrivacy { mode, jids, share_to_fb, share_to_ig } => {
             if let Some(log) = &ctx.command_log {
                 log.lock()

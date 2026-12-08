@@ -1654,6 +1654,65 @@ impl App {
         }
     }
 
+    /// Each community's own picture through the shared
+    /// avatar pipeline, split from `draw_communities_panel`.
+    fn community_row_photos(
+        &mut self,
+        ctx: &egui::Context,
+        communities: &[Community],
+    ) -> Vec<(u64, Option<egui::TextureHandle>)> {
+        // Live mode: each community's own picture through the
+        // shared avatar pipeline, keyed by its announcement
+        // chat: the rows used to paint the
+        // seed color unconditionally in live mode because no
+        // photo was ever requested for them. The seed color
+        // remains only as the fallback while no photo exists.
+        let mut row_photos: Vec<(u64, Option<egui::TextureHandle>)> = Vec::new();
+        if self.session.live_mode {
+            let ctx = ctx.clone();
+            for community in communities {
+                let jid = self
+                    .session
+                    .live
+                    .as_ref()
+                    .and_then(|s| s.jids.get(&community.announcement_chat_id))
+                    .cloned();
+                let tex = match jid {
+                    Some(jid) => {
+                        self.ensure_avatar(&ctx, &jid);
+                        self.live_avatar(&jid).cloned()
+                    }
+                    None => None,
+                };
+                row_photos.push((community.id, tex));
+            }
+        }
+        row_photos
+    }
+
+    /// Resolves each community's inline rows before the
+    /// panel paints, split from `draw_communities_panel`.
+    fn community_inline_rows(
+        &mut self,
+        ctx: &egui::Context,
+        communities: &[Community],
+    ) -> Vec<InlineRows> {
+        // The inline rows' data, resolved before the panel
+        // paints (the paint pass borrows the rows while the
+        // resolvers need the app): each community's
+        // announcement chat and its joined groups, plus the
+        // group rows' photos through the shared funnel.
+        let mut inline: Vec<InlineRows> = Vec::new();
+        for community in communities {
+            let announcement = self.community_announcement(community);
+            let groups = self.community_your_groups(community);
+            let row_chats: Vec<&Chat> = groups.iter().collect();
+            let photos = self.community_group_photos(ctx, &row_chats);
+            inline.push(InlineRows { announcement, groups, photos });
+        }
+        inline
+    }
+
     /// The Communities overview. A LEFT panel (the owner's
     /// left-panel rule: secondary lists never take the full
     /// screen). Each community is a header row followed by its
@@ -1688,46 +1747,8 @@ impl App {
         community_query::refresh_participating_once(self);
         let communities = self.communities();
         let cover = if self.session.live_mode { None } else { self.media.photo_texture.clone() };
-        // Live mode: each community's own picture through the
-        // shared avatar pipeline, keyed by its announcement
-        // chat: the rows used to paint the
-        // seed color unconditionally in live mode because no
-        // photo was ever requested for them. The seed color
-        // remains only as the fallback while no photo exists.
-        let mut row_photos: Vec<(u64, Option<egui::TextureHandle>)> = Vec::new();
-        if self.session.live_mode {
-            let ctx = root.ctx().clone();
-            for community in &communities {
-                let jid = self
-                    .session
-                    .live
-                    .as_ref()
-                    .and_then(|s| s.jids.get(&community.announcement_chat_id))
-                    .cloned();
-                let tex = match jid {
-                    Some(jid) => {
-                        self.ensure_avatar(&ctx, &jid);
-                        self.live_avatar(&jid).cloned()
-                    }
-                    None => None,
-                };
-                row_photos.push((community.id, tex));
-            }
-        }
-        // The inline rows' data, resolved before the panel
-        // paints (the paint pass borrows the rows while the
-        // resolvers need the app): each community's
-        // announcement chat and its joined groups, plus the
-        // group rows' photos through the shared funnel.
-        let photo_ctx = root.ctx().clone();
-        let mut inline: Vec<InlineRows> = Vec::new();
-        for community in &communities {
-            let announcement = self.community_announcement(community);
-            let groups = self.community_your_groups(community);
-            let row_chats: Vec<&Chat> = groups.iter().collect();
-            let photos = self.community_group_photos(&photo_ctx, &row_chats);
-            inline.push(InlineRows { announcement, groups, photos });
-        }
+        let row_photos = self.community_row_photos(root.ctx(), &communities);
+        let inline = self.community_inline_rows(root.ctx(), &communities);
         let mut open_chat: Option<u64> = None;
         let mut open_home: Option<u64> = None;
         let mut create_new = false;
@@ -2128,413 +2149,12 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        community_query::collapsed_description, joinable_member_line, member_count_from_subtitle,
-        DESC_COLLAPSED_CHARS,
-    };
-
-    #[test]
-    fn short_description_is_unchanged() {
-        assert_eq!(collapsed_description("A small community."), "A small community.");
-        assert_eq!(collapsed_description(""), "");
-    }
-
-    #[test]
-    fn member_count_from_subtitle_counts_named_plus_extra() {
-        assert_eq!(member_count_from_subtitle("Members, Sarah, Mike, +84"), Some(86));
-        assert_eq!(member_count_from_subtitle("Members, David, Emma, +42"), Some(44));
-        assert_eq!(member_count_from_subtitle("Members, Solo"), Some(1));
-    }
-
-    #[test]
-    fn member_count_from_subtitle_rejects_other_shapes() {
-        assert_eq!(member_count_from_subtitle(""), None);
-        assert_eq!(member_count_from_subtitle("Members"), None);
-        assert_eq!(member_count_from_subtitle("Members, A, +x"), None);
-        assert_eq!(member_count_from_subtitle("Members, A, "), None);
-        assert_eq!(member_count_from_subtitle("Sarah, Mike, +84"), None);
-    }
-
-    #[test]
-    fn joinable_member_line_uses_the_demo_member_list() {
-        let groups = core::model::demo_community_other_groups(1);
-        assert_eq!(joinable_member_line(&groups[0]), "86 members");
-        assert_eq!(joinable_member_line(&groups[1]), "44 members");
-    }
-
-    #[test]
-    fn joinable_member_line_uses_the_live_server_count() {
-        // A live subgroup chat carries no subtitle and no
-        // preview sender; the server count sits in the preview
-        // slot. The demo fixture stands in for that shape with
-        // its own fields cleared.
-        let mut chat = core::model::demo_community_other_groups(1).remove(0);
-        chat.subtitle = String::new();
-        chat.preview = "267 members".to_owned();
-        chat.preview_sender = None;
-        assert_eq!(joinable_member_line(&chat), "267 members");
-    }
-
-    #[test]
-    fn joinable_member_line_is_empty_when_the_count_is_unknown() {
-        let mut chat = core::model::demo_community_other_groups(1).remove(0);
-        chat.subtitle = String::new();
-        chat.preview = String::new();
-        chat.preview_sender = None;
-        assert_eq!(joinable_member_line(&chat), "");
-    }
-
-    #[test]
-    fn exactly_at_limit_description_is_unchanged() {
-        let desc = "a".repeat(DESC_COLLAPSED_CHARS);
-        assert_eq!(collapsed_description(&desc), desc);
-    }
-
-    #[test]
-    fn long_description_is_truncated_with_ellipsis() {
-        let desc = "a".repeat(DESC_COLLAPSED_CHARS + 40);
-        let out = collapsed_description(&desc);
-        assert_eq!(out, format!("{}...", "a".repeat(DESC_COLLAPSED_CHARS)));
-    }
-
-    #[test]
-    fn truncation_never_splits_a_cluster() {
-        // A ZWJ family emoji straddling the cut goes whole or
-        // not at all; the raw char take left a dangling joiner.
-        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
-        let desc = format!("{}{family}{}", "a".repeat(136), "b".repeat(50));
-        assert_eq!(collapsed_description(&desc), format!("{}...", "a".repeat(136)));
-        // A flag is a regional-indicator pair: half a flag is
-        // not a flag.
-        let flag = "\u{1f1ee}\u{1f1e9}";
-        let desc = format!("{}{flag}{}", "a".repeat(139), "b".repeat(50));
-        assert_eq!(collapsed_description(&desc), format!("{}...", "a".repeat(139)));
-    }
-
-    #[test]
-    fn truncation_cuts_on_a_char_boundary() {
-        // Multi-byte characters: the cut must land on a char
-        // boundary, never inside a character.
-        let desc = "é".repeat(DESC_COLLAPSED_CHARS + 10);
-        let out = collapsed_description(&desc);
-        assert_eq!(out, format!("{}...", "é".repeat(DESC_COLLAPSED_CHARS)));
-    }
-
-    #[test]
-    fn truncation_lands_on_a_word_boundary() {
-        // Ten-letter words separated by spaces: the raw char cut
-        // would land inside the thirteenth word, so the collapsed
-        // text backs up to the end of the twelfth word instead.
-        let desc = ["abcdefghij"; 20].join(" ");
-        let out = collapsed_description(&desc);
-        let words = ["abcdefghij"; 12].join(" ");
-        assert_eq!(out, format!("{words}..."));
-    }
-
-    #[test]
-    fn truncation_trims_trailing_space_before_the_ellipsis() {
-        let mut desc = "a".repeat(DESC_COLLAPSED_CHARS - 1);
-        desc.push(' ');
-        desc.push_str(&"b".repeat(20));
-        let out = collapsed_description(&desc);
-        assert_eq!(out, format!("{}...", "a".repeat(DESC_COLLAPSED_CHARS - 1)));
-    }
-}
+#[path = "community_tests.rs"]
+mod tests;
 
 #[cfg(test)]
-mod avatar_photo_tests {
-    //! The community home's group rows must wear the same
-    //! resolved photo the chat list paints for the same chat:
-    //! in a live session a group's real picture comes through
-    //! the shared funnel (`App::chat_avatar_photo`), and a row
-    //! that paints the fallback disc instead drops it. These
-    //! tests stage a fake live session whose avatar pipeline
-    //! has already decoded a distinct texture per group, then
-    //! paint the real home and inspect the frame's meshes.
-
-    use crate::live::{LinkStatus, LiveSession};
-    use crate::state::{App, Args};
-    use core::model::{Chat, ChatKind};
-    use std::collections::{HashMap, HashSet};
-
-    const ANN_ID: u64 = 101;
-    const GROUP_ID: u64 = 102;
-    const CANDIDATE_ID: u64 = 103;
-    const NO_PHOTO_ID: u64 = 104;
-    const ANN_JID: &str = "111111111111111111@g.us";
-    const GROUP_JID: &str = "222222222222222222@g.us";
-    const CANDIDATE_JID: &str = "333333333333333333@g.us";
-    const NO_PHOTO_JID: &str = "444444444444444444@g.us";
-    const COMMUNITY_NAME: &str = "Proof Community";
-
-    fn session() -> LiveSession {
-        let (cmd_tx, _cmd_rx) = std::sync::mpsc::channel::<backend::BackendCommand>();
-        let (_evt_tx, evt_rx) = std::sync::mpsc::channel::<backend::BackendEvent>();
-        LiveSession {
-            saved_contacts: HashMap::new(),
-            saved_contact_forms: HashMap::new(),
-            retired_contact_forms: HashMap::new(),
-            saved_contacts_report_step: 0,
-            orphaned_contact_forms: HashSet::new(),
-            chat_positions: HashMap::new(),
-            pending_archive: None,
-            channels: backend::BackendChannels { commands: cmd_tx, events: evt_rx },
-            status: LinkStatus::Linked,
-            qr: None,
-            qr_expires_at: None,
-            pair_code: None,
-            pair_code_at: None,
-            passkey: None,
-            passkey_ceremony: Default::default(),
-            account: String::new(),
-            meta_ai_jid: None,
-            connected_at: None,
-            syncing: false,
-            sync_paused: false,
-            sync_last_activity: None,
-            synced_once: false,
-            roster_generation: 0,
-            archive_starred_generation: 0,
-            seeded_unread: HashSet::new(),
-            msg_index: HashMap::new(),
-            msg_index_complete: HashSet::new(),
-            ephemeral_index: std::collections::BTreeMap::new(),
-            store: None,
-            jids: HashMap::new(),
-            messages: HashMap::new(),
-            times: HashMap::new(),
-            fake: false,
-            logout_requested: false,
-            flags: HashMap::new(),
-            engaged_chats: HashSet::new(),
-            photo_refs: HashMap::new(),
-            voice_refs: HashMap::new(),
-            video_refs: HashMap::new(),
-            video_thumbs: HashMap::new(),
-            poster_refs: HashMap::new(),
-            video_dims: HashMap::new(),
-            document_refs: HashMap::new(),
-            gif_videos: HashSet::new(),
-            sticker_anim: HashMap::new(),
-            sticker_thumbs: HashMap::new(),
-            document_thumbs: HashMap::new(),
-            location_thumbs: HashMap::new(),
-            preview_thumbs: HashMap::new(),
-            view_once_ids: HashSet::new(),
-            verified_names: HashMap::new(),
-            verified_levels: HashMap::new(),
-            verified_checked: HashSet::new(),
-            sticker_refs: HashMap::new(),
-            photo_thumbs: HashMap::new(),
-            message_mentions: HashMap::new(),
-            names: HashMap::new(),
-            avatar_bytes: HashMap::new(),
-            media_thumb_budget: crate::live::ByteBudget::default(),
-            avatar_byte_budget: crate::live::ByteBudget::default(),
-            avatar_missing: HashMap::new(),
-            avatar_requested: HashSet::new(),
-            history: HashMap::new(),
-            channel_meta: HashMap::new(),
-            channel_infos: HashMap::new(),
-            server_ids: HashMap::new(),
-            channel_history: HashMap::new(),
-            pending_channel_votes: HashMap::new(),
-            channels_list_requested: false,
-            channel_directory: Vec::new(),
-            channel_directory_requested: false,
-            channel_directory_failures: 0,
-            channel_directory_retry_at: None,
-            channel_info_requested: HashSet::new(),
-            history_armed: HashSet::new(),
-            paged_chats: HashSet::new(),
-            paged_to_start: HashSet::new(),
-            history_boundary: HashSet::new(),
-            poll_ballots: HashMap::new(),
-            event_ballots: HashMap::new(),
-        }
-    }
-
-    fn group_chat(id: u64, title: &str, community: Option<&str>, seed: u8) -> Chat {
-        Chat {
-            id,
-            kind: ChatKind::Group,
-            title: title.to_owned(),
-            subtitle: String::new(),
-            preview: String::new(),
-            preview_sender: None,
-            preview_mine: false,
-            preview_delivery: None,
-            preview_media: None,
-            time: String::new(),
-            unread: 0,
-            mentions: 0,
-            pinned: false,
-            muted: false,
-            mute_until: 0,
-            favorite: false,
-            avatar_seed: seed,
-            verified: false,
-            meta_ai: false,
-            community: community.map(str::to_owned),
-            archived: false,
-            locked: false,
-            ephemeral_secs: 0,
-            messages: Vec::new(),
-        }
-    }
-
-    struct Proof {
-        app: App,
-        ctx: egui::Context,
-        ann_tex: egui::TextureId,
-        group_tex: egui::TextureId,
-        candidate_tex: egui::TextureId,
-    }
-
-    /// A live session holding one community (announcement
-    /// group 101, member group 102, photo-less member group
-    /// 104) plus an unlinked admin group 103, with a decoded
-    /// avatar texture staged per JID, exactly the state the
-    /// avatar pipeline reaches once the pictures have landed.
-    fn proof_app() -> Proof {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::for_test(), &ctx);
-        app.session.live = None;
-        app.session.live_mode = false;
-        let mut session = session();
-        session.jids.insert(ANN_ID, ANN_JID.to_owned());
-        session.jids.insert(GROUP_ID, GROUP_JID.to_owned());
-        session.jids.insert(CANDIDATE_ID, CANDIDATE_JID.to_owned());
-        session.jids.insert(NO_PHOTO_ID, NO_PHOTO_JID.to_owned());
-        app.session.live = Some(session);
-        app.session.live_mode = true;
-        let solid = |name: &'static str, color: egui::Color32| {
-            ctx.load_texture(
-                name,
-                egui::ColorImage::new([8, 8], vec![color; 8 * 8]),
-                egui::TextureOptions::default(),
-            )
-        };
-        let ann = solid("proof-ann", egui::Color32::from_rgb(200, 30, 30));
-        let grp = solid("proof-group", egui::Color32::from_rgb(30, 200, 30));
-        let cand = solid("proof-candidate", egui::Color32::from_rgb(30, 30, 200));
-        app.media.live_avatar_textures.insert(ANN_JID.to_owned(), ann.clone());
-        app.media.live_avatar_textures.insert(GROUP_JID.to_owned(), grp.clone());
-        app.media.live_avatar_textures.insert(CANDIDATE_JID.to_owned(), cand.clone());
-        app.chatlist.chats = vec![
-            group_chat(ANN_ID, "Proof Announcements", Some(COMMUNITY_NAME), 7),
-            group_chat(GROUP_ID, "Proof Group", Some(COMMUNITY_NAME), 8),
-            group_chat(CANDIDATE_ID, "Proof Candidate", None, 9),
-            group_chat(NO_PHOTO_ID, "Proof No Photo", Some(COMMUNITY_NAME), 10),
-        ];
-        app.session.chat_parents.insert(ANN_ID, ANN_ID);
-        app.panels.groups.own_admin.insert(ANN_ID, true);
-        app.panels.groups.own_admin.insert(CANDIDATE_ID, true);
-        app.panels.groups.members_requested.insert(ANN_ID);
-        app.panels.community_link_picker_open = true;
-        app.panels.community_add_group_open = Some(1);
-        app.panels.open_community = Some(1);
-        Proof { app, ctx, ann_tex: ann.id(), group_tex: grp.id(), candidate_tex: cand.id() }
-    }
-
-    fn paint_home(app: &mut App, ctx: &egui::Context, time: f64) -> egui::FullOutput {
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1180.0, 760.0));
-        let input = egui::RawInput {
-            screen_rect: Some(screen),
-            time: Some(time),
-            events: Vec::new(),
-            ..Default::default()
-        };
-        let mut out = ctx.run_pass(input, |ctx| {
-            let mut root = egui::Ui::new(
-                ctx.clone(),
-                egui::Id::unique("community-proof-root"),
-                egui::UiBuilder::new().max_rect(screen),
-            );
-            app.draw_community_home(&mut root);
-        });
-        out.textures_delta.clear();
-        out
-    }
-
-    fn mesh_texture_ids(out: &egui::FullOutput) -> HashSet<egui::TextureId> {
-        out.shapes
-            .iter()
-            .filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Mesh(mesh) => Some(mesh.texture_id),
-                // The community tile paints its photo as a
-                // rounded Rect with a texture brush, not a mesh.
-                egui::Shape::Rect(rect) => rect.brush.as_ref().map(|brush| brush.fill_texture_id),
-                _ => None,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn the_funnel_resolves_the_group_photos_the_rows_display() {
-        // Control: the shared funnel resolves a real photo
-        // for the member group and the link candidate (the
-        // chat list paints both for the very same chats), and
-        // resolves nothing for the group whose picture never
-        // landed.
-        let mut proof = proof_app();
-        let (group, candidate, no_photo) = {
-            let find =
-                |id: u64| proof.app.chatlist.chats.iter().find(|c| c.id == id).unwrap().clone();
-            (find(GROUP_ID), find(CANDIDATE_ID), find(NO_PHOTO_ID))
-        };
-        assert_eq!(proof.app.chat_avatar_photo(&proof.ctx, &group), Some(proof.group_tex));
-        assert_eq!(proof.app.chat_avatar_photo(&proof.ctx, &candidate), Some(proof.candidate_tex));
-        assert_eq!(proof.app.chat_avatar_photo(&proof.ctx, &no_photo), None);
-    }
-
-    #[test]
-    fn admin_home_rows_paint_the_resolved_group_photos() {
-        // The admin view paints member groups through the
-        // managed row and link candidates through the join
-        // row: both must wear the resolved photo, not the
-        // fallback glyph.
-        let mut proof = proof_app();
-        let mut out = paint_home(&mut proof.app, &proof.ctx, 0.05);
-        for frame in 1..3 {
-            out = paint_home(&mut proof.app, &proof.ctx, 0.05 * f64::from(frame + 1));
-        }
-        let ids = mesh_texture_ids(&out);
-        assert!(
-            ids.contains(&proof.ann_tex),
-            "control: the cover and identity block paint the community photo"
-        );
-        assert!(
-            ids.contains(&proof.group_tex),
-            "the managed group row must paint the group's resolved photo"
-        );
-        assert!(
-            ids.contains(&proof.candidate_tex),
-            "the link candidate row must paint the candidate's resolved photo"
-        );
-    }
-
-    #[test]
-    fn member_home_rows_paint_the_resolved_group_photo() {
-        // The non-admin view paints member groups through
-        // the shared chat row: it must wear the resolved
-        // photo too.
-        let mut proof = proof_app();
-        proof.app.panels.groups.own_admin.insert(ANN_ID, false);
-        proof.app.panels.community_link_picker_open = false;
-        let mut out = paint_home(&mut proof.app, &proof.ctx, 0.05);
-        for frame in 1..3 {
-            out = paint_home(&mut proof.app, &proof.ctx, 0.05 * f64::from(frame + 1));
-        }
-        let ids = mesh_texture_ids(&out);
-        assert!(
-            ids.contains(&proof.group_tex),
-            "the member group row must paint the group's resolved photo"
-        );
-    }
-}
+#[path = "community_avatar_photo_tests.rs"]
+mod avatar_photo_tests;
 
 #[cfg(test)]
 #[path = "community_view_tests.rs"]
