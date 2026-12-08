@@ -537,7 +537,7 @@ impl App {
                         self.conversation.composer.event_draft.as_mut()
                     };
                     if let Some(draft) = draft {
-                        event_form_fields(ui, t, draft);
+                        event_form_fields(ui, t, draft, edit);
                     }
                     let (c, s) = crate::widgets::dialog_actions(
                         ui,
@@ -576,12 +576,17 @@ impl App {
 }
 
 /// Renders the event form's fields into an open popup: name,
-/// description, the date/time fields with steppers (the
-/// native picker anatomy this client can honestly carry:
-/// one tap moves a day or a quarter hour, typing still
-/// works), location, link, the two switches, and the
-/// validation error when one is parked on the draft.
-fn event_form_fields(ui: &mut egui::Ui, t: core::theme::Tokens, draft: &mut EventDraft) {
+/// description, the date field with its calendar picker and
+/// day stepper, the time fields with quarter-hour steppers
+/// (typing still works in every field), location, link, the
+/// two switches, and the validation error when one is parked
+/// on the draft.
+fn event_form_fields(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    draft: &mut EventDraft,
+    edit: bool,
+) {
     let field_w = ui.available_width().max(120.0);
     crate::widgets::text_field(ui, t, &mut draft.name, &crate::i18n::t("event.name"), field_w);
     crate::widgets::text_field(
@@ -627,6 +632,7 @@ fn event_form_fields(ui: &mut egui::Ui, t: core::theme::Tokens, draft: &mut Even
             }
         }
     });
+    event_calendar_picker(ui, t, draft, edit);
     ui.horizontal(|ui| {
         if ui.button("-").clicked() {
             if let Some(v) = core::rich::shift_event_time(&draft.end_time, -15) {
@@ -665,4 +671,80 @@ fn event_form_fields(ui: &mut egui::Ui, t: core::theme::Tokens, draft: &mut Even
     if let Some(error) = &draft.error {
         ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
     }
+}
+
+/// The event form's calendar date picker: a toggle row opens
+/// a Monday-first month grid (the native picker's shape);
+/// the header steps whole months without touching the draft,
+/// and tapping a day writes the date and closes the grid.
+/// The shown month lives in temp data keyed by which form
+/// (create or edit) hosts it, seeded from the draft's date
+/// (today when the typed date is not a real day yet).
+fn event_calendar_picker(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    draft: &mut EventDraft,
+    edit: bool,
+) {
+    let key = egui::Id::unique(("event_calendar", edit));
+    let mut shown: Option<(i64, u32)> = ui.data(|d| d.get_temp(key));
+    if ui.button(crate::i18n::t("event.pick_date")).clicked() {
+        shown = if shown.is_some() {
+            None
+        } else {
+            let seed = core::rich::event_date_parts(draft.date.trim())
+                .or_else(|| core::rich::event_date_parts(&crate::state::today_string()));
+            seed.map(|(year, month, _)| (year, month))
+        };
+    }
+    if let Some((year, month)) = shown {
+        if let Some((leading, days)) = core::rich::month_calendar(year, month) {
+            ui.horizontal(|ui| {
+                if ui.button("<").clicked() {
+                    shown = core::rich::shift_calendar_month(year, month, -1).or(shown);
+                }
+                ui.label(format!("{} {year}", crate::i18n::month_name(month)));
+                if ui.button(">").clicked() {
+                    shown = core::rich::shift_calendar_month(year, month, 1).or(shown);
+                }
+            });
+            let cell_w = (ui.available_width() / 7.0).max(28.0);
+            ui.horizontal(|ui| {
+                for i in 0..7u32 {
+                    let name: String =
+                        crate::i18n::weekday_name((i + 1) % 7).chars().take(3).collect();
+                    ui.add_sized(
+                        [cell_w, 20.0],
+                        egui::Label::new(
+                            RichText::new(name).size(11.0).color(rgb(t.text_secondary)),
+                        ),
+                    );
+                }
+            });
+            let selected = core::rich::event_date_parts(draft.date.trim());
+            let cells = leading + days;
+            for row in 0..cells.div_ceil(7) {
+                ui.horizontal(|ui| {
+                    for col in 0..7u32 {
+                        let index = row * 7 + col;
+                        if index < leading || index >= cells {
+                            ui.add_sized([cell_w, 32.0], egui::Label::new(""));
+                            continue;
+                        }
+                        let day = index - leading + 1;
+                        let is_selected = selected == Some((year, month, day));
+                        let text = RichText::new(day.to_string())
+                            .size(13.0)
+                            .color(rgb(if is_selected { t.accent } else { t.text_primary }));
+                        let text = if is_selected { text.strong() } else { text };
+                        if ui.add_sized([cell_w, 32.0], egui::Button::new(text)).clicked() {
+                            draft.date = format!("{year:04}-{month:02}-{day:02}");
+                            shown = None;
+                        }
+                    }
+                });
+            }
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(key, shown));
 }
