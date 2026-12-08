@@ -39,6 +39,8 @@
 "chats.message_yourself" = "Message yourself"
 "chats.no_contacts" = "No contacts found"
 "chats.no_match" = "No chats match this filter."
+"chats.no_chats_in_filter" = "No chats in {filter}"
+"chats.view_all_chats" = "View all chats"
 "chats.none_yet" = "No chats yet. Start a new one."
 "chats.typing" = "typing..."
 "chats.typing_named" = "{name} is typing..."

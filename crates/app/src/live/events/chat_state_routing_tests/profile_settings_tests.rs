@@ -725,3 +725,66 @@ pub(super) fn arrival_upsert_keeps_the_known_pin_and_archive() {
     assert!(archived_archived(&app), "nor rewrite the archive row as unarchived");
 }
 
+
+/// RIF-116: Edit profile has no Remove photo button. Native
+/// Edit profile only has the camera-badge disc, so the danger
+/// button under the avatar is gone: with a photo set, the panel
+/// paints the disc and the fields, and no "Remove photo" text
+/// anywhere. On the old code the button painted, so this fails
+/// there (a demo photo path is exactly the condition that gated
+/// the button; the path need not decode, the sync just marks
+/// the photo failed and the disc falls back to the placeholder).
+#[test]
+pub(super) fn edit_profile_has_no_remove_photo_button() {
+    let ctx = eframe::egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let tokens = core::theme::Tokens::dark();
+    let mut state = crate::profile::MyProfileState::default();
+    state.photo_path = Some("demo-photo.png".to_owned());
+    let screen = eframe::egui::Rect::from_min_size(
+        eframe::egui::Pos2::ZERO,
+        eframe::egui::Vec2::new(440.0, 800.0),
+    );
+    let mut out = ctx.run_ui(
+        eframe::egui::RawInput { screen_rect: Some(screen), ..Default::default() },
+        |ui| {
+            eframe::egui::CentralPanel::default().show(ui, |ui| {
+                let _ = crate::profile::draw_my_profile_body(
+                    ui,
+                    tokens,
+                    &mut state,
+                    crate::profile::MyProfileMode::Demo,
+                    crate::profile::MyProfileRows { username: None, phone: None },
+                    None,
+                );
+            });
+        },
+    );
+    out.textures_delta.clear();
+    // A second frame settles the layout the way the panel-fit
+    // test does; the button, when present, paints on both.
+    out = ctx.run_ui(
+        eframe::egui::RawInput { screen_rect: Some(screen), ..Default::default() },
+        |ui| {
+            eframe::egui::CentralPanel::default().show(ui, |ui| {
+                let _ = crate::profile::draw_my_profile_body(
+                    ui,
+                    tokens,
+                    &mut state,
+                    crate::profile::MyProfileMode::Demo,
+                    crate::profile::MyProfileRows { username: None, phone: None },
+                    None,
+                );
+            });
+        },
+    );
+    out.textures_delta.clear();
+    let paints = |needle: &str| {
+        out.shapes.iter().any(|clipped| match &clipped.shape {
+            eframe::egui::Shape::Text(text) => text.galley.job.text.contains(needle),
+            _ => false,
+        })
+    };
+    assert!(paints("Profile"), "the Edit profile panel renders");
+    assert!(!paints("Remove photo"), "the Remove photo button is gone");
+}

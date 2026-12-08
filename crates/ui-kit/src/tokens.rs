@@ -4,15 +4,15 @@
 //! The values already lived in three settled homes; this module
 //! unifies them behind one import instead of duplicating them:
 //!
-//! * palette — [`core::theme::Tokens`] and its derivations
+//! * palette: [`core::theme::Tokens`] and its derivations
 //!   (`mix`, `hover_step`, `pressed_step`, `elevated_step`,
 //!   `on_color`), the native dark table (pixel-measured) and the
 //!   WDS light table (PR #168), in `crates/core/src/theme.rs`;
-//! * structure — radii, the spacing ladder, the WDS type ladder
+//! * structure: radii, the spacing ladder, the WDS type ladder
 //!   and line-heights, fills, shadows, scrollbar metrics, in
 //!   [`crate::theme`];
-//! * motion — durations and scales in [`crate::motion`];
-//! * icon sizes — the size grid in [`crate::icons`].
+//! * motion: durations and scales in [`crate::motion`];
+//! * icon sizes: the size grid in [`crate::icons`].
 //!
 //! New values land here too, never as literals at call sites:
 //! [`RADIUS_HAIRLINE`] and [`TEXT_MICRO`] below. Surface-specific

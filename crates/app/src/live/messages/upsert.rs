@@ -3,6 +3,41 @@
 use super::*;
 
 impl crate::state::App {
+    /// Unarchives a chat on a new incoming message when the
+    /// "Keep chats archived" setting is off: WhatsApp's rule
+    /// is that a new incoming message brings an archived chat
+    /// back to the main list.
+    pub(crate) fn unarchive_on_incoming(&mut self, live: &LiveMessage, chat_id: u64) {
+        // "Keep chats archived" OFF: a new incoming message brings
+        // an archived chat back to the main list (WhatsApp's rule).
+        if !live.from_me && !self.chatlist.keep_archived {
+            let was_archived =
+                self.chatlist.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.archived);
+            if was_archived {
+                if let Some(c) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
+                    c.archived = false;
+                }
+                if self.session.event_batch.active {
+                    // The flush writes the row from the mirror,
+                    // which already carries the unarchive above.
+                    self.session.event_batch.chat_rows_dirty.insert(chat_id);
+                } else {
+                    let snapshot = self.session.live.as_ref().and_then(|session| {
+                        let jid = session.jids.get(&chat_id)?.clone();
+                        let ts = session.times.get(&chat_id).copied().unwrap_or(0);
+                        let chat = self.chatlist.chats.iter().find(|c| c.id == chat_id)?.clone();
+                        Some((chat, jid, ts))
+                    });
+                    if let (Some((chat, jid, ts)), Some(session)) = (snapshot, &self.session.live) {
+                        if let Some(store) = &session.store {
+                            let _ = store.upsert_chat(&self.chat_row_to_live(&chat, &jid, ts));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Applies one backend message upsert. Returns true only when
     /// the upsert pushed a genuinely new incoming message (not an
     /// echo replacement and not a re-upsert of a known id).
@@ -505,34 +540,7 @@ impl crate::state::App {
             };
             self.chatlist.preview_sources.insert(chat_id, source_after);
         }
-        // "Keep chats archived" OFF: a new incoming message brings
-        // an archived chat back to the main list (WhatsApp's rule).
-        if !live.from_me && !self.chatlist.keep_archived {
-            let was_archived =
-                self.chatlist.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.archived);
-            if was_archived {
-                if let Some(c) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
-                    c.archived = false;
-                }
-                if self.session.event_batch.active {
-                    // The flush writes the row from the mirror,
-                    // which already carries the unarchive above.
-                    self.session.event_batch.chat_rows_dirty.insert(chat_id);
-                } else {
-                    let snapshot = self.session.live.as_ref().and_then(|session| {
-                        let jid = session.jids.get(&chat_id)?.clone();
-                        let ts = session.times.get(&chat_id).copied().unwrap_or(0);
-                        let chat = self.chatlist.chats.iter().find(|c| c.id == chat_id)?.clone();
-                        Some((chat, jid, ts))
-                    });
-                    if let (Some((chat, jid, ts)), Some(session)) = (snapshot, &self.session.live) {
-                        if let Some(store) = &session.store {
-                            let _ = store.upsert_chat(&self.chat_row_to_live(&chat, &jid, ts));
-                        }
-                    }
-                }
-            }
-        }
+        self.unarchive_on_incoming(live, chat_id);
         // Keep the chat list preview in step even without a ChatUpsert.
         if !self.chatlist.chats.iter().any(|c| c.id == chat_id) {
             self.apply_chat_upsert(&LiveChat {
