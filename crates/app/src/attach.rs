@@ -559,7 +559,140 @@ impl App {
             let view_once = single && item.kind != StagedKind::Document && item.view_once;
             let item_caption = if first_caption_used { String::new() } else { caption.clone() };
             first_caption_used = true;
-            let backend_kind = match item.kind {
+            // Media upload quality (Settings > Chats,
+            // RIF-198): HD as the default sends photos
+            // verbatim like the per-photo HD toggle;
+            // Standard keeps the native transform.
+            let standard_photo = item.kind == StagedKind::Photo
+                && !item.hd
+                && !self.settings.media_upload_hd
+                && item.mime != "image/gif";
+            jobs.push(StagedReadJob { path: item.path.clone(), standard_photo });
+            pending.push_back(PendingStagedSend {
+                item,
+                chat_id,
+                jid: jid.clone(),
+                caption: item_caption,
+                view_once,
+                ephemeral_secs,
+            });
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.conversation.staged_send =
+            Some(StagedSendState { rx, pending, sent: 0, failed: Vec::new() });
+        // The reads run on the worker and can take seconds for
+        // a large file; until the first message lands (or the
+        // send completes), the send reads as in flight instead
+        // of as silence. The completion in
+        // poll_staged_send clears or replaces this.
+        self.shell.notice = Some(Notice::busy(crate::i18n::t("attach.sending")));
+        // A failed spawn leaves the receiver disconnected, so
+        // the poll reports every file as unreadable instead of
+        // hanging or dropping the album silently.
+        std::thread::Builder::new()
+            .name("whatNext-staged-send".to_owned())
+            .spawn(move || run_staged_reads(jobs, tx))
+            .ok();
+        *engaged = true;
+    }
+
+    /// Applies staged-send worker results, in staging order:
+    /// each finished read is sent (and echoed, when its chat is
+    /// still open) and each failure is recorded by name. When
+    /// the worker's channel closes the send is over: any file
+    /// that never produced a result counts as failed, and the
+    /// summary notice names every file that did not go out.
+    pub(crate) fn poll_staged_send(&mut self) {
+        if self.conversation.staged_send.is_none() {
+            return;
+        }
+        // Drain the channel first (ending the borrow), then
+        // pair each result with its descriptor in order.
+        let mut results: Vec<StagedReadResult> = Vec::new();
+        let mut disconnected = false;
+        if let Some(send) = &self.conversation.staged_send {
+            loop {
+                match send.rx.try_recv() {
+                    Ok(result) => results.push(result),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
+            }
+        }
+        let mut completed: Vec<(PendingStagedSend, StagedReadResult)> = Vec::new();
+        if let Some(send) = &mut self.conversation.staged_send {
+            for result in results {
+                let Some(entry) = send.pending.pop_front() else { break };
+                completed.push((entry, result));
+            }
+        }
+        for (entry, result) in completed {
+            // This file's read is finished (its result is
+            // here), so nothing is in flight for it anymore:
+            // once the send below is done, a pasted temp file
+            // backing it can be deleted. The bytes are what
+            // gets sent, never the file itself.
+            let temp_path = entry.item.path.clone();
+            match result {
+                Ok((bytes, mime)) if self.session.live.is_some() => {
+                    if let Some(send) = &mut self.conversation.staged_send {
+                        send.sent += 1;
+                    }
+                    let mut entry = entry;
+                    if let Some(mime) = mime {
+                        entry.item.mime = mime;
+                    }
+                    self.send_staged_item(entry, bytes);
+                }
+                Ok(_) => {
+                    // The session ended while the file was
+                    // being read; the send has nowhere to go.
+                    if let Some(send) = &mut self.conversation.staged_send {
+                        send.failed.push((
+                            entry.item.name.clone(),
+                            "the connection closed before it could be sent".to_owned(),
+                        ));
+                    }
+                }
+                Err(reason) => {
+                    if let Some(send) = &mut self.conversation.staged_send {
+                        send.failed.push((entry.item.name.clone(), reason));
+                    }
+                }
+            }
+            discard_pasted_temp(&temp_path);
+        }
+        if disconnected {
+            if let Some(mut send) = self.conversation.staged_send.take() {
+                while let Some(entry) = send.pending.pop_front() {
+                    send.failed.push((entry.item.name.clone(), "could not be read".to_owned()));
+                    // The channel is disconnected, so the
+                    // worker is gone: no read of this file is
+                    // in flight, and its temp file can go.
+                    discard_pasted_temp(&entry.item.path);
+                }
+                if let Some(notice) = staged_send_summary(send.sent, &send.failed) {
+                    self.shell.notice = Some(Notice::error(notice));
+                }
+                // A clean finish has no summary; the Busy
+                // marker from the send's start goes with it.
+                self.clear_busy_notice();
+            }
+        }
+    }
+
+    /// Sends one staged file whose bytes the worker read, and
+    /// echoes it locally when its chat is the open one (the
+    /// backend upsert replaces the echo, as with every live
+    /// send). When another chat is open the message still goes
+    /// to its own chat; only the local echo is skipped, the
+    /// same rule the GIF send follows.
+    fn send_staged_item(&mut self, entry: PendingStagedSend, bytes: Vec<u8>) {
+        let PendingStagedSend { item, chat_id, jid, caption, view_once, ephemeral_secs } = entry;
+        let backend_kind = match item.kind {
             StagedKind::Photo => backend::MediaKind::Photo,
             StagedKind::Video => backend::MediaKind::Video,
             StagedKind::Document => backend::MediaKind::Document,
