@@ -664,6 +664,7 @@ pub(super) fn a_picked_create_picture_is_set_on_the_created_channel() {
     drain_all(&mut app, &ctx);
     while cmd_rx.try_recv().is_ok() {}
     let picture = vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+    app.panels.channel_create_pending = true;
     app.panels.pending_channel_create_picture = Some(picture.clone());
     let tex = ctx.load_texture(
         "test_channel_create_photo",
@@ -707,6 +708,37 @@ pub(super) fn a_picked_create_picture_is_set_on_the_created_channel() {
         app.panels.channel_create_picture.is_none(),
         "the create page preview is cleared by the created event"
     );
+    assert!(
+        !app.panels.channel_create_pending,
+        "the in-flight mark is cleared by the created event"
+    );
+}
+
+/// A failed channel create clears the in-flight mark and
+/// the pending picture with it: the retry re-stashes the
+/// bytes from the preview, and a later created event
+/// cannot claim the failed create's picture.
+#[test]
+pub(super) fn a_failed_create_clears_the_pending_picture_and_mark() {
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
+    drain_all(&mut app, &ctx);
+    app.panels.channel_create_open = true;
+    app.panels.channel_create_pending = true;
+    app.panels.pending_channel_create_picture = Some(vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3]);
+    tx.send(BackendEvent::ChannelCreateFailed {
+        message: "create refused".to_owned(),
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(
+        !app.panels.channel_create_pending,
+        "the in-flight mark is cleared by the failure"
+    );
+    assert!(
+        app.panels.pending_channel_create_picture.is_none(),
+        "the pending picture is cleared by the failure"
+    );
+    assert!(app.panels.channel_create_error.is_some(), "the failure is stated in place");
 }
 
 

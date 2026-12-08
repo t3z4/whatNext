@@ -327,6 +327,7 @@ statefield PanelState channel_create_error
 statefield PanelState channel_create_error_reportable
 statefield PanelState channel_create_name
 statefield PanelState channel_create_open
+statefield PanelState channel_create_pending
 statefield PanelState channel_create_picture
 statefield PanelState channel_edit_desc
 statefield PanelState channel_edit_name

@@ -13,8 +13,11 @@ versioning.
 ### Fixed
 
 - The Channels panel gains its search pill, drops the discovery
-  block under the followed rows, and the create page photo disc
-  is a real picker whose picture is sent once the channel lands
+  block under the followed rows (the search still offers the
+  invite lookup for a link or code the directory does not
+  carry), and the create page photo disc is a real picker
+  whose picture is sent once the channel lands, with one
+  create in flight at a time so it cannot land on another
 
 ## [0.6.0] - 2026-12-08
 

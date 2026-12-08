@@ -255,6 +255,15 @@ pub(crate) struct PanelState {
     /// form is left before the event lands, so a stale pick
     /// never rides a later channel.
     pub(crate) pending_channel_create_picture: Option<Vec<u8>>,
+    /// A channel create dispatched to the backend whose
+    /// outcome event has not landed yet, tracked apart
+    /// from the optional picture: while it is set the
+    /// Create action rests disabled, so a second submit
+    /// cannot overwrite the pending picture or steal the
+    /// first create's result. Set on submit, cleared by
+    /// ChannelCreated and ChannelCreateFailed, and kept
+    /// across Back, which only abandons the picture send.
+    pub(crate) channel_create_pending: bool,
     /// The "New channel" form's inline error: local
     /// validation or a backend failure.
     pub(crate) channel_create_error: Option<String>,

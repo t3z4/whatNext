@@ -9,10 +9,12 @@
 //! the shared chat row; everything the roster cannot say
 //! (role, follower count, verified flag, invite code) comes
 //! from the backend's channel metadata in the live session.
-//! Discovery (find by invite link) lives at the panel's
-//! head, like the reference panel, whose header always
-//! carries the plus; creation is a dedicated page in the
-//! panel that replaces the list while it is open. The
+//! Discovery (find by invite link) rides the panel's
+//! search: a non-empty query offers the invite lookup
+//! under the rows and opens the Find page on its answer,
+//! while the header always carries the plus; creation is
+//! a dedicated page in the panel that replaces the list
+//! while it is open. The
 //! forms are pure local state and open without a session;
 //! only their submission rides the backend, and in demo
 //! mode a channel submit creates the channel locally,
@@ -173,9 +175,14 @@ impl App {
     /// panel carries no discovery block: the native panel
     /// is rows only, and the WA Web block that used to sit
     /// under them is gone (the portrait Updates section
-    /// keeps its own block; the Find page stays reachable
-    /// from there). While the create page is open it
-    /// replaces the list wholesale (see
+    /// keeps its own block). A non-empty search still
+    /// offers the invite lookup under the suggestions, so
+    /// a channel absent from the cached directory stays
+    /// reachable by link or code from the desktop panel:
+    /// the lookup opens the Find page seeded with the
+    /// query, where the found card paints. While the
+    /// create page is open it replaces the list wholesale
+    /// (see
     /// [`App::draw_channel_create_page`]).
     pub(crate) fn draw_channels_panel(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
@@ -189,7 +196,8 @@ impl App {
         }
         // The Find channels page likewise replaces the list
         // while it is open (the native discovery page the
-        // portrait section's Explore more button opens).
+        // portrait section's Explore more button and the
+        // panel search's invite lookup open).
         if self.panels.channel_find_page_open {
             self.draw_channel_find_page(root);
             return;
@@ -206,9 +214,9 @@ impl App {
                 // Header: the shared panel treatment, the destination's title
                 // at semibold 22 and the outline plus circle that opens the
                 // create page, the reference panel's construction (the
-                // plus is the header's only action; discovery lives in
-                // the Find page and the portrait section, not in this
-                // panel). Navigation between destinations is the rail's
+                // plus is the header's only action; discovery rides
+                // the search below, not a block in this panel).
+                // Navigation between destinations is the rail's
                 // job, so no back chevron rides here.
                 ui.horizontal(|ui| {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.channels"));
@@ -256,6 +264,7 @@ impl App {
                 let mut clicked: Option<u64> = None;
                 let mut row_pick: Option<(u64, ChannelPick)> = None;
                 let mut follow_jid: Option<String> = None;
+                let mut lookup = false;
                 crate::widgets::show_scroll_area_at_panel_edge(
                     ui,
                     "channels_list",
@@ -264,11 +273,44 @@ impl App {
                         (clicked, row_pick) = self.channels_row_list(ui, &rows);
                         if !query.is_empty() {
                             follow_jid = self.channels_search_suggestions(ui, &query);
+                            // The invite lookup stays on
+                            // the desktop panel without the
+                            // discovery block: the query can
+                            // be a link or code for a channel
+                            // the cached directory does not
+                            // carry, and a name match among
+                            // the suggestions resolves
+                            // neither. Same action and label
+                            // as the Find page's own lookup.
+                            ui.add_space(SP_2);
+                            if crate::widgets::button(
+                                ui,
+                                t,
+                                &crate::i18n::t("channels.find_action"),
+                                crate::widgets::Btn::Secondary,
+                            )
+                            .clicked()
+                            {
+                                lookup = true;
+                            }
                         }
                     },
                 );
                 if let Some(jid) = follow_jid {
                     self.follow_channel(jid);
+                }
+                if lookup {
+                    // Seed the Find page with the panel
+                    // query as typed, open it so the found
+                    // card has its surface, and submit at
+                    // once: the lookup is the wait now, so
+                    // the directory skeleton does not mask
+                    // its answer.
+                    let code = self.panels.channel_panel_query.trim().to_owned();
+                    self.panels.channel_find_query = code.clone();
+                    self.open_channel_find_page();
+                    self.panels.channel_find_loading = false;
+                    self.submit_channel_lookup(code);
                 }
                 self.apply_channel_row_pick(clicked, row_pick);
             });
@@ -1040,17 +1082,23 @@ impl App {
             self.follow_channel(jid);
         }
         if let Some(code) = lookup_code {
-            if !code.is_empty() {
-                // A new lookup supersedes the previous
-                // answer at once: the old card's Follow
-                // button must not stay live while the new
-                // query is still unanswered.
-                self.panels.channel_lookup_submitted = Some(code.clone());
-                self.panels.channel_found = None;
-                self.panels.channel_found_query = None;
-                self.send_backend(BackendCommand::LookupChannel { code });
-            }
+            self.submit_channel_lookup(code);
         }
+    }
+
+    /// Submits an invite lookup for a link or code: a new
+    /// lookup supersedes the previous answer at once, so
+    /// the old card's Follow button must not stay live
+    /// while the new query is still unanswered. Shared by
+    /// the Find page and the desktop panel's search.
+    fn submit_channel_lookup(&mut self, code: String) {
+        if code.is_empty() {
+            return;
+        }
+        self.panels.channel_lookup_submitted = Some(code.clone());
+        self.panels.channel_found = None;
+        self.panels.channel_found_query = None;
+        self.send_backend(BackendCommand::LookupChannel { code });
     }
 
     /// The Find channels page's loading state, the native
@@ -1113,7 +1161,8 @@ impl App {
     /// emoji button at its right end; the description is a
     /// boxed multiline field with its label inside the box;
     /// and the create action is pinned to the panel's
-    /// bottom, live once a name is present. Submission is
+    /// bottom, live once a name is present and no create
+    /// is already in flight. Submission is
     /// unchanged from the panel form this replaces: the same
     /// backend command, the same required-name rule, and the
     /// backend's failure answered in place (with the report
@@ -1214,7 +1263,13 @@ impl App {
                 let gap = (avail.bottom() - bottom_pad - 40.0 - ui.cursor().top()).max(0.0);
                 ui.add_space(gap);
                 ui.vertical_centered(|ui| {
-                    let ready = !self.panels.channel_create_name.trim().is_empty();
+                    // One create in flight at a time: while
+                    // the outcome event is outstanding the
+                    // action rests disabled, so a second
+                    // submit cannot overwrite the pending
+                    // picture or claim the first result.
+                    let ready = !self.panels.channel_create_name.trim().is_empty()
+                        && !self.panels.channel_create_pending;
                     if crate::widgets::button_enabled(
                         ui,
                         t,
@@ -1238,7 +1293,10 @@ impl App {
             // Leaving mid-flight abandons the picture send:
             // the pending bytes must not ride a later
             // channel. The preview itself stays, a draft
-            // like the name and description.
+            // like the name and description, and the
+            // in-flight mark stays too: only the outcome
+            // event clears it, so reopening the page cannot
+            // submit a second create over the first.
             self.panels.pending_channel_create_picture = None;
         }
         if create {
@@ -1246,6 +1304,11 @@ impl App {
             if name.is_empty() {
                 self.panels.channel_create_error = Some(crate::i18n::t("channels.name_required"));
                 self.panels.channel_create_error_reportable = false;
+            } else if self.panels.channel_create_pending {
+                // The disabled action already rests here;
+                // the guard keeps a stray submit from
+                // overwriting the pending picture while the
+                // first create's outcome is outstanding.
             } else if self.session.live.is_some() {
                 self.panels.channel_create_error = None;
                 self.panels.channel_create_error_reportable = false;
@@ -1255,10 +1318,21 @@ impl App {
                 // the pending slot rather than taken.
                 self.panels.pending_channel_create_picture =
                     self.panels.channel_create_picture.as_ref().map(|(bytes, _)| bytes.clone());
-                self.send_backend(BackendCommand::CreateChannel {
+                let dispatched = self.send_backend_outcome(BackendCommand::CreateChannel {
                     name,
                     description: self.panels.channel_create_desc.trim().to_owned(),
                 });
+                if dispatched {
+                    self.panels.channel_create_pending = true;
+                } else {
+                    // The command never left: no outcome
+                    // event is coming, so neither the
+                    // in-flight mark nor the pending
+                    // picture may wait for one. The
+                    // dispatch failure already raised its
+                    // notice; the draft stays for a retry.
+                    self.panels.pending_channel_create_picture = None;
+                }
             } else {
                 // Demo mode creates the channel locally, the
                 // way demo community creation lands at once:
@@ -2228,5 +2302,95 @@ mod tests {
             app.panels.channel_create_picture.is_none(),
             "the demo create drops the picked picture"
         );
+    }
+
+    /// The desktop panel search keeps the invite lookup
+    /// reachable without the discovery block: a query
+    /// matching no followed row still offers Find
+    /// channel, and clicking it opens the Find page
+    /// seeded with the query and submits the lookup, so
+    /// a channel absent from the cached directory can be
+    /// resolved by link or code from the desktop panel.
+    #[test]
+    fn panel_search_offers_the_invite_lookup() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
+        assert!(app.session.live.is_none(), "the test constructor starts no live session");
+        app.session.live = None;
+        app.session.live_mode = false;
+        seed_demo_chats(&mut app);
+        app.panels.channel_panel_query = "invite-code-xyz".to_owned();
+        let mut frame = 0;
+        let mut out = run_channels_panel(&mut app, &ctx, &mut frame, Vec::new());
+        for _ in 0..3 {
+            out = run_channels_panel(&mut app, &ctx, &mut frame, Vec::new());
+        }
+        let action = painted_rect(&out, "Find channel")
+            .expect("the invite lookup action paints under the search results");
+        let at = action.center();
+        run_channels_panel(&mut app, &ctx, &mut frame, vec![egui::Event::PointerMoved(at)]);
+        let event = |pressed: bool| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run_channels_panel(&mut app, &ctx, &mut frame, vec![event(true)]);
+        run_channels_panel(&mut app, &ctx, &mut frame, vec![event(false)]);
+        run_channels_panel(&mut app, &ctx, &mut frame, Vec::new());
+        assert!(app.panels.channel_find_page_open, "the lookup opens the Find page");
+        assert_eq!(
+            app.panels.channel_find_query, "invite-code-xyz",
+            "the Find page is seeded with the panel query"
+        );
+        assert_eq!(
+            app.panels.channel_lookup_submitted.as_deref(),
+            Some("invite-code-xyz"),
+            "the lookup is submitted for the entered code"
+        );
+    }
+
+    /// While a channel create is in flight the Create
+    /// action rests disabled: a second submit cannot land
+    /// a second channel over the first, so the pending
+    /// picture and the outcome event stay mapped to the
+    /// one create that was dispatched.
+    #[test]
+    fn a_pending_create_blocks_a_second_submit() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
+        assert!(
+            app.session.live.is_none(),
+            "the offline constructor must not start a live session"
+        );
+        app.session.live_mode = false;
+        app.panels.channel_create_open = true;
+        app.panels.channel_create_name = "Weekend Builds".to_owned();
+        app.panels.channel_create_pending = true;
+        let mut frame = 0;
+        let mut out = run_create_page(&mut app, &ctx, &mut frame, Vec::new());
+        for _ in 0..3 {
+            out = run_create_page(&mut app, &ctx, &mut frame, Vec::new());
+        }
+        let action = painted_rect(&out, "Create channel").expect("the create action paints");
+        let at = action.center();
+        run_create_page(&mut app, &ctx, &mut frame, vec![egui::Event::PointerMoved(at)]);
+        let event = |pressed: bool| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run_create_page(&mut app, &ctx, &mut frame, vec![event(true)]);
+        run_create_page(&mut app, &ctx, &mut frame, vec![event(false)]);
+        run_create_page(&mut app, &ctx, &mut frame, Vec::new());
+        assert!(
+            app.chatlist.chats.iter().all(|c| c.title != "Weekend Builds"),
+            "no second channel lands while a create is pending"
+        );
+        assert!(app.panels.channel_create_open, "the create page stays open");
+        assert!(app.panels.channel_create_pending, "the in-flight mark waits for its outcome");
     }
 }

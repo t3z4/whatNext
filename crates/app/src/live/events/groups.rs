@@ -214,6 +214,7 @@ pub(super) fn try_apply(
             app.panels.channel_create_desc.clear();
             app.panels.channel_create_error = None;
             app.panels.channel_create_picture = None;
+            app.panels.channel_create_pending = false;
             // The picked picture rides the creation: the
             // pending bytes are set on the new channel now
             // that its JID has landed.
@@ -230,6 +231,7 @@ pub(super) fn try_apply(
             // the retry re-stashes the bytes from the
             // preview still on the page.
             app.panels.pending_channel_create_picture = None;
+            app.panels.channel_create_pending = false;
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel create failed: {message}");
             app.panels.channel_create_error = Some(human_error(&message));

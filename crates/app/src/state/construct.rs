@@ -426,6 +426,7 @@ impl App {
                 channel_create_desc: String::new(),
                 channel_create_picture: None,
                 pending_channel_create_picture: None,
+                channel_create_pending: false,
                 channel_create_error: None,
                 channel_create_error_reportable: false,
                 channel_edit_name: String::new(),
