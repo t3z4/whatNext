@@ -18,7 +18,7 @@ use crate::state::{App, Notice};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_6};
 use core::model::{Chat, ChatKind, Community};
 use core::theme::Tokens;
-use eframe::egui::{self, Pos2, RichText, Sense, Vec2};
+use eframe::egui::{self, RichText, Sense, Vec2};
 
 /// Registers a community created this session: the community
 /// joins the session list (so the overview shows it and its
@@ -277,8 +277,6 @@ fn create_community_form(
     let mut create = false;
     let mut closed = false;
     let mut pick = false;
-    crate::widgets::dialog_title(ui, &crate::i18n::t("community.new"));
-    ui.add_space(SP_2);
     if with_backend {
         if create_community_photo_step(app, ui, t) {
             pick = true;
@@ -295,7 +293,7 @@ fn create_community_form(
         t,
         &mut app.panels.community_create_name,
         "",
-        crate::widgets::dialog_content_width(ui.ctx()),
+        ui.available_width(),
     );
     ui.add_space(SP_1_5);
     ui.label(
@@ -308,7 +306,7 @@ fn create_community_form(
         t,
         &mut app.panels.community_create_description,
         "",
-        crate::widgets::dialog_content_width(ui.ctx()),
+        ui.available_width(),
         3,
     );
     ui.add_space(SP_2);
@@ -345,60 +343,41 @@ fn create_community_form(
     (create, closed, pick)
 }
 
-/// The "New community" form, structured like the native
-/// create flow: the community's photo first (a picker disc,
-/// only against a backend session, since creation carries
-/// no picture and the pick is applied as the new
-/// community's picture once creation lands), then the name
-/// and description fields, then the notes native shows
-/// about what a community comes with. Demo mode offers no
-/// photo step: there is no backend to set a picture on.
-pub(crate) fn draw_create_community_dialog(app: &mut App, ctx: &egui::Context) {
-    let Some(p) =
-        crate::anim::popup_phase(ctx, "create_community", app.panels.community_create_open)
-    else {
-        return;
-    };
-    let exiting = !app.panels.community_create_open;
+/// The "New community" page, structured like the native
+/// create flow: a full in-panel page (back chevron and title
+/// over the form), not a centered dialog. The community's
+/// photo first (a picker disc, only against a backend
+/// session, since creation carries no picture and the pick
+/// is applied as the new community's picture once creation
+/// lands), then the name and description fields, then the
+/// notes native shows about what a community comes with.
+/// Demo mode offers no photo step: there is no backend to
+/// set a picture on.
+pub(crate) fn draw_create_community_page(app: &mut App, ui: &mut egui::Ui) {
     let t = app.tokens();
     let with_backend = app.session.live.is_some();
-    let mut create = false;
-    let mut close = false;
-    let mut pick_photo = false;
-    if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        close = true;
-    }
-    if crate::widgets::dialog_backdrop(ctx, "create_community", t, p) && !exiting {
-        close = true;
-    }
-    egui::Area::new(egui::Id::unique("create_community"))
-        .pivot(egui::Align2::CENTER_CENTER)
-        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-        .order(egui::Order::Foreground)
-        .show(ctx, |ui| {
-            if p < 0.999 {
-                ui.set_opacity(p);
-            }
-            let frame = crate::widgets::dialog_frame(t);
-            let _inner = frame.show(ui, |ui| {
-                ui.set_width(crate::widgets::dialog_content_width(ctx));
-                ui.add_enabled_ui(!exiting, |ui| {
-                    let (c, cl, pp) = create_community_form(app, ui, t, with_backend);
-                    create = c;
-                    close |= cl;
-                    pick_photo = pp;
-                });
-            });
-        });
-    crate::anim::popup_transform(
-        ctx,
-        egui::Id::unique("create_community"),
-        ctx.content_rect().center(),
-        p,
-    );
+    let mut back = false;
+    ui.horizontal(|ui| {
+        if crate::widgets::icon_button(
+            ui,
+            t,
+            crate::icons::Icon::ChevronLeft,
+            28.0,
+            &crate::i18n::t("common.back"),
+            None,
+        )
+        .clicked()
+        {
+            back = true;
+        }
+        crate::widgets::panel_title(ui, t, &crate::i18n::t("community.new"));
+    });
+    ui.add_space(SP_2);
+    let (create, closed, pick_photo) = create_community_form(app, ui, t, with_backend);
     if pick_photo {
-        pick_community_create_picture(app, ctx);
+        pick_community_create_picture(app, ui.ctx());
     }
+    let mut close = back || closed;
     if create && do_create_community(app) {
         close = true;
     }
