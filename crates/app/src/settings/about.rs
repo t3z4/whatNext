@@ -31,7 +31,15 @@ impl App {
                     None => crate::i18n::t("about_page.status_available_generic"),
                 },
                 UpdatePhase::Downloading => crate::i18n::t("about_page.status_downloading"),
-                UpdatePhase::Ready => crate::i18n::t("about_page.status_ready"),
+                UpdatePhase::Ready => crate::i18n::t(
+                    if crate::update::target_is_installer(
+                        self.services.update.target.as_deref(),
+                    ) {
+                        "about_page.status_ready_installer"
+                    } else {
+                        "about_page.status_ready"
+                    },
+                ),
                 UpdatePhase::Failed(e) => e.user_message(),
             };
             // The busy phases render through the shared loading
@@ -237,7 +245,15 @@ impl App {
                     if crate::widgets::button(
                         ui,
                         t,
-                        &crate::i18n::t("about_page.restart_now"),
+                        &crate::i18n::t(
+                            if crate::update::target_is_installer(
+                                self.services.update.target.as_deref(),
+                            ) {
+                                "about_page.install_now"
+                            } else {
+                                "about_page.restart_now"
+                            },
+                        ),
                         crate::widgets::Btn::Primary,
                     )
                     .clicked()

@@ -98,7 +98,9 @@ Download `whatNext-Setup.exe` from
 [Releases](https://github.com/t3z4/whatNext/releases) and
 run it. It installs per user, no administrator rights
 needed, and adds a Start menu shortcut. Run it again to
-update or repair.
+update or repair. The in-app updater does the same thing:
+it downloads and verifies `whatNext-Setup.exe`, then launches
+it and closes whatNext while the installer runs.
 
 ### macOS (Apple Silicon)
 

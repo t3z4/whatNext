@@ -2,8 +2,11 @@
 //!
 //! The app asks GitHub for the latest whatNext release, compares it
 //! with its own version, and, only when the user clicks, downloads
-//! the binary for this platform, verifies it against the release's
+//! the download for this platform, verifies it against the release's
 //! published checksums, and swaps it in place of the running binary.
+//! Windows is the exception: its only release asset is the per-user
+//! installer, so the verified installer is launched instead of
+//! swapped in, and the app exits so the installer can replace it.
 //! All comparison, parsing, verification, and swap logic lives in
 //! `core::update`; this module is the HTTP, threading, and UI glue.
 //!
@@ -73,6 +76,16 @@ pub(crate) fn install_location() -> (PathBuf, InstallKind) {
         .unwrap_or_else(|| PathBuf::from("whatNext"));
     let kind = core::update::classify_install_path(&path);
     (path, kind)
+}
+
+/// True when the staged update target is the Windows installer,
+/// which the finish action launches (and then exits) rather than
+/// a swapped-in binary to restart into. Decided from the staged
+/// file name, the same name the download was verified under.
+pub(crate) fn target_is_installer(target: Option<&std::path::Path>) -> bool {
+    target
+        .and_then(|path| path.file_name())
+        .is_some_and(|name| core::update::is_installer_asset(&name.to_string_lossy()))
 }
 
 /// Whether `path` is plausibly this app's own AppImage: the
@@ -217,7 +230,8 @@ pub(crate) enum UpdatePhase {
     Available,
     /// Downloading and verifying the new binary.
     Downloading,
-    /// The new binary is in place; a restart finishes the update.
+    /// The download is verified and staged; finishing launches
+    /// the staged binary (or, on Windows, the staged installer).
     Ready,
     /// The last step failed; the failure keeps its kind and its
     /// user-readable message.
@@ -314,8 +328,8 @@ pub(crate) fn progress_fraction(received: u64, total: u64) -> Option<f32> {
 pub(crate) enum UpdateMsg {
     /// A version check finished.
     Checked(Result<ReleaseInfo, UpdateFailure>),
-    /// A download, verification, and swap finished; the payload is
-    /// the path to restart into.
+    /// A download and verification finished, and the swap too
+    /// where one applies; the payload is the path to launch.
     Downloaded(Result<PathBuf, UpdateFailure>),
 }
 
@@ -399,8 +413,9 @@ impl App {
         self.services.update.rx = Some(rx);
     }
 
-    /// Downloads the release binary for this platform, verifies it
-    /// against the release checksums, and swaps it into place. Only
+    /// Downloads this platform's release asset, verifies it
+    /// against the release checksums, and stages it: swapped into
+    /// place, or held as the installer to launch on Windows. Only
     /// ever runs after the user clicks Update now on a portable
     /// install; the thread re-checks the install kind itself so a
     /// system package can never be overwritten by accident.
@@ -439,7 +454,7 @@ impl App {
         std::thread::Builder::new()
             .name("whatNext-update-download".to_owned())
             .spawn(move || {
-                let result = download_verify_swap(&asset, &sums_asset, &sig_asset, &progress);
+                let result = download_verify_stage(&asset, &sums_asset, &sig_asset, &progress);
                 let _ = tx.send(UpdateMsg::Downloaded(result));
                 ctx.request_repaint();
             })
@@ -541,10 +556,11 @@ impl App {
         }
     }
 
-    /// Restarts into the freshly swapped binary and exits. When the
-    /// new copy cannot be started, the app keeps running and says
-    /// so; the update itself is already in place for the next
-    /// manual start.
+    /// Launches the staged update and exits: the freshly swapped
+    /// binary on most platforms, the verified installer on
+    /// Windows (exiting first is what lets it replace this copy).
+    /// When the target cannot be started, the app keeps running
+    /// and says so; the staged update stays for the next try.
     pub(crate) fn restart_into_update(&mut self) {
         let Some(target) = self.services.update.target.clone() else {
             return;
@@ -755,10 +771,13 @@ fn download_asset(
     Ok(())
 }
 
-/// The worker body: download the checksums, download the binary,
-/// verify, swap. Every failure returns a typed [`UpdateFailure`]
-/// and leaves the running binary untouched.
-fn download_verify_swap(
+/// The worker body: download the checksums, download the asset,
+/// verify, then stage it. A raw binary is swapped into place; the
+/// Windows installer is never swapped in (that would replace the
+/// app with its own installer), it is returned staged so the
+/// finish action can launch it. Every failure returns a typed
+/// [`UpdateFailure`] and leaves the running binary untouched.
+fn download_verify_stage(
     asset: &core::update::ReleaseAsset,
     sums_asset: &core::update::ReleaseAsset,
     sig_asset: &core::update::ReleaseAsset,
@@ -816,7 +835,13 @@ fn download_verify_swap(
         let _ = std::fs::remove_file(&staged_path);
         return Err(UpdateFailure::from(UpdateError::ChecksumMismatch { expected, actual }));
     }
-    // 4. Swap. The core swap restores the old binary if it fails.
+    // 4. Stage. The installer stays where it was verified; the
+    // finish action launches it and exits. A raw binary swaps
+    // into place, and the core swap restores the old binary if
+    // that fails.
+    if core::update::is_installer_asset(&asset.name) {
+        return Ok(staged_path);
+    }
     core::update::swap_binary(&target, &staged_path).map_err(|e| match e {
         UpdateError::Io(_) => UpdateFailure::new(
             UpdateErrorKind::Io,
@@ -941,6 +966,15 @@ mod tests {
         let seeded = UpdateProgress::with(45, 100);
         assert_eq!(seeded.snapshot(), (45, 100));
         assert_eq!(seeded.fraction(), Some(0.45));
+    }
+
+    #[test]
+    fn staged_installer_target_is_recognized() {
+        let installer = PathBuf::from("updates").join("whatNext-Setup.exe");
+        assert!(target_is_installer(Some(&installer)));
+        let binary = PathBuf::from("whatNext");
+        assert!(!target_is_installer(Some(&binary)));
+        assert!(!target_is_installer(None));
     }
 
     #[test]
