@@ -255,6 +255,11 @@ pub fn scripted_channel_history() -> Vec<LiveMessage> {
         true,
     );
     own_first.server_id = Some(201);
+    // The owner is entitled to the view counter, so the
+    // scripted history carries it on the own-channel posts
+    // the way the server's history fetch does; the followed
+    // channel's posts above carry none.
+    own_first.views_count = Some(128);
     let mut own_second = LiveMessage::text(
         "fake-own-2",
         FAKE_OWN_CHANNEL_JID,
@@ -264,6 +269,7 @@ pub fn scripted_channel_history() -> Vec<LiveMessage> {
         true,
     );
     own_second.server_id = Some(202);
+    own_second.views_count = Some(1_240);
     own_second.reactions = vec![("👍".to_owned(), 3)];
     vec![first, photo, third, poll, fifth, own_first, own_second]
 }

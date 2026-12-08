@@ -60,3 +60,17 @@ fn no_name_at_all_falls_back_to_a_masked_identifier() {
     assert_eq!(live.sender.as_deref(), Some("120 ••• 8901"));
     assert!(!live.from_me);
 }
+
+/// RIF-216: the history entry's view counter reaches the
+/// app when the server reported it (admins only), and an
+/// absent counter stays absent instead of reading as zero.
+#[test]
+fn the_view_counter_rides_the_history_entry() {
+    let mut entry = text_entry(true, None);
+    entry.views_count = Some(1_240);
+    let live = translate_newsletter_message(CHANNEL_JID, CHANNEL_NAME, &entry);
+    assert_eq!(live.views_count, Some(1_240));
+
+    let live = translate_newsletter_message(CHANNEL_JID, CHANNEL_NAME, &text_entry(false, None));
+    assert_eq!(live.views_count, None);
+}
