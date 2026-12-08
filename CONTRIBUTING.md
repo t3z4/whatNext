@@ -438,13 +438,13 @@ promotion.
   `main` to resolve conflicts before merging. Never cherry-pick
   commits onto `main`, and never replay commits selectively:
   cherry-picking silently drops commits.
-- Releases are tags on `main` (`v0.6.0`, `v0.7.0`, ...). Pushing a
+- Releases are tags on `main` (`v0.6.0`, then the next version). Pushing a
   tag runs the Build workflow, which builds all three platforms
   (`linux-x86_64`, `windows-x86_64`, `macos-arm64`) and publishes
   the release with signed checksums. The same workflow can be run
   manually from the Actions tab with an existing tag as input. The
-  next release is the big 0.7.0 or 0.8.0; its version is decided at
-  release time by scope.
+  next release is the big one (0.7 or 0.8); its version is decided
+  at release time by scope.
 - Automated builds run on `main` only (plus version tags). Every
   other workflow is manual-only via workflow_dispatch.
 - SemVer. Release notes live in `docs/releases/v<version>.md`:

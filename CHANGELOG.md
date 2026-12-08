@@ -9,9 +9,12 @@ versioning.
 ### Added
 
 - Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs
-### Fixed
+- Bug center in the sidebar: error notices and the pending crash
+  report are collected in one list, with copy and GitHub report
+  actions, instead of vanishing with their banner. The center is
+  the sole crash surface; dismissing or reporting the crash
+  entry records the dismissal so it does not return
 
-- The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
 ### Changed
 
 - The rail carries a BETA label and a swap icon, drops the Channels dot, and always shows Meta AI
@@ -19,10 +22,11 @@ versioning.
 ### Removed
 
 - The local-code app lock (lock screen, Privacy form, Lock now actions, and its shortcut); the lock code still gates the locked-chats folder. Lock the desktop session to gate the window, and check the desktop notification policy for lock-screen visibility: turning previews off hides message text, not ordinary chat or sender names, while locked chats stay generic. Downgrading after this build saves settings requires re-enabling the old app lock in the older build
-- The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal; a crash report stays on disk for diagnosis and nothing about it is shown on the next start, matching native
+- The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal, matching native; no banner or modal announces a previous crash on the next start, the bug center lists the report instead
 
 ### Fixed
 
+- The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
 - The Channels panel gains its search pill, drops the discovery
   block under the followed rows (the search still offers the
   invite lookup for a link or code the directory does not
