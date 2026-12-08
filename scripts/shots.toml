@@ -40,7 +40,7 @@ flags = [
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
     "--attach-menu",
     "--channel-info", "--channel-poll",
-    "--verify", "--dock-starred", "--chat-lock", "--notifications", "--disappearing",
+    "--verify", "--dock-starred", "--chat-lock", "--notifications", "--disappearing", "--group-page",
     "--catalog", "--product-detail", "--gallery",
     "--picker", "--sticker-pack", "--stage", "--editor", "--send-staged",
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
@@ -630,6 +630,20 @@ group = "profile"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--disappearing"]
 notes = "The profile dock on the disappearing-messages panel."
+
+[[scenario]]
+name = "group-settings"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--group-page", "settings"]
+notes = "The profile dock drilled into the group settings page of the demo group (chat 1): photo, name and description, add participant, share history, invite link row, approval and permission rows (RIF-148)."
+
+[[scenario]]
+name = "group-invite"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--group-page", "invite"]
+notes = "The profile dock drilled into the group invite link page of the demo group (chat 1). Demo mode has no fetched link, so the page shows its loading state and the show-link action (RIF-150)."
 
 [[scenario]]
 name = "gallery-media"

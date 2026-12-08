@@ -8,6 +8,7 @@ versioning.
 
 ### Added
 
+- Screenshot scenarios for the group settings and invite link dock pages, through a --group-page QA hook
 - The event form has a calendar date picker with month navigation
 - Emoji category rail and skin-tone selector in the picker
 - Sticker search in the picker, filtering local packs by pack and sticker name

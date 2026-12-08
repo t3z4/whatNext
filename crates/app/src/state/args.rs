@@ -153,6 +153,10 @@ pub(crate) struct Args {
     /// QA hook (--notifications): open the profile dock on
     /// its notifications page (screenshots).
     pub(crate) notifications: bool,
+    /// QA hook (--group-page settings|invite|reported|requests):
+    /// open the profile dock on a drilled group management
+    /// page (screenshots).
+    pub(crate) group_page: Option<&'static str>,
     pub(crate) header_menu: bool,
     /// QA hook (--row-menu): open the first chat's row
     /// context menu over the chat list (screenshots).
@@ -418,6 +422,7 @@ impl Args {
             dock_starred: false,
             chat_lock: false,
             notifications: false,
+            group_page: None,
             header_menu: false,
             row_menu: false,
             hover_row: false,
@@ -496,37 +501,9 @@ impl Args {
                         i += 1;
                     }
                 }
-                "--emboss" => {
+                "--emboss" | "--ladder" | "--warmth" => {
                     if let Some(v) = argv.get(i + 1) {
-                        args.treatment_override.emboss = match v.as_str() {
-                            "off" => Some(core::theme::EmbossStrength::Off),
-                            "subtle" => Some(core::theme::EmbossStrength::Subtle),
-                            "light" => Some(core::theme::EmbossStrength::Light),
-                            "medium" => Some(core::theme::EmbossStrength::Medium),
-                            _ => args.treatment_override.emboss,
-                        };
-                        i += 1;
-                    }
-                }
-                "--ladder" => {
-                    if let Some(v) = argv.get(i + 1) {
-                        args.treatment_override.ladder_x100 = match v.as_str() {
-                            "1" => Some(100),
-                            "1.5" => Some(150),
-                            "2" => Some(200),
-                            _ => args.treatment_override.ladder_x100,
-                        };
-                        i += 1;
-                    }
-                }
-                "--warmth" => {
-                    if let Some(v) = argv.get(i + 1) {
-                        args.treatment_override.warmth = match v.as_str() {
-                            "cool" => Some(core::theme::Warmth::Cool),
-                            "neutral" => Some(core::theme::Warmth::Neutral),
-                            "warm" => Some(core::theme::Warmth::Warm),
-                            _ => args.treatment_override.warmth,
-                        };
+                        args.parse_treatment(&argv[i], v);
                         i += 1;
                     }
                 }
@@ -744,6 +721,18 @@ impl Args {
                         i += 1;
                     }
                 }
+                // QA hook: drilled group page (screenshots).
+                "--group-page" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.group_page = Some(match v.as_str() {
+                            "invite" => "invite",
+                            "reported" => "reported",
+                            "requests" => "requests",
+                            _ => "settings",
+                        });
+                        i += 1;
+                    }
+                }
                 "--gallery" => {
                     // Open the profile dock on a gallery section
                     // (screenshots).
@@ -931,5 +920,36 @@ impl Args {
             i += 1;
         }
         args
+    }
+    /// The treatment sweep flags: each restamps one
+    /// calibration field for this run only.
+    fn parse_treatment(&mut self, flag: &str, v: &str) {
+        match flag {
+            "--emboss" => {
+                self.treatment_override.emboss = match v {
+                    "off" => Some(core::theme::EmbossStrength::Off),
+                    "subtle" => Some(core::theme::EmbossStrength::Subtle),
+                    "light" => Some(core::theme::EmbossStrength::Light),
+                    "medium" => Some(core::theme::EmbossStrength::Medium),
+                    _ => self.treatment_override.emboss,
+                };
+            }
+            "--ladder" => {
+                self.treatment_override.ladder_x100 = match v {
+                    "1" => Some(100),
+                    "1.5" => Some(150),
+                    "2" => Some(200),
+                    _ => self.treatment_override.ladder_x100,
+                };
+            }
+            _ => {
+                self.treatment_override.warmth = match v {
+                    "cool" => Some(core::theme::Warmth::Cool),
+                    "neutral" => Some(core::theme::Warmth::Neutral),
+                    "warm" => Some(core::theme::Warmth::Warm),
+                    _ => self.treatment_override.warmth,
+                };
+            }
+        }
     }
 }
