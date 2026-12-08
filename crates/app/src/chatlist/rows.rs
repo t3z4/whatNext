@@ -9,13 +9,9 @@ use eframe::egui::{self, FontId, Pos2, Sense};
 /// Whether the window is currently visible for rendering:
 /// not minimized and not fully occluded, per the viewport
 /// signals egui reports. An unknown answer (platforms that do
-/// not report occlusion) counts as visible: the sync row's
-/// periodic repaint wakes exist to keep timed state honest,
-/// and only a positive not-visible report may stop them. When
-/// the window comes back, the next frame (raised by the OS
-/// focus/expose path or any backend event) resumes the ticks
-/// where they left off; nothing about the row's state depends
-/// on the ticks having run while hidden.
+/// not report occlusion) counts as visible: periodic repaint
+/// wakes exist to keep timed state honest, and only a positive
+/// not-visible report may stop them.
 pub(crate) fn window_visible(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.viewport().visible()) != Some(false)
 }

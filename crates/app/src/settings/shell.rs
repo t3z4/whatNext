@@ -481,8 +481,18 @@ impl App {
                 if query.is_empty() {
                     self.settings_avatar_block(ui, t);
                     ui.add_space(SP_3);
+                    if self
+                        .session
+                        .live
+                        .as_ref()
+                        .is_some_and(|session| session.sync_paused)
+                    {
+                        settings_sync_paused_row(ui, t);
+                        ui.add_space(SP_2);
+                    }
                 }
                 let rows = panel_rows_for_query(&query);
+                let no_rows = rows.is_empty();
                 for row in rows {
                     let selected = self.shell.settings_dest_open
                         && row.tab.is_some()
@@ -529,6 +539,8 @@ impl App {
             },
         );
     }
+
+
 
     /// The panel's centred identity block: the thought
     /// bubble over a large own avatar. The bubble carries
@@ -759,6 +771,62 @@ impl App {
     }
 }
 
+/// The conditional sync-paused warning row of the native
+/// Settings home: a yellow triangle with two lines beside
+/// it, shown only while the catch-up drain stands
+/// interrupted (the session's `sync_paused`). It is a
+/// status row, not a destination: no click target.
+fn settings_sync_paused_row(ui: &mut egui::Ui, t: core::theme::Tokens) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::hover());
+    let center = Pos2::new(rect.left() + 22.0, rect.center().y);
+    let half = 11.0;
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![
+            Pos2::new(center.x, center.y - half),
+            Pos2::new(center.x + half, center.y + half * 0.8),
+            Pos2::new(center.x - half, center.y + half * 0.8),
+        ],
+        rgb(t.warning),
+        egui::Stroke::NONE,
+    ));
+    ui.painter().text(
+        Pos2::new(center.x, center.y + 3.0),
+        egui::Align2::CENTER_CENTER,
+        "!",
+        crate::theme::semibold(13.0),
+        rgb(t.bg_panel),
+    );
+    let text_x = rect.left() + 52.0;
+    let wrap = (rect.right() - text_x).max(80.0);
+    let title = crate::widgets::ellipsize(
+        ui,
+        &crate::i18n::t("settings.sync_paused"),
+        crate::theme::medium(16.0),
+        wrap,
+    );
+    ui.painter().text(
+        Pos2::new(text_x, rect.top() + 8.0),
+        egui::Align2::LEFT_TOP,
+        title,
+        crate::theme::medium(16.0),
+        rgb(t.text_primary),
+    );
+    let sub = crate::widgets::ellipsize(
+        ui,
+        &crate::i18n::t("settings.sync_paused_sub"),
+        FontId::proportional(14.0),
+        wrap,
+    );
+    ui.painter().text(
+        Pos2::new(text_x, rect.top() + 30.0),
+        egui::Align2::LEFT_TOP,
+        sub,
+        FontId::proportional(14.0),
+        rgb(t.text_secondary),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -797,5 +865,34 @@ mod tests {
         };
         assert!(paints("Profile"), "the settings panel renders");
         assert!(!paints("Log out"), "the pinned Log out row is gone");
+    }
+
+    #[test]
+    fn sync_paused_row_paints_the_warning_lines() {
+        // The native conditional row: yellow triangle plus
+        // the two lines. On the old code no such row existed
+        // and a paused sync was invisible on this surface.
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut args = Args::for_test();
+        args.live = false;
+        let app = App::new(args, &ctx);
+        let t = app.tokens();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(440.0, 200.0));
+        let mut out =
+            ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    settings_sync_paused_row(ui, t);
+                });
+            });
+        out.textures_delta.clear();
+        let paints = |needle: &str| {
+            out.shapes.iter().any(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => text.galley.job.text.contains(needle),
+                _ => false,
+            })
+        };
+        assert!(paints("Sync paused"), "the warning title paints");
+        assert!(paints("not finished syncing"), "the warning line paints");
     }
 }

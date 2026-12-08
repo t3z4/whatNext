@@ -5,7 +5,7 @@
 //! docs/STATE-FIELDS.md for the partition map.
 
 use super::CHAT_MIN_WIDTH;
-use super::{BusinessState, GlobalSearch, GroupsState, NewChatState};
+use super::{BusinessState, GroupsState, NewChatState};
 
 /// What a dispatched community creation still owes the new
 /// community once its CommunityCreated event lands: the
@@ -179,9 +179,6 @@ pub(crate) struct PanelState {
     /// community row): its back affordance returns to the
     /// overview instead of just closing the home.
     pub(crate) community_home_from_overview: bool,
-    /// The chat list's global message search (section 25):
-    /// cached results for the list search's current query.
-    pub(crate) global_search: GlobalSearch,
     /// The profile dock's gallery section, when the dock is
     /// showing the gallery instead of the profile (section 25).
     pub(crate) gallery_section: Option<GallerySection>,
@@ -430,6 +427,12 @@ pub(crate) struct UpdatesState {
     /// carry: the exceptions for `except`, the share list for
     /// `share_with`, the included people for `close_friends`.
     pub(crate) status_privacy_list: Vec<String>,
+    /// Cross-post my status to Facebook / Instagram: the
+    /// synced record's share flags, adopted with the audience
+    /// and edited on the Status privacy page. Both default
+    /// off, the record's unset state.
+    pub(crate) status_share_fb: bool,
+    pub(crate) status_share_ig: bool,
     /// The Status privacy page is open inside the Status
     /// panel (from the header kebab's Status privacy item):
     /// it replaces the feed until backed out of, the panel's

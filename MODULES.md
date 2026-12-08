@@ -40,7 +40,7 @@ sees `App`, session state, or the backend.
 
 | Module | Owns (surface) | State partition | Gate command |
 |---|---|---|---|
-| `shell/` | rail, titlebar, layout (fixed list width, mobile mode), destination router, effect execution | `ShellState` | `cargo test -p app shell::` |
+| `shell/` | rail, layout (fixed list width, mobile mode), destination router, effect execution | `ShellState` | `cargo test -p app shell::` |
 | `chatlist/` | list header, filter chips, rows, archived row (the list body split into `list_body_parts.rs` and `list_body_rows.rs`) | `ChatListState` | `cargo test -p app chat_list::` |
 | `conversation/` | message stream, `bubble/` (text, media, poll, voice, system, measure, click, head, paint_media, paint_cards, paint_interactive, tail), composer | `ConversationState` | `cargo test -p app conversation::` |
 | `panels/status.rs` | Status panel (module `updates`) | `PanelState` | `cargo test -p app updates::` |
@@ -121,7 +121,7 @@ into `mod.rs` or `root.rs`.
 | `business.rs` | `BusinessState`, `OwnBusinessForm`, `OwnBusinessDayForm`, `OwnBusinessCategoryForm`, `LabelPickerTarget` | inside `PanelState` |
 | `pickers.rs` | `UpdateState`, `PickerState` | inside `ShellState` / `MediaState` |
 | `composer.rs` | `ComposerState`, `ParkedComposer`, `TextSelection`, `Notice`, `NoticeKind`, the `impl App` notice methods | inside `ConversationState` |
-| `search.rs` | `GlobalSearch`, `GlobalHit`, `ChatSearch`, `SearchHit`, `PhotoEditor`, `CropAspect` | inside `ShellState` / `ConversationState` / `MediaState` |
+| `search.rs` | `ChatSearch`, `SearchHit`, `PhotoEditor`, `CropAspect` | inside `ShellState` / `ConversationState` / `MediaState` |
 | `drafts.rs` | `PollDraft`, `EventDraft`, `StagedMedia`, `StagedKind`, `StagedSendState`, `LocationDraft` | inside `ComposerState` |
 | `tests.rs` | the `state::tests` module (path unchanged) | test only |
 
@@ -263,7 +263,7 @@ helpers live in `events/burst_drain_tests/mod.rs` and
 | `events/settle_regression_tests.rs` | step-5a settle regressions (call mute restore, ZIP document wait) |
 | `events/profile/link_previews_tests.rs` | link preview change handling |
 | `messages/mirror_pruning_tests.rs` | mirror receipt pruning, polls and reactions |
-| `messages/poll_quiz_tests.rs` | quiz poll drafts from the live composer |
+| `messages/poll_draft_tests.rs` | poll drafts from the live composer |
 | `messages/reaction_tests.rs` | reaction mirror application |
 | `session/archive_apply_tests.rs` | the staged archive apply across polls |
 | `session/archive_slice_tests.rs` | archive apply slice boundary arithmetic |

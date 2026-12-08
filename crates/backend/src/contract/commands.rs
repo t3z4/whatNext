@@ -196,6 +196,12 @@ pub enum BackendCommand {
         mode: String,
         /// The exception list for `except`, the share list for `share_with`; ignored for `contacts`.
         jids: Vec<String>,
+        /// Cross-post to Facebook: `Some` writes the record's
+        /// share-to-Facebook flag, `None` preserves the synced
+        /// value (an audience edit never resets cross-posting).
+        share_to_fb: Option<bool>,
+        /// Cross-post to Instagram, like `share_to_fb`.
+        share_to_ig: Option<bool>,
     },
     /// Fetch the account's status privacy as last synced from the phone (the library's stored status-privacy action).
     /// Answered with a [`BackendEvent::PrivacyState`] whose map carries the `statusprivacy` and `statusprivacy_list`

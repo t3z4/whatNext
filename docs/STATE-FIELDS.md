@@ -201,7 +201,6 @@ the store, and the clock are not root fields: they live inside
 | `app.community_desc_expanded` | `app.panels.community_desc_expanded` |
 | `app.open_community` | `app.panels.open_community` |
 | `app.community_home_from_overview` | `app.panels.community_home_from_overview` |
-| `app.global_search` | `app.panels.global_search` |
 | `app.gallery_section` | `app.panels.gallery_section` |
 | `app.community_origin` | `app.panels.community_origin` |
 | `app.channel_find_open` | `app.panels.channel_find_open` |

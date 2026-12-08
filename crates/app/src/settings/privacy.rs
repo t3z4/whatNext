@@ -563,6 +563,7 @@ impl App {
         let list = self.panels.updates.status_privacy_list.clone();
         let mut change: Option<(String, Vec<String>)> = None;
         let mut open_picker: Option<String> = None;
+        let mut cross_post: Option<(Option<bool>, Option<bool>)> = None;
         let scoped = ui.scope(|ui| {
             settings_card(ui, t, |ui| {
                 ui.label(
@@ -601,6 +602,13 @@ impl App {
                     }
                 }
                 ui.add_space(SP_1);
+                cross_post = crate::updates::status_cross_post_rows(
+                    ui,
+                    t,
+                    self.panels.updates.status_share_fb,
+                    self.panels.updates.status_share_ig,
+                );
+                ui.add_space(SP_1);
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.status_privacy_footnote"))
                         .size(13.0)
@@ -610,6 +618,9 @@ impl App {
         });
         if let Some((mode, jids)) = change {
             self.set_status_privacy(&mode, jids);
+        }
+        if let Some((fb, ig)) = cross_post {
+            self.set_status_cross_post(fb, ig);
         }
         if let Some(mode) = open_picker {
             self.panels.updates.privacy_picker_draft =

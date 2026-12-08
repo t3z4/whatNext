@@ -344,6 +344,62 @@ pub(crate) fn status_audience_rows(
     ]
 }
 
+
+/// The cross-post section under the audience list, shared
+/// by the panel's Status privacy page and the Settings
+/// status section: a caption and the Facebook / Instagram
+/// switch rows writing the record's share flags. Returns
+/// the one flag a tap changed, as the command's pair.
+pub(crate) fn status_cross_post_rows(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    share_fb: bool,
+    share_ig: bool,
+) -> Option<(Option<bool>, Option<bool>)> {
+    ui.label(
+        RichText::new(crate::i18n::t("privacy.status_cross_post_caption"))
+            .size(tokens::TEXT_BODY2)
+            .color(rgb(t.text_secondary)),
+    );
+    let mut changed = None;
+    for (key, on, is_fb) in [
+        ("privacy.status_share_facebook", share_fb, true),
+        ("privacy.status_share_instagram", share_ig, false),
+    ] {
+        let (rect, resp) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
+        ui.painter().text(
+            Pos2::new(rect.left() + 56.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            crate::i18n::t(key),
+            FontId::proportional(tokens::TEXT_BODY),
+            rgb(t.text_primary),
+        );
+        let switch_rect = egui::Rect::from_center_size(
+            Pos2::new(rect.right() - 32.0, rect.center().y),
+            Vec2::new(44.0, 26.0),
+        );
+        crate::widgets::switch_hosted(
+            ui,
+            switch_rect,
+            t,
+            on,
+            resp.id,
+            resp.hovered(),
+            resp.is_pointer_button_down_on(),
+            resp.has_focus(),
+        );
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            changed = Some(if is_fb {
+                (Some(!on), None)
+            } else {
+                (None, Some(!on))
+            });
+        }
+    }
+    changed
+}
+
 impl App {
     /// The Updates screen: a left list panel with the
     /// conversation placeholder beside it in two-pane mode,
@@ -1445,11 +1501,11 @@ impl App {
     /// like the Settings page's editor (the same mirror and
     /// command); the selected list audience shows its live
     /// size with an Edit action opening the contact picker.
-    /// What the record cannot carry is not offered: the
-    /// protocol's status-privacy record has no reshare
-    /// switch, so this page has no Allow sharing row, and
-    /// cross-posting stays with the account's Meta settings,
-    /// as on the reference screen.
+    /// Below the audience, the cross-post switches write
+    /// the record's share-to-Facebook / share-to-Instagram
+    /// flags. What the record cannot carry is not offered:
+    /// it has no reshare switch, so this page has no Allow
+    /// sharing row.
     fn status_privacy_page(&mut self, ui: &mut egui::Ui) {
         let t = self.tokens();
         let mut back = false;
@@ -1517,6 +1573,15 @@ impl App {
             self.panels.updates.privacy_picker_draft =
                 self.panels.updates.status_privacy_list.clone();
             self.panels.updates.privacy_picker = Some(mode);
+        }
+        ui.add_space(SP_2);
+        if let Some((fb, ig)) = status_cross_post_rows(
+            ui,
+            t,
+            self.panels.updates.status_share_fb,
+            self.panels.updates.status_share_ig,
+        ) {
+            self.set_status_cross_post(fb, ig);
         }
         ui.add_space(SP_2);
         ui.label(

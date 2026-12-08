@@ -3,9 +3,10 @@
 //! replaces the chat list while Settings is open: the
 //! account name as its title, a search field under it, the
 //! own avatar large and centred with its thought bubble,
-//! and the native menu rows (Profile, Privacy, Chats,
-//! Notifications, Keyboard shortcuts, Help and feedback)
-//! over a red Log out row at the bottom. Every row carries
+//! the conditional sync-paused warning row while a
+//! catch-up drain stands interrupted, and the native menu
+//! rows (Profile, Privacy, Chats, Notifications, Keyboard
+//! shortcuts, Help and feedback). Every row carries
 //! an action: a row either shows its destination page in
 //! the content area on the right or opens its surface
 //! directly (Profile opens the profile editor, Keyboard
@@ -886,7 +887,7 @@ mod tests {
         // Privacy & Security page, then Chats, Notifications
         // and Help and feedback on their pages. There is no
         // Account row: the page it opened was a read-only
-        // dead end (see removed_account_page_is_not_searchable).
+        // dead end.
         // No two rows share a tab, so a selected state names
         // exactly one row.
         let ids: Vec<&str> = SETTINGS_PANEL_ROWS.iter().map(|r| r.id).collect();

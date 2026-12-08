@@ -140,27 +140,18 @@ pub(super) fn try_apply(
                 session.connected_at = Some(i64::try_from(crate::state::now_unix()).unwrap_or(0));
                 // Every (re)connect starts a catch-up: the
                 // backend reports progress and completion as
-                // sync events, and the status row shows the
-                // sync until it completes (audit S12). The
-                // episode is armed here only when this
-                // session has not completed a sync yet: the
-                // library can deliver SyncCompleted before
-                // the Connected that nominally opens the
-                // episode, and re-arming then would resurrect
-                // a retired row (and wipe the completion
-                // hold) until the 180 s quiet fallback. A
-                // genuine later catch-up announces itself
+                // sync events. The episode is armed here only
+                // when this session has not completed a sync
+                // yet: the library can deliver SyncCompleted
+                // before the Connected that nominally opens the
+                // episode, and re-arming then would hold the
+                // episode open until the 180 s quiet fallback.
+                // A genuine later catch-up announces itself
                 // through SyncProgress, which arms its own
-                // episode and resets the same fields.
+                // episode.
                 if !session.synced_once {
                     session.syncing = true;
                     session.sync_last_activity = Some(std::time::Instant::now());
-                    // A (re)connect starts a new sync episode:
-                    // no reported percentage and no completion
-                    // hold carry over from the previous one.
-                    session.sync_percent = None;
-                    session.sync_completed_at = None;
-                    session.sync_finishing = false;
                 }
                 session.clear_qr();
                 // A used code must never resurface on the
@@ -231,7 +222,7 @@ pub(super) fn try_apply(
             apply_account_restricted(app, restriction)
         }
         BackendEvent::ChatUpsert(chat) => app.apply_chat_upsert(&chat),
-        BackendEvent::SyncProgress { percent } => {
+        BackendEvent::SyncProgress { percent: _ } => {
             // A progress report while not syncing is a new
             // episode's first arrival: the open chat's send
             // caches are warmed once for it below, so a send
@@ -239,30 +230,9 @@ pub(super) fn try_apply(
             // preparatory queries the sync is busy with.
             let episode_started = app.session.live.as_ref().is_some_and(|s| !s.syncing);
             if let Some(session) = &mut app.session.live {
-                // Progress arriving while not syncing starts
-                // a fresh episode: the previous episode's
-                // stamps (including a completed 100) must not
-                // clamp or leak into it.
-                if !session.syncing {
-                    session.sync_percent = None;
-                    session.sync_finishing = false;
-                }
                 session.syncing = true;
+                session.sync_paused = false;
                 session.sync_last_activity = Some(std::time::Instant::now());
-                // Fresh progress means a live episode: any
-                // completion hold from the previous one ends.
-                session.sync_completed_at = None;
-                if let Some(reported) = percent {
-                    // Honest display rules: show only what
-                    // the library reported, keep the strongest
-                    // stamp of this episode (the stamps carry
-                    // no monotonicity promise), and never let
-                    // a mid-sync stamp read as finished: 100
-                    // belongs to the completion event alone.
-                    let shown = reported.min(99);
-                    session.sync_percent =
-                        Some(session.sync_percent.map_or(shown, |best| best.max(shown)));
-                }
             }
             if episode_started {
                 let selected = app.chatlist.selected_chat;
@@ -271,22 +241,12 @@ pub(super) fn try_apply(
         }
         BackendEvent::SyncInterrupted => {
             // The drain did not finish: the client is not
-            // caught up. The sync row stays up and
-            // synced_once is never latched by an interruption
+            // caught up. The episode stays open and
+            // synced_once is never latched by an interruption.
             if let Some(session) = &mut app.session.live {
-                // An interruption after a completed episode
-                // starts a new one: the completed 100 must
-                // not ride into it (100 belongs to completion
-                // alone).
-                if !session.syncing {
-                    session.sync_percent = None;
-                }
                 session.syncing = true;
+                session.sync_paused = true;
                 session.sync_last_activity = Some(std::time::Instant::now());
-                session.sync_completed_at = None;
-                // An interruption ends the finishing phase
-                // with the episode it belonged to.
-                session.sync_finishing = false;
             }
         }
         BackendEvent::SyncCompleted => {
@@ -305,15 +265,9 @@ pub(super) fn try_apply(
             };
             if let Some(session) = &mut app.session.live {
                 session.syncing = false;
+                session.sync_paused = false;
                 session.sync_last_activity = None;
                 session.synced_once = true;
-                // True completion is the only place 100 is
-                // set; the status row holds it briefly via
-                // `sync_completed_at`, then clears.
-                session.sync_percent = Some(100);
-                session.sync_completed_at = Some(std::time::Instant::now());
-                // Completion ends the finishing phase too
-                session.sync_finishing = false;
                 if !healable_titles.is_empty() {
                     let _ = session
                         .channels
