@@ -13,6 +13,7 @@ versioning.
 
 ### Changed
 
+- In-chat search is now the native top strip with a match count and up/down steppers, replacing the dock panel with its results list and calendar
 - One poll builder for chat and channel polls instead of
   two duplicate forms
 - One shared dialpad body for the new-chat and call-a-number
