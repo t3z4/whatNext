@@ -38,6 +38,7 @@ flags = [
     "--calls-join-link-preview", "--profile",
     "--call-link-create", "--poll-builder", "--event-builder", "--location-dialog",
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
+    "--attach-menu",
     "--channel-info", "--channel-poll",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--product-detail", "--gallery",
@@ -602,6 +603,13 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--picker", "stickers"]
 notes = "The composer's sticker picker open."
+
+[[scenario]]
+name = "attach-menu"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--attach-menu"]
+notes = "The composer's attach menu open: the eight native rows in native order, each a white glyph on its coloured disc (RIF-195)."
 
 [[scenario]]
 name = "conversation-sticker"

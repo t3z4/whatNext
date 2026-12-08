@@ -44,7 +44,10 @@
 "attach.location" = "Location"
 "attach.poll" = "Create poll"
 "attach.event" = "Create event"
+"attach.camera" = "Camera"
+"attach.audio" = "Audio"
 "attach.filter_media" = "Photos and videos"
+"attach.filter_audio" = "Audio files"
 "attach.caption_hint" = "Add a caption…"
 "attach.view_once" = "View once: the photo opens one time, then it is gone"
 "attach.recording_cancel" = "Discard the recording"
@@ -52,6 +55,12 @@
 "attach.location_name_hint" = "Home, office, campus…"
 "attach.location_send" = "Send location"
 "attach.location_needs_numbers" = "Latitude and longitude must be decimal numbers within range."
+
+# ---- camera capture ----
+"attach.camera_title" = "Camera"
+"attach.camera_take_photo" = "Take photo"
+"attach.camera_starting" = "Opening the camera…"
+"attach.camera_failed" = "The camera stopped. Close this and try again."
 
 # ---- emoji picker ----
 "emoji.tab" = "Emoji"
