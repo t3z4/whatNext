@@ -366,7 +366,8 @@ impl App {
 /// that may send.
 fn poll_send_disc(ui: &mut egui::Ui, t: core::theme::Tokens, valid: bool) -> bool {
     let mut clicked = false;
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    ui.horizontal(|ui| {
+        ui.add_space((ui.available_width() - 48.0).max(0.0));
         let (rect, resp) = ui.allocate_exact_size(Vec2::splat(48.0), egui::Sense::click());
         let resp = resp
             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -483,7 +484,8 @@ fn poll_builder_fields(
     // The counter states the filled options against the cap,
     // the way the native builder counts them.
     let filled = draft.options.iter().filter(|o| !o.trim().is_empty()).count();
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    ui.horizontal(|ui| {
+        ui.add_space((ui.available_width() - 36.0).max(0.0));
         ui.label(
             egui::RichText::new(format!("{filled}/{POLL_MAX_OPTIONS}"))
                 .size(12.0)
@@ -492,9 +494,8 @@ fn poll_builder_fields(
     });
     ui.horizontal(|ui| {
         ui.label(crate::i18n::t("poll.allow_multiple"));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            crate::widgets::switch(ui, &mut draft.multiple, t);
-        });
+        ui.add_space((ui.available_width() - 46.0).max(0.0));
+        crate::widgets::switch(ui, &mut draft.multiple, t);
     });
 }
 
