@@ -115,7 +115,7 @@ fn install_event_handlers(ctx: egui::Context) {
 /// setting was just turned off) are dropped: there is no
 /// tray to act from then.
 fn forward(action: TrayAction) {
-    if let Some(sink) = ACTION_SINK.lock().unwrap().as_ref() {
+    if let Some(sink) = ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() {
         let _ = sink.send(action);
     }
 }
@@ -144,7 +144,7 @@ impl WindowsTray {
         use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
 
         let (tx, rx) = std::sync::mpsc::channel::<TrayAction>();
-        *ACTION_SINK.lock().unwrap() = Some(tx);
+        *ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(tx);
         install_event_handlers(ctx.clone());
 
         let open = MenuItem::with_id(MENU_ID_OPEN, "Open whatNext", true, None);
@@ -215,7 +215,7 @@ impl TrayBackend for WindowsTray {
         // notification area. The sink is cleared so late
         // events forward nowhere.
         self.icon = None;
-        *ACTION_SINK.lock().unwrap() = None;
+        *ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 }
 
