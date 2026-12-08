@@ -84,9 +84,6 @@ pub(super) fn try_handle_profile(
             ctx.privacy_state.insert(category, "contact_blacklist".to_owned());
             ctx.events.emit(BackendEvent::PrivacyState(ctx.privacy_state.clone()));
         }
-        BackendCommand::ResyncAppState => {
-            resync::handle(ctx);
-        }
         BackendCommand::FetchOwnProfile => {
             ctx.events.emit(BackendEvent::OwnProfile(ctx.own_profile_state.clone()));
         }

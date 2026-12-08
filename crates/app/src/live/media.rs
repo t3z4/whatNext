@@ -507,10 +507,7 @@ impl crate::state::App {
                 // must land even when the conversation copy
                 // has not been rebuilt for this chat yet.
                 let mirror_incoming = self.session.live.as_ref().is_some_and(|s| {
-                    s.messages
-                        .values()
-                        .flatten()
-                        .any(|(_, m)| m.id == msg_id && !m.is_mine())
+                    s.messages.values().flatten().any(|(_, m)| m.id == msg_id && !m.is_mine())
                 });
                 if mirror_incoming {
                     self.mark_voice_played(msg_id);

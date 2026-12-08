@@ -139,7 +139,7 @@ What it does, in order:
    the standalone `backend` checks (default, `calls`,
    no-default-features), the standalone `store` check, and
    `scripts/check-modules.sh` plain and with `--ratchet` against the
-   base branch (`--base`, default `nightly`), and
+   base branch (`--base`, default `main`), and
    `scripts/check-tokens.sh` (token fence for the migrated surfaces,
    wave 0.5.0 T1). A failing step does not stop the later steps; the
    runner's exit code is the first failing step's code.

@@ -92,11 +92,7 @@ impl App {
     /// The Chat settings card: spell check (with the personal
     /// dictionary under it while it is on), replace text with
     /// emoji, enter to send, and autoplay animated images.
-    pub(crate) fn chats_chat_settings_card(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: core::theme::Tokens,
-    ) {
+    pub(crate) fn chats_chat_settings_card(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         settings_card(ui, t, |ui| {
             self.spell_section(ui, t);
             divider(ui, t);
@@ -299,7 +295,7 @@ mod tests {
     /// builds, the same install the blocked page's tests
     /// use.
     fn demo_app(ctx: &egui::Context) -> crate::state::App {
-        let mut app = crate::state::App::new(crate::state::Args::parse(), ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.shell.notice = None;

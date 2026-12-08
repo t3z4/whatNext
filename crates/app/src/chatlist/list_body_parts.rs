@@ -123,7 +123,9 @@ pub(crate) fn draw_chat_list_kebab_header(app: &mut App, ui: &mut egui::Ui, t: T
         }
         kebab::KebabPick::Labels => {
             // The labels entry row's own
-            // destination: the labels panel.
+            // destination: the labels panel (the native
+            // business menu row; the list itself carries
+            // no Labels entry row, RIF-190).
             app.shell.screen = crate::state::Screen::Labels;
         }
         kebab::KebabPick::LogOut => {
@@ -145,7 +147,7 @@ pub(crate) fn draw_chat_list_search_pill(app: &mut App, ui: &mut egui::Ui, t: To
         ui.add_space(SP_2);
         // Search owns its own row below the title: the
         // field sizes from the full row width now that the
-        // title row no longer shares it. The pill itapp
+        // title row no longer shares it. The pill itself
         // is the shared list-panel search component.
         crate::widgets::search_pill(
             ui,
@@ -563,66 +565,6 @@ pub(crate) fn draw_chat_list_archived_explainer(app: &mut App, ui: &mut egui::Ui
                 .color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_1);
-    }
-}
-
-pub(crate) fn draw_chat_list_locked_row(
-    app: &mut App,
-    ui: &mut egui::Ui,
-    t: Tokens,
-    counts: &filters::RosterCounts,
-) {
-    // The locked-chats entry row, in every layout:
-    // shown on the unfiltered, unsearched list
-    // while locked chats exist or a lock code is
-    // set. It carries the locked count and never a
-    // preview: what is inside stays behind the code
-    // prompt its click raises. No rail entry exists
-    // for the folder; this row is the way in.
-    if app.shell.screen != crate::state::Screen::Locked
-        && app.chatlist.filter == ChatFilter::All
-        && app.chatlist.search.trim().is_empty()
-    {
-        let locked_count = counts.locked;
-        if locked_count > 0 || app.session.lock_code.is_some() {
-            ui.add_space(SP_1);
-            let resp = crate::widgets::entry_row(
-                ui,
-                t,
-                "locked_entry_row",
-                crate::icons::Icon::Lock,
-                &crate::i18n::t("nav.locked"),
-                &locked_count.to_string(),
-            );
-            if resp.clicked() {
-                app.request_locked_folder();
-            }
-        }
-    }
-}
-
-pub(crate) fn draw_chat_list_labels_row(app: &mut App, ui: &mut egui::Ui, t: Tokens) {
-    // The labels entry row, beside the locked
-    // folder's: shown on the unfiltered, unsearched
-    // list while the account has labels. It carries
-    // the label count; the panel it opens is the
-    // way to manage them and to filter by one.
-    if app.chatlist.filter == ChatFilter::All
-        && app.chatlist.search.trim().is_empty()
-        && !app.panels.business.labels.is_empty()
-    {
-        ui.add_space(SP_1);
-        let resp = crate::widgets::entry_row(
-            ui,
-            t,
-            "labels_entry_row",
-            crate::icons::Icon::Label,
-            &crate::i18n::t("nav.labels"),
-            &app.panels.business.labels.len().to_string(),
-        );
-        if resp.clicked() {
-            app.shell.screen = crate::state::Screen::Labels;
-        }
     }
 }
 
