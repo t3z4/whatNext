@@ -5,7 +5,7 @@
 //! recorder wiring live here, since both are composer attachments.
 
 use super::*;
-use crate::theme::{rgb, SP_2, SP_2_5, SP_3};
+use crate::theme::{rgb, SP_2_5};
 use core::model::{Message, MessageKind};
 use core::theme::Tokens;
 use eframe::egui::{Align, CornerRadius, Layout, Pos2, Sense, Stroke, Vec2};
@@ -980,6 +980,19 @@ fn clamped_crop(mut crop: [f32; 4]) -> [f32; 4] {
     crop
 }
 
+/// The size the working image paints at on the editor
+/// stage: fitted inside the available area keeping its
+/// aspect, filling the stage on the binding axis like the
+/// native full-window editor. A degenerate texture or
+/// stage paints nothing.
+fn editor_preview_size(tex: Vec2, avail: Vec2) -> Vec2 {
+    if tex.x <= 0.0 || tex.y <= 0.0 || avail.x <= 0.0 || avail.y <= 0.0 {
+        return Vec2::ZERO;
+    }
+    let scale = (avail.x / tex.x).min(avail.y / tex.y);
+    tex * scale
+}
+
 impl App {
     /// Opens the photo editor on the staged photo at `index`
     /// (section 25). The decoded image becomes the working
@@ -1071,10 +1084,14 @@ impl App {
         discard_pasted_temp(&old_path);
     }
 
-    /// The photo editor modal (section 25): the working image
-    /// with its crop rectangle, rotate and aspect controls,
-    /// and Cancel / Apply. One modal over the conversation,
-    /// drawn from the shell's overlay pass.
+    /// The photo editor surface (section 25, RIF-196): a
+    /// full-window stage like native, not a centred modal
+    /// card. Toolbar on top (close, title, rotate, cancel,
+    /// apply), the aspect presets under it, and the working
+    /// image filling the rest of the window with its crop
+    /// rectangle. Drawn from the shell's overlay pass; only
+    /// Esc, the X, Cancel or Apply closes it, so a stray
+    /// click never discards an in-progress crop.
     pub(crate) fn draw_photo_editor(&mut self, ctx: &egui::Context) {
         if self.conversation.photo_editor.is_none() {
             return;
@@ -1084,24 +1101,20 @@ impl App {
         let mut apply = false;
         let mut rotate = false;
         let screen = ctx.content_rect();
-        // Scrim: the shared tinted dialog scrim. Its click is
-        // ignored on purpose: a stray click must not discard
-        // an in-progress crop; only Esc, the X, Cancel or
-        // Apply closes the editor.
-        let _ = crate::widgets::dialog_backdrop(ctx, "photo_editor", t, 1.0);
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             cancel = true;
         }
-        let panel_w = (screen.width() - 32.0).min(560.0);
         egui::Area::new(egui::Id::unique("photo_editor"))
             .order(egui::Order::Foreground)
-            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .fixed_pos(screen.min)
             .show(ctx, |ui| {
-                crate::widgets::dialog_frame(t).show(ui, |ui| {
-                    ui.set_width(panel_w - 24.0);
-                    ui.horizontal(|ui| {
-                        crate::widgets::dialog_title(ui, &crate::i18n::t("editor.title"));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                egui::Frame::new()
+                    .fill(rgb(t.bg_panel))
+                    .inner_margin(egui::Margin::symmetric(16, 12))
+                    .show(ui, |ui| {
+                        ui.set_width(screen.width() - 32.0);
+                        ui.set_height(screen.height() - 24.0);
+                        ui.horizontal(|ui| {
                             if crate::widgets::icon_button(
                                 ui,
                                 t,
@@ -1114,84 +1127,86 @@ impl App {
                             {
                                 cancel = true;
                             }
+                            crate::widgets::dialog_title(ui, &crate::i18n::t("editor.title"));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if crate::widgets::button(
+                                    ui,
+                                    t,
+                                    &crate::i18n::t("editor.apply"),
+                                    crate::widgets::Btn::Primary,
+                                )
+                                .clicked()
+                                {
+                                    apply = true;
+                                }
+                                if crate::widgets::button(
+                                    ui,
+                                    t,
+                                    &crate::i18n::t("common.cancel"),
+                                    crate::widgets::Btn::Quiet,
+                                )
+                                .clicked()
+                                {
+                                    cancel = true;
+                                }
+                                if crate::widgets::button(
+                                    ui,
+                                    t,
+                                    &crate::i18n::t("editor.rotate"),
+                                    crate::widgets::Btn::Secondary,
+                                )
+                                .clicked()
+                                {
+                                    rotate = true;
+                                }
+                            });
                         });
-                    });
-                    ui.add_space(SP_2_5);
-                    self.editor_preview(ui, t);
-                    ui.add_space(SP_2_5);
-                    // Controls: rotate, then the aspect
-                    // presets as chips.
-                    ui.horizontal(|ui| {
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("editor.rotate"),
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            rotate = true;
-                        }
-                        ui.add_space(SP_2);
-                        let aspects = [
-                            (crate::i18n::t("editor.aspect_free"), state::CropAspect::Free),
-                            (crate::i18n::t("editor.aspect_original"), state::CropAspect::Original),
-                            ("1:1".to_owned(), state::CropAspect::Square),
-                            ("4:3".to_owned(), state::CropAspect::FourThree),
-                            ("3:4".to_owned(), state::CropAspect::ThreeFour),
-                            ("16:9".to_owned(), state::CropAspect::SixteenNine),
-                            ("9:16".to_owned(), state::CropAspect::NineSixteen),
-                        ];
-                        let current = self
-                            .conversation
-                            .photo_editor
-                            .as_ref()
-                            .map(|e| e.aspect)
-                            .unwrap_or_default();
-                        for (label, aspect) in aspects {
-                            if crate::widgets::chip(ui, &label, current == aspect, t).clicked() {
-                                if let Some(editor) = &mut self.conversation.photo_editor {
-                                    editor.aspect = aspect;
-                                    if let Some(ratio) = aspect.ratio(
-                                        editor.image.width() as f32
-                                            / editor.image.height().max(1) as f32,
-                                    ) {
-                                        editor.crop = reframed_crop(
-                                            editor.image.width(),
-                                            editor.image.height(),
-                                            ratio,
-                                        );
+                        ui.add_space(SP_2_5);
+                        // Aspect presets as chips under the
+                        // toolbar.
+                        ui.horizontal(|ui| {
+                            let aspects = [
+                                (crate::i18n::t("editor.aspect_free"), state::CropAspect::Free),
+                                (
+                                    crate::i18n::t("editor.aspect_original"),
+                                    state::CropAspect::Original,
+                                ),
+                                ("1:1".to_owned(), state::CropAspect::Square),
+                                ("4:3".to_owned(), state::CropAspect::FourThree),
+                                ("3:4".to_owned(), state::CropAspect::ThreeFour),
+                                ("16:9".to_owned(), state::CropAspect::SixteenNine),
+                                ("9:16".to_owned(), state::CropAspect::NineSixteen),
+                            ];
+                            let current = self
+                                .conversation
+                                .photo_editor
+                                .as_ref()
+                                .map(|e| e.aspect)
+                                .unwrap_or_default();
+                            for (label, aspect) in aspects {
+                                if crate::widgets::chip(ui, &label, current == aspect, t)
+                                    .clicked()
+                                {
+                                    if let Some(editor) = &mut self.conversation.photo_editor {
+                                        editor.aspect = aspect;
+                                        if let Some(ratio) = aspect.ratio(
+                                            editor.image.width() as f32
+                                                / editor.image.height().max(1) as f32,
+                                        ) {
+                                            editor.crop = reframed_crop(
+                                                editor.image.width(),
+                                                editor.image.height(),
+                                                ratio,
+                                            );
+                                        }
                                     }
                                 }
                             }
-                        }
-                    });
-                    ui.add_space(SP_3);
-                    ui.horizontal(|ui| {
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("common.cancel"),
-                            crate::widgets::Btn::Quiet,
-                        )
-                        .clicked()
-                        {
-                            cancel = true;
-                        }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                &crate::i18n::t("editor.apply"),
-                                crate::widgets::Btn::Primary,
-                            )
-                            .clicked()
-                            {
-                                apply = true;
-                            }
                         });
+                        ui.add_space(SP_2_5);
+                        let avail = ui.available_size();
+                        self.editor_preview(ui, t, avail);
                     });
-                });
             });
         if rotate {
             if let Some(editor) = &mut self.conversation.photo_editor {
@@ -1212,10 +1227,11 @@ impl App {
     }
 
     /// The editor's preview: the working image fitted into
-    /// the panel, the crop rectangle over it (dimmed outside,
+    /// the stage area left under the toolbar and centred in
+    /// it, the crop rectangle over it (dimmed outside,
     /// accent border), dragged to move, corner-dragged to
     /// resize, and a press outside starts a new rectangle.
-    fn editor_preview(&mut self, ui: &mut egui::Ui, t: Tokens) {
+    fn editor_preview(&mut self, ui: &mut egui::Ui, t: Tokens, avail: Vec2) {
         let Some(editor) = &mut self.conversation.photo_editor else { return };
         if editor.texture.is_none() {
             let preview = editor.image.thumbnail(1024, 1024);
@@ -1229,12 +1245,10 @@ impl App {
             ));
         }
         let Some(tex) = &editor.texture else { return };
-        let tex_size = tex.size_vec2();
-        let avail_w = ui.available_width();
-        let max_h = 360.0_f32;
-        let scale = (avail_w / tex_size.x).min(max_h / tex_size.y).min(1.0);
-        let disp = tex_size * scale;
-        let (rect, resp) = ui.allocate_exact_size(disp, Sense::drag());
+        let disp = editor_preview_size(tex.size_vec2(), avail);
+        let (stage, _) = ui.allocate_exact_size(avail, Sense::hover());
+        let rect = egui::Rect::from_center_size(stage.center(), disp);
+        let resp = ui.interact(rect, egui::Id::unique("photo_editor_preview"), Sense::drag());
         let painter = ui.painter();
         painter.image(
             tex.id(),
@@ -1521,7 +1535,8 @@ fn clamp_u8(v: f32) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::{
-        clamped_crop, discard_pasted_temp_in, ext_png_jpeg, pasted_image_path_in,
+        clamped_crop, discard_pasted_temp_in, editor_preview_size, ext_png_jpeg,
+        pasted_image_path_in,
         post_camera_frame, post_camera_result, read_staged_file, reframed_crop, run_staged_reads,
         staged_from_path, staged_photo_editable, staged_send_summary, staged_size_problem,
         sweep_stale_pasted_images_in, yuyv_to_rgba, StagedReadJob, MAX_SEND_BYTES,
@@ -1538,6 +1553,25 @@ mod tests {
 
     fn read_job(path: &std::path::Path) -> StagedReadJob {
         StagedReadJob { path: path.to_path_buf() }
+    }
+
+    #[test]
+    fn editor_preview_fills_the_stage_on_the_binding_axis() {
+        use eframe::egui::Vec2;
+        // Landscape photo on a wide stage: height binds.
+        let disp = editor_preview_size(Vec2::new(1024.0, 576.0), Vec2::new(1408.0, 760.0));
+        assert!((disp.y - 760.0).abs() < 0.01, "height fills the stage: {disp:?}");
+        assert!((disp.x / disp.y - 1024.0 / 576.0).abs() < 0.001, "aspect kept: {disp:?}");
+        // Portrait photo: height binds, width follows.
+        let disp = editor_preview_size(Vec2::new(576.0, 1024.0), Vec2::new(1408.0, 760.0));
+        assert!((disp.y - 760.0).abs() < 0.01, "portrait fills height: {disp:?}");
+        assert!(disp.x < 1408.0, "portrait stays inside the stage: {disp:?}");
+        // A small photo scales up to the stage, like native.
+        let disp = editor_preview_size(Vec2::new(320.0, 240.0), Vec2::new(800.0, 800.0));
+        assert_eq!(disp, Vec2::new(800.0, 600.0));
+        // Degenerate inputs paint nothing.
+        assert_eq!(editor_preview_size(Vec2::ZERO, Vec2::new(800.0, 800.0)), Vec2::ZERO);
+        assert_eq!(editor_preview_size(Vec2::new(320.0, 240.0), Vec2::ZERO), Vec2::ZERO);
     }
 
     #[test]
