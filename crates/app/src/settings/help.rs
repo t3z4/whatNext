@@ -21,7 +21,7 @@
 //! still exists behind settings search (its update rows
 //! live there); the About sub-page's version, license and
 //! creator rows are the same rows, painted with the same
-//! registry ids.
+//! row ids.
 
 use super::*;
 
@@ -227,7 +227,7 @@ impl App {
     }
 
     /// The About sub-page: the app facts, the same rows
-    /// (and registry ids) the About page paints.
+    /// (and row ids) the About page paints.
     fn help_about_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         settings_card(ui, t, |ui| {
             row_hl(
