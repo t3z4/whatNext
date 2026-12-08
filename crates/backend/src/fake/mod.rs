@@ -147,6 +147,14 @@ pub const FAKE_BIDI_HE_JID: &str = "10000000034@s.whatsapp.net";
 /// only).
 pub const FAKE_BIZ_JID: &str = "10000000035@s.whatsapp.net";
 
+/// JIDs of the scripted unsaved DM chats (unsaved-fixture
+/// gate only): raw-number 1:1 chats with no saved entry,
+/// mirroring the RIF-257 owner report (+55 Brazil, +62
+/// Indonesia numbers as the roster titles them).
+pub const FAKE_UNSAVED_BR_JID: &str = "5521998833643@s.whatsapp.net";
+pub const FAKE_UNSAVED_ID1_JID: &str = "6285822421144@s.whatsapp.net";
+pub const FAKE_UNSAVED_ID2_JID: &str = "6281348217768@s.whatsapp.net";
+
 /// Label ids of the scripted synced labels (business-fixture
 /// gate only).
 pub const FAKE_LABEL_URGENT_ID: &str = "fake-label-urgent";

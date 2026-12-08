@@ -41,6 +41,10 @@ puffin_http = { version = "0.17", optional = true }
 core = { path = "../core", features = ["keyring-store"] }
 ui-kit = { path = "../ui-kit" }
 backend = { path = "../backend", features = ["calls"] }
+# The attach Camera row opens the device itself (the backend
+# only captures for calls): same public camera API, own
+# thread, own dialog.
+camera = { path = "../camera" }
 store = { path = "../store" }
 stickers = { path = "../features/stickers" }
 directories = "6"

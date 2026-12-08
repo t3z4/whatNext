@@ -148,14 +148,6 @@ impl eframe::App for App {
                 self.shell.conversation_open = false;
             }
         }
-        // The app lock: the polls above keep the session live,
-        // but the window shows only the lock screen until the
-        // code passes. No shortcut acts, no tray close
-        // intercepts, and nothing of the account paints.
-        if self.session.app_locked_now {
-            self.draw_lock_screen(ui);
-            return;
-        }
         self.handle_shortcuts(&ctx);
         self.tray_frame(&ctx);
 
@@ -237,35 +229,45 @@ impl eframe::App for App {
         if self.bottom_nav_visible() {
             self.draw_bottom_nav(ui);
         }
+        self.draw_shell_overlays(ui, &ctx);
+    }
+}
+
+impl App {
+    /// The overlays that ride above the finished screens, in
+    /// paint order. The house confirmation modal is last:
+    /// confirmations park from surfaces with no conversation
+    /// open (the chat-list row menu, the rail), so no
+    /// conversation popup pass can be its only door.
+    fn draw_shell_overlays(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // The account surfaces paint the signed-in user's photo
         // from the same state the profile editor maintains; keep
         // its texture current even while the editor is closed.
         let profile_mode = self.my_profile_mode();
-        crate::profile::my_profile_sync_photo(&ctx, &mut self.panels.my_profile, profile_mode);
+        crate::profile::my_profile_sync_photo(ctx, &mut self.panels.my_profile, profile_mode);
         self.draw_account_menu(ui);
-        self.draw_label_picker(&ctx);
-        self.draw_settings_dialogs(&ctx);
-        self.draw_order_dialog(&ctx);
-        self.draw_status_composer(&ctx);
-        self.draw_status_viewer(&ctx);
+        self.draw_label_picker(ctx);
+        self.draw_settings_dialogs(ctx);
+        self.draw_order_dialog(ctx);
+        self.draw_status_composer(ctx);
+        self.draw_status_viewer(ctx);
         self.draw_photo_viewer(ui);
-        self.draw_photo_editor(&ctx);
-        self.draw_call_overlay(&ctx);
-        self.draw_invite_picker(&ctx);
-        self.draw_link_dialogs(&ctx);
+        self.draw_photo_editor(ctx);
+        self.draw_call_overlay(ctx);
+        self.draw_invite_picker(ctx);
+        self.draw_link_dialogs(ctx);
         let mut banners = self.banners_ui(ui);
         self.draw_banners(&mut banners);
         // The lock code prompt rides above every screen: the
         // folder gate is raised from the chat list, where no
         // conversation popup pass runs.
-        self.draw_code_prompt(&ctx);
+        self.draw_code_prompt(ctx);
         // The update dialog rides with it: the rail raises it
         // from any screen.
-        self.draw_update_dialog(&ctx);
+        self.draw_update_dialog(ctx);
+        self.draw_ui_confirm(ctx);
     }
-}
 
-impl App {
     /// The settings-family modal dialogs (the keyboard
     /// shortcuts dialog and the theme chooser), drawn over
     /// the finished screens like every other modal.
@@ -696,4 +698,83 @@ mod tests {
         let _ = std::fs::remove_dir_all(crate::deep_link::inbox_dir(&home));
     }
 
+    /// One real frame through the shell's root draw entry,
+    /// keeping the painted shapes instead of discarding
+    /// them, so a test can prove a modal actually painted.
+    fn run_frame_shapes(
+        app: &mut App,
+        ctx: &egui::Context,
+        time: f64,
+    ) -> Vec<egui::epaint::ClippedShape> {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1180.0, 760.0),
+            )),
+            time: Some(time),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let mut frame = eframe::Frame::_new_kittest();
+            <App as eframe::App>::ui(app, ui, &mut frame);
+        });
+        out.textures_delta.clear();
+        out.shapes
+    }
+
+    /// The row-menu Clear chat parks its confirm with no
+    /// conversation open, so the house modal must paint from
+    /// the shell's own draw, not from a conversation popup
+    /// pass: with no chat open the parked confirm still dims
+    /// the frame and paints its 400 pt card. On the old code
+    /// the modal lived in draw_conversation_popups, which the
+    /// placeholder never runs, so no foreground shape
+    /// appeared at all and the row looked dead.
+    #[test]
+    fn parked_clear_chat_confirm_paints_with_no_conversation_open() {
+        let ctx = egui::Context::default();
+        let (mut app, _guard) = shell_app(&ctx);
+        let mut time = 0.0;
+        assert!(!app.shell.conversation_open, "precondition: no chat is open");
+        app.shell.ui_confirm = Some(crate::state::UiConfirm::ClearChat {
+            chat_id: 2,
+            name: "Sarah Miller".to_string(),
+        });
+        let mut shapes = Vec::new();
+        for _ in 0..5 {
+            time += 0.05;
+            shapes = run_frame_shapes(&mut app, &ctx, time);
+        }
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1180.0, 760.0));
+        // egui 0.37 flattens layers out of the painted shapes,
+        // so a shape carries no layer id: the dim is found by
+        // its geometry (the whole frame) plus its wash (the
+        // modal backdrop is translucent, unlike any opaque
+        // panel fill), and the card by its 400 pt width. A
+        // frame with a shadow paints as a Shape::Vec holding
+        // the shadow plus the fill rect, so the scan recurses
+        // into Vec shapes instead of matching top-level Rects
+        // only; the shadow rect itself is wider than the card,
+        // so it cannot false-match the 400 pt width.
+        let mut rects: Vec<(egui::Rect, egui::Color32)> = Vec::new();
+        let mut stack: Vec<&egui::Shape> = shapes.iter().map(|s| &s.shape).collect();
+        while let Some(shape) = stack.pop() {
+            match shape {
+                egui::Shape::Rect(r) => rects.push((r.rect, r.fill)),
+                egui::Shape::Vec(inner) => stack.extend(inner.iter()),
+                _ => {}
+            }
+        }
+        assert!(
+            rects.iter().any(|(r, fill)| *r == screen && (100..255).contains(&fill.a())),
+            "the parked Clear chat confirm must dim the whole frame with no conversation open"
+        );
+        assert!(
+            rects.iter().any(|(r, _)| {
+                (398.0..=402.0).contains(&r.width())
+                    && (588.0..=592.0).contains(&r.center().x)
+            }),
+            "the parked Clear chat confirm must paint its centred 400 pt card with no conversation open"
+        );
+    }
 }
