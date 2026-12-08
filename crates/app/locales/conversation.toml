@@ -197,6 +197,7 @@
 "event.cancel_title" = "Cancel event?"
 "event.cancel_confirm" = "Cancel"
 "poll.question" = "Question"
+"pickers.search_hint" = "Search stickers"
 "pickers.no_packs_yet" = "No sticker packs yet, create one below."
 "pickers.favorites" = "Favourites"
 "pickers.recents" = "Recents"
