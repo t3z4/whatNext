@@ -10,8 +10,13 @@ versioning.
 
 - Bug center in the sidebar: error notices and the pending crash
   report are collected in one list, with copy and GitHub report
-  actions, instead of vanishing with their banner; dismissing or
-  reporting the crash in the center or on its banner clears both
+  actions, instead of vanishing with their banner. The center is
+  the sole crash surface; dismissing or reporting the crash
+  entry records the dismissal so it does not return
+
+### Removed
+
+- The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal, matching native; no banner or modal announces a previous crash on the next start, the bug center lists the report instead
 
 ## [0.6.0] - 2026-12-08
 

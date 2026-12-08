@@ -89,15 +89,6 @@ pub(crate) struct ShellState {
     /// confirmation next to its actions while this is fresh,
     /// and the error itself stays on screen.
     pub(crate) error_copied_at: Option<std::time::Instant>,
-    /// A crash report from a previous run that the user has not
-    /// dismissed yet (crash-safety flow).
-    pub(crate) crash_report: Option<core::crash::CrashReport>,
-    /// Whether the full crash report text is being viewed.
-    pub(crate) crash_details_open: bool,
-    /// Whether the open crash dialog's Copy action has run: the
-    /// button confirms in place ("Copied") instead of raising a
-    /// notice over the dialog.
-    pub(crate) crash_copied: bool,
     /// A destructive action waiting on the house confirmation
     /// modal (drawn by `rich_ui::menus::draw_ui_confirm`).
     /// Destructive actions never fire from the surface that asked

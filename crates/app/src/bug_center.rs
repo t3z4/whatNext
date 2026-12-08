@@ -12,11 +12,11 @@
 //! Copy details and Report on GitHub, composed through the shared
 //! auditable report (`error_report_for`); opening the prefilled
 //! issue sends nothing by itself. Crash reports from a previous
-//! run (written to disk by the panic hook) are listed here too.
-//! The crash banner still surfaces the same report on start, so
-//! the two are one item with two faces: dismissing or reporting
-//! it on either surface clears both (and records the dismissal
-//! on disk), never leaving the other face standing.
+//! run (written to disk by the panic hook) are listed here too:
+//! there is no crash banner or details modal, so this panel is
+//! the sole crash surface. Dismissing or reporting the crash
+//! entry records the dismissal on disk, so it does not return
+//! on the next start.
 //!
 //! Two honest limits, stated in the panel, not hidden: the area
 //! and the likely cause are DERIVED from the error message text
@@ -175,9 +175,8 @@ impl BugLog {
 
     /// Drops every entry. Clearing the list is not a crash
     /// dismissal: it does not mark a crash seen, so the crash
-    /// banner stays up this session and the entry returns next
-    /// start. Only dismissing or reporting the crash itself,
-    /// here or on the banner, clears both faces.
+    /// entry returns next start. Only dismissing or reporting
+    /// the crash entry itself records the dismissal.
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
         self.seen_count = 0;
@@ -196,23 +195,6 @@ impl BugLog {
         self.remove_entry(index);
     }
 
-    /// Drops the crash entry for `timestamp_unix`, if one
-    /// stands: the banner-side half of the shared dismissal,
-    /// called when the crash banner (or its details modal) is
-    /// dismissed or reported, so the center does not keep
-    /// showing a crash the user already dealt with. Also
-    /// settles the once-per-session disk read, so a banner
-    /// dismissed before the log loaded the crash cannot have
-    /// the entry appear afterwards.
-    pub(crate) fn dismiss_crash_entry(&mut self, timestamp_unix: i64) {
-        self.crash_loaded = true;
-        if let Some(index) = self.entries.iter().position(|e| {
-            e.kind == BugKind::Crash
-                && e.crash.as_ref().map(|r| r.timestamp_unix) == Some(timestamp_unix)
-        }) {
-            self.remove_entry(index);
-        }
-    }
 
     /// Removes one entry, keeping the seen count honest: only
     /// a seen entry (before the seen watermark) lowers it.
@@ -349,8 +331,8 @@ fn text_action(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> bool {
 /// chevron, panel title, rows in the panel's own frame).
 /// Opening it marks the entries seen, which clears the
 /// rail dot. Per-entry actions are collected as flags and
-/// applied after the panel closes, the crash banner's own
-/// discipline for actions drawn inside a closure.
+/// applied after the panel closes, since the rows are drawn
+/// inside a closure that cannot touch the log.
 pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
     let t = app.tokens();
     // The standing Error notice is the toast this panel replaces:
@@ -427,19 +409,19 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
         app.shell.bug_log.clear();
     }
     if let Some(i) = dismiss_idx {
-        dismiss_entry_and_banner(app, i, &entries);
+        app.shell.bug_log.dismiss(i);
     }
     if let Some(i) = copy_idx {
         copy_bug_report(app, i, &entries, root);
     }
     if let Some(i) = report_idx {
         report_bug_on_github(app, i, &entries, root);
-        // Reporting a crash dismisses it, exactly as the
-        // banner's Report does: both faces clear together.
-        // An error entry stays listed after reporting, like
-        // the error banner's Report leaves its notice up.
+        // Reporting a crash dismisses it: the center is the
+        // sole crash surface, and the dismissal is recorded
+        // on disk. An error entry stays listed after
+        // reporting, so it can still be copied or dismissed.
         if entries.get(i).map(|e| e.kind) == Some(BugKind::Crash) {
-            dismiss_entry_and_banner(app, i, &entries);
+            app.shell.bug_log.dismiss(i);
         }
     }
     if report_bug {
@@ -448,24 +430,6 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
     }
 }
 
-/// Dismisses one entry and, for a crash entry, the crash
-/// banner showing the same report: the center-side half of
-/// the shared dismissal (`BugLog::dismiss_crash_entry` is the
-/// banner-side half). The disk dismissal is recorded by
-/// `BugLog::dismiss`; the banner state clears here so the
-/// floating banner does not outlive its entry. A banner
-/// holding a different report is left alone.
-fn dismiss_entry_and_banner(app: &mut App, index: usize, entries: &[BugEntry]) {
-    let crash_ts = entries.get(index).and_then(|e| e.crash.as_ref()).map(|r| r.timestamp_unix);
-    app.shell.bug_log.dismiss(index);
-    if let Some(ts) = crash_ts {
-        if app.shell.crash_report.as_ref().map(|r| r.timestamp_unix) == Some(ts) {
-            app.shell.crash_report = None;
-            app.shell.crash_details_open = false;
-            app.shell.crash_copied = false;
-        }
-    }
-}
 
 /// The entry list itself, split out of the panel paint so the
 /// panel stays under the module fence's 100-line function limit:
@@ -602,9 +566,8 @@ mod tests {
         Notice::error(text.to_owned())
     }
 
-    /// The crash banner test's demo-app shape: a fresh App whose
-    /// session is cleared to demo state, so the test owns the
-    /// shell from here.
+    /// A fresh App whose session is cleared to demo state, so
+    /// the test owns the shell from here.
     fn demo_app(ctx: &egui::Context) -> App {
         let mut app = App::new(Args::parse(), ctx);
         app.session.live = None;
@@ -790,41 +753,30 @@ mod tests {
         }
     }
 
-    /// The crash is one item with two faces (banner + center
-    /// entry): dismissing it in the center clears the banner
-    /// state too, and the banner-side dismissal
-    /// (`dismiss_crash_entry`, called by `dismiss_crash`)
-    /// removes the center entry. Neither face outlives the
-    /// other, and an unrelated entry is untouched either way.
+    /// The center is the sole crash surface: dismissing the
+    /// crash entry removes only it, keeps the seen count
+    /// honest, and leaves unrelated entries untouched. The
+    /// disk dismissal itself is `core::crash::mark_seen`,
+    /// called by `BugLog::dismiss` for a crash entry.
     #[test]
-    fn crash_dismissal_clears_both_faces() {
-        let ctx = egui::Context::default();
-        let mut app = demo_app(&ctx);
-        let report = crash_report();
-        app.shell.crash_report = Some(report.clone());
-        app.shell.crash_details_open = true;
-        app.shell.bug_log.crash_loaded = true;
-        app.shell.bug_log.push(crash_entry(&report));
-        app.shell.bug_log.log_error(&notice("Export failed."));
-        let entries = app.shell.bug_log.entries.clone();
-        dismiss_entry_and_banner(&mut app, 0, &entries);
-        assert!(app.shell.crash_report.is_none(), "center dismissal clears the banner");
-        assert!(!app.shell.crash_details_open);
-        assert_eq!(app.shell.bug_log.entries.len(), 1, "only the crash entry went");
-        assert_eq!(app.shell.bug_log.entries[0].kind, BugKind::Error);
-
-        // The other direction: banner dismissal removes the
-        // center entry for the same report, and settles the
-        // once-per-session load so it cannot reappear.
+    fn dismissing_the_crash_entry_clears_only_it() {
         let mut log = BugLog::default();
+        let report = crash_report();
         log.push(crash_entry(&report));
         log.log_error(&notice("Export failed."));
-        log.dismiss_crash_entry(report.timestamp_unix);
-        assert!(log.crash_loaded);
-        assert_eq!(log.entries.len(), 1, "banner dismissal clears the center entry");
+        assert_eq!(log.unseen_count(), 2);
+        log.dismiss(0);
+        assert_eq!(log.entries.len(), 1, "only the crash entry went");
         assert_eq!(log.entries[0].kind, BugKind::Error);
-        log.dismiss_crash_entry(43);
-        assert_eq!(log.entries.len(), 1, "a different crash timestamp is a no-op");
+        assert_eq!(log.unseen_count(), 1, "the unseen count drops with it");
+        // A seen crash entry dismissed after the panel opened
+        // keeps the unseen count honest the other way.
+        log.push(crash_entry(&report));
+        log.mark_seen();
+        assert_eq!(log.unseen_count(), 0);
+        log.dismiss(1);
+        assert_eq!(log.entries.len(), 1);
+        assert_eq!(log.unseen_count(), 0);
     }
 
     #[test]

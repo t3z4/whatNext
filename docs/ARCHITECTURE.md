@@ -192,14 +192,12 @@ not cover the WhatsApp connection.
 - A global panic hook (installed first in `main`) writes a
   structured, redacted crash report (JSON) to
   `<data dir>/crashes/`, never message bodies, credentials, or
-  phone numbers; home paths are reduced to `~`.
-- On the next start, an unseen report produces the "crashed
-  last time" banner with [Report on GitHub] [View details]
-  [Dismiss], and the same report is listed in the bug center
-  (below). The two are one item with two faces: dismissing or
-  reporting it on either surface clears both and records the
-  dismissal, so neither face outlives the other. The issue
-  flow uses one repo constant
+  phone numbers; home paths are reduced to `~`. There is no
+  crash banner or crash details modal, the native behaviour:
+  the bug center (below) is the sole crash surface, listing
+  the pending report on the next start, and dismissing or
+  reporting it there records the dismissal so it does not
+  return. The issue flow uses one repo constant
   (`core::crash::GITHUB_REPO` = `t3z4/whatNext`, the official
   public repo) and the `open` crate with a clipboard fallback.
 - The workspace keeps `panic = "unwind"` (never `abort`) so
@@ -259,13 +257,14 @@ both classified from the message text, and offers Copy details and
 Report on GitHub through the shared auditable report
 (`core::error_report`), which opens a prefilled issue URL and sends
 nothing by itself. The pending crash report from a previous run is
-listed there too, read once off disk, alongside the crash banner
-that surfaces the same report on start. Dismissing or reporting
-the crash in the center clears the banner, and dismissing or
-reporting it on the banner removes the center entry; either way
-the dismissal is recorded on disk so it does not return.
-Clearing the whole list is not a crash dismissal: the banner
-stays up and the crash entry returns next start.
+listed there too, read once off disk through
+`core::crash::unseen_report`; with no crash banner or details
+modal, the center is the sole crash surface. Dismissing or
+reporting the crash entry records the dismissal on disk
+(`core::crash::mark_seen`) so it does not return; its Copy
+action uses the report's full text and its Report action the
+prefilled crash issue URL. Clearing the whole list is not a
+crash dismissal: the crash entry returns next start.
 
 ## Local persistence
 
