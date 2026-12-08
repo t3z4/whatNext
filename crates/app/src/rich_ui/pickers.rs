@@ -205,6 +205,51 @@ impl App {
         });
     }
 
+    /// Skin-tone selector: the raised hand in the default
+    /// presentation and each Fitzpatrick tone; the pick
+    /// applies to hands and people as they insert.
+    fn picker_skin_tone_row(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            for tone in 0..=5u8 {
+                let hand = crate::rich_ui::emoji::apply_skin_tone("✋", tone);
+                let selected = self.conversation.picker.emoji_skin_tone == tone;
+                let resp = ui
+                    .add(
+                        egui::Button::new(RichText::new(hand).size(16.0))
+                            .frame(selected)
+                            .min_size(Vec2::splat(28.0)),
+                    )
+                    .on_hover_text(crate::i18n::t("emoji.skin_tone"));
+                if resp.clicked() {
+                    self.conversation.picker.emoji_skin_tone = tone;
+                }
+            }
+        });
+    }
+
+    /// The category rail: one representative emoji per
+    /// group, native's left rail; a click scrolls the
+    /// grid to that group.
+    fn picker_category_rail(&mut self, ui: &mut egui::Ui) {
+        ui.vertical(|ui| {
+            ui.set_width(36.0);
+            for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
+                if let Some((rep, _)) = group.emoji.first() {
+                    let resp = ui
+                        .add(
+                            egui::Button::new(RichText::new(*rep).size(17.0))
+                                .frame(false)
+                                .min_size(Vec2::splat(32.0)),
+                        )
+                        .on_hover_text(crate::i18n::t(group.label_key));
+                    if resp.clicked() {
+                        self.conversation.picker.emoji_category_jump = Some(idx);
+                    }
+                }
+            }
+        });
+    }
+
     /// The emoji tab: the shared search pill, the skin-tone
     /// selector, then the category rail beside the Recent
     /// strip and the categorized grid. The tab row lives
@@ -230,25 +275,7 @@ impl App {
             self.conversation.picker.emoji_search =
                 self.conversation.picker.emoji_search.to_lowercase();
         }
-        // Skin-tone selector: the raised hand in the default
-        // presentation and each Fitzpatrick tone; the pick
-        // applies to hands and people as they insert.
-        ui.horizontal(|ui| {
-            for tone in 0..=5u8 {
-                let hand = crate::rich_ui::emoji::apply_skin_tone("✋", tone);
-                let selected = self.conversation.picker.emoji_skin_tone == tone;
-                let resp = ui
-                    .add(
-                        egui::Button::new(RichText::new(hand).size(16.0))
-                            .frame(selected)
-                            .min_size(Vec2::splat(28.0)),
-                    )
-                    .on_hover_text(crate::i18n::t("emoji.skin_tone"));
-                if resp.clicked() {
-                    self.conversation.picker.emoji_skin_tone = tone;
-                }
-            }
-        });
+        self.picker_skin_tone_row(ui);
         ui.add_space(SP_1);
         let query = self.conversation.picker.emoji_search.trim().to_owned();
         let recents = self.conversation.picker.emoji_recents.clone();
@@ -256,28 +283,8 @@ impl App {
         let jump = self.conversation.picker.emoji_category_jump;
         let mut jumped = false;
         ui.horizontal_top(|ui| {
-            // The category rail: one representative emoji per
-            // group, native's left rail; a click scrolls the
-            // grid to that group. Hidden while searching,
-            // when the grid is one filtered list.
             if query.is_empty() {
-                ui.vertical(|ui| {
-                    ui.set_width(36.0);
-                    for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
-                        if let Some((rep, _)) = group.emoji.first() {
-                            let resp = ui
-                                .add(
-                                    egui::Button::new(RichText::new(*rep).size(17.0))
-                                        .frame(false)
-                                        .min_size(Vec2::splat(32.0)),
-                                )
-                                .on_hover_text(crate::i18n::t(group.label_key));
-                            if resp.clicked() {
-                                self.conversation.picker.emoji_category_jump = Some(idx);
-                            }
-                        }
-                    }
-                });
+                self.picker_category_rail(ui);
             }
             crate::widgets::show_scroll_area(
                 ui,
