@@ -269,9 +269,7 @@ fn composite_text(
     let mut x = center[0] - width / 2.0;
     let baseline = center[1] + height_px / 2.0;
     for c in text.chars() {
-        let glyph = font
-            .glyph_id(c)
-            .with_scale_and_position(scale, ab_glyph::point(x, baseline));
+        let glyph = font.glyph_id(c).with_scale_and_position(scale, ab_glyph::point(x, baseline));
         x += scaled.h_advance(font.glyph_id(c));
         if let Some(outlined) = font.outline_glyph(glyph) {
             let bounds = outlined.px_bounds();
@@ -361,8 +359,7 @@ pub(crate) fn paint_crop_overlay(ui: &egui::Ui, t: Tokens, rect: egui::Rect, cro
         Stroke::new(1.5_f32, rgb(t.accent)),
         egui::StrokeKind::Outside,
     );
-    for corner in [crect.left_top(), crect.right_top(), crect.left_bottom(), crect.right_bottom()]
-    {
+    for corner in [crect.left_top(), crect.right_top(), crect.left_bottom(), crect.right_bottom()] {
         painter.rect_filled(
             egui::Rect::from_center_size(corner, Vec2::splat(11.0)),
             CornerRadius::same(2),
@@ -414,13 +411,15 @@ pub(crate) fn pen_drag(resp: &egui::Response, rect: egui::Rect, editor: &mut sta
 /// topmost element under the pointer (one undo snapshot
 /// for the move), movement drags it; a click on empty
 /// image deselects.
-pub(crate) fn element_drag(resp: &egui::Response, rect: egui::Rect, editor: &mut state::PhotoEditor) {
+pub(crate) fn element_drag(
+    resp: &egui::Response,
+    rect: egui::Rect,
+    editor: &mut state::PhotoEditor,
+) {
     if resp.drag_started() {
         if let Some(point) = normalized_point(resp, rect) {
-            let hit = editor
-                .elements
-                .iter()
-                .rposition(|element| overlay::element_hit(element, point));
+            let hit =
+                editor.elements.iter().rposition(|element| overlay::element_hit(element, point));
             editor.selected = hit;
             if hit.is_some() {
                 push_editor_undo(editor);
@@ -438,10 +437,8 @@ pub(crate) fn element_drag(resp: &egui::Response, rect: egui::Rect, editor: &mut
     }
     if resp.clicked() {
         if let Some(point) = normalized_point(resp, rect) {
-            editor.selected = editor
-                .elements
-                .iter()
-                .rposition(|element| overlay::element_hit(element, point));
+            editor.selected =
+                editor.elements.iter().rposition(|element| overlay::element_hit(element, point));
         }
     }
 }

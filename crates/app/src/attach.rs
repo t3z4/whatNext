@@ -170,8 +170,7 @@ fn standard_photo_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
         image
     };
     let mut out: Vec<u8> = Vec::new();
-    let mut encoder =
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80);
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80);
     encoder.encode_image(&image).ok()?;
     Some(out)
 }
@@ -561,9 +560,8 @@ impl App {
             let view_once = single && item.kind != StagedKind::Document && item.view_once;
             let item_caption = if first_caption_used { String::new() } else { caption.clone() };
             first_caption_used = true;
-            let standard_photo = item.kind == StagedKind::Photo
-                && !item.hd
-                && item.mime != "image/gif";
+            let standard_photo =
+                item.kind == StagedKind::Photo && !item.hd && item.mime != "image/gif";
             jobs.push(StagedReadJob { path: item.path.clone(), standard_photo });
             pending.push_back(PendingStagedSend {
                 item,
@@ -619,10 +617,8 @@ impl App {
                 }
             }
         }
-        let mut completed: Vec<(
-            PendingStagedSend,
-            Result<(Vec<u8>, Option<String>), String>,
-        )> = Vec::new();
+        let mut completed: Vec<(PendingStagedSend, Result<(Vec<u8>, Option<String>), String>)> =
+            Vec::new();
         if let Some(send) = &mut self.conversation.staged_send {
             for result in results {
                 let Some(entry) = send.pending.pop_front() else { break };
@@ -1249,15 +1245,9 @@ mod tests {
         run_staged_reads(jobs, tx);
         let results: Vec<_> = rx.iter().collect();
         assert_eq!(results.len(), 3, "one result per file, none dropped");
-        assert_eq!(
-            results[0].as_ref().map(|(b, _)| b.as_slice()),
-            Ok(&b"one"[..])
-        );
+        assert_eq!(results[0].as_ref().map(|(b, _)| b.as_slice()), Ok(&b"one"[..]));
         assert!(results[1].is_err(), "the vanished file fails in its own slot");
-        assert_eq!(
-            results[2].as_ref().map(|(b, _)| b.as_slice()),
-            Ok(&b"two!"[..])
-        );
+        assert_eq!(results[2].as_ref().map(|(b, _)| b.as_slice()), Ok(&b"two!"[..]));
         let _ = std::fs::remove_file(&first);
         let _ = std::fs::remove_file(&second);
     }

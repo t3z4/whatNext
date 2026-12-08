@@ -404,7 +404,7 @@ impl Args {
             own_business_editor: false,
             stage: None,
             editor: false,
-        editor_tools: false,
+            editor_tools: false,
             send_staged: false,
             // Live is the default: an installed copy opens as the
             // real client (link screen or the stored session).

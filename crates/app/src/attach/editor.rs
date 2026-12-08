@@ -424,8 +424,7 @@ impl App {
     fn apply_editor_actions(&mut self, ctx: &egui::Context, actions: EditorActions) {
         if actions.hd_toggle {
             if let Some(editor) = &self.conversation.photo_editor {
-                if let Some(item) = self.conversation.composer.staged.get_mut(editor.staged_index)
-                {
+                if let Some(item) = self.conversation.composer.staged.get_mut(editor.staged_index) {
                     item.hd = !item.hd;
                 }
             }
@@ -532,8 +531,7 @@ impl App {
                 egui::Color32::from_rgb(color[0], color[1], color[2]),
             );
             if editor.color == color {
-                ui.painter()
-                    .circle_stroke(rect.center(), 12.0, Stroke::new(2.0, rgb(t.accent)));
+                ui.painter().circle_stroke(rect.center(), 12.0, Stroke::new(2.0, rgb(t.accent)));
             }
             if resp.clicked() {
                 editor.color = color;
