@@ -659,8 +659,10 @@ impl App {
             }
             ui.add_space(SP_4);
             // The native page's green pill, sized to its label.
-            let bresp =
-                crate::connect_shell::primary_button(ui, &crate::i18n::t("connect.get_pairing_code"));
+            let bresp = crate::connect_shell::primary_button(
+                ui,
+                &crate::i18n::t("connect.get_pairing_code"),
+            );
             if bresp.clicked() {
                 if self.session.pair_national.chars().any(|c| c.is_ascii_digit()) {
                     // The shown latch arms only for a code
@@ -1172,7 +1174,7 @@ impl App {
                     // closure paints the wash and label and
                     // returns the icon centre and the click;
                     // each row paints its icon and runs its action.
-                    let mut row = |ui: &mut egui::Ui, label: &str, danger: bool| -> (Pos2, bool) {
+                    let row = |ui: &mut egui::Ui, label: &str, danger: bool| -> (Pos2, bool) {
                         let (rrect, rresp) =
                             ui.allocate_exact_size(Vec2::new(size.x - 28.0, 44.0), Sense::click());
                         if rresp.hovered() {
@@ -1545,7 +1547,9 @@ mod qr_layout_tests {
 
 #[cfg(test)]
 mod connect_flow_tests {
-    use super::{country_name_galley, country_picker_rect, pair_code_tiles, waiting_line_key, FIELD_W};
+    use super::{
+        country_name_galley, country_picker_rect, pair_code_tiles, waiting_line_key, FIELD_W,
+    };
     use crate::live::LinkStatus;
     use crate::state::PairMode;
     use egui::{Pos2, Rect, Vec2};

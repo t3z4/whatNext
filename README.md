@@ -19,16 +19,16 @@
 
 ## Contents
 
-- [What's new in 0.5.0](#whats-new-in-050)
+- [What's new in 0.6.0](#whats-new-in-060)
 - [Screenshots](#screenshots)
 - [Features](#features)
 - [Install](#install)
 - [Build from source](#build-from-source)
 - [Disclaimer](#disclaimer)
 
-## What's new in 0.5.0
+## What's new in 0.6.0
 
-0.5.0 is the big parity update. See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
+0.6.0 continues the parity wave. See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
 
 ## Screenshots
 
@@ -53,6 +53,9 @@
 
 ## Install
 
+Full steps for every platform are in
+[docs/INSTALL.md](docs/INSTALL.md).
+
 ### Linux (RPM)
 
 One line, using the install script. It downloads the latest
@@ -61,6 +64,17 @@ updates, or repairs whatNext in place:
 
 ```sh
 curl -fsSL https://github.com/t3z4/whatNext/releases/latest/download/install.sh | sh
+```
+
+### Linux (AppImage)
+
+Download the AppImage, make it executable, and run it.
+No installation and no administrator rights needed:
+
+```sh
+curl -LO https://github.com/t3z4/whatNext/releases/latest/download/whatNext-linux-x86_64.AppImage
+chmod +x whatNext-linux-x86_64.AppImage
+./whatNext-linux-x86_64.AppImage
 ```
 
 For Debian and Ubuntu, Windows, and macOS, see [docs/INSTALL.md](docs/INSTALL.md).

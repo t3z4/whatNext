@@ -6,7 +6,8 @@
 
 use super::*;
 use super::composer_mentions::{
-    draft_prefix_at_caret, qr_caret_id, qr_dismissed_id, qr_pending_cursor_id, qr_selected_id,
+    draft_prefix_at_caret, qr_caret_id, qr_dismissed_id, qr_pending_cursor_id, qr_selected_id, clear_composer_draft, draw_mention_chooser, mention_gate_open,
+    send_live_text_from_composer,
 };
 
 impl App {
@@ -239,7 +240,7 @@ impl App {
         // The mention chooser's keyboard gate, the same
         // discipline for an `@` fragment in a group chat (see
         // `mention_gate_open` in composer_mentions).
-        let mention_gate_open = self.mention_gate_open(&ctx);
+        let mention_gate_open = mention_gate_open(self, &ctx);
         // A chooser pick last frame left a caret placement
         // behind: apply it to the field's stored state before
         // the field draws, so the caret lands after the
@@ -735,7 +736,7 @@ impl App {
                                                     {
                                                         self.conversation.composer.editing_id =
                                                             None;
-                                                        self.clear_composer_draft();
+                                                        clear_composer_draft(self);
                                                         let _ = self.persist_settings();
                                                     }
                                                 },
@@ -905,6 +906,15 @@ impl App {
                                             // its own (custom Frame::NONE), so
                                             // the pill fill below is the only
                                             // surface and stays as designed.
+                                            // The field's vertical frame
+                                            // margins centre the text's
+                                            // bottom line on the icon
+                                            // buttons (see
+                                            // `composer_field_margins`):
+                                            // the horizontal margins stay
+                                            // 4 px each side.
+                                            let (field_margin_top, field_margin_bottom) =
+                                                composer_field_margins(field_rows, line_height);
                                             let edit = egui::TextEdit::multiline(text)
                                                 .id(composer_input_id())
                                                 .hint_text(if staged_active {
@@ -920,10 +930,12 @@ impl App {
                                                         - 8.0)
                                                         .max(24.0),
                                                 )
-                                                .frame(
-                                                    egui::Frame::NONE
-                                                        .inner_margin(Margin::symmetric(4, 6)),
-                                                );
+                                                .frame(egui::Frame::NONE.inner_margin(Margin {
+                                                    left: 4,
+                                                    right: 4,
+                                                    top: field_margin_top as i8,
+                                                    bottom: field_margin_bottom as i8,
+                                                }));
                                             // While the quick-reply
                                             // chooser owns Enter (the
                                             // gate at the top of this
@@ -1306,7 +1318,7 @@ impl App {
                                     // deleted since the reply was
                                     // armed.
                                     let wire_excerpt = quoted.as_ref().map(|q| q.excerpt.clone());
-                                    self.send_live_text_from_composer(&body, quoted);
+                                    send_live_text_from_composer(self, &body, quoted);
                                     // Attach the quote
                                     // context to the local
                                     // echo; the backend's
@@ -1393,7 +1405,7 @@ impl App {
                                 *engaged = true;
                             }
                             if !comment_send_blocked {
-                                self.clear_composer_draft();
+                                clear_composer_draft(self);
                                 // The sent draft leaves the
                                 // persisted set with the send, or a
                                 // restart would resurrect it.
@@ -1634,7 +1646,7 @@ impl App {
         // chat, drawn after the quick-reply popup; a caret can
         // sit inside only one of the two fragments at a time,
         // so the popups never stack.
-        self.draw_mention_chooser(ui, full_rect, t, fmargin);
+        draw_mention_chooser(self, ui, full_rect, t, fmargin);
     }
 }
 
@@ -1644,8 +1656,10 @@ impl App {
 pub(crate) const COMPOSER_MAX_ROWS: usize = 5;
 
 /// Vertical space the text field's own frame adds around the
-/// text: the `Margin::symmetric(4, 6)` inner margin on the
-/// composer's text edit, top plus bottom. Provisional.
+/// text: the field frame's vertical margins, top plus bottom.
+/// The total never moves (the height functions below count on
+/// it); only the split between top and bottom moves, per
+/// [`composer_field_margins`]. Provisional.
 const COMPOSER_FIELD_MARGIN_Y: f32 = 12.0;
 
 /// The height the composer input row is floored at: the
@@ -1811,6 +1825,35 @@ fn composer_field_height(visual_rows: usize, line_height: f32) -> f32 {
 /// own margins).
 fn composer_row_height(visual_rows: usize, line_height: f32) -> f32 {
     composer_field_height(visual_rows, line_height).max(COMPOSER_ROW_MIN_H)
+}
+
+/// The text field's vertical frame margins (top, bottom): the
+/// total is always [`COMPOSER_FIELD_MARGIN_Y`], so the height
+/// functions never move, but the split follows the row count
+/// so the text's bottom line stays centred on the icon
+/// buttons' centre at every draft length. The field is laid
+/// out by a vertical scroll area, and a scroll area anchors
+/// its content at the available rect's top corner, so a
+/// one-line field sits at the row top, 7 px short of the
+/// 36 px icon row: a symmetric split leaves its line 3.5 px
+/// above the icons. Once the field fills the row the same
+/// split leaves its bottom line 3.5 px below them instead.
+/// The split below puts the bottom line's centre exactly on
+/// the row's bottom 18 px (the icons' centre) in both cases:
+/// top = row_h - 18 - (rows - 1) * L - L / 2, where L is the
+/// line height. egui's `Margin` stores `i8`, so the split rounds down
+/// to whole pixels, leaving the line at most 0.5 px above
+/// exact centre; that also partly compensates the glyph ink
+/// sitting below the line-box centre (cap top above, descender
+/// at the line bottom).
+fn composer_field_margins(visual_rows: usize, line_height: f32) -> (f32, f32) {
+    let rows = clamped_composer_rows(visual_rows);
+    let row_h = composer_row_height(rows, line_height);
+    let top =
+        (row_h - COMPOSER_ROW_MIN_H / 2.0 - (rows - 1) as f32 * line_height - line_height / 2.0)
+            .clamp(0.0, COMPOSER_FIELD_MARGIN_Y)
+            .floor();
+    (top, COMPOSER_FIELD_MARGIN_Y - top)
 }
 
 /// The composer's line height, computed the way egui's text
@@ -2066,5 +2109,45 @@ mod tests {
         // frame.
         assert_eq!(composer_row_height(5, LINE_H), 97.0);
         assert_eq!(composer_row_height(1, LINE_H), 36.0);
+    }
+
+    #[test]
+    fn text_bottom_line_is_centred_on_the_icons_at_every_row_count() {
+        // The invariant RIF-250 pins: the bottom text line's
+        // centre sits on the icon buttons' centre (the row's
+        // bottom 18 px) for a one-line draft and for every
+        // multi-line draft. egui's `Margin` stores `i8`, so
+        // the split rounds down and the line lands at most
+        // 0.5 px above exact centre. The old symmetric 6/6
+        // split missed it by 3.5 px in opposite directions:
+        // 3.5 above for one line (the scroll area anchors the
+        // short field at the row top), 3.5 below once the
+        // field fills the row.
+        for rows in 1..=COMPOSER_MAX_ROWS {
+            let (top, bottom) = composer_field_margins(rows, LINE_H);
+            assert_eq!(top + bottom, COMPOSER_FIELD_MARGIN_Y);
+            let row_h = composer_row_height(rows, LINE_H);
+            let bottom_line_centre = top + (rows - 1) as f32 * LINE_H + LINE_H / 2.0;
+            let icon_centre = row_h - COMPOSER_ROW_MIN_H / 2.0;
+            assert!(
+                (bottom_line_centre - icon_centre).abs() <= 0.5,
+                "rows={rows}: bottom line centre {bottom_line_centre} vs icons {icon_centre}"
+            );
+        }
+    }
+
+    #[test]
+    fn field_margin_split_follows_the_row_count() {
+        // One line at the shipped size: the field is 29 px in
+        // a 36 px row, so the text block moves to the field's
+        // bottom (9 top, 3 bottom) to meet the icons' centre.
+        assert_eq!(composer_field_margins(1, LINE_H), (9.0, 3.0));
+        // Once the field fills the row the split flips: 2 top,
+        // 10 bottom, so the bottom line meets the icons.
+        assert_eq!(composer_field_margins(2, LINE_H), (2.0, 10.0));
+        assert_eq!(composer_field_margins(5, LINE_H), (2.0, 10.0));
+        // At a line height that fills the row exactly the
+        // split is symmetric again.
+        assert_eq!(composer_field_margins(1, 24.0), (6.0, 6.0));
     }
 }

@@ -4,6 +4,21 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [0.6.0] - 2026-12-08
+
+### Added
+
+- Settings in native sliced form, with dead-end pages removed
+- Chat bubble anatomy, mentions, message rendering, and quoted-message jump
+- Status detection and privacy: status composer, privacy picker, age labels
+- Sidebar update flow, failed-message error disc, forward picker, community info dock
+- Calls panel, business verification, locked-folder gate
+
+### Fixed
+
+- Composer text icon alignment, favorites empty state, Roboto semibold at weight 600
+- Dead code and orphan locale keys removed; evidence moved out of the public repo
+
 ## [0.5.0] - 2026-12-07
 
 The big parity update: the interface is sliced surface by
@@ -19,6 +34,8 @@ across the app.
 - Notices wave: banner, crash, and update notices
 - Call window audit fixes: floating card, end-of-call card,
   and call join flows
+- Calls open on a full-window stage instead of a draggable card, and the invite and new-call pickers gain search
+- The dial is a centered dialog, and creating a call link gains a require-approval switch
 
 ### Fixed
 
@@ -27,6 +44,93 @@ across the app.
   surfaces, tracked in the slicing audit
 - Settings: removed the pinned Log out row and the Remove
   photo button, matching native
+- The ended-call summary card is gone
+- Notices share one banner: info dismisses in 5 seconds, errors in 10, and a failed send offers Retry
+
+## [0.4.6] - 2026-12-07
+
+### Fixed
+
+- The communities header no longer carries an invented group count
+- A failed start shows an inline retry prompt, and a logged-out device lands on the plain login page
+- The channel info dock gains a Block channel row
+- The group header menu carries the native rows, and a group subtitle lists member names
+- The composer pill is solid with a paper-plane send button
+- Popup menus size to their content instead of the wide default
+- The message menu follows the native order, and deleting a message is a stacked native alert
+- The photo editor dialog uses the shared dialog shell
+
+## [0.4.5] - 2026-12-07
+
+### Fixed
+
+- A fresh session after logout no longer shows the previous session's chats
+
+## [0.4.4] - 2026-12-07
+
+### Fixed
+
+- Channel posts no longer show as your own outgoing messages
+
+## [0.4.3] - 2026-12-07
+
+### Fixed
+
+- Clicking a sticker opens its pack in a centered dialog with the real grid
+- Clear-chat confirmation uses the short native wording
+- The new-chat panel's action rows scroll away with the contacts instead of pinning over them
+- Menus, pickers and dialogs open on the shared native modal shell
+- The filter chip row lines up with its chevron
+- The invented chat export is gone
+- The login QR screen follows the native linked-devices wording
+- The demo chats read like a normal December week
+- Settings pages share one section rhythm
+- The chat-row menu is the native one: an icon on every row, in the native order
+- The encryption notice is the short form
+- Panels, type and motion follow the WDS foundation
+- The invented cross-chat Media Hub is gone; galleries stay per chat
+- A community home opens in the left panel, not the content area
+- The status viewer is native: timed segments, native header and footer, viewers in a bottom sheet
+- Channel info opens in the right dock
+- The media viewer uses the native chrome
+
+## [0.4.2] - 2026-12-07
+
+### Fixed
+
+- Help and About open as sub-pages inside Settings
+- Setting an app lock opens the native popup with code entry, reveal, and mismatch checks
+
+## [0.4.1] - 2026-12-07
+
+### Fixed
+
+- Community opens as a dedicated page with the native header row and the group hierarchy readable underneath
+- Contact rows stop showing the bogus +0 identity, masked numbers, and raw LIDs
+- Channels show names and follower counts again
+- Info drawer is wider and the chat scrollbar reaches the panel edge
+- Meta AI chat shows "Meta AI" instead of a raw number, replies render, and sends reach the assistant
+- Last chat row is no longer cropped at max scroll, encryption footer removed
+- List filter dropdown rows carry their WDS icons
+- Chat background doodle is the genuine WhatsApp Web tile pattern
+- Confirmation dialogs use the native chrome
+- Joining a call or group from a link opens the native popup
+- Reactions and message info open as native popups with the read receipts
+- Switch profiles from the rail avatar instead of digging through Settings
+- Toasts are consistent now: one host, one place, and fewer of them
+- Add group flow rebuilt on the native anatomy with the 100-character subject cap
+- Sending a document opens the preview screen instead of a composer strip tile
+- The invented mark-all-read sweep is gone from the chat list menu
+- Contact about is fetched per contact on demand instead of in bulk
+- Dictionary licenses ship inside the packages, not as loose files on the release page
+
+## [0.4.0] - 2026-12-07
+
+### Fixed
+
+- Link preview settings no longer show a syncing error before pairing
+- Media gallery overlay no longer freezes the window on large archives
+- Rail and portrait bottom bar icons keep their outline style on hover
 
 ## [0.3.0] - 2026-12-06
 

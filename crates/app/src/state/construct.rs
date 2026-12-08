@@ -190,7 +190,11 @@ impl App {
                 selected_chat: 1,
                 pending_select_chat: None,
                 pending_community: None,
-                filter: args.screen.filter(),
+                filter: if args.screen == crate::state::Screen::Chats {
+                    args.chat_filter.unwrap_or_else(|| args.screen.filter())
+                } else {
+                    args.screen.filter()
+                },
                 search: String::new(),
                 qa_scroll_top: args.scroll_top,
                 qa_scroll_to: args.scroll_to,
@@ -304,6 +308,7 @@ impl App {
                 detached_chat: None,
                 staged_send: None,
                 bubble_menu: None,
+                failed_menu: None,
                 menu_choice: None,
                 text_selection: None,
                 selection_chat: None,
@@ -438,9 +443,14 @@ impl App {
                 channel_poll_options: vec![String::new(), String::new()],
                 channel_poll_multiple: false,
                 community_create_open: args.create_community,
-                community_create_name: String::new(), community_create_description: String::new(),
-                community_create_error: None, community_create_picture: None,
-                pending_community_create: None, community_archive_open: None, community_add_group_open: None, community_link_picker_open: false,
+                community_create_name: String::new(),
+                community_create_description: String::new(),
+                community_create_error: None,
+                community_create_picture: None,
+                pending_community_create: None,
+                community_archive_open: None,
+                community_add_group_open: None,
+                community_link_picker_open: false,
                 community_subgroup_name: String::new(),
                 starred_memo: std::cell::RefCell::new(None),
             },
@@ -745,6 +755,14 @@ impl App {
             }
             app.open_status_viewer(Some("628111@s.whatsapp.net".to_owned()), false, 0);
         }
+        if args.status_composer && !app.session.live_mode {
+            // QA hook: open the status composer on a seeded
+            // text draft, so screenshots can reach the
+            // composer without clicking through the panel.
+            // Demo mode only: the draft is a rig fixture.
+            app.panels.updates.composer_open = true;
+            app.panels.updates.draft = "A quiet Sunday morning".to_owned();
+        }
         if let Some(id) = args.select_chat {
             // The demo announcement chat can be selected directly (screenshots,
             // debugging): it takes the detached slot, never a chat-list place.
@@ -913,6 +931,35 @@ impl App {
             // picker adopts it.
             if let Some(msg) = app.conversation.conversation.last() {
                 app.conversation.reaction_picker_id = Some(msg.id);
+            }
+        }
+        if args.failed_message {
+            // QA hook: mark the open conversation's last own
+            // message Failed, the state a real send failure
+            // lands in (delivery Failed, "Not sent" meta, and
+            // the error disc beside the bubble). The showcase
+            // data keeps its Sending clock; only this hook
+            // flips it, so no other scenario's baseline moves,
+            // and the chat-list preview is untouched (the
+            // flipped message is not the conversation's last).
+            if let Some(msg) =
+                app.conversation.conversation.iter_mut().rev().find(|m| m.sender.is_none())
+            {
+                msg.delivery = Some(core::model::Delivery::Failed);
+            }
+        }
+        if args.failed_menu {
+            // QA hook: stage the failed-send disc menu open on
+            // the open conversation's last failed own message
+            // (the rig cannot click the disc). Pairs with
+            // --failed-message: without a failed message there
+            // is no disc to hang the menu from.
+            if let Some(msg) =
+                app.conversation.conversation.iter().rev().find(|m| {
+                    m.sender.is_none() && m.delivery == Some(core::model::Delivery::Failed)
+                })
+            {
+                app.conversation.failed_menu = Some(msg.id);
             }
         }
         if args.message_menu {
