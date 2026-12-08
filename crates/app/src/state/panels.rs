@@ -154,6 +154,11 @@ pub(crate) struct PanelState {
     /// of the info body (opened from the info body's Chat lock
     /// row).
     pub(crate) profile_chat_lock: bool,
+    /// The profile dock's group management sub-page, when one
+    /// is drilled into from the group info body: "settings",
+    /// "invite", "reported" or "requests". The management
+    /// blocks live on these pages, not in the dock body.
+    pub(crate) profile_group_page: Option<&'static str>,
     /// "My profile" editor state: the signed-in user's own name,
     /// about line and photo, seeded from settings.json at startup
     /// (extras.rs) and written back on the panel's save intent.
