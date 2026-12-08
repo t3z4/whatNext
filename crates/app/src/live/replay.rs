@@ -73,7 +73,7 @@ fn replay_app(
 ) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<BackendCommand>();
     let (evt_tx, evt_rx) = std::sync::mpsc::channel::<BackendEvent>();
     app.session.live = Some(LiveSession {
@@ -409,8 +409,7 @@ fn sync_replay_owner_scale() {
 #[test]
 #[ignore = "benchmark harness; run explicitly with --ignored --nocapture"]
 fn archive_load_replay() {
-    let dir =
-        std::env::temp_dir().join(format!("whatNext-archive-replay-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatNext-archive-replay-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let archive_path = dir.join("archive.db");

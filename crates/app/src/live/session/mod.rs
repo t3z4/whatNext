@@ -167,7 +167,7 @@ mod logout_tests {
     ) {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         // App::new starts a real live session against this
         // machine's data dir (Args defaults to live), and that
         // start kicks off the deferred archive load on a worker
@@ -874,7 +874,7 @@ mod logout_tests {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
         app.session.live.as_mut().unwrap().fake = false;
         app.session.live.as_mut().unwrap().status =
-            LinkStatus::Failed("The connection failed twice and stopped.".to_owned());
+            LinkStatus::Failed("The connection kept failing and stopped.".to_owned());
         drop(tx);
         app.poll_backend(&ctx);
         assert!(app.session.live.is_some(), "the failure state is kept");

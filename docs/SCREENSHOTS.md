@@ -30,7 +30,7 @@ PNG, its pixel dimensions, and its SHA-256.
 Before/after pair for a change, at byte-stable framing:
 
 ```sh
-scripts/shots.sh --pair --base nightly --candidate HEAD chats
+scripts/shots.sh --pair --base main --candidate HEAD chats
 # writes chats-before.png and chats-after.png in the output directory
 ```
 

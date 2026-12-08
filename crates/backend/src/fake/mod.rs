@@ -42,9 +42,9 @@ mod group_permissions;
 mod groups;
 mod messages;
 mod png;
-mod resync;
 mod poll_quiz;
 mod profile;
+mod resync;
 mod status;
 
 pub(super) use business::*;
@@ -66,8 +66,7 @@ pub use messages::{
     demo_script, scripted_bidi_fixture_messages, scripted_friend_messages,
     scripted_lock_fixture_messages, scripted_marathon_messages, scripted_messages,
     scripted_meta_ai_classic_messages, scripted_meta_ai_messages, scripted_stress_group_messages,
-    scripted_stress_messages,
-    DemoStep,
+    scripted_stress_messages, DemoStep,
 };
 pub use status::scripted_statuses;
 
@@ -152,7 +151,9 @@ pub const FAKE_BIZ_JID: &str = "10000000035@s.whatsapp.net";
 /// mirroring the RIF-257 owner report (+55 Brazil, +62
 /// Indonesia numbers as the roster titles them).
 pub const FAKE_UNSAVED_BR_JID: &str = "5521998833643@s.whatsapp.net";
+/// Second scripted unsaved DM JID (Indonesia number).
 pub const FAKE_UNSAVED_ID1_JID: &str = "6285822421144@s.whatsapp.net";
+/// Third scripted unsaved DM JID (Indonesia number).
 pub const FAKE_UNSAVED_ID2_JID: &str = "6281348217768@s.whatsapp.net";
 
 /// Label ids of the scripted synced labels (business-fixture

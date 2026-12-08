@@ -4,21 +4,25 @@ are the same thing, mechanically.
 
 Checks, all derived from the files themselves:
 
-  1. Triggers. ci.yml and nightly.yml are workflow_dispatch
-     only; build.yml triggers are exactly push to main, push of
-     v* tags, and workflow_dispatch with a required tag input;
-     pr-gate.yml triggers are exactly pull requests into
-     staging, pushes to staging, and workflow_dispatch, and it
-     carries no app build leg, so staging never builds the app.
-     Any widening fails here before it can ship quietly.
-  2. Wiring. The ci.yml fences, linux, feature-matrix, and
-     linux-arm jobs call the shared scripts under scripts/ci/
-     and carry no inline cargo or apt commands of their own.
+  1. Triggers. ci.yml runs on pull requests to main and on
+     workflow_dispatch;
+     build.yml triggers are exactly push of v* tags and
+     workflow_dispatch with a required tag input, so the
+     release app builds only from a version tag. There is no
+     nightly workflow. Any widening fails here before it can
+     ship quietly.
+  2. Wiring. The ci.yml fmt, clippy, check, and tests jobs run
+     the gate script's cargo legs verbatim, one job each; the
+     fences, locales, docs, feature-matrix, and linux-arm jobs
+     call the shared scripts. The gate job needs every leg.
+     No ci.yml job builds the release app and no leg is
+     informational (continue-on-error).
      build.yml calls the shared binary-name guard in all three
      build jobs, the shared Linux deps script in its Linux job,
      and the shared Linux packaging script there.
   3. Script contents. gate.sh carries the exact cargo commands
-     of the ci.yml linux job; feature-matrix.sh carries the
+     of the ci.yml fmt, clippy, check, and tests jobs;
+     feature-matrix.sh carries the
      exact cargo commands of the feature-matrix job; the
      check_change.py CARGO_LEGS are a subset of the union of
      the two scripts (the preflight never runs a leg CI does
@@ -42,11 +46,12 @@ Checks, all derived from the files themselves:
      and docs/CI-PARITY.md exists.
 
 Known intentional gaps are printed as warnings, not failures:
-the windows and macos CI jobs keep informational clippy, the
-ARM CI jobs run no fmt or clippy leg, the fences ratchet stays
-local-only, the Windows packaging script is a documented mirror
-that build.yml does not call yet, and the macOS signing steps
-stay inline because they are bound to runner secrets.
+the ARM CI jobs run no fmt, check, or clippy leg (the x86_64
+fmt, check, and clippy jobs own those legs), the Windows
+packaging script is a
+documented mirror that build.yml does not call yet, and the
+macOS signing steps stay inline because they are bound to
+runner secrets.
 
 Usage: check_ci_parity.py [--root DIR]
 Exit code 0 means parity holds (warnings allowed).
@@ -101,8 +106,13 @@ def job_block(workflow_text, job):
 # --- 1. triggers -------------------------------------------------
 
 ci = read(".github/workflows/ci.yml")
-nightly = read(".github/workflows/nightly.yml")
 build = read(".github/workflows/build.yml")
+if (ROOT / ".github/workflows/nightly.yml").is_file():
+    fail("nightly.yml exists again (the release app builds only "
+         "from a version tag; there is no nightly channel)")
+if (ROOT / ".github/workflows/pr-gate.yml").is_file():
+    fail("pr-gate.yml exists again (its legs live in ci.yml; "
+         "there is one CI workflow)")
 
 
 def trigger_block(text):
@@ -118,36 +128,35 @@ def trigger_block(text):
     return ""
 
 
-for name, text in (("ci.yml", ci), ("nightly.yml", nightly)):
-    trig = trigger_block(text)
-    if "workflow_dispatch:" not in trig:
-        fail(f"{name}: workflow_dispatch trigger missing")
-    for bad in ("push:", "pull_request", "schedule:", "branches:", "tags:"):
-        if bad in trig:
-            fail(f"{name}: unexpected trigger content {bad!r} "
-                 f"(must stay workflow_dispatch only)")
+trig = trigger_block(ci)
+for needle in ("pull_request:", "branches: [main]",
+               "workflow_dispatch:"):
+    if needle not in trig:
+        fail(f"ci.yml: expected trigger content missing: {needle!r}")
+for bad in ("push:", "schedule:", "tags:", "staging"):
+    if bad in trig:
+        fail(f"ci.yml: unexpected trigger content {bad!r} "
+             f"(must stay pull_request to main plus "
+             f"workflow_dispatch)")
 
 trig = trigger_block(build)
-for needle in ("push:", "branches: [main]", 'tags: ["v*"]',
+for needle in ("push:", 'tags: ["v*"]',
                "workflow_dispatch:", "tag:"):
     if needle not in trig:
         fail(f"build.yml: expected trigger content missing: {needle!r}")
-if "nightly" in trig or "beta" in trig:
-    fail("build.yml: trigger block names nightly or beta "
-         "(must stay main + v* tags + workflow_dispatch)")
-
-pr_gate = read(".github/workflows/pr-gate.yml")
-trig = trigger_block(pr_gate)
-for needle in ("pull_request:", "push:", "workflow_dispatch:"):
-    if needle not in trig:
-        fail(f"pr-gate.yml: expected trigger content missing: {needle!r}")
-if trig.count("branches: [staging]") != 2:
-    fail("pr-gate.yml: pull_request and push must both target "
-         "exactly the staging branch")
-for bad in ("branches: [main]", "tags:"):
+for bad in ("branches:", "pull_request", "schedule:",
+            "nightly", "beta", "staging"):
     if bad in trig:
-        fail(f"pr-gate.yml: unexpected trigger content {bad!r} "
-             f"(must stay staging only)")
+        fail(f"build.yml: unexpected trigger content {bad!r} "
+             "(must stay v* tags + workflow_dispatch naming a tag)")
+
+if "continue-on-error" in ci:
+    fail("ci.yml: a leg is informational (continue-on-error); "
+         "every PR leg is required")
+if "cargo build --release" in ci:
+    fail("ci.yml: builds the release app; that happens only "
+         "from a version tag in build.yml")
+
 for job, cmd in (("fmt", "cargo fmt --all -- --check"),
                  ("clippy", "cargo clippy --workspace --all-targets "
                             "--all-features -- -D warnings"),
@@ -157,29 +166,27 @@ for job, cmd in (("fmt", "cargo fmt --all -- --check"),
                  ("locales", "scripts/check-locales.sh"),
                  ("docs", "scripts/check-docs.sh"),
                  ("docs", "scripts/check-ci-parity.sh")):
-    block = job_block(pr_gate, job)
+    block = job_block(ci, job)
     if not block:
-        fail(f"pr-gate.yml: job {job} not found")
+        fail(f"ci.yml: job {job} not found")
     elif cmd not in block:
-        fail(f"pr-gate.yml: job {job} does not run {cmd}")
+        fail(f"ci.yml: job {job} does not run {cmd}")
 for job in ("clippy", "check", "tests"):
-    if "scripts/ci/linux-deps.sh" not in job_block(pr_gate, job):
-        fail(f"pr-gate.yml: job {job} does not call linux-deps.sh")
-gate_block = job_block(pr_gate, "gate")
-if "needs: [fmt, clippy, check, tests, fences, locales, docs]" \
-        not in gate_block:
-    fail("pr-gate.yml: gate job must need every leg job")
-for line in pr_gate.splitlines():
-    stripped = line.strip()
-    if stripped.startswith("#"):
-        continue
-    if "cargo build" in stripped:
-        fail(f"pr-gate.yml: app build leg is forbidden: {stripped}")
+    if "scripts/ci/linux-deps.sh" not in job_block(ci, job):
+        fail(f"ci.yml: job {job} does not call linux-deps.sh")
+gate_block = job_block(ci, "gate")
+for leg in ("fmt", "clippy", "check", "tests", "fences", "locales",
+            "docs", "feature-matrix", "windows", "macos",
+            "linux-arm", "windows-arm"):
+    if leg not in gate_block:
+        fail(f"ci.yml: gate job does not need the {leg} leg")
 
 # --- 2. wiring ---------------------------------------------------
 
-for job, script in (("fences", "scripts/check-modules.sh"),
-                    ("linux", "scripts/ci/gate.sh"),
+for job, script in (("fences", "scripts/check-change.sh"),
+                    ("locales", "scripts/check-locales.sh"),
+                    ("docs", "scripts/check-docs.sh"),
+                    ("docs", "scripts/check-ci-parity.sh"),
                     ("feature-matrix", "scripts/ci/feature-matrix.sh"),
                     ("linux-arm", "scripts/ci/linux-deps.sh"),
                     ("linux-arm", "scripts/ci/gate.sh")):
@@ -190,8 +197,7 @@ for job, script in (("fences", "scripts/check-modules.sh"),
     if script not in block:
         fail(f"ci.yml: job {job} does not call {script}")
 
-linux_block = job_block(ci, "linux")
-for job in ("linux", "feature-matrix", "linux-arm"):
+for job in ("feature-matrix", "linux-arm"):
     block = job_block(ci, job)
     for line in block.splitlines():
         stripped = line.strip()
@@ -210,8 +216,6 @@ if "scripts/ci/linux-deps.sh --release" not in build:
     fail("build.yml: Linux job does not call linux-deps.sh --release")
 if "scripts/ci/package-linux.sh" not in build:
     fail("build.yml: Linux job does not call package-linux.sh")
-if "scripts/ci/linux-deps.sh" not in nightly:
-    fail("nightly.yml: Linux dependency step does not call linux-deps.sh")
 
 # --- 3. script contents ------------------------------------------
 
@@ -221,7 +225,7 @@ for cmd in ("cargo fmt --all -- --check",
             "cargo test --workspace",
             "cargo build --release -p app"):
     if cmd not in gate:
-        fail(f"gate.sh: missing the ci.yml linux command: {cmd}")
+        fail(f"gate.sh: missing the ci.yml leg command: {cmd}")
 
 fm = read("scripts/ci/feature-matrix.sh")
 for cmd in ("cargo check -p backend\n",
@@ -355,7 +359,7 @@ contributing = read("CONTRIBUTING.md")
 section4 = contributing.split("## 4. The checks", 1)[-1].split("## 5.", 1)[0]
 for needle in ("scripts/ci/gate.sh", "scripts/ci/feature-matrix.sh",
                "scripts/check-modules.sh", "scripts/check-ci-parity.sh",
-               ".github/workflows/pr-gate.yml", "docs/CI-PARITY.md"):
+               ".github/workflows/ci.yml", "docs/CI-PARITY.md"):
     if needle not in section4:
         fail(f"CONTRIBUTING.md section 4 does not name {needle}")
 if not (ROOT / "docs" / "CI-PARITY.md").is_file():
@@ -363,13 +367,8 @@ if not (ROOT / "docs" / "CI-PARITY.md").is_file():
 
 # --- intentional gaps (warnings) ----------------------------------
 
-warn("ci.yml windows and macos jobs: clippy is informational "
-     "(continue-on-error) until a control run proves those trees "
-     "warning-clean; tests and release builds stay strict")
-warn("ci.yml linux-arm and windows-arm jobs: no fmt or clippy "
-     "leg; the x86_64 linux job owns those legs")
-warn("fences --ratchet stays a local and pre-push gate: a manual "
-     "workflow_dispatch run has no per-change base ref")
+warn("ci.yml linux-arm and windows-arm jobs: no fmt, check, or "
+     "clippy leg; the x86_64 fmt, check, and clippy jobs own those legs")
 warn("scripts/ci/package-windows.ps1 mirrors build.yml but is "
      "not called by it yet (no Windows runner to prove the move)")
 warn("build.yml macOS signing and notarizing steps stay inline: "
@@ -390,4 +389,4 @@ if failures:
     print(f"ci parity: {len(failures)} failure(s)")
     sys.exit(1)
 print("ci parity: ok (local gate and CI run the same commands; "
-      "triggers unchanged; release shape matches)")
+      "trunk triggers hold; release shape matches)")

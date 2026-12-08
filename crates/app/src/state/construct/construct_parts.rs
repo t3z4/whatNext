@@ -135,6 +135,10 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
             export_open: false,
             include_bodies: false,
             reveal_bodies: false,
+            dev_protocol: args.dev_protocol,
+            pending_state_dump: args.state_dump.clone().map(std::path::PathBuf::from),
+            pending_bundle: args.diagnostic_bundle,
+            last_dev_request: None,
         },
     }
 }

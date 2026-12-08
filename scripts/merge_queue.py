@@ -577,7 +577,7 @@ def ledger_row(manifest, lane):
     return (f"| {fix} | {lane['lane_id']} ({lane['branch']}, "
             f"main {manifest['main_sha'][:12]}, "
             f"batch {manifest['batch_id']}) | "
-            f"IN NIGHTLY (landed on main "
+            f"IN MAIN (landed on main "
             f"{manifest['main_sha'][:12]}{target}; "
             f"not yet released) |")
 
