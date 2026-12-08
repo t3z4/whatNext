@@ -839,7 +839,6 @@ pub(super) fn server_chat_deleted_removes_the_chat_everywhere() {
 
     tx.send(BackendEvent::ChatDeleted {
         chat_jid: CHAT_JID.to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -934,7 +933,6 @@ pub(super) fn server_chat_cleared_empties_messages_but_keeps_the_chat() {
         chat_jid: CHAT_JID.to_owned(),
         delete_starred: false,
         last_message_timestamp: Some(BASE_TS + 60),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -969,7 +967,6 @@ pub(super) fn server_chat_cleared_empties_messages_but_keeps_the_chat() {
         chat_jid: CHAT_JID.to_owned(),
         delete_starred: true,
         last_message_timestamp: None,
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -1057,7 +1054,6 @@ pub(super) fn server_chat_cleared_removes_unmirrored_rows_media_files() {
         chat_jid: CHAT_JID.to_owned(),
         delete_starred: false,
         last_message_timestamp: None,
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -1071,7 +1067,6 @@ pub(super) fn server_chat_cleared_removes_unmirrored_rows_media_files() {
         chat_jid: CHAT_JID.to_owned(),
         delete_starred: true,
         last_message_timestamp: None,
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -1119,7 +1114,6 @@ pub(super) fn server_message_deleted_for_me_removes_exactly_that_message() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "m2".to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -1141,7 +1135,6 @@ pub(super) fn server_message_deleted_for_me_removes_exactly_that_message() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "m3".to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -1158,7 +1151,6 @@ pub(super) fn server_message_deleted_for_me_removes_exactly_that_message() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "nope".to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);

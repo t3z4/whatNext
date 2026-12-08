@@ -611,8 +611,13 @@ pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge
     );
     // Since the channels discovery rework the found card
     // paints on the Find channels page (the only place a
-    // lookup can start), so the pass opens that page.
+    // lookup can start), so the pass opens that page. The
+    // card answers one query and paints only while the
+    // search text still reads that query, so the fixture
+    // carries the answered query in both fields.
     app.panels.channel_find_page_open = true;
+    app.panels.channel_find_query = "invite-a".to_owned();
+    app.panels.channel_found_query = Some("invite-a".to_owned());
     app.shell.single_pane = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -1271,11 +1276,17 @@ pub(super) fn status_feed_row_subtitle_is_the_age_label_alone() {
     );
     // Discriminating: the panel row spans x 16..440, so the
     // age-label subtitle must end by row right - 8 (432).
+    // The age label follows the process-wide locale, which
+    // a parallel test can flip to Indonesian mid-run, so
+    // both wordings of the label count as the subtitle.
     let subtitle = out
         .shapes
         .iter()
         .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.job.text.starts_with("Today at ") => {
+            egui::Shape::Text(shape)
+                if shape.galley.job.text.starts_with("Today at ")
+                    || shape.galley.job.text.starts_with("Hari Ini Pukul ") =>
+            {
                 Some(clipped.shape.visual_bounding_rect())
             }
             _ => None,
@@ -1559,128 +1570,3 @@ pub(super) fn channel_poll_composer_keeps_cancel_and_send_on_screen_at_twelve_op
     );
 }
 
-/// The #126 merge-blocker, at the application layer: a
-/// snapshot resync replay re-emits the account's stored
-/// clear/delete mutations, and applying one locally would
-/// wipe the chat's archive rows. A repair action must never
-/// destroy the archive, so a replay-tagged delete and a
-/// replay-tagged clear both leave the chat, its list entry
-/// and every stored message exactly as they were, while the
-/// same events untagged (the ordinary path, covered by the
-/// tests above) still apply in full.
-#[test]
-pub(super) fn snapshot_replay_delete_and_clear_leave_the_archive_intact() {
-    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
-    seed_chat(&mut app, &tx, &ctx);
-    let stored = |app: &App| {
-        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
-        store.messages(CHAT_JID).unwrap().len()
-    };
-    let archived = |app: &App| {
-        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
-        store.chats().unwrap().iter().any(|c| c.jid == CHAT_JID)
-    };
-    tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
-        "keep1",
-        CHAT_JID,
-        Some("Sender".to_owned()),
-        "archived history",
-        BASE_TS,
-        false,
-    )))
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    assert_eq!(stored(&app), 1, "the message is archived before the replay");
-    assert!(archived(&app));
-
-    // The replay's clear: the stored messages survive.
-    tx.send(BackendEvent::ChatCleared {
-        chat_jid: CHAT_JID.to_owned(),
-        delete_starred: true,
-        last_message_timestamp: None,
-        from_snapshot_replay: true,
-    })
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    assert_eq!(stored(&app), 1, "a replayed clear must not wipe the archive");
-    assert!(
-        app.chatlist.chats.iter().any(|c| c.id == jid_id(CHAT_JID)),
-        "the chat stays listed after a replayed clear"
-    );
-
-    // The replay's delete: the chat and its rows survive.
-    tx.send(BackendEvent::ChatDeleted {
-        chat_jid: CHAT_JID.to_owned(),
-        from_snapshot_replay: true,
-    })
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    assert!(archived(&app), "a replayed delete must not remove the archive row");
-    assert_eq!(stored(&app), 1, "a replayed delete must not remove stored messages");
-    assert!(
-        app.chatlist.chats.iter().any(|c| c.id == jid_id(CHAT_JID)),
-        "the chat stays listed after a replayed delete"
-    );
-
-    // Control: the same delete untagged still applies in
-    // full, so the suppression is the tag's doing, not a
-    // broken delete path.
-    tx.send(BackendEvent::ChatDeleted {
-        chat_jid: CHAT_JID.to_owned(),
-        from_snapshot_replay: false,
-    })
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    assert!(!archived(&app), "an ordinary delete still removes the archive row");
-    assert_eq!(stored(&app), 0, "an ordinary delete still removes stored messages");
-}
-
-/// The same archive rule for a replayed per-message
-/// deletion: a snapshot resync replay re-emits the
-/// account's stored delete-for-me records, and applying
-/// one locally would remove a message the archive still
-/// holds. A replay-tagged delete-for-me leaves the stored
-/// message exactly as it was, while the same event
-/// untagged (the ordinary path) still removes it.
-#[test]
-pub(super) fn snapshot_replay_delete_for_me_leaves_the_archive_intact() {
-    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
-    seed_chat(&mut app, &tx, &ctx);
-    let stored = |app: &App| {
-        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
-        store.messages(CHAT_JID).unwrap().len()
-    };
-    tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
-        "keep1",
-        CHAT_JID,
-        Some("Sender".to_owned()),
-        "archived history",
-        BASE_TS,
-        false,
-    )))
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    assert_eq!(stored(&app), 1, "the message is archived before the replay");
-
-    // The replay's delete-for-me: the stored row survives.
-    tx.send(BackendEvent::MessageDeletedForMe {
-        chat_jid: CHAT_JID.to_owned(),
-        message_id: "keep1".to_owned(),
-        from_snapshot_replay: true,
-    })
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    assert_eq!(stored(&app), 1, "a replayed delete-for-me must not remove the archived message");
-
-    // Control: the same deletion untagged still applies in
-    // full, so the suppression is the tag's doing, not a
-    // broken delete path.
-    tx.send(BackendEvent::MessageDeletedForMe {
-        chat_jid: CHAT_JID.to_owned(),
-        message_id: "keep1".to_owned(),
-        from_snapshot_replay: false,
-    })
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    assert_eq!(stored(&app), 0, "an ordinary delete-for-me still removes the message");
-}

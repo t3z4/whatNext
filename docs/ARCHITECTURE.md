@@ -86,6 +86,10 @@ under a bounded budget (three restarts, backoff 100 ms / 400 ms /
 1.6 s; a run that stayed up for a minute resets the budget).
 Exhausting the budget surfaces a persistent error state instead
 of a zombie UI. The app never dies because the backend did.
+The UI frame has its own `catch_unwind` boundary: a painting
+panic degrades that frame with a notice, up to a budget of
+three contained panics per session, after which the crash
+surfaces honestly instead of painting over broken state.
 State files are replaced atomically (sibling temp file, fsync,
 rename), so a crash mid-save never leaves a torn file behind.
 
@@ -295,9 +299,18 @@ their account again on first run.
 
 ## Debug mode
 
-`--debug` (off by default) adds the pinned DEBUG banner, the
-inspector screen, and `tracing` spans to rotating logs under
-`<data dir>/debug/`. Redaction (`core::debug`) runs at the
+`--debug` (off by default) adds `tracing` spans to rotating
+logs under `<data dir>/debug/` in every build. The pinned
+DEBUG banner, the inspector screen (with a live log viewer:
+structured tracing records, filterable by severity and
+module/text) and the live performance overlay (F9 or the
+banner button: frame-time graph against the 16.7 ms budget,
+FPS, p95, resident memory, archive size, backend event
+rate, queued events; unmeasurable values read "n/a")
+compile into debug and test builds only, like the demo
+portrait fixtures and the profiling harness: the release
+binary carries none of that development surface. Redaction
+(`core::debug`) runs at the
 trace choke point and again at bundle export; gate decisions
 are provably identical with debug on or off.
 
