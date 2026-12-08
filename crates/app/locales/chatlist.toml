@@ -5,10 +5,6 @@
 
 # ---- chat list ----
 "chats.search_hint" = "Search or start new chat"
-"chats.syncing" = "Syncing chats..."
-"chats.syncing_history" = "Downloading history... {percent}%"
-"chats.sync_complete" = "Sync complete {percent}%"
-"chats.connection_lost" = "Connection lost. Reconnecting..."
 "chats.connection_stopped" = "Connection stopped."
 "chats.account_banned" = "This account is temporarily banned."
 "chats.new_group" = "New group"

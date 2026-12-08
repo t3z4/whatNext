@@ -5,10 +5,6 @@
 
 # ---- chat list ----
 "chats.search_hint" = "Cari atau mulai obrolan baru"
-"chats.syncing" = "Menyinkronkan chat..."
-"chats.syncing_history" = "Mengunduh riwayat... {percent}%"
-"chats.sync_complete" = "Sinkronisasi selesai {percent}%"
-"chats.connection_lost" = "Koneksi terputus. Menyambungkan lagi..."
 "chats.connection_stopped" = "Koneksi berhenti."
 "chats.account_banned" = "Akun ini diblokir sementara."
 "chats.new_group" = "Grup baru"
