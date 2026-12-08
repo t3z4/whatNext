@@ -42,7 +42,6 @@ mod group_permissions;
 mod groups;
 mod messages;
 mod png;
-mod resync;
 mod poll_quiz;
 mod profile;
 mod status;

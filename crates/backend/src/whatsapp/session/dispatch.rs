@@ -41,15 +41,6 @@ pub(super) async fn try_handle_core(
             )
             .await;
         }
-        BackendCommand::ResyncAppState => {
-            super::super::app_state_resync::dispatch_resync(
-                &ctx.client,
-                &ctx.events,
-                &ctx.app_state_resyncing,
-                &ctx.events_translated,
-                &ctx.events_in_flight,
-            );
-        }
         BackendCommand::SendText { .. }
         | BackendCommand::SendMedia { .. }
         | BackendCommand::SendLocation { .. }

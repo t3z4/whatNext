@@ -43,7 +43,6 @@ fn read_self_receipt_keeps_its_kind_across_the_boundary() {
         &sink,
         &[],
         &mut super::IdentityBook::default(),
-        false,
     );
     assert!(matches!(rx.try_recv(), Ok(BackendEvent::Receipt { kind: ReceiptKind::ReadSelf, .. })));
 }
@@ -55,11 +54,10 @@ fn read_self_receipt_keeps_its_kind_across_the_boundary() {
 fn partner_read_receipt_stays_a_plain_read() {
     let (sink, rx) = sink();
     translate_event(
-        &receipt(ReceiptType::Read, false),
+        &receipt(ReceiptType::Read),
         &sink,
         &[],
         &mut super::IdentityBook::default(),
-        false,
     );
     assert!(matches!(rx.try_recv(), Ok(BackendEvent::Receipt { kind: ReceiptKind::Read, .. })));
 }
@@ -73,7 +71,6 @@ fn played_self_receipt_keeps_its_kind_across_the_boundary() {
         &sink,
         &[],
         &mut super::IdentityBook::default(),
-        false,
     );
     assert!(matches!(
         rx.try_recv(),

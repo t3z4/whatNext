@@ -18,7 +18,6 @@ use crate::{Backend, BackendCommand, BackendConfig, EventSink};
 
 use session::run_async;
 
-mod app_state_resync;
 mod bots;
 mod business;
 mod calls;
