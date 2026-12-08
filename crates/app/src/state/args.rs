@@ -81,6 +81,11 @@ pub(crate) struct Args {
     /// QA hook (--gallery media|links|docs): open the profile
     /// dock on a gallery section (screenshots).
     pub(crate) gallery: Option<String>,
+    /// QA hook (--gallery-item-menu): open the profile
+    /// dock gallery on Media with the first item's context
+    /// menu staged open (screenshots; demo/fake only,
+    /// implies --gallery media).
+    pub(crate) gallery_item_menu: bool,
     /// QA hook (--disappearing): open the profile dock on the
     /// disappearing-messages panel (screenshots).
     pub(crate) disappearing: bool,
@@ -231,6 +236,11 @@ pub(crate) struct Args {
     /// QA hook (--event-builder): open the event builder over
     /// the selected chat with a seeded draft (screenshots).
     pub(crate) event_builder: bool,
+    /// QA hook (--event-calendar): open the event builder
+    /// with its date calendar grid already open
+    /// (screenshots; demo/fake only, implies
+    /// --event-builder).
+    pub(crate) event_calendar: bool,
     /// QA hook (--location-dialog): open the location dialog
     /// over the selected chat with a seeded draft
     /// (screenshots).
@@ -450,6 +460,15 @@ impl Args {
                 "--call-link-create" => args.call_link_create = true,
                 "--poll-builder" => args.poll_builder = true,
                 "--event-builder" => args.event_builder = true,
+                "--event-calendar" => {
+                    args.event_calendar = true;
+                    args.event_builder = true;
+                }
+                "--gallery-item-menu" => {
+                    args.gallery_item_menu = true;
+                    args.gallery = Some("media".to_owned());
+                    args.profile = true;
+                }
                 "--location-dialog" => args.location_dialog = true,
                 "--forward-picker" => args.forward_picker = true,
                 "--attach-menu" => args.attach_menu = true,

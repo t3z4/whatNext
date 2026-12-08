@@ -296,6 +296,30 @@ pub(crate) fn media_section(
         });
         ui.add_space(gap);
     }
+    if ui.data(|d| d.get_temp::<bool>(egui::Id::unique("qa_gallery_item_menu"))).unwrap_or(false) {
+        // QA hook (--gallery-item-menu): stage the first
+        // (newest) item's context menu open under the
+        // grid's first cell, so the rig can capture the
+        // surface a right-click opens (the rig cannot
+        // right-click). The body is the item menu's own,
+        // drawn through the same helper the context menu
+        // uses, so the rows and their gating are the real
+        // ones; picks land in actions like a real pick.
+        // Demo/fake only: the flag is never set live.
+        if let Some(msg) = items.last() {
+            let screen = ui.ctx().content_rect();
+            let x = (screen.right() - 228.0).max(screen.left() + 8.0);
+            egui::Area::new(egui::Id::unique("qa_gallery_item_menu"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(Pos2::new(x, 196.0))
+                .show(ui.ctx(), |ui| {
+                    crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL).show(ui, |ui| {
+                        ui.set_width(220.0);
+                        item_context_menu(ui, msg, in_channel, actions);
+                    });
+                });
+        }
+    }
 }
 
 /// One media grid cell: paints the message's tile and records

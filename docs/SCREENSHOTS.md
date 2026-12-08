@@ -91,7 +91,7 @@ Known limits, stated plainly:
 Args parser accepts (`crates/app/src/state/args.rs`), grouped as mode
 flags, surface flags, and treatment-sweep modifiers, and one
 `[[scenario]]` entry per named capture, grouped by surface: chatlist,
-parser accepts 105 flags and the catalog carries 149 scenarios.
+parser accepts 108 flags and the catalog carries 152 scenarios.
 
 The catalog cannot drift silently:
 
@@ -159,6 +159,17 @@ it adds no QA hooks to the app.
   The business pair is the before/after proof, since that fixture
   exists on both sides; the unsaved fixture exists only on the fixed
   side, so its capture is a candidate-only check.
+- `gallery-item-menu` stages the first gallery item's
+  context menu open over the Media grid (`--gallery-item-menu`,
+  RIF-202) and `event-calendar` opens the event builder with
+  its date calendar grid already open (`--event-calendar`,
+  RIF-210). Neither surface is reachable by the rig without a
+  hook (a right-click on a gallery cell, a click on the date
+  toggle), so both hooks stage exactly the state the real
+  click produces: the gallery menu draws the item menu's own
+  body through its shared helper, and the calendar hook seeds
+  the shown-month temp state the toggle writes. Both are
+  inert in live mode; they only stage in demo or fake mode.
 - `treatment-sweep` exercises the candidate-capture treatment hooks
   (`--emboss`, `--ladder`, `--warmth`, `--saturation`, `--contrast`)
   in one run. Since wave 0.6.0 (RIF-227) the shipped treatment is
