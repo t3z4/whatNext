@@ -161,6 +161,9 @@ impl App {
         let label = crate::i18n::t("nav.account");
         if rail_button(ui, crate::icons::Icon::SwapHoriz, &label, false, 0, false, t) {
             self.toggle_account_menu(ui.ctx());
+        }
+    }
+
     /// The bug center entry in the rail's lower set, directly
     /// above the profile avatar: a click opens the collected
     /// error log in the left panel. The dot is an unviewed
