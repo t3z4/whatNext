@@ -4,7 +4,7 @@
 //! of the chat backdrop (a document as its card, a photo or
 //! video as its image at stage size), the staged set rides
 //! as a thumbnail strip with an add tile, an editable photo
-//! carries the editor entry, and the caption pill, the
+//! carries the HD toggle and the editor entry, and the caption pill, the
 //! view-once toggle for a single photo or video and the
 //! round accent send button close the bottom. Closing the
 //! screen (the X, or Escape) unstages everything; sending
@@ -164,6 +164,7 @@ impl App {
                 let (scrim, _) = ui.allocate_exact_size(panel.size(), Sense::click());
                 ui.painter().rect_filled(scrim, CornerRadius::ZERO, rgb(t.bg_chat));
                 close = self.draw_doc_close(ui, panel, t);
+                self.draw_stage_hd(ui, panel, t);
                 edit = self.draw_stage_edit(ui, panel, t);
                 if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                     close = true;
@@ -256,6 +257,47 @@ impl App {
             rgb(t.bg_chat),
         );
         resp.clicked()
+    }
+
+    /// The HD toggle at the screen's top right, left of the
+    /// editor entry, shown only for an editable photo
+    /// (RIF-196): off is native standard quality, on sends
+    /// the original bytes. The pill states the choice the
+    /// send will honour.
+    fn draw_stage_hd(&mut self, ui: &mut egui::Ui, panel: egui::Rect, t: Tokens) {
+        let index = self.conversation.composer.doc_preview.unwrap_or(0);
+        let Some(item) = self.conversation.composer.staged.get(index) else {
+            return;
+        };
+        if !crate::attach::staged_photo_editable(item) {
+            return;
+        }
+        let on = item.hd;
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(panel.right() - 108.0, panel.top() + 16.0),
+            Vec2::new(48.0, 32.0),
+        );
+        let resp = ui
+            .interact(rect, egui::Id::unique("stage_hd"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::i18n::t("editor.hd_hint"));
+        if on {
+            ui.painter().rect_filled(rect, CornerRadius::same(16), rgb(t.accent));
+        } else if resp.hovered() {
+            ui.painter().rect_filled(rect, CornerRadius::same(16), rgb(t.bg_panel_alt));
+        }
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            crate::i18n::t("editor.hd"),
+            crate::theme::semibold(13.0),
+            if on { rgb(t.on_accent()) } else { rgb(t.text_secondary) },
+        );
+        if resp.clicked() {
+            if let Some(item) = self.conversation.composer.staged.get_mut(index) {
+                item.hd = !on;
+            }
+        }
     }
 
     /// The stage: the selected file, centered between the
@@ -568,6 +610,7 @@ mod tests {
             path: std::path::PathBuf::from(name),
             mime: String::new(),
             view_once: false,
+            hd: false,
             thumb: None,
         }
     }

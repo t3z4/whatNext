@@ -29,9 +29,9 @@
 //!
 //! The native panel's media rows and Default chat theme
 //! row carry their real backing (RIF-198): upload quality
-//! recompresses still photos on send (1600 px Standard,
-//! 4096 px HD; GIFs, videos and documents keep their
-//! bytes), the auto-download row gates the on-view media
+//! sets the photo send default (Standard runs the
+//! native 1600 px transform, HD sends verbatim; GIFs,
+//! videos and documents keep their bytes), the auto-download row gates the on-view media
 //! fetch (photos and video posters/bytes; voice notes and
 //! documents still fetch on the user's tap, as native),
 //! and the default chat theme tints the conversation

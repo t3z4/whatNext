@@ -12,7 +12,7 @@
 use crate::empty_states::composed as empty;
 use crate::icons::Icon;
 use crate::state::{App, LabelPickerTarget, Screen};
-use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_3};
+use crate::theme::{rgb, SP_1, SP_2, SP_2_5};
 use core::theme::Tokens;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
@@ -47,8 +47,14 @@ fn draw_label_row(
     count: usize,
 ) -> Option<LabelRowAction> {
     let mut action = None;
-    let (rect, resp) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::hover());
+    // The shared list-row anatomy (ROW_H with the title and
+    // snippet lines at their shared offsets), not a bespoke
+    // 52 pt row: every other two-line left-panel row stands
+    // on this geometry.
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), crate::widgets::ROW_H),
+        Sense::hover(),
+    );
     // The shared opaque step wash (this
     // row's color-dot geometry is its own;
     // its state wash is not).
@@ -61,9 +67,13 @@ fn draw_label_row(
         false,
     );
     let color = crate::live::label_color(label.color);
-    ui.painter().circle_filled(Pos2::new(rect.left() + 14.0, rect.center().y), 7.0, rgb(color));
+    ui.painter().circle_filled(
+        Pos2::new(rect.left() + crate::widgets::AVATAR_CX, rect.center().y),
+        7.0,
+        rgb(color),
+    );
     ui.painter().text(
-        Pos2::new(rect.left() + 32.0, rect.center().y - 9.0),
+        Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::TITLE_DY),
         egui::Align2::LEFT_CENTER,
         &label.name,
         crate::theme::medium(15.0),
@@ -72,7 +82,7 @@ fn draw_label_row(
 
     let count_text = if count == 1 { "1 chat".to_owned() } else { format!("{count} chats") };
     ui.painter().text(
-        Pos2::new(rect.left() + 32.0, rect.center().y + 10.0),
+        Pos2::new(rect.left() + crate::widgets::TEXT_X, rect.top() + crate::widgets::SNIPPET_DY),
         egui::Align2::LEFT_CENTER,
         count_text,
         FontId::proportional(12.0),
@@ -196,10 +206,13 @@ impl App {
         tags
     }
 
-    /// The Labels panel: header, the editor when open, and
-    /// one row per label (color dot, name, tagged-chat count,
-    /// kebab with Edit and Delete). A row click filters the
-    /// chat list by that label.
+    /// The Labels panel: header and one row per label (color
+    /// dot, name, tagged-chat count, kebab with Edit and
+    /// Delete). A row click filters the chat list by that
+    /// label, the native tap-a-label-to-filter door. The
+    /// editor is its own page drilled into this panel (the
+    /// WAWeb label-edit drawer), never an inline card above
+    /// the rows.
     pub(crate) fn draw_labels_panel(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let mut back = false;
@@ -236,7 +249,16 @@ impl App {
                 // label door, duplicating the plus beside it (A1-12). The
                 // back chevron stays: Labels is a sub-page off the chat
                 // list (in portrait a full-screen page with no bottom
-                // bar), so its return door is real.
+                // bar), so its return door is real. With the editor open
+                // the panel is the editor page: its title is New/Edit
+                // label, back closes the editor, and there is no plus.
+                let editor_open = self.panels.business.label_editor.is_some();
+                let editor_title =
+                    if self.panels.business.label_editor.as_ref().is_some_and(|f| f.id.is_some()) {
+                        "labels.edit"
+                    } else {
+                        "labels.new"
+                    };
                 ui.horizontal(|ui| {
                     if crate::widgets::icon_button(
                         ui,
@@ -250,38 +272,39 @@ impl App {
                     {
                         back = true;
                     }
-                    crate::widgets::panel_title(ui, t, &crate::i18n::t("labels.title"));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::widgets::outline_plus_circle(
-                            ui,
-                            t,
-                            "labels_header_plus",
-                            &crate::i18n::t("labels.new"),
-                        ) {
-                            new_label = true;
-                        }
-                    });
+                    let title_key = if editor_open { editor_title } else { "labels.title" };
+                    crate::widgets::panel_title(ui, t, &crate::i18n::t(title_key));
+                    if !editor_open {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if crate::widgets::outline_plus_circle(
+                                ui,
+                                t,
+                                "labels_header_plus",
+                                &crate::i18n::t("labels.new"),
+                            ) {
+                                new_label = true;
+                            }
+                        });
+                    }
                 });
                 ui.add_space(SP_2_5);
-                if labels.is_empty() && self.panels.business.label_editor.is_none() {
+                if editor_open {
+                    crate::widgets::show_scroll_area_at_panel_edge(
+                        ui,
+                        "label_editor_page",
+                        egui::ScrollArea::vertical().auto_shrink([false, false]),
+                        |ui| {
+                            self.draw_label_editor(ui, t);
+                        },
+                    );
+                } else if labels.is_empty() {
                     empty(ui, t, Icon::Label, "labels.empty", "labels.empty_caption");
-                }
-                if !labels.is_empty() || self.panels.business.label_editor.is_some() {
+                } else {
                     crate::widgets::show_scroll_area_at_panel_edge(
                         ui,
                         "labels_list",
                         egui::ScrollArea::vertical().auto_shrink([false, false]),
                         |ui| {
-                            // The editor leads the scroll content, not the panel flow
-                            // above the area: laid out above the area, its controls
-                            // below the name field took clicks one row higher than
-                            // their paint (measured at 26 px), while rows inside the
-                            // area hit exactly. Inside the area the editor shares
-                            // the rows' layout pass.
-                            if self.panels.business.label_editor.is_some() {
-                                self.draw_label_editor(ui, t);
-                                ui.add_space(SP_3);
-                            }
                             for label in &labels {
                                 let count = counts.get(&label.id).copied().unwrap_or(0);
                                 match draw_label_row(ui, t, label, count) {
@@ -299,7 +322,12 @@ impl App {
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         if back {
-            self.shell.screen = Screen::Chats;
+            if self.panels.business.label_editor.is_some() {
+                self.panels.business.label_editor = None;
+                self.panels.business.label_editor_error = None;
+            } else {
+                self.shell.screen = Screen::Chats;
+            }
         }
         if new_label {
             self.panels.business.label_editor =
@@ -330,89 +358,69 @@ impl App {
     /// swatches, the inline failure, and Save/Cancel. One
     /// primary action (Save), per the design standard.
     fn draw_label_editor(&mut self, ui: &mut egui::Ui, t: Tokens) {
+        // The editor page body: no card frame and no repeated
+        // title, the panel header above carries New/Edit label
+        // and the back door. The twenty swatches are the
+        // native palette itself (WAWeb `WAWebLabelColorPanel`),
+        // not a house palette.
         let mut save = false;
         let mut cancel = false;
-        egui::Frame::new()
-            .fill(rgb(t.bg_panel_alt))
-            .corner_radius(CornerRadius::same(12))
-            .inner_margin(Margin::symmetric(12, 10))
-            .show(ui, |ui| {
-                let title =
-                    if self.panels.business.label_editor.as_ref().is_some_and(|f| f.id.is_some()) {
-                        crate::i18n::t("labels.edit")
-                    } else {
-                        crate::i18n::t("labels.new")
-                    };
-                ui.label(
-                    RichText::new(title)
-                        .font(crate::theme::medium(15.0))
-                        .color(rgb(t.text_primary)),
-                );
-                ui.add_space(SP_2);
-                if let Some(form) = &mut self.panels.business.label_editor {
-                    // The field takes the frame's inner width
-                    // as its total: the
-                    // frame's margins are already outside
-                    // available_width, so subtracting them
-                    // again underfilled the field by 24.
-                    crate::widgets::text_field(
-                        ui,
-                        t,
-                        &mut form.name,
-                        &crate::i18n::t("labels.name"),
-                        ui.available_width(),
-                    );
-                    // Native caps the name at 100 characters
-                    // (WAWeb `LABEL_NAME_MAX_LENGTH`, the
-                    // editor field's maxLength).
-                    if form.name.chars().count() > 100 {
-                        form.name = form.name.chars().take(100).collect();
-                    }
-                }
-                ui.add_space(SP_2);
-                ui.label(
-                    RichText::new(crate::i18n::t("labels.color"))
-                        .size(12.0)
-                        .color(rgb(t.text_secondary)),
-                );
-                ui.add_space(SP_1);
-                let current = self.panels.business.label_editor.as_ref().map(|f| f.color);
-                if let (Some(index), Some(form)) =
-                    (draw_label_color_grid(ui, current), &mut self.panels.business.label_editor)
-                {
-                    form.color = index;
-                }
-                if let Some(error) = self.panels.business.label_editor_error.clone() {
-                    ui.add_space(SP_1);
-                    ui.label(RichText::new(&error).size(12.0).color(rgb(t.danger)));
-                    if self.panels.business.label_editor_error_reportable {
-                        self.draw_error_actions(ui, &error, None, "labels: label editor");
-                    }
-                }
-                ui.add_space(SP_2);
-                ui.horizontal(|ui| {
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("common.save"),
-                        crate::widgets::Btn::Primary,
-                    )
-                    .clicked()
-                    {
-                        save = true;
-                    }
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("common.cancel"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        cancel = true;
-                    }
-                });
-            });
+        if let Some(form) = &mut self.panels.business.label_editor {
+            crate::widgets::text_field(
+                ui,
+                t,
+                &mut form.name,
+                &crate::i18n::t("labels.name"),
+                ui.available_width(),
+            );
+            // Native caps the name at 100 characters
+            // (WAWeb `LABEL_NAME_MAX_LENGTH`, the
+            // editor field's maxLength).
+            if form.name.chars().count() > 100 {
+                form.name = form.name.chars().take(100).collect();
+            }
+        }
+        ui.add_space(SP_2);
+        ui.label(
+            RichText::new(crate::i18n::t("labels.color")).size(12.0).color(rgb(t.text_secondary)),
+        );
+        ui.add_space(SP_1);
+        let current = self.panels.business.label_editor.as_ref().map(|f| f.color);
+        if let (Some(index), Some(form)) =
+            (draw_label_color_grid(ui, current), &mut self.panels.business.label_editor)
+        {
+            form.color = index;
+        }
+        if let Some(error) = self.panels.business.label_editor_error.clone() {
+            ui.add_space(SP_1);
+            ui.label(RichText::new(&error).size(12.0).color(rgb(t.danger)));
+            if self.panels.business.label_editor_error_reportable {
+                self.draw_error_actions(ui, &error, None, "labels: label editor");
+            }
+        }
+        ui.add_space(SP_2);
+        ui.horizontal(|ui| {
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("common.save"),
+                crate::widgets::Btn::Primary,
+            )
+            .clicked()
+            {
+                save = true;
+            }
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("common.cancel"),
+                crate::widgets::Btn::Secondary,
+            )
+            .clicked()
+            {
+                cancel = true;
+            }
+        });
         if save {
             self.submit_label_editor();
         }

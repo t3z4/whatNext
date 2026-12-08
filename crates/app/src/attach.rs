@@ -6,10 +6,13 @@
 
 use super::*;
 use core::model::{Message, MessageKind};
-use state::{now_unix, CameraCapture, Notice, StagedKind, StagedMedia, StagedSendState};
+use state::{
+    now_unix, CameraCapture, Notice, StagedKind, StagedMedia, StagedReadResult, StagedSendState,
+};
 use std::io::Read as _;
 
 mod editor;
+mod overlay;
 
 pub(crate) use editor::staged_photo_editable;
 
@@ -143,6 +146,35 @@ fn sweep_stale_pasted_images_in(data_dir: &std::path::Path) {
 /// position.
 pub(crate) struct StagedReadJob {
     path: std::path::PathBuf,
+    /// Apply the native standard-quality photo transform
+    /// (RIF-196): a photo sent without the HD toggle is
+    /// capped at a 1600 px long side and re-encoded as JPEG
+    /// on the worker, like native standard quality. HD
+    /// photos, GIFs, videos and documents read verbatim.
+    standard_photo: bool,
+}
+
+/// The native standard-quality cap: the long side a photo
+/// sent without HD is downscaled to (measured native
+/// behaviour; HD preserves the original).
+pub(crate) const STANDARD_PHOTO_MAX_SIDE: u32 = 1600;
+
+/// Transforms photo bytes to native standard quality: decode,
+/// cap the long side at [`STANDARD_PHOTO_MAX_SIDE`], encode
+/// JPEG at quality 80. `None` when the bytes do not decode
+/// or encode, so the caller sends the original verbatim
+/// rather than dropping the photo.
+fn standard_photo_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
+    let image = image::load_from_memory(bytes).ok()?;
+    let image = if image.width().max(image.height()) > STANDARD_PHOTO_MAX_SIDE {
+        image.thumbnail(STANDARD_PHOTO_MAX_SIDE, STANDARD_PHOTO_MAX_SIDE)
+    } else {
+        image
+    };
+    let mut out: Vec<u8> = Vec::new();
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80);
+    encoder.encode_image(&image).ok()?;
+    Some(out)
 }
 
 /// Reads one staged file for sending, on the worker thread.
@@ -152,7 +184,7 @@ pub(crate) struct StagedReadJob {
 /// cannot exceed the cap. The error is the user-facing reason
 /// (without the file name, which the matching send descriptor
 /// carries).
-fn read_staged_file(job: &StagedReadJob) -> Result<Vec<u8>, String> {
+fn read_staged_file(job: &StagedReadJob) -> StagedReadResult {
     let meta = std::fs::metadata(&job.path).map_err(|e| format!("could not be read: {e}"))?;
     if !meta.is_file() {
         return Err("not a file".to_owned());
@@ -168,17 +200,19 @@ fn read_staged_file(job: &StagedReadJob) -> Result<Vec<u8>, String> {
     if let Some(problem) = staged_size_problem(bytes.len() as u64) {
         return Err(problem);
     }
-    Ok(bytes)
+    if job.standard_photo {
+        if let Some(transformed) = standard_photo_bytes(&bytes) {
+            return Ok((transformed, Some("image/jpeg".to_owned())));
+        }
+    }
+    Ok((bytes, None))
 }
 
 /// The staged-send worker body: reads the jobs in order and
 /// streams one result per file, so the UI sends the album in
 /// the order it was staged. Stops early when the receiver is
 /// gone (the app shut down mid-send).
-fn run_staged_reads(
-    jobs: Vec<StagedReadJob>,
-    tx: std::sync::mpsc::Sender<Result<Vec<u8>, String>>,
-) {
+fn run_staged_reads(jobs: Vec<StagedReadJob>, tx: std::sync::mpsc::Sender<StagedReadResult>) {
     for job in &jobs {
         if tx.send(read_staged_file(job)).is_err() {
             return;
@@ -525,147 +559,7 @@ impl App {
             let view_once = single && item.kind != StagedKind::Document && item.view_once;
             let item_caption = if first_caption_used { String::new() } else { caption.clone() };
             first_caption_used = true;
-            jobs.push(StagedReadJob { path: item.path.clone() });
-            pending.push_back(PendingStagedSend {
-                item,
-                chat_id,
-                jid: jid.clone(),
-                caption: item_caption,
-                view_once,
-                ephemeral_secs,
-            });
-        }
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.conversation.staged_send =
-            Some(StagedSendState { rx, pending, sent: 0, failed: Vec::new() });
-        // The reads run on the worker and can take seconds for
-        // a large file; until the first message lands (or the
-        // send completes), the send reads as in flight instead
-        // of as silence. The completion in
-        // poll_staged_send clears or replaces this.
-        self.shell.notice = Some(Notice::busy(crate::i18n::t("attach.sending")));
-        // A failed spawn leaves the receiver disconnected, so
-        // the poll reports every file as unreadable instead of
-        // hanging or dropping the album silently.
-        std::thread::Builder::new()
-            .name("whatNext-staged-send".to_owned())
-            .spawn(move || run_staged_reads(jobs, tx))
-            .ok();
-        *engaged = true;
-    }
-
-    /// Applies staged-send worker results, in staging order:
-    /// each finished read is sent (and echoed, when its chat is
-    /// still open) and each failure is recorded by name. When
-    /// the worker's channel closes the send is over: any file
-    /// that never produced a result counts as failed, and the
-    /// summary notice names every file that did not go out.
-    pub(crate) fn poll_staged_send(&mut self) {
-        if self.conversation.staged_send.is_none() {
-            return;
-        }
-        // Drain the channel first (ending the borrow), then
-        // pair each result with its descriptor in order.
-        let mut results: Vec<Result<Vec<u8>, String>> = Vec::new();
-        let mut disconnected = false;
-        if let Some(send) = &self.conversation.staged_send {
-            loop {
-                match send.rx.try_recv() {
-                    Ok(result) => results.push(result),
-                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        disconnected = true;
-                        break;
-                    }
-                }
-            }
-        }
-        let mut completed: Vec<(PendingStagedSend, Result<Vec<u8>, String>)> = Vec::new();
-        if let Some(send) = &mut self.conversation.staged_send {
-            for result in results {
-                let Some(entry) = send.pending.pop_front() else { break };
-                completed.push((entry, result));
-            }
-        }
-        for (entry, result) in completed {
-            // This file's read is finished (its result is
-            // here), so nothing is in flight for it anymore:
-            // once the send below is done, a pasted temp file
-            // backing it can be deleted. The bytes are what
-            // gets sent, never the file itself.
-            let temp_path = entry.item.path.clone();
-            match result {
-                Ok(bytes) if self.session.live.is_some() => {
-                    if let Some(send) = &mut self.conversation.staged_send {
-                        send.sent += 1;
-                    }
-                    self.send_staged_item(entry, bytes);
-                }
-                Ok(_) => {
-                    // The session ended while the file was
-                    // being read; the send has nowhere to go.
-                    if let Some(send) = &mut self.conversation.staged_send {
-                        send.failed.push((
-                            entry.item.name.clone(),
-                            "the connection closed before it could be sent".to_owned(),
-                        ));
-                    }
-                }
-                Err(reason) => {
-                    if let Some(send) = &mut self.conversation.staged_send {
-                        send.failed.push((entry.item.name.clone(), reason));
-                    }
-                }
-            }
-            discard_pasted_temp(&temp_path);
-        }
-        if disconnected {
-            if let Some(mut send) = self.conversation.staged_send.take() {
-                while let Some(entry) = send.pending.pop_front() {
-                    send.failed.push((entry.item.name.clone(), "could not be read".to_owned()));
-                    // The channel is disconnected, so the
-                    // worker is gone: no read of this file is
-                    // in flight, and its temp file can go.
-                    discard_pasted_temp(&entry.item.path);
-                }
-                if let Some(notice) = staged_send_summary(send.sent, &send.failed) {
-                    self.shell.notice = Some(Notice::error(notice));
-                }
-                // A clean finish has no summary; the Busy
-                // marker from the send's start goes with it.
-                self.clear_busy_notice();
-            }
-        }
-    }
-
-    /// Sends one staged file whose bytes the worker read, and
-    /// echoes it locally when its chat is the open one (the
-    /// backend upsert replaces the echo, as with every live
-    /// send). When another chat is open the message still goes
-    /// to its own chat; only the local echo is skipped, the
-    /// same rule the GIF send follows.
-    fn send_staged_item(&mut self, entry: PendingStagedSend, bytes: Vec<u8>) {
-        let PendingStagedSend { mut item, chat_id, jid, caption, view_once, ephemeral_secs } =
-            entry;
-        // Media upload quality (Settings > Chats,
-        // RIF-198): a still photo recompresses to the
-        // chosen cap before it leaves. GIFs keep their
-        // animation, videos and documents their bytes.
-        let bytes = if item.kind == StagedKind::Photo && item.mime != "image/gif" {
-            match recompress_photo(&bytes, self.settings.media_upload_hd) {
-                Some(encoded) => {
-                    item.mime = "image/jpeg".to_owned();
-                    if let Some((stem, _)) = item.name.rsplit_once('.') {
-                        item.name = format!("{stem}.jpg");
-                    }
-                    encoded
-                }
-                None => bytes,
-            }
-        } else {
-            bytes
-        };
-        let backend_kind = match item.kind {
+            let backend_kind = match item.kind {
             StagedKind::Photo => backend::MediaKind::Photo,
             StagedKind::Video => backend::MediaKind::Video,
             StagedKind::Document => backend::MediaKind::Document,
@@ -931,31 +825,6 @@ impl App {
     }
 }
 
-/// Recompresses one still photo to the media upload
-/// quality cap (Settings > Chats): Standard caps the long
-/// edge at 1600 px, HD at 4096 px, both as JPEG. `None`
-/// keeps the original bytes: an undecodable file, or an
-/// encode that came out larger than a within-cap
-/// original, is never made worse by the setting.
-fn recompress_photo(bytes: &[u8], hd: bool) -> Option<Vec<u8>> {
-    let cap: u32 = if hd { 4096 } else { 1600 };
-    let quality: u8 = if hd { 92 } else { 80 };
-    let img = crate::extras::decode_image_limited(bytes)?;
-    let (w, h) = (img.width(), img.height());
-    let resized = if w.max(h) > cap {
-        img.resize(cap, cap, image::imageops::FilterType::Triangle)
-    } else {
-        img
-    };
-    let mut out = Vec::new();
-    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
-    resized.to_rgb8().write_with_encoder(encoder).ok()?;
-    if w.max(h) <= cap && out.len() >= bytes.len() {
-        return None;
-    }
-    Some(out)
-}
-
 /// Maps "jpeg"/"jpg" to jpeg, everything else passes through, so
 /// the mime matches what the protocol side expects.
 fn ext_png_jpeg(ext: &str) -> &str {
@@ -986,7 +855,7 @@ fn staged_from_path(ctx: &egui::Context, path: &std::path::Path) -> StagedMedia 
         StagedKind::Document => "application/octet-stream".to_owned(),
     };
     let thumb = if kind == StagedKind::Photo { crate::media::load_thumb(ctx, path) } else { None };
-    StagedMedia { kind, name, path: path.to_path_buf(), mime, view_once: false, thumb }
+    StagedMedia { kind, name, path: path.to_path_buf(), mime, view_once: false, hd: false, thumb }
 }
 
 /// The capture size the Camera dialog negotiates: the same
@@ -1110,8 +979,8 @@ fn clamp_u8(v: f32) -> u8 {
 mod tests {
     use super::{
         discard_pasted_temp_in, ext_png_jpeg, pasted_image_path_in, post_camera_frame,
-        post_camera_result, read_staged_file, recompress_photo, run_staged_reads, staged_from_path,
-        staged_photo_editable, staged_send_summary, staged_size_problem,
+        post_camera_result, read_staged_file, run_staged_reads, staged_from_path,
+        staged_photo_editable, staged_send_summary, staged_size_problem, standard_photo_bytes,
         sweep_stale_pasted_images_in, yuyv_to_rgba, StagedReadJob, MAX_SEND_BYTES,
     };
     /// Writes a small temp file for the read tests and returns
@@ -1125,27 +994,7 @@ mod tests {
     }
 
     fn read_job(path: &std::path::Path) -> StagedReadJob {
-        StagedReadJob { path: path.to_path_buf() }
-    }
-
-    #[test]
-    fn upload_quality_caps_the_long_edge() {
-        // A 3200x100 noise PNG: Standard caps at 1600,
-        // HD keeps the size, garbage keeps its bytes.
-        let img = image::RgbImage::from_fn(3200, 100, |x, y| {
-            image::Rgb([(x % 251) as u8, (y % 241) as u8, ((x + y) % 239) as u8])
-        });
-        let mut png = Vec::new();
-        image::DynamicImage::ImageRgb8(img)
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        let standard = recompress_photo(&png, false).expect("standard encodes");
-        let decoded = image::load_from_memory(&standard).unwrap();
-        assert_eq!(decoded.width(), 1600);
-        assert_eq!(decoded.height(), 50);
-        let hd = recompress_photo(&png, true).expect("hd encodes");
-        assert_eq!(image::load_from_memory(&hd).unwrap().width(), 3200);
-        assert!(recompress_photo(b"not an image", false).is_none());
+        StagedReadJob { path: path.to_path_buf(), standard_photo: false }
     }
 
     #[test]
@@ -1210,8 +1059,9 @@ mod tests {
     #[test]
     fn a_small_file_reads_back_verbatim() {
         let path = temp_file("small.bin", b"hello staged world");
-        let bytes = read_staged_file(&read_job(&path)).expect("a small file reads");
+        let (bytes, mime) = read_staged_file(&read_job(&path)).expect("a small file reads");
         assert_eq!(bytes, b"hello staged world");
+        assert_eq!(mime, None, "a verbatim read keeps the staged mime");
         let _ = std::fs::remove_file(&path);
     }
 
@@ -1266,9 +1116,9 @@ mod tests {
         run_staged_reads(jobs, tx);
         let results: Vec<_> = rx.iter().collect();
         assert_eq!(results.len(), 3, "one result per file, none dropped");
-        assert_eq!(results[0].as_ref().map(Vec::as_slice), Ok(&b"one"[..]));
+        assert_eq!(results[0].as_ref().map(|(b, _)| b.as_slice()), Ok(&b"one"[..]));
         assert!(results[1].is_err(), "the vanished file fails in its own slot");
-        assert_eq!(results[2].as_ref().map(Vec::as_slice), Ok(&b"two!"[..]));
+        assert_eq!(results[2].as_ref().map(|(b, _)| b.as_slice()), Ok(&b"two!"[..]));
         let _ = std::fs::remove_file(&first);
         let _ = std::fs::remove_file(&second);
     }
@@ -1460,5 +1310,29 @@ mod tests {
             "the draft is restored for correction"
         );
         assert!(app.shell.notice.is_some(), "the refusal is explained");
+    }
+
+    /// RIF-196: standard quality caps the long side at
+    /// 1600 px and re-encodes as JPEG; a small photo keeps
+    /// its size; undecodable bytes fall back to verbatim.
+    #[test]
+    fn standard_quality_caps_the_long_side_and_reencodes_jpeg() {
+        let big = image::DynamicImage::new_rgb8(3200, 1200);
+        let mut png: Vec<u8> = Vec::new();
+        big.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("fixture encodes");
+        let out = standard_photo_bytes(&png).expect("a decodable photo transforms");
+        let decoded = image::load_from_memory(&out).expect("the transform decodes");
+        assert_eq!((decoded.width(), decoded.height()), (1600, 600));
+        assert_eq!(&out[..2], &[0xFF, 0xD8], "the transform is JPEG");
+        let small = image::DynamicImage::new_rgb8(320, 240);
+        let mut png: Vec<u8> = Vec::new();
+        small
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("fixture encodes");
+        let out = standard_photo_bytes(&png).expect("a small photo transforms");
+        let decoded = image::load_from_memory(&out).expect("the transform decodes");
+        assert_eq!((decoded.width(), decoded.height()), (320, 240), "no upscale, no shrink");
+        assert!(standard_photo_bytes(b"not an image").is_none(), "verbatim fallback");
     }
 }
