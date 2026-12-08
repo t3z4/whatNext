@@ -4,7 +4,8 @@
 //! the label rule tests against the message's own forward
 //! metadata.
 
-use super::{forwarded_label, tail_points, views_label, BUBBLE_RADIUS, TAIL_REACH};
+use super::tail::views_label;
+use super::{forwarded_label, tail_points, BUBBLE_RADIUS, TAIL_REACH};
 use eframe::egui::{Pos2, Rect, Vec2};
 
 #[test]
