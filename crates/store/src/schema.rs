@@ -864,7 +864,7 @@ fn migrate_search_index(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError
             END;
             INSERT INTO messages_fts (messages_fts) VALUES ('rebuild');",
         )?;
-        }
+    }
     Ok(())
 }
 
