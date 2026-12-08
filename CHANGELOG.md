@@ -64,6 +64,27 @@ versioning.
   (play/pause, seek, time) instead of a centre disc with
   the seek bar and clock under the frame
 
+### Fixed
+
+- The emoji and sticker picker tabs sit on top of the pane
+  as native icon tabs instead of text chips along the bottom
+
+### Fixed
+
+- Gallery documents download on click, and every gallery
+  item carries a Download / Show in chat context menu
+
+### Fixed
+
+- The event form steps date and time with picker buttons
+  and uses native switches instead of stock checkboxes
+
+### Fixed
+
+- The Channels empty state carries the native Create and
+  Explore action circles, and the Calls empty state drops
+  its invented disc
+
 ## [0.7.0] - 2026-12-08
 
 ### Added

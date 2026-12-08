@@ -576,9 +576,11 @@ impl App {
 }
 
 /// Renders the event form's fields into an open popup: name,
-/// description, the strict date/time text fields, location,
-/// link, the two toggles, and the validation error when one
-/// is parked on the draft.
+/// description, the date/time fields with steppers (the
+/// native picker anatomy this client can honestly carry:
+/// one tap moves a day or a quarter hour, typing still
+/// works), location, link, the two switches, and the
+/// validation error when one is parked on the draft.
 fn event_form_fields(ui: &mut egui::Ui, t: core::theme::Tokens, draft: &mut EventDraft) {
     let field_w = ui.available_width().max(120.0);
     crate::widgets::text_field(ui, t, &mut draft.name, &crate::i18n::t("event.name"), field_w);
@@ -590,28 +592,60 @@ fn event_form_fields(ui: &mut egui::Ui, t: core::theme::Tokens, draft: &mut Even
         field_w,
     );
     ui.horizontal(|ui| {
+        if ui.button("-").clicked() {
+            if let Some(d) = core::rich::shift_event_date(&draft.date, -1) {
+                draft.date = d;
+            }
+        }
         crate::widgets::text_field(
             ui,
             t,
             &mut draft.date,
             "YYYY-MM-DD",
-            (field_w * 0.55).max(90.0),
+            (field_w * 0.42).max(90.0),
         );
+        if ui.button("+").clicked() {
+            if let Some(d) = core::rich::shift_event_date(&draft.date, 1) {
+                draft.date = d;
+            }
+        }
+        if ui.button("-").clicked() {
+            if let Some(v) = core::rich::shift_event_time(&draft.start_time, -15) {
+                draft.start_time = v;
+            }
+        }
         crate::widgets::text_field(
             ui,
             t,
             &mut draft.start_time,
             &crate::i18n::t("event.start_hint"),
-            (field_w * 0.4).max(70.0),
+            (field_w * 0.28).max(70.0),
         );
+        if ui.button("+").clicked() {
+            if let Some(v) = core::rich::shift_event_time(&draft.start_time, 15) {
+                draft.start_time = v;
+            }
+        }
     });
-    crate::widgets::text_field(
-        ui,
-        t,
-        &mut draft.end_time,
-        &crate::i18n::t("event.end_hint"),
-        field_w,
-    );
+    ui.horizontal(|ui| {
+        if ui.button("-").clicked() {
+            if let Some(v) = core::rich::shift_event_time(&draft.end_time, -15) {
+                draft.end_time = v;
+            }
+        }
+        crate::widgets::text_field(
+            ui,
+            t,
+            &mut draft.end_time,
+            &crate::i18n::t("event.end_hint"),
+            (field_w * 0.8).max(90.0),
+        );
+        if ui.button("+").clicked() {
+            if let Some(v) = core::rich::shift_event_time(&draft.end_time, 15) {
+                draft.end_time = v;
+            }
+        }
+    });
     crate::widgets::text_field(
         ui,
         t,
@@ -620,8 +654,14 @@ fn event_form_fields(ui: &mut egui::Ui, t: core::theme::Tokens, draft: &mut Even
         field_w,
     );
     crate::widgets::text_field(ui, t, &mut draft.link, &crate::i18n::t("event.link"), field_w);
-    ui.checkbox(&mut draft.scheduled_call, crate::i18n::t("event.scheduled_call"));
-    ui.checkbox(&mut draft.extra_guests, crate::i18n::t("event.extra_guests"));
+    ui.horizontal(|ui| {
+        crate::widgets::switch(ui, &mut draft.scheduled_call, t);
+        ui.label(crate::i18n::t("event.scheduled_call"));
+    });
+    ui.horizontal(|ui| {
+        crate::widgets::switch(ui, &mut draft.extra_guests, t);
+        ui.label(crate::i18n::t("event.extra_guests"));
+    });
     if let Some(error) = &draft.error {
         ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
     }
