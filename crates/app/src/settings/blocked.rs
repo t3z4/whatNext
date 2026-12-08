@@ -363,7 +363,7 @@ impl App {
                     );
                     let row_resp = ui.interact(
                         row_rect,
-                        egui::Id::new(("block_picker_row", *id)),
+                        egui::Id::unique(("block_picker_row", *id)),
                         egui::Sense::click(),
                     );
                     if row_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {

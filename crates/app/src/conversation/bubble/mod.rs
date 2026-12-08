@@ -1135,7 +1135,7 @@ pub(crate) fn message_bubble(
                 Color32::WHITE,
             );
             ui.ctx().data_mut(|d| {
-                d.insert_temp(egui::Id::new("failed_disc_anchor").with(msg.id), disc);
+                d.insert_temp(egui::Id::unique("failed_disc_anchor").with(msg.id), disc);
             });
         }
 

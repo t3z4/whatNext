@@ -1935,7 +1935,7 @@ impl App {
                 crate::widgets::search_pill(
                     ui,
                     t,
-                    egui::Id::new("call_invite_search"),
+                    egui::Id::unique("call_invite_search"),
                     &crate::i18n::t("calls.search_hint"),
                     &mut query,
                 );
