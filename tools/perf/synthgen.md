@@ -1,7 +1,7 @@
 # Synthetic data generator (`tools/perf/synthgen.py`)
 
 Seeded, deterministic generator of fake chat archives for stress
-tests (RIF-81, WAVE-0.7.0 Pillar 4). Same seed means same dataset
+tests. Same seed means same dataset
 on any machine, so measurements taken from two runs with the same
 seed are comparable.
 
