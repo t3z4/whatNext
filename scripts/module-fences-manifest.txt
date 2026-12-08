@@ -137,8 +137,6 @@ bigfn crates/app/src/connect.rs draw_country_picker 153
 bigfn crates/app/src/conversation/mod.rs draw_conversation 438
 bigfn crates/app/src/conversation/mod.rs draw_header_menu 279
 bigfn crates/app/src/conversation/stream.rs build_stream_prepass 139
-bigfn crates/app/src/crash_ui.rs draw_banners_impl 117
-bigfn crates/app/src/crash_ui.rs draw_crash_details 119
 bigfn crates/app/src/debug_ui.rs trace_event 214
 bigfn crates/app/src/empty_states.rs draw_conversation_placeholder 226
 bigfn crates/app/src/extras.rs apply_settings_document 150
@@ -555,9 +553,6 @@ statefield ShellState account_menu_open_frame
 statefield ShellState anim
 statefield ShellState clear_keep_starred
 statefield ShellState conversation_open
-statefield ShellState crash_copied
-statefield ShellState crash_details_open
-statefield ShellState crash_report
 statefield ShellState debug
 statefield ShellState disappearing_open
 statefield ShellState error_copied_at
