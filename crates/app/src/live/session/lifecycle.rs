@@ -530,9 +530,8 @@ impl crate::state::App {
         // unlink), and a fresh link starts without one. The
         // chats' lock state itself is account state and is
         // untouched; only this device's local gate is removed.
-        if self.session.lock_code.is_some() || self.session.app_lock_enabled {
+        if self.session.lock_code.is_some() {
             self.session.lock_code = None;
-            self.session.app_lock_enabled = false;
             let _ = self.persist_settings();
         }
         teardown::clear_status_mirror(self);
@@ -546,8 +545,6 @@ impl crate::state::App {
         self.panels.business.own_editor = None;
         self.panels.business.own_saving = false;
         self.panels.business.own_save_failed = None;
-        self.session.app_locked_now = false;
-        self.session.lock_logout_armed = false;
         self.shell.screen = crate::state::Screen::Connect;
     }
 

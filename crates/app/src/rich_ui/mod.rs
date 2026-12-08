@@ -752,7 +752,6 @@ impl App {
     pub(crate) fn draw_conversation_popups(&mut self, ctx: &egui::Context) {
         self.draw_channel_poll_composer(ctx);
         self.draw_join_group_dialog(ctx);
-        self.draw_ui_confirm(ctx);
         self.draw_context_menu(ctx);
         self.draw_failed_menu(ctx);
         self.draw_menu_choice(ctx);
@@ -1211,7 +1210,7 @@ impl App {
                 String::new(),
                 crate::i18n::t("event.cancel_confirm"),
             ),
-            _ => channel_confirm::pre_confirm_text(&confirm).unwrap(),
+            _ => channel_confirm::pre_confirm_text(&confirm).unwrap_or_default(),
         };
         // Initial-focus bookkeeping, decided by the guard
         // observed before the phase return above: the safe

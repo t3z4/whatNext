@@ -166,6 +166,8 @@ WANTED = [
     ("AtSign", ["alternate_email"]),
     ("AddPhoto", ["add_a_photo"]),
     ("Update", ["update"]),
+    ("SwapHoriz", ["swap_horiz"]),
+    ("BugReport", ["bug_report"]),
 ]
 
 # Variable font axes pinned for the Rounded route; the two

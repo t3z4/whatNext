@@ -745,7 +745,7 @@ impl App {
         // since it opened (a programmatic open) falls back to
         // the bubble anchor, then to the screen centre.
         let anchor_rect: Option<egui::Rect> = ctx
-            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new("failed_disc_anchor").with(msg.id)))
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("failed_disc_anchor").with(msg.id)))
             .or_else(|| {
                 ctx.data(|d| {
                     d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor"))

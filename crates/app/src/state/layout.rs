@@ -15,6 +15,7 @@ pub(crate) enum Screen {
     Locked,
     Labels,
     Updates,
+    BugCenter,
     Settings,
     Connect,
     Debug,
@@ -71,6 +72,7 @@ impl Screen {
             "locked" => Some(Self::Locked),
             "labels" => Some(Self::Labels),
             "updates" | "status" => Some(Self::Updates),
+            "bug-center" | "bugs" => Some(Self::BugCenter),
             "settings" => Some(Self::Settings),
             "connect" | "link" => Some(Self::Connect),
             "debug" => Some(Self::Debug),
@@ -125,6 +127,7 @@ impl Screen {
                 | Self::Starred
                 | Self::Calls
                 | Self::Communities
+                | Self::BugCenter
                 | Self::Labels
         )
     }
