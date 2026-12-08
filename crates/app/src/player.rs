@@ -25,6 +25,36 @@ pub(crate) const PCM_RATE: u32 = 48_000;
 /// from allocating PCM without bound.
 const MAX_PCM_SAMPLES: usize = 360 * PCM_RATE as usize;
 
+/// Stack size for the thread that runs libopus encode and decode.
+///
+/// The bundled libopus is built with VAR_ARRAYS, so its encoder
+/// and decoder place frame-sized variable-length arrays on the
+/// calling thread's stack. The callers are the UI thread (whose
+/// stack is the platform main-thread size, 1 MiB on Windows) and,
+/// in tests, a libtest thread (2 MiB) that already carries the
+/// whole app harness. Running the codec on its own thread with a
+/// main-thread-class stack removes the caller's stack depth from
+/// the equation in the product and in tests alike. A voice note
+/// encode or decode is a once-per-note operation, so the thread
+/// spawn is not on any hot path.
+const CODEC_STACK_BYTES: usize = 8 * 1024 * 1024;
+
+/// Runs one libopus operation on a dedicated large-stack thread
+/// and returns its result. `None` when the thread cannot start
+/// or the operation panics; callers turn that into their usual
+/// user-words failure instead of aborting the process.
+pub(crate) fn on_codec_stack<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    std::thread::Builder::new()
+        .name("whatNext-opus".into())
+        .stack_size(CODEC_STACK_BYTES)
+        .spawn(work)
+        .ok()?
+        .join()
+        .ok()
+}
+
 /// Decodes an Ogg/Opus voice note's bytes to mono PCM at 48 kHz.
 ///
 /// Anything that is not a well-formed Opus stream (a different
@@ -34,6 +64,11 @@ const MAX_PCM_SAMPLES: usize = 360 * PCM_RATE as usize;
 /// granule position are honored, so the PCM length is the note's
 /// true length, not the container's padded one.
 pub(crate) fn decode_voice(bytes: &[u8]) -> Result<Vec<i16>, String> {
+    let owned = bytes.to_vec();
+    on_codec_stack(move || decode_voice_inner(&owned)).unwrap_or_else(|| Err(not_playable()))
+}
+
+fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
     let mut reader = ogg::PacketReader::new(Cursor::new(bytes));
     let head = reader.read_packet().map_err(|_| not_playable())?.ok_or_else(not_playable)?;
     if head.data.len() < 19 || !head.data.starts_with(b"OpusHead") {
@@ -462,6 +497,15 @@ mod tests {
     /// the tone: this is the round trip every sent note depends
     /// on (record here, play here), exercised with the app's own
     /// encoder on one side and the player on the other.
+    /// The codec stack thread really carries the work: the
+    /// result comes back, and a panicking operation reads as
+    /// `None` instead of taking the caller down with it.
+    #[test]
+    fn codec_stack_runs_work_and_contains_panics() {
+        assert_eq!(on_codec_stack(|| 40 + 2), Some(42));
+        assert_eq!(on_codec_stack(|| -> i32 { panic!("codec blew up") }), None);
+    }
+
     #[test]
     fn decode_round_trips_a_recorded_note() {
         let pcm = tone_pcm(1.0);

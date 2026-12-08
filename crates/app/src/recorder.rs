@@ -487,7 +487,12 @@ fn resample_bars(levels: &[f32], bars: usize) -> Vec<f32> {
 /// Failures are reported in user words; the technical error goes
 /// to the log, never to the notice bar.
 pub(crate) fn encode_ogg_opus(pcm: &[i16]) -> Result<Vec<u8>, String> {
-    encode_ogg_opus_inner(pcm).map_err(|e| {
+    // libopus runs on the dedicated codec stack, never on the
+    // caller's stack: see player::on_codec_stack.
+    let owned = pcm.to_vec();
+    let encoded = crate::player::on_codec_stack(move || encode_ogg_opus_inner(&owned))
+        .unwrap_or_else(|| Err("Opus encoder thread did not run".to_owned()));
+    encoded.map_err(|e| {
         tracing::error!("voice note encode failed: {e}");
         "That voice note could not be finished.".to_owned()
     })
