@@ -51,6 +51,10 @@ mod chats_tests;
 #[path = "views_count_tests.rs"]
 mod views_count_tests;
 
+#[cfg(test)]
+#[path = "migration_tests.rs"]
+mod migration_tests;
+
 pub use search::SearchHit;
 
 use backend::{LiveChat, LiveChatKind, LiveMessage};
