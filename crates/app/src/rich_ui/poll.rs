@@ -460,8 +460,9 @@ fn poll_builder_fields(
     // 620 px centred on the 480 minimum height, which pushed
     // the actions below the bottom edge. The cap follows the
     // same derivation: the screen height minus the dialog
-    // chrome (about 350 px at the minimum).
-    let options_max = (ui.ctx().content_rect().height() - 272.0).max(120.0);
+    // chrome: title, question, counter, switch and the
+    // send disc take about 330 px at the minimum height.
+    let options_max = (ui.ctx().content_rect().height() - 330.0).max(110.0);
     let mut drag_move: Option<(usize, usize)> = None;
     egui::ScrollArea::vertical().max_height(options_max).show(ui, |ui| {
         for i in 0..draft.options.len() {
