@@ -441,37 +441,7 @@ impl App {
     /// phone field, then the eight code boxes, centered in the
     /// column like everything else on this screen.
     fn connect_code_panel(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        // A failed live start owns the card's main area: the demo code
-        // path below must never present itself as the real flow to a
-        // user whose live start just failed. It renders as the same
-        // inline retry prompt the QR slot shows, not a panel of its own
-        // (P6-02). A logged-out device needs no branch here: draw_connect
-        // starts a fresh link on its own, so by paint time a session is
-        // starting (or the start failed, which the branch above covers).
-        // Either way the mode switch below still renders, as it did
-        // when it sat under the old card.
-        // A failed, banned, lost or crashed link speaks here,
-        // in the panel: the screen carries no standing status
-        // line, so this label is the failure's only surface in
-        // code mode (the QR slot names it in QR mode).
-        if self.session.live_start_error.is_none() {
-            if let Some(session) = &self.session.live {
-                if matches!(
-                    session.status,
-                    crate::live::LinkStatus::Failed(_)
-                        | crate::live::LinkStatus::Banned(_)
-                        | crate::live::LinkStatus::Lost(_)
-                        | crate::live::LinkStatus::Crashed(_)
-                ) {
-                    ui.label(
-                        RichText::new(session.status.label())
-                            .size(tokens::TEXT_LABEL)
-                            .color(rgb(t.danger)),
-                    );
-                    ui.add_space(SP_2);
-                }
-            }
-        }
+        self.connect_code_status_label(ui, t);
         if let Some(message) = self.session.live_start_error.clone() {
             self.connect_start_retry_prompt(ui, t, &message);
         } else if self.session.pair_code_shown {
@@ -588,6 +558,41 @@ impl App {
             }
         });
         self.draw_country_picker(ui.ctx(), t);
+    }
+    /// The failed-link status label above the code panel,
+    /// split from `connect_code_panel`.
+    fn connect_code_status_label(&mut self, ui: &mut egui::Ui, t: Tokens) {
+        // A failed live start owns the card's main area: the demo code
+        // path below must never present itself as the real flow to a
+        // user whose live start just failed. It renders as the same
+        // inline retry prompt the QR slot shows, not a panel of its own
+        // (P6-02). A logged-out device needs no branch here: draw_connect
+        // starts a fresh link on its own, so by paint time a session is
+        // starting (or the start failed, which the branch above covers).
+        // Either way the mode switch below still renders, as it did
+        // when it sat under the old card.
+        // A failed, banned, lost or crashed link speaks here,
+        // in the panel: the screen carries no standing status
+        // line, so this label is the failure's only surface in
+        // code mode (the QR slot names it in QR mode).
+        if self.session.live_start_error.is_none() {
+            if let Some(session) = &self.session.live {
+                if matches!(
+                    session.status,
+                    crate::live::LinkStatus::Failed(_)
+                        | crate::live::LinkStatus::Banned(_)
+                        | crate::live::LinkStatus::Lost(_)
+                        | crate::live::LinkStatus::Crashed(_)
+                ) {
+                    ui.label(
+                        RichText::new(session.status.label())
+                            .size(tokens::TEXT_LABEL)
+                            .color(rgb(t.danger)),
+                    );
+                    ui.add_space(SP_2);
+                }
+            }
+        }
     }
 
     /// The country selector over the number field: the
