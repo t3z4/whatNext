@@ -172,8 +172,12 @@ fn paint_identity_mark(
     painter.circle_filled(center, radius, pair.disc);
     match avatar_initial(name) {
         Some(initial) => {
+            // Optical centre: CENTER_CENTER centres the
+            // line box, whose descender space sits below the
+            // cap, so a bare initial reads high in the disc.
+            // A small downward shift centres the cap itself.
             painter.text(
-                center,
+                center + egui::Vec2::new(0.0, radius * 0.04),
                 egui::Align2::CENTER_CENTER,
                 initial.to_string(),
                 crate::theme::medium(radius * 0.85),
@@ -378,16 +382,18 @@ pub fn paint_community_tile(
 }
 
 /// The fallback avatar for AI chats (Meta AI) while no
-/// profile picture has been fetched for the bot: a tinted
-/// disc with the Material "auto_awesome" glyph instead of
-/// the generic person silhouette. The bot's real picture,
-/// once the avatar pipeline has it, outranks this disc like
-/// any other chat's photo (see the dispatch below).
+/// profile picture has been fetched for the bot: the
+/// neutral own-account disc carrying WhatsApp's own Meta
+/// AI glyph (the WDS flower the rail paints), never an
+/// invented crystal or sparkle mark. The bot's real
+/// picture, once the avatar pipeline has it, outranks
+/// this disc like any other chat's photo (see the
+/// dispatch below).
 pub fn paint_ai_avatar(painter: &egui::Painter, center: Pos2, radius: f32, disc: Color32) {
     painter.circle_filled(center, radius, disc);
     crate::icons::draw(
         painter,
-        crate::icons::Icon::Sparkles,
+        crate::icons::Icon::MetaAi,
         center,
         radius * 1.25,
         Color32::from_rgba_unmultiplied(255, 255, 255, 240),
@@ -434,7 +440,7 @@ fn paint_chat_avatar_photo_as(
     if let Some(tex) = photo {
         paint_photo_avatar(painter, center, radius, tex);
     } else if chat.meta_ai {
-        paint_ai_avatar(painter, center, radius, avatar_color(2));
+        paint_ai_avatar(painter, center, radius, own_avatar_pair().disc);
     } else if chat.kind == core::model::ChatKind::Group {
         paint_group_avatar(painter, center, radius, chat.avatar_seed);
     } else if chat.kind == core::model::ChatKind::Channel {

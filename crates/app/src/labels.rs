@@ -9,6 +9,8 @@
 //! lands in `live::business` (optimistic apply with rollback
 //! for saves and toggles, ack-gated deletes).
 
+use crate::empty_states::composed as empty;
+use crate::icons::Icon;
 use crate::state::{App, LabelPickerTarget, Screen};
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_3};
 use core::theme::Tokens;
@@ -264,7 +266,7 @@ impl App {
                 });
                 ui.add_space(SP_2_5);
                 if labels.is_empty() && self.panels.business.label_editor.is_none() {
-                    crate::widgets::empty_state(ui, t, &crate::i18n::t("labels.empty"));
+                    empty(ui, t, Icon::Label, "labels.empty", "labels.empty_caption");
                 }
                 if !labels.is_empty() || self.panels.business.label_editor.is_some() {
                     crate::widgets::show_scroll_area_at_panel_edge(
@@ -482,11 +484,7 @@ impl App {
                     );
                     ui.add_space(SP_2);
                     if labels.is_empty() {
-                        ui.label(
-                            RichText::new(crate::i18n::t("labels.empty"))
-                                .size(12.0)
-                                .color(rgb(t.text_secondary)),
-                        );
+                        crate::widgets::empty_state(ui, t, &crate::i18n::t("labels.empty"));
                     }
                     for label in &labels {
                         let on = active_ids.contains(&label.id);

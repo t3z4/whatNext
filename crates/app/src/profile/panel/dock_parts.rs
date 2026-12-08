@@ -768,6 +768,7 @@ pub(crate) fn draw_profile_dock_takeovers(
             dock.demo_allowed,
             &source,
             section,
+            dock.chat.kind == ChatKind::Channel,
             &mut dock.gallery_actions,
         );
         return true;

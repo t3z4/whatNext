@@ -524,11 +524,7 @@ impl App {
                     }
                 }
                 if !query.is_empty() && panel_rows_for_query(&query).is_empty() {
-                    ui.label(
-                        RichText::new(crate::i18n::t("settings.no_match"))
-                            .size(12.0)
-                            .color(rgb(t.text_secondary)),
-                    );
+                    crate::widgets::empty_state(ui, t, &crate::i18n::t("settings.no_match"));
                 }
             },
         );

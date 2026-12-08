@@ -392,6 +392,13 @@ args = ["--screen", "bug-center", "--error-notice"]
 notes = "The bug center panel: the seeded Error notice logged with its time, area and likely cause, plus Copy and Report actions. A seeded crash file adds the crash entry."
 
 [[scenario]]
+name = "bug-center-empty"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "bug-center"]
+notes = "The bug center with no entries: the composed empty state (glyph disc, title, caption, centered Report a bug action)."
+
+[[scenario]]
 name = "info-notice"
 group = "chatlist"
 mode = "demo"

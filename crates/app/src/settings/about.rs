@@ -100,12 +100,18 @@ impl App {
             let button_w =
                 crate::widgets::button_width(ui, &crate::i18n::t("about_page.check_updates"));
             let control = |ui: &mut egui::Ui| {
-                if crate::widgets::button_enabled(
+                if busy {
+                    crate::widgets::button_loading(
+                        ui,
+                        t,
+                        &crate::i18n::t("about_page.check_updates"),
+                        crate::widgets::Btn::Secondary,
+                    );
+                } else if crate::widgets::button(
                     ui,
                     t,
                     &crate::i18n::t("about_page.check_updates"),
                     crate::widgets::Btn::Secondary,
-                    !busy,
                 )
                 .clicked()
                 {

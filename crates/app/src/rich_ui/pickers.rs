@@ -596,11 +596,15 @@ impl App {
                     self.synced_sticker_sections(ui);
                 }
                 if packs.is_empty() {
-                    ui.label(crate::i18n::t(if query.is_empty() {
-                        "pickers.no_packs_yet"
-                    } else {
-                        "search.no_results"
-                    }));
+                    crate::widgets::empty_state(
+                        ui,
+                        t,
+                        &crate::i18n::t(if query.is_empty() {
+                            "pickers.no_packs_yet"
+                        } else {
+                            "search.no_results"
+                        }),
+                    );
                 }
                 // Stickers with no texture yet, queued for the preview
                 // worker after the draw. The draw path only binds
@@ -1436,11 +1440,7 @@ fn forward_target_list(
         |ui| {
             if shown.is_empty() {
                 ui.add_space(SP_2);
-                ui.label(
-                    RichText::new(crate::i18n::t("chats.no_match"))
-                        .size(13.0)
-                        .color(rgb(t.text_faint)),
-                );
+                crate::widgets::empty_state(ui, t, &crate::i18n::t("chats.no_match"));
                 ui.add_space(SP_1);
                 return;
             }
@@ -1725,6 +1725,8 @@ mod tests {
             channels_list_requested: false,
             channel_directory: Vec::new(),
             channel_directory_requested: false,
+            channel_directory_failures: 0,
+            channel_directory_retry_at: None,
             channel_info_requested: HashSet::new(),
             history_armed: HashSet::new(),
             paged_chats: HashSet::new(),

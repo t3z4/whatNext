@@ -2186,11 +2186,7 @@ impl App {
             }
             if contacts.is_empty() {
                 ui.add_space(SP_2);
-                ui.label(
-                    RichText::new(crate::i18n::t("chats.no_contacts"))
-                        .size(13.0)
-                        .color(rgb(t.text_faint)),
-                );
+                crate::widgets::empty_state(ui, t, &crate::i18n::t("chats.no_contacts"));
                 ui.add_space(SP_1);
             } else {
                 // Alphabetical sections: '#' first (names
