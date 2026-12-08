@@ -344,7 +344,7 @@ impl App {
             .iter()
             .filter(|c| c.kind == ChatKind::Channel && !c.archived)
             .filter(|c| query.is_empty() || c.title.to_lowercase().contains(&query))
-            .cloned()
+            .map(Chat::identity_clone)
             .collect();
         let (clicked, row_pick) = self.channels_row_list(ui, &rows);
         self.apply_channel_row_pick(clicked, row_pick);

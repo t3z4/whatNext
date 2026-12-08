@@ -85,7 +85,7 @@ pub(crate) struct BugEntry {
     pub kind: BugKind,
     /// The crash report behind a Crash entry, for its Copy and
     /// Report actions. None for Error entries.
-    pub crash: Option<core::crash::CrashReport>,
+    pub crash: Option<std::rc::Rc<core::crash::CrashReport>>,
 }
 
 /// The session's collected failures, plus the dedup and
@@ -148,7 +148,7 @@ impl BugLog {
                 area: BugArea::App,
                 cause: LikelyCause::Unknown,
                 kind: BugKind::Crash,
-                crash: Some(report),
+                crash: Some(std::rc::Rc::new(report)),
             });
         }
     }
@@ -564,7 +564,7 @@ fn report_bug_on_github(app: &mut App, index: usize, entries: &[BugEntry], root:
         return;
     };
     let url = match (&entry.kind, &entry.crash) {
-        (BugKind::Crash, Some(report)) => core::crash::crash_issue_url(report),
+        (BugKind::Crash, Some(report)) => core::crash::crash_issue_url(report.as_ref()),
         _ => app
             .error_report_for(&entry.message, None, crate::i18n::t(area_key(entry.area)).as_str())
             .issue_url(),

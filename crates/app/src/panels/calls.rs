@@ -636,7 +636,7 @@ impl App {
         let favorites: Vec<Chat> = if self.calls.missed_only {
             Vec::new()
         } else {
-            favorite_chats(&self.chatlist.chats, &query).into_iter().cloned().collect()
+            favorite_chats(&self.chatlist.chats, &query).into_iter().map(Chat::identity_clone).collect()
         };
         let mut photo_ids: Vec<u64> =
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries)
@@ -730,7 +730,7 @@ impl App {
                                     .color(rgb(t.text_primary)),
                             );
                             ui.add_space(SP_1);
-                            let scroll_out = crate::widgets::show_scroll_area_at_panel_edge(
+                            let scroll_out = crate::widgets::show_scroll_rows_at_panel_edge(
                                 ui,
                                 "calls_recent_panel",
                                 egui::ScrollArea::vertical()
@@ -739,8 +739,10 @@ impl App {
                                         bottom: nav_inset as i8,
                                         ..Default::default()
                                     }),
-                                |ui| {
-                                    for row in &rows {
+                                64.0,
+                                rows.len(),
+                                |ui, range| {
+                                    for row in &rows[range] {
                                         let entry = row.entry;
                                         let chat: Option<&Chat> = self
                                             .chatlist
@@ -819,7 +821,7 @@ impl App {
         let t = self.tokens();
         let query = self.calls.search.trim().to_lowercase();
         let favorites: Vec<Chat> =
-            favorite_chats(&self.chatlist.chats, &query).into_iter().cloned().collect();
+            favorite_chats(&self.chatlist.chats, &query).into_iter().map(Chat::identity_clone).collect();
         let ids: Vec<u64> = favorites.iter().map(|c| c.id).collect();
         let photos = self.call_photos(root.ctx(), &ids);
         let nav_inset = self.nav_scroll_inset();
@@ -921,7 +923,7 @@ impl App {
         let favorites: Vec<Chat> = if self.calls.missed_only {
             Vec::new()
         } else {
-            favorite_chats(&self.chatlist.chats, &query).into_iter().cloned().collect()
+            favorite_chats(&self.chatlist.chats, &query).into_iter().map(Chat::identity_clone).collect()
         };
         let mut photo_ids: Vec<u64> =
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries)
@@ -1027,14 +1029,16 @@ impl App {
                             .color(rgb(t.text_primary)),
                     );
                     ui.add_space(SP_1);
-                    crate::widgets::show_scroll_area_at_panel_edge(
+                    crate::widgets::show_scroll_rows_at_panel_edge(
                         ui,
                         "calls_recent_page",
                         egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(
                             egui::Margin { bottom: nav_inset as i8, ..Default::default() },
                         ),
-                        |ui| {
-                            for row in &rows {
+                        64.0,
+                        rows.len(),
+                        |ui, range| {
+                            for row in &rows[range] {
                                 let entry = row.entry;
                                 let chat: Option<&Chat> =
                                     self.chatlist.chats.iter().find(|c| c.id == entry.chat_id);
