@@ -17,13 +17,20 @@ Checks, all derived from the files themselves:
   3. Script contents. gate.sh carries the exact cargo commands
      of the ci.yml linux job; feature-matrix.sh carries the
      exact cargo commands of the feature-matrix job; the
-     check_change.py cargo legs are a subset of the union of
+     check_change.py CARGO_LEGS are a subset of the union of
      the two scripts (the preflight never runs a leg CI does
-     not know, and never invents one).
+     not know, and never invents one). Its opt-in --platform
+     cross-check legs are local-only by design (CI has no
+     windows-gnu or darwin cross target leg); they are frozen
+     to the exact documented set below instead, so they cannot
+     drift either.
   4. Release shape. The staged asset order in the build.yml
-     release job (its sha256sum argument list and its release
-     creation argument list) matches scripts/ci/release-assets.txt,
-     the same list the release rehearsal stages from.
+     release job (its sha256sum argument list and its assets
+     array, which both the release creation and the existing
+     release upload publish) matches
+     scripts/ci/release-assets.txt plus SHA256SUMS and its
+     signature, the same list the release rehearsal stages
+     from.
   5. Rehearsal safety. scripts/release-rehearsal.sh contains no
      command that could publish, dispatch, or overwrite anything
      (checked on non-comment lines), and never references the
@@ -184,11 +191,53 @@ for cmd in ("cargo check -p backend\n",
 
 check_change = read("scripts/check_change.py")
 known = gate + "\n" + fm
-for cmd in sorted(set(re.findall(r'"cargo",\s*((?:"[^"]+",?\s*)+)', check_change))):
-    parts = [p.strip().strip('",') for p in cmd.split(",")]
-    rendered = "cargo " + " ".join(p for p in parts if p)
-    if rendered not in known:
-        fail(f"check_change.py runs a cargo leg CI does not know: {rendered}")
+
+
+def cargo_legs_in(block_name):
+    """The rendered cargo commands of one leg list in
+    check_change.py, or None when the list is not found."""
+    m = re.search(rf"^{block_name} = \[(.*?)^\]", check_change,
+                  re.S | re.M)
+    if m is None:
+        return None
+    legs = []
+    for cmd in re.findall(r'"cargo",\s*((?:"[^"]+",?\s*)+)', m.group(1)):
+        parts = [p.strip().strip('",') for p in cmd.split(",")]
+        legs.append("cargo " + " ".join(p for p in parts if p))
+    return legs
+
+
+cargo_legs = cargo_legs_in("CARGO_LEGS")
+if cargo_legs is None:
+    fail("check_change.py: CARGO_LEGS list not found")
+else:
+    for rendered in sorted(set(cargo_legs)):
+        if rendered not in known:
+            fail("check_change.py runs a cargo leg CI does not "
+                 f"know: {rendered}")
+
+# The --platform cross-checks never run in CI (no cross target
+# leg there), so the subset rule above cannot cover them. Freeze
+# them to the documented set instead: gating camera legs for
+# both cross targets, plus the report-only workspace leg whose
+# known gap MODULES.md records.
+PLATFORM_LEGS_EXPECTED = {
+    "cargo check -p camera --target x86_64-pc-windows-gnu",
+    "cargo check -p camera --target aarch64-apple-darwin",
+}
+PLATFORM_REPORT_LEGS_EXPECTED = {
+    "cargo check --workspace --target x86_64-pc-windows-gnu",
+}
+for block_name, expected in (
+        ("PLATFORM_LEGS", PLATFORM_LEGS_EXPECTED),
+        ("PLATFORM_REPORT_LEGS", PLATFORM_REPORT_LEGS_EXPECTED)):
+    legs = cargo_legs_in(block_name)
+    if legs is None:
+        fail(f"check_change.py: {block_name} list not found")
+    elif set(legs) != expected:
+        fail(f"check_change.py {block_name} drifted from the "
+             f"documented platform set: {sorted(set(legs))} "
+             f"!= {sorted(expected)}")
 
 # --- 4. release shape ---------------------------------------------
 
@@ -216,14 +265,31 @@ else:
         fail("build.yml: SHA256SUMS order differs from "
              f"scripts/ci/release-assets.txt\n  workflow: {listed}\n  list:     {assets}")
 
-create = re.search(r"gh release create .*", release_block, re.S)
-if create:
-    tail = create.group(0)
-    for asset in assets:
-        if f"release/{asset}" not in tail and \
-                f'release/{asset.replace("@VERSION@", "${TAG#v}")}' not in tail and \
-                asset.replace("@VERSION@", "${TAG#v}") not in tail:
-            fail(f"build.yml: release creation does not publish {asset}")
+# Both publish paths (create, and upload onto an existing
+# release) publish the one assets array, so the array itself is
+# the release creation argument list: its order must be the
+# staged asset order plus the checksum file and its signature.
+array = re.search(r"assets=\((.*?)\)", release_block, re.S)
+if not array:
+    fail("build.yml: release job assets array not found")
+else:
+    published = []
+    for tok in array.group(1).replace("\\\n", " ").split():
+        tok = tok.strip('"')
+        if tok.startswith("release/"):
+            published.append(
+                re.sub(r"\$\{TAG#v\}", "@VERSION@", tok[len("release/"):]))
+    expected = assets + ["SHA256SUMS", "SHA256SUMS.sig"]
+    if published != expected:
+        fail("build.yml: published asset order differs from "
+             "scripts/ci/release-assets.txt plus SHA256SUMS "
+             f"and SHA256SUMS.sig\n  workflow: {published}\n"
+             f"  expected: {expected}")
+for verb in ("gh release create", "gh release upload"):
+    m = re.search(rf"{verb} .*?(?=\n\s*(?:fi|else)\b|\Z)",
+                  release_block, re.S)
+    if not m or '"${assets[@]}"' not in m.group(0):
+        fail(f"build.yml: {verb} does not publish the assets array")
 
 # --- 5. rehearsal safety ------------------------------------------
 
@@ -268,6 +334,10 @@ warn("build.yml macOS signing and notarizing steps stay inline: "
 warn("build.yml release job staging stays inline in the "
      "workflow: the parity checker compares its asset order "
      "against scripts/ci/release-assets.txt on every run")
+warn("check_change.py --platform cross-check legs are "
+     "local-only: CI runs no windows-gnu or darwin cross "
+     "target leg, so the parity checker freezes the leg set "
+     "instead of subset-checking it against the gate scripts")
 
 for msg in warnings:
     print(f"warning (intentional gap): {msg}")
