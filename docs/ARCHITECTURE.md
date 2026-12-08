@@ -192,11 +192,12 @@ not cover the WhatsApp connection.
 - A global panic hook (installed first in `main`) writes a
   structured, redacted crash report (JSON) to
   `<data dir>/crashes/`, never message bodies, credentials, or
-  phone numbers; home paths are reduced to `~`. The report
-  stays on disk for diagnosis: nothing about a previous crash
-  is shown on the next start, the native behaviour (there is
-  no crash banner or crash details modal). The report flow
-  for a manual bug report uses one repo constant
+  phone numbers; home paths are reduced to `~`. There is no
+  crash banner or crash details modal, the native behaviour:
+  the bug center (below) is the sole crash surface, listing
+  the pending report on the next start, and dismissing or
+  reporting it there records the dismissal so it does not
+  return. The issue flow uses one repo constant
   (`core::crash::GITHUB_REPO` = `t3z4/whatNext`, the official
   public repo) and the `open` crate with a clipboard fallback.
 - The workspace keeps `panic = "unwind"` (never `abort`) so
@@ -243,6 +244,27 @@ human sentences (the raw text goes to the log, never verbatim
 into a banner). Free-form strings remain only where they cross
 the backend event boundary, whose ~70-variant protocol event
 surface is the next typing target.
+
+The bug center (`app::bug_center`, `Screen::BugCenter`) is where
+user-facing errors are collected instead of vanishing with their
+banner: the banner pass records every Error notice once, keyed by
+its creation instant, into a session log capped at 50 entries, and
+the rail's bug entry opens the list in the left panel. Once a
+notice is logged, opening the center dismisses its toast, so the
+floating banner does not hide the panel's own rows. Each entry
+shows the message, the local time, the area and the likely cause,
+both classified from the message text, and offers Copy details and
+Report on GitHub through the shared auditable report
+(`core::error_report`), which opens a prefilled issue URL and sends
+nothing by itself. The pending crash report from a previous run is
+listed there too, read once off disk through
+`core::crash::unseen_report`; with no crash banner or details
+modal, the center is the sole crash surface. Dismissing or
+reporting the crash entry records the dismissal on disk
+(`core::crash::mark_seen`) so it does not return; its Copy
+action uses the report's full text and its Report action the
+prefilled crash issue URL. Clearing the whole list is not a
+crash dismissal: the crash entry returns next start.
 
 ## Local persistence
 

@@ -105,6 +105,11 @@ pub(crate) struct ComposerState {
     pub(crate) doc_preview: Option<usize>,
     /// The location form, when open (attach menu).
     pub(crate) location_draft: Option<LocationDraft>,
+    /// A live camera capture session, when the attach Camera
+    /// row's dialog is open. Not parked on chat switch: the
+    /// switch cancels it (see switch_composer_chat), like a
+    /// voice recording in progress.
+    pub(crate) camera_capture: Option<CameraCapture>,
     /// Quote context for the next sent message: (id, sender, excerpt).
     pub(crate) reply_to: Option<(u64, String, String)>,
     /// Comment context for the next sent message: the

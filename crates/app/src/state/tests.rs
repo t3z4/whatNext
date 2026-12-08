@@ -1531,6 +1531,31 @@ fn list_panel_width_follows_the_native_rule() {
     }
 }
 
+/// The composer-anchored surfaces (attach menu, emoji/sticker
+/// picker) hang off the conversation column's left edge: the
+/// rail plus the panel's rule width in two-pane mode, beside
+/// the rail in plain single-pane, at the screen's left in
+/// portrait (no rail there). The old hard-coded 430 assumed
+/// the standard panel width at every window size.
+#[test]
+fn composer_left_follows_the_layout_mode() {
+    use super::{composer_left, RAIL_WIDTH};
+    let rect = |w: f32| egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(w, 900.0));
+    let close = |a: f32, b: f32| (a - b).abs() < 0.01;
+    // Two-pane: rail + panel (440 at the desktop widths,
+    // grown at the 30 percent share on wide windows).
+    assert!(close(composer_left(rect(1440.0), false, false), 504.0));
+    assert!(close(composer_left(rect(1920.0), false, false), 640.0));
+    // Plain single-pane: beside the rail, no list width.
+    assert!(close(composer_left(rect(800.0), true, false), RAIL_WIDTH));
+    // Portrait: no rail, the conversation starts at the edge.
+    assert!(close(composer_left(rect(480.0), true, true), 0.0));
+    // A nonzero screen left shifts every mode with it.
+    let shifted =
+        egui::Rect::from_min_size(egui::Pos2::new(10.0, 0.0), egui::Vec2::new(1440.0, 900.0));
+    assert!(close(composer_left(shifted, false, false), 514.0));
+}
+
 /// The mode is decided on the window's PHYSICAL size: the
 /// content rect arrives in points rendered under the
 /// current mode's density, and the mode is decided on the
