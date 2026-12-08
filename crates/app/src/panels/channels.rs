@@ -308,15 +308,35 @@ impl App {
     /// recommended feed; the answer (or its failure) clears
     /// the latch, so a later show may ask again and the
     /// first show never asks twice.
-    pub(crate) fn channels_request_directory(&mut self) {
-        if self.session.live_mode {
-            let ask = self.session.live.as_ref().is_some_and(|s| !s.channel_directory_requested);
-            if ask && self.send_backend_outcome(BackendCommand::FetchChannelDirectory) {
-                if let Some(session) = &mut self.session.live {
-                    session.channel_directory_requested = true;
-                }
-            }
+    /// Returns whether an answer is now in flight (sent
+    /// here or already standing), so the Find page only
+    /// shows its skeleton while a real ask is out. During
+    /// failure backoff nothing is sent and the cached
+    /// directory is what the surfaces show.
+    pub(crate) fn channels_request_directory(&mut self) -> bool {
+        if !self.session.live_mode {
+            return false;
         }
+        let now = std::time::Instant::now();
+        let (in_flight, backed_off) = self.session.live.as_ref().map_or((false, false), |s| {
+            (
+                s.channel_directory_requested,
+                s.channel_directory_retry_at.is_some_and(|at| at > now),
+            )
+        });
+        if in_flight {
+            return true;
+        }
+        if backed_off {
+            return false;
+        }
+        if self.send_backend_outcome(BackendCommand::FetchChannelDirectory) {
+            if let Some(session) = &mut self.session.live {
+                session.channel_directory_requested = true;
+            }
+            return true;
+        }
+        false
     }
 
     /// The portrait Updates surface's Channels section: the
@@ -706,8 +726,7 @@ impl App {
         self.panels.channel_find_page_open = true;
         self.panels.channel_find_opened_at = Some(std::time::Instant::now());
         if self.session.live_mode {
-            self.panels.channel_find_loading = true;
-            self.channels_request_directory();
+            self.panels.channel_find_loading = self.channels_request_directory();
         } else {
             self.panels.channel_find_loading = false;
         }

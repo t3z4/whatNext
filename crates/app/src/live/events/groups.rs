@@ -14,6 +14,16 @@ pub(super) mod channel_admin;
 /// settle the Find page's skeleton wait, and the failure
 /// states its error in the one banner. Returns the event
 /// back when it is not a directory answer.
+/// How long a failed directory ask waits before the next
+/// one: a minute, doubling per consecutive failure, capped
+/// at fifteen minutes. A refusal or rate limit is the
+/// server saying wait; re-asking on every tab show only
+/// earns another refusal and another banner.
+pub(crate) fn directory_backoff(failures: u32) -> std::time::Duration {
+    let shift = failures.saturating_sub(1).min(4);
+    std::time::Duration::from_secs((60_u64 << shift).min(900))
+}
+
 fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<BackendEvent> {
     match event {
         BackendEvent::ChannelDirectoryListed { channels } => {
@@ -21,6 +31,8 @@ fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<BackendEven
             if let Some(session) = &mut app.session.live {
                 session.channel_directory = channels;
                 session.channel_directory_requested = false;
+                session.channel_directory_failures = 0;
+                session.channel_directory_retry_at = None;
             }
             None
         }
@@ -35,6 +47,15 @@ fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<BackendEven
             app.panels.channel_find_loading = false;
             if let Some(session) = &mut app.session.live {
                 session.channel_directory_requested = false;
+                session.channel_directory_failures =
+                    session.channel_directory_failures.saturating_add(1);
+                session.channel_directory_retry_at = Some(
+                    std::time::Instant::now()
+                        + directory_backoff(session.channel_directory_failures),
+                );
+                // The cached directory stands: a refusal
+                // never replaces real recommendations with
+                // an empty or invented list.
             }
             app.shell.notice = Some(Notice::error(directory_failure_notice(&message)));
             None

@@ -2347,6 +2347,8 @@ mod avatar_photo_tests {
             channels_list_requested: false,
             channel_directory: Vec::new(),
             channel_directory_requested: false,
+            channel_directory_failures: 0,
+            channel_directory_retry_at: None,
             channel_info_requested: HashSet::new(),
             history_armed: HashSet::new(),
             paged_chats: HashSet::new(),
