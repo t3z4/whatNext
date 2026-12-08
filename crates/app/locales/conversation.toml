@@ -57,9 +57,9 @@
 "attach.location_needs_numbers" = "Latitude and longitude must be decimal numbers within range."
 
 # ---- camera capture ----
-"camera.title" = "Camera"
-"camera.take_photo" = "Take photo"
-"camera.starting" = "Opening the camera…"
+"attach.camera_title" = "Camera"
+"attach.camera_take_photo" = "Take photo"
+"attach.camera_starting" = "Opening the camera…"
 
 # ---- emoji picker ----
 "emoji.tab" = "Emoji"

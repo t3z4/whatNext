@@ -906,12 +906,12 @@ impl App {
                     let Some(capture) = self.conversation.composer.camera_capture.as_ref() else {
                         return;
                     };
-                    crate::widgets::dialog_title(ui, &crate::i18n::t("camera.title"));
+                    crate::widgets::dialog_title(ui, &crate::i18n::t("attach.camera_title"));
                     ui.add_space(SP_2);
                     if let Some(error) = &capture.error {
                         ui.label(error);
                     } else if !capture.ready {
-                        ui.label(crate::i18n::t("camera.starting"));
+                        ui.label(crate::i18n::t("attach.camera_starting"));
                     } else if let Some(texture) = &capture.preview_texture {
                         let (w, h) = capture.preview_size;
                         // The preview keeps the frame's aspect
@@ -940,7 +940,7 @@ impl App {
                             if crate::widgets::button_enabled(
                                 ui,
                                 t,
-                                &crate::i18n::t("camera.take_photo"),
+                                &crate::i18n::t("attach.camera_take_photo"),
                                 crate::widgets::Btn::Primary,
                                 enabled,
                             )
