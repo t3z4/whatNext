@@ -262,10 +262,10 @@ pub(crate) struct SessionState {
     /// loaded from the settings file; the code itself is
     /// never stored). The code gates the locked-chats folder.
     pub(crate) lock_code: Option<core::lockcode::LockCode>,
-    /// Whether the locked-chats folder gate has been passed
-    /// for the current visit to the Locked screen; cleared
-    /// whenever the screen is left, so entering the folder
-    /// always asks for the code.
+    /// Whether the code has unlocked the locked-chats
+    /// folder for the current visit; cleared whenever the
+    /// screen is left, so entering the folder always asks
+    /// for the code.
     pub(crate) folder_unlocked: bool,
     /// The open code prompt, if any.
     pub(crate) code_prompt: Option<CodePrompt>,

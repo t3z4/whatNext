@@ -590,7 +590,7 @@ impl App {
         let mode = self.panels.updates.status_privacy_mode.clone();
         let list = self.panels.updates.status_privacy_list.clone();
         let mut change: Option<(String, Vec<String>)> = None;
-        let mut open_picker = false;
+        let mut open_picker: Option<String> = None;
         let scoped = ui.scope(|ui| {
             settings_card(ui, t, |ui| {
                 ui.label(
@@ -599,50 +599,41 @@ impl App {
                         .color(rgb(t.text_secondary)),
                 );
                 ui.add_space(SP_1);
-                for (i, (value, key)) in [
-                    ("contacts", "privacy.status_contacts"),
-                    ("except", "privacy.status_except"),
-                    ("share_with", "privacy.status_share_with"),
-                    ("close_friends", "privacy.status_close_friends"),
-                ]
-                .into_iter()
-                .enumerate()
+                let excluded = self.panels.updates.status_privacy_list.len();
+                for (i, (value, key, icon, check_badge, glyph, subline)) in
+                    crate::updates::status_audience_rows(excluded, self.status_audience_label())
+                        .into_iter()
+                        .enumerate()
                 {
                     if i > 0 {
                         divider_inset(ui, t, 34.0);
                     }
                     let label = crate::i18n::t(key);
-                    if radio_row(ui, t, mode == value, None, &label, "") {
-                        change = Some((value.to_owned(), list.clone()));
+                    match crate::updates::status_audience_row(
+                        ui,
+                        t,
+                        icon,
+                        check_badge,
+                        glyph,
+                        &label,
+                        subline.as_deref(),
+                        mode == value,
+                    ) {
+                        crate::updates::AudienceRowAction::Select => {
+                            change = Some((value.to_owned(), list.clone()));
+                        }
+                        crate::updates::AudienceRowAction::OpenPicker => {
+                            open_picker = Some(value.to_owned());
+                        }
+                        crate::updates::AudienceRowAction::None => {}
                     }
                 }
-                if mode != "contacts" {
-                    divider(ui, t);
-                    // The selected list audience's live size
-                    // and its Edit action: the reference
-                    // screen's count-and-edit line. The Edit
-                    // opens the picker sub-page; nothing on
-                    // this page edits the list itself.
-                    ui.horizontal(|ui| {
-                        ui.add_space(34.0);
-                        ui.label(
-                            RichText::new(self.status_audience_label())
-                                .size(13.0)
-                                .color(rgb(t.text_secondary)),
-                        );
-                        ui.add_space(SP_2);
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("common.edit"),
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            open_picker = true;
-                        }
-                    });
-                }
+                ui.add_space(SP_1);
+                ui.label(
+                    RichText::new(crate::i18n::t("privacy.status_privacy_footnote"))
+                        .size(13.0)
+                        .color(rgb(t.text_secondary)),
+                );
             });
         });
         paint_highlight(
@@ -655,7 +646,7 @@ impl App {
         if let Some((mode, jids)) = change {
             self.set_status_privacy(&mode, jids);
         }
-        if open_picker {
+        if let Some(mode) = open_picker {
             self.panels.updates.privacy_picker_draft =
                 self.panels.updates.status_privacy_list.clone();
             self.panels.updates.privacy_picker = Some(mode);

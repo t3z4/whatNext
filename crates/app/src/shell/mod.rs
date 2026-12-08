@@ -461,7 +461,7 @@ mod tests {
 
     /// The rail avatar is the account popup's door (owner's
     /// ruling, 6 Dec 2026): the click opens the popup anchored
-    /// at the rail, and the screen does not change — the
+    /// at the rail, and the screen does not change. The
     /// profile surface no longer rides through Settings.
     #[test]
     fn avatar_click_opens_the_account_popup_not_settings() {

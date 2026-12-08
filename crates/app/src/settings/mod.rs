@@ -190,6 +190,7 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         title_en: "Status",
         keywords: "status privacy audience except share with story",
     },
+    // The row (and its search hit) exists only where a tray
     SettingEntry {
         id: "privacy.blocked",
         tab: "Privacy & Security",

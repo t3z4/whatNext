@@ -71,7 +71,7 @@ pub(crate) fn live_create_error(code: &str, repeat: &str) -> Option<CodeError> {
 }
 
 /// The code prompt a QA rig flag opens at startup, if any:
-/// --lock-prompt opens the locked folder's gate, the
+/// --lock-prompt opens the locked folder's code prompt, the
 /// --lock-create flags open the create form (screenshots).
 pub(crate) fn qa_code_prompt(args: &Args) -> Option<CodePrompt> {
     if args.lock_prompt {
