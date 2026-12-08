@@ -50,6 +50,11 @@ versioning.
 - The view-once viewer stands alone, with no navigation into
   the surrounding media
 
+### Added
+
+- Search and contact photos in the contact picker, with the
+  number under each name
+
 ## [0.7.0] - 2026-12-08
 
 ### Added
