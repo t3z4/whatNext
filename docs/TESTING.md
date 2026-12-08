@@ -78,7 +78,10 @@ copy, because recording the override re-resolved the active
 locale; the active locale is fixed at activation now.
 Frame tests also never create a real tray: the macOS
 menu panics off the main thread, so backend creation is
-gated out of test builds.
+gated out of test builds. Database key tests load
+through a unique keyring service per call: a persisting
+keyring would otherwise hand one test the key another
+test mirrored under the production identity.
 
 ## Partitioned runs on gate boxes
 

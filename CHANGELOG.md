@@ -32,6 +32,7 @@ versioning.
 
 ### Fixed
 
+- Windows legs: autostart file helpers no longer trip dead-code clippy, and database key tests use their own keyring service instead of the production one
 - macOS test leg: frame tests no longer create a real tray menu off the main thread
 - macOS clippy leg: the tray title update no longer binds its unit value
 - A new event opens on the next whole local hour in half-hour and quarter-hour time zones too, instead of at :30 or :45 from rounding on the UTC grid

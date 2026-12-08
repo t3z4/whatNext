@@ -65,6 +65,21 @@ const KEY_FILE_NAME: &str = "db.key";
 /// when a fresh key could be generated but the key file could
 /// not store it.
 pub fn load_or_create_key(data_dir: &Path) -> Result<[u8; 32], StoreError> {
+    load_or_create_key_from(data_dir, KEYRING_SERVICE, KEYRING_ACCOUNT)
+}
+
+/// The loader with its keyring identity named, so tests can
+/// use a service of their own: on a platform whose keyring
+/// really persists (Windows Credential Manager, macOS
+/// Keychain) a test that creates a key under the production
+/// identity leaves an entry the next test then recovers,
+/// which is how the missing-key test passed locally and
+/// failed on the Windows runner.
+fn load_or_create_key_from(
+    data_dir: &Path,
+    service: &str,
+    account: &str,
+) -> Result<[u8; 32], StoreError> {
     // A previous run can have died between writing a key temp
     // file and renaming it into place, leaving a full copy of
     // the key in `.db.key.tmp-*` (see `write_key_file`). The
@@ -76,7 +91,7 @@ pub fn load_or_create_key(data_dir: &Path) -> Result<[u8; 32], StoreError> {
     if let Some(key) = read_key_file(&file)? {
         return Ok(key);
     }
-    let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).ok();
+    let entry = keyring::Entry::new(service, account).ok();
     if let Some(entry) = &entry {
         match entry.get_password() {
             Ok(saved) => {
@@ -341,6 +356,16 @@ fn decode_key(text: &str) -> Option<[u8; 32]> {
 mod tests {
     use super::*;
 
+    /// Loads through a keyring service unique to this test
+    /// process and call, so no test can recover a key
+    /// another test (or the real app) mirrored.
+    fn load_test_key(dir: &Path) -> Result<[u8; 32], StoreError> {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let service = format!("whatNext-test-{}-{n}", std::process::id());
+        load_or_create_key_from(dir, &service, KEYRING_ACCOUNT)
+    }
+
     fn scratch_dir(tag: &str) -> std::path::PathBuf {
         let dir =
             std::env::temp_dir().join(format!("whatNext-dbkey-test-{tag}-{}", std::process::id()));
@@ -407,7 +432,7 @@ mod tests {
         std::fs::write(&temp, encode_key(&key)).unwrap();
         let unrelated = dir.join("db.key.bak");
         std::fs::write(&unrelated, b"not a key temp").unwrap();
-        assert_eq!(load_or_create_key(&dir).unwrap(), key, "the real key still loads");
+        assert_eq!(load_test_key(&dir).unwrap(), key, "the real key still loads");
         assert!(!temp.exists(), "the orphaned key temp is swept on load");
         assert!(unrelated.exists(), "files outside the temp prefix are left alone");
         assert_eq!(read_key_file(&dir.join(KEY_FILE_NAME)).unwrap(), Some(key));
@@ -506,7 +531,7 @@ mod tests {
         // errors and creates nothing, no key file, no key.
         let dir = scratch_dir("stranded");
         std::fs::write(dir.join("archive.db"), b"encrypted archive bytes").unwrap();
-        assert!(load_or_create_key(&dir).is_err());
+        assert!(load_test_key(&dir).is_err());
         assert!(!dir.join(KEY_FILE_NAME).exists(), "no replacement key file may appear");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -523,7 +548,7 @@ mod tests {
         // left no file at all, and this test fails at the
         // existence assert.
         let dir = scratch_dir("created");
-        let key = load_or_create_key(&dir).unwrap();
+        let key = load_test_key(&dir).unwrap();
         let file = dir.join(KEY_FILE_NAME);
         assert!(file.exists(), "a created key must be written to the key file");
         #[cfg(unix)]
@@ -533,7 +558,7 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600, "the created key file is owner-only");
         }
         assert_eq!(read_key_file(&file).unwrap(), Some(key));
-        assert_eq!(load_or_create_key(&dir).unwrap(), key, "the reload returns the created key");
+        assert_eq!(load_test_key(&dir).unwrap(), key, "the reload returns the created key");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -545,7 +570,7 @@ mod tests {
         let key: [u8; 32] = std::array::from_fn(|i| (i * 7) as u8);
         std::fs::write(dir.join(KEY_FILE_NAME), encode_key(&key)).unwrap();
         std::fs::write(dir.join("archive.db"), b"encrypted archive bytes").unwrap();
-        assert_eq!(load_or_create_key(&dir).unwrap(), key);
+        assert_eq!(load_test_key(&dir).unwrap(), key);
         assert_eq!(
             std::fs::read_to_string(dir.join(KEY_FILE_NAME)).unwrap(),
             encode_key(&key),

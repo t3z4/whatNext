@@ -137,7 +137,9 @@ pub(crate) fn windows_run_value(exec_path: &std::path::Path) -> String {
 /// Writes one file only when its content differs, so a steady
 /// state costs one comparison per launch (the `desktop_install`
 /// helper of the same name, kept local so this module stands
-/// alone).
+/// alone). Windows autostart is a registry value, so the
+/// file helpers are dead there outside tests.
+#[cfg_attr(all(windows, not(test)), allow(dead_code))]
 fn write_if_changed(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     if std::fs::read(path).is_ok_and(|cur| cur == bytes) {
         return Ok(());
@@ -150,6 +152,7 @@ fn write_if_changed(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()>
 
 /// Removes a file, treating an already-absent file as success:
 /// absence is the desired end state of disabling.
+#[cfg_attr(all(windows, not(test)), allow(dead_code))]
 fn remove_if_present(path: &std::path::Path) -> std::io::Result<()> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
