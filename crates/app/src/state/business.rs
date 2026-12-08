@@ -394,6 +394,10 @@ pub(crate) struct BusinessState {
         std::collections::HashMap<String, Option<backend::LiveQuickReply>>,
     /// The label checklist popup's target, when open.
     pub(crate) label_picker: Option<LabelPickerTarget>,
+    /// Where the label checklist menu hangs: the pointer
+    /// position captured on its first frame (the menu row
+    /// that opened it), cleared when it closes.
+    pub(crate) label_picker_anchor: Option<(f32, f32)>,
     /// The label editor's draft, when open.
     pub(crate) label_editor: Option<LabelForm>,
     /// The label editor's inline failure.
@@ -490,6 +494,7 @@ impl BusinessState {
             pending_message_labels: std::collections::HashMap::new(),
             pending_quick_saves: std::collections::HashMap::new(),
             label_picker: None,
+            label_picker_anchor: None,
             label_editor: None,
             label_editor_error: None,
             label_editor_error_reportable: false,

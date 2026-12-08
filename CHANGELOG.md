@@ -33,6 +33,7 @@ versioning.
 
 - A new event opens on the next whole local hour in half-hour and quarter-hour time zones too, instead of at :30 or :45 from rounding on the UTC grid
 
+- Main CI platform legs: date, call-disc, and stranded-file tests no longer assume UTC, a Windows video disc, or forward-slash paths; Linux-only desktop-install and passkey code no longer reddens Windows and macOS clippy; a stored language choice no longer flips the active locale mid-session
 - The emoji picker grid flows top-down beside the category rail instead of laying the categories out as columns past the panel edge
 - The new-group next button wears the native forward arrow instead of a chevron
 - The dialpad keypad stays fixed in place: its backspace key wears the native glyph, lookup states no longer shift the keys, and the step no longer scrolls

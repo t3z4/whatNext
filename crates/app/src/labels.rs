@@ -430,127 +430,121 @@ impl App {
         }
     }
 
-    /// The label checklist popup: one checkable row per
-    /// label for the picker's target (a chat or a message).
+    /// The label checklist menu: one checkable row per
+    /// label for the picker's target (a chat or a message),
+    /// hanging from the menu row that opened it through the
+    /// shared menu shell. No centered modal, no dim, no
+    /// invented title: the WAWeb label dropdown is a menu.
     /// Toggles apply at once through the optimistic path;
-    /// the popup stays open until closed.
+    /// the menu stays open until an outside click or Escape
+    /// dismisses it, so nothing needs a confirming exit.
     pub(crate) fn draw_label_picker(&mut self, ctx: &egui::Context) {
-        let Some(target) = self.panels.business.label_picker else { return };
+        let Some(target) = self.panels.business.label_picker else {
+            self.panels.business.label_picker_anchor = None;
+            return;
+        };
         let t = self.tokens();
-        let (title_key, active_ids): (&str, std::collections::HashSet<String>) = match target {
-            LabelPickerTarget::Chat(chat_id) => (
-                "labels.on_chat",
-                self.live_jid(chat_id)
-                    .and_then(|jid| self.panels.business.chat_labels.get(&jid).cloned())
-                    .unwrap_or_default(),
-            ),
-            LabelPickerTarget::Message(chat_id, msg_id) => (
-                "labels.on_message",
-                (|| {
-                    let jid = self.live_jid(chat_id)?;
-                    let proto = self.session.protocol_ids.get(&msg_id)?;
-                    self.panels.business.message_labels.get(&(jid, proto.clone())).cloned()
-                })()
+        let active_ids: std::collections::HashSet<String> = match target {
+            LabelPickerTarget::Chat(chat_id) => self
+                .live_jid(chat_id)
+                .and_then(|jid| self.panels.business.chat_labels.get(&jid).cloned())
                 .unwrap_or_default(),
-            ),
+            LabelPickerTarget::Message(chat_id, msg_id) => (|| {
+                let jid = self.live_jid(chat_id)?;
+                let proto = self.session.protocol_ids.get(&msg_id)?;
+                self.panels.business.message_labels.get(&(jid, proto.clone())).cloned()
+            })()
+            .unwrap_or_default(),
         };
         let labels: Vec<backend::LiveLabel> = {
             let mut sorted = self.panels.business.labels.clone();
             sorted.sort_by(|a, b| a.name.cmp(&b.name));
             sorted
         };
-        // Dismissal is the menu pattern: a click on the dim
-        // or Escape. There is no explicit Close button; the
-        // toggles already applied, so nothing needs a
-        // confirming exit.
-        let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        // The anchor is the pointer position on the first
+        // frame: the click on the Labels menu row that opened
+        // this menu. A programmatic open with no pointer
+        // falls back to the screen centre for that frame.
+        let anchor = *self.panels.business.label_picker_anchor.get_or_insert_with(|| {
+            let pos = ctx
+                .input(|i| i.pointer.interact_pos().or_else(|| i.pointer.latest_pos()))
+                .unwrap_or_else(|| ctx.content_rect().center());
+            (pos.x, pos.y)
+        });
+        let Some(phase) = crate::anim::popup_phase(ctx, "label_picker", true) else {
+            return;
+        };
+        // Clamp the menu inside the screen: width in the
+        // native menu range, height from the shared menu row.
+        let screen = ctx.content_rect();
+        let menu_w = 240.0;
+        let menu_h = (labels.len().max(1) as f32) * crate::widgets::MENU_ROW_H + 20.0;
+        let pos = Pos2::new(
+            anchor.0.min(screen.right() - menu_w - 8.0).max(screen.left() + 8.0),
+            anchor.1.min(screen.bottom() - menu_h - 8.0).max(screen.top() + 8.0),
+        );
         let mut toggles: Vec<(String, bool)> = Vec::new();
-        egui::Area::new(egui::Id::unique("label_picker_dim"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(Pos2::ZERO)
-            .show(ctx, |ui| {
-                let screen = ui.ctx().content_rect();
-                let resp = ui.allocate_rect(screen, Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(1.0));
-                if resp.clicked() {
-                    close = true;
+        let ((), shown) = crate::widgets::menu_popup(
+            ctx,
+            t,
+            "label_picker",
+            phase,
+            false,
+            crate::widgets::MenuAnchor::At(pos),
+            pos,
+            crate::widgets::MenuDismiss::Catcher,
+            |ui| {
+                ui.set_width(menu_w);
+                if labels.is_empty() {
+                    crate::widgets::empty_state(ui, t, &crate::i18n::t("labels.empty"));
                 }
-            });
-        egui::Area::new(egui::Id::unique("label_picker"))
-            .pivot(egui::Align2::CENTER_CENTER)
-            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                crate::theme::popup_frame(t).show(ui, |ui| {
-                    ui.set_width(260.0);
-                    ui.label(
-                        RichText::new(crate::i18n::t(title_key))
-                            .font(crate::theme::medium(15.0))
-                            .color(rgb(t.text_primary)),
+                for label in &labels {
+                    let on = active_ids.contains(&label.id);
+                    let (rect, resp) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), crate::widgets::MENU_ROW_H),
+                        Sense::click(),
                     );
-                    ui.add_space(SP_2);
-                    if labels.is_empty() {
-                        crate::widgets::empty_state(ui, t, &crate::i18n::t("labels.empty"));
+                    let hov = crate::anim::hover_factor(
+                        ui,
+                        ("label_picker_row", label.id.as_str()),
+                        resp.hovered(),
+                    );
+                    if hov > 0.001 {
+                        ui.painter().rect_filled(
+                            rect,
+                            CornerRadius::same(crate::theme::RADIUS_MICRO),
+                            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
+                        );
                     }
-                    for label in &labels {
-                        let on = active_ids.contains(&label.id);
-                        let (rect, resp) = ui.allocate_exact_size(
-                            Vec2::new(ui.available_width(), 34.0),
-                            Sense::click(),
+                    let color = crate::live::label_color(label.color);
+                    ui.painter().circle_filled(
+                        Pos2::new(rect.left() + 10.0, rect.center().y),
+                        6.0,
+                        rgb(color),
+                    );
+                    ui.painter().text(
+                        Pos2::new(rect.left() + 26.0, rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        &label.name,
+                        crate::theme::medium(15.0),
+                        rgb(t.text_primary),
+                    );
+                    if on {
+                        crate::icons::draw(
+                            ui.painter(),
+                            crate::icons::Icon::Check,
+                            Pos2::new(rect.right() - 12.0, rect.center().y),
+                            crate::icons::SIZE_ROW,
+                            rgb(t.accent),
+                            rgb(t.bg_panel),
                         );
-                        let hov = crate::anim::hover_factor(
-                            ui,
-                            ("label_picker_row", label.id.as_str()),
-                            resp.hovered(),
-                        );
-                        if hov > 0.001 {
-                            ui.painter().rect_filled(
-                                rect,
-                                CornerRadius::same(crate::theme::RADIUS_MICRO),
-                                crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
-                            );
-                        }
-                        let press = crate::anim::press_factor(
-                            ui,
-                            ("label_picker_row", label.id.as_str()),
-                            resp.is_pointer_button_down_on(),
-                        );
-                        if press > 0.001 {
-                            ui.painter().rect_filled(
-                                rect,
-                                CornerRadius::same(crate::theme::RADIUS_MICRO),
-                                crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
-                            );
-                        }
-                        let color = crate::live::label_color(label.color);
-                        ui.painter().circle_filled(
-                            Pos2::new(rect.left() + 10.0, rect.center().y),
-                            6.0,
-                            rgb(color),
-                        );
-                        ui.painter().text(
-                            Pos2::new(rect.left() + 26.0, rect.center().y),
-                            egui::Align2::LEFT_CENTER,
-                            &label.name,
-                            crate::theme::medium(15.0),
-                            rgb(t.text_primary),
-                        );
-                        if on {
-                            crate::icons::draw(
-                                ui.painter(),
-                                crate::icons::Icon::Check,
-                                Pos2::new(rect.right() - 12.0, rect.center().y),
-                                crate::icons::SIZE_ROW,
-                                rgb(t.accent),
-                                rgb(t.bg_panel),
-                            );
-                        }
-                        if resp.clicked() {
-                            toggles.push((label.id.clone(), !on));
-                        }
                     }
-                });
-            });
+                    if resp.clicked() {
+                        toggles.push((label.id.clone(), !on));
+                    }
+                }
+            },
+        );
         for (label_id, labeled) in toggles {
             match target {
                 LabelPickerTarget::Chat(chat_id) => {
@@ -561,8 +555,9 @@ impl App {
                 }
             }
         }
-        if close {
+        if shown.dismissed {
             self.panels.business.label_picker = None;
+            self.panels.business.label_picker_anchor = None;
         }
     }
 }
