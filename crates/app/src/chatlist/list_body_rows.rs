@@ -174,7 +174,7 @@ pub(crate) fn draw_chat_list_row_strip(
                 let state = app.row_state_for(chat);
                 let tags = app.chat_tags(chat.id);
                 let row_title = app.display_chat_title(chat);
-                let resp = chat_row(
+                let outcome = chat_row_impl(
                     ui,
                     chat,
                     &row_title,
@@ -187,8 +187,21 @@ pub(crate) fn draw_chat_list_row_strip(
                     &tags,
                     true,
                     chat.community.as_ref().and_then(|name| community_avatars.get(name).copied()),
+                    true,
+                    app.chatlist.qa_row_menu == crate::state::RowMenuQa::Hover && idx == 0,
                 );
-                if resp.clicked() {
+                let resp = outcome.response;
+                // The hover chevron opens the row menu
+                // without opening the chat: a chevron click
+                // is not a row click, even though the row
+                // response also reports it.
+                if let Some(anchor) = outcome.menu_anchor {
+                    app.chatlist.row_menu = Some(crate::state::RowMenuState {
+                        chat_id: chat.id,
+                        anchor,
+                        opened_frame: ui.ctx().cumulative_frame_nr(),
+                    });
+                } else if resp.clicked() {
                     clicked = Some(chat.id);
                 }
                 // A right-click opens the row's context
@@ -290,7 +303,7 @@ pub(crate) fn draw_chat_list_qa_menus(
     t: Tokens,
     row_action: &std::cell::Cell<Option<(u64, RowPick)>>,
 ) {
-    if app.chatlist.qa_row_menu {
+    if app.chatlist.qa_row_menu == crate::state::RowMenuQa::Menu {
         // QA hook (--row-menu): stage the first chat's row
         // menu open, so the screenshot rig can capture the
         // surface a right-click opens (the rig cannot

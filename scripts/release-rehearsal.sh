@@ -2,7 +2,7 @@
 # Release rehearsal: the full stable-release flow, end to end,
 # on this machine, with a throwaway signing key, stopping
 # before anything real. See packaging/RELEASE-SIGNING.md (the
-# rehearsal is its pre-tag checklist) and docs/CI-PARITY.md.
+# rehearsal is its pre-tag checklist).
 #
 # What it does:
 #   1. Builds the release binary for the host platform (or

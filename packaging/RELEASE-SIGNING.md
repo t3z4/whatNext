@@ -63,16 +63,14 @@ negative controls (a tampered `SHA256SUMS`, a signature from
 a different key) must both be refused or the rehearsal
 fails. The script proves the throwaway public key is not
 the pinned release pubkey before it signs anything. The
-platform scope and the full parity map are in
-`docs/CI-PARITY.md`.
+platform scope is stated by the script's own report.
 
 Pre-tag checklist. Do not tag a release until every
 box is ticked:
 
 - [ ] `scripts/release-rehearsal.sh` finished green on a
   current checkout of the branch that will be tagged, and
-  its rehearsal report is kept with the release
-  evidence.
+  its rehearsal report is kept.
 - [ ] `scripts/check-ci-parity.sh` is green, so the workflow
   that will run is the gate that was rehearsed.
 - [ ] The release notes file for the tag exists (the
