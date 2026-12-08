@@ -4,8 +4,8 @@
 
 use super::*;
 
-use receipt_split::split_receipt_ids;
 use batch_steps::*;
+use receipt_split::split_receipt_ids;
 
 /// One archived message row for the reported-messages list:
 /// protocol id, sender address, sender display name, own flag, body.
@@ -513,69 +513,69 @@ impl crate::state::App {
     /// effect lands in the old order, just spread over more
     /// frames. At least one work unit always runs per call, so a
     /// single expensive unit can never starve the flush.
-pub(super) fn finish_event_batch(&mut self) {
+    pub(super) fn finish_event_batch(&mut self) {
         if !self.session.event_batch.active && !self.session.event_batch.flush_pending {
             return;
         }
-    let started = std::time::Instant::now();
-    let mut units = 0usize;
-    loop {
-        match self.session.event_batch.flush_step {
-            FlushStep::SortMessages => {
-                if flush_sort_messages(self, &mut units, started) {
-                    return;
+        let started = std::time::Instant::now();
+        let mut units = 0usize;
+        loop {
+            match self.session.event_batch.flush_step {
+                FlushStep::SortMessages => {
+                    if flush_sort_messages(self, &mut units, started) {
+                        return;
+                    }
                 }
-            }
-            FlushStep::ChatUpserts => {
-                if flush_chat_upserts(self, &mut units, started) {
-                    return;
+                FlushStep::ChatUpserts => {
+                    if flush_chat_upserts(self, &mut units, started) {
+                        return;
+                    }
                 }
-            }
-            FlushStep::Favorites => {
-                if flush_favorites(self, &mut units, started) {
-                    return;
+                FlushStep::Favorites => {
+                    if flush_favorites(self, &mut units, started) {
+                        return;
+                    }
                 }
-            }
-            FlushStep::StoreWrites => {
-                if flush_store_writes(self, &mut units, started) {
-                    return;
+                FlushStep::StoreWrites => {
+                    if flush_store_writes(self, &mut units, started) {
+                        return;
+                    }
                 }
-            }
-            FlushStep::DeliveryWrites => {
-                if flush_delivery_writes(self, &mut units, started) {
-                    return;
+                FlushStep::DeliveryWrites => {
+                    if flush_delivery_writes(self, &mut units, started) {
+                        return;
+                    }
                 }
-            }
-            FlushStep::PollTallies => {
-                if flush_poll_tallies(self, &mut units, started) {
-                    return;
+                FlushStep::PollTallies => {
+                    if flush_poll_tallies(self, &mut units, started) {
+                        return;
+                    }
                 }
-            }
-            FlushStep::EventTallies => {
-                if flush_event_tallies(self, &mut units, started) {
-                    return;
+                FlushStep::EventTallies => {
+                    if flush_event_tallies(self, &mut units, started) {
+                        return;
+                    }
                 }
-            }
-            FlushStep::ChatRows => {
-                if flush_chat_rows(self, &mut units, started) {
-                    return;
+                FlushStep::ChatRows => {
+                    if flush_chat_rows(self, &mut units, started) {
+                        return;
+                    }
                 }
-            }
-            FlushStep::DeferredWrites => {
-                if flush_deferred_writes(self, &mut units, started) {
-                    return;
+                FlushStep::DeferredWrites => {
+                    if flush_deferred_writes(self, &mut units, started) {
+                        return;
+                    }
                 }
-            }
-            FlushStep::SortChats => {
-                if flush_sort_chats(self, &mut units, started) {
-                    return;
+                FlushStep::SortChats => {
+                    if flush_sort_chats(self, &mut units, started) {
+                        return;
+                    }
                 }
-            }
-            FlushStep::Conversation => {
-                if flush_conversation(self, &mut units, started) {
-                    return;
+                FlushStep::Conversation => {
+                    if flush_conversation(self, &mut units, started) {
+                        return;
+                    }
                 }
-            }
                 FlushStep::Done => {
                     // While the flush sat pending between frames
                     // the batch stayed active, so a side path may
@@ -592,15 +592,15 @@ pub(super) fn finish_event_batch(&mut self) {
                         break;
                     }
                 }
+            }
         }
-    }
         // The flush ran to completion: reset the batch for the
         // next drain. Only the sort cadence counter carries over;
         // it is bookkeeping across batches, not flush work.
         let cadence = self.session.event_batch.flushes_since_sort;
         self.session.event_batch = EventBatch::default();
         self.session.event_batch.flushes_since_sort = cadence;
-}
+    }
 
     pub(super) fn apply_event(&mut self, ctx: &egui::Context, event: BackendEvent) {
         // The dispatch is split per domain family in the
