@@ -38,10 +38,11 @@ flags = [
     "--calls-join-link-preview", "--profile",
     "--call-link-create", "--poll-builder", "--event-builder", "--location-dialog",
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
+    "--attach-menu",
     "--channel-info", "--channel-poll",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--product-detail", "--gallery",
-    "--picker", "--sticker-pack", "--stage", "--editor",
+    "--picker", "--sticker-pack", "--stage", "--editor", "--send-staged",
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
@@ -204,6 +205,13 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--confirm", "clear"]
 notes = "The shared confirmation dialog for Clear messages in this chat?, with the keep-starred checkbox at its default OFF."
+
+[[scenario]]
+name = "confirm-clear-chat-no-conversation"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--confirm", "clear"]
+notes = "The Clear chat confirmation parked from the chat list with no conversation open, the row-menu path: the shell draws the modal over the placeholder pane."
 
 [[scenario]]
 name = "delete-message-forms"
@@ -604,6 +612,13 @@ args = ["--screen", "chats", "--select-chat", "1", "--picker", "stickers"]
 notes = "The composer's sticker picker open."
 
 [[scenario]]
+name = "attach-menu"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--attach-menu"]
+notes = "The composer's attach menu open: the eight native rows in native order, each a white glyph on its coloured disc (RIF-195)."
+
+[[scenario]]
 name = "conversation-sticker"
 group = "conversation"
 mode = "demo"
@@ -630,6 +645,30 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}"]
 notes = "A photo staged in the composer. The rig generates the PNG (a flat two-tone card) into the shot's temp dir."
+
+[[scenario]]
+name = "sent-photo-portrait"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--send-staged"]
+stage_png_size = [360, 640]
+notes = "A portrait photo sent in the stream (RIF-253): the rig generates a 360x640 two-tone PNG, stages it and sends it, so the bubble paints a real portrait attachment. Measure the tile: 300x340 squashed before the fix, 191x340 aspect-kept after."
+
+[[scenario]]
+name = "sent-photo-landscape"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--send-staged"]
+stage_png_size = [640, 360]
+notes = "A landscape photo sent in the stream (RIF-253): the rig generates a 640x360 two-tone PNG, stages it and sends it. The tile keeps 300x169 on both sides of the fix (no change expected)."
+
+[[scenario]]
+name = "sent-photo-square"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--send-staged"]
+stage_png_size = [480, 480]
+notes = "A square photo sent in the stream (RIF-253): the rig generates a 480x480 two-tone PNG, stages it and sends it. The tile keeps 300x300 on both sides of the fix (no change expected)."
 
 [[scenario]]
 name = "photo-editor"
@@ -935,7 +974,7 @@ mode = "fake"
 args = ["--screen", "channels"]
 settle_seconds = 3.0
 dismiss_call = true
-notes = "The Channels panel against the fake backend: the followed rows, then the discovery block fed by the scripted directory (named channels with their follower counts and Follow pills)."
+notes = "The Channels panel against the fake backend: the followed rows under the search pill (no discovery block: the native panel is rows only)."
 
 [[scenario]]
 name = "channel-view-fake"

@@ -23,12 +23,10 @@ file crates/app/src/panels/channels.rs 1024
 file crates/app/src/panels/communities.rs 2193
 file crates/app/src/panels/status.rs 2912
 file crates/app/src/profile/dock.rs 1153
-file crates/app/src/profile/panel.rs 2342
 file crates/app/src/rich_ui/menus.rs 2926
 file crates/app/src/rich_ui/mod.rs 1617
 file crates/app/src/rich_ui/pickers.rs 1446
 file crates/app/src/settings/mod.rs 1754
-file crates/app/src/state/construct.rs 1134
 file crates/app/src/video.rs 2483
 file crates/backend/src/contract/commands.rs 1613
 file crates/backend/src/contract/events.rs 2144
@@ -126,7 +124,6 @@ appfield shell
 bigfn crates/app/src/attach.rs draw_photo_editor 146
 bigfn crates/app/src/attach.rs editor_preview 184
 bigfn crates/app/src/business.rs draw_order_dialog 160
-bigfn crates/app/src/call_ui.rs draw_call_overlay 866
 bigfn crates/app/src/call_ui.rs draw_invite_picker 140
 bigfn crates/app/src/chatlist/mod.rs draw_global_search_results 111
 bigfn crates/app/src/chatlist/mod.rs refresh_global_search 105
@@ -166,7 +163,6 @@ bigfn crates/app/src/live/events/groups.rs try_apply 715
 bigfn crates/app/src/live/events/messages.rs try_apply 1395
 bigfn crates/app/src/live/events/mod.rs apply_chat_upsert 368
 bigfn crates/app/src/live/events/mod.rs apply_sender_named 137
-bigfn crates/app/src/live/events/mod.rs finish_event_batch 908
 bigfn crates/app/src/live/events/mod.rs poll_backend 184
 bigfn crates/app/src/live/events/profile.rs try_apply 428
 bigfn crates/app/src/live/events/sync.rs try_apply 444
@@ -188,7 +184,6 @@ bigfn crates/app/src/panels/starred.rs draw_starred_panel 279
 bigfn crates/app/src/panels/status.rs draw_status_composer 174
 bigfn crates/app/src/panels/status.rs draw_status_viewer 565
 bigfn crates/app/src/panels/status.rs updates_content 273
-bigfn crates/app/src/profile/panel.rs draw_profile_dock 1787
 bigfn crates/app/src/recorder.rs start 191
 bigfn crates/app/src/rich_ui/event.rs draw_event_form_popup 113
 bigfn crates/app/src/rich_ui/menus.rs draw_context_menu 524
@@ -215,7 +210,6 @@ bigfn crates/app/src/shell/rail.rs draw_rail 138
 bigfn crates/app/src/shell/titlebar.rs draw_titlebar 155
 bigfn crates/app/src/shell/viewer.rs draw_photo_viewer 559
 bigfn crates/app/src/shortcuts.rs handle_shortcuts 184
-bigfn crates/app/src/state/construct.rs new 725
 bigfn crates/app/src/state/args.rs parse 346
 bigfn crates/backend/examples/pair_harness.rs main 142
 bigfn crates/backend/examples/pair_harness.rs summarize 104
@@ -327,6 +321,8 @@ statefield PanelState channel_create_error
 statefield PanelState channel_create_error_reportable
 statefield PanelState channel_create_name
 statefield PanelState channel_create_open
+statefield PanelState channel_create_pending
+statefield PanelState channel_create_picture
 statefield PanelState channel_edit_desc
 statefield PanelState channel_edit_name
 statefield PanelState channel_edit_seed_desc
@@ -342,11 +338,11 @@ statefield PanelState channel_found
 statefield PanelState channel_found_query
 statefield PanelState channel_lookup_submitted
 statefield PanelState channel_panel_notice
+statefield PanelState channel_panel_query
 statefield PanelState channel_poll_for
 statefield PanelState channel_poll_multiple
 statefield PanelState channel_poll_options
 statefield PanelState channel_poll_question
-statefield PanelState communities_expanded
 statefield PanelState community_create_error
 statefield PanelState community_create_name
 statefield PanelState community_create_open
@@ -368,6 +364,7 @@ statefield PanelState my_profile
 statefield PanelState my_profile_open
 statefield PanelState new_chat
 statefield PanelState open_community
+statefield PanelState pending_channel_create_picture
 statefield PanelState privacy_subpage
 statefield PanelState profile_dock_overlay
 statefield PanelState profile_form_for
@@ -609,7 +606,6 @@ implapp crates/app/src/live/session/lifecycle.rs
 implapp crates/app/src/live/session/sending.rs
 implapp crates/app/src/live/session/start.rs
 bigfn crates/app/src/live/convert.rs to_kind 187
-bigfn crates/app/src/live/messages/upsert.rs apply_message_upsert 798
 bigfn crates/app/src/live/session/archive_apply_tests.rs finish_purges_stranded_expired_rows_from_the_archive 102
 bigfn crates/app/src/live/session/lifecycle.rs send_backend_outcome 581
 bigfn crates/app/src/live/session/sending.rs resend_failed_message 140

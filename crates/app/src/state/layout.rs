@@ -207,6 +207,30 @@ pub(crate) fn list_panel_width(window_width: f32) -> f32 {
     grown.min(yield_cap).max(LIST_PANEL_MIN_WIDTH)
 }
 
+/// The conversation column's left edge: the left edge the
+/// composer pill starts at, so the surfaces that hang off
+/// the composer (the attach menu, the emoji/sticker picker)
+/// anchor to it instead of to a hard-coded screen offset.
+/// The old anchor (`screen.left() + 430.0`) assumed the
+/// standard list-panel width, so it drifted off the composer
+/// on wide windows (where the panel grows at its share) and
+/// in the small modes (where there is no list beside the
+/// conversation at all). Two-pane is the rail plus the
+/// panel's rule width; plain single-pane is beside the rail
+/// (the conversation takes the list's place); portrait has
+/// no rail, so the conversation starts at the screen's left.
+/// Pure, like [`list_panel_width`]: the shell refreshes the
+/// mode flags every frame, so a resize re-anchors at once.
+pub(crate) fn composer_left(screen: egui::Rect, single_pane: bool, portrait: bool) -> f32 {
+    if portrait {
+        screen.left()
+    } else if single_pane {
+        screen.left() + RAIL_WIDTH
+    } else {
+        screen.left() + RAIL_WIDTH + list_panel_width(screen.width())
+    }
+}
+
 /// The window width where the two-pane shell stops
 /// working: the rail plus the list at its narrow floor
 /// ([`LIST_PANEL_MIN_WIDTH`]) plus the conversation at

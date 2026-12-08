@@ -6,11 +6,25 @@ versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs
+
 ### Removed
 
 - Internal process documents (worker-box workflow, merge queue, CI parity audit) from the public repo; contributor docs now describe the staging pull-request flow, and stale claims in the remaining docs are corrected
 
 - The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal; a crash report stays on disk for diagnosis and nothing about it is shown on the next start, matching native
+
+### Fixed
+
+- The Channels panel gains its search pill, drops the discovery
+  block under the followed rows (the search still offers the
+  invite lookup for a link or code the directory does not
+  carry), and the create page photo disc is a real picker
+  whose picture is sent once the channel lands, with one
+  create in flight at a time so it cannot land on another
+- Community join rows are whole-row entries with a member-count line and no Join pill; See all in the Communities panel opens the community home instead of expanding in place
 
 ## [0.6.0] - 2026-12-08
 
