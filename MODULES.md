@@ -49,7 +49,7 @@ sees `App`, session state, or the backend.
 | `panels/calls.rs` | Calls panel (module `calls`; dial in `calls_dial.rs`, Send link picker in `calls_link_send.rs`, join dialog in `calls_link_join.rs`, favorites in `calls_favorites.rs`) | `PanelState` (view), `CallState` (live call) | `cargo test -p app calls::` |
 | `panels/starred.rs` | Starred panel (module `starred`) | `PanelState` | `cargo test -p app starred::` |
 | `profile/gallery.rs` | Media gallery overlay | `PanelState`, `MediaState` | `cargo test -p app panels::` |
-| `settings/` | `mod.rs` is the shared row grammar, `shell.rs` the panel shell, one file per settings section | `SettingsState` | `cargo test -p app settings::` |
+| `settings/` | `mod.rs` is the panel rows and shared row grammar, `shell.rs` the panel shell, one file per settings section | `SettingsState` | `cargo test -p app settings::` |
 | `profile/` | profile panel, contact dock, disappearing messages, business card (the profile dock split into `panel/dock_parts.rs`, `panel/dock_group.rs` and `panel/dock_intents.rs`) | `PanelState` | `cargo test -p app profile::` |
 | `live/` | session lifecycle, event handlers per domain in `live/events/`, actions, message model | `SessionState` | `cargo test -p app live::` |
 | `rich_ui/` | rich-message surfaces and flows: `pickers.rs`, `menus.rs`, `poll.rs`, `interactive.rs`, the create and confirm dialogs | `ConversationState`, `PanelState` | `cargo test -p app rich_ui::` |

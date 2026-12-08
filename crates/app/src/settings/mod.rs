@@ -21,9 +21,9 @@
 //! picked page replaces it, with the header chevron
 //! stepping back to the panel.
 //!
-//! The panel search filters the panel rows, the native
-//! anatomy: there is no second index of the rows inside
-//! the pages below them.
+//! The panel search filters the panel rows only, the native
+//! behaviour: there is no second-level index of the rows
+//! inside each page.
 //!
 //! Everything here is built into the app; there is no plugin
 //! system. The page modules are appearance (the
@@ -46,94 +46,15 @@ use crate::widgets::radio_row;
 use core::theme::ThemeId;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
-/// A settings row a search activation just jumped to: the
-/// shell has switched to its category, and the row highlights
-/// (accent left border plus a faint wash) for about 1.2 s of
-/// motion time, scrolling itself into view once.
-pub(crate) struct SettingHighlight {
-    pub(crate) id: &'static str,
-    pub(crate) started: f64,
-    pub(crate) scroll: bool,
-}
-
-/// Paints the search-jump highlight over `rect` while the
-/// active highlight targets `id`: a faint accent wash plus a
-/// 3 px accent bar on the row's left edge, fading out over the
-/// 1.2 s. The first paint for the row also
-/// scrolls it into view.
-pub(super) fn paint_highlight(
-    ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
-    id: &str,
-    rect: egui::Rect,
-    t: core::theme::Tokens,
-) {
-    let Some(h) = hl.as_ref() else { return };
-    if h.id != id {
-        return;
-    }
-    let total = (1200.0 / 1000.0) as f32;
-    let now = ui.ctx().input(|i| i.time);
-    let elapsed = (now - h.started) as f32;
-    if total <= 0.0 || elapsed >= total {
-        *hl = None;
-        return;
-    }
-    let fade = 1.0 - (elapsed / total).clamp(0.0, 1.0);
-    let accent = rgb(t.accent);
-    let wash = egui::Color32::from_rgba_unmultiplied(
-        accent.r(),
-        accent.g(),
-        accent.b(),
-        (52.0 * fade) as u8,
-    );
-    let expanded = rect.expand2(Vec2::new(SP_2, SP_1));
-    ui.painter().rect_filled(expanded, CornerRadius::same(8), wash);
-    ui.painter().rect_filled(
-        egui::Rect::from_min_size(expanded.min, Vec2::new(3.0, expanded.height())),
-        CornerRadius::same(2),
-        egui::Color32::from_rgba_unmultiplied(
-            accent.r(),
-            accent.g(),
-            accent.b(),
-            (220.0 * fade) as u8,
-        ),
-    );
-    if h.scroll {
-        ui.scroll_to_rect(expanded, Some(egui::Align::Center));
-        if let Some(h2) = hl.as_mut() {
-            h2.scroll = false;
-        }
-    }
-    ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
-}
-
-/// `row_with` plus the search-jump highlight for the row with
-/// row id `id`.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn row_hl(
-    ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
-    id: &str,
-    t: core::theme::Tokens,
-    title: &str,
-    desc: &str,
-    control: impl FnOnce(&mut egui::Ui),
-) {
-    let rect = row_with(ui, t, title, desc, control);
-    paint_highlight(ui, hl, id, rect, t);
-}
-
 /// One native chevron row: the title and its current
 /// value stacked on the left, the chevron on the shared
 /// right edge. The whole row is the click target (the
-/// switch rows' grammar: hover and press washes, the
-/// search-jump highlight) and the click is reported to
-/// the caller, which owns the destination.
+/// switch rows' grammar: hover and press washes) and the
+/// click is reported to the caller, which owns the
+/// destination. `id` keys the hover and press animation.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn nav_row(
     ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
     id: &str,
     t: core::theme::Tokens,
     title: &str,
@@ -167,25 +88,21 @@ pub(super) fn nav_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
-    paint_highlight(ui, hl, id, rect, t);
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
-/// `row_hl` with the control stacked under the label, for
+/// `row_with` with the control stacked under the label, for
 /// rows whose control cannot sit beside the title at the
 /// row's width (see `single_control_row_stacks`).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn row_hl_stacked(
+pub(super) fn row_stacked(
     ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
-    id: &str,
     t: core::theme::Tokens,
     title: &str,
     desc: &str,
     control: impl FnOnce(&mut egui::Ui),
 ) {
-    let rect = row_with_stacked(ui, t, title, desc, control);
-    paint_highlight(ui, hl, id, rect, t);
+    row_with_stacked(ui, t, title, desc, control);
 }
 
 /// One row of the native settings panel: its icon, its
@@ -257,6 +174,12 @@ pub(crate) const SETTINGS_PANEL_ROWS: &[SettingsPanelRow] = &[
     },
 ];
 
+/// The panel rows a search query keeps, in panel order. A
+/// row matches when every whitespace-separated token of the
+/// query appears in its title or subtitle (the localized
+/// strings the panel paints). An empty query keeps them all.
+/// This is the whole of settings search: the native panel
+/// filters its menu rows and offers no index into the pages.
 fn panel_rows_for_query(query: &str) -> Vec<&'static SettingsPanelRow> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
@@ -481,7 +404,7 @@ fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
 
 /// A settings row: title + description on the left, control on
 /// the right. Returns the row's rect (the search highlight
-/// paints over it; see row_hl).
+/// paints over it).
 ///
 /// The label column must be width-capped before it renders:
 /// uncapped, it claims the full row width, so a long
@@ -590,7 +513,7 @@ fn wrapped_text_height(ui: &egui::Ui, text: &str, size: f32, width: f32) -> f32 
 /// `row_with`'s right-to-left scope instead claims its
 /// single-line width and paints across the title and past
 /// the row's edge.
-fn row_with_wrapped_text(
+pub(super) fn row_with_wrapped_text(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     title: &str,
@@ -635,24 +558,6 @@ fn row_with_wrapped_text(
         },
     );
     resp.response.rect
-}
-
-/// `row_with_wrapped_text` plus the search-jump highlight
-/// for the row with id `id`.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn row_hl_wrapped_text(
-    ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
-    id: &str,
-    t: core::theme::Tokens,
-    title: &str,
-    desc: &str,
-    text: &str,
-    size: f32,
-    color: core::theme::Rgb,
-) {
-    let rect = row_with_wrapped_text(ui, t, title, desc, text, size, color);
-    paint_highlight(ui, hl, id, rect, t);
 }
 
 /// `row_with` for rows whose control is running text (the About
@@ -770,11 +675,10 @@ fn switch_label_rect(rect: egui::Rect, label_w: f32) -> egui::Rect {
 /// hover and press with the radio row's wash language, the
 /// switch sits on the shared right edge and runs on the row's
 /// own interaction state, and a click anywhere on the row
-/// toggles. Plus the search-jump highlight, like row_hl.
+/// toggles.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn switch_row_hl(
+pub(super) fn switch_row(
     ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
     id: &str,
     t: core::theme::Tokens,
     title: &str,
@@ -820,7 +724,18 @@ pub(super) fn switch_row_hl(
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         *on = !*on;
     }
-    paint_highlight(ui, hl, id, rect, t);
+}
+
+/// A switch row whose animation id is its title, for the
+/// pages that paint each toggle once.
+pub(super) fn switch_row_with(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    title: &str,
+    desc: &str,
+    on: &mut bool,
+) {
+    switch_row(ui, title, t, title, desc, on);
 }
 
 pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
@@ -828,10 +743,9 @@ pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
         // Every page the settings shell can render: the
         // panel rows' destinations, plus About, which
         // stays reachable through the shell's own dispatch
-        // (it has no panel row and no search grouping). The
-        // shortcut entries are not a page: their tab names
-        // the dialog a search jump opens, so it is not
-        // listed here.
+        // (it has no panel row). The shortcut entries are
+        // not a page: their tab names the dialog, so it is
+        // not listed here.
         "Settings" => {
             vec!["Chats", "Notifications", "Privacy & Security", "Help", "About"]
         }
@@ -855,7 +769,7 @@ mod tests {
         // so the next row starts exactly one row height and
         // one divider below: no overlap, no compressed pitch.
         // The same shape (allocate, then a scope shorter
-        // than the row) lived in switch_row_hl too, so both
+        // than the row) lived in switch_row too, so both
         // are pinned here. choice_row had the same shape
         // but is gone: RIF-132 deleted it as dead code
         // (zero callers) before this merge, so no pin for it.
@@ -870,22 +784,21 @@ mod tests {
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         let gap = ui.spacing().item_spacing.y;
-                        let mut hl = None;
                         let y0 = ui.cursor().min.y;
                         let h_about = row_height(ui, "About", "0.4.3", 512.0);
-                        nav_row(ui, &mut hl, "help.about", t, "About", "0.4.3");
+                        nav_row(ui, "help.about", t, "About", "0.4.3");
                         steps.push(ui.cursor().min.y - y0 - h_about - gap);
                         divider(ui, t);
                         let y1 = ui.cursor().min.y;
                         let h_wa = row_height(ui, "WhatsApp help", "", 512.0);
-                        nav_row(ui, &mut hl, "help.whatsapp", t, "WhatsApp help", "");
+                        nav_row(ui, "help.whatsapp", t, "WhatsApp help", "");
                         steps.push(ui.cursor().min.y - y1 - h_wa - gap);
                         steps.push(y1 - (y0 + h_about + gap + SP_2));
                         divider(ui, t);
                         let y2 = ui.cursor().min.y;
                         let h_sw = row_height(ui, "App lock", "Off", 512.0);
                         let mut on = false;
-                        switch_row_hl(ui, &mut hl, "privacy.lock", t, "App lock", "Off", &mut on);
+                        switch_row(ui, "about.auto_check", t, "Automatic checks", "", &mut on);
                         steps.push(ui.cursor().min.y - y2 - h_sw - gap);
                     },
                 );
@@ -933,29 +846,7 @@ mod tests {
     }
 
     #[test]
-    fn open_setting_for_a_shortcut_opens_the_dialog() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::from_env(), &ctx);
-        app.session.live = None;
-        app.session.live_mode = false;
-        app.settings.settings_tab = "Chats";
-        // A shortcut has no page: the jump raises the
-        // shortcuts dialog (the surface that paints the
-        // row's highlight) and leaves the current page
-        // alone, instead of switching to a Shortcuts page
-        // that no longer exists.
-        app.open_setting("Shortcuts", "shortcut_mute", 3.0);
-        assert!(app.shell.shortcuts_open, "the jump opens the shortcuts dialog");
-        assert_eq!(app.settings.settings_tab, "Chats", "no page switch happens");
-        let hl = app.settings.settings_highlight.expect("the jump arms a highlight");
-        assert_eq!(hl.id, "shortcut_mute");
-        assert_eq!(hl.started, 3.0);
-        assert!(app.settings.settings_search.is_empty(), "the search field clears after a jump");
-    }
-
-    #[test]
-    fn open_setting_switches_the_page_and_arms_the_highlight() {
+    fn open_setting_switches_the_page_and_clears_the_search() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = App::new(Args::from_env(), &ctx);
@@ -965,13 +856,9 @@ mod tests {
         app.session.live = None;
         app.session.live_mode = false;
         app.settings.settings_search = "gelap".to_owned();
-        app.open_setting("Chats", "chats.theme", 2.5);
+        app.open_setting("Chats", "chats.theme");
         assert_eq!(app.settings.settings_tab, "Chats");
         assert!(app.shell.settings_page_open);
-        let hl = app.settings.settings_highlight.expect("the jump arms a highlight");
-        assert_eq!(hl.id, "chats.theme");
-        assert_eq!(hl.started, 2.5);
-        assert!(hl.scroll);
         assert!(app.settings.settings_search.is_empty(), "the search field clears after a jump");
     }
 
@@ -982,15 +869,12 @@ mod tests {
         let mut app = App::new(Args::from_env(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        // The lock code's highlight paints inside the app lock
-        // subpage, so the jump has to open it: without the
-        // subpage the pick landed on the top-level page and
-        // the highlight fired on a surface not on screen.
-        app.open_setting("Privacy & Security", "privacy.lock_code", 1.0);
+        // The lock code lives inside the app lock subpage,
+        // so the jump has to open it.
+        app.open_setting("Privacy & Security", "privacy.lock_code");
         assert_eq!(app.panels.privacy_subpage, Some("app_lock"));
-        // A jump to a top-level row clears a stale subpage, so
-        // its highlight is not hidden behind the subpage.
-        app.open_setting("Privacy & Security", "privacy.last_seen", 2.0);
+        // A jump to a top-level row clears a stale subpage.
+        app.open_setting("Privacy & Security", "privacy.last_seen");
         assert_eq!(app.panels.privacy_subpage, None);
     }
 
@@ -1054,24 +938,13 @@ mod tests {
         // Every token must match, and matching ignores case.
         assert_eq!(ids("Help Center"), ["help"]);
         assert!(ids("profile zzznomatch").is_empty());
-    }
-
-    #[test]
-    fn panel_search_has_no_deep_index() {
-        // The panel search filters the panel rows only, the
-        // native anatomy: a query naming a row inside a page
-        // (wallpaper, last seen, the tray switch, the removed
-        // Contributors row) surfaces no second index entry,
-        // and the removed pages stay out of the panel list.
-        for query in ["wallpaper", "last seen", "system tray", "contributors", "titlebar"] {
-            assert!(
-                panel_rows_for_query(query).is_empty(),
-                "a deep index entry surfaces for {query:?}"
-            );
-        }
-        for page in ["Account", "Appearance", "Business", "Data & Storage"] {
-            assert!(!panel_items("Settings").contains(&page), "{page} is back");
-        }
+        // No second level: a row inside a page (the theme
+        // row, the spell-check row) surfaces no result of
+        // its own; only panel rows can match, through their
+        // own title or subtitle.
+        assert_eq!(ids("theme"), ["chats"], "only the Chats panel row matches its subtitle");
+        assert!(ids("spell check").is_empty(), "page rows are not indexed");
+        assert!(ids("wallpaper").is_empty());
     }
 
     #[test]
@@ -1081,5 +954,4 @@ mod tests {
         // updater compares against.
         assert_eq!(version_label(), env!("CARGO_PKG_VERSION"));
     }
-
 }

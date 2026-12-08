@@ -529,7 +529,7 @@ impl App {
                         }
                     }
                 }
-                if !query.is_empty() && no_rows {
+                if !query.is_empty() && panel_rows_for_query(&query).is_empty() {
                     ui.label(
                         RichText::new(crate::i18n::t("settings.no_match"))
                             .size(12.0)
@@ -732,32 +732,29 @@ impl App {
         }
     }
 
-    /// Jumps to one settings row, the search field's
-    /// activation: switch to the row's page, open it (in
-    /// single-pane mode the page replaces the category list),
-    /// arm the row highlight, and clear the search field.
-    /// A shortcut entry has no page: the jump raises the
-    /// shortcuts dialog, the surface that paints the entry's
-    /// highlight, and leaves the current page alone.
-    pub(crate) fn open_setting(&mut self, tab: &'static str, id: &'static str, now: f64) {
+    /// Jumps to one settings row: switch to the row's page,
+    /// open it (in single-pane mode the page replaces the
+    /// category list), and clear the search field. A shortcut
+    /// entry has no page: the jump raises the shortcuts
+    /// dialog and leaves the current page alone.
+    pub(crate) fn open_setting(&mut self, tab: &'static str, id: &'static str) {
         if tab == "Shortcuts" {
             self.panels.settings_blocked_open = false;
             self.panels.privacy_subpage = None;
             self.shell.settings_dest_open = true;
             self.shell.settings_page_open = true;
             self.shell.shortcuts_open = true;
-            self.settings.settings_highlight =
-                Some(SettingHighlight { id, started: now, scroll: true });
             self.settings.settings_search.clear();
             return;
         }
         self.settings.settings_tab = tab;
         self.panels.settings_blocked_open = false;
         // The jump lands on the surface that paints the row:
-        // every registered row anchors on its page's top level.
-        // Clear any stale subpage, or the highlight would fire
-        // on a surface that is not on screen.
-        self.panels.privacy_subpage = None;
+        // the lock code lives inside the app lock subpage.
+        // Open that subpage for it, and clear any stale
+        // subpage for the rest.
+        self.panels.privacy_subpage =
+            if id == "privacy.lock_code" { Some("app_lock") } else { None };
         // The Help rows live one drill down: the WhatsApp
         // pair inside the WhatsApp help sub-page, Contact us
         // inside the project sub-page. Open the sub-page
@@ -770,8 +767,6 @@ impl App {
         };
         self.shell.settings_dest_open = true;
         self.shell.settings_page_open = true;
-        self.settings.settings_highlight =
-            Some(SettingHighlight { id, started: now, scroll: true });
         self.settings.settings_search.clear();
     }
 }

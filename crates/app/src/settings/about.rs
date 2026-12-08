@@ -65,31 +65,13 @@ impl App {
                     crate::widgets::loading_row(ui, &status, 14.0, t.text_secondary);
                 };
                 if super::single_control_row_stacks(ui.available_width(), title_w, control_w) {
-                    super::row_hl_stacked(
-                        ui,
-                        &mut self.settings.settings_highlight,
-                        "about.status",
-                        t,
-                        &crate::i18n::t("about_page.status"),
-                        "",
-                        control,
-                    );
+                    super::row_stacked(ui, t, &crate::i18n::t("about_page.status"), "", control);
                 } else {
-                    row_hl(
-                        ui,
-                        &mut self.settings.settings_highlight,
-                        "about.status",
-                        t,
-                        &crate::i18n::t("about_page.status"),
-                        "",
-                        control,
-                    );
+                    row_with(ui, t, &crate::i18n::t("about_page.status"), "", control);
                 }
             } else {
-                row_hl_wrapped_text(
+                row_with_wrapped_text(
                     ui,
-                    &mut self.settings.settings_highlight,
-                    "about.status",
                     t,
                     &crate::i18n::t("about_page.status"),
                     "",
@@ -131,37 +113,13 @@ impl App {
                 }
             };
             if super::single_control_row_stacks(ui.available_width(), title_w, button_w) {
-                super::row_hl_stacked(
-                    ui,
-                    &mut self.settings.settings_highlight,
-                    "about.check_updates",
-                    t,
-                    &crate::i18n::t("about_page.version_check"),
-                    "",
-                    control,
-                );
+                super::row_stacked(ui, t, &crate::i18n::t("about_page.version_check"), "", control);
             } else {
-                row_hl(
-                    ui,
-                    &mut self.settings.settings_highlight,
-                    "about.check_updates",
-                    t,
-                    &crate::i18n::t("about_page.version_check"),
-                    "",
-                    control,
-                );
+                row_with(ui, t, &crate::i18n::t("about_page.version_check"), "", control);
             }
             divider(ui, t);
             let mut auto = self.services.update.auto_check;
-            switch_row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "about.auto_check",
-                t,
-                &crate::i18n::t("about_page.auto_check"),
-                "",
-                &mut auto,
-            );
+            switch_row_with(ui, t, &crate::i18n::t("about_page.auto_check"), "", &mut auto);
             if auto != self.services.update.auto_check {
                 self.services.update.auto_check = auto;
                 let _ = self.persist_settings();
@@ -320,29 +278,13 @@ impl App {
                 row_with_text_control(ui, t, "whatNext", "", control);
             }
             divider(ui, t);
-            row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "about.version",
-                t,
-                &crate::i18n::t("about_page.version"),
-                "",
-                |ui| {
-                    ui.label(RichText::new(version_label()).color(rgb(t.text_secondary)));
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("about_page.version"), "", |ui| {
+                ui.label(RichText::new(version_label()).color(rgb(t.text_secondary)));
+            });
             divider(ui, t);
-            row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "about.license",
-                t,
-                &crate::i18n::t("about_page.license"),
-                "",
-                |ui| {
-                    ui.label(RichText::new("MIT").color(rgb(t.text_secondary)));
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("about_page.license"), "", |ui| {
+                ui.label(RichText::new("MIT").color(rgb(t.text_secondary)));
+            });
             divider(ui, t);
             // The link is wider than the title at the
             // minimum window, so there it stacks under the
@@ -354,25 +296,9 @@ impl App {
                 ui.hyperlink_to(link_text.clone(), &repo_url);
             };
             if super::single_control_row_stacks(ui.available_width(), title_w, link_w) {
-                super::row_hl_stacked(
-                    ui,
-                    &mut self.settings.settings_highlight,
-                    "about.repository",
-                    t,
-                    &crate::i18n::t("about_page.repository"),
-                    "",
-                    control,
-                );
+                super::row_stacked(ui, t, &crate::i18n::t("about_page.repository"), "", control);
             } else {
-                row_hl(
-                    ui,
-                    &mut self.settings.settings_highlight,
-                    "about.repository",
-                    t,
-                    &crate::i18n::t("about_page.repository"),
-                    "",
-                    control,
-                );
+                row_with(ui, t, &crate::i18n::t("about_page.repository"), "", control);
             }
             divider(ui, t);
             // The two desktop-behaviour switches live in
@@ -387,10 +313,8 @@ impl App {
             // exactly when the switch is off, and the menu
             // could never turn it back on.
             let mut start_at_login = self.services.autostart;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "about.autostart",
                 t,
                 &crate::i18n::t("about_page.autostart"),
                 &crate::i18n::t("about_page.autostart_caption"),
@@ -401,10 +325,8 @@ impl App {
             }
             divider(ui, t);
             let mut tray_residence = self.services.tray_residence;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "about.tray",
                 t,
                 &crate::i18n::t("about_page.tray"),
                 &crate::i18n::t("about_page.tray_caption"),
@@ -424,38 +346,22 @@ impl App {
             // is gone, and the bug report keeps its function
             // at secondary weight instead of a primary call
             // to action.
-            row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "about.created_by",
-                t,
-                &crate::i18n::t("about_page.created_by"),
-                "",
-                |ui| {
-                    ui.label(RichText::new("t3z4").color(rgb(t.text_secondary)));
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("about_page.created_by"), "", |ui| {
+                ui.label(RichText::new("t3z4").color(rgb(t.text_secondary)));
+            });
             divider(ui, t);
-            row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "about.report_bug",
-                t,
-                &crate::i18n::t("about_page.report_bug"),
-                "",
-                |ui| {
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("about_page.report_bug"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        report_bug = true;
-                    }
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("about_page.report_bug"), "", |ui| {
+                if crate::widgets::button(
+                    ui,
+                    t,
+                    &crate::i18n::t("about_page.report_bug"),
+                    crate::widgets::Btn::Secondary,
+                )
+                .clicked()
+                {
+                    report_bug = true;
+                }
+            });
         });
         built_with_and_legal(ui, t);
         if report_bug {
