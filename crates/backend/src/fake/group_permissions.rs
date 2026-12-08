@@ -156,6 +156,8 @@ pub(super) fn try_handle_group_permission_setters(
                     group_jid: "10000000077@g.us".to_owned(),
                     title: "Joined via link".to_owned(),
                     member_count: 3,
+                    description: Some("A group reached by its invite link.".to_owned()),
+                    creator_jid: Some("10000000001@s.whatsapp.net".to_owned()),
                 });
             }
         }

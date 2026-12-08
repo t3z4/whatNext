@@ -94,11 +94,10 @@ pub(crate) struct GroupsState {
     pub(crate) join_link_input: String,
     pub(crate) join_link_error: Option<String>,
     /// The invite preview the backend last reported for the
-    /// join dialog: the link it was fetched for, the group's
-    /// name and its member count. Joining asks for the
-    /// preview first, like the official client, and only the
-    /// preview's own link can be joined from it.
-    pub(crate) join_preview: Option<(String, String, u32)>,
+    /// join dialog. Joining asks for the preview first, like
+    /// the official client, and only the preview's own link
+    /// can be joined from it.
+    pub(crate) join_preview: Option<JoinPreview>,
     /// The account's own member label per group, as
     /// the backend last reported it (its own participant row
     /// or a confirmed set). Drives the label editor's draft.
@@ -228,4 +227,17 @@ pub(crate) struct NewChatContact {
     /// privacy refuses the lookup, or the answer has not
     /// landed yet.
     pub(crate) about: String,
+}
+
+/// One invite-link preview as the join dialog paints it:
+/// the link it was fetched for, the group's name, member
+/// count and description, and the creator's resolved
+/// display label (never a raw JID).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct JoinPreview {
+    pub(crate) link: String,
+    pub(crate) title: String,
+    pub(crate) member_count: u32,
+    pub(crate) description: Option<String>,
+    pub(crate) creator_label: Option<String>,
 }

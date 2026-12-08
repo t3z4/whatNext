@@ -285,6 +285,8 @@
 "groups.join_live_only" = "Joining by link needs a live session."
 "groups.join" = "Join group"
 "groups.join_preview_members" = "{count} members"
+"groups.join_preview_action" = "Preview group"
+"groups.join_preview_creator" = "Created by {name}"
 "profile.gallery_media_empty" = "No media"
 "profile.gallery_media_empty_body" = "Media shared in this chat will appear here."
 "profile.gallery_links_empty" = "No links"

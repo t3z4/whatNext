@@ -35,6 +35,8 @@
 "groups.join_live_only" = "Bergabung melalui tautan memerlukan sesi live."
 "groups.join" = "Gabung grup"
 "groups.join_preview_members" = "{count} anggota"
+"groups.join_preview_action" = "Pratinjau grup"
+"groups.join_preview_creator" = "Dibuat oleh {name}"
 "group.history_added" = "{count} anggota ditambahkan."
 "group.history_refused" = "{address} tidak dapat ditambahkan: {reason}."
 "group.participant_refused_add" = "{address} tidak dapat ditambahkan: {reason}."
