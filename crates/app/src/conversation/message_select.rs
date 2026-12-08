@@ -205,13 +205,13 @@ impl App {
     /// bubble toggling the selection. The caller suppresses
     /// the bubble's own actions while this stands.
     pub(crate) fn message_selection_overlay(
-        &mut self,
         ui: &mut egui::Ui,
         t: Tokens,
         msg_id: u64,
         bubble_rect: egui::Rect,
+        selected_messages: &mut std::collections::HashSet<u64>,
     ) {
-        let selected = self.conversation.selected_messages.contains(&msg_id);
+        let selected = selected_messages.contains(&msg_id);
         if selected {
             let wash = rgb(t.accent);
             let wash =
@@ -250,9 +250,9 @@ impl App {
         );
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             if selected {
-                self.conversation.selected_messages.remove(&msg_id);
+                selected_messages.remove(&msg_id);
             } else {
-                self.conversation.selected_messages.insert(msg_id);
+                selected_messages.insert(msg_id);
             }
         }
     }

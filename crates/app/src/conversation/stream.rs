@@ -1395,7 +1395,7 @@ impl App {
                         });
                     }
                     if self.conversation.selecting_messages {
-                        self.message_selection_overlay(ui, t, msg.id, bubble_rect);
+                        Self::message_selection_overlay(ui, t, msg.id, bubble_rect, &mut self.conversation.selected_messages);
                     } else if let Some(action) = action {
                         actions.push(action);
                     }
