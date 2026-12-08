@@ -204,7 +204,11 @@ def main():
     )] + [MODULES]
     for doc in version_docs:
         text = (ROOT / doc).read_text(errors="ignore")
-        for m in sorted(set(re.findall(r"(?<![\d.])\d+\.\d+\.\d+(?![\d.])", text))):
+        # A sentence-final literal ("Next is 0.7.0.") counts:
+        # the trailing dot is punctuation, not a fourth
+        # version component, so the lookahead only rejects a
+        # digit or a dot followed by a digit.
+        for m in sorted(set(re.findall(r"(?<!\d)(?<!\d\.)\d+\.\d+\.\d+(?!\d)(?!\.\d)", text))):
             if m != version:
                 fail(doc, f"version literal {m} does not match workspace version {version}")
 

@@ -852,7 +852,7 @@ impl Args {
                 }
                 "--debug" => {
                     // Opt-in debug mode: banner + inspector +
-                    // structured tracing (docs/REAL-TEST-FLOW.md).
+                    // structured tracing to the data dir.
                     args.debug = true;
                 }
                 "--saturation" => {

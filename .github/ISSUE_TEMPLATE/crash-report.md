@@ -22,9 +22,9 @@ manually. -->
 
 ## Debug bundle
 
-<!-- Optional: run with --debug, export a bundle from the
-banner (docs/REAL-TEST-FLOW.md), and attach the zip here.
-Nothing is uploaded automatically. -->
+<!-- Optional: run whatNext with --debug, export a
+diagnostic bundle from the debug surface, and attach the
+zip here. Nothing is uploaded automatically. -->
 
 ## Redaction note
 
