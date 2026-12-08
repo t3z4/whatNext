@@ -197,19 +197,65 @@ not cover the WhatsApp connection.
 
 ## Crash safety
 
-- A global panic hook (installed first in `main`) writes a
-  structured, redacted crash report (JSON) to
+- A global panic hook (installed first in `main`, once)
+  writes a structured, redacted crash report (JSON) to
   `<data dir>/crashes/`, never message bodies, credentials, or
-  phone numbers; home paths are reduced to `~`. There is no
-  crash banner or crash details modal, the native behaviour:
-  the bug center (below) is the sole crash surface, listing
-  the pending report on the next start, and dismissing or
-  reporting it there records the dismissal so it does not
-  return. The issue flow uses one repo constant
+  phone numbers; home paths are reduced to `~`. The report
+  carries the panicking thread's name and a subsystem
+  attribution (`ui`, `backend`, `store`, `core`, `media`, or
+  `unknown`) derived from the thread name and panic
+  location, so a report names the subsystem that died
+  before anyone reads the backtrace; reports written before
+  those fields existed still parse. The hook body itself
+  runs contained, so a failure while capturing cannot abort
+  the process or lose the original panic, and the default
+  hook is not chained because it would print the raw,
+  unredacted payload to stderr. There is no crash banner or
+  crash details modal, the native behaviour: the bug center
+  (below) is the sole crash surface, listing the pending
+  report on the next start, and dismissing or reporting it
+  there records the dismissal so it does not return. The
+  issue flow uses one repo constant
   (`core::crash::GITHUB_REPO` = `t3z4/whatNext`, the official
   public repo) and the `open` crate with a clipboard fallback.
 - The workspace keeps `panic = "unwind"` (never `abort`) so
   all of the above can work.
+- Subsystem panic boundaries (`core::crash::guard_subsystem`)
+  contain a panic to the subsystem that raised it and hand
+  the caller a scrubbed summary to surface: the backend
+  supervisor (restart once, then a visible failure), the
+  feature guard (a notice, the feature stays available),
+  media decode (hostile or corrupt bytes degrade to the
+  failed-fetch state), and the renderer frame (a notice and
+  a fresh frame; three consecutive panicking frames stop
+  the retry and draw a fallback surface with a manual
+  retry, so a deterministic draw panic cannot spin).
+  Containment is not transactional: state mutated before a
+  panic stays mutated, so each boundary guards work whose
+  partial effects are safe to keep or drop. What no
+  boundary can contain, stated plainly: a panic in the
+  panic hook's own fallback line, an abort from a foreign
+  library, and memory exhaustion are process-fatal, and a
+  contained frame may still leave the surface that panicked
+  broken until the underlying bug is fixed.
+- Recoverable live-path failures are values, not panics. A
+  workspace inventory of `unwrap` / `expect` / `panic!` /
+  `unreachable!` outside tests classifies every remaining
+  site as one of: build-time only (`crates/app/build.rs`),
+  test, fake-backend, replay, or example code, an invariant
+  checked immediately above the call (a memo just stored, a
+  queue just checked non-empty, a bundled table entry), or
+  an in-memory encode that cannot fail. The sites that
+  could fail on user input, files, the network, or a
+  poisoned lock degrade instead: poisoned locale, tray, and
+  credential locks recover their (still valid) value, a
+  backend command that reaches dispatch unclaimed or
+  misrouted becomes a visible `BackendEvent::Error` for
+  that one action, a lock code whose OS randomness fails
+  is an inline create error with no code stored, and a
+  backend worker thread the OS refuses to spawn reports
+  through the event channel. New live-path code follows
+  the same rule (CONTRIBUTING.md section 6).
 
 ## Self-update integrity
 

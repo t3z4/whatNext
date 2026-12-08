@@ -1412,12 +1412,11 @@ impl App {
                     }
                 }
             }
+            // Channel confirmations already ran; confirming again is a no-op.
             Some(UiConfirm::UnfollowChannel { .. })
             | Some(UiConfirm::TransferChannelOwnership { .. })
             | Some(UiConfirm::DemoteChannelAdmin { .. })
-            | Some(UiConfirm::RemoveChannelPicture { .. }) => {
-                unreachable!("channel confirmations are executed before the match")
-            }
+            | Some(UiConfirm::RemoveChannelPicture { .. }) => {}
             None => {}
         }
     }

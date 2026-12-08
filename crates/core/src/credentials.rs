@@ -275,11 +275,11 @@ impl std::fmt::Debug for MemoryBackend {
 
 impl CredentialBackend for MemoryBackend {
     fn load_all(&self) -> Result<BTreeMap<String, Vec<String>>, CredentialError> {
-        Ok(self.slots.lock().expect("memory backend mutex").clone())
+        Ok(self.slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone())
     }
 
     fn save_all(&self, slots: &BTreeMap<String, Vec<String>>) -> Result<(), CredentialError> {
-        *self.slots.lock().expect("memory backend mutex") = slots.clone();
+        *self.slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = slots.clone();
         Ok(())
     }
 
