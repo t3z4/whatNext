@@ -152,7 +152,11 @@ impl eframe::App for App {
         self.tray_frame(&ctx);
 
         if self.shell.debug.mode {
+            self.record_debug_frame(&ctx);
             self.draw_debug_banner(ui);
+            if self.shell.debug.overlay {
+                self.draw_debug_overlay(ui);
+            }
         }
         if self.session.restore_gate.is_some() {
             // The restore gate holds the paint: the restoring

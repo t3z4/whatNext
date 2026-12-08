@@ -16,6 +16,14 @@ pub(crate) struct DebugState {
     pub(crate) include_bodies: bool,
     /// Inspector toggle: reveal message bodies locally.
     pub(crate) reveal_bodies: bool,
+    /// Live performance overlay visible (F9 in debug mode).
+    pub(crate) overlay: bool,
+    /// Recent frame durations in ms, oldest first, capped.
+    pub(crate) frame_ms: std::collections::VecDeque<f32>,
+    /// Previous frame instant for the frame-duration delta.
+    pub(crate) last_frame: Option<std::time::Instant>,
+    /// Backend event arrival instants inside the rate window.
+    pub(crate) event_stamps: std::collections::VecDeque<std::time::Instant>,
 }
 
 /// Runtime animation state: in-flight runs and their edge-detection flags.
