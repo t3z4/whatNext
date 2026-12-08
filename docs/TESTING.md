@@ -76,6 +76,9 @@ globals are venue too: the stored-language test once flipped
 the active locale for every parallel test asserting English
 copy, because recording the override re-resolved the active
 locale; the active locale is fixed at activation now.
+Frame tests also never create a real tray: the macOS
+menu panics off the main thread, so backend creation is
+gated out of test builds.
 
 ## Partitioned runs on gate boxes
 
