@@ -4,6 +4,7 @@
 //! the label rule tests against the message's own forward
 //! metadata.
 
+use super::tail::views_label;
 use super::{forwarded_label, tail_points, BUBBLE_RADIUS, TAIL_REACH};
 use eframe::egui::{Pos2, Rect, Vec2};
 
@@ -132,4 +133,16 @@ fn forwarded_label_follows_the_forward_metadata() {
     assert_eq!(forwarded_label(&msg), Some(("Forwarded", false)));
     msg.forwarding_score = backend::FORWARDED_MANY_TIMES_THRESHOLD;
     assert_eq!(forwarded_label(&msg), Some(("Forwarded many times", true)));
+}
+
+#[test]
+fn views_label_only_for_a_reported_counter() {
+    // No counter reported, no label: a follower's post
+    // paints no eye. A reported counter paints compactly.
+    let mut msg = core::model::Message::theirs(9, "City News", "post", "10:00");
+    assert_eq!(views_label(&msg), None);
+    msg.views_count = Some(128);
+    assert_eq!(views_label(&msg).as_deref(), Some("128"));
+    msg.views_count = Some(1_240);
+    assert_eq!(views_label(&msg).as_deref(), Some("1K+"));
 }

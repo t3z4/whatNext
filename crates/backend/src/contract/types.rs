@@ -1262,6 +1262,8 @@ pub struct LiveMessage {
     pub reactions: Vec<(String, u32)>,
     /// My own reaction, if any.
     pub my_reaction: Option<String>,
+    /// Channel post views (admins only; `None` = unreported).
+    pub views_count: Option<u64>,
     /// Quoted message sender name, when this message quotes another.
     pub quoted_sender: Option<String>,
     /// Quoted message excerpt.
@@ -1533,6 +1535,7 @@ impl LiveMessage {
             kind: LiveMessageKind::Text,
             reactions: Vec::new(),
             my_reaction: None,
+            views_count: None,
             quoted_sender: None,
             quoted_body: None,
             quoted_id: None,
@@ -1714,9 +1717,7 @@ pub struct LiveChannelInfo {
 }
 
 /// Reaction and poll counters for one channel update, keyed
-/// by the update's server ID. Channel live updates carry
-/// counters only, never bodies; new posts arrive through the
-/// normal message flow.
+/// by server ID; live updates carry counters, never bodies.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LiveChannelCounters {
     /// Channel JID the update belongs to.
