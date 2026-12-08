@@ -456,10 +456,7 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
 /// floating banner does not outlive its entry. A banner
 /// holding a different report is left alone.
 fn dismiss_entry_and_banner(app: &mut App, index: usize, entries: &[BugEntry]) {
-    let crash_ts = entries
-        .get(index)
-        .and_then(|e| e.crash.as_ref())
-        .map(|r| r.timestamp_unix);
+    let crash_ts = entries.get(index).and_then(|e| e.crash.as_ref()).map(|r| r.timestamp_unix);
     app.shell.bug_log.dismiss(index);
     if let Some(ts) = crash_ts {
         if app.shell.crash_report.as_ref().map(|r| r.timestamp_unix) == Some(ts) {
