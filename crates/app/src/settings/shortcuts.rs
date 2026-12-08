@@ -130,7 +130,7 @@ fn shortcut_row(ui: &mut egui::Ui, t: core::theme::Tokens, shortcut: &Shortcut) 
     // The 12 px right inset keeps the key caps clear of the
     // dialog's scroll bar, which floats over the content's
     // right edge.
-    let (_rect, _) = ui.allocate_exact_size(
+    let (rect, _) = ui.allocate_exact_size(
         Vec2::new((ui.available_width() - 12.0).max(0.0), 45.0),
         Sense::hover(),
     );

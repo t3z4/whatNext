@@ -725,6 +725,18 @@ pub(super) fn switch_row(
     }
 }
 
+/// A switch row whose animation id is its title, for the
+/// pages that paint each toggle once.
+pub(super) fn switch_row_with(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    title: &str,
+    desc: &str,
+    on: &mut bool,
+) {
+    switch_row(ui, title, t, title, desc, on);
+}
+
 pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
     match title {
         // Every page the settings shell can render: the
