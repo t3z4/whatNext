@@ -1007,19 +1007,6 @@ impl App {
                     if clicked.is_some() {
                         open = clicked;
                     }
-                                if draw_call_row(
-                                    ui,
-                                    t,
-                                    entry,
-                                    row.count,
-                                    chat,
-                                    chat.and_then(|c| photos.get(&c.id).copied()),
-                                ) {
-                                    open = Some((entry.chat_id, entry.kind));
-                                }
-                            }
-                        },
-                    );
                 }
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);

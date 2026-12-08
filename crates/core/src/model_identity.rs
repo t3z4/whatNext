@@ -14,7 +14,6 @@ impl Chat {
         chat.messages.shrink_to_fit();
         chat
     }
-
 }
 
 #[cfg(test)]
@@ -34,5 +33,4 @@ mod tests {
         assert!(clone.messages.is_empty(), "row clones carry no history");
         assert_eq!(chat.messages.len(), 1, "the source keeps its history");
     }
-
 }
