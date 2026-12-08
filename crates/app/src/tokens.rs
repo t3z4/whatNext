@@ -236,6 +236,11 @@ pub mod chatlist {
 
     /// Row titles (17 pt, shipped; off-ladder).
     pub const TITLE_SIZE: f32 = 17.0;
+    /// Header kebab menu width (220 pt): the shared panel
+    /// menu width every panel kebab in the app uses, named
+    /// here rather than claimed as a measured native value
+    /// (RIF-197).
+    pub const KEBAB_MENU_WIDTH: f32 = 220.0;
     /// Lock-gate heading (19 pt, shipped; off-ladder).
     #[allow(dead_code)]
     pub const HEADING_SIZE: f32 = 19.0;
@@ -325,6 +330,7 @@ mod tests {
         assert_eq!(channels::NAME_SIZE, 15.5);
         assert_eq!(community::BODY_SIZE, 14.5);
         assert_eq!(chatlist::TITLE_SIZE, 17.0);
+        assert_eq!(chatlist::KEBAB_MENU_WIDTH, 220.0);
         assert_eq!(attach::DOCUMENT_DISC, Rgb(0x7F, 0x66, 0xFF));
         assert_eq!(attach::PHOTOS_DISC, Rgb(0xB7, 0x58, 0xE6));
         assert_eq!(attach::CAMERA_DISC, Rgb(0xE8, 0x2B, 0x6D));

@@ -21,6 +21,13 @@ pub(crate) enum KebabPick {
 /// destinations the menu used to carry keep their own
 /// native entries elsewhere: Locked and Labels are list
 /// rows above the chats, Settings is the rail's gear.
+/// The native personal rows are New group, Starred
+/// messages, Select chats and Log out (App lock left
+/// with the local-code lock, RIF-102; Mark all as read
+/// was an invented composite, RIF-85): Select chats is
+/// the one row not drawn, because this client has no
+/// chat-list multi-select mode for it to enter, and a
+/// row that opens nothing is worse than its absence.
 /// A business account's native menu carries extra rows
 /// above and between these (Business tools, Advertise,
 /// Business broadcast, Catalog, Orders, Quick replies,
@@ -37,7 +44,7 @@ pub(crate) fn list_kebab(ui: &mut egui::Ui, t: Tokens, is_business: bool) -> Keb
     let kebab = crate::widgets::panel_kebab(ui, t, &crate::i18n::t("conversation.more_options"));
     egui::Popup::menu(&kebab)
         .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-        .width(220.0)
+        .width(crate::tokens::chatlist::KEBAB_MENU_WIDTH)
         .show(|ui| {
             let p = list_kebab_menu(ui, t, is_business);
             if p != KebabPick::None {
