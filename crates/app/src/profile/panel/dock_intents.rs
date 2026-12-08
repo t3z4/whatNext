@@ -53,6 +53,8 @@ pub(crate) fn apply_profile_dock_actions(app: &mut App, dock: &mut ProfileDockCt
                 });
             }
         }
+    if dock.intents.open_notifications {
+        app.panels.profile_notifications = true;
     }
     if let Some(msg_id) = dock.subpage_actions.open_message {
         // A starred entry click locates the message in the
@@ -223,6 +225,7 @@ pub(crate) fn apply_profile_dock_close(app: &mut App, dock: &mut ProfileDockCtx)
         app.shell.disappearing_open = false;
         app.panels.profile_starred = false;
         app.panels.profile_chat_lock = false;
+        app.panels.profile_notifications = false;
         app.panels.profile_form_for = None;
         app.panels.groups.members_requested.remove(&dock.chat.id);
         if let Some(jid) = app.live_jid(dock.chat.id) {

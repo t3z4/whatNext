@@ -520,7 +520,7 @@ impl App {
             }
         };
         let path = dir.join("whatNext-debug-bundle.zip");
-        match std::fs::write(&path, bytes) {
+        match crate::extras::write_file_atomic(&path, &bytes) {
             Ok(()) => {
                 // The bundle can hold redacted message bodies
                 // (only with the user's opt-in above) and sits at

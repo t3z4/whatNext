@@ -103,7 +103,7 @@ pub(super) fn draw_row_menu_popup(
         *menu = None;
         return;
     }
-    egui::Area::new(egui::Id::new("chat_row_menu"))
+    egui::Area::new(egui::Id::unique("chat_row_menu"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos)
         .show(ctx, |ui| {

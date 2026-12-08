@@ -12,8 +12,7 @@ pub(crate) enum PairMode {
 /// What a code prompt unlocks when the entered code
 /// verifies. The prompt is the app's modal code entry: the
 /// locked-chats folder gate, and the create-code flow that
-/// runs before a first lock when no code exists yet (the
-/// folder and the app lock share one code; see
+/// runs before a first lock when no code exists yet (see
 /// core::lockcode for what the code does and does not
 /// protect).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,21 +25,6 @@ pub(crate) enum CodePrompt {
     /// Create the code (no code is set yet), then lock this
     /// chat.
     CreateThenLock(u64),
-    /// Create the code (no code is set yet), then enable
-    /// the app lock (the Settings switch's first turn-on).
-    CreateThenAppLock,
-    /// Replace the code with a new one (the current code
-    /// was verified by the prompt before this one).
-    ReplaceCode,
-    /// Verify the current code, then open the replace-code
-    /// create form.
-    VerifyThenChangeCode,
-    /// Verify the current code, then remove it and disable
-    /// the app lock.
-    VerifyThenRemoveCode,
-    /// Verify the current code, then disable the app lock
-    /// (the code itself stays for the locked folder).
-    VerifyThenDisableAppLock,
 }
 
 /// Why the code prompt's last submit failed, rendered inline

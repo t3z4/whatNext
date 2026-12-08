@@ -51,9 +51,6 @@ partitions land.
 | `app.typing_names` | `app.session.typing_names` |
 | `app.blocked_chats` | `app.session.blocked_chats` |
 | `app.lock_code` | `app.session.lock_code` |
-| `app.app_lock_enabled` | `app.session.app_lock_enabled` |
-| `app.app_locked_now` | `app.session.app_locked_now` |
-| `app.lock_logout_armed` | `app.session.lock_logout_armed` |
 | `app.folder_unlocked` | `app.session.folder_unlocked` |
 | `app.code_prompt` | `app.session.code_prompt` |
 | `app.code_entry` | `app.session.code_entry` |
@@ -291,6 +288,7 @@ the store, and the clock are not root fields: they live inside
 | `app.profile_anchor` | `app.shell.profile_anchor` |
 | `app.notice` | `app.shell.notice` |
 | `app.error_copied_at` | `app.shell.error_copied_at` |
+| `app.bug_log` | `app.shell.bug_log` |
 | `app.ui_confirm` | `app.shell.ui_confirm` |
 | `app.clear_keep_starred` | `app.shell.clear_keep_starred` |
 | `app.anim` | `app.shell.anim` |

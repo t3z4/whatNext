@@ -4,9 +4,11 @@ are the same thing, mechanically.
 
 Checks, all derived from the files themselves:
 
-  1. Triggers. ci.yml and nightly.yml are workflow_dispatch
-     only; build.yml triggers are exactly push to main, push of
-     v* tags, and workflow_dispatch with a required tag input.
+  1. Triggers. ci.yml is workflow_dispatch only; build.yml triggers are exactly push to main, push of
+     v* tags, and workflow_dispatch with a required tag input;
+     pr-gate.yml triggers are exactly pull requests into
+     staging, pushes to staging, and workflow_dispatch, and it
+     carries no app build leg, so staging never builds the app.
      Any widening fails here before it can ship quietly.
   2. Wiring. The ci.yml fences, linux, feature-matrix, and
      linux-arm jobs call the shared scripts under scripts/ci/
@@ -91,7 +93,6 @@ def job_block(workflow_text, job):
 # --- 1. triggers -------------------------------------------------
 
 ci = read(".github/workflows/ci.yml")
-nightly = read(".github/workflows/nightly.yml")
 build = read(".github/workflows/build.yml")
 
 
@@ -108,7 +109,7 @@ def trigger_block(text):
     return ""
 
 
-for name, text in (("ci.yml", ci), ("nightly.yml", nightly)):
+for name, text in (("ci.yml", ci),):
     trig = trigger_block(text)
     if "workflow_dispatch:" not in trig:
         fail(f"{name}: workflow_dispatch trigger missing")
@@ -125,6 +126,46 @@ for needle in ("push:", "branches: [main]", 'tags: ["v*"]',
 if "nightly" in trig or "beta" in trig:
     fail("build.yml: trigger block names nightly or beta "
          "(must stay main + v* tags + workflow_dispatch)")
+
+pr_gate = read(".github/workflows/pr-gate.yml")
+trig = trigger_block(pr_gate)
+for needle in ("pull_request:", "push:", "workflow_dispatch:"):
+    if needle not in trig:
+        fail(f"pr-gate.yml: expected trigger content missing: {needle!r}")
+if trig.count("branches: [staging]") != 2:
+    fail("pr-gate.yml: pull_request and push must both target "
+         "exactly the staging branch")
+for bad in ("branches: [main]", "tags:"):
+    if bad in trig:
+        fail(f"pr-gate.yml: unexpected trigger content {bad!r} "
+             f"(must stay staging only)")
+for job, cmd in (("fmt", "cargo fmt --all -- --check"),
+                 ("clippy", "cargo clippy --workspace --all-targets "
+                            "--all-features -- -D warnings"),
+                 ("check", "cargo check --workspace --all-targets"),
+                 ("tests", "cargo test --workspace"),
+                 ("fences", "scripts/check-change.sh --fences-only"),
+                 ("locales", "scripts/check-locales.sh"),
+                 ("docs", "scripts/check-docs.sh"),
+                 ("docs", "scripts/check-ci-parity.sh")):
+    block = job_block(pr_gate, job)
+    if not block:
+        fail(f"pr-gate.yml: job {job} not found")
+    elif cmd not in block:
+        fail(f"pr-gate.yml: job {job} does not run {cmd}")
+for job in ("clippy", "check", "tests"):
+    if "scripts/ci/linux-deps.sh" not in job_block(pr_gate, job):
+        fail(f"pr-gate.yml: job {job} does not call linux-deps.sh")
+gate_block = job_block(pr_gate, "gate")
+if "needs: [fmt, clippy, check, tests, fences, locales, docs]" \
+        not in gate_block:
+    fail("pr-gate.yml: gate job must need every leg job")
+for line in pr_gate.splitlines():
+    stripped = line.strip()
+    if stripped.startswith("#"):
+        continue
+    if "cargo build" in stripped:
+        fail(f"pr-gate.yml: app build leg is forbidden: {stripped}")
 
 # --- 2. wiring ---------------------------------------------------
 
@@ -160,8 +201,6 @@ if "scripts/ci/linux-deps.sh --release" not in build:
     fail("build.yml: Linux job does not call linux-deps.sh --release")
 if "scripts/ci/package-linux.sh" not in build:
     fail("build.yml: Linux job does not call package-linux.sh")
-if "scripts/ci/linux-deps.sh" not in nightly:
-    fail("nightly.yml: Linux dependency step does not call linux-deps.sh")
 
 # --- 3. script contents ------------------------------------------
 
@@ -184,9 +223,19 @@ for cmd in ("cargo check -p backend\n",
 
 check_change = read("scripts/check_change.py")
 known = gate + "\n" + fm
+# The --platform cross-check legs are local-only by design
+# (CONTRIBUTING.md section 4): they need cross targets a
+# developer installs, and no workflow carries them yet.
+platform_legs = {
+    "cargo check --workspace --target x86_64-pc-windows-gnu",
+    "cargo check -p camera --target aarch64-apple-darwin",
+    "cargo check -p camera --target x86_64-pc-windows-gnu",
+}
 for cmd in sorted(set(re.findall(r'"cargo",\s*((?:"[^"]+",?\s*)+)', check_change))):
     parts = [p.strip().strip('",') for p in cmd.split(",")]
     rendered = "cargo " + " ".join(p for p in parts if p)
+    if rendered in platform_legs:
+        continue
     if rendered not in known:
         fail(f"check_change.py runs a cargo leg CI does not know: {rendered}")
 
@@ -216,14 +265,21 @@ else:
         fail("build.yml: SHA256SUMS order differs from "
              f"scripts/ci/release-assets.txt\n  workflow: {listed}\n  list:     {assets}")
 
+# The release step stages the assets in a bash array and
+# publishes the array, so the asset list to compare is the
+# array definition, and the create call must publish it.
+array = re.search(r"assets=\((.*?)\)", release_block, re.S)
 create = re.search(r"gh release create .*", release_block, re.S)
-if create:
-    tail = create.group(0)
+if not array:
+    fail("build.yml: release assets array not found")
+else:
+    staged = array.group(1)
     for asset in assets:
-        if f"release/{asset}" not in tail and \
-                f'release/{asset.replace("@VERSION@", "${TAG#v}")}' not in tail and \
-                asset.replace("@VERSION@", "${TAG#v}") not in tail:
+        if f"release/{asset}" not in staged and \
+                f'release/{asset.replace("@VERSION@", "${TAG#v}")}' not in staged:
             fail(f"build.yml: release creation does not publish {asset}")
+if create and '"${assets[@]}"' not in create.group(0):
+    fail("build.yml: release creation does not publish the assets array")
 
 # --- 5. rehearsal safety ------------------------------------------
 
@@ -246,7 +302,7 @@ contributing = read("CONTRIBUTING.md")
 section4 = contributing.split("## 4. The checks", 1)[-1].split("## 5.", 1)[0]
 for needle in ("scripts/ci/gate.sh", "scripts/ci/feature-matrix.sh",
                "scripts/check-modules.sh", "scripts/check-ci-parity.sh",
-               "docs/CI-PARITY.md"):
+               ".github/workflows/pr-gate.yml", "docs/CI-PARITY.md"):
     if needle not in section4:
         fail(f"CONTRIBUTING.md section 4 does not name {needle}")
 if not (ROOT / "docs" / "CI-PARITY.md").is_file():

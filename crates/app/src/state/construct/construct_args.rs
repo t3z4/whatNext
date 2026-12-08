@@ -69,7 +69,20 @@ pub(crate) fn apply_fake_backend(app: &mut App, args: &Args) {
             app.session.live_start_error = Some(message.clone());
             app.shell.notice = Some(crate::state::Notice::error(message));
         }
-        if std::env::var_os("WHATNEXT_FAKE_LOGGED_OUT").is_some() {
+        if std::env::var_os("WHATNEXT_FAKE_START_FRESH_DIALOG").is_some()
+        && app.session.live_start_error.is_some()
+    {
+        // The dialog the failed-start prompt's Start
+        // fresh button parks (rig scenario
+        // `connect-start-fresh-dialog`): exactly the
+        // parked confirm the real button click leaves
+        // behind, so the capture shows the dialog over
+        // the retry prompt. Inert unless the toggle is
+        // set, and only on top of a seeded start
+        // failure, never on a clean start.
+        app.shell.ui_confirm = Some(crate::state::UiConfirm::StartFresh);
+    }
+    if std::env::var_os("WHATNEXT_FAKE_LOGGED_OUT").is_some() {
             // The state the logout path leaves behind: no
             // session, the logged-out flag set. The connect
             // screen starts a fresh link from here on its
@@ -514,6 +527,13 @@ pub(crate) fn apply_misc_args(app: &mut App, args: &Args, egui_ctx: &egui::Conte
         // QA hook: stage a file in the selected chat's
         // composer.
         app.stage_files(egui_ctx, vec![std::path::PathBuf::from(path)]);
+    }
+    if args.send_staged {
+        // QA hook: send whatever --stage staged, so the
+        // staged photo lands in the stream as a sent
+        // message (screenshots; pairs with --stage).
+        let mut engaged = false;
+        app.send_staged(&mut engaged);
     }
     if args.editor {
         // QA hook: open the photo editor on the first

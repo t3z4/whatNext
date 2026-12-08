@@ -103,6 +103,10 @@ pub(crate) struct Args {
     /// QA hook (--editor): open the photo editor on the staged
     /// photo (screenshots; pairs with --stage).
     pub(crate) editor: bool,
+    /// QA hook (--send-staged): send whatever --stage staged,
+    /// so a staged photo lands in the stream as a sent message
+    /// (screenshots; pairs with --stage).
+    pub(crate) send_staged: bool,
     pub(crate) live: bool,
     pub(crate) screen_explicit: bool,
     pub(crate) fake_backend: bool,
@@ -130,6 +134,9 @@ pub(crate) struct Args {
     /// QA hook (--chat-lock): open the profile dock on its
     /// chat lock page (screenshots).
     pub(crate) chat_lock: bool,
+    /// QA hook (--notifications): open the profile dock on
+    /// its notifications page (screenshots).
+    pub(crate) notifications: bool,
     pub(crate) header_menu: bool,
     /// QA hook (--row-menu): open the first chat's row
     /// context menu over the chat list (screenshots).
@@ -362,6 +369,7 @@ impl Args {
             own_business_editor: false,
             stage: None,
             editor: false,
+            send_staged: false,
             // Live is the default: an installed copy opens as the
             // real client (link screen or the stored session).
             // Demo data is opt-in via --demo only.
@@ -378,6 +386,7 @@ impl Args {
             verify: false,
             dock_starred: false,
             chat_lock: false,
+            notifications: false,
             header_menu: false,
             row_menu: false,
             list_menu: false,
@@ -568,7 +577,6 @@ impl Args {
                             "calls" => Some("calls"),
                             "status" => Some("status"),
                             "timer" => Some("timer"),
-                            "app_lock" => Some("app_lock"),
                             _ => None,
                         };
                     }
@@ -719,6 +727,9 @@ impl Args {
                 "--editor" => {
                     args.editor = true;
                 }
+                "--send-staged" => {
+                    args.send_staged = true;
+                }
                 "--open-viewonce" => {
                     args.open_viewonce = true;
                 }
@@ -784,6 +795,10 @@ impl Args {
                 }
                 "--chat-lock" => {
                     args.chat_lock = true;
+                    args.profile = true;
+                }
+                "--notifications" => {
+                    args.notifications = true;
                     args.profile = true;
                 }
                 "--catalog" => {

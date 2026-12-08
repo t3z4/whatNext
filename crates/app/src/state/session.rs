@@ -1,5 +1,5 @@
 //! Session domain state: the live session, link and pairing
-//! state, sync caches, and the app-lock stage. Owned by
+//! state, sync caches, and the lock-code stage. Owned by
 //! [`crate::state::App`] as `app.session`; see MODULES.md rule 1
 //! and docs/STATE-FIELDS.md for the field partition map.
 
@@ -260,22 +260,8 @@ pub(crate) struct SessionState {
     pub(crate) blocked_chats: std::collections::HashSet<u64>,
     /// The stored lock-code verifier (salt and digest only,
     /// loaded from the settings file; the code itself is
-    /// never stored). One code gates both the locked-chats
-    /// folder and the app lock.
+    /// never stored). The code gates the locked-chats folder.
     pub(crate) lock_code: Option<core::lockcode::LockCode>,
-    /// Whether the app starts behind the lock screen
-    /// (Settings > Privacy & Security; needs a code).
-    pub(crate) app_lock_enabled: bool,
-    /// Whether this session is currently behind the lock
-    /// screen: armed at start when the app lock is on, or by
-    /// Lock now. While set, the shell draws only the lock
-    /// screen and notifications carry no content.
-    pub(crate) app_locked_now: bool,
-    /// The lock screen's log-out action is armed (its first
-    /// click landed): the recovery unlinks the device, so it
-    /// confirms inline with a second click, like the house
-    /// confirmation pattern, inside the locked surface.
-    pub(crate) lock_logout_armed: bool,
     /// Whether the code has unlocked the locked-chats
     /// folder for the current visit; cleared whenever the
     /// screen is left, so entering the folder always asks
@@ -283,7 +269,7 @@ pub(crate) struct SessionState {
     pub(crate) folder_unlocked: bool,
     /// The open code prompt, if any.
     pub(crate) code_prompt: Option<CodePrompt>,
-    /// The code typed into the code prompt or lock screen.
+    /// The code typed into the code prompt.
     pub(crate) code_entry: String,
     /// The repeat field of the prompt's create form.
     pub(crate) code_entry_repeat: String,

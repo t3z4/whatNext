@@ -145,6 +145,11 @@ pub(crate) struct ProfileIntents {
     /// body to that management page ("settings", "invite",
     /// "reported" or "requests").
     pub open_group_page: Option<&'static str>,
+    /// The Notification settings row was clicked (group
+    /// variant): swap the dock body to the notifications
+    /// page. (The page's own switch flips the mute state
+    /// through `toggle_mute`.)
+    pub open_notifications: bool,
     /// The chat lock page's switch was flipped: flip the
     /// chat's lock state through the lock entry point (which
     /// runs the create-code prompt first when no code exists).

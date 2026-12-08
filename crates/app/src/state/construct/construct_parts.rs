@@ -107,6 +107,7 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
         } else {
             args.info_notice.then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
         },
+        bug_log: crate::bug_center::BugLog::default(),
         error_copied_at: None,
         ui_confirm: None,
         clear_keep_starred: false,
@@ -415,6 +416,7 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         profile_dock_overlay: false,
         profile_verify: args.verify,
         profile_starred: args.dock_starred,
+        profile_notifications: args.notifications,
         profile_chat_lock: args.chat_lock,
         profile_group_page: None,
         my_profile: crate::profile::MyProfileState::default(),
@@ -558,9 +560,6 @@ pub(crate) fn initial_session(args: &Args) -> SessionState {
         typing_names: std::collections::HashMap::new(),
         blocked_chats: std::collections::HashSet::new(),
         lock_code: None,
-        app_lock_enabled: false,
-        app_locked_now: false,
-        lock_logout_armed: false,
         folder_unlocked: args.locked_open,
         code_prompt: crate::state::qa_code_prompt(args),
         code_entry: crate::state::qa_code_entry(args),

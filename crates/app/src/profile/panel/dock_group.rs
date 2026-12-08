@@ -4,8 +4,8 @@
 //! dispatcher below only calls them in the original order.
 
 use super::super::dock::{
-    dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator, ephemeral_value,
-    info_bottom_rows, on_off, InfoDanger, DOCK_LABEL_X,
+    dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator, info_bottom_rows,
+    InfoDanger, DOCK_LABEL_X,
 };
 use super::super::group_permissions::{draw_group_mode_rows, draw_group_permission_rows};
 use super::dock_parts::ProfileDockCtx;
@@ -123,77 +123,18 @@ pub(crate) fn draw_profile_group_rows(ui: &mut egui::Ui, dock: &mut ProfileDockC
     }
     super::super::dock::media_thumb_strip(ui, dock.t, &dock.strip_tiles, &mut dock.intents);
     dock_separator(ui, dock.t);
-    if dock_info_row(
+    // The native group order lives in
+    // group_settings_rows: Starred,
+    // Notification settings, Encryption,
+    // Disappearing messages, Chat lock.
+    super::super::subpages::group_settings_rows(
         ui,
         dock.t,
-        Some((Icon::Star, dock.t.text_secondary)),
-        &crate::i18n::t("profile.starred_messages"),
-        None,
-        None,
-        dock.t.text_primary,
-    )
-    .clicked()
-    {
-        dock.intents.open_starred = true;
-    }
-    // The notifications row is a mute
-    // toggle, presented the way the
-    // native business contact panel
-    // presents it (bell + switch): this
-    // client has no per-dock.chat
-    // notification settings surface for
-    // it to open, so it wears no
-    // "settings" label.
-    let bell_icon = if dock.chat.muted { Icon::BellOff } else { Icon::Bell };
-    if super::super::dock::dock_toggle_row(
-        ui,
-        dock.t,
-        Some((bell_icon, dock.t.text_secondary)),
-        &crate::i18n::t("profile.mute_notifications"),
+        dock.chat.ephemeral_secs,
+        dock.chat.locked,
         dock.chat.muted,
-    ) && !dock.exiting
-    {
-        dock.toggle_mute = true;
-    }
-    if dock_info_row(
-        ui,
-        dock.t,
-        Some((Icon::Schedule, dock.t.text_secondary)),
-        &crate::i18n::t("profile.disappearing"),
-        Some(&ephemeral_value(dock.chat.ephemeral_secs)),
-        None,
-        dock.t.text_primary,
-    )
-    .clicked()
-    {
-        dock.intents.open_disappearing = true;
-    }
-    if dock_info_row(
-        ui,
-        dock.t,
-        Some((Icon::Shield, dock.t.text_secondary)),
-        &crate::i18n::t("profile.chat_lock"),
-        Some(&on_off(dock.chat.locked)),
-        None,
-        dock.t.text_primary,
-    )
-    .clicked()
-    {
-        dock.intents.open_chat_lock = true;
-    }
-    if dock_info_row(
-        ui,
-        dock.t,
-        Some((Icon::Lock, dock.t.text_secondary)),
-        &crate::i18n::t("profile.encryption"),
-        Some(&crate::i18n::t("profile.encryption_more")),
-        None,
-        dock.t.text_primary,
-    )
-    .clicked()
-    {
-        dock.intents.open_verify = true;
-    }
+        &mut dock.intents,
+    );
     dock_separator(ui, dock.t);
 }
 

@@ -167,17 +167,6 @@ impl App {
             ) {
                 open_blocked = true;
             }
-            divider(ui, t);
-            if nav_row(
-                ui,
-                &mut self.settings.settings_highlight,
-                "privacy.app_lock",
-                t,
-                &crate::i18n::t("privacy.app_lock"),
-                &crate::i18n::t("privacy.app_lock_row_desc"),
-            ) {
-                open = Some("app_lock");
-            }
         });
         group_label(ui, t, &crate::i18n::t("privacy.advanced_group"));
         settings_card(ui, t, |ui| {
@@ -309,7 +298,7 @@ impl App {
     }
 
     /// One Privacy sub-page in place of the row list: the
-    /// radio pickers and the app-lock surface, each with
+    /// radio pickers, each with
     /// its own back header, the blocked page's pattern.
     fn privacy_subpage(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, sub: &'static str) {
         match sub {
@@ -320,7 +309,6 @@ impl App {
             "calls" => self.privacy_calls_page(ui, t),
             "status" => self.privacy_status_page(ui, t),
             "timer" => self.privacy_timer_page(ui, t),
-            "app_lock" => self.privacy_app_lock_page(ui, t),
             _ => self.panels.privacy_subpage = None,
         }
     }
@@ -620,30 +608,6 @@ impl App {
         self.status_privacy_section(ui, t);
     }
 
-    /// The App lock page: the lock code surface (see
-    /// [`App::lock_code_section`]) under its own back
-    /// header. The lock section is a search target
-    /// (privacy.lock_code): the jump's highlight paints
-    /// over the section's scope, like the status
-    /// section's.
-    fn privacy_app_lock_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        let title = crate::i18n::t("privacy.app_lock");
-        if self.privacy_subpage_header(ui, t, &title) {
-            self.panels.privacy_subpage = None;
-            return;
-        }
-        let scoped = ui.scope(|ui| {
-            self.lock_code_section(ui, t);
-        });
-        paint_highlight(
-            ui,
-            &mut self.settings.settings_highlight,
-            "privacy.lock_code",
-            scoped.response.rect,
-            t,
-        );
-    }
-
     /// The status privacy editor of the Status picker page:
     /// who may see my status updates. The four audiences
     /// are the protocol's own (my contacts, my contacts
@@ -725,111 +689,6 @@ impl App {
         }
     }
 
-    /// The App lock page's surface, in the native shape:
-    /// one switch, then the actions as rows. No code form
-    /// lives on the page; creating, verifying, changing and
-    /// removing the code all run through the modal code
-    /// prompt, the same prompt the locked folder uses, so
-    /// the code is only ever typed into that one surface.
-    /// The caption states the code's bounds (see
-    /// core::lockcode): a window gate, not encryption.
-    /// This platform has no OS biometric prompt to delegate
-    /// to, so the local code is the verification; the page
-    /// says so plainly instead of dressing the form up as
-    /// a system prompt.
-    fn lock_code_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        let has_code = self.session.lock_code.is_some();
-        let mut action: Option<&'static str> = None;
-        settings_card(ui, t, |ui| {
-            ui.label(
-                RichText::new(crate::i18n::t("privacy.lock_caption"))
-                    .size(14.0)
-                    .color(rgb(t.text_secondary)),
-            );
-            ui.add_space(SP_2);
-            let mut v = self.session.app_lock_enabled && has_code;
-            switch_row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "privacy.app_lock",
-                t,
-                &crate::i18n::t("privacy.app_lock"),
-                &crate::i18n::t("privacy.app_lock_caption"),
-                &mut v,
-            );
-            if v != (self.session.app_lock_enabled && has_code) {
-                action = Some(if v { "enable" } else { "disable" });
-            }
-            if has_code {
-                divider(ui, t);
-                if self.session.app_lock_enabled {
-                    row_with(ui, t, &crate::i18n::t("privacy.lock_now"), "", |ui| {
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("privacy.lock_now"),
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            action = Some("lock_now");
-                        }
-                    });
-                    divider(ui, t);
-                }
-                row_with(ui, t, &crate::i18n::t("privacy.change_code"), "", |ui| {
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("privacy.change_code"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        action = Some("change");
-                    }
-                });
-                divider(ui, t);
-                row_with(ui, t, &crate::i18n::t("privacy.remove_code"), "", |ui| {
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("privacy.remove_code"),
-                        crate::widgets::Btn::Danger,
-                    )
-                    .clicked()
-                    {
-                        action = Some("remove");
-                    }
-                });
-            }
-        });
-        match action {
-            Some("enable") => {
-                if has_code {
-                    self.session.app_lock_enabled = true;
-                    let _ = self.persist_settings();
-                } else {
-                    self.open_code_prompt(crate::state::CodePrompt::CreateThenAppLock);
-                }
-            }
-            Some("disable") => {
-                self.open_code_prompt(crate::state::CodePrompt::VerifyThenDisableAppLock);
-            }
-            Some("change") => {
-                self.open_code_prompt(crate::state::CodePrompt::VerifyThenChangeCode);
-            }
-            Some("remove") => {
-                self.open_code_prompt(crate::state::CodePrompt::VerifyThenRemoveCode);
-            }
-            Some("lock_now") => {
-                self.session.app_locked_now = true;
-                self.session.code_entry.clear();
-                self.session.code_error = None;
-            }
-            _ => {}
-        }
-    }
 }
 
 /// One audience row's value line: the fetched value's
