@@ -92,7 +92,7 @@ Args parser accepts (`crates/app/src/state/args.rs`), grouped as mode
 flags, surface flags, and treatment-sweep modifiers, and one
 `[[scenario]]` entry per named capture, grouped by surface: chatlist,
 conversation, panels, profile, calls, settings, connect. The
-parser accepts 96 flags and the catalog carries 134 scenarios.
+parser accepts 96 flags and the catalog carries 136 scenarios.
 
 The catalog cannot drift silently:
 
@@ -143,6 +143,13 @@ it adds no QA hooks to the app.
 - `business-catalog` depends on the fake roster's chat order for
   `--select-chat`; if the selected chat is not the business chat the
   shot records the catalog surface as it opens for that chat.
+- `new-chat-unsaved` and `new-chat-business` are the saved-only
+  New chat picker captures (RIF-257): fake backend with the
+  unsaved-numbers fixture (`WHATNEXT_FAKE_UNSAVED=1`) or the business
+  fixture (`WHATNEXT_FAKE_BUSINESS=1`), `--screen chats --new-chat`.
+  The business pair is the before/after proof, since that fixture
+  exists on both sides; the unsaved fixture exists only on the fixed
+  side, so its capture is a candidate-only check.
 - `treatment-sweep` exercises the candidate-capture treatment hooks
   (`--emboss`, `--ladder`, `--warmth`, `--saturation`, `--contrast`)
   in one run. Since wave 0.6.0 (RIF-227) the shipped treatment is

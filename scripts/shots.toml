@@ -281,6 +281,26 @@ args = ["--screen", "chats", "--new-chat", "--new-chat-scroll", "300"]
 notes = "The new-chat picker with its list scrolled 300 px: the action rows and the self-chat entry are the list's first rows and scroll away with the contacts (RIF-141)."
 
 [[scenario]]
+name = "new-chat-unsaved"
+group = "chatlist"
+mode = "fake"
+env = { WHATNEXT_FAKE_UNSAVED = "1" }
+args = ["--screen", "chats", "--new-chat"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The new-chat picker on the fake backend with the unsaved-numbers fixture (RIF-257): three 1:1 chats titled by raw numbers (+5521998833643, +62 858-2242-1144, +6281348217768) with no saved entry. Candidate-only check: the fixed picker lists saved contacts only. A base/candidate pair of this scenario is identical by construction, because the fixture exists only on the fixed side; the before/after proof is the new-chat-business pair plus the picker_lists_saved_people_only_in_a_live_session unit test."
+
+[[scenario]]
+name = "new-chat-business"
+group = "chatlist"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "chats", "--new-chat"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The new-chat picker on the fake backend with the business fixture (RIF-257): the Bumi Roast Coffee DM is a chat with someone the address book does not know, so the base picker lists it and the fixed picker hides it. This is the before/after pair for the saved-only picker rule, using a fixture that exists on both sides."
+
+[[scenario]]
 name = "new-contact"
 group = "chatlist"
 mode = "demo"
