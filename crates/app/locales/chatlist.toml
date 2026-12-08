@@ -71,8 +71,6 @@
 "chats_page.title" = "Chat"
 "chats_page.animated_autoplay" = "Autoplay animated images"
 "chats_page.animated_autoplay_caption" = "Make emoji and GIFs move automatically"
-"search.messages" = "Messages"
-"search.no_messages" = "No messages found"
 "search.in_chat_hint" = "Search in chat"
 "search.panel_title" = "Search messages"
 "search.phone_boundary" = "Use WhatsApp on your phone to search for messages before {date}"
