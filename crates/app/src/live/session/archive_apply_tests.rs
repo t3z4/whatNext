@@ -321,6 +321,18 @@ fn seed_media_files(chat_jid: &str, message_id: &str) -> (std::path::PathBuf, st
 /// kept and unexpired stranded rows keep their files.
 #[test]
 fn finish_removes_stranded_expired_rows_media_files() {
+    // Hermetic home, held for the whole test: the seeded
+    // media files land under data_dir() and the finish pass
+    // removes them through data_dir() again, so a parallel
+    // fixture repinning the override between the two would
+    // strand the seeded files and fail the removal assert.
+    let mut guard = backend::acquire_data_dir_lock();
+    let home = std::env::temp_dir()
+        .join(format!("whatNext-archive-apply-test-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let _ = std::fs::create_dir_all(&home);
+    guard.set_home(home.clone());
+    backend::set_data_dir_override(Some(home));
     let store = store::Store::open_in_memory().unwrap();
     store
         .upsert_chat(&live_chat(
