@@ -149,6 +149,11 @@ impl App {
                     export_open: false,
                     include_bodies: false,
                     reveal_bodies: false,
+                    dev_protocol: args.dev_protocol,
+                    pending_state_dump: args.state_dump.clone().map(std::path::PathBuf::from),
+                    pending_bundle: args.diagnostic_bundle,
+                    last_dev_request: None,
+                    pending_screenshot: false,
                 },
             },
             chatlist: ChatListState {

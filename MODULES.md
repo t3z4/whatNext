@@ -57,6 +57,7 @@ sees `App`, session state, or the backend.
 | `video.rs` | received-video playback: the MP4 demuxer, the OpenH264 decode session, and the worker-thread player | `MediaState` | `cargo test -p app video::` |
 | `attach.rs` | the attach flow: portal file picking, staging above the composer, media sends; also the location form and the voice recorder wiring | `ConversationState` | `cargo test -p app attach::` |
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray/`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
+| `debug_ui.rs` | debug banner/inspector, trace ring UI, diagnostic bundle export, JSON state dump, dev-agent protocol channel (FOR_YOUR_AGENT.md) | `DebugState` in `ShellState` | `cargo test -p app debug_ui::` |
 | `passkey/`, `connect_passkey.rs` | the passkey link gate: the ceremony seam and platform engine in `passkey/`, the gate's connect-card panel in `connect_passkey.rs`; the pattern is `docs/PLATFORM-FEATURES.md` | `SessionState` (on `LiveSession`) | `cargo test -p app passkey::` |
 
 WP-24 landed the final state split: `state/mod.rs` is now a

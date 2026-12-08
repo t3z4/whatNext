@@ -114,6 +114,19 @@ pub(crate) struct Args {
     /// treatment for this run only; nothing persists.
     pub(crate) treatment_override: TreatmentOverride,
     pub(crate) debug: bool,
+    /// Dev-agent protocol (--dev-protocol): poll the local
+    /// file channel in the data dir for JSON requests
+    /// (state, navigate, select_chat, surfaces,
+    /// export_bundle, screenshot). Opt-in only; see
+    /// FOR_YOUR_AGENT.md.
+    pub(crate) dev_protocol: bool,
+    /// QA/dev hook (--state-dump <path>): write the JSON
+    /// state dump to this path on the first frame.
+    pub(crate) state_dump: Option<String>,
+    /// One-click diagnostic bundle (--diagnostic-bundle):
+    /// export the bundle (logs + state summary + build info,
+    /// bodies excluded) on the first frame, no dialog.
+    pub(crate) diagnostic_bundle: bool,
     pub(crate) select_chat: Option<u64>,
     pub(crate) scroll_to: Option<usize>,
     pub(crate) picker: Option<String>,
@@ -338,7 +351,10 @@ impl Args {
     }
 
     pub(crate) fn parse() -> Self {
-        let argv: Vec<String> = std::env::args().collect();
+        Self::parse_from(std::env::args().collect())
+    }
+
+    pub(crate) fn parse_from(argv: Vec<String>) -> Self {
         let mut args = Self {
             theme: ThemeId::Dark,
             screen: Screen::Chats,
@@ -370,6 +386,9 @@ impl Args {
             fake_backend: false,
             fake_linked: false,
             debug: false,
+            dev_protocol: false,
+            state_dump: None,
+            diagnostic_bundle: false,
             select_chat: None,
             scroll_to: None,
             picker: None,
@@ -840,6 +859,30 @@ impl Args {
                     // structured tracing (docs/REAL-TEST-FLOW.md).
                     args.debug = true;
                 }
+                "--dev-protocol" => {
+                    // Opt-in local dev-agent channel; implies
+                    // debug so the trace ring feeds state dumps.
+                    args.dev_protocol = true;
+                    args.debug = true;
+                }
+                "--state-dump" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.state_dump = Some(v.clone());
+                        i += 1;
+                    }
+                }
+                "--diagnostic-bundle" => {
+                    args.diagnostic_bundle = true;
+                }
+                "--surface" => {
+                    // One flag per surface (RIF-271): the
+                    // catalog in QA_SURFACES maps each name to
+                    // the screen or QA hook that opens it.
+                    if let Some(v) = argv.get(i + 1) {
+                        args.apply_surface(v);
+                        i += 1;
+                    }
+                }
                 "--saturation" => {
                     if let Some(v) = argv.get(i + 1) {
                         args.saturation = v.parse().unwrap_or(1.0);
@@ -863,5 +906,165 @@ impl Args {
             i += 1;
         }
         args
+    }
+
+    /// Opens the named QA surface (RIF-271): a top-level
+    /// screen by name, or one of the dialog/panel surfaces in
+    /// [`QA_SURFACES`], each mapped to the existing QA hook
+    /// that seeds it. Unknown names are ignored, like every
+    /// QA hook. Returns whether the name was known.
+    pub(crate) fn apply_surface(&mut self, name: &str) -> bool {
+        if let Some(screen) = Screen::parse(name) {
+            self.screen = screen;
+            self.screen_explicit = true;
+            if screen == Screen::Debug {
+                self.debug = true;
+            }
+            return true;
+        }
+        match name {
+            "new-chat" => self.new_chat_open = true,
+            "new-contact" => self.new_contact_form = true,
+            "new-group" => self.new_group = true,
+            "new-group-info" => self.new_group_info = true,
+            "create-community" => self.create_community = true,
+            "calls-picker" => {
+                self.screen = Screen::Calls;
+                self.screen_explicit = true;
+                self.calls_picker = true;
+            }
+            "call-link-create" => {
+                self.screen = Screen::Calls;
+                self.screen_explicit = true;
+                self.call_link_create = true;
+            }
+            "calls-join-link" => {
+                self.screen = Screen::Calls;
+                self.screen_explicit = true;
+                self.calls_join_link = true;
+            }
+            "profile" => self.profile = true,
+            "verify" => {
+                self.verify = true;
+                self.profile = true;
+            }
+            "catalog" => {
+                self.catalog = true;
+                self.profile = true;
+            }
+            "help" => {
+                self.screen = Screen::Settings;
+                self.screen_explicit = true;
+                self.help_page = true;
+            }
+            "blocked" => {
+                self.screen = Screen::Settings;
+                self.screen_explicit = true;
+                self.blocked_page = true;
+            }
+            "own-business-editor" => {
+                self.screen = Screen::Settings;
+                self.screen_explicit = true;
+                self.own_business_editor = true;
+            }
+            "status-composer" => {
+                self.screen = Screen::Updates;
+                self.screen_explicit = true;
+                self.status_composer = true;
+            }
+            "status-viewer" => {
+                self.screen = Screen::Updates;
+                self.screen_explicit = true;
+                self.status_viewer = true;
+            }
+            "pair-form" => {
+                self.screen = Screen::Connect;
+                self.screen_explicit = true;
+                self.pair_form = true;
+            }
+            "lock-prompt" => self.lock_prompt = true,
+            "error-notice" => self.error_notice = true,
+            _ => return false,
+        }
+        true
+    }
+}
+
+/// Every surface reachable by `--surface <name>` (RIF-271):
+/// all top-level screens plus the dialog/panel surfaces.
+/// The dev protocol's `surfaces` action returns this list;
+/// keep it in lockstep with `apply_surface`.
+pub(crate) const QA_SURFACES: &[&str] = &[
+    "chats",
+    "calls",
+    "channels",
+    "groups",
+    "communities",
+    "starred",
+    "archived",
+    "locked",
+    "labels",
+    "updates",
+    "settings",
+    "connect",
+    "debug",
+    "new-chat",
+    "new-contact",
+    "new-group",
+    "new-group-info",
+    "create-community",
+    "calls-picker",
+    "call-link-create",
+    "calls-join-link",
+    "profile",
+    "verify",
+    "catalog",
+    "help",
+    "blocked",
+    "own-business-editor",
+    "status-composer",
+    "status-viewer",
+    "pair-form",
+    "lock-prompt",
+    "error-notice",
+];
+
+#[cfg(test)]
+mod surface_tests {
+    use super::*;
+
+    fn parse(argv: &[&str]) -> Args {
+        Args::parse_from(argv.iter().map(|s| (*s).to_owned()).collect())
+    }
+
+    #[test]
+    fn every_catalog_surface_is_reachable_and_unique() {
+        let mut seen = std::collections::HashSet::new();
+        for name in QA_SURFACES {
+            assert!(seen.insert(*name), "duplicate surface {name}");
+            let mut args = parse(&["whatNext"]);
+            assert!(args.apply_surface(name), "surface {name} is catalogued but not reachable");
+        }
+        for screen in Screen::ALL {
+            assert!(QA_SURFACES.contains(&screen.name()), "screen {} missing", screen.name());
+        }
+    }
+
+    #[test]
+    fn dev_flags_parse() {
+        let args = parse(&[
+            "whatNext",
+            "--dev-protocol",
+            "--state-dump",
+            "/tmp/dump.json",
+            "--diagnostic-bundle",
+            "--surface",
+            "calls-picker",
+        ]);
+        assert!(args.dev_protocol && args.debug && args.diagnostic_bundle);
+        assert_eq!(args.state_dump.as_deref(), Some("/tmp/dump.json"));
+        assert!(args.calls_picker && args.screen == Screen::Calls);
+        let plain = parse(&["whatNext"]);
+        assert!(!plain.dev_protocol && !plain.diagnostic_bundle && plain.state_dump.is_none());
     }
 }

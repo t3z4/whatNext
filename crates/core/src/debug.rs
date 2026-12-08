@@ -381,6 +381,9 @@ pub struct BundleInputs {
     pub build_info: String,
     /// Latest crash report (already redacted at write time).
     pub crash_report: Option<String>,
+    /// Machine-readable state summary JSON (counts and mode
+    /// only, no names or bodies; redacted again here).
+    pub state_summary_json: String,
 }
 
 /// Something went wrong while building a debug bundle.
@@ -458,6 +461,7 @@ fn write_bundle<W: std::io::Write + std::io::Seek>(
         Ok(())
     };
     add(&mut zip, "timeline.json", &inputs.timeline_json)?;
+    add(&mut zip, "state-summary.json", &inputs.state_summary_json)?;
     add(&mut zip, "build-info.txt", &inputs.build_info)?;
     for (name, text) in &inputs.logs {
         add(&mut zip, &format!("logs/{name}"), text)?;
@@ -556,6 +560,7 @@ mod tests {
             )],
             build_info: "whatNext 0.20.0".to_owned(),
             crash_report: Some("panic at src/lib.rs".to_owned()),
+            state_summary_json: "{\"screen\":\"chats\"}".to_owned(),
         };
         let bytes = build_bundle(&inputs).expect("bundle builds");
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
@@ -604,6 +609,7 @@ mod tests {
             logs: Vec::new(),
             build_info: "whatNext test".to_owned(),
             crash_report: None,
+            state_summary_json: "{}".to_owned(),
         };
         let err = write_bundle(&inputs, FailingSink)
             .expect_err("a failing zip sink must surface as an error");
@@ -626,6 +632,7 @@ mod tests {
             logs: vec![("app.log".to_owned(), "hello".to_owned())],
             build_info: "whatNext test build".to_owned(),
             crash_report: None,
+            state_summary_json: "{}".to_owned(),
         };
         let bytes = build_bundle(&inputs).expect("bundle builds");
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
@@ -633,7 +640,13 @@ mod tests {
         let names: Vec<String> = zip.file_names().map(ToOwned::to_owned).collect();
         assert_eq!(
             names,
-            vec!["timeline.json", "build-info.txt", "logs/app.log", "README.txt"]
+            vec![
+                "timeline.json",
+                "state-summary.json",
+                "build-info.txt",
+                "logs/app.log",
+                "README.txt"
+            ]
         );
         let mut info = zip.by_name("build-info.txt").unwrap();
         let mut text = String::new();

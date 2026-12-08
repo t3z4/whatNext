@@ -52,7 +52,7 @@ mod prompts;
 mod root;
 mod search;
 
-pub(crate) use args::{resolve_tokens, Args, TreatmentOverride};
+pub(crate) use args::{resolve_tokens, Args, TreatmentOverride, QA_SURFACES};
 pub(crate) use business::{
     BusinessState, LabelPickerTarget, OwnBusinessCategoryForm, OwnBusinessDayForm,
     OwnBusinessField, OwnBusinessForm,
