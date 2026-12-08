@@ -1005,6 +1005,7 @@ fn staged_photo(name: &str) -> StagedMedia {
         path: std::path::PathBuf::from(format!("/tmp/{name}")),
         mime: "image/png".to_owned(),
         view_once: false,
+        hd: false,
         thumb: None,
     }
 }

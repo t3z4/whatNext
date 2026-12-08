@@ -45,7 +45,7 @@ pub(crate) fn resolve_tokens(
     scheme.with_treatment(treatment).adjust(saturation, contrast).with_glow(false)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Args {
     pub(crate) theme: ThemeId,
     pub(crate) screen: Screen,
@@ -103,6 +103,10 @@ pub(crate) struct Args {
     /// QA hook (--editor): open the photo editor on the staged
     /// photo (screenshots; pairs with --stage).
     pub(crate) editor: bool,
+    /// QA hook (--editor-tools): seed the open editor with a
+    /// pen stroke, placed text and a sticker, HD on
+    /// (screenshots; pairs with --stage --editor).
+    pub(crate) editor_tools: bool,
     /// QA hook (--send-staged): send whatever --stage staged,
     /// so a staged photo lands in the stream as a sent message
     /// (screenshots; pairs with --stage).
@@ -377,109 +381,11 @@ impl Args {
     }
 
     pub(crate) fn parse(argv: Vec<String>) -> Self {
-        let mut args = Self {
-            theme: ThemeId::Dark,
-            screen: Screen::Chats,
-            open_viewonce: false,
-            demo_draft: false,
-            settings_search: None,
-            scroll_top: false,
-            community_scroll: 0.0,
-            new_chat_scroll: 0.0,
-            pair_code: false,
-            country_picker: false,
-            pair_form: false,
-            account_menu: false,
-            labels_menu: false,
-            search: None,
-            chat_search: None,
-            gallery: None,
-            disappearing: false,
-            catalog: false,
-            product_detail: false,
-            own_business_editor: false,
-            stage: None,
-            editor: false,
-            send_staged: false,
-            // Live is the default: an installed copy opens as the
-            // real client (link screen or the stored session).
-            // Demo data is opt-in via --demo only.
-            live: true,
-            screen_explicit: false,
-            fake_backend: false,
-            fake_linked: false,
-            debug: false,
-            dev_protocol: false,
-            state_dump: None,
-            diagnostic_bundle: false,
-            debug_overlay: false,
-            select_chat: None,
-            scroll_to: None,
-            picker: None,
-            sticker_pack: false,
-            profile: false,
-            verify: false,
-            dock_starred: false,
-            chat_lock: false,
-            notifications: false,
-            group_page: None,
-            header_menu: false,
-            row_menu: false,
-            hover_row: false,
-            list_menu: false,
-            reaction_picker: false,
-            message_info: false,
-            message_menu: false,
-            failed_message: false,
-            failed_menu: false,
-            viewer_photo: false,
-            community: None,
-            create_community: false,
-            calls_missed: false,
-            chat_filter: None,
-            calls_picker: false,
-            calls_join_link: false,
-            calls_join_link_preview: false,
-            call_link_create: false,
-            poll_builder: false,
-            event_builder: false,
-            location_dialog: false,
-            forward_picker: false,
-            attach_menu: false,
-            menu_choice: false,
-            join_group: false,
-            contact_picker: false,
-            channel_info: false,
-            channel_poll: false,
-            lock_prompt: false,
-            lock_create: false,
-            lock_create_mismatch: false,
-            locked_open: false,
-            blocked_page: false,
-            help_page: false,
-            help_sub: None,
-            update_stage: 0,
-            privacy_page: None,
-            status_privacy_page: None,
-            status_viewer: false,
-            status_feed: false,
-            status_composer: false,
-            status_privacy_picker: None,
-            new_chat_open: false,
-            new_contact_form: false,
-            new_group: false,
-            new_group_info: false,
-            error_notice: false,
-            frame_fallback: false,
-            info_notice: false,
-            delete_forms: false,
-            confirm: None,
-            empty_communities: false,
-            deep_link: None,
-            saturation: 1.0,
-            contrast: 1.0,
-            treatment_override: TreatmentOverride::default(),
-        };
+        // Live is the default: an installed copy opens as the
+        // real client (link screen or the stored session).
+        // Demo data is opt-in via --demo only. Saturation and
+        // contrast start neutral; every other flag is off.
+        let mut args = Self { live: true, saturation: 1.0, contrast: 1.0, ..Self::default() };
         let mut i = 0;
         while i < argv.len() {
             match argv[i].as_str() {
@@ -749,12 +655,11 @@ impl Args {
                         i += 1;
                     }
                 }
-                "--editor" => {
+                "--editor" | "--editor-tools" => {
                     args.editor = true;
+                    args.editor_tools = argv[i] == "--editor-tools";
                 }
-                "--send-staged" => {
-                    args.send_staged = true;
-                }
+                "--send-staged" => args.send_staged = true,
                 "--open-viewonce" => {
                     args.open_viewonce = true;
                 }

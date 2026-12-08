@@ -552,6 +552,11 @@ pub(crate) fn apply_misc_args(app: &mut App, args: &Args, egui_ctx: &egui::Conte
         // staged photo.
         app.open_photo_editor(0);
     }
+    if args.editor_tools {
+        // QA hook: seed the editor tools state (pen stroke,
+        // text, sticker, HD) for the screenshot rig.
+        app.seed_editor_tools_for_qa();
+    }
     if args.new_group_info {
         // QA hook: the group-info step is screenshotted
         // with a participant picked (the state the flow

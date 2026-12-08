@@ -65,7 +65,8 @@ pub(crate) use composer::{
     ComposerState, MentionPick, Notice, NoticeAction, NoticeKind, ParkedComposer, TextSelection,
 };
 pub(crate) use drafts::{
-    CameraCapture, EventDraft, LocationDraft, PollDraft, StagedKind, StagedMedia, StagedSendState,
+    CameraCapture, EventDraft, LocationDraft, PollDraft, StagedKind, StagedMedia, StagedReadResult,
+    StagedSendState,
 };
 pub(crate) use groups::{
     GroupPermissions, GroupsState, JoinPreview, MemberRow, NewChatContact, NewChatStep, ReportedRow,
@@ -85,7 +86,9 @@ pub(crate) use prompts::{
     validate_new_code, CodeError, CodePrompt, ConfirmFocusGuard, MenuChoice, PairMode, UiConfirm,
 };
 pub(crate) use root::{now_unix, today_string, unread_divider_for, App, UnreadDivider};
-pub(crate) use search::{ChatSearch, CropAspect, EditorSnapshot, PhotoEditor};
+pub(crate) use search::{
+    ChatSearch, CropAspect, EditorSnapshot, EditorTool, OverlayElement, PhotoEditor,
+};
 pub(crate) use surfaces::QA_SURFACES;
 
 #[cfg(test)]
