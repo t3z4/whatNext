@@ -554,12 +554,17 @@ pub(crate) fn draw_profile_dock_header_row(
                             .color(rgb(dock.t.text_secondary)),
                     );
                 });
-            } else if starred_page || lock_page || app.panels.profile_group_page.is_some() {
-            } else if starred_page || lock_page || app.panels.profile_notifications {
+            } else if starred_page
+                || lock_page
+                || app.panels.profile_group_page.is_some()
+                || app.panels.profile_notifications
+            {
                 let page_title = crate::i18n::t(if starred_page {
                     "profile.starred_messages"
                 } else if lock_page {
                     "profile.chat_lock"
+                } else if app.panels.profile_notifications {
+                    "profile.notification_settings"
                 } else {
                     match app.panels.profile_group_page {
                         Some("invite") => "profile.invite_link",
@@ -567,7 +572,6 @@ pub(crate) fn draw_profile_dock_header_row(
                         Some("requests") => "profile.member_requests",
                         _ => "profile.group_settings",
                     }
-                    "profile.notification_settings"
                 });
                 ui.label(
                     RichText::new(page_title)
@@ -632,8 +636,11 @@ pub(crate) fn draw_profile_dock_header(
     let verify = app.panels.profile_verify;
     let starred_page = app.panels.profile_starred;
     let lock_page = app.panels.profile_chat_lock;
-    let subpage = verify || starred_page || lock_page || app.panels.profile_group_page.is_some();
-    let subpage = verify || starred_page || lock_page || app.panels.profile_notifications;
+    let subpage = verify
+        || starred_page
+        || lock_page
+        || app.panels.profile_group_page.is_some()
+        || app.panels.profile_notifications;
     draw_profile_dock_header_row(app, ui, dock, verify, starred_page, lock_page, subpage);
     ui.add_space(crate::theme::SP_2);
 }
