@@ -2463,6 +2463,6 @@ mod channel_tests {
 }
 
 #[cfg(test)]
-mod new_chat_tests;
-#[cfg(test)]
 mod channel_admin_tests;
+#[cfg(test)]
+mod new_chat_tests;
