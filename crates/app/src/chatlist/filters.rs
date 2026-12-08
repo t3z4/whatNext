@@ -428,7 +428,7 @@ impl App {
                         crate::widgets::search_pill(
                             ui,
                             t,
-                            egui::Id::new("lists_picker_search"),
+                            egui::Id::unique("lists_picker_search"),
                             &crate::i18n::t("chats.search_hint"),
                             &mut draft.picker_search,
                         );
