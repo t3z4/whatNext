@@ -39,6 +39,9 @@ pub(crate) struct PickerState {
     pub(crate) tab: String,
     /// The emoji picker's search text.
     pub(crate) emoji_search: String,
+    /// The sticker picker's search text: filters local packs
+    /// by pack name and sticker file name.
+    pub(crate) sticker_search: String,
     /// Recently used emoji, newest first, persisted; drives the
     /// picker's Recent strip.
     pub(crate) emoji_recents: Vec<String>,
