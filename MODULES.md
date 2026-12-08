@@ -305,7 +305,7 @@ handles it or hands it back unclaimed.
 Split plans for successor files still over 1,500 lines (rule
 6): `contract/events.rs` (2,226) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
-the `commands.rs` grouping. `fake/messages.rs` (3,324) splits
+the `commands.rs` grouping. `fake/messages.rs` (3,089) splits
 per fixture family (scripted chats, stress, friend threads) if it
 grows. `whatsapp/translate/messages.rs` (2,860) splits the
 history-sync payload path from the live-message path if it
@@ -345,7 +345,7 @@ boundaries: `Store::init`, `Store::scrub_view_once_captions_once`,
 (schema), `Store::parse_message_data` (messages), and
 `Store::set_meta_raw` (settings_kv). No public signature
 changed. Split plan for the one successor file over 1,500
-lines (rule 6): `messages.rs` (1,594) splits the read path
+lines (rule 6): `messages.rs` (1,572) splits the read path
 (messages, newest, before, reporting, starred) from the write
 path if it grows past its ceiling.
 
@@ -496,6 +496,22 @@ removed). No limit in `scripts/module-fences.conf` or
 re-baseline; from that baseline the ratchet rule above applies
 again in full, and `--ratchet` against pre-re-baseline refs
 reports the reset as loosening by design.
+
+Fences drift cleanup (9 Dec 2026): main had drifted 39
+violations past that baseline again. They were cleared by
+splitting, not by raising ceilings: inline test suites moved
+to sibling test files, oversize functions extracted coherent
+helpers, the contact picker and location dialog moved to
+their owning rich_ui files, scripted group fixtures moved to
+`fake/group_messages.rs`, and the release stubs for the debug
+inspector and demo avatars moved from `main.rs` into their
+owning files. Three domain state fields landed since the
+baseline (`stream_scroll_memory`, `stream_restore_offset`,
+`ui_panic_count`) were recorded in the manifest, the stale
+`shell/titlebar.rs` entries were removed, and the `shell`
+locale prefix was added to its domain map. No ceiling in the
+manifest, `module-fences.conf`, or `clippy.toml` was raised;
+several entries shrank or were removed.
 
 Tightening schedule: each modularization split step lowered the
 clippy thresholds to the new measured maximum of the tree and

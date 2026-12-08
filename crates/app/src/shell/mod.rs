@@ -125,13 +125,9 @@ impl App {
         });
     }
 
-    fn ui_frame(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        let _frame_guard = crate::profiling::FrameGuard::new();
-        #[cfg(feature = "profiling")]
-        puffin::profile_scope!("frame_ui");
-        let ctx = ui.ctx().clone();
-        self.step_restore_gate();
-        apply_visuals(&ctx, self.shell.tokens);
+    /// Refreshes the layout mode and render scale from
+    /// the window size, split from `ui_frame`.
+    fn refresh_layout_mode(&mut self, ctx: &egui::Context) {
         // The shared wash helpers read the Motion setting from
         // the frame (they are free functions without App access).
         // The layout mode follows the window size in the
@@ -171,6 +167,64 @@ impl App {
         // everything read too small). The app has no zoom of
         // its own; zoom belongs to the OS.
         ctx.set_zoom_factor(mode.density_factor());
+    }
+
+    /// Draws the current screen's panes, split from
+    /// `ui_frame`.
+    fn draw_screen(&mut self, ui: &mut egui::Ui) {
+        if self.shell.screen.is_list_screen() {
+            // The secondary screens swap the chat list for their
+            // own left panel (Starred, Calls, the Communities
+            // overview); the conversation on the right stays in
+            // place either way (the owner's left-panel rule).
+            // In single-pane mode only one of the two is drawn:
+            // the panel, or the open conversation over it, never
+            // both squeezed side by side. An open community home
+            // wins the panel slot even over an open conversation
+            // (it is a panel page, so the phone shows it full
+            // width), while the content area keeps the
+            // conversation in two-pane mode.
+            let home_open = self.panels.open_community.is_some();
+            let show_list = !self.shell.single_pane || !self.content_visible() || home_open;
+            let show_content = !self.shell.single_pane || (self.content_visible() && !home_open);
+            if show_list {
+                self.draw_left_panel(ui, home_open);
+            }
+            if show_content {
+                self.draw_content(ui);
+            }
+            if self.portrait_fab_visible() {
+                self.draw_new_chat_fab(ui);
+            }
+            if self.portrait_calls_fab_visible() {
+                self.draw_calls_fab(ui);
+            }
+        } else if self.shell.screen == Screen::Updates {
+            self.draw_updates(ui);
+            if self.portrait_updates_fab_visible() {
+                self.draw_updates_fab(ui);
+            }
+        } else if self.shell.screen == Screen::Settings {
+            // Settings lives in the left panel in both layouts:
+            // the menu list, with a picked row's page drilled
+            // into the same panel; single-pane shows the same
+            // two steps full-width, one at a time (see
+            // draw_settings).
+            self.draw_settings(ui);
+        } else if self.shell.screen == Screen::Debug {
+            self.draw_simple_list_panel(ui, "Debug");
+            self.draw_debug_screen(ui);
+        }
+    }
+
+    fn ui_frame(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let _frame_guard = crate::profiling::FrameGuard::new();
+        #[cfg(feature = "profiling")]
+        puffin::profile_scope!("frame_ui");
+        let ctx = ui.ctx().clone();
+        self.step_restore_gate();
+        apply_visuals(&ctx, self.shell.tokens);
+        self.refresh_layout_mode(&ctx);
         self.poll_backend(&ctx);
         self.poll_workers(&ctx);
         // Deep links are drained by logic, which ran before
@@ -251,49 +305,7 @@ impl App {
         } else {
             self.draw_rail(ui);
         }
-        if self.shell.screen.is_list_screen() {
-            // The secondary screens swap the chat list for their
-            // own left panel (Starred, Calls, the Communities
-            // overview); the conversation on the right stays in
-            // place either way (the owner's left-panel rule).
-            // In single-pane mode only one of the two is drawn:
-            // the panel, or the open conversation over it, never
-            // both squeezed side by side. An open community home
-            // wins the panel slot even over an open conversation
-            // (it is a panel page, so the phone shows it full
-            // width), while the content area keeps the
-            // conversation in two-pane mode.
-            let home_open = self.panels.open_community.is_some();
-            let show_list = !self.shell.single_pane || !self.content_visible() || home_open;
-            let show_content = !self.shell.single_pane || (self.content_visible() && !home_open);
-            if show_list {
-                self.draw_left_panel(ui, home_open);
-            }
-            if show_content {
-                self.draw_content(ui);
-            }
-            if self.portrait_fab_visible() {
-                self.draw_new_chat_fab(ui);
-            }
-            if self.portrait_calls_fab_visible() {
-                self.draw_calls_fab(ui);
-            }
-        } else if self.shell.screen == Screen::Updates {
-            self.draw_updates(ui);
-            if self.portrait_updates_fab_visible() {
-                self.draw_updates_fab(ui);
-            }
-        } else if self.shell.screen == Screen::Settings {
-            // Settings lives in the left panel in both layouts:
-            // the menu list, with a picked row's page drilled
-            // into the same panel; single-pane shows the same
-            // two steps full-width, one at a time (see
-            // draw_settings).
-            self.draw_settings(ui);
-        } else if self.shell.screen == Screen::Debug {
-            self.draw_simple_list_panel(ui, "Debug");
-            self.draw_debug_screen(ui);
-        }
+        self.draw_screen(ui);
         // The bottom navigation bar overlays the finished screens.
         if self.bottom_nav_visible() {
             self.draw_bottom_nav(ui);

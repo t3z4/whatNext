@@ -3,8 +3,9 @@
 use super::*;
 
 /// Top-level screens (the rail switches between them).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Screen {
+    #[default]
     Chats,
     Calls,
     Channels,

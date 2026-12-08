@@ -112,6 +112,12 @@ impl crate::state::App {
                 }
             }
         }
+        self.adopt_privacy_exception_lists(&map);
+        self.session.privacy_state = map;
+    }
+    /// Adopts the confirmed exception lists riding the
+    /// privacy map, split from `apply_privacy_state`.
+    fn adopt_privacy_exception_lists(&mut self, map: &std::collections::BTreeMap<String, String>) {
         // The confirmed exception lists ride this map in
         // `{category}_exceptions` keys (the status audience's
         // extra keys are the standing pattern for state that
@@ -121,14 +127,13 @@ impl crate::state::App {
         // leaving the mirror showing the rejected selection.
         // A category with no key keeps its mirror: the
         // backend names only lists it has confirmed.
-        for (key, list) in &map {
+        for (key, list) in map {
             if let Some(category) = key.strip_suffix("_exceptions") {
                 let adopted: Vec<String> =
                     list.split(',').filter(|j| !j.is_empty()).map(str::to_owned).collect();
                 self.session.privacy_exception_lists.insert(category.to_owned(), adopted);
             }
         }
-        self.session.privacy_state = map;
     }
 
     /// Applies an exception-list edit from the Privacy page:
