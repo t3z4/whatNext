@@ -514,13 +514,12 @@ impl App {
         let bytes = match debug::build_bundle(&inputs) {
             Ok(bytes) => bytes,
             Err(e) => {
-                self.shell.notice =
-                    Some(Notice::error(format!("Bundle export failed: {e}")));
+                self.shell.notice = Some(Notice::error(format!("Bundle export failed: {e}")));
                 return;
             }
         };
         let path = dir.join("whatNext-debug-bundle.zip");
-        match std::fs::write(&path, bytes) {
+        match crate::extras::write_file_atomic(&path, &bytes) {
             Ok(()) => {
                 // The bundle can hold redacted message bodies
                 // (only with the user's opt-in above) and sits at

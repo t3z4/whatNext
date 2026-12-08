@@ -430,7 +430,7 @@ pub(crate) fn save_recents(recents: &[String]) {
     let dir = crate::extras::feature_state_dir();
     let _ = std::fs::create_dir_all(&dir);
     if let Ok(text) = serde_json::to_string(recents) {
-        let _ = std::fs::write(dir.join(RECENT_KEY), text);
+        let _ = crate::extras::write_file_atomic(&dir.join(RECENT_KEY), text.as_bytes());
     }
 }
 

@@ -302,11 +302,11 @@ domain handler takes the context plus the command and either
 handles it or hands it back unclaimed.
 
 Split plans for successor files still over 1,500 lines (rule
-6): `contract/events.rs` (2,253) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
+6): `contract/events.rs` (2,257) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
-the `commands.rs` grouping. `fake/messages.rs` (3,310) splits
+the `commands.rs` grouping. `fake/messages.rs` (3,324) splits
 per fixture family (scripted chats, stress, friend threads) if it
-grows. `whatsapp/translate/messages.rs` (2,869) splits the
+grows. `whatsapp/translate/messages.rs` (2,866) splits the
 history-sync payload path from the live-message path if it
 grows. `whatsapp/util.rs` (2,909) and `whatsapp/calls.rs`
 (1,768) predate step 8; WP-24 split them along their own
@@ -344,7 +344,7 @@ boundaries: `Store::init`, `Store::scrub_view_once_captions_once`,
 (schema), `Store::parse_message_data` (messages), and
 `Store::set_meta_raw` (settings_kv). No public signature
 changed. Split plan for the one successor file over 1,500
-lines (rule 6): `messages.rs` (1,593) splits the read path
+lines (rule 6): `messages.rs` (1,594) splits the read path
 (messages, newest, before, reporting, starred) from the write
 path if it grows past its ceiling.
 
@@ -483,6 +483,20 @@ verifies this against a base commit; it runs locally and
 pre-push, against the change's own base (CI runs the plain fence
 pass, per "Where the fences run" above). Loosening any limit
 requires the repository owner's explicit approval.
+
+Trunk re-baseline (8 Dec 2026, owner-approved): merges had
+drifted main to 98 fence violations against the manifest
+(33 files and 38 functions over their ceilings, 6 new oversize
+files, 14 new oversize functions, 2 new `impl App` files, and
+5 new domain state fields), so the manifest ceilings were
+reset once to the measured sizes on trunk, in the same pass
+tightening what had shrunk (3 file and 35 function ceilings
+lowered; 17 stale `bigfn` and 8 stale `statefield` entries
+removed). No limit in `scripts/module-fences.conf` or
+`clippy.toml` changed. The manifest header records the
+re-baseline; from that baseline the ratchet rule above applies
+again in full, and `--ratchet` against pre-re-baseline refs
+reports the reset as loosening by design.
 
 Tightening schedule: each modularization split step lowered the
 clippy thresholds to the new measured maximum of the tree and

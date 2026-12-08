@@ -848,11 +848,9 @@ impl App {
         // runs the picker still draws, but its dismissals and
         // selections are ignored, the same contract the other
         // popup_phase surfaces follow.
-        let Some(pick_p) = crate::anim::popup_phase(
-            ctx,
-            "country_picker",
-            self.session.country_picker_open,
-        ) else {
+        let Some(pick_p) =
+            crate::anim::popup_phase(ctx, "country_picker", self.session.country_picker_open)
+        else {
             return;
         };
         let exiting = !self.session.country_picker_open;
@@ -995,11 +993,9 @@ impl App {
     /// anchorless, it centres.
     pub(crate) fn draw_account_menu(&mut self, root: &mut egui::Ui) {
         let ctx = root.ctx().clone();
-        let Some(menu_p) = crate::anim::popup_phase(
-            &ctx,
-            "account_menu",
-            self.shell.account_menu_open,
-        ) else {
+        let Some(menu_p) =
+            crate::anim::popup_phase(&ctx, "account_menu", self.shell.account_menu_open)
+        else {
             return;
         };
         let exiting = !self.shell.account_menu_open;
@@ -1108,7 +1104,11 @@ impl App {
                                             .as_ref()
                                             .map(|a| a.jid.as_str())
                                             .filter(|j| !j.trim().is_empty())
-                                            .and_then(|j| crate::profile::identity::contact_number_line(self, j));
+                                            .and_then(|j| {
+                                                crate::profile::identity::contact_number_line(
+                                                    self, j,
+                                                )
+                                            });
                                         let sub = number.unwrap_or_else(|| {
                                             session
                                                 .map(|s| {
