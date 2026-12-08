@@ -247,10 +247,10 @@ pub fn scripted_meta_ai_classic_messages() -> Vec<LiveMessage> {
     vec![prompt, reply]
 }
 
-pub fn scripted_messages() -> Vec<LiveMessage> {
-    // The poll sits after the three-photo album run: the archive
-    // returns messages in timestamp order, so the scripted vector
-    // must agree with that order for the round-trip test.
+/// The scripted poll: lunch options with tallies, a
+/// placeholder creation secret and its creator, like a
+/// real creation message carries.
+fn scripted_poll() -> LiveMessage {
     let mut poll = LiveMessage::text(
         "fake-poll-1",
         FAKE_DM_JID,
@@ -276,6 +276,74 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
     // The fake does no poll crypto; the bytes are a stand-in.
     poll.poll_secret = Some(vec![0xFA; 32]);
     poll.poll_creator = Some(FAKE_DM_JID.to_owned());
+    poll
+}
+
+    /// Sarah's event: she is going (her ballot is scripted with
+    /// it, so the card's tally and the archived ballots agree),
+    /// I have not answered yet. The creation secret is a
+    /// placeholder like the poll's: the fake does no event
+    /// crypto, the bytes are a stand-in the app archives and
+    /// re-registers next session.
+fn scripted_event() -> LiveMessage {
+    let mut event = LiveMessage::text(
+        "fake-event-1",
+        FAKE_DM_JID,
+        Some("Sarah Miller".to_owned()),
+        "",
+        1_700_000_280,
+        false,
+    );
+    event.kind = crate::LiveMessageKind::Event {
+        name: "Christmas dinner with the team".to_owned(),
+        description: "Booking is under my name, the place does a set holiday menu.".to_owned(),
+        start_time: 1_700_086_400,
+        end_time: 1_700_097_200,
+        location: "Winter Market Hall, Main Street".to_owned(),
+        join_link: String::new(),
+        scheduled_call: false,
+        extra_guests: true,
+        canceled: false,
+        my_rsvp: None,
+        going: 1,
+        maybe: 0,
+        not_going: 0,
+    };
+    event.event_secret = Some(vec![5u8; 32]);
+    event.event_creator = Some(FAKE_DM_JID.to_owned());
+    event.event_ballots = vec![(FAKE_DM_JID.to_owned(), crate::EventRsvp::Going)];
+    event
+}
+
+    /// My own event in the same chat: the edit and cancel
+    /// targets for the demo, with no answers yet.
+fn scripted_my_event() -> LiveMessage {
+    let mut my_event =
+        LiveMessage::text("fake-event-mine-1", FAKE_DM_JID, None, "", 1_700_000_285, true);
+    my_event.kind = crate::LiveMessageKind::Event {
+        name: "Release retrospective".to_owned(),
+        description: String::new(),
+        start_time: 1_700_172_800,
+        end_time: 1_700_176_400,
+        location: String::new(),
+        join_link: String::new(),
+        scheduled_call: true,
+        extra_guests: false,
+        canceled: false,
+        my_rsvp: None,
+        going: 0,
+        maybe: 0,
+        not_going: 0,
+    };
+    my_event.event_secret = Some(vec![5u8; 32]);
+    my_event.event_creator = Some(FAKE_OWN_JID.to_owned());
+    my_event
+}
+
+pub fn scripted_messages() -> Vec<LiveMessage> {
+    // The poll sits after the three-photo album run: the archive
+    // returns messages in timestamp order, so the scripted vector
+    // must agree with that order for the round-trip test.
     let mut link = LiveMessage::text(
         "fake-link-1",
         FAKE_DM_JID,
@@ -309,59 +377,6 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
         url: "https://example.com/harbor-album".to_owned(),
         thumbnail: None,
     });
-    // Sarah's event: she is going (her ballot is scripted with
-    // it, so the card's tally and the archived ballots agree),
-    // I have not answered yet. The creation secret is a
-    // placeholder like the poll's: the fake does no event
-    // crypto, the bytes are a stand-in the app archives and
-    // re-registers next session.
-    let mut event = LiveMessage::text(
-        "fake-event-1",
-        FAKE_DM_JID,
-        Some("Sarah Miller".to_owned()),
-        "",
-        1_700_000_280,
-        false,
-    );
-    event.kind = crate::LiveMessageKind::Event {
-        name: "Christmas dinner with the team".to_owned(),
-        description: "Booking is under my name, the place does a set holiday menu.".to_owned(),
-        start_time: 1_700_086_400,
-        end_time: 1_700_097_200,
-        location: "Winter Market Hall, Main Street".to_owned(),
-        join_link: String::new(),
-        scheduled_call: false,
-        extra_guests: true,
-        canceled: false,
-        my_rsvp: None,
-        going: 1,
-        maybe: 0,
-        not_going: 0,
-    };
-    event.event_secret = Some(vec![5u8; 32]);
-    event.event_creator = Some(FAKE_DM_JID.to_owned());
-    event.event_ballots = vec![(FAKE_DM_JID.to_owned(), crate::EventRsvp::Going)];
-    // My own event in the same chat: the edit and cancel
-    // targets for the demo, with no answers yet.
-    let mut my_event =
-        LiveMessage::text("fake-event-mine-1", FAKE_DM_JID, None, "", 1_700_000_285, true);
-    my_event.kind = crate::LiveMessageKind::Event {
-        name: "Release retrospective".to_owned(),
-        description: String::new(),
-        start_time: 1_700_172_800,
-        end_time: 1_700_176_400,
-        location: String::new(),
-        join_link: String::new(),
-        scheduled_call: true,
-        extra_guests: false,
-        canceled: false,
-        my_rsvp: None,
-        going: 0,
-        maybe: 0,
-        not_going: 0,
-    };
-    my_event.event_secret = Some(vec![5u8; 32]);
-    my_event.event_creator = Some(FAKE_OWN_JID.to_owned());
     let mut photo = LiveMessage::text(
         "fake-photo-1",
         FAKE_DM_JID,
@@ -515,13 +530,13 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
         photo,
         photo2,
         photo3,
-        poll,
+        scripted_poll(),
         view_once_photo,
         view_once_video,
         undecryptable,
         link,
-        event,
-        my_event,
+        scripted_event(),
+        scripted_my_event(),
         LiveMessage::text(
             "fake-promo-1",
             FAKE_DM_JID,

@@ -89,6 +89,64 @@ impl App {
         back
     }
 
+    /// The Chat settings card: spell check (with the personal
+    /// dictionary under it while it is on), replace text with
+    /// emoji, enter to send, and autoplay animated images.
+    pub(crate) fn chats_chat_settings_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+    ) {
+        settings_card(ui, t, |ui| {
+            self.spell_section(ui, t);
+            divider(ui, t);
+            let mut v = self.settings.replace_emoticons;
+            switch_row_hl(
+                ui,
+                &mut self.settings.settings_highlight,
+                "chats.replace_emoticons",
+                t,
+                &crate::i18n::t("chats_page.replace_emoticons"),
+                &crate::i18n::t("chats_page.replace_emoticons_caption"),
+                &mut v,
+            );
+            if v != self.settings.replace_emoticons {
+                self.settings.replace_emoticons = v;
+                let _ = self.persist_settings();
+            }
+            divider(ui, t);
+            let mut v = self.settings.enter_sends;
+            switch_row_hl(
+                ui,
+                &mut self.settings.settings_highlight,
+                "chats.enter_sends",
+                t,
+                &crate::i18n::t("chats_page.enter_sends"),
+                &crate::i18n::t("chats_page.enter_sends_caption"),
+                &mut v,
+            );
+            if v != self.settings.enter_sends {
+                self.settings.enter_sends = v;
+                let _ = self.persist_settings();
+            }
+            divider(ui, t);
+            let mut v = self.settings.animated_autoplay;
+            switch_row_hl(
+                ui,
+                &mut self.settings.settings_highlight,
+                "chats.animated_autoplay",
+                t,
+                &crate::i18n::t("chats_page.animated_autoplay"),
+                &crate::i18n::t("chats_page.animated_autoplay_caption"),
+                &mut v,
+            );
+            if v != self.settings.animated_autoplay {
+                self.settings.animated_autoplay = v;
+                let _ = self.persist_settings();
+            }
+        });
+    }
+
     pub(crate) fn page_chats(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         if self.chats_header(ui, t) {
             return;
@@ -154,54 +212,7 @@ impl App {
         });
         ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("chats_page.chat_settings"));
-        settings_card(ui, t, |ui| {
-            self.spell_section(ui, t);
-            divider(ui, t);
-            let mut v = self.settings.replace_emoticons;
-            switch_row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "chats.replace_emoticons",
-                t,
-                &crate::i18n::t("chats_page.replace_emoticons"),
-                &crate::i18n::t("chats_page.replace_emoticons_caption"),
-                &mut v,
-            );
-            if v != self.settings.replace_emoticons {
-                self.settings.replace_emoticons = v;
-                let _ = self.persist_settings();
-            }
-            divider(ui, t);
-            let mut v = self.settings.enter_sends;
-            switch_row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "chats.enter_sends",
-                t,
-                &crate::i18n::t("chats_page.enter_sends"),
-                &crate::i18n::t("chats_page.enter_sends_caption"),
-                &mut v,
-            );
-            if v != self.settings.enter_sends {
-                self.settings.enter_sends = v;
-                let _ = self.persist_settings();
-            }
-            divider(ui, t);
-            let mut v = self.settings.animated_autoplay;
-            switch_row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "chats.animated_autoplay",
-                t,
-                &crate::i18n::t("chats_page.animated_autoplay"),
-                &crate::i18n::t("chats_page.animated_autoplay_caption"),
-                &mut v,
-            );
-            if v != self.settings.animated_autoplay {
-                self.settings.animated_autoplay = v;
-                let _ = self.persist_settings();
-            }
-        });
+        self.chats_chat_settings_card(ui, t);
         if open_theme {
             self.open_theme_dialog();
         }

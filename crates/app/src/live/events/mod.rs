@@ -1707,6 +1707,85 @@ impl crate::state::App {
         }
     }
 
+    /// Protects the known unread count against an upsert that
+    /// reports 0 without knowing it: the merged row keeps the
+    /// known count unless the upsert is history-authoritative,
+    /// carries a fresh count, or reports a real zero.
+    fn protect_unread_count(&self, live: &LiveChat, id: u64, merged: &mut Chat) {
+        // Same protection for the unread count: a message-arrival
+        // upsert reports 0 without knowing the count (the wire
+        // does not carry it there), so it must not reset a count
+        // this client already knows. Message upserts own the
+        // increments, and read state has its own authoritative
+        // path (ChatReadChanged events, which set the count
+        // outright, to 0 included); this merge only protects the
+        // known value. An upsert that does report a count (the
+        // fake's initial chat list carries the real counts)
+        // still lands, because the protection only ever
+        // preserves a known count against a reported 0.
+        // A history upsert is the exception, under two
+        // guards. The payload must actually have carried the
+        // count: a history conversation that omits its count
+        // reports 0 without knowing it, exactly like an
+        // arrival upsert, and an on-demand page's
+        // conversations are not roster-grade. And the
+        // upsert must not be older than the chat's known
+        // activity stamp: the archive adopts a count only
+        // from a row at least as new as the stored one, so
+        // an older snapshot moving the mirror alone would
+        // split the two layers. Under both guards a reported
+        // history 0 is a real zero (the chat was read on
+        // another device while this client was closed) and
+        // clears a mirrored count the protection would
+        // otherwise keep forever. A
+        // carried count that fails the freshness guard is
+        // no adoption at all, nonzero included: the known
+        // count stands, because a later archive write
+        // stamped with the chat's current activity stamp
+        // would otherwise cement the stale count. The same
+        // holds for a stale count an upsert carries without
+        // reporting it: an unreported count is the sender's
+        // silence, not a measurement (an upsert that knows
+        // its count reports it), so when the upsert is older
+        // than the chat's known activity its nonzero value
+        // is an echo of an earlier snapshot and never
+        // replaces the known count either.
+        let history_authoritative = live.from_history
+            && live.unread_reported
+            && self.session.live.as_ref().is_none_or(|session| {
+                session.times.get(&id).is_none_or(|known| live.timestamp >= *known)
+            });
+        let stale_carried = live.from_history && live.unread_reported && !history_authoritative;
+        let known_unread = self.chatlist.chats.iter().find(|c| c.id == id).map(|c| c.unread);
+        let unreported_carried = !live.unread_reported
+            && merged.unread != 0
+            && self.session.live.as_ref().is_some_and(|session| {
+                session.times.get(&id).is_some_and(|known| {
+                    // An echo from before the known activity
+                    // never replaces the known count (item
+                    // 59). Stamps are second-granular and the
+                    // session stamp is a monotonic max, so an
+                    // echo of a snapshot taken before
+                    // same-second arrivals stamps EQUAL to
+                    // the known activity, not older: at an
+                    // equal stamp the stale shape is a
+                    // regression, a carried count below the
+                    // known one. An equal-stamp
+                    // increase is a live adoption the roster
+                    // suites rely on, and a fresh carry
+                    // stamps strictly newer; both adopt.
+                    live.timestamp < *known
+                        || (live.timestamp == *known
+                            && known_unread.is_some_and(|k| merged.unread < k))
+                })
+            });
+        if (merged.unread == 0 && !history_authoritative) || stale_carried || unreported_carried {
+            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
+                merged.unread = known.unread;
+            }
+        }
+    }
+
     pub(crate) fn apply_chat_upsert(&mut self, live: &LiveChat) {
         if self.panels.groups.create_pending && live.kind == LiveChatKind::Group {
             // The answering upsert for the in-flight CreateGroup
@@ -1782,78 +1861,7 @@ impl crate::state::App {
                 merged.archived = known.archived;
             }
         }
-        // Same protection for the unread count: a message-arrival
-        // upsert reports 0 without knowing the count (the wire
-        // does not carry it there), so it must not reset a count
-        // this client already knows. Message upserts own the
-        // increments, and read state has its own authoritative
-        // path (ChatReadChanged events, which set the count
-        // outright, to 0 included); this merge only protects the
-        // known value. An upsert that does report a count (the
-        // fake's initial chat list carries the real counts)
-        // still lands, because the protection only ever
-        // preserves a known count against a reported 0.
-        // A history upsert is the exception, under two
-        // guards. The payload must actually have carried the
-        // count: a history conversation that omits its count
-        // reports 0 without knowing it, exactly like an
-        // arrival upsert, and an on-demand page's
-        // conversations are not roster-grade. And the
-        // upsert must not be older than the chat's known
-        // activity stamp: the archive adopts a count only
-        // from a row at least as new as the stored one, so
-        // an older snapshot moving the mirror alone would
-        // split the two layers. Under both guards a reported
-        // history 0 is a real zero (the chat was read on
-        // another device while this client was closed) and
-        // clears a mirrored count the protection would
-        // otherwise keep forever. A
-        // carried count that fails the freshness guard is
-        // no adoption at all, nonzero included: the known
-        // count stands, because a later archive write
-        // stamped with the chat's current activity stamp
-        // would otherwise cement the stale count. The same
-        // holds for a stale count an upsert carries without
-        // reporting it: an unreported count is the sender's
-        // silence, not a measurement (an upsert that knows
-        // its count reports it), so when the upsert is older
-        // than the chat's known activity its nonzero value
-        // is an echo of an earlier snapshot and never
-        // replaces the known count either.
-        let history_authoritative = live.from_history
-            && live.unread_reported
-            && self.session.live.as_ref().is_none_or(|session| {
-                session.times.get(&id).is_none_or(|known| live.timestamp >= *known)
-            });
-        let stale_carried = live.from_history && live.unread_reported && !history_authoritative;
-        let known_unread = self.chatlist.chats.iter().find(|c| c.id == id).map(|c| c.unread);
-        let unreported_carried = !live.unread_reported
-            && merged.unread != 0
-            && self.session.live.as_ref().is_some_and(|session| {
-                session.times.get(&id).is_some_and(|known| {
-                    // An echo from before the known activity
-                    // never replaces the known count (item
-                    // 59). Stamps are second-granular and the
-                    // session stamp is a monotonic max, so an
-                    // echo of a snapshot taken before
-                    // same-second arrivals stamps EQUAL to
-                    // the known activity, not older: at an
-                    // equal stamp the stale shape is a
-                    // regression, a carried count below the
-                    // known one. An equal-stamp
-                    // increase is a live adoption the roster
-                    // suites rely on, and a fresh carry
-                    // stamps strictly newer; both adopt.
-                    live.timestamp < *known
-                        || (live.timestamp == *known
-                            && known_unread.is_some_and(|k| merged.unread < k))
-                })
-            });
-        if (merged.unread == 0 && !history_authoritative) || stale_carried || unreported_carried {
-            if let Some(known) = self.chatlist.chats.iter().find(|c| c.id == id) {
-                merged.unread = known.unread;
-            }
-        }
+        self.protect_unread_count(live, id, &mut merged);
         // Same protection for the preview: a stale upsert
         // (an older page, a replayed chunk) carries the
         // preview of its own moment. The archive's stamp
