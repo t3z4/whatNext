@@ -42,20 +42,18 @@ pub(crate) enum KebabPick {
 pub(crate) fn list_kebab(ui: &mut egui::Ui, t: Tokens, is_business: bool) -> KebabPick {
     let mut pick = KebabPick::None;
     let kebab = crate::widgets::panel_kebab(ui, t, &crate::i18n::t("conversation.more_options"));
-    egui::Popup::menu(&kebab)
-        .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-        .width(crate::tokens::chatlist::KEBAB_MENU_WIDTH)
-        .show(|ui| {
+    crate::widgets::stock_menu_popup(
+        &kebab,
+        t,
+        Some(crate::tokens::chatlist::KEBAB_MENU_WIDTH),
+        crate::widgets::StockMenuFrame::Menu,
+        |ui| {
             let p = list_kebab_menu(ui, t, is_business);
             if p != KebabPick::None {
                 pick = p;
                 ui.close();
             }
-        });
-    crate::anim::stock_popup_enter(
-        ui.ctx(),
-        egui::Popup::default_response_id(&kebab),
-        kebab.rect.center(),
+        },
     );
     pick
 }
