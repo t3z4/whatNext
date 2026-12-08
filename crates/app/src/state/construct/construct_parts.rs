@@ -341,6 +341,8 @@ pub(crate) fn initial_updates(args: &Args) -> UpdatesState {
             .unwrap_or("contacts")
             .to_owned(),
         status_privacy_list: Vec::new(),
+        status_share_fb: false,
+        status_share_ig: false,
         privacy_open: args.status_privacy_page.is_some() || args.status_privacy_picker.is_some(),
         privacy_picker: args.status_privacy_picker.map(str::to_owned),
         privacy_picker_draft: Vec::new(),
