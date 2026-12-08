@@ -21,6 +21,9 @@ versioning.
   native; only the Archived entry remains, and the favourites
   wording and search hint follow the native strings
 
+- The scroll-activity scrollbar boost; scroll bars keep their
+  resting width while scrolling, like native
+
 ## [0.7.0] - 2026-12-08
 
 ### Added
