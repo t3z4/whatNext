@@ -73,10 +73,8 @@ pub(crate) fn mention_matches(
 ) -> Vec<MemberRow> {
     let token = fragment.to_lowercase();
     let digits: String = fragment.chars().filter(|c| c.is_ascii_digit()).collect();
-    let own: Vec<String> = own
-        .iter()
-        .map(|j| crate::chat_list::strip_device_part(j).into_owned())
-        .collect();
+    let own: Vec<String> =
+        own.iter().map(|j| crate::chat_list::strip_device_part(j).into_owned()).collect();
     let mut ranked: Vec<(u8, MemberRow)> = Vec::new();
     for row in members {
         if own.contains(&crate::chat_list::strip_device_part(&row.address).into_owned()) {
@@ -88,15 +86,11 @@ pub(crate) fn mention_matches(
         } else if !token.is_empty() && label.contains(&token) {
             1
         } else if !digits.is_empty()
-            && (row
-                .detail
-                .as_deref()
-                .is_some_and(|d| d.chars().filter(|c| c.is_ascii_digit()).collect::<String>().contains(&digits))
-                || row
-                    .address
-                    .split('@')
-                    .next()
-                    .is_some_and(|u| u.chars().filter(|c| c.is_ascii_digit()).collect::<String>().contains(&digits)))
+            && (row.detail.as_deref().is_some_and(|d| {
+                d.chars().filter(|c| c.is_ascii_digit()).collect::<String>().contains(&digits)
+            }) || row.address.split('@').next().is_some_and(|u| {
+                u.chars().filter(|c| c.is_ascii_digit()).collect::<String>().contains(&digits)
+            }))
         {
             2
         } else if token.is_empty() {
@@ -220,11 +214,7 @@ mod tests {
     fn matches_cap_at_eight() {
         let many: Vec<MemberRow> = (0..12)
             .map(|i| {
-                member(
-                    &format!("62812000000{i:03}@s.whatsapp.net"),
-                    &format!("Member {i}"),
-                    None,
-                )
+                member(&format!("62812000000{i:03}@s.whatsapp.net"), &format!("Member {i}"), None)
             })
             .collect();
         assert_eq!(mention_matches(&many, "member", &[]).len(), 8);
@@ -236,10 +226,7 @@ mod tests {
 
     #[test]
     fn include_matches_either_own_form_ignoring_device_parts() {
-        let own = vec![
-            "628100000000@s.whatsapp.net".to_owned(),
-            "9988776655@lid".to_owned(),
-        ];
+        let own = vec!["628100000000@s.whatsapp.net".to_owned(), "9988776655@lid".to_owned()];
         assert!(mentions_include(&["628100000000:3@s.whatsapp.net".to_owned()], &own));
         assert!(mentions_include(&["9988776655@lid".to_owned()], &own));
         assert!(!mentions_include(&["628122222222@s.whatsapp.net".to_owned()], &own));

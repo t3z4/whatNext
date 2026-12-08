@@ -338,10 +338,7 @@ mod tests {
             generation,
             Some((META_AI_BOT_JID.to_owned(), "persona-1".to_owned())),
         );
-        assert_eq!(
-            bot_retarget(&personas, META_AI_CLASSIC_JID),
-            Some(META_AI_BOT_JID.to_owned())
-        );
+        assert_eq!(bot_retarget(&personas, META_AI_CLASSIC_JID), Some(META_AI_BOT_JID.to_owned()));
         // No other chat retargets, offered or not.
         assert_eq!(bot_retarget(&personas, "10000000001@s.whatsapp.net"), None);
         assert_eq!(bot_retarget(&personas, META_AI_BOT_JID), None);

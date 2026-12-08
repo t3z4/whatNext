@@ -84,7 +84,14 @@ pub(super) fn voice_pill_rect(x: f32, y: f32, inner_w: f32) -> Rect {
 /// Shared by the paint and hit-test passes so
 /// seeking lands exactly on the bars the user sees. Vertically it
 /// covers the bars (centred on `y + 16`) with a little slack.
-pub(super) fn voice_wave_rect(x: f32, y: f32, inner_w: f32, session: bool, download: bool, avatar: bool) -> Rect {
+pub(super) fn voice_wave_rect(
+    x: f32,
+    y: f32,
+    inner_w: f32,
+    session: bool,
+    download: bool,
+    avatar: bool,
+) -> Rect {
     let reserve = if session {
         VOICE_PILL_W + 8.0 + CHEVRON_LANE
     } else if download {

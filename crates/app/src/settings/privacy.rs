@@ -628,7 +628,6 @@ impl App {
             self.panels.updates.privacy_picker = Some(mode);
         }
     }
-
 }
 
 /// One audience row's value line: the fetched value's

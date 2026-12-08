@@ -523,11 +523,7 @@ fn build_output_stream(
         cpal::SampleFormat::F32 => build!(f32, |v: i16| i16_to_float(v)),
         cpal::SampleFormat::I16 => build!(i16, |v: i16| v),
         cpal::SampleFormat::U16 => build!(u16, |v: i16| (i32::from(v) + 32_768) as u16),
-        _ => {
-            return Err(
-                "The output device uses a sample format whatNext cannot write.".to_owned()
-            )
-        }
+        _ => return Err("The output device uses a sample format whatNext cannot write.".to_owned()),
     };
     stream.map_err(|e| format!("No working output device: {e}"))
 }

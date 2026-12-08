@@ -269,16 +269,10 @@ fn parses_full_multiword_mention_spans() {
         "@Rizky Banyu - IF'26".to_owned(),
         "@+6285196519731".to_owned(),
     ];
-    let parts = parse_mentions(
-        "@Fahri Maulana - IF'26 @+6285196519731 @Rizky Banyu - IF'26 wokk",
-        &spans,
-    );
-    let mentions: Vec<&str> =
-        parts.iter().filter(|p| p.1.mention).map(|p| p.0.as_str()).collect();
-    assert_eq!(
-        mentions,
-        vec!["@Fahri Maulana - IF'26", "@+6285196519731", "@Rizky Banyu - IF'26"]
-    );
+    let parts =
+        parse_mentions("@Fahri Maulana - IF'26 @+6285196519731 @Rizky Banyu - IF'26 wokk", &spans);
+    let mentions: Vec<&str> = parts.iter().filter(|p| p.1.mention).map(|p| p.0.as_str()).collect();
+    assert_eq!(mentions, vec!["@Fahri Maulana - IF'26", "@+6285196519731", "@Rizky Banyu - IF'26"]);
     // The whole message is one number-form mention.
     let parts = parse_mentions("@+6285196519731", &spans);
     assert_eq!(parts.len(), 1);
@@ -323,8 +317,7 @@ fn parses_number_form_mentions() {
 #[test]
 fn unrecorded_multiword_text_is_not_extended() {
     let parts = parse("@Fahri Maulana - IF'26 wokk");
-    let mentions: Vec<&str> =
-        parts.iter().filter(|p| p.1.mention).map(|p| p.0.as_str()).collect();
+    let mentions: Vec<&str> = parts.iter().filter(|p| p.1.mention).map(|p| p.0.as_str()).collect();
     assert_eq!(mentions, vec!["@Fahri"]);
 }
 
@@ -388,10 +381,7 @@ fn block_lines_classify_lists_and_fences() {
     assert_eq!(block_line("```", &mut in_fence), None);
     assert!(in_fence.is_some());
     // Inside a fence, list markers are literal code.
-    assert_eq!(
-        block_line("- not a list", &mut in_fence),
-        Some(BlockLine::Code("- not a list"))
-    );
+    assert_eq!(block_line("- not a list", &mut in_fence), Some(BlockLine::Code("- not a list")));
     assert_eq!(block_line("```rust", &mut in_fence), None);
     assert!(in_fence.is_none());
 }
@@ -459,19 +449,12 @@ fn a_very_long_opener_keeps_its_whole_length() {
 #[test]
 fn job_renders_lists_and_code_blocks() {
     let text = "groceries:\n- milk\n- *fresh* bread\n2. eggs\n```\nlet x = -1;\n```\ndone";
-    let job =
-        job(text, 14.0, Color32::WHITE, Color32::from_gray(40), Color32::LIGHT_BLUE, None);
-    assert_eq!(
-        job_text(&job),
-        "groceries:\n•  milk\n•  fresh bread\n2.  eggs\nlet x = -1;\ndone"
-    );
+    let job = job(text, 14.0, Color32::WHITE, Color32::from_gray(40), Color32::LIGHT_BLUE, None);
+    assert_eq!(job_text(&job), "groceries:\n•  milk\n•  fresh bread\n2.  eggs\nlet x = -1;\ndone");
     // The code line is one monospace section on the code
     // background; the fence delimiters never appear.
-    let code = job
-        .sections
-        .iter()
-        .find(|s| section_text(&job, s) == "let x = -1;")
-        .expect("code section");
+    let code =
+        job.sections.iter().find(|s| section_text(&job, s) == "let x = -1;").expect("code section");
     assert_eq!(code.format.font_id.family, FontFamily::Monospace);
     assert_eq!(code.format.background, Color32::from_gray(40));
     // Inline formatting still applies inside list items.
@@ -491,14 +474,8 @@ fn job_fence_at_the_edges_leaves_no_blank_rows() {
         None,
     );
     assert_eq!(job_text(&fenced), "code");
-    let plain = job(
-        "plain\ntext",
-        14.0,
-        Color32::WHITE,
-        Color32::from_gray(40),
-        Color32::LIGHT_BLUE,
-        None,
-    );
+    let plain =
+        job("plain\ntext", 14.0, Color32::WHITE, Color32::from_gray(40), Color32::LIGHT_BLUE, None);
     assert_eq!(job_text(&plain), "plain\ntext");
 }
 
@@ -623,8 +600,7 @@ fn every_glyph_paints_as_exactly_one_quad() {
             // glyph's range; the last glyph is followed
             // only by solid geometry, so its own quad is
             // the first four vertices of its range.
-            let end =
-                row.glyphs.get(i + 1).map(|n| n.first_vertex as usize).unwrap_or(usize::MAX);
+            let end = row.glyphs.get(i + 1).map(|n| n.first_vertex as usize).unwrap_or(usize::MAX);
             if glyph.chr == ' ' {
                 // A trailing space has no next glyph to
                 // bound it; the triangle count above already

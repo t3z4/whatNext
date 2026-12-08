@@ -863,7 +863,10 @@ fn injected_delete_for_me_failure_then_success() {
 
 /// Collects events until `done` matches one, with a
 /// deadline; returns everything collected, match included.
-pub(super) fn collect_until(ch: &BackendChannels, done: &dyn Fn(&BackendEvent) -> bool) -> Vec<BackendEvent> {
+pub(super) fn collect_until(
+    ch: &BackendChannels,
+    done: &dyn Fn(&BackendEvent) -> bool,
+) -> Vec<BackendEvent> {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     let mut out = Vec::new();
     while std::time::Instant::now() < deadline {
