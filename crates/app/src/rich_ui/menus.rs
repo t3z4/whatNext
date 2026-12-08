@@ -1568,7 +1568,7 @@ impl App {
                                 // so half-hour zones do not open at :30).
                                 let (date, start_time) = crate::live::fmt_event_form_fields(
                                     crate::live::next_local_round_hour(
-                                        crate::state::now_unix() as i64,
+                                        crate::state::now_unix() as i64
                                     ),
                                 );
                                 self.conversation.composer.event_draft =
