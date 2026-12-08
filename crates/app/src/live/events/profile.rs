@@ -106,170 +106,7 @@ pub(super) fn try_apply(
         BackendEvent::PrivacyState(map) => {
             app.apply_privacy_state(map);
         }
-        BackendEvent::SavedContacts { contacts } => {
-            // The backend reports the saved set whole, so
-            // the session's copy is replaced, never merged:
-            // a contact the book dropped must leave the
-            // status audience and the people pickers too.
-            // The form map is rebuilt from the same report:
-            // each contact's canonical JID maps to itself
-            // and each alternate form maps to the canonical
-            // JID, so a list entry recorded in any known
-            // form resolves to the one canonical person key.
-            let mut healed_list: Option<Vec<String>> = None;
-            if let Some(session) = &mut app.session.live {
-                let mut saved_contacts = std::collections::HashMap::new();
-                let mut saved_contact_forms = std::collections::HashMap::new();
-                for contact in contacts {
-                    saved_contact_forms.insert(contact.jid.clone(), contact.jid.clone());
-                    for alt_jid in &contact.alt_jids {
-                        saved_contact_forms.insert(alt_jid.clone(), contact.jid.clone());
-                    }
-                    saved_contacts.insert(contact.jid, contact.name);
-                }
-                // A re-point retires the person's previous
-                // form: it leaves the new form map while the
-                // person's stable alternate form persists
-                // under the new canonical key. Successive
-                // reports are the only place that continuity
-                // is visible, so the retirements are learned
-                // here, before the old map is replaced, at
-                // entry granularity (see retired_follows):
-                // a form can also change hands inside the
-                // one step, re-saved under a new contact
-                // while its old owner moves, and that follow
-                // is learned the same way. A form the new
-                // report knows again stops being retired:
-                // the current map is the authority for it
-                // from then on. The same comparison marks
-                // the forms that changed hands from an
-                // owner who left the saved set entirely
-                // (see orphaned_forms): no follow exists
-                // for those, and the heal below drops the
-                // entries naming them. A form a fresh
-                // follow claims is spoken for by its old
-                // owner's move, so any older orphan mark
-                // on it clears; a mark also clears when the
-                // form leaves the new form map. Every edge
-                // this report learns is stamped with the
-                // session's report step, which advances
-                // once per report: whether a follow was
-                // learned with the move a heal is following
-                // or in a later report than it is exactly
-                // what the heal walk needs to tell a
-                // handoff inside one step from a second
-                // move across steps (see
-                // resolve_stored_jid_follow_first), and
-                // the stamp is the only place that ordering
-                // survives.
-                session.saved_contacts_report_step =
-                    session.saved_contacts_report_step.wrapping_add(1);
-                let report_step = session.saved_contacts_report_step;
-                let follows = retired_follows(&session.saved_contact_forms, &saved_contact_forms);
-                let orphans = orphaned_forms(&session.saved_contact_forms, &saved_contact_forms);
-                session
-                    .retired_contact_forms
-                    .retain(|form, _| !saved_contact_forms.contains_key(form));
-                session.retired_contact_forms.extend(
-                    follows.into_iter().map(|(form, target)| (form, (target, report_step))),
-                );
-                let retired = &session.retired_contact_forms;
-                session.orphaned_contact_forms.retain(|form| {
-                    saved_contact_forms.contains_key(form) && !retired.contains_key(form)
-                });
-                session.orphaned_contact_forms.extend(orphans);
-                session.saved_contacts = saved_contacts;
-                session.saved_contact_forms = saved_contact_forms;
-                // The name directory learns the pairings
-                // this report carries:
-                // names seeded under one form before the
-                // pairing was known are copied under the
-                // person's other form, so mentions resolve
-                // under either form from this report on.
-                let name_pairs: Vec<(String, String)> = session
-                    .names
-                    .iter()
-                    .flat_map(|(jid, name)| {
-                        session
-                            .counterpart_jids(jid)
-                            .into_iter()
-                            .map(|form| (form, name.clone()))
-                            .collect::<Vec<_>>()
-                    })
-                    .collect();
-                for (form, name) in name_pairs {
-                    session.names.entry(form).or_insert(name);
-                }
-                // The stored status privacy list is healed
-                // entry by entry (see heal_stored_entry):
-                // an entry naming a retired form follows
-                // the person to their new canonical key, or
-                // the exception (or the share_with choice)
-                // it records silently stops naming that
-                // person: in except mode they would receive
-                // the status at their new number, against
-                // the explicit pick. An entry whose person
-                // left the saved set while their form
-                // passed to a different identified person
-                // drops out: it names nobody now, and
-                // leaving it in would retarget it to the
-                // form's new holder. Entries the new report
-                // still knows, with no retirement learned
-                // for them, are left exactly as recorded,
-                // so a report that teaches nothing rewrites
-                // nothing.
-                let mut any_followed = false;
-                let mut followed: Vec<String> = Vec::new();
-                for jid in &app.panels.updates.status_privacy_list {
-                    if let Some(resolved) = session.heal_stored_entry(jid) {
-                        any_followed |= resolved != *jid;
-                        followed.push(resolved);
-                    }
-                }
-                if any_followed {
-                    // A follow can land two entries on the
-                    // person they both name (the old form
-                    // and the new one were both recorded):
-                    // the healed list names each person
-                    // once.
-                    let mut seen = std::collections::HashSet::new();
-                    followed.retain(|jid| seen.insert(jid.clone()));
-                }
-                if followed != app.panels.updates.status_privacy_list {
-                    healed_list = Some(followed);
-                }
-            }
-            if let Some(list) = healed_list {
-                // The stored list followed a contact across
-                // their number change: the mirror moves, and
-                // the account record is re-sent so it heals
-                // on the account too, not only here (the
-                // phone and other devices read the record).
-                // A report landing is a data change, not a
-                // viewing, so this dispatch does not cross
-                // the discipline the privacy editors keep:
-                // nothing is ever sent for merely opening an
-                // editor.
-                app.panels.updates.status_privacy_list = list.clone();
-                // In contacts mode the re-send is held:
-                // the command keeps the record's stored
-                // list by design in that mode, so the
-                // healed list cannot land there (see
-                // apply_privacy_state for the read-back
-                // loop the discarded write would feed).
-                // The mirror has already followed above;
-                // the healed list reaches the record with
-                // the next list-mode write.
-                if app.session.live_mode && app.panels.updates.status_privacy_mode != "contacts" {
-                    app.send_backend(BackendCommand::SetStatusPrivacy {
-                        mode: app.panels.updates.status_privacy_mode.clone(),
-                        jids: list,
-                        share_to_fb: None,
-                        share_to_ig: None,
-                    });
-                }
-            }
-        }
+        BackendEvent::SavedContacts { contacts } => apply_saved_contacts(app, contacts),
         BackendEvent::OwnProfile(profile) => {
             app.apply_own_profile(profile);
         }
@@ -528,6 +365,194 @@ pub(super) fn try_apply(
         event => return Some(event),
     }
     None
+}
+
+/// Applies a whole saved-contacts report, split from
+/// `try_apply`: the session's copy is replaced, never merged.
+fn apply_saved_contacts(app: &mut App, contacts: Vec<backend::SavedContact>) {
+    // The backend reports the saved set whole, so
+    // the session's copy is replaced, never merged:
+    // a contact the book dropped must leave the
+    // status audience and the people pickers too.
+    // The form map is rebuilt from the same report:
+    // each contact's canonical JID maps to itself
+    // and each alternate form maps to the canonical
+    // JID, so a list entry recorded in any known
+    // form resolves to the one canonical person key.
+    let mut healed_list: Option<Vec<String>> = None;
+    if let Some(session) = &mut app.session.live {
+        let mut saved_contacts = std::collections::HashMap::new();
+        let mut saved_contact_forms = std::collections::HashMap::new();
+        for contact in contacts {
+            saved_contact_forms.insert(contact.jid.clone(), contact.jid.clone());
+            for alt_jid in &contact.alt_jids {
+                saved_contact_forms.insert(alt_jid.clone(), contact.jid.clone());
+            }
+            saved_contacts.insert(contact.jid, contact.name);
+        }
+        // A re-point retires the person's previous
+        // form: it leaves the new form map while the
+        // person's stable alternate form persists
+        // under the new canonical key. Successive
+        // reports are the only place that continuity
+        // is visible, so the retirements are learned
+        // here, before the old map is replaced, at
+        // entry granularity (see retired_follows):
+        // a form can also change hands inside the
+        // one step, re-saved under a new contact
+        // while its old owner moves, and that follow
+        // is learned the same way. A form the new
+        // report knows again stops being retired:
+        // the current map is the authority for it
+        // from then on. The same comparison marks
+        // the forms that changed hands from an
+        // owner who left the saved set entirely
+        // (see orphaned_forms): no follow exists
+        // for those, and the heal below drops the
+        // entries naming them. A form a fresh
+        // follow claims is spoken for by its old
+        // owner's move, so any older orphan mark
+        // on it clears; a mark also clears when the
+        // form leaves the new form map. Every edge
+        // this report learns is stamped with the
+        // session's report step, which advances
+        // once per report: whether a follow was
+        // learned with the move a heal is following
+        // or in a later report than it is exactly
+        // what the heal walk needs to tell a
+        // handoff inside one step from a second
+        // move across steps (see
+        // resolve_stored_jid_follow_first), and
+        // the stamp is the only place that ordering
+        // survives.
+        session.saved_contacts_report_step = session.saved_contacts_report_step.wrapping_add(1);
+        let report_step = session.saved_contacts_report_step;
+        let follows = retired_follows(&session.saved_contact_forms, &saved_contact_forms);
+        let orphans = orphaned_forms(&session.saved_contact_forms, &saved_contact_forms);
+        session.retired_contact_forms.retain(|form, _| !saved_contact_forms.contains_key(form));
+        session
+            .retired_contact_forms
+            .extend(follows.into_iter().map(|(form, target)| (form, (target, report_step))));
+        let retired = &session.retired_contact_forms;
+        session
+            .orphaned_contact_forms
+            .retain(|form| saved_contact_forms.contains_key(form) && !retired.contains_key(form));
+        session.orphaned_contact_forms.extend(orphans);
+        session.saved_contacts = saved_contacts;
+        session.saved_contact_forms = saved_contact_forms;
+        learn_name_pairs(session);
+        healed_list = heal_status_privacy_list(session, &app.panels.updates.status_privacy_list);
+    }
+    if let Some(list) = healed_list {
+        dispatch_healed_status_privacy(app, list);
+    }
+}
+
+/// Heals the stored status privacy list entry by entry
+/// against a fresh saved-contacts report, split from
+/// `apply_saved_contacts`. `None` when nothing moved.
+fn heal_status_privacy_list(
+    session: &crate::live::LiveSession,
+    list: &[String],
+) -> Option<Vec<String>> {
+    // The stored status privacy list is healed
+    // entry by entry (see heal_stored_entry):
+    // an entry naming a retired form follows
+    // the person to their new canonical key, or
+    // the exception (or the share_with choice)
+    // it records silently stops naming that
+    // person: in except mode they would receive
+    // the status at their new number, against
+    // the explicit pick. An entry whose person
+    // left the saved set while their form
+    // passed to a different identified person
+    // drops out: it names nobody now, and
+    // leaving it in would retarget it to the
+    // form's new holder. Entries the new report
+    // still knows, with no retirement learned
+    // for them, are left exactly as recorded,
+    // so a report that teaches nothing rewrites
+    // nothing.
+    let mut any_followed = false;
+    let mut followed: Vec<String> = Vec::new();
+    for jid in list {
+        if let Some(resolved) = session.heal_stored_entry(jid) {
+            any_followed |= resolved != *jid;
+            followed.push(resolved);
+        }
+    }
+    if any_followed {
+        // A follow can land two entries on the
+        // person they both name (the old form
+        // and the new one were both recorded):
+        // the healed list names each person
+        // once.
+        let mut seen = std::collections::HashSet::new();
+        followed.retain(|jid| seen.insert(jid.clone()));
+    }
+    if followed != list {
+        return Some(followed);
+    }
+    None
+}
+
+/// Copies names seeded under one JID form under the
+/// person's other form, split from `apply_saved_contacts`.
+fn learn_name_pairs(session: &mut crate::live::LiveSession) {
+    // The name directory learns the pairings
+    // this report carries:
+    // names seeded under one form before the
+    // pairing was known are copied under the
+    // person's other form, so mentions resolve
+    // under either form from this report on.
+    let name_pairs: Vec<(String, String)> = session
+        .names
+        .iter()
+        .flat_map(|(jid, name)| {
+            session
+                .counterpart_jids(jid)
+                .into_iter()
+                .map(|form| (form, name.clone()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    for (form, name) in name_pairs {
+        session.names.entry(form).or_insert(name);
+    }
+}
+
+/// Moves the healed status privacy list into the mirror
+/// and re-sends it to the account, split from
+/// `apply_saved_contacts`.
+fn dispatch_healed_status_privacy(app: &mut App, list: Vec<String>) {
+    // The stored list followed a contact across
+    // their number change: the mirror moves, and
+    // the account record is re-sent so it heals
+    // on the account too, not only here (the
+    // phone and other devices read the record).
+    // A report landing is a data change, not a
+    // viewing, so this dispatch does not cross
+    // the discipline the privacy editors keep:
+    // nothing is ever sent for merely opening an
+    // editor.
+    app.panels.updates.status_privacy_list = list.clone();
+    // In contacts mode the re-send is held:
+    // the command keeps the record's stored
+    // list by design in that mode, so the
+    // healed list cannot land there (see
+    // apply_privacy_state for the read-back
+    // loop the discarded write would feed).
+    // The mirror has already followed above;
+    // the healed list reaches the record with
+    // the next list-mode write.
+    if app.session.live_mode && app.panels.updates.status_privacy_mode != "contacts" {
+        app.send_backend(BackendCommand::SetStatusPrivacy {
+            mode: app.panels.updates.status_privacy_mode.clone(),
+            jids: list,
+            share_to_fb: None,
+            share_to_ig: None,
+        });
+    }
 }
 
 #[cfg(test)]

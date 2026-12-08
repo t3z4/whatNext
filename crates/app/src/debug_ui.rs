@@ -6,12 +6,18 @@
 //! bodies exist only in the local ring and leave the machine
 //! solely inside an explicitly opted-in bundle.
 
+#[cfg(any(debug_assertions, test))]
 use crate::state::{App, Notice, Screen, QA_SURFACES};
+#[cfg(any(debug_assertions, test))]
 use crate::theme::{SP_1_5, SP_2, SP_2_5};
+#[cfg(any(debug_assertions, test))]
 use backend::BackendEvent;
+#[cfg(any(debug_assertions, test))]
 use core::debug;
+#[cfg(any(debug_assertions, test))]
 use eframe::egui::{self, RichText};
 
+#[cfg(any(debug_assertions, test))]
 /// The trace summary for one upserted message: chat and
 /// sender by JID only, the body attached for the local
 /// inspector (see `trace_event`).
@@ -27,6 +33,7 @@ fn trace_message_upsert(message: &backend::LiveMessage) -> (&'static str, String
     )
 }
 
+#[cfg(any(debug_assertions, test))]
 impl App {
     /// Records one trace entry (no-op unless debug mode is on)
     /// and mirrors it to the tracing log file.
@@ -52,7 +59,10 @@ impl App {
             return;
         }
         self.shell.debug.event_stamps.push_back(std::time::Instant::now());
-        let (stage, summary, body): (&str, String, Option<String>) = match event {
+        let (stage, summary, body): (&str, String, Option<String>) =
+            match trace_media_summary(event) {
+                Some(summary) => summary,
+                None => match event {
             BackendEvent::QrCode { .. } => {
                 ("backend", "QrCode received (payload redacted)".to_owned(), None)
             }
@@ -174,30 +184,6 @@ impl App {
             BackendEvent::Crashed { summary, restarted } => {
                 ("backend", format!("Crashed (restarted={restarted}): {summary}"), None)
             }
-            BackendEvent::MediaSaved { chat_jid, path, .. } => {
-                ("backend", format!("MediaSaved for {chat_jid} -> {path}"), None)
-            }
-            BackendEvent::PhotoBytes { chat_jid, bytes, .. } => {
-                ("backend", format!("PhotoBytes for {chat_jid}: {} bytes", bytes.len()), None)
-            }
-            BackendEvent::PhotoFetchFailed { chat_jid, message, .. } => {
-                ("backend", format!("PhotoFetchFailed for {chat_jid}: {message}"), None)
-            }
-            BackendEvent::VoiceBytes { chat_jid, bytes, .. } => {
-                ("backend", format!("VoiceBytes for {chat_jid}: {} bytes", bytes.len()), None)
-            }
-            BackendEvent::VoiceFetchFailed { chat_jid, message, .. } => {
-                ("backend", format!("VoiceFetchFailed for {chat_jid}: {message}"), None)
-            }
-            BackendEvent::VideoBytes { chat_jid, bytes, .. } => {
-                ("backend", format!("VideoBytes for {chat_jid}: {} bytes", bytes.len()), None)
-            }
-            BackendEvent::VideoReady { chat_jid, path, .. } => {
-                ("backend", format!("VideoReady for {chat_jid} -> {path}"), None)
-            }
-            BackendEvent::VideoFetchFailed { chat_jid, message, .. } => {
-                ("backend", format!("VideoFetchFailed for {chat_jid}: {message}"), None)
-            }
             BackendEvent::TypingReceived { chat_jid, typing } => {
                 ("backend", format!("TypingReceived {chat_jid} typing={typing}"), None)
             }
@@ -259,7 +245,8 @@ impl App {
                 format!("Event {:?}", std::mem::discriminant(other)),
                 None,
             ),
-        };
+                },
+            };
         self.trace_push(stage, &summary, body);
     }
 
@@ -860,245 +847,28 @@ impl App {
     }
 }
 
-/// The dev-protocol channel directory in the app data dir.
-fn dev_protocol_dir() -> std::path::PathBuf {
-    backend::data_dir().join("dev-protocol")
-}
-
-/// Writes a file owner-only on Unix (state dumps and protocol
-/// responses carry session shape; screenshots carry pixels).
-fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, bytes)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-    }
-    Ok(())
-}
-
-/// Encodes an egui screenshot as PNG bytes.
-fn encode_png(image: &egui::ColorImage) -> Option<Vec<u8>> {
-    let [width, height] = image.size;
-    let mut rgba = Vec::with_capacity(width * height * 4);
-    for pixel in &image.pixels {
-        rgba.extend_from_slice(&pixel.to_array());
-    }
-    let mut png = Vec::new();
-    let encoder = image::codecs::png::PngEncoder::new(&mut png);
-    image::ImageEncoder::write_image(
-        encoder,
-        &rgba,
-        width as u32,
-        height as u32,
-        image::ExtendedColorType::Rgba8,
-    )
-    .ok()?;
-    Some(png)
-}
-
-/// FPS (from the mean) and p95 frame time in ms over the ring.
-/// Empty ring reads (0, 0): no frames measured yet.
-fn frame_stats(frames: &[f32]) -> (f32, f32) {
-    if frames.is_empty() {
-        return (0.0, 0.0);
-    }
-    let mean = frames.iter().sum::<f32>() / frames.len() as f32;
-    let fps = if mean > 0.0 { 1000.0 / mean } else { 0.0 };
-    let mut sorted = frames.to_vec();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let idx = ((sorted.len() as f32 * 0.95).ceil() as usize).saturating_sub(1);
-    (fps, sorted[idx.min(sorted.len() - 1)])
-}
-
-/// Human bytes for the overlay: B, KiB, MiB, GiB at one decimal.
-fn format_bytes(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
-    } else {
-        format!("{value:.1} {}", UNITS[unit])
-    }
-}
-
-/// Size of a database file plus its `-wal`/`-shm` sidecars.
-fn file_family_bytes(path: &std::path::Path) -> u64 {
-    let mut total = std::fs::metadata(path).map_or(0, |m| m.len());
-    for suffix in ["-wal", "-shm"] {
-        let side = path.with_file_name(format!(
-            "{}{suffix}",
-            path.file_name().unwrap_or_default().to_string_lossy()
-        ));
-        total += std::fs::metadata(side).map_or(0, |m| m.len());
-    }
-    total
-}
-
-/// Resident set size of this process. Linux reads VmRSS from
-/// /proc; other platforms report `None` and the overlay shows
-/// "n/a" instead of inventing a number.
-fn resident_bytes() -> Option<u64> {
-    #[cfg(target_os = "linux")]
-    {
-        let status = std::fs::read_to_string("/proc/self/status").ok()?;
-        parse_vmrss(&status)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        None
-    }
-}
-
-/// Parses the VmRSS line (kB) out of /proc/self/status text.
-#[cfg(any(target_os = "linux", test))]
-fn parse_vmrss(status: &str) -> Option<u64> {
-    for line in status.lines() {
-        if let Some(rest) = line.strip_prefix("VmRSS:") {
-            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
-            return Some(kb * 1024);
-        }
-    }
-    None
-}
-
-/// Trace summary for a sync progress report.
-fn sync_progress_summary(percent: &Option<u32>) -> String {
-    match percent {
-        Some(p) => format!("SyncProgress {p}%"),
-        None => "SyncProgress".to_owned(),
-    }
-}
+#[cfg(any(debug_assertions, test))]
+#[path = "debug_ui_helpers.rs"]
+mod helpers;
+#[cfg(any(debug_assertions, test))]
+use helpers::*;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::state::Args;
-    use backend::{LiveChat, LiveChatKind, LiveMessage};
+#[path = "debug_ui_tests.rs"]
+mod tests;
 
-    fn debug_app() -> App {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::from_env(), &ctx);
-        app.shell.debug.mode = true;
-        app
-    }
-
-    /// Trace summaries are mirrored to the
-    /// debug log file and exported in bundles, so they must not
-    /// carry contact names or group titles. Chats and senders
-    /// are identified by JID only, whose phone digits the ring's
-    /// redaction masks.
-    #[test]
-    fn frame_stats_and_byte_formatting_are_measured_not_invented() {
-        assert_eq!(frame_stats(&[]), (0.0, 0.0));
-        let (fps, p95) = frame_stats(&[10.0; 20]);
-        assert!((fps - 100.0).abs() < 0.01, "{fps}");
-        assert_eq!(p95, 10.0);
-        let (_, p95) = frame_stats(&(1..=100).map(|n| n as f32).collect::<Vec<_>>());
-        assert_eq!(p95, 95.0);
-        assert_eq!(format_bytes(512), "512 B");
-        assert_eq!(format_bytes(1536), "1.5 KiB");
-        assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 MiB");
-        assert_eq!(parse_vmrss("Name:\tx\nVmRSS:\t  2048 kB\n"), Some(2048 * 1024));
-        assert_eq!(parse_vmrss("Name:\tx\n"), None);
-    }
-
-    #[test]
-    fn trace_summaries_carry_no_names() {
-        let mut app = debug_app();
-        app.trace_event(&BackendEvent::ChatUpsert(LiveChat {
-            jid: "6281234567890@s.whatsapp.net".to_owned(),
-            title: "Alice Johnson".to_owned(),
-            kind: LiveChatKind::Dm,
-            preview: "hi".to_owned(),
-            preview_sender: None,
-            timestamp: 1_700_000_000,
-            unread: 0,
-            unread_reported: false,
-            archived: false,
-            locked: false,
-            pinned: false,
-            ephemeral_secs: 0,
-            muted: false,
-            mute_until: 0,
-            parent_jid: None,
-            is_parent: false,
-            from_history: false,
-        }));
-        let mut msg = LiveMessage::text(
-            "m1",
-            "6281234567890@s.whatsapp.net",
-            Some("Alice Johnson".to_owned()),
-            "hello".to_owned(),
-            1_700_000_000,
-            false,
-        );
-        msg.sender_jid = Some("6281234567890@s.whatsapp.net".to_owned());
-        app.trace_event(&BackendEvent::MessageUpsert(msg));
-
-        let entries = app.shell.debug.trace.entries();
-        assert_eq!(entries.len(), 2);
-        for entry in &entries {
-            assert!(
-                !entry.summary.contains("Alice Johnson"),
-                "a display name reached the trace: {}",
-                entry.summary
-            );
-            assert!(
-                !entry.summary.contains("6281234567890"),
-                "an unmasked phone number reached the trace: {}",
-                entry.summary
-            );
-        }
-        assert!(entries[0].summary.starts_with("ChatUpsert "), "{}", entries[0].summary);
-        assert!(entries[1].summary.contains("from ***90@s.whatsapp.net"), "{}", entries[1].summary);
-    }
-
-    /// The state dump is counts and mode only: no chat title
-    /// from the demo dataset may appear in it, and it must
-    /// parse as JSON with the documented schema fields.
-    #[test]
-    fn state_dump_carries_counts_not_content() {
-        let app = debug_app();
-        let dump = app.state_dump_json();
-        let value: serde_json::Value = serde_json::from_str(&dump).expect("dump is JSON");
-        assert_eq!(value["schema"], 1);
-        assert_eq!(value["screen"], app.shell.screen.name());
-        assert!(value["chats"].as_u64().is_some());
-        assert!(value["surfaces"].as_array().is_some_and(|s| !s.is_empty()));
-        for chat in &app.chatlist.chats {
-            if chat.title.len() > 3 {
-                assert!(!dump.contains(&chat.title), "chat title leaked: {}", chat.title);
-            }
-        }
-    }
-
-    /// Protocol actions navigate and reject unknown input
-    /// with a named error instead of panicking.
-    #[test]
-    fn dev_actions_navigate_and_reject_unknown() {
-        let mut app = debug_app();
-        let ctx = egui::Context::default();
-        let ok = app
-            .dev_action(&ctx, "navigate", &serde_json::json!({"screen": "settings"}))
-            .expect("navigate works");
-        assert_eq!(ok["screen"], "settings");
-        assert_eq!(app.shell.screen, Screen::Settings);
-        assert!(app.dev_action(&ctx, "navigate", &serde_json::json!({"screen": "nope"})).is_err());
-        assert!(app.dev_action(&ctx, "bogus", &serde_json::json!({})).is_err());
-        assert!(app
-            .dev_action(&ctx, "select_chat", &serde_json::json!({"chat_id": 999_999}))
-            .is_err());
-        let state = app.dev_action(&ctx, "state", &serde_json::json!({})).expect("state works");
-        assert_eq!(state["screen"], "settings");
-    }
+// Release stubs: the inspector compiles into debug and test
+// builds only; these keep the call sites unconditional and
+// inert in the release binary.
+#[cfg(not(any(debug_assertions, test)))]
+impl crate::state::App {
+    pub(crate) fn trace_push(&mut self, _stage: &str, _summary: &str, _body: Option<String>) {}
+    pub(crate) fn trace_event(&mut self, _event: &backend::BackendEvent) {}
+    pub(crate) fn trace_fake_script(&mut self) {}
+    pub(crate) fn draw_debug_banner(&mut self, _root: &mut egui::Ui) {}
+    pub(crate) fn draw_debug_screen(&mut self, _root: &mut egui::Ui) {}
+    pub(crate) fn consume_pending_dev_actions(&mut self) {}
+    pub(crate) fn poll_dev_protocol(&mut self, _ctx: &egui::Context) {}
+    pub(crate) fn record_debug_frame(&mut self, _ctx: &egui::Context, _cpu: Option<f32>) {}
+    pub(crate) fn draw_debug_overlay(&mut self, _root: &mut egui::Ui) {}
 }
