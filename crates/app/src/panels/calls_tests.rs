@@ -887,6 +887,47 @@ fn portrait_missed_filter_still_hides_the_favorites_section() {
     assert!(!frame_carries_text(&shapes, "Favorites"), "the Missed filter hides the section");
 }
 
+/// The desktop Calls panel carries no chip row and no Call
+/// links block: search sits directly under the header (N20,
+/// N22), and the hint names the username lookup (N21). Live
+/// mode, where the block used to paint.
+#[test]
+fn calls_panel_has_no_chip_row_or_call_links_block() {
+    let ctx = eframe::egui::Context::default();
+    let (mut app, _cmd_rx) = fake_call_app(&ctx);
+    app.session.live_mode = true;
+    app.shell.portrait = false;
+    let shapes = drive_calls_panel(&mut app, &ctx);
+    assert!(!frame_carries_text(&shapes, "All"), "no All chip in the panel");
+    assert!(!frame_carries_text(&shapes, "Missed"), "no Missed chip in the panel");
+    assert!(!frame_carries_text(&shapes, "Call links"), "no Call links block in the panel");
+    assert!(
+        !frame_carries_text(&shapes, "Create a call link"),
+        "no create-link button in the panel body"
+    );
+    assert!(
+        frame_carries_text(&shapes, "Search name, number, or @username"),
+        "the native search hint paints"
+    );
+}
+
+/// The portrait slice keeps the All/Missed chips: they are
+/// the phone reference's strip, not the panel's (N20).
+#[test]
+fn portrait_calls_panel_keeps_the_filter_chips() {
+    let ctx = eframe::egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = App::new(Args::parse(), &ctx);
+    app.session.live = None;
+    app.session.live_mode = false;
+    app.shell.portrait = true;
+    app.chatlist.chats = core::model::demo_chats();
+    app.calls.entries = super::demo_call_log(crate::state::now_unix() as i64);
+    let shapes = drive_calls_panel_portrait(&mut app, &ctx);
+    assert!(frame_carries_text(&shapes, "All"), "the portrait slice keeps the All chip");
+    assert!(frame_carries_text(&shapes, "Missed"), "the portrait slice keeps the Missed chip");
+}
+
 /// The dial sheet's Call action runs the entered number
 /// through the existing contact lookup: exactly one
 /// LookupContact leaves, carrying the number as typed, and
@@ -1044,10 +1085,10 @@ fn drive_join_dialog(
 }
 
 /// The rebuilt join dialog's preview state: the resolved
-/// creator's name and the single Join call action paint, and
-/// the old Preview button is gone from the frame.
+/// creator's name and the Join call and Share actions paint,
+/// and the old Preview button is gone from the frame.
 #[test]
-fn join_dialog_preview_shows_the_creator_and_one_join_action() {
+fn join_dialog_preview_shows_the_creator_join_and_share_actions() {
     let ctx = eframe::egui::Context::default();
     let (mut app, _cmd_rx) = fake_call_app(&ctx);
     app.calls.link_join_open = true;
@@ -1061,7 +1102,8 @@ fn join_dialog_preview_shows_the_creator_and_one_join_action() {
     });
     let shapes = drive_join_dialog(&mut app, &ctx);
     assert!(frame_carries_text(&shapes, "Mike Johnson"), "the creator's resolved name paints");
-    assert!(frame_carries_text(&shapes, "Join call"), "the single primary action paints");
+    assert!(frame_carries_text(&shapes, "Join call"), "the primary action paints");
+    assert!(frame_carries_text(&shapes, "Share link"), "the Share action paints beside it");
     assert!(frame_carries_text(&shapes, "Video call link"), "the call kind line paints");
     let join_actions = shapes
         .iter()
@@ -1071,6 +1113,14 @@ fn join_dialog_preview_shows_the_creator_and_one_join_action() {
         })
         .count();
     assert_eq!(join_actions, 1, "exactly one Join action paints, not a second one beside it");
+    let share_actions = shapes
+        .iter()
+        .filter(|clipped| match &clipped.shape {
+            eframe::egui::Shape::Text(text) => text.galley.job.text == "Share link",
+            _ => false,
+        })
+        .count();
+    assert_eq!(share_actions, 1, "exactly one Share action paints");
     assert!(
         frame_carries_text(&shapes, "The host will need to let you in."),
         "the waiting-room note paints"
@@ -1082,12 +1132,61 @@ fn join_dialog_preview_shows_the_creator_and_one_join_action() {
     );
 }
 
-/// The preview's single Join action anchors at the right
-/// edge of the dialog (owner triage on RIF-47): a lone
-/// primary action follows the standard dialog action
-/// placement, so its label sits in the dialog's right half
-/// with its right edge at the inner right edge, not dropped
-/// at the left where a plain flow row would leave it.
+/// Clicking Share in the join preview opens the send picker
+/// with the resolved link and closes the join dialog, so the
+/// link can be sent to a chat instead of joined.
+#[test]
+fn join_dialog_share_opens_the_send_picker_with_the_resolved_link() {
+    let ctx = eframe::egui::Context::default();
+    let (mut app, _cmd_rx) = fake_call_app(&ctx);
+    app.calls.link_join_open = true;
+    app.calls.link_input = "https://call.whatsapp.com/video/fake-link-1622".to_owned();
+    app.calls.link_attempt = app.calls.link_input.clone();
+    app.calls.link_preview = Some(crate::call_ui::LinkPreviewUi {
+        url: "https://call.whatsapp.com/video/fake-link-1622".to_owned(),
+        creator_jid: "6281234567890@s.whatsapp.net".to_owned(),
+        video: true,
+        waiting_room: true,
+    });
+    let shapes = drive_join_dialog(&mut app, &ctx);
+    let at = shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            eframe::egui::Shape::Text(text) if text.galley.job.text == "Share link" => {
+                Some(text.pos)
+            }
+            _ => None,
+        })
+        .expect("the Share action paints in the preview");
+    let button = |pressed: bool| eframe::egui::Event::PointerButton {
+        pos: at,
+        button: eframe::egui::PointerButton::Primary,
+        pressed,
+        modifiers: eframe::egui::Modifiers::default(),
+    };
+    drive_join_dialog_frame(&mut app, &ctx, vec![eframe::egui::Event::PointerMoved(at)]);
+    drive_join_dialog_frame(&mut app, &ctx, vec![button(true)]);
+    drive_join_dialog_frame(&mut app, &ctx, vec![button(false)]);
+    drive_join_dialog_frame(&mut app, &ctx, vec![]);
+    assert!(app.calls.link_send_open, "the send picker opens on Share");
+    assert_eq!(
+        app.calls.link_send_url, "https://call.whatsapp.com/video/fake-link-1622",
+        "the picker carries the resolved link"
+    );
+    assert!(app.calls.link_send_from_join, "the picker knows it came from the join dialog");
+    assert!(!app.calls.link_join_open, "the join dialog closes behind the picker");
+    assert!(
+        app.calls.link_preview.is_some(),
+        "the preview state stays, so closing the picker returns to it"
+    );
+}
+
+/// The preview's Join action anchors at the right edge of
+/// the dialog (owner triage on RIF-47): the primary action
+/// follows the standard dialog action placement, so its label
+/// sits in the dialog's right half with its right edge at the
+/// inner right edge, not dropped at the left where a plain
+/// flow row would leave it; Share rides at the left.
 #[test]
 fn join_dialog_preview_places_the_join_action_at_the_right() {
     let ctx = eframe::egui::Context::default();
@@ -1231,8 +1330,8 @@ fn join_dialog_paste_into_the_empty_field_dispatches_a_resolution() {
 }
 
 /// The entry state paints the field alone: no Preview
-/// button, no Join action, nothing but the title and the
-/// paste field until a link resolves.
+/// button, no Join action, no Share action, nothing but the
+/// title and the paste field until a link resolves.
 #[test]
 fn join_dialog_entry_state_has_no_preview_or_join_button() {
     let ctx = eframe::egui::Context::default();
@@ -1242,4 +1341,5 @@ fn join_dialog_entry_state_has_no_preview_or_join_button() {
     assert!(frame_carries_text(&shapes, "Join with a link"), "the title paints");
     assert!(!frame_carries_text(&shapes, "Preview"), "no Preview button in the entry state");
     assert!(!frame_carries_text(&shapes, "Join call"), "no Join action before a resolution");
+    assert!(!frame_carries_text(&shapes, "Share link"), "no Share action before a resolution");
 }

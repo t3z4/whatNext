@@ -9,6 +9,7 @@
 #   whatNext-linux-x86_64            the raw binary
 #   whatNext-linux-x86_64.rpm        the RPM package
 #   whatnext_<version>_amd64.deb     the Debian package
+#   whatNext-linux-x86_64.AppImage   the AppImage
 # The dictionary license texts are not staged in dist/:
 # they ship inside the RPM and .deb (see the staging tree
 # below), never as loose files next to the raw binary.
@@ -44,4 +45,6 @@ rpmbuild -bb --define "_topdir $PWD/rpmbuild" \
 cp "$PWD/rpmbuild/RPMS/x86_64/"*.rpm dist/whatNext-linux-x86_64.rpm
 bash packaging/debian/build-deb.sh target/release/whatNext \
     "$version" "dist/whatnext_${version}_amd64.deb"
+scripts/ci/package-appimage.sh target/release/whatNext \
+    dist/whatNext-linux-x86_64.AppImage
 ls -la dist

@@ -3,8 +3,9 @@
 //! conversation stays on the right. One row paradigm serves
 //! the panel and portrait alike: a header with the shared
 //! panel title, its kebab and the full green circle for a new
-//! call; the All /
-//! Missed chip strip; the panel's search; a "Favorites"
+//! call; the panel's search, directly under the header (the
+//! All / Missed chip strip is the portrait slice's own, the
+//! phone reference's pattern, not the panel's); a "Favorites"
 //! section over the favorite chats (see `calls_favorites`)
 //! when the roster carries any; a "Recent" section label;
 //! and rows with the contact's avatar and name, a direction
@@ -445,12 +446,13 @@ impl App {
     }
 }
 
-/// The All / Missed filter as a chip row, shared by the
-/// panel and portrait: the reference has no segmented track,
-/// so the filter takes the app's chip shape and rides the
-/// shared chip row, like every chip row. A free function
-/// over the filter flag: the panels call it inside closures
-/// that already hold other pieces of the app state.
+/// The All / Missed filter as a chip row, the portrait
+/// slice's own: the phone reference carries the strip, the
+/// desktop panel does not (see N20). The reference has no
+/// segmented track, so the filter takes the app's chip shape
+/// and rides the shared chip row, like every chip row. A free
+/// function over the filter flag: the panels call it inside
+/// closures that already hold other pieces of the app state.
 fn calls_filter_chips(ui: &mut egui::Ui, t: core::theme::Tokens, missed_only: &mut bool) {
     crate::widgets::chip_flow_row(ui, |ui| {
         let all = crate::widgets::chip(ui, &crate::i18n::t("calls.all"), !*missed_only, t);
@@ -684,11 +686,9 @@ impl App {
                     self.calls.link_preview = None;
                 }
                 ui.add_space(SP_2);
-                // The All / Missed filter as a chip row, the
-                // same strip portrait uses.
-                calls_filter_chips(ui, t, &mut self.calls.missed_only);
-                ui.add_space(SP_2);
-                // Search pill, the shared list-panel component.
+                // Search pill, the shared list-panel component:
+                // directly under the header, the native panel
+                // carries no chip row above it (N20).
                 crate::widgets::search_pill(
                     ui,
                     t,
@@ -697,43 +697,6 @@ impl App {
                     &mut self.calls.search,
                 );
                 ui.add_space(SP_2);
-                if self.session.live_mode {
-                    // Call links: create one to share, or join
-                    // with one. Two secondary actions under a
-                    // quiet caption; the panel's one primary
-                    // stays New call above.
-                    ui.label(
-                        RichText::new(crate::i18n::t("call.links_title"))
-                            .size(12.0)
-                            .color(rgb(t.text_secondary)),
-                    );
-                    ui.add_space(SP_2);
-                    ui.horizontal(|ui| {
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("call.create_link"),
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            self.calls.link_create_open = true;
-                            self.calls.link_created = None;
-                        }
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("call.join_link"),
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            self.calls.link_join_open = true;
-                            self.calls.link_preview = None;
-                        }
-                    });
-                    ui.add_space(SP_2);
-                }
                 // The content region takes the rest of the
                 // panel; there is no footer text under it (the
                 // new call button explains itself).
@@ -1022,7 +985,7 @@ impl App {
                 }
                 ui.add_space(SP_2_5);
                 // The All / Missed filter as a chip row, the
-                // same strip the desktop panel uses.
+                // phone reference's own strip.
                 calls_filter_chips(ui, t, &mut self.calls.missed_only);
                 ui.add_space(SP_3_5);
                 // The Favorites section above Recent, the
@@ -1424,10 +1387,11 @@ impl App {
     /// The call-link dialogs: create (pick a kind and whether
     /// joining needs approval, get the URL, copy it or send it
     /// to a chat) and join (paste a link, it resolves in place
-    /// to the join preview, then one Join call action). Both
-    /// talk to the backend through the link commands; a create
-    /// failure lands as the typed CallLinkFailed notice, a join
-    /// resolution failure as the join dialog's inline error.
+    /// to the join preview, then the Share and Join call
+    /// actions). Both talk to the backend through the link
+    /// commands; a create failure lands as the typed
+    /// CallLinkFailed notice, a join resolution failure as the
+    /// join dialog's inline error.
     pub(crate) fn draw_link_dialogs(&mut self, ctx: &egui::Context) {
         if self.calls.link_create_open {
             self.draw_link_create_dialog(ctx);

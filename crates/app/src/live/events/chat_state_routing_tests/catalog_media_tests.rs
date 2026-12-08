@@ -99,6 +99,81 @@ pub(super) fn own_business_editor_save_dispatches_update_with_the_edited_payload
     assert!(saw_refetch, "the saved answer re-reads the own profile");
 }
 
+/// The own business editor's name field, end to end on a
+/// live session: committing the name dispatches
+/// `UpdateOwnProfile` with only the name (never the
+/// business delta), and the account read-back closes the
+/// editor; an unchanged name sends nothing and an empty
+/// name is refused in the editor without dispatching.
+#[test]
+pub(super) fn own_business_name_commit_sends_push_name_only() {
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    tx.send(own_profile("Shop Owner", "Account about")).unwrap();
+    drain_all(&mut app, &ctx);
+    let profile = backend::LiveBusinessProfile {
+        description: "The account's own shop.".to_owned(),
+        email: None,
+        websites: Vec::new(),
+        categories: Vec::new(),
+        address: None,
+        hours_timezone: None,
+        hours: Vec::new(),
+    };
+    tx.send(BackendEvent::OwnBusinessProfileFetched { profile: Some(profile) }).unwrap();
+    drain_all(&mut app, &ctx);
+    // Drain any commands the fetches dispatched, so the
+    // commit below is the only dispatch the test counts.
+    while cmd_rx.try_recv().is_ok() {}
+    app.begin_own_business_field();
+    {
+        let form = app.panels.business.own_editor.as_ref().expect("the editor is open");
+        assert_eq!(form.name, "Shop Owner", "the name seeds from the account name");
+    }
+    // Unchanged: closes without sending anything.
+    app.commit_own_business_field(crate::state::OwnBusinessField::Name);
+    assert!(app.panels.business.own_editor.is_none(), "an unchanged name closes the editor");
+    assert!(cmd_rx.try_recv().is_err(), "an unchanged name sends nothing");
+    // Empty: refused in the editor, still nothing sent.
+    app.begin_own_business_field();
+    {
+        let form = app.panels.business.own_editor.as_mut().expect("the editor is open");
+        form.name = "   ".to_owned();
+    }
+    app.commit_own_business_field(crate::state::OwnBusinessField::Name);
+    assert!(app.panels.business.own_editor.is_some(), "an empty name keeps the editor open");
+    assert!(app.panels.business.own_save_failed.is_some(), "the refusal is shown in the editor");
+    assert!(cmd_rx.try_recv().is_err(), "an empty name sends nothing");
+    // Changed: one name-only push-name update.
+    {
+        let form = app.panels.business.own_editor.as_mut().expect("the editor is open");
+        form.name = "Roast House".to_owned();
+    }
+    app.commit_own_business_field(crate::state::OwnBusinessField::Name);
+    assert!(app.panels.business.own_saving, "the save is in flight");
+    assert!(app.panels.business.own_name_saving, "the in-flight save is the name save");
+    assert_eq!(
+        cmd_rx.try_recv().unwrap(),
+        BackendCommand::UpdateOwnProfile {
+            name: Some("Roast House".to_owned()),
+            about: None,
+            photo: None,
+        },
+        "the name commit sends only the push name"
+    );
+    assert!(cmd_rx.try_recv().is_err(), "one field commit dispatches once");
+    // The account read-back closes the editor and clears
+    // the flags; the personal form adopts the new name.
+    tx.send(own_profile("Roast House", "Account about")).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(!app.panels.business.own_saving, "the saving flag clears on the answer");
+    assert!(!app.panels.business.own_name_saving, "the name-save flag clears on the answer");
+    assert!(app.panels.business.own_editor.is_none(), "the editor closes on the answer");
+    assert_eq!(
+        app.panels.my_profile.name, "Roast House",
+        "the personal form adopts the new name"
+    );
+}
+
 /// A first catalog page answered twice does
 /// not duplicate its products.
 #[test]

@@ -110,9 +110,8 @@ impl App {
         // The Help destination is the exception: the panel
         // keeps the settings menu (its Help row shows
         // selected) and the page presents in the content area.
-        let help_open = !profile_open
-            && self.shell.settings_dest_open
-            && self.settings.settings_tab == "Help";
+        let help_open =
+            !profile_open && self.shell.settings_dest_open && self.settings.settings_tab == "Help";
         let page_open = !profile_open
             && (self.shell.settings_dest_open || self.panels.settings_blocked_open)
             && !help_open;
@@ -379,12 +378,13 @@ impl App {
     /// Applies the Edit profile panel's intents after its
     /// draw (the pattern the modal host used). The panel
     /// has no save button: a committed field editor raises
-    /// `save`, a photo removal raises `remove_photo`, and
-    /// a photo pick that actually landed raises it too;
-    /// all three persist at once through the in-place
-    /// save, and the panel stays open. The back arrow's
-    /// close intent returns to the settings landing by
-    /// clearing the open flag.
+    /// `save`, a photo removal raises `remove_photo` (no UI
+    /// raises it anymore; native Edit profile has no Remove
+    /// photo button), and a photo pick that actually landed
+    /// raises it too; all three persist at once through the
+    /// in-place save, and the panel stays open. The back
+    /// arrow's close intent returns to the settings landing
+    /// by clearing the open flag.
     fn apply_my_profile_intents(&mut self, intents: crate::profile::MyProfileIntents) {
         if intents.pick_photo {
             let picked_before = self.panels.my_profile.picked_photo.clone();
@@ -449,8 +449,9 @@ impl App {
     /// The settings panel's body, shared by the two-pane
     /// left panel and the single-pane full-width panel: the
     /// account name as the title, the search field under it,
-    /// the centred avatar block, the menu rows the search
-    /// keeps, and the red Log out row pinned to the bottom.
+    /// the centred avatar block, and the menu rows the search
+    /// keeps. Log out lives in the account menu, not here:
+    /// the native S4 row list carries no Log out row.
     fn settings_panel_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let name = self.settings_account_name();
         let name = crate::widgets::ellipsize(
@@ -470,10 +471,7 @@ impl App {
         );
         ui.add_space(SP_2);
         let query = self.settings.settings_search.trim().to_lowercase();
-        // The Log out row pins to the panel's bottom; the
-        // scroll area above it takes what remains.
-        let logout_h = 52.0;
-        let scroll_h = (ui.available_height() - logout_h).max(80.0);
+        let scroll_h = ui.available_height().max(80.0);
         crate::widgets::show_scroll_area_at_panel_edge(
             ui,
             "settings_panel",
@@ -525,41 +523,6 @@ impl App {
                 }
             },
         );
-        // Log out, in red, at the panel's bottom: the row
-        // parks the same house confirmation the account menu
-        // parks, and its confirm button performs the real
-        // logout. With no linked session there is nothing to
-        // log out of, so the row stays inert, as the account
-        // menu's row stays hidden there.
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), logout_h), Sense::click());
-        let hov = crate::anim::hover_factor(ui, "settings_logout_row", response.hovered());
-        if hov > 0.001 {
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(crate::theme::RADIUS_SMALL),
-                crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
-            );
-        }
-        crate::icons::draw(
-            ui.painter(),
-            crate::icons::Icon::LogOut,
-            Pos2::new(rect.left() + 22.0, rect.center().y),
-            crate::icons::SIZE_MENU,
-            rgb(t.danger),
-            rgb(t.bg_panel),
-        );
-        ui.painter().text(
-            Pos2::new(rect.left() + 52.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            crate::i18n::t("account.log_out"),
-            FontId::proportional(16.0),
-            rgb(t.danger),
-        );
-        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && self.can_log_out()
-        {
-            self.shell.ui_confirm = Some(crate::state::UiConfirm::LogOut);
-        }
     }
 
     /// The panel's centred identity block: the thought
@@ -860,5 +823,46 @@ impl App {
         self.settings.settings_highlight =
             Some(SettingHighlight { id, started: now, scroll: true });
         self.settings.settings_search.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::Args;
+
+    #[test]
+    fn settings_home_has_no_pinned_log_out_row() {
+        // RIF-116: the native S4 row list carries no Log out
+        // row, so the red 52pt row pinned to the panel bottom
+        // is gone: the panel paints its rows and no "Log out"
+        // text anywhere. On the old code the row painted, so
+        // this fails there. Log out itself stays reachable
+        // from the account menu.
+        let ctx = egui::Context::default();
+        let mut args = Args::parse();
+        args.live = false;
+        let mut app = App::new(args, &ctx);
+        let t = app.tokens();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(440.0, 800.0));
+        let mut out =
+            ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::Vec2::new(440.0, 800.0),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| app.settings_panel_body(ui, t),
+                    );
+                });
+            });
+        out.textures_delta.clear();
+        let paints = |needle: &str| {
+            out.shapes.iter().any(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => text.galley.job.text.contains(needle),
+                _ => false,
+            })
+        };
+        assert!(paints("Profile"), "the settings panel renders");
+        assert!(!paints("Log out"), "the pinned Log out row is gone");
     }
 }
