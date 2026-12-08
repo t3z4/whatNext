@@ -284,8 +284,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::ArrowBack => '\u{e5c4}',           // arrow_back
         Icon::AtSign => '\u{e0e6}',              // alternate_email
         Icon::AddPhoto => '\u{e439}',            // add_a_photo
-        // MetaAi and Verified never reach this font either:
-        // draw() routes them to the WDS fonts (see wds_glyph).
+        // MetaAi/Verified route to WDS in draw() (see wds_glyph).
         Icon::MetaAi => '\u{e65f}',              // auto_awesome (WDS in draw)
         Icon::Verified => '\u{ef76}',            // verified (WDS in draw)
         Icon::Update => '\u{e923}',              // update
