@@ -75,6 +75,8 @@ versioning.
   everyday photo a group member sent
 - The Labels panel kebab menu, whose only row duplicated the
   New label plus button beside it
+- Sticker pack management in the picker (Manage packs, Delete pack, New pack and Add text sticker): the picker is browse-and-send only, like WhatsApp's
+
 - The Starred panel's own search pill; the native Starred
   list is a plain chronological list with no search
 - The orphaned app-state resync engine: its Settings surface was

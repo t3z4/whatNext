@@ -54,10 +54,6 @@ pub(crate) struct PickerState {
     pub(crate) emoji_recents: Vec<String>,
     /// Sticker packs on disk (refreshed when the picker opens).
     pub(crate) sticker_packs: Vec<stickers::Pack>,
-    /// New-pack name draft (Stickers tab).
-    pub(crate) sticker_new_pack: String,
-    /// New text-sticker draft (Stickers tab).
-    pub(crate) sticker_new_text: String,
     /// Decoded sticker PNG textures, keyed by file path. Bounded
     /// (see `extras::TextureCache`).
     pub(crate) sticker_textures: crate::extras::TextureCache<std::path::PathBuf>,

@@ -240,8 +240,6 @@ pub(crate) fn initial_picker(args: &Args) -> PickerState {
         emoji_category_jump: None,
         emoji_recents: crate::rich_ui::emoji::load_recents(),
         sticker_packs: Vec::new(),
-        sticker_new_pack: String::new(),
-        sticker_new_text: String::new(),
         sticker_textures: crate::extras::TextureCache::new(crate::extras::MAX_STICKER_TEXTURES),
         sticker_failures: crate::extras::StickerFailureCache::default(),
         sticker_pending: std::collections::HashSet::new(),

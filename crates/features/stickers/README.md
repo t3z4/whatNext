@@ -1,6 +1,6 @@
 # Stickers
 
-Sticker packs for the media picker: bundled procedural stickers plus your own text stickers, stored locally.
+Sticker packs for the media picker: the synced Favorites and Recents sections above the packs stored on this device, with a bundled procedural pack seeded on first run. Browse-and-send only, like WhatsApp's picker: no pack creation, editing or deletion, and no text-sticker maker.
 
 - Native feature of whatNext. Always present; there is no feature switch.
 
