@@ -357,11 +357,9 @@ impl crate::state::App {
         self.chatlist.filter = core::filter::ChatFilter::Locked;
     }
 
-    /// Submits the open code prompt: verifies the entered
-    /// code, or creates the code from the create form, then
-    /// performs the action the prompt was opened for. A
-    /// failed submit keeps the prompt open with its inline
-    /// error.
+    /// Submits the open code prompt: verifies or creates
+    /// the code, then performs the prompt's action. A failed
+    /// submit keeps it open with its inline error.
     pub(crate) fn submit_code_prompt(&mut self) {
         let Some(prompt) = self.session.code_prompt.clone() else {
             return;
@@ -390,13 +388,10 @@ impl crate::state::App {
                     self.session.code_error = Some(error);
                     return;
                 }
-                let Some(lock_code) =
-                    core::lockcode::LockCode::try_new(&self.session.code_entry)
-                else {
-                    self.session.code_error = Some(crate::state::CodeError::CreateFailed);
-                    return;
-                };
-                self.session.lock_code = Some(lock_code);
+                match crate::state::create_lock_code(&self.session.code_entry) {
+                    Ok(code) => self.session.lock_code = Some(code),
+                    Err(error) => { self.session.code_error = Some(error); return }
+                }
                 let _ = self.persist_settings();
                 match prompt {
                     crate::state::CodePrompt::CreateThenFolder => {

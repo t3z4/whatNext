@@ -47,6 +47,13 @@ pub(crate) enum CodeError {
 /// counted in characters and compared against
 /// [`core::lockcode::MIN_CODE_LEN`]; an empty code is a
 /// short code.
+/// Creates the stored lock code for a validated entry, or
+/// the inline error to show when the OS randomness source
+/// fails (no code is stored then).
+pub(crate) fn create_lock_code(code: &str) -> Result<core::lockcode::LockCode, CodeError> {
+    core::lockcode::LockCode::try_new(code).ok_or(CodeError::CreateFailed)
+}
+
 pub(crate) fn validate_new_code(code: &str, repeat: &str) -> Result<(), CodeError> {
     if code.chars().count() < core::lockcode::MIN_CODE_LEN {
         return Err(CodeError::TooShort);
