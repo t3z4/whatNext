@@ -950,7 +950,7 @@ mod tests {
         // and a paused sync was invisible on this surface.
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut args = Args::parse();
+        let mut args = Args::for_test();
         args.live = false;
         let app = App::new(args, &ctx);
         let t = app.tokens();
