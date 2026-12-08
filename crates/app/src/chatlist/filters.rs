@@ -29,6 +29,22 @@ pub(super) fn filter_label_key(f: ChatFilter) -> &'static str {
     }
 }
 
+/// The name a filter empty state prints in its sentence
+/// ("No chats in {name}"): the active label's own name when a
+/// label filter narrows the list, else the active chip or
+/// destination filter's localized label. `None` when the list
+/// carries no nameable filter (the plain All list): that state
+/// keeps its legacy label, which names no filter.
+pub(super) fn filter_empty_name(filter: ChatFilter, label_name: Option<&str>) -> Option<String> {
+    if let Some(name) = label_name {
+        return Some(name.to_owned());
+    }
+    match filter {
+        ChatFilter::All => None,
+        f => Some(crate::i18n::t(filter_label_key(f))),
+    }
+}
+
 /// Every roster count the list header paints, from ONE pass
 /// over the chats: the filter chips (unread, favorites,
 /// groups), the archived entry row (archived), and the locked
@@ -1094,6 +1110,34 @@ mod filter_row_tests {
         assert_eq!(counts.get("l1"), Some(&2));
         assert_eq!(counts.get("l2"), Some(&1));
         assert_eq!(counts.get("l3"), None);
+    }
+
+    #[test]
+    fn filter_empty_name_names_the_active_filter() {
+        use core::filter::ChatFilter;
+        assert_eq!(
+            super::filter_empty_name(ChatFilter::Favorites, None).as_deref(),
+            Some("Favorites")
+        );
+        assert_eq!(super::filter_empty_name(ChatFilter::Unread, None).as_deref(), Some("Unread"));
+        assert_eq!(super::filter_empty_name(ChatFilter::Groups, None).as_deref(), Some("Groups"));
+        assert_eq!(
+            super::filter_empty_name(ChatFilter::Archived, None).as_deref(),
+            Some("Archived")
+        );
+        assert_eq!(
+            super::filter_empty_name(ChatFilter::Locked, None).as_deref(),
+            Some("Locked chats")
+        );
+        // A label filter prints the label's own name, not the
+        // All base it narrows: the owner's "Orderan baru" case.
+        assert_eq!(
+            super::filter_empty_name(ChatFilter::All, Some("Orderan baru")).as_deref(),
+            Some("Orderan baru")
+        );
+        // The plain All list names no filter, so the caller
+        // keeps the legacy label instead of a sentence.
+        assert_eq!(super::filter_empty_name(ChatFilter::All, None), None);
     }
 
     /// The dropdown's icon choice follows the list kind

@@ -482,38 +482,19 @@ impl crate::state::App {
         self.persist_chat_row(chat_id);
     }
 
-    /// Adopts a read the account holder made on another
-    /// device, reported by a self receipt naming the messages
-    /// it covered. This is the live counterpart of
-    /// [`App::apply_chat_read_changed`]: the app-state path
-    /// carries explicit mark-as-read actions and full syncs,
-    /// but an ordinary read on the phone or WhatsApp Web
-    /// reaches companion devices as a self receipt, and
-    /// before this adoption the receipt path applied it only
-    /// to outgoing ticks, so the badge never moved. The
-    /// named incoming messages are read: they leave the
-    /// pending receipt queue (this client must never receipt
-    /// them itself; the other device already sent the
-    /// receipts) and the badge drops by the number of them
-    /// it still carries. A read is a prefix in WhatsApp:
-    /// opening a chat reads everything up to the newest
-    /// message read, so this session's queued messages at or
-    /// below the newest named message's timestamp are
-    /// adopted too, while anything that arrived after the
-    /// read keeps its unread state. A named message no
-    /// longer held locally cannot be resolved, so it is not
-    /// counted; the history and app-state syncs remain the
-    /// backstop for it. Nothing is sent from here.
-    pub(crate) fn apply_self_read_receipt(&mut self, chat_id: u64, message_ids: &[String]) {
-        // Resolve the chat's known messages as (protocol ID,
-        // timestamp, from_me): the session mirror when it
-        // holds the chat, the archive otherwise (a chat whose
-        // badge was seeded before this session may never have
-        // been opened here, but its rows are on disk).
+    /// Resolves the chat's known messages as (protocol ID,
+    /// timestamp, from_me): the session mirror when it holds
+    /// the chat, the archive otherwise (a chat whose badge
+    /// was seeded before this session may never have been
+    /// opened here, but its rows are on disk). Also returns
+    /// the protocol-ID-to-numeric-ID map: the mention
+    /// adoption below reads the session's filed mention
+    /// lists, which are keyed by numeric ID.
+    fn resolve_known_messages(
+        &self,
+        chat_id: u64,
+    ) -> (Vec<(String, i64, bool)>, std::collections::HashMap<String, u64>) {
         let mut known: Vec<(String, i64, bool)> = Vec::new();
-        // The same resolution, protocol ID to numeric ID: the
-        // mention adoption below reads the session's filed
-        // mention lists, which are keyed by numeric ID.
         let mut pid_numeric: std::collections::HashMap<String, u64> =
             std::collections::HashMap::new();
         if let Some(session) = &self.session.live {
@@ -543,6 +524,33 @@ impl crate::state::App {
                 }
             }
         }
+        (known, pid_numeric)
+    }
+
+    /// Adopts a read the account holder made on another
+    /// device, reported by a self receipt naming the messages
+    /// it covered. This is the live counterpart of
+    /// [`App::apply_chat_read_changed`]: the app-state path
+    /// carries explicit mark-as-read actions and full syncs,
+    /// but an ordinary read on the phone or WhatsApp Web
+    /// reaches companion devices as a self receipt, and
+    /// before this adoption the receipt path applied it only
+    /// to outgoing ticks, so the badge never moved. The
+    /// named incoming messages are read: they leave the
+    /// pending receipt queue (this client must never receipt
+    /// them itself; the other device already sent the
+    /// receipts) and the badge drops by the number of them
+    /// it still carries. A read is a prefix in WhatsApp:
+    /// opening a chat reads everything up to the newest
+    /// message read, so this session's queued messages at or
+    /// below the newest named message's timestamp are
+    /// adopted too, while anything that arrived after the
+    /// read keeps its unread state. A named message no
+    /// longer held locally cannot be resolved, so it is not
+    /// counted; the history and app-state syncs remain the
+    /// backstop for it. Nothing is sent from here.
+    pub(crate) fn apply_self_read_receipt(&mut self, chat_id: u64, message_ids: &[String]) {
+        let (known, pid_numeric) = self.resolve_known_messages(chat_id);
         if known.is_empty() {
             return;
         }

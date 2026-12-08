@@ -997,7 +997,9 @@ impl crate::state::App {
         self.panels.business.own_save_failed = None;
         if let Some(Some(profile)) = &self.panels.business.own_profile {
             let profile = profile.clone();
-            self.panels.business.own_editor = Some(crate::state::OwnBusinessForm::seed(&profile));
+            let account_name = self.own_display_name();
+            self.panels.business.own_editor =
+                Some(crate::state::OwnBusinessForm::seed(&profile, &account_name));
         } else {
             self.ensure_own_business_profile();
         }
@@ -1024,6 +1026,44 @@ impl crate::state::App {
     /// open while the save is in flight; the save's
     /// landing closes it (see `apply_own_business_saved`).
     pub(crate) fn commit_own_business_field(&mut self, field: crate::state::OwnBusinessField) {
+        // The business name travels on UpdateOwnProfile,
+        // not the business delta: the contract profile
+        // carries no name, and the name is the account
+        // name (the native business info panel lists it
+        // first). An unchanged name closes the editor
+        // without sending anything; an empty one is
+        // refused in the editor, the way invalid hours
+        // are, instead of a round trip the server refuses.
+        if field == crate::state::OwnBusinessField::Name {
+            let Some(form) = self.panels.business.own_editor.clone() else {
+                return;
+            };
+            let current = self.own_display_name();
+            match form.name_delta(&current) {
+                Ok(Some(name)) => {
+                    if self.send_backend_outcome(backend::BackendCommand::UpdateOwnProfile {
+                        name: Some(name),
+                        about: None,
+                        photo: None,
+                    }) {
+                        self.panels.business.own_saving = true;
+                        self.panels.business.own_name_saving = true;
+                        self.panels.business.own_save_failed = None;
+                    } else {
+                        self.panels.business.own_save_failed =
+                            Some(crate::i18n::t("notice.dispatch_failed"));
+                    }
+                }
+                Ok(None) => {
+                    self.cancel_own_business_field();
+                }
+                Err(()) => {
+                    self.panels.business.own_save_failed =
+                        Some(crate::i18n::t("business.own_name_empty"));
+                }
+            }
+            return;
+        }
         let (Some(form), Some(Some(profile))) =
             (self.panels.business.own_editor.clone(), self.panels.business.own_profile.clone())
         else {
@@ -1919,6 +1959,7 @@ mod tests {
                     &mut root,
                     t,
                     &mut app.panels.business,
+                    "Shop Owner",
                 );
             },
         );
@@ -1934,13 +1975,20 @@ mod tests {
 
     /// The editor opens with the fetched profile's values:
     /// opening it after the fetch landed seeds every draft
-    /// field from that profile, hours included.
+    /// field from that profile, hours included, and the
+    /// business name from the account name.
     #[test]
     fn own_business_editor_opens_with_fetched_values() {
         let mut app = bare_app();
+        // The account name the editor seeds from: set the
+        // personal form's buffer directly (an OwnProfile
+        // apply here would persist to the real settings,
+        // the harness has no throwaway home).
+        app.panels.my_profile.name = "Shop Owner".to_owned();
         app.apply_own_business_fetched(Some(an_own_profile()));
         app.begin_own_business_field();
         let form = app.panels.business.own_editor.as_ref().expect("the editor is open");
+        assert_eq!(form.name, "Shop Owner", "the name seeds from the account name");
         assert_eq!(form.description, "The account's own shop.");
         assert_eq!(form.email, "shop@example.com");
         assert_eq!(form.address, "Jl. Kopi No. 8");
@@ -1960,7 +2008,7 @@ mod tests {
     #[test]
     fn own_business_form_builds_a_delta_with_only_changed_fields() {
         let profile = an_own_profile();
-        let mut form = crate::state::OwnBusinessForm::seed(&profile);
+        let mut form = crate::state::OwnBusinessForm::seed(&profile, "Shop Owner");
         assert_eq!(form.build_update(&profile), Ok(None), "a fresh draft changes nothing");
         form.description = "A new description.".to_owned();
         form.email = String::new();
@@ -1987,7 +2035,7 @@ mod tests {
     #[test]
     fn own_business_field_update_carries_only_that_field() {
         let profile = an_own_profile();
-        let mut form = crate::state::OwnBusinessForm::seed(&profile);
+        let mut form = crate::state::OwnBusinessForm::seed(&profile, "Shop Owner");
         form.description = "A new description.".to_owned();
         form.email = "other@example.com".to_owned();
         let update = form
@@ -2011,7 +2059,7 @@ mod tests {
     #[test]
     fn own_business_added_category_joins_the_delta() {
         let profile = an_own_profile();
-        let mut form = crate::state::OwnBusinessForm::seed(&profile);
+        let mut form = crate::state::OwnBusinessForm::seed(&profile, "Shop Owner");
         form.categories.push(crate::state::OwnBusinessCategoryForm {
             id: "cat-roastery".to_owned(),
             name: "Coffee roastery".to_owned(),
@@ -2034,11 +2082,78 @@ mod tests {
     #[test]
     fn own_business_field_update_refuses_invalid_hours() {
         let profile = an_own_profile();
-        let mut form = crate::state::OwnBusinessForm::seed(&profile);
+        let mut form = crate::state::OwnBusinessForm::seed(&profile, "Shop Owner");
         form.days[0].close = "soon".to_owned();
         assert_eq!(
             form.build_field_update(crate::state::OwnBusinessField::Hours, &profile),
             Err(())
+        );
+    }
+
+    /// The business name's delta is a push-name delta:
+    /// unchanged sends nothing, a new name sends the
+    /// trimmed name, and an empty draft is refused before
+    /// anything is sent.
+    #[test]
+    fn own_business_name_delta() {
+        let profile = an_own_profile();
+        let mut form = crate::state::OwnBusinessForm::seed(&profile, "Shop Owner");
+        assert_eq!(form.name_delta("Shop Owner"), Ok(None), "an unchanged name sends nothing");
+        form.name = "  Roast House  ".to_owned();
+        assert_eq!(
+            form.name_delta("Shop Owner"),
+            Ok(Some("Roast House".to_owned())),
+            "a changed name sends trimmed"
+        );
+        form.name = "   ".to_owned();
+        assert_eq!(form.name_delta("Shop Owner"), Err(()), "an empty name is refused");
+        // The name never rides the business delta, changed
+        // or not: the profile update carries no name.
+        assert_eq!(
+            form.build_field_update(crate::state::OwnBusinessField::Name, &profile),
+            Ok(None),
+            "the name carries no business delta"
+        );
+    }
+
+    /// The section paints the native field order: the name
+    /// first, then description, address, hours and
+    /// categories, then the links and contact sections
+    /// last.
+    #[test]
+    fn own_business_section_paints_the_native_field_order() {
+        let mut app = bare_app();
+        app.apply_own_business_fetched(Some(an_own_profile()));
+        let texts = own_business_texts(&mut app);
+        let at = |needle: &str| {
+            texts
+                .iter()
+                .position(|text| text.contains(needle))
+                .unwrap_or_else(|| panic!("{needle:?} paints in the section: {texts:?}"))
+        };
+        let name = at("Business name");
+        let description = at("Description");
+        let address = at("Address");
+        let hours = at("Opening hours");
+        let categories = at("Categories");
+        let links = at("Links");
+        let websites = at("Websites");
+        let contact = at("Contact info");
+        let email = at("Email");
+        assert!(
+            name < description
+                && description < address
+                && address < hours
+                && hours < categories
+                && categories < links
+                && links < websites
+                && websites < contact
+                && contact < email,
+            "native order (name first, links and contact last): {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|text| text.contains("Shop Owner")),
+            "the account name paints as the name value: {texts:?}"
         );
     }
 

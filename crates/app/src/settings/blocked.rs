@@ -66,6 +66,95 @@ impl App {
         photos
     }
 
+    /// The blocked rows: one row per named blocked contact,
+    /// avatar, name and subtitle, with the native unblock
+    /// text action at the row's right edge. Returns the id
+    /// to toggle (unblock) when its action is clicked.
+    pub(crate) fn blocked_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        entries: &[(u64, String, String)],
+        photos: &std::collections::HashMap<u64, egui::TextureId>,
+    ) -> Option<u64> {
+        let mut toggle = None;
+        settings_card(ui, t, |ui| {
+            for (idx, (id, title, subtitle)) in entries.iter().enumerate() {
+                if idx > 0 {
+                    divider(ui, t);
+                }
+                let chat = self.chatlist.chats.iter().find(|c| c.id == *id);
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                    match chat {
+                        Some(chat) => {
+                            crate::widgets::paint_chat_avatar_photo(
+                                ui.painter(),
+                                rect.center(),
+                                20.0,
+                                chat,
+                                photos.get(id).copied(),
+                            );
+                        }
+                        None => match photos.get(id) {
+                            Some(tex) => {
+                                crate::widgets::paint_photo_avatar(
+                                    ui.painter(),
+                                    rect.center(),
+                                    20.0,
+                                    *tex,
+                                );
+                            }
+                            None => {
+                                crate::widgets::paint_person_avatar(
+                                    ui.painter(),
+                                    rect.center(),
+                                    20.0,
+                                    title,
+                                    (*id % 251) as u8,
+                                );
+                            }
+                        },
+                    }
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(title.clone())
+                                .font(crate::theme::medium(15.0))
+                                .color(rgb(t.text_primary)),
+                        );
+                        if !subtitle.is_empty() {
+                            ui.label(
+                                RichText::new(subtitle.clone())
+                                    .size(12.0)
+                                    .color(rgb(t.text_secondary)),
+                            );
+                        }
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Unblock is a direct row action
+                        // (the native affordance): a text
+                        // action on the row itself, not a
+                        // one-item kebab menu.
+                        let unblock = ui
+                            .add(
+                                egui::Label::new(
+                                    RichText::new(crate::i18n::t("profile.unblock"))
+                                        .font(crate::theme::medium(15.0))
+                                        .color(rgb(t.accent)),
+                                )
+                                .sense(Sense::click()),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if unblock.clicked() {
+                            toggle = Some(*id);
+                        }
+                    });
+                });
+            }
+        });
+        toggle
+    }
+
     pub(crate) fn page_blocked(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         // Header: a back chevron to Privacy & Security and
         // the page's own title, the filtered-list pattern.
@@ -165,81 +254,8 @@ impl App {
                         .color(rgb(t.text_secondary)),
                 );
             });
-        } else {
-            settings_card(ui, t, |ui| {
-                for (idx, (id, title, subtitle)) in entries.iter().enumerate() {
-                    if idx > 0 {
-                        divider(ui, t);
-                    }
-                    let chat = self.chatlist.chats.iter().find(|c| c.id == *id);
-                    ui.horizontal(|ui| {
-                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
-                        match chat {
-                            Some(chat) => {
-                                crate::widgets::paint_chat_avatar_photo(
-                                    ui.painter(),
-                                    rect.center(),
-                                    20.0,
-                                    chat,
-                                    photos.get(id).copied(),
-                                );
-                            }
-                            None => match photos.get(id) {
-                                Some(tex) => {
-                                    crate::widgets::paint_photo_avatar(
-                                        ui.painter(),
-                                        rect.center(),
-                                        20.0,
-                                        *tex,
-                                    );
-                                }
-                                None => {
-                                    crate::widgets::paint_person_avatar(
-                                        ui.painter(),
-                                        rect.center(),
-                                        20.0,
-                                        title,
-                                        (*id % 251) as u8,
-                                    );
-                                }
-                            },
-                        }
-                        ui.vertical(|ui| {
-                            ui.label(
-                                RichText::new(title.clone())
-                                    .font(crate::theme::medium(15.0))
-                                    .color(rgb(t.text_primary)),
-                            );
-                            if !subtitle.is_empty() {
-                                ui.label(
-                                    RichText::new(subtitle.clone())
-                                        .size(12.0)
-                                        .color(rgb(t.text_secondary)),
-                                );
-                            }
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            // Unblock is a direct row action
-                            // (the native affordance): a text
-                            // action on the row itself, not a
-                            // one-item kebab menu.
-                            let unblock = ui
-                                .add(
-                                    egui::Label::new(
-                                        RichText::new(crate::i18n::t("profile.unblock"))
-                                            .font(crate::theme::medium(15.0))
-                                            .color(rgb(t.accent)),
-                                    )
-                                    .sense(Sense::click()),
-                                )
-                                .on_hover_cursor(egui::CursorIcon::PointingHand);
-                            if unblock.clicked() {
-                                toggle = Some(*id);
-                            }
-                        });
-                    });
-                }
-            });
+        } else if let Some(id) = self.blocked_rows(ui, t, &entries, &photos) {
+            toggle = Some(id);
         }
         ui.add_space(SP_4);
         // Block a contact: the header's add action opens
