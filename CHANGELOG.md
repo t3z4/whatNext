@@ -6,12 +6,19 @@ versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- Panel empty states for search, Starred and Archived use
+  the composed native anatomy
+
 ### Changed
 
 - One poll builder for chat and channel polls instead of
   two duplicate forms
 - One shared dialpad body for the new-chat and call-a-number
   surfaces instead of two copies
+- New community creation is a full in-panel page like native,
+  not a centered dialog
 
 ### Removed
 
@@ -31,10 +38,19 @@ versioning.
 - The scroll-activity scrollbar boost; scroll bars keep their
   resting width while scrolling, like native
 
+- Voice recording ends from the composer send button, with no
+  separate stop disc in the recording bar
+
+### Removed
+
+- The invented Messages section under chat-list search results;
+  search matches chat titles only, like native
+
 ## [0.7.0] - 2026-12-08
 
 ### Added
 
+- The Settings home shows the native sync-paused warning row while a catch-up sync stands interrupted
 - Dev-agent tooling: `--surface` opens any screen or dialog by name, `--state-dump` writes a JSON state summary (counts and mode only), `--diagnostic-bundle` exports the one-click debug bundle with that summary inside, and `--dev-protocol` drives the running app over a local file channel (state, navigate, select chat, surfaces, bundle, screenshot); contract in FOR_YOUR_AGENT.md
 - Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs
 - Bug center in the sidebar: error notices and the pending crash

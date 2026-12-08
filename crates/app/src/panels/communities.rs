@@ -1673,6 +1673,26 @@ impl App {
     /// this panel; the child rows open their chats.
     pub(crate) fn draw_communities_panel(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
+        // The create flow is a full in-panel page, like
+        // native: while it is open it replaces the overview
+        // in this panel instead of floating as a dialog.
+        if self.panels.community_create_open {
+            let panel = self
+                .list_panel(root)
+                .frame(
+                    egui::Frame::new()
+                        .fill(rgb(t.bg_panel))
+                        .inner_margin(egui::Margin::symmetric(
+                            crate::theme::LIST_PANEL_INSET_X,
+                            8,
+                        )),
+                )
+                .show(root, |ui| {
+                    community_create::draw_create_community_page(self, ui);
+                });
+            crate::widgets::soft_right_edge(root, panel.response.rect, t);
+            return;
+        }
         // The demo photo is demo-only; live rows resolve each
         // community's own picture below.
         community_query::ensure_demo_cover(self, root.ctx());
@@ -1908,7 +1928,6 @@ impl App {
         if create_new {
             self.panels.community_create_open = true;
         }
-        community_create::draw_create_community_dialog(self, root.ctx());
         if let Some(id) = open_home {
             self.panels.open_community = Some(id);
             self.panels.community_home_from_overview = true;
@@ -2283,6 +2302,7 @@ mod avatar_photo_tests {
             meta_ai_jid: None,
             connected_at: None,
             syncing: false,
+            sync_paused: false,
             sync_last_activity: None,
             synced_once: false,
             sync_percent: None,

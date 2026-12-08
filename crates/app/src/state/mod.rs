@@ -85,7 +85,7 @@ pub(crate) use prompts::{
     CodePrompt, ConfirmFocusGuard, MenuChoice, PairMode, UiConfirm,
 };
 pub(crate) use root::{now_unix, today_string, unread_divider_for, App, UnreadDivider};
-pub(crate) use search::{ChatSearch, CropAspect, GlobalHit, GlobalSearch, PhotoEditor, SearchHit};
+pub(crate) use search::{ChatSearch, CropAspect, PhotoEditor, SearchHit};
 pub(crate) use surfaces::QA_SURFACES;
 
 #[cfg(test)]

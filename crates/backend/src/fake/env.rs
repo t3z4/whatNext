@@ -117,6 +117,16 @@ pub(super) fn call_fixture() -> Option<&'static str> {
     }
 }
 
+/// Whether the sync-paused fixture is scripted: the linked
+/// script reports its catch-up drain interrupted instead of
+/// completed, so the Settings home's conditional sync-paused
+/// warning row stands. From `WHATNEXT_FAKE_SYNC_PAUSED`,
+/// gated like the other fixture families so the standard
+/// fixtures are unchanged unless a capture asks for it.
+pub(super) fn sync_paused_fixture_enabled() -> bool {
+    std::env::var_os("WHATNEXT_FAKE_SYNC_PAUSED").is_some()
+}
+
 /// Whether the waiting-room fixture is scripted: during any
 /// active call, a guest arrives in the waiting room (the fake
 /// hosts every call it is asked about) and Admit/Deny answer.
