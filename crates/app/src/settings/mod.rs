@@ -3,9 +3,10 @@
 //! replaces the chat list while Settings is open: the
 //! account name as its title, a search field under it, the
 //! own avatar large and centred with its thought bubble,
-//! and the native menu rows (Profile, Privacy, Chats,
-//! Notifications, Keyboard shortcuts, Help and feedback)
-//! over a red Log out row at the bottom. Every row carries
+//! the conditional sync-paused warning row while a
+//! catch-up drain stands interrupted, and the native menu
+//! rows (Profile, Privacy, Chats, Notifications, Keyboard
+//! shortcuts, Help and feedback). Every row carries
 //! an action: a row either shows its destination page in
 //! the content area on the right or opens its surface
 //! directly (Profile opens the profile editor, Keyboard
