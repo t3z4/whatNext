@@ -583,6 +583,59 @@ fn logout_clears_the_unlinked_accounts_mirrors() {
     );
 }
 
+/// A picture picked on the group-info page is set on
+/// the new group once its answering upsert lands:
+/// creation itself carries no photo, so the pending
+/// bytes ride the upsert (the channel create's pattern).
+#[test]
+pub(super) fn a_picked_create_picture_is_set_on_the_created_group() {
+    const GROUP_JID: &str = "120363412811529148@g.us";
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    drain_all(&mut app, &ctx);
+    while cmd_rx.try_recv().is_ok() {}
+    let picture = vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+    app.panels.groups.create_pending = true;
+    app.panels.groups.pending_create_picture = Some(picture.clone());
+    tx.send(BackendEvent::ChatUpsert(LiveChat {
+        jid: GROUP_JID.to_owned(),
+        title: "Weekend Builds".to_owned(),
+        kind: LiveChatKind::Group,
+        preview: String::new(),
+        preview_sender: None,
+        timestamp: BASE_TS,
+        unread: 0,
+        unread_reported: false,
+        archived: false,
+        locked: false,
+        pinned: false,
+        ephemeral_secs: 0,
+        muted: false,
+        mute_until: 0,
+        parent_jid: None,
+        is_parent: false,
+        from_history: false,
+    }))
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    let mut commands = Vec::new();
+    while let Ok(cmd) = cmd_rx.try_recv() {
+        commands.push(cmd);
+    }
+    assert!(
+        commands.iter().any(|cmd| matches!(
+            cmd,
+            BackendCommand::SetGroupPicture { chat_jid, image }
+                if chat_jid == GROUP_JID && image.as_deref() == Some(picture.as_slice())
+        )),
+        "the created group gets its picked picture: {commands:?}"
+    );
+    assert!(
+        app.panels.groups.pending_create_picture.is_none(),
+        "the pending picture is consumed by the answering upsert"
+    );
+    assert!(!app.panels.groups.create_pending, "the in-flight mark is cleared");
+}
+
 /// The archive flip and the mark-unread badge
 /// wait for their dispatches.
 #[test]

@@ -468,8 +468,9 @@ impl App {
     }
 }
 
-/// A followed channel row's context menu (Open, Channel
-/// info, and in live mode the mute toggle and unfollow),
+/// A followed channel row's context menu (Channel info,
+/// and in live mode the mute toggle and unfollow; no
+/// Open row, the row click itself opens the channel),
 /// shared by the panel and the portrait section through
 /// `App::channels_row_list`. Returns the pick, if any.
 fn channel_row_menu(
@@ -480,18 +481,6 @@ fn channel_row_menu(
 ) -> Option<ChannelPick> {
     ui.set_min_width(200.0);
     let mut pick = None;
-    if crate::widgets::menu_item_icon(
-        ui,
-        t,
-        Some(crate::icons::Icon::Chat),
-        &crate::i18n::t("channels.open"),
-        None,
-    )
-    .clicked()
-    {
-        pick = Some(ChannelPick::Open);
-        ui.close();
-    }
     if crate::widgets::menu_item_icon(
         ui,
         t,
@@ -521,15 +510,18 @@ fn channel_row_menu(
             ui.close();
         }
         // The owner cannot unfollow their own channel;
-        // everyone else confirms first (section 24).
+        // everyone else confirms first (section 24), and
+        // the confirmation carries the danger treatment,
+        // so this row stays a plain menu row.
         let role = meta.map(|m| m.role);
         if role != Some(backend::LiveChannelRole::Owner)
             && role.is_some()
-            && crate::widgets::menu_item_danger(
+            && crate::widgets::menu_item_icon(
                 ui,
                 t,
-                crate::icons::Icon::Delete,
+                Some(crate::icons::Icon::Delete),
                 &crate::i18n::t("channels.unfollow"),
+                None,
             )
             .clicked()
         {
@@ -555,10 +547,6 @@ impl App {
             self.leave_updates_for_the_open_conversation();
         }
         match row_pick {
-            Some((id, ChannelPick::Open)) => {
-                self.select_chat_now(id);
-                self.leave_updates_for_the_open_conversation();
-            }
             Some((id, ChannelPick::Info)) => self.open_channel_info(id),
             Some((id, ChannelPick::Mute(muted))) => {
                 if let Some(jid) = self.live_jid(id) {
@@ -967,7 +955,7 @@ impl App {
                         t,
                         crate::icons::Icon::ArrowBack,
                         32.0,
-                        &crate::i18n::t("channels.find_title"),
+                        &crate::i18n::t("common.back"),
                         None,
                     )
                     .clicked()
@@ -1221,7 +1209,7 @@ impl App {
                         t,
                         crate::icons::Icon::ArrowBack,
                         32.0,
-                        &crate::i18n::t("channels.create"),
+                        &crate::i18n::t("common.back"),
                         None,
                     )
                     .clicked()
@@ -1770,7 +1758,6 @@ impl crate::state::App {
 /// panel renders (the menu borrows the panel's state).
 #[derive(Debug, Clone, Copy)]
 enum ChannelPick {
-    Open,
     Info,
     Mute(bool),
     Unfollow,
@@ -1778,7 +1765,7 @@ enum ChannelPick {
 
 #[cfg(test)]
 mod tests {
-    use super::{channel_admin_jid, guest_notice_stacks};
+    use super::{channel_admin_jid, channel_row_menu, guest_notice_stacks};
 
     #[test]
     fn admin_targets_resolve_from_numbers_and_addresses() {
@@ -1791,6 +1778,47 @@ mod tests {
         assert_eq!(channel_admin_jid("123"), None);
         assert_eq!(channel_admin_jid("@s.whatsapp.net"), None);
         assert_eq!(channel_admin_jid(""), None);
+    }
+
+    /// The row context menu carries no Open row (the row
+    /// click itself opens the channel) and keeps Channel
+    /// info, the mute toggle and Unfollow in live mode.
+    #[test]
+    fn row_menu_has_no_duplicate_open_row() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
+        let meta = backend::LiveChannel {
+            jid: "123456789@newsletter".to_owned(),
+            name: "Weekend Builds".to_owned(),
+            description: String::new(),
+            followers: 0,
+            verified: false,
+            role: backend::LiveChannelRole::Follower,
+            muted: false,
+            follower_muted: false,
+            invite_code: None,
+            created_at: 0,
+        };
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("channel_row_menu_test_root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            let _ = channel_row_menu(&mut root, app.tokens(), true, Some(&meta));
+        });
+        out.textures_delta.clear();
+        let painted = painted_texts(&out);
+        assert!(painted.iter().all(|text| text != "Open"), "no duplicate Open row: {painted:?}");
+        for row in ["Channel info", "Mute notifications", "Unfollow"] {
+            assert!(
+                painted.iter().any(|text| text.contains(row)),
+                "the {row} row paints: {painted:?}"
+            );
+        }
     }
 
     /// One headless frame of the channel create page at a

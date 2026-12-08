@@ -601,8 +601,29 @@ pub(super) fn try_apply(
                 },
             );
         }
-        BackendEvent::GroupInviteInfo { link, title, member_count, .. } => {
-            app.panels.groups.join_preview = Some((link, title, member_count));
+        BackendEvent::GroupInviteInfo {
+            link,
+            title,
+            member_count,
+            description,
+            creator_jid,
+            ..
+        } => {
+            // The creator resolves through the name directory
+            // and masks when unknown, never a raw JID.
+            let names: std::collections::HashMap<String, String> =
+                app.session.live.as_ref().map(|session| session.names.clone()).unwrap_or_default();
+            let creator_label = creator_jid
+                .as_deref()
+                .map(|jid| resolve_person_label("", jid, &names).0)
+                .filter(|label| !label.is_empty());
+            app.panels.groups.join_preview = Some(crate::state::JoinPreview {
+                link,
+                title,
+                member_count,
+                description,
+                creator_label,
+            });
             app.panels.groups.join_link_error = None;
         }
         BackendEvent::GroupInviteInfoFailed { message, .. } => {

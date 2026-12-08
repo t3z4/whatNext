@@ -26,6 +26,7 @@ pub(crate) fn reset_group_draft(app: &mut crate::state::App) {
     app.panels.groups.create_participants.clear();
     app.panels.groups.create_search.clear();
     app.panels.groups.create_error = None;
+    app.panels.groups.create_picture = None;
 }
 
 /// Opens the new-group flow on its first page, the
@@ -475,35 +476,120 @@ fn action_button(ui: &mut egui::Ui, t: core::theme::Tokens, icon: crate::icons::
 /// intact). Drawn inside the page's scroll area (see
 /// draw_info_page).
 fn draw_info_content(app: &mut crate::state::App, ui: &mut egui::Ui, t: core::theme::Tokens) {
-    // The photo circle: the group's avatar
-    // placeholder with the camera affordance, the
-    // native page's centrepiece. (Picking a real
-    // photo is not wired in this client yet; the
-    // circle is the honest placeholder, not a
-    // control that pretends to work.) The circle is
-    // painted in a fixed-height row, centered by
-    // hand: a `vertical_centered` child here claims
-    // the scroll area's whole viewport height for
-    // itself and pushes the subject field below the
-    // fold (the defect the 1:1 rig probe caught on
-    // the nightly build as well).
-    let (row, _) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 120.0), egui::Sense::hover());
+    // The photo circle: the group's avatar with the
+    // camera affordance, the native page's
+    // centrepiece, and the whole circle is the
+    // picker: a click opens the file dialog and the
+    // picked picture previews in the circle (the
+    // channel create page's construction). The
+    // circle is painted in a fixed-height row,
+    // centered by hand: a `vertical_centered` child
+    // here claims the scroll area's whole viewport
+    // height for itself and pushes the subject field
+    // below the fold (the defect the 1:1 rig probe
+    // caught on the nightly build as well).
+    let (row, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 120.0), egui::Sense::click());
     let center = row.center();
-    ui.painter().circle_filled(center, 60.0, rgb(t.bg_panel_alt));
-    crate::icons::draw(
-        ui.painter(),
-        crate::icons::Icon::PhotoCamera,
-        center,
-        crate::icons::SIZE_LARGE,
-        rgb(t.text_secondary),
-        rgb(t.bg_panel_alt),
-    );
+    // Only the circle is the picker, not the row's
+    // empty flanks.
+    let pick = resp.clicked()
+        && resp.interact_pointer_pos().is_some_and(|pos| pos.distance(center) <= 60.0);
+    match &app.panels.groups.create_picture {
+        Some((_, tex)) => {
+            crate::widgets::paint_photo_avatar(ui.painter(), center, 60.0, tex.id());
+        }
+        None => {
+            ui.painter().circle_filled(center, 60.0, rgb(t.bg_panel_alt));
+            crate::icons::draw(
+                ui.painter(),
+                crate::icons::Icon::PhotoCamera,
+                center,
+                crate::icons::SIZE_LARGE,
+                rgb(t.text_secondary),
+                rgb(t.bg_panel_alt),
+            );
+        }
+    }
+    if resp.hovered()
+        && ui.ctx().input(|i| i.pointer.hover_pos()).is_some_and(|pos| pos.distance(center) <= 60.0)
+    {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if pick {
+        pick_group_create_picture(app, ui.ctx());
+    }
     ui.add_space(SP_3);
     subject_field(ui, t, &mut app.panels.groups.create_name, &crate::i18n::t("groups.name_label"));
     if let Some(error) = &app.panels.groups.create_error {
         ui.add_space(SP_1);
         ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+    }
+}
+
+/// Claims the answering upsert for an in-flight
+/// CreateGroup (P2-31): the group exists now, so the
+/// Busy banner becomes the Info outcome. The caller
+/// settles the staged create picture at the end of the
+/// upsert, once the group's JID is registered.
+pub(crate) fn claim_group_create(app: &mut crate::state::App, kind: backend::LiveChatKind) -> bool {
+    let claimed = app.panels.groups.create_pending && kind == backend::LiveChatKind::Group;
+    if claimed {
+        app.panels.groups.create_pending = false;
+        app.shell.notice = Some(crate::state::Notice::info(crate::i18n::t("notice.group_created")));
+    }
+    claimed
+}
+
+/// Sends the picture picked on the group-info page for
+/// the group whose creation just landed. Its own
+/// Busy/outcome notices replace the created Info, the
+/// channel create's ordering.
+pub(crate) fn settle_group_create_picture(app: &mut crate::state::App, chat_id: u64) {
+    if let Some(picture) = app.panels.groups.pending_create_picture.take() {
+        app.set_group_picture(chat_id, Some(picture));
+    }
+}
+
+/// Picks the new group's picture: a blocking OS file
+/// dialog, then the own-profile preparation (square 640
+/// JPEG). A file that cannot be read or is not an image
+/// is an honest error before anything is stored, in the
+/// preparation's own words. The bytes ride the pending
+/// create and are sent as the group's picture once the
+/// creation lands; the circle previews the decoded pick.
+/// The channel create's picker, same preparation.
+fn pick_group_create_picture(app: &mut crate::state::App, ctx: &egui::Context) {
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp"])
+        .set_title(crate::i18n::t("groups.add_photo"))
+        .pick_file()
+    else {
+        return;
+    };
+    let prepared = std::fs::read(&path)
+        .map_err(|e| format!("Could not read that file: {e}"))
+        .and_then(|bytes| crate::profile::prepare_profile_jpeg(&bytes));
+    match prepared {
+        Ok(jpeg) => match image::load_from_memory(&jpeg) {
+            Ok(img) => {
+                let rgba = img.to_rgba8();
+                let size = [rgba.width() as usize, rgba.height() as usize];
+                let tex = ctx.load_texture(
+                    "group_create_photo",
+                    egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()),
+                    egui::TextureOptions::default(),
+                );
+                app.panels.groups.create_picture = Some((jpeg, tex));
+            }
+            Err(e) => {
+                app.shell.notice =
+                    Some(crate::state::Notice::error(format!("That image cannot be used: {e}")));
+            }
+        },
+        Err(e) => {
+            app.shell.notice = Some(crate::state::Notice::error(e));
+        }
     }
 }
 
