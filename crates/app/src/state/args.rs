@@ -501,37 +501,9 @@ impl Args {
                         i += 1;
                     }
                 }
-                "--emboss" => {
+                "--emboss" | "--ladder" | "--warmth" => {
                     if let Some(v) = argv.get(i + 1) {
-                        args.treatment_override.emboss = match v.as_str() {
-                            "off" => Some(core::theme::EmbossStrength::Off),
-                            "subtle" => Some(core::theme::EmbossStrength::Subtle),
-                            "light" => Some(core::theme::EmbossStrength::Light),
-                            "medium" => Some(core::theme::EmbossStrength::Medium),
-                            _ => args.treatment_override.emboss,
-                        };
-                        i += 1;
-                    }
-                }
-                "--ladder" => {
-                    if let Some(v) = argv.get(i + 1) {
-                        args.treatment_override.ladder_x100 = match v.as_str() {
-                            "1" => Some(100),
-                            "1.5" => Some(150),
-                            "2" => Some(200),
-                            _ => args.treatment_override.ladder_x100,
-                        };
-                        i += 1;
-                    }
-                }
-                "--warmth" => {
-                    if let Some(v) = argv.get(i + 1) {
-                        args.treatment_override.warmth = match v.as_str() {
-                            "cool" => Some(core::theme::Warmth::Cool),
-                            "neutral" => Some(core::theme::Warmth::Neutral),
-                            "warm" => Some(core::theme::Warmth::Warm),
-                            _ => args.treatment_override.warmth,
-                        };
+                        args.parse_treatment(&argv[i], v);
                         i += 1;
                     }
                 }
@@ -749,16 +721,15 @@ impl Args {
                         i += 1;
                     }
                 }
+                // QA hook: drilled group page (screenshots).
                 "--group-page" => {
-                    // Open the profile dock on a drilled group
-                    // management page (screenshots).
                     if let Some(v) = argv.get(i + 1) {
-                        args.group_page = match v.as_str() {
-                            "invite" => Some("invite"),
-                            "reported" => Some("reported"),
-                            "requests" => Some("requests"),
-                            _ => Some("settings"),
-                        };
+                        args.group_page = Some(match v.as_str() {
+                            "invite" => "invite",
+                            "reported" => "reported",
+                            "requests" => "requests",
+                            _ => "settings",
+                        });
                         i += 1;
                     }
                 }
@@ -949,5 +920,36 @@ impl Args {
             i += 1;
         }
         args
+    }
+    /// The treatment sweep flags: each restamps one
+    /// calibration field for this run only.
+    fn parse_treatment(&mut self, flag: &str, v: &str) {
+        match flag {
+            "--emboss" => {
+                self.treatment_override.emboss = match v {
+                    "off" => Some(core::theme::EmbossStrength::Off),
+                    "subtle" => Some(core::theme::EmbossStrength::Subtle),
+                    "light" => Some(core::theme::EmbossStrength::Light),
+                    "medium" => Some(core::theme::EmbossStrength::Medium),
+                    _ => self.treatment_override.emboss,
+                };
+            }
+            "--ladder" => {
+                self.treatment_override.ladder_x100 = match v {
+                    "1" => Some(100),
+                    "1.5" => Some(150),
+                    "2" => Some(200),
+                    _ => self.treatment_override.ladder_x100,
+                };
+            }
+            _ => {
+                self.treatment_override.warmth = match v {
+                    "cool" => Some(core::theme::Warmth::Cool),
+                    "neutral" => Some(core::theme::Warmth::Neutral),
+                    "warm" => Some(core::theme::Warmth::Warm),
+                    _ => self.treatment_override.warmth,
+                };
+            }
+        }
     }
 }
