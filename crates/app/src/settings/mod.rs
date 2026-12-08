@@ -198,18 +198,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         keywords: "block blocked unblock",
     },
     SettingEntry {
-        id: "privacy.lock_code",
-        tab: "Privacy & Security",
-        title_en: "Lock code",
-        keywords: "lock code pin password folder locked chats",
-    },
-    SettingEntry {
-        id: "privacy.app_lock",
-        tab: "Privacy & Security",
-        title_en: "App lock",
-        keywords: "lock screen start",
-    },
-    SettingEntry {
         id: "shortcut_mark_unread",
         tab: "Shortcuts",
         title_en: "Mark as unread",
@@ -310,12 +298,6 @@ const SETTINGS_REGISTRY: &[SettingEntry] = &[
         tab: "Shortcuts",
         title_en: "Sticker panel",
         keywords: "keyboard shortcut ctrl alt s sticker",
-    },
-    SettingEntry {
-        id: "shortcut_lock_app",
-        tab: "Shortcuts",
-        title_en: "Lock app",
-        keywords: "keyboard shortcut ctrl alt l lock",
     },
     SettingEntry {
         id: "shortcut_chat_info",
@@ -1342,9 +1324,17 @@ mod tests {
                         steps.push(y1 - (y0 + h_about + gap + SP_2));
                         divider(ui, t);
                         let y2 = ui.cursor().min.y;
-                        let h_sw = row_height(ui, "App lock", "Off", 512.0);
+                        let h_sw = row_height(ui, "Automatic checks", "", 512.0);
                         let mut on = false;
-                        switch_row_hl(ui, &mut hl, "privacy.lock", t, "App lock", "Off", &mut on);
+                        switch_row_hl(
+                            ui,
+                            &mut hl,
+                            "about.auto_check",
+                            t,
+                            "Automatic checks",
+                            "",
+                            &mut on,
+                        );
                         steps.push(ui.cursor().min.y - y2 - h_sw - gap);
                     },
                 );
@@ -1670,25 +1660,6 @@ mod tests {
         assert_eq!(hl.started, 2.5);
         assert!(hl.scroll);
         assert!(app.settings.settings_search.is_empty(), "the search field clears after a jump");
-    }
-
-    #[test]
-    fn open_setting_for_the_lock_code_opens_the_app_lock_subpage() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
-        app.session.live = None;
-        app.session.live_mode = false;
-        // The lock code's highlight paints inside the app lock
-        // subpage, so the jump has to open it: without the
-        // subpage the pick landed on the top-level page and
-        // the highlight fired on a surface not on screen.
-        app.open_setting("Privacy & Security", "privacy.lock_code", 1.0);
-        assert_eq!(app.panels.privacy_subpage, Some("app_lock"));
-        // A jump to a top-level row clears a stale subpage, so
-        // its highlight is not hidden behind the subpage.
-        app.open_setting("Privacy & Security", "privacy.last_seen", 2.0);
-        assert_eq!(app.panels.privacy_subpage, None);
     }
 
     #[test]

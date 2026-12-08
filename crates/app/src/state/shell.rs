@@ -5,6 +5,7 @@
 //! rule 1 and docs/STATE-FIELDS.md for the partition map.
 
 use super::{AnimState, DebugState, Notice, Screen, UiConfirm};
+use crate::bug_center::BugLog;
 use core::theme::{ThemeId, Tokens};
 
 /// Shell state, partitioned out of the root `App` struct at
@@ -78,20 +79,16 @@ pub(crate) struct ShellState {
     /// Transient user-facing notice (backend errors, feature
     /// crashes, export results). Shown as a dismissible banner.
     pub(crate) notice: Option<Notice>,
+    /// The bug center's collected error log: every Error notice
+    /// the banner pass saw, plus the pending crash report from
+    /// a previous run once read off disk. The rail's bug entry
+    /// opens it; the log outlives the banner's TTL.
+    pub(crate) bug_log: BugLog,
     /// When the user last chose "Copy error details" on an
     /// error surface. The surface shows a short copied
     /// confirmation next to its actions while this is fresh,
     /// and the error itself stays on screen.
     pub(crate) error_copied_at: Option<std::time::Instant>,
-    /// A crash report from a previous run that the user has not
-    /// dismissed yet (crash-safety flow).
-    pub(crate) crash_report: Option<core::crash::CrashReport>,
-    /// Whether the full crash report text is being viewed.
-    pub(crate) crash_details_open: bool,
-    /// Whether the open crash dialog's Copy action has run: the
-    /// button confirms in place ("Copied") instead of raising a
-    /// notice over the dialog.
-    pub(crate) crash_copied: bool,
     /// A destructive action waiting on the house confirmation
     /// modal (drawn by `rich_ui::menus::draw_ui_confirm`).
     /// Destructive actions never fire from the surface that asked

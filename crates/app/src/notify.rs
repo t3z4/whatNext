@@ -270,19 +270,6 @@ impl App {
         let looking_at = focused.then_some(self.chatlist.selected_chat);
         let queued: Vec<NotifyRequest> = std::mem::take(&mut self.session.pending_notifications);
         let popups = plan_popups(settings, &queued, looking_at);
-        if self.session.app_locked_now {
-            // While the app is locked, no popup identifies its
-            // chat: the whole drain folds into one generic
-            // popup, whatever the preview toggle says.
-            if !popups.is_empty() {
-                fire_os_notification(
-                    "whatNext".to_owned(),
-                    "New message".to_owned(),
-                    settings.sound,
-                );
-            }
-            return;
-        }
         for (summary, body) in popups {
             fire_os_notification(summary, body, settings.sound);
         }

@@ -11,6 +11,11 @@ still true; run it after touching any workflow or gate script.
 
 | CI job (file) | Shared script | Local command |
 |---|---|---|
+| fmt, clippy, check, tests (`.github/workflows/pr-gate.yml`) | none, the cargo commands of `scripts/ci/gate.sh` plus its `--with-check` leg, one job each | `scripts/ci/gate.sh --with-check --skip-release` |
+| fences (`.github/workflows/pr-gate.yml`) | `scripts/check-change.sh --fences-only --base <base>` | same, against the merge-base with `staging` |
+| locales (`.github/workflows/pr-gate.yml`) | `scripts/check-locales.sh` | same |
+| docs (`.github/workflows/pr-gate.yml`) | `scripts/check-docs.sh`, `scripts/check-ci-parity.sh` | same |
+| Linux deps, pr-gate clippy, check, tests | `scripts/ci/linux-deps.sh` | same |
 | fences (`.github/workflows/ci.yml`) | `scripts/check-modules.sh` | `scripts/check-modules.sh` |
 | linux (`.github/workflows/ci.yml`) | `scripts/ci/gate.sh` | `scripts/ci/gate.sh` |
 | feature-matrix (`.github/workflows/ci.yml`) | `scripts/ci/feature-matrix.sh` | `scripts/ci/feature-matrix.sh` |
@@ -102,11 +107,14 @@ Measured against the nightly tree this work branched from:
 
 ## Intentional gaps (recorded, not drift)
 
-- The CI workflow stays manual-only, and the Build workflow
-  keeps exactly its triggers (pushes to the main branch,
-  version tags, and manual runs naming an existing tag). No
-  parity work may widen a trigger; the parity checker fails
-  if a trigger block changes shape.
+- The PR gate runs on pull requests into `staging`, on
+  pushes to `staging`, and manually, and it carries no app
+  build leg, so `staging` never builds the app. The CI
+  workflow stays manual-only, and the Build workflow keeps
+  exactly its triggers (pushes to the main branch, version
+  tags, and manual runs naming an existing tag). No parity
+  work may widen a trigger; the parity checker fails if a
+  trigger block changes shape.
 - The windows and macos CI jobs run clippy as informational
   (continue-on-error) until a control run proves those trees
   warning-clean; their tests and release builds are strict.

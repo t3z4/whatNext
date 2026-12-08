@@ -134,12 +134,13 @@ def write_stage_doc(path):
         fh.write(head + body)
 
 
-def write_stage_png(path):
+def write_stage_png(path, width=640, height=400):
     """A deterministic staged photo: a flat two-tone card, PNG-encoded
-    with zlib level 0 so the bytes are identical on every run."""
+    with zlib level 0 so the bytes are identical on every run. The
+    size is the scenario's `stage_png_size` (default 640x400
+    landscape); a portrait or square card exercises the bubble's
+    aspect handling (RIF-253)."""
     import zlib
-
-    width, height = 640, 400
 
     def chunk(kind, data):
         raw = kind + data
@@ -228,7 +229,8 @@ class Rig:
         home = os.path.join(tmp, "home")
         os.makedirs(home)
         stage_png = os.path.join(tmp, "stage.png")
-        write_stage_png(stage_png)
+        stage_w, stage_h = scenario.get("stage_png_size", [640, 400])
+        write_stage_png(stage_png, stage_w, stage_h)
         stage_doc = os.path.join(tmp, "quarterly-report.pdf")
         write_stage_doc(stage_doc)
         args = [a.replace("{stage_png}", stage_png).replace("{stage_doc}", stage_doc)

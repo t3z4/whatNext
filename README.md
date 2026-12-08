@@ -40,7 +40,7 @@
 | Channels | Settings |
 | --- | --- |
 | ![Channels](docs/assets/showcase-channels.png) | ![Settings](docs/assets/showcase-settings.png) |
-| Channels, with discovery | Settings, with profile, privacy, and chats |
+| Channels, with search | Settings, with profile, privacy, and chats |
 
 ## Features
 
