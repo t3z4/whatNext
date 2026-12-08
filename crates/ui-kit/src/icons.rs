@@ -185,13 +185,11 @@ pub fn snap_size(v: f32) -> f32 {
 pub fn glyph(icon: Icon) -> char {
     match icon {
         Icon::Chat => '\u{e0cb}',      // chat_bubble
-        Icon::ChatLines => '\u{e0c9}', // chat
+        Icon::ChatLines | Icon::ChatPlus => '\u{e0c9}', // chat
         // ChatLines, ChatPlus, Channel and Communities never
         // reach this font: draw() routes them to the WDS fonts
         // (see wds_glyph below); these arms keep the table total.
-        Icon::ChatPlus => '\u{e0c9}',      // chat (WDS in draw)
-        Icon::Megaphone => '\u{ef49}',     // campaign
-        Icon::Channel => '\u{ef49}',       // campaign (WDS in draw)
+        Icon::Megaphone | Icon::Channel => '\u{ef49}', // campaign
         Icon::Communities => '\u{f233}',   // groups (WDS in draw)
         Icon::Blocks => '\u{e87b}',        // extension
         Icon::Settings => '\u{e8b8}',      // settings
@@ -199,13 +197,12 @@ pub fn glyph(icon: Icon) -> char {
         Icon::Search => '\u{ef7a}',        // search
         Icon::Plus => '\u{e145}',          // add
         Icon::Minus => '\u{e15b}',         // remove
-        Icon::Videocam => '\u{e04b}',      // videocam
+        Icon::Videocam | Icon::Video => '\u{e04b}', // videocam
         Icon::Link => '\u{e250}',          // link
         Icon::Smile => '\u{e813}',         // sentiment_satisfied
         Icon::Mic => '\u{e31d}',           // mic
         Icon::MicOff => '\u{e02b}',        // mic_off
         Icon::Phone => '\u{f0d4}',         // call
-        Icon::Video => '\u{e04b}',         // videocam
         Icon::X => '\u{e5cd}',             // close
         Icon::Bell => '\u{e7f5}',          // notifications
         Icon::Shield => '\u{e9e0}',        // shield
