@@ -13,6 +13,7 @@ pub(crate) enum KebabPick {
     None,
     NewGroup,
     Starred,
+    SelectChats,
     Labels,
     LogOut,
 }
@@ -24,10 +25,8 @@ pub(crate) enum KebabPick {
 /// The native personal rows are New group, Starred
 /// messages, Select chats and Log out (App lock left
 /// with the local-code lock, RIF-102; Mark all as read
-/// was an invented composite, RIF-85): Select chats is
-/// the one row not drawn, because this client has no
-/// chat-list multi-select mode for it to enter, and a
-/// row that opens nothing is worse than its absence.
+/// was an invented composite, RIF-85). Select chats
+/// enters the chat-list multi-select mode (select.rs).
 /// A business account's native menu carries extra rows
 /// above and between these (Business tools, Advertise,
 /// Business broadcast, Catalog, Orders, Quick replies,
@@ -99,6 +98,17 @@ pub(crate) fn list_kebab_menu(ui: &mut egui::Ui, t: Tokens, is_business: bool) -
         .clicked()
     {
         pick = KebabPick::Labels;
+    }
+    if crate::widgets::menu_item_icon(
+        ui,
+        t,
+        Some(crate::icons::Icon::CheckCircle),
+        &crate::i18n::t("chats.select_chats"),
+        None,
+    )
+    .clicked()
+    {
+        pick = KebabPick::SelectChats;
     }
     // The separator above the account group, where
     // the native menu breaks before Log out.

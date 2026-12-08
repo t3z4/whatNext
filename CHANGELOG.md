@@ -13,6 +13,7 @@ versioning.
 - Gallery media and document items have a context menu with Forward, Star, Download, Show in chat and Delete
 - Screenshot scenarios for the group settings and invite link dock pages, through a --group-page QA hook
 - The event form has a calendar date picker with month navigation
+- The event form carries an end date beside the end time, so an event can run past midnight, and its video-call row wears the videocam glyph; a new event opens on the next whole hour instead of a fixed evening time
 - Emoji category rail and skin-tone selector in the picker
 - Sticker search in the picker, filtering local packs by pack and sticker name
 - The video viewer's transport bar gains mute (when the video has sound) and fullscreen, like native
@@ -26,6 +27,7 @@ versioning.
 ### Removed
 
 - Internal process documents (worker-box workflow, merge queue, CI parity audit) from the public repo, and stale claims in the remaining docs are corrected
+- The retired merge queue driver, its gate wrapper, and their tests; nothing referenced them after the queue was abolished
 
 ### Fixed
 

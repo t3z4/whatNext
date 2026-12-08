@@ -1564,10 +1564,15 @@ impl App {
                                 // channels have no library event
                                 // support, so the item is not offered
                                 // there (no dead controls).
+                                // Opens on the next whole hour, never a guessed fixed time.
+                                let next_hour = (crate::state::now_unix() as i64 / 3600 + 1) * 3600;
+                                let (date, start_time) =
+                                    crate::live::fmt_event_form_fields(next_hour);
                                 self.conversation.composer.event_draft =
                                     Some(crate::state::EventDraft {
-                                        date: crate::state::today_string(),
-                                        start_time: "19:00".to_owned(),
+                                        end_date: date.clone(),
+                                        date,
+                                        start_time,
                                         ..Default::default()
                                     });
                             }
