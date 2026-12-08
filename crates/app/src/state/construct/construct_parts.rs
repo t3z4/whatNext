@@ -351,7 +351,7 @@ pub(crate) fn initial_updates(args: &Args) -> UpdatesState {
     }
 }
 
-pub(crate) fn initial_groups(args: &Args) -> GroupsState {
+pub(crate) fn initial_groups() -> GroupsState {
     GroupsState {
         live_members: std::collections::HashMap::new(),
         own_admin: std::collections::HashMap::new(),
@@ -393,8 +393,8 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         updates: initial_updates(args),
         qa_community_scroll: args.community_scroll,
         qa_new_chat_scroll: args.new_chat_scroll,
-        groups: initial_groups(args),
-        new_chat: NewChatState::new(&args),
+        groups: initial_groups(),
+        new_chat: NewChatState::new(args),
         business: BusinessState::new(),
         settings_blocked_open: args.blocked_page,
         privacy_subpage: args.privacy_page,
@@ -506,7 +506,7 @@ pub(crate) fn initial_calls(args: &Args) -> CallState {
     }
 }
 
-pub(crate) fn initial_session(args: &Args, egui_ctx: &egui::Context) -> SessionState {
+pub(crate) fn initial_session(args: &Args) -> SessionState {
     SessionState {
         pair_mode: if args.pair_code || args.pair_form { PairMode::Code } else { PairMode::Qr },
         pair_phone: crate::countries::compose_number(crate::countries::default_country().dial, ""),
@@ -554,9 +554,9 @@ pub(crate) fn initial_session(args: &Args, egui_ctx: &egui::Context) -> SessionS
         app_locked_now: false,
         lock_logout_armed: false,
         folder_unlocked: args.locked_open,
-        code_prompt: crate::state::qa_code_prompt(&args),
-        code_entry: crate::state::qa_code_entry(&args),
-        code_entry_repeat: crate::state::qa_code_repeat(&args),
+        code_prompt: crate::state::qa_code_prompt(args),
+        code_entry: crate::state::qa_code_entry(args),
+        code_entry_repeat: crate::state::qa_code_repeat(args),
         code_error: None,
         lock_current_entry: String::new(),
         lock_new_entry: String::new(),

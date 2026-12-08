@@ -118,13 +118,21 @@ pub(crate) fn draw_chat_list_visible(
     ChatListRows { visible_idx, row_heights, scroll, no_visible, community_avatars }
 }
 
+/// What the row strip hands back to the orchestrator: the clicked
+/// chat, the row-menu action cell, and whether no row was visible.
+pub(crate) struct ChatListRowStrip {
+    pub(crate) clicked: Option<u64>,
+    pub(crate) row_action: std::cell::Cell<Option<(u64, RowPick)>>,
+    pub(crate) no_visible: bool,
+}
+
 pub(crate) fn draw_chat_list_row_strip(
     app: &mut App,
     ui: &mut egui::Ui,
     t: Tokens,
     rows: ChatListRows,
     photos: &mut std::collections::HashMap<u64, egui::TextureId>,
-) -> (Option<u64>, std::cell::Cell<Option<(u64, RowPick)>>, bool) {
+) -> ChatListRowStrip {
     let mut clicked: Option<u64> = None;
     // A row context-menu pick (chat id, what it asks
     // for), applied after the list renders. Archiving
@@ -207,7 +215,7 @@ pub(crate) fn draw_chat_list_row_strip(
             }
         },
     );
-    (clicked, row_action, no_visible)
+    ChatListRowStrip { clicked, row_action, no_visible }
 }
 
 pub(crate) fn open_clicked_chat(app: &mut App, id: u64) {
@@ -316,7 +324,7 @@ pub(crate) fn draw_chat_list_qa_menus(
                     t,
                     &mut app.chatlist.row_menu,
                     &chat,
-                    &row_action,
+                    row_action,
                 );
             }
             None => app.chatlist.row_menu = None,

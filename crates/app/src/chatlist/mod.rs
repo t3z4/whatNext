@@ -141,7 +141,7 @@ impl App {
             return;
         }
         let rows = draw_chat_list_visible(self, ui, searching);
-        let (clicked, row_action, no_visible) =
+        let ChatListRowStrip { clicked, row_action, no_visible } =
             draw_chat_list_row_strip(self, ui, t, rows, &mut photos);
         if let Some(id) = clicked {
             open_clicked_chat(self, id);

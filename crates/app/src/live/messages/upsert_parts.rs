@@ -219,7 +219,7 @@ pub(crate) fn locate_existing_rows(
     // filing a history burst quadratic per chat. Nothing
     // mutates the vec between here and the
     // placement, so the position stays valid.
-    let mut existing_pos = session.message_position(chat_id, msg_id);
+    let existing_pos = session.message_position(chat_id, msg_id);
     // The synthetic ID of a Failed echo bound to this
     // upsert's protocol ID, when one exists: the send
     // was reported failed (unconfirmed) and this upsert
@@ -274,7 +274,7 @@ pub(crate) fn collapse_duplicate_echo(
                     session.rebuild_msg_index(chat_id);
                     crate::state::App::retarget_preview_source(
                         preview_sources,
-                        &sender_jids,
+                        sender_jids,
                         chat_id,
                         removed_msg.id,
                         session.messages.get(&chat_id),

@@ -32,7 +32,7 @@ impl App {
             conversation: initial_conversation(conversation, &args, initial_divider),
             panels: initial_panels(&args),
             calls: initial_calls(&args),
-            session: initial_session(&args, egui_ctx),
+            session: initial_session(&args),
             services: initial_services(&args, egui_ctx),
             media: initial_media(&args),
         };

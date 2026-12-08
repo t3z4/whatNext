@@ -743,7 +743,6 @@ pub(crate) fn apply_deferred_preview_recheck(
     let DeferredStoreWrite::PreviewRecheck { chat_jid } = write else {
         return None;
     };
-    let mut write_error = None;
     // The batch's upserts
     // for this chat have
     // landed: if the
@@ -775,7 +774,7 @@ pub(crate) fn apply_deferred_preview_recheck(
             preview_recompute_chats.push(recheck_chat);
         }
     }
-    write_error
+    None
 }
 
 // Land one deferred write that is a single store call with no

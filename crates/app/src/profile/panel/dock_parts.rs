@@ -165,13 +165,21 @@ pub(crate) fn profile_dock_members(app: &App, chat: &Chat) -> (Vec<String>, usiz
     (members, extra_members)
 }
 
+/// The profile dock media counts and strip tiles.
+pub(crate) struct ProfileDockMedia {
+    pub(crate) media_count: usize,
+    pub(crate) link_count: usize,
+    pub(crate) doc_count: usize,
+    pub(crate) strip_tiles: Vec<Option<(egui::TextureId, f32)>>,
+}
+
 pub(crate) fn profile_dock_media(
     app: &mut App,
     chat: &Chat,
     demo_allowed: bool,
     ctx: &egui::Context,
-) -> (usize, usize, usize, Vec<Option<(egui::TextureId, f32)>>) {
-    let count_source = app.profile_count_source(&chat);
+) -> ProfileDockMedia {
+    let count_source = app.profile_count_source(chat);
     let counts = core::model::conversation_counts(count_source);
     let (media_count, link_count, doc_count) = (counts.media, counts.links, counts.docs);
     // Cloned first: resolving textures borrows the
@@ -185,8 +193,8 @@ pub(crate) fn profile_dock_media(
         .cloned()
         .collect();
     let strip_tiles =
-        super::super::members_panel::group_strip_tiles(app, &chat, &strip_msgs, demo_allowed, &ctx);
-    (media_count, link_count, doc_count, strip_tiles)
+        super::super::members_panel::group_strip_tiles(app, chat, &strip_msgs, demo_allowed, ctx);
+    ProfileDockMedia { media_count, link_count, doc_count, strip_tiles }
 }
 
 pub(crate) fn profile_dock_siblings(app: &App, chat: &Chat) -> Vec<(u64, String)> {
@@ -214,7 +222,7 @@ pub(crate) fn profile_dock_subtitle(
     user_id_line: &Option<String>,
     community: &Option<Community>,
 ) -> String {
-    let subtitle = match kind {
+    match kind {
         ProfileKind::Community => super::super::community::community_subtitle(community.as_ref()),
         ProfileKind::Group => {
             let n = members.len() + extra_members;
@@ -247,11 +255,10 @@ pub(crate) fn profile_dock_subtitle(
         // LID never prints as a number.
         ProfileKind::User => match &user_id_line {
             Some(jid) => super::super::identity::contact_number_line(app, jid)
-                .unwrap_or_else(|| app.header_subtitle(&chat)),
-            None => app.header_subtitle(&chat),
+                .unwrap_or_else(|| app.header_subtitle(chat)),
+            None => app.header_subtitle(chat),
         },
-    };
-    subtitle
+    }
 }
 
 pub(crate) fn profile_dock_user_about(
@@ -419,7 +426,7 @@ impl ProfileDockCtx {
         let mut dock_commands: Vec<backend::BackendCommand> = Vec::new();
         let demo_allowed = app.demo_fixtures_allowed();
         let (members, extra_members) = profile_dock_members(app, &chat);
-        let (media_count, link_count, doc_count, strip_tiles) =
+        let ProfileDockMedia { media_count, link_count, doc_count, strip_tiles } =
             profile_dock_media(app, &chat, demo_allowed, &egui_ctx);
         let siblings = profile_dock_siblings(app, &chat);
         let user_id_line: Option<String> =
