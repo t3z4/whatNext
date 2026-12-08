@@ -432,6 +432,7 @@ pub(crate) fn to_message_with_flags(live: &LiveMessage, flags: i64) -> Message {
             .comment_parent_id
             .as_deref()
             .map(|parent| message_id(&live.chat_jid, parent)),
+        views_count: live.views_count,
     }
 }
 

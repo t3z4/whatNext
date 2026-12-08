@@ -275,6 +275,24 @@ pub(crate) fn forwarded_label(msg: &Message) -> Option<(&'static str, bool)> {
     }
 }
 
+/// The channel post view counter's label: the compact
+/// count WhatsApp paints beside the eye glyph in the
+/// bubble's meta row. Only a post whose history entry
+/// carried the counter has one (the server reports it to
+/// the channel's admins alone), so `None` paints nothing
+/// rather than a fabricated zero.
+pub(crate) fn views_label(msg: &Message) -> Option<String> {
+    msg.views_count.map(core::filter::format_count)
+}
+
+/// The meta-row width the view counter reserves: the eye
+/// glyph, its gap to the count, the count itself, and the
+/// gap before the time. Zero when the post carries no
+/// counter, so ordinary bubbles measure exactly as before.
+pub(crate) fn views_meta_w(ui: &egui::Ui, msg: &Message, font: FontId) -> f32 {
+    views_label(msg).map_or(0.0, |label| 12.0 + 3.0 + measure_text(ui, &label, font) + 8.0)
+}
+
 /// How far along the top edge the tail's base reaches in
 /// from the corner: the base point sits on the top edge this
 /// far inside the corner, so the triangle straddles the
@@ -957,6 +975,7 @@ pub(crate) fn message_bubble(
     let meta_text = meta_display_text(failed, msg.edited, &msg.time);
     let derived = media::derived_labels(ui, msg, &media, &meta_text, small_font.clone());
     let meta_w = derived.meta_text_w
+        + views_meta_w(ui, msg, small_font.clone())
         + if msg.starred { 15.0 } else { 0.0 }
         + meta_glyph_reserve(sending, ticks);
 

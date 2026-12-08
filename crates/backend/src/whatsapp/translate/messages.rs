@@ -1779,6 +1779,13 @@ pub(crate) fn translate_newsletter_message(
         .iter()
         .map(|r| (r.code.clone(), u32::try_from(r.count).unwrap_or(u32::MAX)))
         .collect();
+    // The view counter rides the history entry only, and
+    // the server sends it only to viewers entitled to it
+    // (the channel's admins): carrying it through as-is
+    // keeps followers from ever seeing a count WhatsApp
+    // would not show them, and an absent counter stays
+    // absent instead of reading as zero views.
+    msg.views_count = entry.views_count;
     if let Some(proto) = entry.message.as_ref() {
         msg.photo_ref = super::util::photo_ref_of(proto);
         msg.voice_ref = super::util::voice_ref_of(proto);

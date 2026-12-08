@@ -1262,6 +1262,13 @@ pub struct LiveMessage {
     pub reactions: Vec<(String, u32)>,
     /// My own reaction, if any.
     pub my_reaction: Option<String>,
+    /// How many times a channel post was viewed, when the
+    /// server reported it. WhatsApp shows the count only to
+    /// the channel's admins and the history fetch omits the
+    /// counter for everyone else, so `None` means "not
+    /// reported", never zero. Channel posts only; `None`
+    /// everywhere else.
+    pub views_count: Option<u64>,
     /// Quoted message sender name, when this message quotes another.
     pub quoted_sender: Option<String>,
     /// Quoted message excerpt.
@@ -1533,6 +1540,7 @@ impl LiveMessage {
             kind: LiveMessageKind::Text,
             reactions: Vec::new(),
             my_reaction: None,
+            views_count: None,
             quoted_sender: None,
             quoted_body: None,
             quoted_id: None,
