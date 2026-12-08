@@ -100,7 +100,7 @@ fn contact_update_reports_the_new_saved_contact() {
             .build(),
     );
     let (sink, rx) = sink();
-    translate_event(&event, &sink, &[], &mut super::IdentityBook::default(), false);
+    translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
     let events: Vec<BackendEvent> = rx.try_iter().collect();
     assert_eq!(
         saved_reports(&events),
@@ -136,7 +136,7 @@ fn contact_update_skips_a_server_masked_full_name() {
             .build(),
     );
     let (sink, rx) = sink();
-    translate_event(&event, &sink, &[], &mut super::IdentityBook::default(), false);
+    translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
     let events: Vec<BackendEvent> = rx.try_iter().collect();
     assert_eq!(
         saved_reports(&events),
@@ -215,7 +215,7 @@ fn mapping_learned_by_an_unchanged_name_update_re_reports_the_saved_set() {
             .from_full_sync(false)
             .build(),
     );
-    translate_event(&update, &sink, &[], &mut book, false);
+    translate_event(&update, &sink, &[], &mut book);
     let events: Vec<BackendEvent> = rx.try_iter().collect();
     assert_eq!(
         saved_reports(&events),
@@ -324,7 +324,7 @@ fn nameless_contact_update_teaches_the_form_pair() {
             .from_full_sync(false)
             .build(),
     );
-    translate_event(&update, &sink, &[], &mut book, false);
+    translate_event(&update, &sink, &[], &mut book);
     let events: Vec<BackendEvent> = rx.try_iter().collect();
     assert_eq!(
         saved_reports(&events),
@@ -857,7 +857,7 @@ fn contact_removal_forgets_the_saved_contact_under_both_forms() {
     );
     let (sink, rx) = sink();
     let mut book = super::IdentityBook::default();
-    translate_event(&update, &sink, &[], &mut book, false);
+    translate_event(&update, &sink, &[], &mut book);
     let events: Vec<BackendEvent> = rx.try_iter().collect();
     assert_eq!(saved_reports(&events).len(), 1, "the update reported the new contact");
     assert_eq!(book.name_for("628111222333@s.whatsapp.net").as_deref(), Some("Sari Wulandari"));
@@ -869,7 +869,7 @@ fn contact_removal_forgets_the_saved_contact_under_both_forms() {
             .from_full_sync(false)
             .build(),
     );
-    translate_event(&removed, &sink, &[], &mut book, false);
+    translate_event(&removed, &sink, &[], &mut book);
     let events: Vec<BackendEvent> = rx.try_iter().collect();
     assert_eq!(
         saved_reports(&events),
@@ -972,7 +972,7 @@ fn contact_removal_of_an_unknown_contact_reports_nothing() {
             .build(),
     );
     let (sink, rx) = sink();
-    translate_event(&removed, &sink, &[], &mut super::IdentityBook::default(), false);
+    translate_event(&removed, &sink, &[], &mut super::IdentityBook::default());
     let events: Vec<BackendEvent> = rx.try_iter().collect();
     assert!(saved_reports(&events).is_empty(), "an unknown removal is not re-reported");
 }

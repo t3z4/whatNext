@@ -8,10 +8,17 @@ versioning.
 
 ### Removed
 
+- The orphaned app-state resync engine: its Settings surface was
+  removed earlier, so the command, the result events, the replay
+  tagging and the backend run go with it
+- Consumer-less facade re-exports in the live and state modules
+- The debug inspector, demo portrait fixtures and profiling
+  harness from release builds; they compile into debug and test
+  builds only
 - Demo-mode disclaimers from the community and status
   creation flows
 
-## [.7.0] - 2026-12-08
+## [0.7.0] - 2026-12-08
 
 ### Added
 

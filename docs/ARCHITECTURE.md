@@ -295,13 +295,18 @@ their account again on first run.
 
 ## Debug mode
 
-`--debug` (off by default) adds the pinned DEBUG banner, the
-inspector screen (with a live log viewer: structured tracing records, filterable by severity and module/text), a live performance overlay (F9 or the banner
-button: frame-time graph against the 16.7 ms budget, FPS, p95,
-resident memory, archive size, backend event rate, queued
-events; unmeasurable values read "n/a"), and `tracing` spans to
-rotating logs under
-`<data dir>/debug/`. Redaction (`core::debug`) runs at the
+`--debug` (off by default) adds `tracing` spans to rotating
+logs under `<data dir>/debug/` in every build. The pinned
+DEBUG banner, the inspector screen (with a live log viewer:
+structured tracing records, filterable by severity and
+module/text) and the live performance overlay (F9 or the
+banner button: frame-time graph against the 16.7 ms budget,
+FPS, p95, resident memory, archive size, backend event
+rate, queued events; unmeasurable values read "n/a")
+compile into debug and test builds only, like the demo
+portrait fixtures and the profiling harness: the release
+binary carries none of that development surface. Redaction
+(`core::debug`) runs at the
 trace choke point and again at bundle export; gate decisions
 are provably identical with debug on or off.
 
