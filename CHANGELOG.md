@@ -64,6 +64,11 @@ versioning.
   (play/pause, seek, time) instead of a centre disc with
   the seek bar and clock under the frame
 
+### Fixed
+
+- The emoji and sticker picker tabs sit on top of the pane
+  as native icon tabs instead of text chips along the bottom
+
 ## [0.7.0] - 2026-12-08
 
 ### Added
