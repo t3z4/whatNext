@@ -207,6 +207,13 @@ args = ["--screen", "chats", "--select-chat", "1", "--confirm", "clear"]
 notes = "The shared confirmation dialog for Clear messages in this chat?, with the keep-starred checkbox at its default OFF."
 
 [[scenario]]
+name = "confirm-clear-chat-no-conversation"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--confirm", "clear"]
+notes = "The Clear chat confirmation parked from the chat list with no conversation open, the row-menu path: the shell draws the modal over the placeholder pane."
+
+[[scenario]]
 name = "delete-message-forms"
 group = "conversation"
 mode = "demo"
