@@ -39,6 +39,17 @@ pub(crate) fn apply_profile_dock_actions(app: &mut App, dock: &mut ProfileDockCt
     if dock.intents.open_chat_lock {
         app.panels.profile_chat_lock = true;
     }
+    if let Some(page) = dock.intents.open_group_page {
+        app.panels.groups.profile_group_page = Some(page);
+        if page == "invite" {
+            if let Some(jid) = app.live_jid(dock.chat.id) {
+                app.send_backend(backend::BackendCommand::FetchGroupInviteLink {
+                    chat_jid: jid,
+                    reset: false,
+                });
+            }
+        }
+    }
     if dock.intents.open_notifications {
         app.panels.profile_notifications = true;
     }

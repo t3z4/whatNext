@@ -171,32 +171,183 @@ pub(crate) fn draw_profile_group_community(ui: &mut egui::Ui, dock: &mut Profile
     }
 }
 
-/// Live group management (live chats only). Form fields take the
-/// dock's full content width, whatever it currently is: the fixed
-/// widths this section used before were sized for the old popup's
-/// stage and overflowed the dock at narrow window sizes.
+/// Live group management entry rows (live chats only): the
+/// management blocks themselves live on drilled sub-pages of
+/// the dock (group settings, invite link, reported messages,
+/// member requests), the native placement, instead of
+/// stacking as cards in the info body.
 pub(crate) fn draw_profile_group_management(
     app: &mut App,
     ui: &mut egui::Ui,
     dock: &mut ProfileDockCtx,
 ) {
-    if app.session.live.is_some() {
-        // Read before the settings section opens:
-        // the requests section below it keys off
-        // the same value.
-        let approval_on = app.panels.groups.approval.get(&dock.chat.id).copied().unwrap_or(false);
-        dock_card_section(ui, dock.t, &crate::i18n::t("profile.group_settings"), None, |ui| {
-            draw_profile_group_settings_card(app, ui, dock, approval_on);
-        });
-        draw_profile_group_reported(app, ui, dock);
-        draw_profile_group_requests(app, ui, dock, approval_on);
-    } else {
+    if app.session.live.is_none() {
         ui.add_space(SP_3);
         ui.label(
             RichText::new(crate::i18n::t("profile.group_management_live_only"))
                 .size(12.0)
                 .color(rgb(dock.t.text_faint)),
         );
+        return;
+    }
+    let approval_on = app.panels.groups.approval.get(&dock.chat.id).copied().unwrap_or(false);
+    let own_admin = app.panels.groups.own_admin.get(&dock.chat.id).copied().unwrap_or(false);
+    dock_separator(ui, dock.t);
+    if dock_info_row(
+        ui,
+        dock.t,
+        Some((Icon::Settings, dock.t.text_secondary)),
+        &crate::i18n::t("profile.group_settings"),
+        None,
+        None,
+        dock.t.text_primary,
+    )
+    .clicked()
+    {
+        dock.intents.open_group_page = Some("settings");
+    }
+    if dock_info_row(
+        ui,
+        dock.t,
+        Some((Icon::Link, dock.t.text_secondary)),
+        &crate::i18n::t("profile.invite_link"),
+        None,
+        None,
+        dock.t.text_primary,
+    )
+    .clicked()
+    {
+        dock.intents.open_group_page = Some("invite");
+    }
+    if own_admin
+        && dock_info_row(
+            ui,
+            dock.t,
+            Some((Icon::Shield, dock.t.text_secondary)),
+            &crate::i18n::t("profile.reported_messages"),
+            None,
+            None,
+            dock.t.text_primary,
+        )
+        .clicked()
+    {
+        dock.intents.open_group_page = Some("reported");
+    }
+    if approval_on
+        && dock_info_row(
+            ui,
+            dock.t,
+            Some((Icon::PersonAdd, dock.t.text_secondary)),
+            &crate::i18n::t("profile.member_requests"),
+            None,
+            None,
+            dock.t.text_primary,
+        )
+        .clicked()
+    {
+        dock.intents.open_group_page = Some("requests");
+    }
+}
+
+/// One drilled group management page of the dock. The header
+/// (back arrow and title) is the dock header's; this draws
+/// only the page body.
+pub(crate) fn draw_profile_group_page(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    dock: &mut ProfileDockCtx,
+    page: &'static str,
+) {
+    let approval_on = app.panels.groups.approval.get(&dock.chat.id).copied().unwrap_or(false);
+    match page {
+        "invite" => draw_profile_group_invite_page(app, ui, dock),
+        "reported" => draw_profile_group_reported(app, ui, dock),
+        "requests" => draw_profile_group_requests(app, ui, dock, approval_on),
+        _ => {
+            dock_card_section(ui, dock.t, &crate::i18n::t("profile.group_settings"), None, |ui| {
+                draw_profile_group_settings_card(app, ui, dock, approval_on);
+            });
+        }
+    }
+}
+
+/// The invite link page: the link the backend last reported
+/// for this group as a QR code and as text, with copy (the
+/// share action on desktop), share-history-free reset, and
+/// an honest loading state until the fetch lands. Opening
+/// the page fetches the link; reset asks for a fresh one.
+pub(crate) fn draw_profile_group_invite_page(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    dock: &mut ProfileDockCtx,
+) {
+    let invite = app
+        .panels
+        .groups
+        .invite_link
+        .as_ref()
+        .filter(|(id, _)| *id == dock.chat.id)
+        .map(|(_, link)| link.clone());
+    ui.add_space(SP_3);
+    match invite {
+        Some(link) => {
+            if let Ok(matrix) = backend::qr_matrix(&link) {
+                let size = 208.0_f32.min(ui.available_width());
+                ui.vertical_centered(|ui| {
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+                    crate::connect::draw_qr_matrix(ui.painter(), rect, &matrix);
+                });
+                ui.add_space(SP_3);
+            }
+            dock_prose(ui, |ui| {
+                ui.label(RichText::new(link.clone()).size(12.0).color(rgb(dock.t.text_primary)));
+            });
+            ui.add_space(SP_2);
+            ui.horizontal(|ui| {
+                if button(ui, dock.t, &crate::i18n::t("profile.copy_link"), Btn::Primary).clicked()
+                {
+                    ui.ctx().copy_text(link.clone());
+                    app.shell.notice = Some(Notice::info(crate::i18n::t("profile.link_copied")));
+                }
+                if button(ui, dock.t, &crate::i18n::t("profile.reset_link"), Btn::Secondary)
+                    .clicked()
+                {
+                    if let Some(jid) = app.live_jid(dock.chat.id) {
+                        app.send_backend(backend::BackendCommand::FetchGroupInviteLink {
+                            chat_jid: jid,
+                            reset: true,
+                        });
+                    }
+                }
+            });
+            ui.add_space(SP_2);
+            dock_prose(ui, |ui| {
+                ui.label(
+                    RichText::new(crate::i18n::t("profile.invite_link_caption"))
+                        .size(12.0)
+                        .color(rgb(dock.t.text_secondary)),
+                );
+            });
+        }
+        None => {
+            dock_prose(ui, |ui| {
+                ui.label(
+                    RichText::new(crate::i18n::t("profile.invite_link_loading"))
+                        .size(12.0)
+                        .color(rgb(dock.t.text_secondary)),
+                );
+            });
+            ui.add_space(SP_2);
+            if button(ui, dock.t, &crate::i18n::t("profile.show_link"), Btn::Secondary).clicked() {
+                if let Some(jid) = app.live_jid(dock.chat.id) {
+                    app.send_backend(backend::BackendCommand::FetchGroupInviteLink {
+                        chat_jid: jid,
+                        reset: false,
+                    });
+                }
+            }
+        }
     }
 }
 
@@ -213,7 +364,20 @@ pub(crate) fn draw_profile_group_settings_card(
     draw_profile_group_name_desc(app, ui, dock);
     draw_profile_group_add_member(app, ui, dock);
     draw_profile_group_share_history(app, ui, dock);
-    draw_profile_group_invite(app, ui, dock);
+    ui.add_space(SP_3);
+    if dock_info_row(
+        ui,
+        dock.t,
+        Some((Icon::Link, dock.t.text_secondary)),
+        &crate::i18n::t("profile.invite_link"),
+        None,
+        None,
+        dock.t.text_primary,
+    )
+    .clicked()
+    {
+        dock.intents.open_group_page = Some("invite");
+    }
     draw_profile_group_approval(app, ui, dock, approval_on);
     draw_profile_group_member_label(app, ui, dock);
 }
@@ -357,53 +521,6 @@ pub(crate) fn draw_profile_group_share_history(
                 }
             }
         });
-    }
-}
-
-pub(crate) fn draw_profile_group_invite(
-    app: &mut App,
-    ui: &mut egui::Ui,
-    dock: &mut ProfileDockCtx,
-) {
-    ui.add_space(SP_3);
-    // Invite link: fetched on demand;
-    // copy and reset act on the link the
-    // backend last reported for this dock.chat.
-    ui.label(
-        RichText::new(crate::i18n::t("profile.invite_link"))
-            .size(12.0)
-            .color(rgb(dock.t.text_secondary)),
-    );
-    let invite = app
-        .panels
-        .groups
-        .invite_link
-        .as_ref()
-        .filter(|(id, _)| *id == dock.chat.id)
-        .map(|(_, link)| link.clone());
-    if let Some(link) = invite {
-        ui.label(RichText::new(link.clone()).size(10.0).color(rgb(dock.t.text_faint)));
-        ui.horizontal(|ui| {
-            if button(ui, dock.t, &crate::i18n::t("profile.copy_link"), Btn::Secondary).clicked() {
-                ui.ctx().copy_text(link.clone());
-                app.shell.notice = Some(Notice::info(crate::i18n::t("profile.link_copied")));
-            }
-            if button(ui, dock.t, &crate::i18n::t("profile.reset_link"), Btn::Secondary).clicked() {
-                if let Some(jid) = app.live_jid(dock.chat.id) {
-                    app.send_backend(backend::BackendCommand::FetchGroupInviteLink {
-                        chat_jid: jid,
-                        reset: true,
-                    });
-                }
-            }
-        });
-    } else if button(ui, dock.t, &crate::i18n::t("profile.show_link"), Btn::Secondary).clicked() {
-        if let Some(jid) = app.live_jid(dock.chat.id) {
-            app.send_backend(backend::BackendCommand::FetchGroupInviteLink {
-                chat_jid: jid,
-                reset: false,
-            });
-        }
     }
 }
 
