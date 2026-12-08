@@ -235,6 +235,41 @@ pub fn parse_event_datetime(date: &str, time: &str) -> Option<i64> {
     Some(days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60)
 }
 
+/// Civil date for days since the unix epoch (Hinnant's
+/// civil-from-days, inverse of [`days_from_civil`]).
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// Shifts a strict `YYYY-MM-DD` date by whole days for the
+/// event form's date stepper; None when the text is not a
+/// real date, so the stepper never invents one.
+#[must_use]
+pub fn shift_event_date(date: &str, days: i64) -> Option<String> {
+    let secs = parse_event_datetime(date, "00:00")?;
+    let (y, m, d) = civil_from_days(secs.div_euclid(86_400) + days);
+    Some(format!("{y:04}-{m:02}-{d:02}"))
+}
+
+/// Shifts a strict `HH:MM` time by minutes for the event
+/// form's time stepper, wrapping inside the day; None when
+/// the text is not a real time.
+#[must_use]
+pub fn shift_event_time(time: &str, minutes: i64) -> Option<String> {
+    let secs = parse_event_datetime("2026-01-01", time)?;
+    let total = (secs.rem_euclid(86_400) / 60 + minutes).rem_euclid(24 * 60);
+    Some(format!("{:02}:{:02}", total / 60, total % 60))
+}
+
 /// Percentage (0–100, rounded) of the total vote for each option.
 #[must_use]
 pub fn poll_percents(options: &[(String, u32)]) -> Vec<u32> {
@@ -569,6 +604,13 @@ mod tests {
     fn event_datetime_rejects_a_year_whose_seconds_overflow() {
         assert_eq!(parse_event_datetime("999999999999-01-01", "00:00"), None);
         assert_eq!(parse_event_datetime("300000000000-06-15", "12:30"), None);
+        assert_eq!(shift_event_date("2026-12-31", 1).as_deref(), Some("2027-01-01"));
+        assert_eq!(shift_event_date("2024-02-28", 1).as_deref(), Some("2024-02-29"));
+        assert_eq!(shift_event_date("2026-03-01", -1).as_deref(), Some("2026-02-28"));
+        assert_eq!(shift_event_date("not-a-date", 1), None);
+        assert_eq!(shift_event_time("23:45", 15).as_deref(), Some("00:00"));
+        assert_eq!(shift_event_time("00:00", -15).as_deref(), Some("23:45"));
+        assert_eq!(shift_event_time("7pm", 15), None);
     }
 
     #[test]
