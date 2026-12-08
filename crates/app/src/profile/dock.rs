@@ -144,7 +144,6 @@ pub(super) fn profile_title_block(
         ui.label(RichText::new(subtitle).size(12.0).color(rgb(t.text_secondary)));
     });
 }
-
 /// The margin the header title keeps from the dock's edges:
 /// a fitting title centres inside this
 /// margin box (symmetric, so the centre is the dock's), and

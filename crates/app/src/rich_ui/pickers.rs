@@ -118,7 +118,6 @@ impl App {
             });
         self.dismiss_picker_on_click_away(ctx, was_open, panel_resp.response.rect);
     }
-
     /// Dismissal without a close button (RIF-195): Escape
     /// closes, and a primary click outside the panel closes
     /// it (the panel rect is the Area's own record from this
