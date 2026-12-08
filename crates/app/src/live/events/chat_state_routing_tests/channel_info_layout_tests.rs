@@ -611,8 +611,13 @@ pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge
     );
     // Since the channels discovery rework the found card
     // paints on the Find channels page (the only place a
-    // lookup can start), so the pass opens that page.
+    // lookup can start), so the pass opens that page. The
+    // card answers one query and paints only while the
+    // search text still reads that query, so the fixture
+    // carries the answered query in both fields.
     app.panels.channel_find_page_open = true;
+    app.panels.channel_find_query = "invite-a".to_owned();
+    app.panels.channel_found_query = Some("invite-a".to_owned());
     app.shell.single_pane = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -1271,11 +1276,17 @@ pub(super) fn status_feed_row_subtitle_is_the_age_label_alone() {
     );
     // Discriminating: the panel row spans x 16..440, so the
     // age-label subtitle must end by row right - 8 (432).
+    // The age label follows the process-wide locale, which
+    // a parallel test can flip to Indonesian mid-run, so
+    // both wordings of the label count as the subtitle.
     let subtitle = out
         .shapes
         .iter()
         .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.job.text.starts_with("Today at ") => {
+            egui::Shape::Text(shape)
+                if shape.galley.job.text.starts_with("Today at ")
+                    || shape.galley.job.text.starts_with("Hari Ini Pukul ") =>
+            {
                 Some(clipped.shape.visual_bounding_rect())
             }
             _ => None,

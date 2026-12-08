@@ -15,6 +15,8 @@ versioning.
 - The debug inspector, demo portrait fixtures and profiling
   harness from release builds; they compile into debug and test
   builds only
+- Demo-mode disclaimers from the community and status
+  creation flows
 
 ## [0.7.0] - 2026-12-08
 
