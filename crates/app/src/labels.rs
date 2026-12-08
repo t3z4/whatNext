@@ -24,6 +24,134 @@ pub(crate) struct ChatTag {
     pub(crate) color: core::theme::Rgb,
 }
 
+/// What one Labels panel row asked for this frame.
+enum LabelRowAction {
+    /// Filter the chat list by this label.
+    Filter,
+    /// Open the editor on this label.
+    Edit,
+    /// Ask to delete this label.
+    Delete,
+}
+
+/// One Labels panel row: color dot, name, tagged-chat count,
+/// and the kebab menu carrying Edit and Delete. The filter
+/// click takes the row body left of the kebab rect, so
+/// opening the menu never filters.
+fn draw_label_row(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    label: &backend::LiveLabel,
+    count: usize,
+) -> Option<LabelRowAction> {
+    let mut action = None;
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::hover());
+    // The shared opaque step wash (this
+    // row's color-dot geometry is its own;
+    // its state wash is not).
+    crate::widgets::paint_list_row_wash(
+        ui,
+        t,
+        rect,
+        &resp,
+        ("label_row", label.id.as_str()),
+        false,
+    );
+    let color = crate::live::label_color(label.color);
+    ui.painter().circle_filled(Pos2::new(rect.left() + 14.0, rect.center().y), 7.0, rgb(color));
+    ui.painter().text(
+        Pos2::new(rect.left() + 32.0, rect.center().y - 9.0),
+        egui::Align2::LEFT_CENTER,
+        &label.name,
+        crate::theme::medium(15.0),
+        rgb(t.text_primary),
+    );
+
+    let count_text = if count == 1 { "1 chat".to_owned() } else { format!("{count} chats") };
+    ui.painter().text(
+        Pos2::new(rect.left() + 32.0, rect.center().y + 10.0),
+        egui::Align2::LEFT_CENTER,
+        count_text,
+        FontId::proportional(12.0),
+        rgb(t.text_faint),
+    );
+    // The row's kebab is a real button
+    // carrying Edit and Delete (Delete in
+    // danger color), the managed-group
+    // row's construction: the filter click
+    // takes the row body left of the kebab
+    // rect, so opening the menu never
+    // filters. A painted glyph with the
+    // menu hidden on right-click was a
+    // false affordance.
+    let kebab_rect = egui::Rect::from_center_size(
+        Pos2::new(rect.right() - 20.0, rect.center().y),
+        Vec2::splat(36.0),
+    );
+    let kebab = ui
+        .interact(
+            kebab_rect,
+            egui::Id::unique(("label_row_kebab", label.id.as_str())),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(crate::i18n::t("conversation.more_options"));
+    crate::icons::draw(
+        ui.painter(),
+        crate::icons::Icon::MoreVert,
+        kebab_rect.center(),
+        crate::icons::SIZE_ROW,
+        rgb(t.text_secondary),
+        rgb(t.bg_panel),
+    );
+    egui::Popup::menu(&kebab)
+        .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
+        .width(208.0)
+        .show(|ui| {
+            if crate::widgets::menu_item_icon(
+                ui,
+                t,
+                Some(crate::icons::Icon::Edit),
+                &crate::i18n::t("labels.edit"),
+                None,
+            )
+            .clicked()
+            {
+                action = Some(LabelRowAction::Edit);
+                ui.close();
+            }
+            if crate::widgets::menu_item_danger(
+                ui,
+                t,
+                crate::icons::Icon::Delete,
+                &crate::i18n::t("common.delete"),
+            )
+            .clicked()
+            {
+                action = Some(LabelRowAction::Delete);
+                ui.close();
+            }
+        });
+    crate::anim::stock_popup_enter(
+        ui.ctx(),
+        egui::Popup::default_response_id(&kebab),
+        kebab.rect.center(),
+    );
+    let body_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
+    if ui
+        .interact(
+            body_rect,
+            egui::Id::unique(("label_row_body", label.id.as_str())),
+            Sense::click(),
+        )
+        .clicked()
+    {
+        action = Some(LabelRowAction::Filter);
+    }
+    action
+}
+
 impl App {
     /// The tags for one chat, resolved through its JID: up to
     /// two, in label-name order, for the chat row's snippet
@@ -103,11 +231,12 @@ impl App {
             )
             .show(root, |ui| {
                 // Header: the shared panel treatment, the destination title
-                // at semibold 22, the outline plus circle for a new label and
-                // the panel kebab carrying that same door, the pattern the
-                // other list panels use. The back chevron stays: Labels is a
-                // sub-page off the chat list (in portrait a full-screen page
-                // with no bottom bar), so its return door is real.
+                // at semibold 22, and the outline plus circle for a new
+                // label. No panel kebab: its only row was that same New
+                // label door, duplicating the plus beside it (A1-12). The
+                // back chevron stays: Labels is a sub-page off the chat
+                // list (in portrait a full-screen page with no bottom
+                // bar), so its return door is real.
                 ui.horizontal(|ui| {
                     if crate::widgets::icon_button(
                         ui,
@@ -131,34 +260,6 @@ impl App {
                         ) {
                             new_label = true;
                         }
-                        ui.add_space(SP_1);
-                        let kebab = crate::widgets::panel_kebab(
-                            ui,
-                            t,
-                            &crate::i18n::t("conversation.more_options"),
-                        );
-                        egui::Popup::menu(&kebab)
-                            .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-                            .width(220.0)
-                            .show(|ui| {
-                                if crate::widgets::menu_item_icon(
-                                    ui,
-                                    t,
-                                    Some(crate::icons::Icon::Plus),
-                                    &crate::i18n::t("labels.new"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    new_label = true;
-                                    ui.close();
-                                }
-                            });
-                        crate::anim::stock_popup_enter(
-                            ui.ctx(),
-                            egui::Popup::default_response_id(&kebab),
-                            kebab.rect.center(),
-                        );
                     });
                 });
                 ui.add_space(SP_2_5);
@@ -188,89 +289,14 @@ impl App {
                                 ui.add_space(SP_3);
                             }
                             for label in &labels {
-                                let (rect, resp) = ui.allocate_exact_size(
-                                    Vec2::new(ui.available_width(), 52.0),
-                                    Sense::click(),
-                                );
-                                // The shared opaque step wash (this
-                                // row's color-dot geometry is its own;
-                                // its state wash is not).
-                                crate::widgets::paint_list_row_wash(
-                                    ui,
-                                    t,
-                                    rect,
-                                    &resp,
-                                    ("label_row", label.id.as_str()),
-                                    false,
-                                );
-                                let color = crate::live::label_color(label.color);
-                                ui.painter().circle_filled(
-                                    Pos2::new(rect.left() + 14.0, rect.center().y),
-                                    7.0,
-                                    rgb(color),
-                                );
-                                ui.painter().text(
-                                    Pos2::new(rect.left() + 32.0, rect.center().y - 9.0),
-                                    egui::Align2::LEFT_CENTER,
-                                    &label.name,
-                                    crate::theme::medium(15.0),
-                                    rgb(t.text_primary),
-                                );
                                 let count = counts.get(&label.id).copied().unwrap_or(0);
-                                let count_text = if count == 1 {
-                                    "1 chat".to_owned()
-                                } else {
-                                    format!("{count} chats")
-                                };
-                                ui.painter().text(
-                                    Pos2::new(rect.left() + 32.0, rect.center().y + 10.0),
-                                    egui::Align2::LEFT_CENTER,
-                                    count_text,
-                                    FontId::proportional(12.0),
-                                    rgb(t.text_faint),
-                                );
-                                // The row's kebab glyph: the menu
-                                // itself hangs on the row (the chat
-                                // list's pattern), carrying Edit and
-                                // Delete behind it (progressive
-                                // disclosure), Delete in danger color.
-                                crate::icons::draw(
-                                    ui.painter(),
-                                    crate::icons::Icon::MoreVert,
-                                    Pos2::new(rect.right() - 20.0, rect.center().y),
-                                    crate::icons::SIZE_ROW,
-                                    rgb(t.text_secondary),
-                                    rgb(t.bg_panel),
-                                );
-                                let id_for_menu = label.id.clone();
-                                resp.context_menu(|ui| {
-                                    ui.set_min_width(150.0);
-                                    if crate::widgets::menu_item_icon(
-                                        ui,
-                                        t,
-                                        Some(crate::icons::Icon::Edit),
-                                        &crate::i18n::t("labels.edit"),
-                                        None,
-                                    )
-                                    .clicked()
-                                    {
-                                        edit = Some(id_for_menu.clone());
-                                        ui.close();
+                                match draw_label_row(ui, t, label, count) {
+                                    Some(LabelRowAction::Filter) => {
+                                        filter_by = Some(label.id.clone())
                                     }
-                                    if crate::widgets::menu_item_danger(
-                                        ui,
-                                        t,
-                                        crate::icons::Icon::Delete,
-                                        &crate::i18n::t("common.delete"),
-                                    )
-                                    .clicked()
-                                    {
-                                        delete = Some(id_for_menu.clone());
-                                        ui.close();
-                                    }
-                                });
-                                if resp.clicked() {
-                                    filter_by = Some(label.id.clone());
+                                    Some(LabelRowAction::Edit) => edit = Some(label.id.clone()),
+                                    Some(LabelRowAction::Delete) => delete = Some(label.id.clone()),
+                                    None => {}
                                 }
                             }
                         },
@@ -342,6 +368,12 @@ impl App {
                         &crate::i18n::t("labels.name"),
                         ui.available_width(),
                     );
+                    // Native caps the name at 100 characters
+                    // (WAWeb `LABEL_NAME_MAX_LENGTH`, the
+                    // editor field's maxLength).
+                    if form.name.chars().count() > 100 {
+                        form.name = form.name.chars().take(100).collect();
+                    }
                 }
                 ui.add_space(SP_2);
                 ui.label(
@@ -350,38 +382,9 @@ impl App {
                         .color(rgb(t.text_secondary)),
                 );
                 ui.add_space(SP_1);
-                // The palette: twenty swatches in two rows;
-                // the chosen one wears a ring.
-                let mut picked: Option<i32> = None;
-                for row in 0..2 {
-                    ui.horizontal(|ui| {
-                        for col in 0..10 {
-                            let index = row * 10 + col;
-                            let color = crate::live::label_color(index);
-                            let (rect, resp) =
-                                ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
-                            ui.painter().circle_filled(rect.center(), 8.0, rgb(color));
-                            let chosen = self
-                                .panels
-                                .business
-                                .label_editor
-                                .as_ref()
-                                .is_some_and(|f| f.color == index);
-                            if chosen {
-                                ui.painter().circle_stroke(
-                                    rect.center(),
-                                    10.5,
-                                    egui::Stroke::new(2.0, rgb(t.text_primary)),
-                                );
-                            }
-                            if resp.clicked() {
-                                picked = Some(index);
-                            }
-                        }
-                    });
-                    ui.add_space(4.0);
-                }
-                if let (Some(index), Some(form)) = (picked, &mut self.panels.business.label_editor)
+                let current = self.panels.business.label_editor.as_ref().map(|f| f.color);
+                if let (Some(index), Some(form)) =
+                    (draw_label_color_grid(ui, current), &mut self.panels.business.label_editor)
                 {
                     form.color = index;
                 }
@@ -454,7 +457,11 @@ impl App {
             sorted.sort_by(|a, b| a.name.cmp(&b.name));
             sorted
         };
-        let mut close = false;
+        // Dismissal is the menu pattern: a click on the dim
+        // or Escape. There is no explicit Close button; the
+        // toggles already applied, so nothing needs a
+        // confirming exit.
+        let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let mut toggles: Vec<(String, bool)> = Vec::new();
         egui::Area::new(egui::Id::unique("label_picker_dim"))
             .order(egui::Order::Foreground)
@@ -544,17 +551,6 @@ impl App {
                             toggles.push((label.id.clone(), !on));
                         }
                     }
-                    ui.add_space(SP_2);
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("common.close"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        close = true;
-                    }
                 });
             });
         for (label_id, labeled) in toggles {
@@ -625,4 +621,80 @@ pub(crate) fn paint_label_tag(
         rgb(stepped),
     );
     x + w
+}
+
+/// The editor's color grid in native geometry (WAWeb
+/// `WAWebLabelColorPanel`): the twenty colors chunked five
+/// to a row, each a 35 pt circle with 10 pt side margins
+/// and 9 pt between rows; the chosen one wears a ring in
+/// its own color. Returns the picked index.
+fn draw_label_color_grid(ui: &mut egui::Ui, current: Option<i32>) -> Option<i32> {
+    let mut picked = None;
+    for row in 0..4 {
+        ui.horizontal(|ui| {
+            for col in 0..5 {
+                let index = row * 5 + col;
+                let color = crate::live::label_color(index);
+                ui.add_space(10.0);
+                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(35.0), Sense::click());
+                ui.painter().circle_filled(rect.center(), 17.5, rgb(color));
+                if current == Some(index) {
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        19.5,
+                        egui::Stroke::new(2.0, rgb(color)),
+                    );
+                }
+                ui.add_space(10.0);
+                if resp.clicked() {
+                    picked = Some(index);
+                }
+            }
+        });
+        ui.add_space(9.0);
+    }
+    picked
+}
+
+/// Native label-name validation (WAWeb
+/// `WAWebLabelEditInput`): an empty name and a name another
+/// label already carries (case-insensitive, the label's own
+/// name excluded) are refused before any save leaves.
+/// Returns the locale key for the inline error.
+pub(crate) fn label_name_error(
+    labels: &[backend::LiveLabel],
+    draft_id: Option<&str>,
+    name: &str,
+) -> Option<&'static str> {
+    if name.is_empty() {
+        return Some("labels.name_required");
+    }
+    let duplicate = labels
+        .iter()
+        .any(|l| Some(l.id.as_str()) != draft_id && l.name.trim().eq_ignore_ascii_case(name));
+    duplicate.then_some("labels.name_in_use")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::label_name_error;
+
+    fn a_label(id: &str, name: &str) -> backend::LiveLabel {
+        backend::LiveLabel {
+            id: id.into(),
+            name: name.into(),
+            color: 3,
+            predefined_id: None,
+            list_type: None,
+        }
+    }
+
+    #[test]
+    fn a_duplicate_label_name_is_refused_before_save() {
+        let labels = [a_label("l1", "One")];
+        assert_eq!(label_name_error(&labels, None, "one"), Some("labels.name_in_use"));
+        assert_eq!(label_name_error(&labels, Some("l1"), "ONE"), None, "own name allowed");
+        assert_eq!(label_name_error(&labels, None, ""), Some("labels.name_required"));
+        assert_eq!(label_name_error(&labels, None, "Two"), None);
+    }
 }

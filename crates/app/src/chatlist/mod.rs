@@ -25,19 +25,25 @@ mod header;
 mod kebab;
 mod list_body_parts;
 mod list_body_rows;
+mod row_hover;
 mod row_menu;
 mod rows;
+mod search_highlight;
 
 use filters::{filter_label_key, VerifiedBadgeMemo};
 pub(crate) use filters::{roster_counts, FilterMemo};
 #[cfg(test)]
 use rows::preview_adds_beyond_label;
-use rows::RowPick;
 #[allow(unused_imports)] // chat_preview_display is called from test code only
 pub(crate) use rows::{
-    chat_has_parent_line, chat_preview_display, chat_preview_line, chat_row, is_self_chat,
+    chat_has_parent_line, chat_preview_display, chat_preview_line, is_self_chat,
     preview_sender_for_label, self_chat_title, strip_device_part, window_visible,
 };
+
+pub(crate) use row_hover::chat_row;
+use row_hover::{hover_menu_rect, ChatRowOutcome};
+use rows::{chat_row_impl, RowPick};
+use search_highlight::paint_highlighted;
 
 use list_body_parts::*;
 use list_body_rows::*;
@@ -119,7 +125,6 @@ impl App {
         // below paint (see `roster_counts`).
         let counts = roster_counts(&self.chatlist.chats);
         draw_chat_list_filter_chips(self, ui, t, &counts, filtered);
-        draw_chat_list_label_chip(self, ui, t);
         draw_chat_list_archived_row(self, ui, t, &counts);
         draw_chat_list_archived_explainer(self, ui, t);
         let (mut photos, searching) = draw_chat_list_search_prep(self, ui);
@@ -296,8 +301,10 @@ mod search_tests {
         let (mut app, ctx) = archived_mike_app();
         app.chatlist.search = "zzarchived".to_owned();
         let texts = drive_chat_list(&mut app, &ctx);
+        // The search highlight paints the title in spans, so
+        // the painted texts join back into the title.
         assert!(
-            texts.iter().any(|t| t.contains("Zzarchived Probe")),
+            texts.concat().contains("Zzarchived Probe"),
             "a plain-list title query paints the archived chat, got {texts:?}"
         );
     }

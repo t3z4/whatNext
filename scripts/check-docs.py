@@ -57,7 +57,6 @@ DOCS = [
     "docs/I18N.md",
     "docs/FEATURE-MATRIX.md",
     "docs/TESTING.md",
-    "docs/BOX-WORKFLOW.md",
     "docs/FEATURE-DEV.md",
     "docs/PLATFORM-FEATURES.md",
     "docs/STATE-FIELDS.md",
@@ -199,7 +198,7 @@ def main():
     cargo = (ROOT / "Cargo.toml").read_text()
     version = re.search(r'^\[workspace\.package\][^\[]*?^version\s*=\s*"([^"]+)"', cargo, re.S | re.M).group(1)
     version_docs = [d for d in DOCS if d not in (
-        "docs/FEATURE-MATRIX.md", "docs/TESTING.md", "docs/BOX-WORKFLOW.md",
+        "docs/FEATURE-MATRIX.md", "docs/TESTING.md",
         "docs/STATE-FIELDS.md",
     )] + [MODULES]
     for doc in version_docs:

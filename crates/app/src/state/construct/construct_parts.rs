@@ -117,7 +117,6 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
             picker_tab_was: String::new(),
             picker_closing: false,
             started: 0,
-            viewer_reveal: None,
             settings_fade: None,
             settings_key: None,
             panel_slide: None,
@@ -193,7 +192,13 @@ pub(crate) fn initial_chatlist(chats: Vec<core::model::Chat>, args: &Args) -> Ch
         filter_memo: std::cell::RefCell::new(None),
         header_menu_open: args.header_menu,
         labels_menu_open: args.labels_menu,
-        qa_row_menu: args.row_menu,
+        qa_row_menu: if args.row_menu {
+            crate::state::RowMenuQa::Menu
+        } else if args.hover_row {
+            crate::state::RowMenuQa::Hover
+        } else {
+            crate::state::RowMenuQa::Off
+        },
         qa_list_menu: args.list_menu,
         row_menu: None,
     }
@@ -230,6 +235,9 @@ pub(crate) fn initial_picker(args: &Args) -> PickerState {
         open: args.picker.is_some(),
         tab: args.picker.clone().unwrap_or_else(|| "emoji".to_owned()),
         emoji_search: String::new(),
+        sticker_search: String::new(),
+        emoji_skin_tone: 0,
+        emoji_category_jump: None,
         emoji_recents: crate::rich_ui::emoji::load_recents(),
         sticker_packs: Vec::new(),
         sticker_new_pack: String::new(),
@@ -400,12 +408,13 @@ pub(crate) fn initial_groups() -> GroupsState {
         create_name: String::new(),
         create_participants: Vec::new(),
         create_search: String::new(),
+        create_picture: None,
+        pending_create_picture: None,
     }
 }
 
 pub(crate) fn initial_panels(args: &Args) -> PanelState {
     PanelState {
-        starred_search: String::new(),
         updates: initial_updates(args),
         qa_community_scroll: args.community_scroll,
         qa_new_chat_scroll: args.new_chat_scroll,

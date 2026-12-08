@@ -23,7 +23,7 @@ restating it. If a step here ever conflicts with `MODULES.md`,
    the unmodified code, then the fix that turns it green.
 3. Run the fast loop while iterating (`docs/DEVELOPMENT.md`),
    then the change preflight (`scripts/check-change.sh`), then
-   the full gate on a worker box (`docs/BOX-WORKFLOW.md`).
+   the full gate on a worker box.
 4. Record the evidence: the gate bundle (totals, inventory hash,
    HEAD) and, for a program lane, the lane's evidence file. A
    result without its bundle is not a result.
@@ -375,8 +375,8 @@ change.
    in `crates/app/src/shell/mod.rs` as `Screen::Starred` (the
    enum is in `crates/app/src/state/layout.rs`).
 4. State stays in the panels partition,
-   `crates/app/src/state/panels.rs` (`starred_search`, the
-   memoized starred view), under the `statefield` rules of
+   `crates/app/src/state/panels.rs` (the memoized
+   starred view), under the `statefield` rules of
    layer 5.
 5. Strings are `starred.` keys in
    `crates/app/locales/panels.toml` (with shared `nav.` and
@@ -443,7 +443,7 @@ CONTRIBUTING.md section 8 names.
   workspace check, clippy with warnings denied, workspace
   tests, the standalone `backend` and `store` checks, the
   fences plain and with `--ratchet`), run on a worker box
-  through `scripts/box-gate.sh` (DX-12; `docs/BOX-WORKFLOW.md`):
+  through `scripts/box-gate.sh`:
 
 ```bash
 scripts/box-gate.sh --box <box-id> --branch <branch>
@@ -453,8 +453,8 @@ scripts/box-gate.sh --box <box-id> --branch <branch>
   are SSH-only from the maintainer side; boxes carry no SSH
   key and never push.
 - Evidence: the box bundle (`meta.txt`, `gate.log`,
-  `summary.txt`, `inventory.txt`, `inventory.sha256`, laid out
-  in `docs/BOX-WORKFLOW.md`) plus the pull request's tested
+  `summary.txt`, `inventory.txt`, `inventory.sha256`) plus the
+  pull request's tested
   section. Report totals in the gate's own terms (passed,
   failed, ignored, by name for failures), the inventory hash,
   and the exact HEAD the gate ran at.

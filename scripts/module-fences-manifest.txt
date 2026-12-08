@@ -13,7 +13,6 @@
 file crates/app/src/attach.rs 1874
 file crates/app/src/call_ui.rs 2642
 file crates/app/src/chatlist/filters.rs 1462
-file crates/app/src/chatlist/mod.rs 1236
 file crates/app/src/connect.rs 1679
 file crates/app/src/conversation/bubble/mod.rs 1584
 file crates/app/src/conversation/composer.rs 2155
@@ -54,6 +53,7 @@ file crates/store/src/messages.rs 1593
 
 # Files allowed to contain `impl App` (frozen set).
 implapp crates/app/src/attach.rs
+implapp crates/app/src/attach/editor.rs
 implapp crates/app/src/business.rs
 implapp crates/app/src/call_ui.rs
 implapp crates/app/src/chatlist/filters.rs
@@ -141,8 +141,8 @@ appfield services
 appfield media
 
 # Oversize functions: path, name, current line count.
-bigfn crates/app/src/attach.rs draw_photo_editor 135
-bigfn crates/app/src/attach.rs editor_preview 184
+bigfn crates/app/src/attach/editor.rs draw_photo_editor 135
+bigfn crates/app/src/attach/editor.rs editor_preview 184
 bigfn crates/app/src/business.rs draw_order_dialog 151
 bigfn crates/app/src/chatlist/filters.rs draw_lists_create_page 262
 bigfn crates/app/src/connect.rs connect_code_panel 133

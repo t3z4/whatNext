@@ -105,6 +105,9 @@ pub enum Icon {
     CallMissed,
     CallEnd,
     VolumeUp,
+    VolumeOff,
+    Fullscreen,
+    FullscreenExit,
     LogOut,
     Schedule,
     Send,
@@ -136,6 +139,8 @@ pub enum Icon {
     RemoveCircleOutline,
     Timer,
     ArrowBack,
+    ArrowForward,
+    Backspace,
     AtSign,
     AddPhoto,
     MetaAi,
@@ -181,46 +186,42 @@ pub fn snap_size(v: f32) -> f32 {
 /// The Material Symbols codepoint for `icon` in the bundled font.
 pub fn glyph(icon: Icon) -> char {
     match icon {
-        Icon::Chat => '\u{e0cb}',      // chat_bubble
-        Icon::ChatLines => '\u{e0c9}', // chat
+        Icon::Chat => '\u{e0cb}',                       // chat_bubble
+        Icon::ChatLines | Icon::ChatPlus => '\u{e0c9}', // chat
         // ChatLines, ChatPlus, Channel and Communities never
         // reach this font: draw() routes them to the WDS fonts
         // (see wds_glyph below); these arms keep the table total.
-        Icon::ChatPlus => '\u{e0c9}',      // chat (WDS in draw)
-        Icon::Megaphone => '\u{ef49}',     // campaign
-        Icon::Channel => '\u{ef49}',       // campaign (WDS in draw)
-        Icon::Communities => '\u{f233}',   // groups (WDS in draw)
-        Icon::Blocks => '\u{e87b}',        // extension
-        Icon::Settings => '\u{e8b8}',      // settings
-        Icon::Attach => '\u{e226}',        // attach_file
-        Icon::Search => '\u{ef7a}',        // search
-        Icon::Plus => '\u{e145}',          // add
-        Icon::Minus => '\u{e15b}',         // remove
-        Icon::Videocam => '\u{e04b}',      // videocam
-        Icon::Link => '\u{e250}',          // link
-        Icon::Smile => '\u{e813}',         // sentiment_satisfied
-        Icon::Mic => '\u{e31d}',           // mic
-        Icon::MicOff => '\u{e02b}',        // mic_off
-        Icon::Phone => '\u{f0d4}',         // call
-        Icon::Video => '\u{e04b}',         // videocam
-        Icon::X => '\u{e5cd}',             // close
-        Icon::Bell => '\u{e7f5}',          // notifications
-        Icon::Shield => '\u{e9e0}',        // shield
-        Icon::Key => '\u{e73c}',           // key
-        Icon::AccountCircle => '\u{f20b}', // account_circle
-        Icon::Help => '\u{e8fd}',          // help
-        Icon::Info => '\u{e88e}',          // info
-        Icon::Check => '\u{e668}',         // check
-        Icon::Block => '\u{f08c}',         // block
-        Icon::CheckCircle => '\u{f0be}',   // check_circle
-        Icon::ChevronLeft => '\u{e5cb}',   // chevron_left
-        Icon::ChevronRight => '\u{e5cc}',  // chevron_right
-        Icon::Sparkles => '\u{e65f}',      // auto_awesome
-        Icon::Group => '\u{f233}',         // groups
-        Icon::Play => '\u{e037}',          // play_arrow
-        Icon::Pause => '\u{e034}',         // pause
-        Icon::ChevronDown => '\u{e5cf}',   // expand_more
-        Icon::ChevronUp => '\u{e5ce}',     // expand_less
+        Icon::Megaphone | Icon::Channel => '\u{ef49}', // campaign
+        Icon::Communities | Icon::Group => '\u{f233}', // groups (Communities is WDS in draw)
+        Icon::Blocks => '\u{e87b}',                    // extension
+        Icon::Settings => '\u{e8b8}',                  // settings
+        Icon::Attach => '\u{e226}',                    // attach_file
+        Icon::Search => '\u{ef7a}',                    // search
+        Icon::Plus => '\u{e145}',                      // add
+        Icon::Minus => '\u{e15b}',                     // remove
+        Icon::Videocam | Icon::Video => '\u{e04b}',    // videocam
+        Icon::Link => '\u{e250}',                      // link
+        Icon::Smile => '\u{e813}',                     // sentiment_satisfied
+        Icon::Mic => '\u{e31d}',                       // mic
+        Icon::MicOff => '\u{e02b}',                    // mic_off
+        Icon::Phone => '\u{f0d4}',                     // call
+        Icon::X => '\u{e5cd}',                         // close
+        Icon::Bell => '\u{e7f5}',                      // notifications
+        Icon::Shield => '\u{e9e0}',                    // shield
+        Icon::Key => '\u{e73c}',                       // key
+        Icon::AccountCircle => '\u{f20b}',             // account_circle
+        Icon::Help => '\u{e8fd}',                      // help
+        Icon::Info => '\u{e88e}',                      // info
+        Icon::Check => '\u{e668}',                     // check
+        Icon::Block => '\u{f08c}',                     // block
+        Icon::CheckCircle => '\u{f0be}',               // check_circle
+        Icon::ChevronLeft => '\u{e5cb}',               // chevron_left
+        Icon::ChevronRight => '\u{e5cc}',              // chevron_right
+        Icon::Sparkles | Icon::MetaAi => '\u{e65f}',   // auto_awesome (MetaAi is WDS in draw)
+        Icon::Play => '\u{e037}',                      // play_arrow
+        Icon::Pause => '\u{e034}',                     // pause
+        Icon::ChevronDown => '\u{e5cf}',               // expand_more
+        Icon::ChevronUp => '\u{e5ce}',                 // expand_less
         Icon::CalendarMonth | Icon::CalendarSearch => '\u{ebcc}', // calendar_month (CalendarSearch is WDS in draw)
         Icon::Reply => '\u{e15e}',                                // reply
         Icon::OpenInNew => '\u{e89e}',                            // open_in_new
@@ -252,6 +253,9 @@ pub fn glyph(icon: Icon) -> char {
         Icon::CallMissed => '\u{e0b4}',                           // call_missed
         Icon::CallEnd => '\u{f0bc}',                              // call_end
         Icon::VolumeUp => '\u{e050}',                             // volume_up
+        Icon::VolumeOff => '\u{e04f}',                            // volume_off
+        Icon::Fullscreen => '\u{e5d0}',                           // fullscreen
+        Icon::FullscreenExit => '\u{e5d1}',                       // fullscreen_exit
         Icon::LogOut => '\u{e9ba}',                               // logout
         Icon::Schedule => '\u{efd6}',                             // schedule
         Icon::Send => '\u{e163}',                                 // send
@@ -283,11 +287,12 @@ pub fn glyph(icon: Icon) -> char {
         Icon::RemoveCircleOutline => '\u{f08f}',                  // remove_circle_outline
         Icon::Timer => '\u{e425}',                                // timer
         Icon::ArrowBack => '\u{e5c4}',                            // arrow_back
+        Icon::ArrowForward => '\u{e5c8}',                         // arrow_forward
+        Icon::Backspace => '\u{e14a}',                            // backspace
         Icon::AtSign => '\u{e0e6}',                               // alternate_email
         Icon::AddPhoto => '\u{e439}',                             // add_a_photo
-        // MetaAi and Verified never reach this font either:
+        // Verified never reaches this font either:
         // draw() routes them to the WDS fonts (see wds_glyph).
-        Icon::MetaAi => '\u{e65f}',     // auto_awesome (WDS in draw)
         Icon::Verified => '\u{ef76}',   // verified (WDS in draw)
         Icon::Update => '\u{e923}',     // update
         Icon::Sticker => '\u{e707}',    // sticker

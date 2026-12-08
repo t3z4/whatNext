@@ -1,6 +1,6 @@
 use super::viewer_helpers::{
-    video_clock, video_size, viewer_backdrop, viewer_icon_button, VIEWER_TEXT,
-    VIEWER_TEXT_SECONDARY,
+    video_clock, video_size, video_transport, viewer_backdrop, viewer_icon_button, TransportAction,
+    VIEWER_TEXT, VIEWER_TEXT_SECONDARY,
 };
 use crate::state::App;
 use crate::theme::rgb;
@@ -34,9 +34,8 @@ impl App {
             return;
         };
         let t = self.tokens();
-        // The reveal run restarts on every open: a short loading
-        // phase, then the photo crossfades in. Closing stays manual
-        // (Close button or Escape); nothing here auto-closes.
+        // Closing stays manual (Close button or Escape);
+        // nothing here auto-closes.
         let open_now = !exiting;
         let was_open: bool =
             root.ctx().data(|d| d.get_temp(egui::Id::unique("viewer_was_open"))).unwrap_or(false);
@@ -48,15 +47,8 @@ impl App {
         let last_id: Option<u64> =
             root.ctx().data(|d| d.get_temp(egui::Id::unique("viewer_last_id")));
         let id_changed = open_now && was_open && last_id != Some(id);
-        if open_now && (!was_open || id_changed) {
-            self.shell.anim.viewer_reveal =
-                Some(self.fresh_anim(crate::motion::dur::VIEWER, root.ctx()));
-        }
         root.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("viewer_was_open"), open_now));
         root.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("viewer_last_id"), id));
-        let now = root.ctx().input(|i| i.time);
-        let reveal_p =
-            crate::motion::Anim::drive(&mut self.shell.anim.viewer_reveal, root.ctx(), now);
         let (caption, view_once, is_photo, video_secs, sender_name, day_label, time_label, starred) =
             self.conversation
                 .conversation
@@ -130,20 +122,15 @@ impl App {
         let tile = self.photo_tile(id);
         let paintable =
             matches!(tile, crate::media::PhotoTile::Real | crate::media::PhotoTile::Demo);
-        // 0.0-0.55: loading only. 0.55-1.0: the photo crossfades in
-        // with a slight scale-up. The reveal completes only when
-        // there is something true to reveal: while a live photo is
-        // still being fetched the loading phase holds, and a
-        // failed fetch never reveals a substitute image.
-        let photo_a =
-            if paintable || exiting { ((reveal_p - 0.55) / 0.45).clamp(0.0, 1.0) } else { 0.0 };
-        let spinner_a = if exiting || tile == crate::media::PhotoTile::Failed {
-            0.0
-        } else if paintable {
-            (1.0 - photo_a * 1.6).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
+        // The photo paints as soon as its real pixels are
+        // paintable; until then the loading spinner speaks for
+        // it, and a failed fetch never reveals a substitute
+        // image. The staged 260 ms crossfade with a 0.96 scale
+        // had no WA source and is removed (RIF-200); the
+        // viewer's own popup fade (popup_phase) still runs.
+        let photo_a = if paintable { 1.0 } else { 0.0 };
+        let spinner_a =
+            if exiting || paintable || tile == crate::media::PhotoTile::Failed { 0.0 } else { 1.0 };
         if tile == crate::media::PhotoTile::Demo && self.media.photo_texture.is_none() {
             self.media.photo_texture = Some(crate::media::demo_photo(root.ctx()));
         }
@@ -181,13 +168,13 @@ impl App {
                 ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, viewer_backdrop());
                 // Videos paint through their own body (the real
                 // thumbnail, real decoded frames, honest states);
-                // photos keep the reveal sequence below.
+                // photos paint below once paintable.
                 let mut video_a = 0.0;
                 if !is_photo {
                     video_a = self.draw_video_body(ui, rect, id, view_once, video_secs, exiting);
                 }
                 // The loading phase: a small spinner where the
-                // photo will sit, fading out as the photo reveals.
+                // photo will sit, until its pixels are paintable.
                 if is_photo && spinner_a > 0.001 {
                     ui.set_opacity(spinner_a * view_p);
                     let spinner_rect = egui::Rect::from_center_size(
@@ -225,8 +212,6 @@ impl App {
                             self.media.view_once_shown = Some(id);
                         }
                         let max_w = (rect.width() - 48.0).max(80.0);
-                        let scale = crate::motion::MODAL_SCALE
-                            + (1.0 - crate::motion::MODAL_SCALE) * photo_a;
                         // Fit the texture's real aspect inside
                         // the stage, letterboxed: a portrait or
                         // square photo must never be stretched
@@ -242,7 +227,6 @@ impl App {
                         if size.y > max_h {
                             size = egui::Vec2::new(max_h * aspect, max_h);
                         }
-                        size *= scale;
                         let img_rect = egui::Rect::from_center_size(
                             egui::Pos2::new(rect.center().x, rect.center().y + 16.0),
                             size,
@@ -632,6 +616,7 @@ impl App {
         let mut player_failed: Option<String> = None;
         let mut audio_note: Option<String> = None;
         let mut has_player = false;
+        let mut muted = None;
         if let Some(player) = self.media.video_player.as_mut().filter(|p| p.key == id) {
             has_player = true;
             player.pump();
@@ -660,6 +645,7 @@ impl App {
                 }
             }
             playing = player.is_playing();
+            muted = player.has_audio().then(|| player.is_muted());
             position = player.position();
             duration = player.info.duration_secs;
             player_failed = player.failed.clone();
@@ -794,80 +780,57 @@ impl App {
                 note_color,
             );
         } else if has_player {
-            // Native transport: one control bar inside the
-            // frame's bottom edge (play/pause, seek, time),
-            // not a centre disc with the seek bar and clock
-            // stacked under the frame. Mute and fullscreen
-            // are not drawn: the player has no mute API and
-            // the viewer no fullscreen surface yet, so a
-            // button for either would be a dead control.
             let bar_h = 40.0;
             let control = egui::Rect::from_min_size(
                 egui::Pos2::new(frame_rect.left(), frame_rect.bottom() - bar_h),
                 egui::Vec2::new(frame_rect.width(), bar_h),
             );
-            painter.rect_filled(control, egui::CornerRadius::ZERO, tokens::viewer::CONTROL_BAR);
-            let disc_center = egui::Pos2::new(control.left() + 24.0, control.center().y);
-            let disc = egui::Rect::from_center_size(disc_center, egui::Vec2::splat(36.0));
-            let resp = ui.interact(disc, egui::Id::unique("video_toggle"), egui::Sense::click());
-            crate::icons::draw(
-                &painter,
-                if playing { crate::icons::Icon::Pause } else { crate::icons::Icon::Play },
-                disc_center,
-                crate::icons::SIZE_TAB,
-                egui::Color32::WHITE,
-                egui::Color32::TRANSPARENT,
-            );
-            if resp.clicked() && !exiting {
-                if let Some(player) = self.media.video_player.as_mut().filter(|p| p.key == id) {
-                    player.toggle();
-                }
+            let fullscreen = ui.ctx().input(|i| i.viewport().fullscreen.unwrap_or(false));
+            if exiting && fullscreen {
+                // Leaving the viewer leaves fullscreen too:
+                // the window must not stay full-screen over
+                // the conversation the viewer closed onto.
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
             }
-            // Seek bar between the toggle and the clock:
-            // the filled part is the presented position
-            // over the real duration; clicking or dragging
-            // seeks there.
-            let clock = format!("{} / {}", video_clock(position), video_clock(duration));
-            let clock_w = 92.0;
-            let bar = egui::Rect::from_min_size(
-                egui::Pos2::new(control.left() + 48.0, control.center().y - 2.0),
-                egui::Vec2::new((control.width() - 48.0 - clock_w).max(40.0), 4.0),
+            let action = video_transport(
+                ui,
+                control,
+                rgb(t.accent),
+                playing,
+                position,
+                duration,
+                muted,
+                fullscreen,
             );
-            painter.rect_filled(
-                bar,
-                egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
-                tokens::viewer::SEEK_TRACK,
-            );
-            if duration > 0.0 {
-                let frac = (position / duration).clamp(0.0, 1.0) as f32;
-                let filled =
-                    egui::Rect::from_min_size(bar.min, egui::Vec2::new(bar.width() * frac, 4.0));
-                painter.rect_filled(
-                    filled,
-                    egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
-                    rgb(t.accent),
-                );
-            }
-            let bar_resp = ui.interact(
-                bar.expand2(egui::Vec2::new(0.0, 10.0)),
-                egui::Id::unique("video_seek"),
-                egui::Sense::click_and_drag(),
-            );
-            if !exiting && (bar_resp.clicked() || bar_resp.dragged()) {
-                if let Some(pos) = bar_resp.interact_pointer_pos() {
-                    let frac = ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0);
-                    if let Some(player) = self.media.video_player.as_mut().filter(|p| p.key == id) {
-                        player.seek(f64::from(frac) * duration);
+            if !exiting {
+                match action {
+                    Some(TransportAction::TogglePlay) => {
+                        if let Some(player) =
+                            self.media.video_player.as_mut().filter(|p| p.key == id)
+                        {
+                            player.toggle();
+                        }
                     }
+                    Some(TransportAction::Seek(target)) => {
+                        if let Some(player) =
+                            self.media.video_player.as_mut().filter(|p| p.key == id)
+                        {
+                            player.seek(target);
+                        }
+                    }
+                    Some(TransportAction::ToggleMute) => {
+                        if let Some(player) =
+                            self.media.video_player.as_mut().filter(|p| p.key == id)
+                        {
+                            player.toggle_mute();
+                        }
+                    }
+                    Some(TransportAction::ToggleFullscreen) => {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
+                    }
+                    None => {}
                 }
             }
-            painter.text(
-                egui::Pos2::new(control.right() - 10.0, control.center().y),
-                egui::Align2::RIGHT_CENTER,
-                clock,
-                egui::FontId::proportional(tokens::TEXT_LABEL),
-                egui::Color32::WHITE,
-            );
             if let Some(note) = &audio_note {
                 // The sound situation, stated plainly under
                 // the frame: a sound track that exists but

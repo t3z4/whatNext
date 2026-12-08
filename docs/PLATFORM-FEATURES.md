@@ -321,7 +321,7 @@ recorded without disturbing the linked status.
 - Live: the end-to-end proof is a paired-device check with a
   passkey-gated account (the DIR-001 C-10 and C-17 checks).
   It
-  runs with the owner's own pairing, like every live check
+  runs with a real pairing, like every live check
   in this project; until it runs, the fake and unit layers
   above are the proof, and `docs/FEATURE-MATRIX.md` says so
   in the passkey row.

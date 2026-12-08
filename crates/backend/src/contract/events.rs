@@ -1551,6 +1551,13 @@ pub enum BackendEvent {
         title: String,
         /// The group's member count as the server reported it.
         member_count: u32,
+        /// The group's description, when it has one.
+        description: Option<String>,
+        /// The group creator's JID, when the server reports
+        /// it. The host resolves a display label from its own
+        /// data or masks the identifier; it is never rendered
+        /// raw.
+        creator_jid: Option<String>,
     },
     /// A [`BackendCommand::FetchGroupInviteInfo`] failed.
     GroupInviteInfoFailed {

@@ -8,15 +8,38 @@ versioning.
 
 ### Added
 
+- Screenshot scenarios for the group settings and invite link dock pages, through a --group-page QA hook
+- The event form has a calendar date picker with month navigation
+- Emoji category rail and skin-tone selector in the picker
+- Sticker search in the picker, filtering local packs by pack and sticker name
+- The video viewer's transport bar gains mute (when the video has sound) and fullscreen, like native
+- Chat list search highlights the matching text in chat names and previews
+
+- Hovering a chat row shows the down-arrow menu button at its right end, opening the same row menu as right-click
+
+- The account's reserved username is read back live, so the self row and profile wear the native @username form
 - Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left
 
+### Removed
+
+- Internal process documents (worker-box workflow, merge queue, CI parity audit) from the public repo, and stale claims in the remaining docs are corrected
+
 ### Fixed
+
+- The new-group next button wears the native forward arrow instead of a chevron
+- The dialpad keypad stays fixed in place: its backspace key wears the native glyph, lookup states no longer shift the keys, and the step no longer scrolls
+- The create-channel description box no longer carries an emoji button; only the name field does, as native
+- A list message opens its own bottom selection sheet instead of the generic centered choice dialog
+- Label colors now use WhatsApp's own label palette, the label
+  editor refuses duplicate names and caps names at 100
+  characters, and its color grid follows the native geometry
 
 - Panel empty states for search, Starred and Archived use
   the composed native anatomy
 
 ### Changed
 
+- Global message search runs on a trigram full-text index over the archive instead of scanning every message, so its cost tracks the number of matches rather than the size of the archive
 - The window uses the native platform frame and titlebar, replacing the custom frameless titlebar and hand-drawn window controls
 - In-chat search is now the native top strip with a match count and up/down steppers, replacing the dock panel with its results list and calendar
 - One poll builder for chat and channel polls instead of
@@ -25,9 +48,17 @@ versioning.
   surfaces instead of two copies
 - New community creation is a full in-panel page like native,
   not a centered dialog
+- The photo editor is a full-window stage with a top toolbar,
+  not a centered modal card
 
 ### Removed
 
+- The carousel card from the demo conversation, replaced by an
+  everyday photo a group member sent
+- The Labels panel kebab menu, whose only row duplicated the
+  New label plus button beside it
+- The Starred panel's own search pill; the native Starred
+  list is a plain chronological list with no search
 - The orphaned app-state resync engine: its Settings surface was
   removed earlier, so the command, the result events, the replay
   tagging and the backend run go with it
@@ -114,6 +145,7 @@ versioning.
 
 ### Fixed
 
+- A channel's header menu names its first row Channel info instead of Contact info, and carries no chat-generic rows
 - The chat-list kebab menu width is the named shared panel-menu token instead of an unexplained fixed value, and its row list record no longer names the removed App lock row
 - The Starred panel drops its one-item kebab (it only repeated the back chevron), rows take the chat list title size, and media rows read as plain text instead of a custom chip pill
 - A location card always shows its map banner: the payload snapshot when the sender carried one, a centered pin otherwise, with no tile server contacted

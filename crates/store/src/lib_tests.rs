@@ -2968,6 +2968,42 @@ fn search_messages_escapes_like_metacharacters() {
     assert_eq!(hits[0].message_id, "a1");
 }
 
+/// The trigram index (schema v19) stays in step with the
+/// rows it indexes: an edited message matches its new text
+/// and not its old, a deleted message matches nothing, and
+/// the mass-deletion reclaim (which VACUUMs the file) does
+/// not desync the survivors. Short needles, which have no
+/// trigram, keep matching through the scan, and quotes and
+/// non-ASCII text match literally through the index.
+#[test]
+fn search_index_tracks_edits_deletes_and_reclaim() {
+    let store = Store::open_in_memory().unwrap();
+    let chat = "111@s.whatsapp.net";
+    store.upsert_message(&search_text("a1", chat, "meridian briefing notes", 100), 0).unwrap();
+    store.upsert_message(&search_text("a2", chat, "zephyr quay meeting", 200), 0).unwrap();
+    store.upsert_message(&search_text("a3", chat, "say \"café\" über alles", 300), 0).unwrap();
+    assert_eq!(store.search_messages("meridian-briefing", 10).unwrap().len(), 0);
+    assert_eq!(store.search_messages("meridian briefing", 10).unwrap().len(), 1);
+    assert_eq!(store.search_messages("\"café\"", 10).unwrap()[0].message_id, "a3");
+    assert_eq!(store.search_messages("über", 10).unwrap()[0].message_id, "a3");
+    // Two characters have no trigram: the scan still answers.
+    assert_eq!(store.search_messages("ze", 10).unwrap()[0].message_id, "a2");
+    // Editing the row (the upsert conflict path) re-indexes it.
+    store.upsert_message(&search_text("a1", chat, "harbor lights", 100), 0).unwrap();
+    assert!(store.search_messages("meridian", 10).unwrap().is_empty());
+    assert_eq!(store.search_messages("harbor", 10).unwrap()[0].message_id, "a1");
+    // A single delete drops the row from the index.
+    assert!(store.delete_message(chat, "a2").unwrap());
+    assert!(store.search_messages("zephyr", 10).unwrap().is_empty());
+    // The mass delete reclaims (VACUUM); survivors still match.
+    store.upsert_message(&search_text("a4", chat, "disposable row", 400), 0).unwrap();
+    let deleted = store.delete_messages(&[(chat.to_owned(), "a4".to_owned())]).unwrap();
+    assert_eq!(deleted, 1);
+    assert!(store.search_messages("disposable", 10).unwrap().is_empty());
+    assert_eq!(store.search_messages("harbor", 10).unwrap()[0].message_id, "a1");
+    assert_eq!(store.search_messages("\"café\"", 10).unwrap()[0].message_id, "a3");
+}
+
 /// The paged read returns the newest rows strictly before
 /// the boundary, in ascending order, bounded by the limit:
 /// the boundary row itself never repeats, and a row that

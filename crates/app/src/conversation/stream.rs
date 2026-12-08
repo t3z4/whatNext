@@ -1633,7 +1633,7 @@ impl App {
                 }
                 BubbleAction::OpenListSheet(id) => {
                     // The list message's opener row parks
-                    // the pick in the choice dialog, bound to
+                    // the pick in the selection sheet, bound to
                     // this chat the way the menu's own choices
                     // bind: a pick after a chat switch
                     // dispatches nothing.

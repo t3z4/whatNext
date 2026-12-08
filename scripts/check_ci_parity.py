@@ -49,8 +49,7 @@ Checks, all derived from the files themselves:
      command that could publish, dispatch, or overwrite anything
      (checked on non-comment lines), and never references the
      real signing secret.
-  6. Docs. CONTRIBUTING.md section 4 names the shared scripts,
-     and docs/CI-PARITY.md exists.
+  6. Docs. CONTRIBUTING.md section 4 names the shared scripts.
 
 Known intentional gaps are printed as warnings, not failures:
 the ARM CI jobs run no fmt, check, or clippy leg (the x86_64
@@ -380,11 +379,9 @@ contributing = read("CONTRIBUTING.md")
 section4 = contributing.split("## 4. The checks", 1)[-1].split("## 5.", 1)[0]
 for needle in ("scripts/ci/gate.sh", "scripts/ci/feature-matrix.sh",
                "scripts/check-modules.sh", "scripts/check-ci-parity.sh",
-               ".github/workflows/ci.yml", "docs/CI-PARITY.md"):
+               ".github/workflows/ci.yml"):
     if needle not in section4:
         fail(f"CONTRIBUTING.md section 4 does not name {needle}")
-if not (ROOT / "docs" / "CI-PARITY.md").is_file():
-    fail("docs/CI-PARITY.md is missing")
 
 # --- intentional gaps (warnings) ----------------------------------
 
