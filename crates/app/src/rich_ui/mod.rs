@@ -16,7 +16,6 @@ mod interactive;
 mod menus;
 mod pickers;
 mod poll;
-mod sticker_manage;
 mod sticker_pack;
 
 use backend::BackendCommand;
@@ -1253,11 +1252,6 @@ impl App {
                 crate::i18n::tf("group.report_admins_body", "name", name),
                 crate::i18n::t("group.report_admins_confirm"),
             ),
-            UiConfirm::DeleteStickerPack { .. } => (
-                crate::i18n::t("stickers.delete_pack_title"),
-                String::new(),
-                crate::i18n::t("common.delete"),
-            ),
             UiConfirm::DeleteStatus { .. } => (
                 crate::i18n::t("updates.delete_title"),
                 crate::i18n::t("updates.delete_body"),
@@ -1462,26 +1456,6 @@ impl App {
             }
             Some(UiConfirm::CancelEvent { chat_id, msg_id, .. }) => {
                 self.cancel_event(chat_id, msg_id);
-            }
-            Some(UiConfirm::DeleteStickerPack { dir, .. }) => {
-                // A pack that failed to delete stays listed,
-                // and the user hears why instead of watching a
-                // button silently do nothing; a pack that
-                // deleted is its own announcement (it leaves
-                // the list), so only the failure is spoken.
-                match stickers::delete_pack(&dir) {
-                    Ok(()) => {
-                        self.refresh_sticker_packs();
-                    }
-                    Err(e) => {
-                        self.shell.notice = Some(Notice::error(e));
-                        // A delete that failed partway may
-                        // still have removed files; the
-                        // cache re-reads so what is listed
-                        // matches what is on disk.
-                        self.refresh_sticker_packs();
-                    }
-                }
             }
             // Channel confirmations already ran; confirming again is a no-op.
             Some(UiConfirm::UnfollowChannel { .. })

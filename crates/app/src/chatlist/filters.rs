@@ -1,6 +1,7 @@
 use crate::state::App;
 use crate::theme::rgb;
 use crate::tokens;
+use crate::widgets::{stock_menu_popup, stock_menu_popup_forced, StockMenuFrame};
 use core::filter::{filter_chats, ChatFilter};
 use core::model::{Chat, ChatKind};
 use core::theme::Tokens;
@@ -238,11 +239,7 @@ pub(super) fn filter_labels_button(
     labels.sort_by(|a, b| a.name.cmp(&b.name));
     let counts = label_chat_counts(&business.chat_labels);
     let mut pick = FilterLabelPick::None;
-    let popup = egui::Popup::menu(&resp)
-        .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-        .width(220.0);
-    let popup = if force_open { popup.open(true) } else { popup };
-    popup.show(|ui| {
+    stock_menu_popup_forced(&resp, t, Some(220.0), StockMenuFrame::Menu, force_open, |ui| {
         for label in &labels {
             let count = counts.get(&label.id).copied().unwrap_or(0);
             let hint = core::filter::format_count(count as u64);
@@ -275,11 +272,6 @@ pub(super) fn filter_labels_button(
             ui.close();
         }
     });
-    crate::anim::stock_popup_enter(
-        ui.ctx(),
-        egui::Popup::default_response_id(&resp),
-        resp.rect.center(),
-    );
     pick
 }
 
@@ -289,7 +281,7 @@ pub(super) fn filter_labels_button(
 /// the picked emoji; the popup closes on the pick.
 fn lists_emoji_pick(t: Tokens, anchor: &egui::Response) -> Option<String> {
     let mut picked: Option<String> = None;
-    egui::Popup::menu(anchor).frame(crate::theme::popup_frame(t)).width(272.0).show(|ui| {
+    stock_menu_popup(anchor, t, Some(272.0), StockMenuFrame::Padded, |ui| {
         egui::ScrollArea::vertical().max_height(264.0).auto_shrink([false, false]).show(ui, |ui| {
             for group in crate::rich_ui::emoji::GROUPS {
                 ui.label(
