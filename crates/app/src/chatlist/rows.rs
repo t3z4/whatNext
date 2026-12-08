@@ -270,14 +270,18 @@ impl App {
 
 impl App {
     /// The account's own @username, for the surfaces that show
-    /// the native "@username (You)" self form. The backend
-    /// model carries no username anywhere today: `OwnProfile`
-    /// and the app's `AccountProfile` hold name, JID, LID,
-    /// About and photo only, and a saved contact is name and
-    /// JIDs only, so in live mode there is no username to wire
-    /// and this stays empty (the name form stands there). Demo
-    /// mode answers from the demo account's seed.
+    /// the native "@username (You)" self form. Live mode
+    /// answers from the own-profile read-back, which carries
+    /// the reserved username when the account has one; before
+    /// that read-back lands, or when none is reserved, this
+    /// stays empty and the name form stands. Demo mode
+    /// answers from the demo account's seed.
     pub(crate) fn own_username(&self) -> String {
+        if let Some(account) = &self.panels.my_profile.account {
+            if let Some(username) = &account.username {
+                return username.clone();
+            }
+        }
         if let Some(demo) = self.demo_account() {
             return demo.username.to_owned();
         }
