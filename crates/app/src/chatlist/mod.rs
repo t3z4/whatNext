@@ -318,24 +318,6 @@ mod search_tests {
         );
     }
 
-    /// A search hit row resolves the same portrait the chat
-    /// list paints for its chat: the identical texture, through
-    /// the shared funnel, not a second resolution that could
-    /// drift from the list's.
-    #[test]
-    
-    /// A chat the list shows without a photo (a demo group)
-    /// resolves to nothing for its search rows too: the
-    /// resolver never invents a picture the list lacks.
-    #[test]
-    
-    #[test]
-    
-    #[test]
-    
-    #[test]
-    
-    #[test]
     }
 
 #[cfg(test)]
