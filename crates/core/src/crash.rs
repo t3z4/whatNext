@@ -273,8 +273,8 @@ pub(crate) fn scrub_secrets(text: &str) -> String {
 }
 
 /// Scrub for text that is about to be DISPLAYED or printed (the
-/// panic hook's stderr line, the crash banner, the details view,
-/// and the backend supervisor's `BackendEvent::Crashed` summary,
+/// panic hook's stderr line and the backend supervisor's
+/// `BackendEvent::Crashed` summary,
 /// which the app renders verbatim in the connection status):
 /// secret shapes and phone-like numbers are masked, plus the
 /// home prefix when the environment names one (`HOME`, or
