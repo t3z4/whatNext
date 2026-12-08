@@ -4,6 +4,21 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [0.6.0] - 2026-12-08
+
+### Added
+
+- Settings in native sliced form, with dead-end pages removed
+- Chat bubble anatomy, mentions, message rendering, and quoted-message jump
+- Status detection and privacy: status composer, privacy picker, age labels
+- Sidebar update flow, failed-message error disc, forward picker, community info dock
+- Calls panel, business verification, locked-folder gate
+
+### Fixed
+
+- Composer text icon alignment, favorites empty state, Roboto semibold at weight 600
+- Dead code and orphan locale keys removed; evidence moved out of the public repo
+
 ## [0.5.0] - 2026-12-07
 
 The big parity update: the interface is sliced surface by
