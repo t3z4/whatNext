@@ -36,6 +36,9 @@ versioning.
 - The scroll-activity scrollbar boost; scroll bars keep their
   resting width while scrolling, like native
 
+- Voice recording ends from the composer send button, with no
+  separate stop disc in the recording bar
+
 ## [0.7.0] - 2026-12-08
 
 ### Added
