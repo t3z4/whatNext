@@ -489,7 +489,13 @@ impl App {
         ui.add_space(SP_2);
         let contacts = self.privacy_contact_options();
         if contacts.is_empty() {
-            crate::widgets::empty_state(ui, t, &crate::i18n::t("updates.privacy_no_contacts"));
+            crate::widgets::empty_state_composed(
+                ui,
+                t,
+                crate::icons::Icon::Person,
+                &crate::i18n::t("updates.privacy_no_contacts"),
+                &crate::i18n::t("updates.privacy_no_contacts_caption"),
+            );
             return;
         }
         let chosen =

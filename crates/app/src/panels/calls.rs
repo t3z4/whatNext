@@ -710,7 +710,13 @@ impl App {
                             crate::empty_states::calls_empty_state(ui, t);
                             content_bottom = Some(ui.cursor().bottom());
                         } else if rows.is_empty() {
-                            crate::widgets::empty_state(ui, t, &crate::i18n::t("calls.no_match"));
+                            crate::widgets::empty_state_composed(
+                                ui,
+                                t,
+                                crate::icons::Icon::Search,
+                                &crate::i18n::t("calls.no_match"),
+                                &crate::i18n::t("chats.no_match_caption"),
+                            );
                             content_bottom = Some(ui.cursor().bottom());
                         } else {
                             if !favorites.is_empty() {
@@ -1005,7 +1011,13 @@ impl App {
                 if source_empty {
                     crate::empty_states::calls_empty_state(ui, t);
                 } else if rows.is_empty() {
-                    crate::widgets::empty_state(ui, t, &crate::i18n::t("calls.no_match"));
+                    crate::widgets::empty_state_composed(
+                        ui,
+                        t,
+                        crate::icons::Icon::Search,
+                        &crate::i18n::t("calls.no_match"),
+                        &crate::i18n::t("chats.no_match_caption"),
+                    );
                 } else {
                     // The section header, bold like the
                     // reference's "Terbaru".
