@@ -285,9 +285,11 @@ where
     let _ = std::thread::Builder::new()
         .name("whatNext-backend".to_owned())
         .spawn(move || supervise(factory, &config, cmd_rx, sink))
-        .map_err(|e| report.emit(BackendEvent::Error {
-            message: format!("The connection worker could not start: {e}"),
-        }));
+        .map_err(|e| {
+            report.emit(BackendEvent::Error {
+                message: format!("The connection worker could not start: {e}"),
+            })
+        });
     BackendChannels { commands: cmd_tx, events: evt_rx }
 }
 

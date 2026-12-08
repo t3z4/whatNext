@@ -390,7 +390,10 @@ impl crate::state::App {
                 }
                 match crate::state::create_lock_code(&self.session.code_entry) {
                     Ok(code) => self.session.lock_code = Some(code),
-                    Err(error) => { self.session.code_error = Some(error); return }
+                    Err(error) => {
+                        self.session.code_error = Some(error);
+                        return;
+                    }
                 }
                 let _ = self.persist_settings();
                 match prompt {
