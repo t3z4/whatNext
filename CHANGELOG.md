@@ -4,6 +4,12 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- Community join rows are whole-row entries with a member-count line and no Join pill; See all in the Communities panel opens the community home instead of expanding in place
+
 ## [0.6.0] - 2026-12-08
 
 ### Added
