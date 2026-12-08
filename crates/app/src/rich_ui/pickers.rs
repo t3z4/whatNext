@@ -1759,7 +1759,7 @@ mod tests {
     fn demo_sticker_files_as_a_sticker_bubble() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
         let before = app.conversation.conversation.len();
         app.send_sticker(&ctx, std::path::Path::new("star.png"), "Star");
         assert_eq!(app.conversation.conversation.len(), before + 1);

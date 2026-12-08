@@ -2071,7 +2071,7 @@ mod fingerprint_tests {
         // private outside state.rs, so the demo roster is
         // seeded directly: the fingerprint reads the roster
         // and the filter state, nothing else.
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.chatlist.chats = core::model::demo_chats();
@@ -2093,7 +2093,7 @@ mod fingerprint_tests {
     fn global_search_refresh_follows_in_place_changes() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.chatlist.chats = core::model::demo_chats();

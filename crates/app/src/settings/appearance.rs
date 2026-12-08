@@ -145,7 +145,7 @@ mod tests {
     fn demo_app() -> App {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(crate::state::Args::parse(), &ctx);
+        let mut app = App::new(crate::state::Args::from_env(), &ctx);
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here and wants the plain demo shell.

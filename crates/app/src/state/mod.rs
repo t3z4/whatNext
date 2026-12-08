@@ -39,6 +39,7 @@ pub(crate) use settings::SettingsState;
 pub(crate) use shell::ShellState;
 
 mod args;
+mod surfaces;
 mod business;
 mod catalog;
 mod composer;
@@ -52,7 +53,8 @@ mod prompts;
 mod root;
 mod search;
 
-pub(crate) use args::{resolve_tokens, Args, TreatmentOverride, QA_SURFACES};
+pub(crate) use args::{resolve_tokens, Args, TreatmentOverride};
+pub(crate) use surfaces::QA_SURFACES;
 pub(crate) use business::{
     BusinessState, LabelPickerTarget, OwnBusinessCategoryForm, OwnBusinessDayForm,
     OwnBusinessField, OwnBusinessForm,

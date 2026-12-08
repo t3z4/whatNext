@@ -73,7 +73,7 @@ fn replay_app(
 ) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<BackendCommand>();
     let (evt_tx, evt_rx) = std::sync::mpsc::channel::<BackendEvent>();
     app.session.live = Some(LiveSession {

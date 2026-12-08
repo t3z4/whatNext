@@ -1545,7 +1545,7 @@ mod tests {
     fn open_setting_for_a_shortcut_opens_the_dialog() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.settings.settings_tab = "Chats";
@@ -1655,7 +1655,7 @@ mod tests {
     fn open_setting_switches_the_page_and_arms_the_highlight() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here and wants the plain demo shell.
@@ -1676,7 +1676,7 @@ mod tests {
     fn open_setting_for_the_lock_code_opens_the_app_lock_subpage() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
         // The lock code's highlight paints inside the app lock

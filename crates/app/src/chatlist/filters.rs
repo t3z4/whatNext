@@ -990,7 +990,7 @@ mod filter_row_tests {
     /// both: "ITK" on one chat, "developer suko" on three.
     fn demo_app(ctx: &egui::Context) -> App {
         crate::theme::install_fonts(ctx);
-        let mut app = App::new(crate::state::Args::parse(), ctx);
+        let mut app = App::new(crate::state::Args::from_env(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.shell.notice = None;

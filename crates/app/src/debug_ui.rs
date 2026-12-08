@@ -767,7 +767,7 @@ mod tests {
     fn debug_app() -> App {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         app.shell.debug.mode = true;
         app
     }
