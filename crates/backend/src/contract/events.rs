@@ -357,16 +357,12 @@ pub enum BackendEvent {
         channels: Vec<LiveChannel>,
     },
     /// A [`BackendCommand::FetchChannelDirectory`] failed; the app keeps the directory it already had. `message` is why, in user words; `detail` is the technical cause for the log, never displayed directly.
-<<<<<<< HEAD
     ChannelDirectoryFailed {
         /// Why the directory fetch failed, in user words.
         message: String,
         /// The technical cause, for the log only.
         detail: String,
     },
-=======
-    ChannelDirectoryFailed { message: String, detail: String },
->>>>>>> origin/style/toolchain-fmt-drift
     /// A channel lookup by invite code landed (answering [`BackendCommand::LookupChannel`]).
     ChannelFound {
         /// The channel behind the invite code.

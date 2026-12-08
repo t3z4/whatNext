@@ -452,20 +452,12 @@ fn write_bundle<W: std::io::Write + std::io::Seek>(
     let mut zip = zip::ZipWriter::new(sink);
     let opts = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
-<<<<<<< HEAD
-    let add = |zip: &mut zip::ZipWriter<W>, name: &str, text: &str| -> Result<(), BundleError> {
-        zip.start_file(name, opts)?;
-        zip.write_all(redact(text).as_bytes())?;
-        Ok(())
-    };
-=======
     let add =
         |zip: &mut zip::ZipWriter<W>, name: &str, text: &str| -> Result<(), BundleError> {
             zip.start_file(name, opts)?;
             zip.write_all(redact(text).as_bytes())?;
             Ok(())
         };
->>>>>>> origin/style/toolchain-fmt-drift
     add(&mut zip, "timeline.json", &inputs.timeline_json)?;
     add(&mut zip, "build-info.txt", &inputs.build_info)?;
     for (name, text) in &inputs.logs {
