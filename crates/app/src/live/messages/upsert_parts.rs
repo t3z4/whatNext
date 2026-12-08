@@ -17,7 +17,12 @@ pub(crate) struct SessionUpsertOutcome {
     pub(crate) archive_write_error: Option<store::StoreError>,
 }
 
-pub(crate) fn file_message_refs(session: &mut LiveSession, live: &LiveMessage, chat_id: u64, msg_id: u64) {
+pub(crate) fn file_message_refs(
+    session: &mut LiveSession,
+    live: &LiveMessage,
+    chat_id: u64,
+    msg_id: u64,
+) {
     if let Some(server_id) = live.server_id {
         session.server_ids.insert((chat_id, server_id), msg_id);
     }
@@ -890,8 +895,7 @@ pub(crate) fn refresh_chat_row_after_upsert(
         // is O(1) even for paged chats whose mirror holds
         // the whole history; the scan below is only the
         // cold path for a chat whose entry was never set.
-        let preview_fresh = match app.session.live.as_ref().and_then(|s| s.messages.get(&chat_id))
-        {
+        let preview_fresh = match app.session.live.as_ref().and_then(|s| s.messages.get(&chat_id)) {
             Some(msgs) if !msgs.is_empty() => {
                 let source = match app.chatlist.preview_sources.get(&chat_id) {
                     Some(s) => s.clone(),
@@ -911,7 +915,8 @@ pub(crate) fn refresh_chat_row_after_upsert(
         };
         if preview_fresh {
             preview_moved = true;
-            roster_changed = roster_changed || apply_fresh_preview(chat, live, placed_deleted);
+            let fresh_changed = apply_fresh_preview(chat, live, placed_deleted);
+            roster_changed = roster_changed || fresh_changed;
         }
         roster_changed = roster_changed || (new_incoming && !counted_in_seed);
         // Only a genuinely new message raises the unread badge;
