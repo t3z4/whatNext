@@ -607,7 +607,13 @@ fn draw_community_admin_sections(
                 );
             }
             for cand in &admin.link_candidates {
-                if other_group_row(ui, cand, t, "community.link", group_photos.get(&cand.id).copied()) {
+                if other_group_row(
+                    ui,
+                    cand,
+                    t,
+                    "community.link",
+                    group_photos.get(&cand.id).copied(),
+                ) {
                     intents.link_group = Some(cand.id);
                 }
             }
@@ -761,7 +767,12 @@ pub fn community_home(
                 ui.add_space(SP_1);
                 let (tile_rect, _) =
                     ui.allocate_exact_size(Vec2::splat(48.0), egui::Sense::hover());
-                crate::widgets::paint_community_tile(ui, tile_rect, community.avatar_seed, community_photo);
+                crate::widgets::paint_community_tile(
+                    ui,
+                    tile_rect,
+                    community.avatar_seed,
+                    community_photo,
+                );
                 ui.add_space(SP_2);
                 ui.vertical(|ui| {
                     ui.add_space(2.0);
@@ -843,11 +854,7 @@ pub fn community_home(
                     // the section (native files it here, not in
                     // a section of its own), captioned with the
                     // chat-list note, then the joined groups.
-                    community_query::section_label(
-                        ui,
-                        t,
-                        &crate::i18n::t("community.your_groups"),
-                    );
+                    community_query::section_label(ui, t, &crate::i18n::t("community.your_groups"));
                     ui.label(
                         RichText::new(crate::i18n::t("community.shown_in_chat_list"))
                             .size(tokens::community::CAPTION_SIZE)
@@ -978,9 +985,9 @@ fn panel_children(
 ) -> PanelChildrenIntents {
     let mut intents = PanelChildrenIntents::default();
     let mut child_rects: Vec<egui::Rect> = Vec::new();
-    egui::Frame::new()
-        .inner_margin(egui::Margin { left: 36, ..Default::default() })
-        .show(ui, |ui| {
+    egui::Frame::new().inner_margin(egui::Margin { left: 36, ..Default::default() }).show(
+        ui,
+        |ui| {
             if let Some(announcement) = &rows.announcement {
                 let resp = crate::chat_list::chat_row(
                     ui,
@@ -1028,10 +1035,8 @@ fn panel_children(
                 // home. There is no in-place expand: the
                 // native preview is fixed (announcement +
                 // first groups) and See all is the door in.
-                let (rect, resp) = ui.allocate_exact_size(
-                    Vec2::new(ui.available_width(), 36.0),
-                    Sense::click(),
-                );
+                let (rect, resp) =
+                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
                 child_rects.push(rect);
                 ui.painter().text(
                     Pos2::new(rect.left() + crate::chat_list::TEXT_X, rect.center().y),
@@ -1044,7 +1049,8 @@ fn panel_children(
                     intents.open_home = Some(community_id);
                 }
             }
-        });
+        },
+    );
     // The connector: one hairline per child row on the header
     // thumb's axis, the last row's segment stopping at its
     // avatar centre, the thread convention.
@@ -1992,8 +1998,6 @@ impl App {
         self.select_chat_now(id);
     }
 
-
-
     /// Links one group into a community (the home's link
     /// picker). The backend's per-group ChatCommunity answer
     /// files the group under the community; a refusal lands as
@@ -2455,9 +2459,7 @@ mod avatar_photo_tests {
                 egui::Shape::Mesh(mesh) => Some(mesh.texture_id),
                 // The community tile paints its photo as a
                 // rounded Rect with a texture brush, not a mesh.
-                egui::Shape::Rect(rect) => {
-                    rect.brush.as_ref().map(|brush| brush.fill_texture_id)
-                }
+                egui::Shape::Rect(rect) => rect.brush.as_ref().map(|brush| brush.fill_texture_id),
                 _ => None,
             })
             .collect()

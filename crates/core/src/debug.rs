@@ -631,10 +631,7 @@ mod tests {
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes))
             .expect("the built bundle is a readable zip");
         let names: Vec<String> = zip.file_names().map(ToOwned::to_owned).collect();
-        assert_eq!(
-            names,
-            vec!["timeline.json", "build-info.txt", "logs/app.log", "README.txt"]
-        );
+        assert_eq!(names, vec!["timeline.json", "build-info.txt", "logs/app.log", "README.txt"]);
         let mut info = zip.by_name("build-info.txt").unwrap();
         let mut text = String::new();
         std::io::Read::read_to_string(&mut info, &mut text).unwrap();

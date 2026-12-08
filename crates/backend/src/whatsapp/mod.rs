@@ -77,9 +77,8 @@ fn run_session(
     // thread so the supervisor's own catch_unwind never runs
     // and no Crashed is ever emitted. Catch, tear down within
     // the bound, then let the panic continue to the supervisor.
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        runtime.block_on(session)
-    }));
+    let result =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime.block_on(session)));
     runtime.shutdown_timeout(RUNTIME_TEARDOWN_TIMEOUT);
     match result {
         Ok(result) => result,
@@ -114,8 +113,7 @@ impl Backend for WhatsappBackend {
         // device was unlinked): the account's session directory
         // must not outlive the link.
         let logged_out = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let result =
-            run_session(runtime, run_async(config, commands, events, logged_out.clone()));
+        let result = run_session(runtime, run_async(config, commands, events, logged_out.clone()));
         if logged_out.load(std::sync::atomic::Ordering::SeqCst) {
             // Only now, with the runtime down and every session
             // connection closed, is the removal safe from being
