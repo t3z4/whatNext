@@ -45,10 +45,8 @@ fn draw_label_row(
     count: usize,
 ) -> Option<LabelRowAction> {
     let mut action = None;
-    let (rect, resp) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), 52.0),
-        Sense::hover(),
-    );
+    let (rect, resp) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::hover());
     // The shared opaque step wash (this
     // row's color-dot geometry is its own;
     // its state wash is not).
@@ -61,11 +59,7 @@ fn draw_label_row(
         false,
     );
     let color = crate::live::label_color(label.color);
-    ui.painter().circle_filled(
-        Pos2::new(rect.left() + 14.0, rect.center().y),
-        7.0,
-        rgb(color),
-    );
+    ui.painter().circle_filled(Pos2::new(rect.left() + 14.0, rect.center().y), 7.0, rgb(color));
     ui.painter().text(
         Pos2::new(rect.left() + 32.0, rect.center().y - 9.0),
         egui::Align2::LEFT_CENTER,
@@ -73,12 +67,8 @@ fn draw_label_row(
         crate::theme::medium(15.0),
         rgb(t.text_primary),
     );
-    
-    let count_text = if count == 1 {
-        "1 chat".to_owned()
-    } else {
-        format!("{count} chats")
-    };
+
+    let count_text = if count == 1 { "1 chat".to_owned() } else { format!("{count} chats") };
     ui.painter().text(
         Pos2::new(rect.left() + 32.0, rect.center().y + 10.0),
         egui::Align2::LEFT_CENTER,
@@ -115,11 +105,8 @@ fn draw_label_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
-        egui::Popup::menu(&kebab)
-        .frame(crate::theme::glass_panel_frame(
-            t,
-            crate::theme::RADIUS_PANEL,
-        ))
+    egui::Popup::menu(&kebab)
+        .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
         .width(208.0)
         .show(|ui| {
             if crate::widgets::menu_item_icon(
@@ -151,10 +138,7 @@ fn draw_label_row(
         egui::Popup::default_response_id(&kebab),
         kebab.rect.center(),
     );
-    let body_rect = egui::Rect::from_min_max(
-        rect.min,
-        Pos2::new(kebab_rect.left(), rect.bottom()),
-    );
+    let body_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
     if ui
         .interact(
             body_rect,
@@ -332,9 +316,7 @@ impl App {
                                         filter_by = Some(label.id.clone())
                                     }
                                     Some(LabelRowAction::Edit) => edit = Some(label.id.clone()),
-                                    Some(LabelRowAction::Delete) => {
-                                        delete = Some(label.id.clone())
-                                    }
+                                    Some(LabelRowAction::Delete) => delete = Some(label.id.clone()),
                                     None => {}
                                 }
                             }
