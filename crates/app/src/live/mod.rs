@@ -82,6 +82,8 @@ pub(crate) use convert::{
     poll_secret_registration, rsvp_to_backend, to_call_entry, to_chat, to_kind,
     to_message_with_flags, to_rsvp,
 };
+#[cfg(test)]
+pub(crate) use convert::voice_waveform_bars;
 pub(crate) use identity::{
     directory_failure_notice, human_error, is_bot_chat, is_formatted_phone,
     is_plausible_phone_user, is_server_masked_phone, is_unresolved_identifier, jid_id, message_id,
@@ -102,7 +104,8 @@ pub(crate) use timefmt::{
 };
 #[cfg(test)]
 pub(crate) use timefmt::{
-    fmt_day_in_zone, fmt_time_in_zone, local_day_in_zone, unix_from_wall_in_zone, utc_offset_in_zone,
+    fmt_day_in_zone, fmt_time_in_zone, local_day_in_zone, unix_from_wall_in_zone,
+    utc_offset_in_zone,
 };
 
 /// The mute duration choices (design standard section 24), matching the durations WhatsApp itself presents. The header overflow menu no longer offers them (the native menu carries no mute rows); the chat-row context menu carries the three durations natively (S7) and is the UI caller, alongside the mute tests.

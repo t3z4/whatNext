@@ -61,6 +61,8 @@ pub(crate) use catalog::{
 pub(crate) use composer::{
     ComposerState, MentionPick, Notice, NoticeAction, NoticeKind, ParkedComposer, TextSelection,
 };
+#[cfg(test)]
+pub(crate) use composer::NOTICE_INFO_TTL;
 pub(crate) use drafts::{
     CameraCapture, EventDraft, LocationDraft, PollDraft, StagedKind, StagedMedia, StagedSendState,
 };

@@ -165,7 +165,7 @@ impl crate::state::App {
     /// connection stamp the Connected handler sets beside
     /// `Linked` is the record, and a session that only ever
     /// waited for a scan has none.
-    #[cfg(test)]
+    #[allow(dead_code)]
     pub(crate) fn can_resync_app_state(&self) -> bool {
         self.session.live.as_ref().is_some_and(|session| {
             !session.app_state_resyncing
@@ -184,7 +184,7 @@ impl crate::state::App {
     /// nothing. On a dead command channel the dispatch failure
     /// is surfaced by `send_backend_outcome` and the latch stays
     /// unspent, so the action can be tried again.
-    #[cfg(test)]
+    #[allow(dead_code)]
     pub(crate) fn start_app_state_resync(&mut self) {
         if !self.can_resync_app_state() {
             return;

@@ -156,7 +156,7 @@ impl OwnBusinessForm {
     /// touch. `Ok(None)` means nothing changed. `Err(())`
     /// means a `specific_hours` day carries a time that is
     /// not `HH:MM`; the caller words that for the user.
-    #[cfg(test)]
+    #[allow(dead_code)]
     pub(crate) fn build_update(
         &self,
         profile: &backend::LiveBusinessProfile,

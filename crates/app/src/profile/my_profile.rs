@@ -544,7 +544,6 @@ pub fn draw_my_profile_body(
         );
     });
     ui.add_space(SP_4);
-    let business = business;
     crate::widgets::show_scroll_area_at_panel_edge(
         ui,
         "my_profile_editor",

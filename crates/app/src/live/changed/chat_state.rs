@@ -488,10 +488,7 @@ impl crate::state::App {
     /// the protocol-ID-to-numeric-ID map: the mention
     /// adoption below reads the session's filed mention
     /// lists, which are keyed by numeric ID.
-    fn resolve_known_messages(
-        &self,
-        chat_id: u64,
-    ) -> KnownMessages {
+    fn resolve_known_messages(&self, chat_id: u64) -> KnownMessages {
         let mut known: Vec<(String, i64, bool)> = Vec::new();
         let mut pid_numeric: std::collections::HashMap<String, u64> =
             std::collections::HashMap::new();

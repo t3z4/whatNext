@@ -304,14 +304,8 @@ pub(crate) fn status_audience_row(
 /// audience with its value, label key, glyph, check badge,
 /// glyph tint and subline. The excluded count and the
 /// share-with audience label come from the caller's live state.
-pub(crate) type StatusAudienceRow = (
-    &'static str,
-    &'static str,
-    crate::icons::Icon,
-    bool,
-    Option<egui::Color32>,
-    Option<String>,
-);
+pub(crate) type StatusAudienceRow =
+    (&'static str, &'static str, crate::icons::Icon, bool, Option<egui::Color32>, Option<String>);
 
 pub(crate) fn status_audience_rows(
     excluded: usize,
