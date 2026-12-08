@@ -282,11 +282,7 @@ fn button_impl(
     }
     // Loading: spinner and label centre as one group, the
     // label shifted right by half the spinner slot.
-    let label_center = if loading {
-        prect.center() + Vec2::new(11.0, 0.0)
-    } else {
-        prect.center()
-    };
+    let label_center = if loading { prect.center() + Vec2::new(11.0, 0.0) } else { prect.center() };
     painter.text(
         label_center,
         egui::Align2::CENTER_CENTER,

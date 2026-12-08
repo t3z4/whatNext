@@ -11,7 +11,7 @@
 
 use crate::theme::{rgb, SP_1_5};
 use core::model::Chat;
-use eframe::egui::{self, CornerRadius, Pos2, RichText, Sense, Vec2};
+use eframe::egui::{self, CornerRadius, Pos2, Sense, Vec2};
 
 /// The Send link picker's entry point: the centered dialog
 /// shell over the destination rows.

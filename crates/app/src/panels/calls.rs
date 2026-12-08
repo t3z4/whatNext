@@ -636,7 +636,10 @@ impl App {
         let favorites: Vec<Chat> = if self.calls.missed_only {
             Vec::new()
         } else {
-            favorite_chats(&self.chatlist.chats, &query).into_iter().map(Chat::identity_clone).collect()
+            favorite_chats(&self.chatlist.chats, &query)
+                .into_iter()
+                .map(Chat::identity_clone)
+                .collect()
         };
         let mut photo_ids: Vec<u64> =
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries)
@@ -820,8 +823,10 @@ impl App {
     fn draw_calls_favorites_page(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let query = self.calls.search.trim().to_lowercase();
-        let favorites: Vec<Chat> =
-            favorite_chats(&self.chatlist.chats, &query).into_iter().map(Chat::identity_clone).collect();
+        let favorites: Vec<Chat> = favorite_chats(&self.chatlist.chats, &query)
+            .into_iter()
+            .map(Chat::identity_clone)
+            .collect();
         let ids: Vec<u64> = favorites.iter().map(|c| c.id).collect();
         let photos = self.call_photos(root.ctx(), &ids);
         let nav_inset = self.nav_scroll_inset();
@@ -923,7 +928,10 @@ impl App {
         let favorites: Vec<Chat> = if self.calls.missed_only {
             Vec::new()
         } else {
-            favorite_chats(&self.chatlist.chats, &query).into_iter().map(Chat::identity_clone).collect()
+            favorite_chats(&self.chatlist.chats, &query)
+                .into_iter()
+                .map(Chat::identity_clone)
+                .collect()
         };
         let mut photo_ids: Vec<u64> =
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries)

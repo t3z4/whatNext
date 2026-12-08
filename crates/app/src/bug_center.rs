@@ -815,7 +815,7 @@ mod tests {
             area: BugArea::App,
             cause: LikelyCause::Unknown,
             kind: BugKind::Crash,
-            crash: Some(report.clone()),
+            crash: Some(std::rc::Rc::new(report.clone())),
         }
     }
 

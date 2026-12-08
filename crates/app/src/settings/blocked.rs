@@ -289,7 +289,11 @@ impl App {
                 .collect();
             settings_card(ui, t, |ui| {
                 if candidates.is_empty() {
-                    crate::widgets::empty_state(ui, t, &crate::i18n::t("privacy.block_picker_none"));
+                    crate::widgets::empty_state(
+                        ui,
+                        t,
+                        &crate::i18n::t("privacy.block_picker_none"),
+                    );
                 }
                 for (idx, (id, title)) in candidates.iter().enumerate() {
                     if idx > 0 {

@@ -319,10 +319,7 @@ impl App {
         }
         let now = std::time::Instant::now();
         let (in_flight, backed_off) = self.session.live.as_ref().map_or((false, false), |s| {
-            (
-                s.channel_directory_requested,
-                s.channel_directory_retry_at.is_some_and(|at| at > now),
-            )
+            (s.channel_directory_requested, s.channel_directory_retry_at.is_some_and(|at| at > now))
         });
         if in_flight {
             return true;
@@ -861,8 +858,7 @@ impl App {
             // Native loading: the pill carries the shared
             // spinner while the follow is unanswered, not a
             // dimmed label that reads as disabled forever.
-            let spinner_rect =
-                egui::Rect::from_center_size(pill.center(), Vec2::splat(16.0));
+            let spinner_rect = egui::Rect::from_center_size(pill.center(), Vec2::splat(16.0));
             let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spinner_rect));
             crate::widgets::spinner(&mut slot, 16.0);
         } else {
