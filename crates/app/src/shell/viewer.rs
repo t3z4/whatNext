@@ -57,37 +57,38 @@ impl App {
         let now = root.ctx().input(|i| i.time);
         let reveal_p =
             crate::motion::Anim::drive(&mut self.shell.anim.viewer_reveal, root.ctx(), now);
-        let (caption, view_once, is_photo, video_secs, sender_name, day_label, time_label, starred) = self
-            .conversation
-            .conversation
-            .iter()
-            .find(|m| m.id == id)
-            .map(|m| {
-                let (caption, view_once, is_photo, video_secs) = match &m.kind {
-                    core::model::MessageKind::Image { caption, view_once } => {
-                        (caption.clone(), *view_once, true, 0)
-                    }
-                    core::model::MessageKind::Video { caption, view_once, secs } => {
-                        (caption.clone(), *view_once, false, *secs)
-                    }
-                    _ => (String::new(), false, false, 0),
-                };
-                // The metadata row's sender: the message's own
-                // sender, or the account itself for outgoing media
-                // (Message::sender is None for "me" by contract).
-                let sender_name = m.sender.clone().unwrap_or_else(|| crate::i18n::t("viewer.you"));
-                (
-                    caption,
-                    view_once,
-                    is_photo,
-                    video_secs,
-                    sender_name,
-                    m.day.clone(),
-                    m.time.clone(),
-                    m.starred,
-                )
-            })
-            .unwrap_or_default();
+        let (caption, view_once, is_photo, video_secs, sender_name, day_label, time_label, starred) =
+            self.conversation
+                .conversation
+                .iter()
+                .find(|m| m.id == id)
+                .map(|m| {
+                    let (caption, view_once, is_photo, video_secs) = match &m.kind {
+                        core::model::MessageKind::Image { caption, view_once } => {
+                            (caption.clone(), *view_once, true, 0)
+                        }
+                        core::model::MessageKind::Video { caption, view_once, secs } => {
+                            (caption.clone(), *view_once, false, *secs)
+                        }
+                        _ => (String::new(), false, false, 0),
+                    };
+                    // The metadata row's sender: the message's own
+                    // sender, or the account itself for outgoing media
+                    // (Message::sender is None for "me" by contract).
+                    let sender_name =
+                        m.sender.clone().unwrap_or_else(|| crate::i18n::t("viewer.you"));
+                    (
+                        caption,
+                        view_once,
+                        is_photo,
+                        video_secs,
+                        sender_name,
+                        m.day.clone(),
+                        m.time.clone(),
+                        m.starred,
+                    )
+                })
+                .unwrap_or_default();
         // The conversation's media items in stream order: the
         // viewer's navigation set. No view-once item but the
         // current one is part of it: an opened one has collapsed
@@ -174,8 +175,7 @@ impl App {
         // The overflow menu's open state rides the frame's temp
         // data, like the viewer's other cross-frame state.
         let overflow_id = egui::Id::unique("viewer_overflow_open");
-        let mut overflow_open: bool =
-            root.ctx().data(|d| d.get_temp(overflow_id)).unwrap_or(false);
+        let mut overflow_open: bool = root.ctx().data(|d| d.get_temp(overflow_id)).unwrap_or(false);
         if open_now {
             if root.ctx().input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
                 nav_to = prev_id.or(nav_to);
@@ -321,10 +321,8 @@ impl App {
                 // and closing is the bar's close icon (or Escape),
                 // never a Close pill.
                 if !exiting {
-                    let bar = egui::Rect::from_min_size(
-                        rect.min,
-                        egui::Vec2::new(rect.width(), 64.0),
-                    );
+                    let bar =
+                        egui::Rect::from_min_size(rect.min, egui::Vec2::new(rect.width(), 64.0));
                     let when = if day_label.is_empty() {
                         time_label.clone()
                     } else {
@@ -440,7 +438,10 @@ impl App {
                         let rows: [(&str, u8); 2] = [(&info_label, 0), (&delete_label, 1)];
                         for (label, which) in rows {
                             let row = egui::Rect::from_min_size(
-                                egui::Pos2::new(menu_rect.left(), menu_rect.top() + f32::from(which) * 42.0),
+                                egui::Pos2::new(
+                                    menu_rect.left(),
+                                    menu_rect.top() + f32::from(which) * 42.0,
+                                ),
                                 egui::Vec2::new(menu_w, 42.0),
                             );
                             let resp = ui.interact(
@@ -810,8 +811,7 @@ impl App {
             // Transport: a play/pause disc over the frame, and a
             // seek bar with real positions under it.
             let disc = egui::Rect::from_center_size(frame_rect.center(), egui::Vec2::splat(56.0));
-            let resp = ui
-                .interact(disc, egui::Id::unique("video_toggle"), egui::Sense::click());
+            let resp = ui.interact(disc, egui::Id::unique("video_toggle"), egui::Sense::click());
             painter.circle_filled(frame_rect.center(), 28.0, rgb(t.accent));
             crate::icons::draw(
                 &painter,
@@ -848,12 +848,11 @@ impl App {
                     rgb(t.accent),
                 );
             }
-            let bar_resp = ui
-                .interact(
-                    bar.expand2(egui::Vec2::new(0.0, 6.0)),
-                    egui::Id::unique("video_seek"),
-                    egui::Sense::click_and_drag(),
-                );
+            let bar_resp = ui.interact(
+                bar.expand2(egui::Vec2::new(0.0, 6.0)),
+                egui::Id::unique("video_seek"),
+                egui::Sense::click_and_drag(),
+            );
             if !exiting && (bar_resp.clicked() || bar_resp.dragged()) {
                 if let Some(pos) = bar_resp.interact_pointer_pos() {
                     let frac = ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0);
@@ -902,8 +901,11 @@ impl App {
                         note_color,
                     );
                     // Clicking the tile retries the fetch.
-                    let resp = ui
-                        .interact(frame_rect, egui::Id::unique("video_retry"), egui::Sense::click());
+                    let resp = ui.interact(
+                        frame_rect,
+                        egui::Id::unique("video_retry"),
+                        egui::Sense::click(),
+                    );
                     if resp.clicked() && !exiting {
                         retry_clicked = true;
                     }

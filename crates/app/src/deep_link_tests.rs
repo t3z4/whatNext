@@ -185,8 +185,7 @@ fn installer_only_removes_scheme_keys_pointing_at_the_install() {
 /// nothing at all.
 #[test]
 fn inbox_write_and_drain_delivers_each_link_once() {
-    let dir =
-        std::env::temp_dir().join(format!("whatNext-inbox-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatNext-inbox-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(forward_link(&dir, "whatNext://chat/6281234567890@s.whatsapp.net"));
     assert!(forward_link(&dir, "whatNext://join/AbC123xYz9876543210qWe"));
@@ -205,8 +204,8 @@ fn inbox_write_and_drain_delivers_each_link_once() {
 /// being read, sorted, and processed in one frame.
 #[test]
 fn drain_inbox_caps_files_per_frame() {
-    let dir = std::env::temp_dir()
-        .join(format!("whatNext-inbox-budget-test-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("whatNext-inbox-budget-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     seed_inbox(&dir, 12, CHAT_LINK.as_bytes());
     let first = drain_inbox(&dir, &mut InboxBudget::full());
@@ -222,8 +221,8 @@ fn drain_inbox_caps_files_per_frame() {
 /// and the sixth waits for the next frame.
 #[test]
 fn drain_inbox_caps_bytes_per_frame() {
-    let dir = std::env::temp_dir()
-        .join(format!("whatNext-inbox-bytes-test-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("whatNext-inbox-bytes-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     seed_inbox(&dir, 6, "x".repeat(3000).as_bytes());
     let first = drain_inbox(&dir, &mut InboxBudget::full());
@@ -239,18 +238,15 @@ fn drain_inbox_caps_bytes_per_frame() {
 /// spend the frame's byte budget on junk.
 #[test]
 fn drain_inbox_drops_oversize_files_unread() {
-    let dir = std::env::temp_dir()
-        .join(format!("whatNext-inbox-oversize-test-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("whatNext-inbox-oversize-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let inbox = inbox_dir(&dir);
     std::fs::create_dir_all(&inbox).expect("inbox dir");
     std::fs::write(inbox.join("link-00.link"), "x".repeat(MAX_LINK_LEN + 1))
         .expect("write an oversize file");
-    std::fs::write(
-        inbox.join("link-01.link"),
-        "whatNext://chat/6281234567890@s.whatsapp.net",
-    )
-    .expect("write a link file");
+    std::fs::write(inbox.join("link-01.link"), "whatNext://chat/6281234567890@s.whatsapp.net")
+        .expect("write a link file");
     let drained = drain_inbox(&dir, &mut InboxBudget::full());
     assert_eq!(drained.len(), 1, "only the valid link is returned");
     assert!(drained[0].contains("chat/6281234567890"));
@@ -266,8 +262,7 @@ fn drain_inbox_drops_oversize_files_unread() {
 /// requests nothing.
 #[test]
 fn inbox_file_wakes_the_app() {
-    let dir = std::env::temp_dir()
-        .join(format!("whatNext-inbox-wake-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatNext-inbox-wake-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let ctx = egui::Context::default();
     // A fresh context carries egui's own initial repaint
@@ -365,8 +360,8 @@ fn drain_inbox_shares_one_budget_across_polls() {
 /// the rest wait for later polls.
 #[test]
 fn inbox_listing_is_capped_per_poll() {
-    let dir = std::env::temp_dir()
-        .join(format!("whatNext-inbox-list-cap-test-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("whatNext-inbox-list-cap-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     seed_inbox(&dir, 300, CHAT_LINK.as_bytes());
     let listed = collect_inbox_entries(&inbox_dir(&dir));
@@ -382,17 +377,14 @@ fn inbox_listing_is_capped_per_poll() {
 /// links, oversize junk, and files past the poll cap alike.
 #[test]
 fn discard_link_inbox_drops_everything_unread() {
-    let dir = std::env::temp_dir()
-        .join(format!("whatNext-inbox-discard-test-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("whatNext-inbox-discard-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     seed_inbox(&dir, 40, CHAT_LINK.as_bytes());
     let inbox = inbox_dir(&dir);
     std::fs::write(inbox.join("other.txt"), "not a link").expect("write a bystander");
     discard_link_inbox(&dir);
-    assert!(
-        !inbox_has_files(&dir),
-        "no link file survives the discard, past the poll cap or not"
-    );
+    assert!(!inbox_has_files(&dir), "no link file survives the discard, past the poll cap or not");
     assert!(inbox.join("other.txt").exists(), "a non-link file is left alone");
     let _ = std::fs::remove_dir_all(&dir);
 }

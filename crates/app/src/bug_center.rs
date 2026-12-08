@@ -567,7 +567,7 @@ mod tests {
     /// A fresh App whose session is cleared to demo state, so
     /// the test owns the shell from here.
     fn demo_app(ctx: &egui::Context) -> App {
-        let mut app = App::new(Args::parse(), ctx);
+        let mut app = App::new(Args::from_env(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.shell.notice = None;

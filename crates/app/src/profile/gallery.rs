@@ -581,4 +581,3 @@ fn docs_rows(ui: &mut egui::Ui, t: Tokens, rows: &[&Message], actions: &mut Gall
         ui.add_space(SP_HALF);
     }
 }
-

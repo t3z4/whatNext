@@ -16,6 +16,25 @@ pub(crate) struct DebugState {
     pub(crate) include_bodies: bool,
     /// Inspector toggle: reveal message bodies locally.
     pub(crate) reveal_bodies: bool,
+    /// Dev-agent protocol channel on (--dev-protocol).
+    pub(crate) dev_protocol: bool,
+    /// Pending --state-dump path, consumed on the first frame.
+    pub(crate) pending_state_dump: Option<std::path::PathBuf>,
+    /// Pending one-click bundle export (--diagnostic-bundle
+    /// or the protocol's export_bundle action).
+    pub(crate) pending_bundle: bool,
+    /// Last dev-protocol request id handled (dedupe).
+    pub(crate) last_dev_request: Option<String>,
+    /// Live performance overlay visible (F9 in debug mode).
+    pub(crate) overlay: bool,
+    /// Recent frame durations in ms, oldest first, capped.
+    pub(crate) frame_ms: std::collections::VecDeque<f32>,
+    /// Backend event arrival instants inside the rate window.
+    pub(crate) event_stamps: std::collections::VecDeque<std::time::Instant>,
+    /// Log viewer minimum severity rank (None = all levels).
+    pub(crate) log_max_rank: Option<u8>,
+    /// Log viewer substring filter over target + message.
+    pub(crate) log_filter: String,
 }
 
 /// Runtime animation state: in-flight runs and their edge-detection flags.
