@@ -8,6 +8,7 @@ versioning.
 
 ### Added
 
+- Gallery media and document items have a context menu with Forward, Star, Download, Show in chat and Delete
 - Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left
 
 ### Fixed
