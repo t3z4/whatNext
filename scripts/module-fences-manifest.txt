@@ -570,15 +570,11 @@ statefield SessionState typing_names
 statefield SessionState unread_live
 statefield SessionState username_lookup_in_flight
 statefield SettingsState animated_autoplay
-statefield SettingsState auto_download_photos
-statefield SettingsState auto_download_videos
 statefield SettingsState chat_doodle
 statefield SettingsState contrast
-statefield SettingsState default_chat_theme
 statefield SettingsState default_ephemeral_secs
 statefield SettingsState enter_sends
 statefield SettingsState link_previews
-statefield SettingsState media_upload_hd
 statefield SettingsState link_previews_synced
 statefield SettingsState notify_groups
 statefield SettingsState notify_messages

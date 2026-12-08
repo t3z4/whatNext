@@ -33,7 +33,7 @@ mod settings;
 mod shell;
 pub(crate) use calls::{CallDialState, CallState};
 pub(crate) use media::MediaState;
-pub(crate) use settings::{default_chat_theme_rgb, SettingsState};
+pub(crate) use settings::SettingsState;
 pub(crate) use shell::ShellState;
 
 mod args;

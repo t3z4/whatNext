@@ -212,7 +212,6 @@ impl App {
         self.settings.default_ephemeral_secs =
             v["default_ephemeral_secs"].as_u64().unwrap_or(0) as u32;
         self.settings.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
-        self.apply_media_settings_document(v);
         self.settings.link_previews = v["link_previews"].as_bool().unwrap_or(true);
         // A stored "zoom_percent" key (written while the app
         // carried its own 80-120% render zoom) is a retired
@@ -397,7 +396,7 @@ impl App {
     /// writes it. Split out so tests can verify what a state
     /// change puts on disk without touching the real data dir.
     pub(crate) fn settings_json(&self) -> serde_json::Value {
-        let mut doc = serde_json::json!({
+        serde_json::json!({
             // The format stamp, written on every save from
             // this build on: its absence is how
             // the loader knows a document predates the stamp
@@ -458,10 +457,9 @@ impl App {
             "my_name": self.panels.my_profile.name,
             "my_about": self.panels.my_profile.about,
             "my_photo_path": self.panels.my_profile.photo_path,
-        });
-        self.insert_media_settings(&mut doc);
-        doc
+        })
     }
+
     /// Polls all worker channels (staged sends,
     /// sticker previews). Called every frame from the shell.
     pub(crate) fn poll_workers(&mut self, ctx: &egui::Context) {
