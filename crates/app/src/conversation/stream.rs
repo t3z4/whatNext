@@ -2577,7 +2577,7 @@ fn iter_estimate(conversation: &[Message], first: usize, len: usize) -> f32 {
         core::model::MessageKind::Event { .. } => 220.0,
         core::model::MessageKind::Document { .. } => 92.0,
         core::model::MessageKind::Sticker => 190.0,
-        core::model::MessageKind::Location { .. } => 130.0,
+        core::model::MessageKind::Location { .. } => 196.0,
         core::model::MessageKind::Contact { .. } => 66.0,
         core::model::MessageKind::Carousel { .. } => 210.0,
         core::model::MessageKind::Order { .. } => 92.0,
