@@ -559,14 +559,8 @@ impl App {
             let view_once = single && item.kind != StagedKind::Document && item.view_once;
             let item_caption = if first_caption_used { String::new() } else { caption.clone() };
             first_caption_used = true;
-            // Media upload quality (Settings > Chats,
-            // RIF-198): HD as the default sends photos
-            // verbatim like the per-photo HD toggle;
-            // Standard keeps the native transform.
-            let standard_photo = item.kind == StagedKind::Photo
-                && !item.hd
-                && !self.settings.media_upload_hd
-                && item.mime != "image/gif";
+            let standard_photo =
+                item.kind == StagedKind::Photo && !item.hd && item.mime != "image/gif";
             jobs.push(StagedReadJob { path: item.path.clone(), standard_photo });
             pending.push_back(PendingStagedSend {
                 item,

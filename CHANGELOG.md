@@ -26,6 +26,7 @@ versioning.
 
 ### Removed
 
+- The invented chat media settings surface from PR #433 (local upload quality, auto-download toggles and default chat theme tints with unverified anatomy); Settings > Chats is back to the honest record, with those native rows omitted until their verified anatomy and backing land
 - Internal process documents (worker-box workflow, merge queue, CI parity audit) from the public repo, and stale claims in the remaining docs are corrected
 - The retired merge queue driver, its gate wrapper, and their tests; nothing referenced them after the queue was abolished
 

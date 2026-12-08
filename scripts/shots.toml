@@ -772,7 +772,7 @@ name = "settings-chats"
 group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--tab", "chats"]
-notes = "The Chats settings page: Display, Chat settings and Media cards, the media rows and Default chat theme row (RIF-198)."
+notes = "The Chats settings page: Display and Chat settings cards. The native media rows and Default chat theme row stay omitted until their verified anatomy and backing land (RIF-198)."
 
 [[scenario]]
 name = "settings-light"
