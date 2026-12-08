@@ -1,11 +1,11 @@
-//! Typeset math in Meta AI message bodies.
-//!
-//! The assistant's answers carry LaTeX: inline formulas in
-//! `$...$` (or `\(...\)`) and display formulas in `$$...$$` (or
-//! `\[...\]`), and the reference client typesets them inside
-//! the bubble. This module does the same for the Meta AI chat
-//! path: [`segment`] splits a body into text and math segments,
-//! each formula is typeset by latex-rust (a pure Rust TeX box
+//! Typeset math in Meta AI message bodies. Native rich
+//! responses carry LaTeX as a GenAI latex entity (rendered
+//! image, text fallback), so typeset math is native
+//! (RIF-124); this client flattens rich responses to text,
+//! so this module recovers it from `$...$` / `$$...$$`
+//! delimiters in the flattened body: [`segment`] splits
+//! text and math segments, each formula typeset by
+//! latex-rust (a pure Rust TeX box
 //! model over the STIX Two Math face) and rasterized once into
 //! a cached egui texture, and [`body_layout`] flows the words
 //! of the surrounding text around the formula images with
