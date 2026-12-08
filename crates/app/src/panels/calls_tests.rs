@@ -589,8 +589,9 @@ fn see_all_pill_opens_the_full_favorites_list() {
     app.session.live = None;
     app.session.live_mode = false;
     app.shell.portrait = false;
-    // The pill is offered only when favorites overflow the
-    // collapsed cap, so the roster is arranged past it.
+    // The pill is part of the section header, so it
+    // paints whenever the section renders; the roster is
+    // arranged with several favorites so the section shows.
     let mut chats = core::model::demo_chats();
     let mut marked = 0;
     for chat in &mut chats {
@@ -662,16 +663,14 @@ fn see_all_pill_opens_the_full_favorites_list() {
     );
 }
 
-/// The See all pill is the door to the favorites the
-/// collapsed section cannot show: with no more favorites
-/// than the collapsed cap, the full list would show exactly
-/// the rows already on screen, so the pill must not be
-/// offered. The sibling See all affordances follow the same
-/// rule (communities expand only when rows are hidden, the
-/// members panel only when more remain). With one favorite
-/// past the cap the pill returns.
+/// The "See all" pill is part of the Favorites section
+/// header's native anatomy (N24): it paints whenever the
+/// section renders, at the collapsed cap and below it, and
+/// is absent only when the section itself is absent (no
+/// favorites at all). The collapsed cap still caps the rows
+/// shown; the pill still opens the full list behind it.
 #[test]
-fn see_all_pill_only_offered_when_favorites_overflow_the_cap() {
+fn see_all_pill_offered_whenever_the_favorites_section_renders() {
     let ctx = eframe::egui::Context::default();
     crate::theme::install_fonts(&ctx);
     let mut app = App::new(Args::parse(), &ctx);
@@ -706,11 +705,65 @@ fn see_all_pill_only_offered_when_favorites_overflow_the_cap() {
     };
     set_favorites(&mut app, super::calls_favorites::FAVORITES_COLLAPSED);
     assert!(
-        !see_all_painted(&mut app),
-        "at the collapsed cap nothing is hidden, so no See all pill"
+        see_all_painted(&mut app),
+        "at the collapsed cap the pill still paints: it is header anatomy, not an overflow door"
     );
-    set_favorites(&mut app, super::calls_favorites::FAVORITES_COLLAPSED + 1);
-    assert!(see_all_painted(&mut app), "one past the cap the pill is offered");
+    set_favorites(&mut app, 1);
+    assert!(see_all_painted(&mut app), "one favorite still carries the pill");
+    set_favorites(&mut app, 0);
+    assert!(
+        !see_all_painted(&mut app),
+        "with no favorites the section itself is absent, so no pill"
+    );
+}
+
+/// A missed row's date rides in the subtitle line (N26),
+/// never at the title line's right: the frame paints the
+/// date as part of the subtitle text (" · 24/10/2026"),
+/// on the same line as the red Missed label, and no bare
+/// date text (the old title-right painting) appears.
+#[test]
+fn missed_row_date_sits_in_the_subtitle_line() {
+    let ctx = eframe::egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = App::new(Args::parse(), &ctx);
+    app.session.live = None;
+    app.session.live_mode = false;
+    app.shell.portrait = false;
+    app.chatlist.chats = core::model::demo_chats();
+    let log = super::demo_call_log(crate::state::now_unix() as i64);
+    let mut dates: Vec<String> =
+        log.iter().filter(|e| e.missed).map(|e| missed_date_label(e.timestamp)).collect();
+    dates.sort();
+    dates.dedup();
+    assert!(!dates.is_empty(), "the demo log carries missed entries");
+    app.calls.entries = log;
+    let shapes = drive_calls_panel(&mut app, &ctx);
+    let texts: Vec<(eframe::egui::Pos2, String)> = shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            eframe::egui::Shape::Text(text) => Some((text.pos, text.galley.job.text.clone())),
+            _ => None,
+        })
+        .collect();
+    for date in &dates {
+        // No bare date text: the old title-right painting
+        // painted the date on its own.
+        assert!(
+            !texts.iter().any(|(_, t)| t == date),
+            "no bare {date} text rides at a title line's right"
+        );
+        let subtitle = format!(" · {date}");
+        let date_pos = texts
+            .iter()
+            .find(|(_, t)| t == &subtitle)
+            .map(|(pos, _)| *pos)
+            .unwrap_or_else(|| panic!("the missed subtitle carries {date}"));
+        assert!(
+            texts.iter().any(|(pos, t)| t == "Missed" && pos.y == date_pos.y && pos.x < date_pos.x),
+            "the {date} text shares the Missed label's subtitle line"
+        );
+    }
 }
 
 /// Drives the portrait Calls panel for a few frames and
@@ -786,9 +839,8 @@ fn portrait_favorites_render_when_the_call_log_is_empty() {
         frame_carries_text(&shapes, "Favorites"),
         "the section header paints over an empty log"
     );
-    // No See all assertion here: the demo roster sits at
-    // the collapsed cap, so the pill is not offered (the
-    // overflow rule has its own test).
+    // No See all assertion here: the pill paints whenever
+    // the section renders (its own test covers the rule).
     assert!(
         frame_carries_text_prefix(&shapes, "Lake House"),
         "the favorite row paints over an empty log"
@@ -814,9 +866,8 @@ fn portrait_favorites_render_when_search_matches_no_recent_row() {
         frame_carries_text(&shapes, "Favorites"),
         "the section header paints when search matches no log row"
     );
-    // No See all assertion here: the query leaves a single
-    // favorite, under the collapsed cap, so the pill is not
-    // offered (the overflow rule has its own test).
+    // No See all assertion here: the pill paints whenever
+    // the section renders (its own test covers the rule).
 }
 
 /// The Missed filter still hides the section: it filters

@@ -11,7 +11,7 @@
 //! and rows with the contact's avatar and name, a direction
 //! glyph with the day, time and duration in the subtitle
 //! line (a missed call's subtitle is the red Missed label,
-//! with the date at the title line's right), and a call-back
+//! with the date after it), and a call-back
 //! action at the trailing edge whose glyph matches the
 //! entry's kind. A row carries no permanent info button:
 //! opening the row's chat puts the contact's info one tap away
@@ -126,10 +126,11 @@ fn relative_day(timestamp: i64) -> String {
     }
 }
 
-/// The missed row's right-aligned date, in the native
-/// panel's dd/mm/yyyy form (the S10 reference writes
-/// "24/10/2026"), computed on the same local day grid the
-/// row's other labels use.
+/// The missed row's date, in the native panel's dd/mm/yyyy
+/// form (the S10 reference writes "24/10/2026"), computed
+/// on the same local day grid the row's other labels use.
+/// It rides in the missed subtitle line, never at the
+/// title line's right (N26).
 fn missed_date_label(timestamp: i64) -> String {
     let (y, m, d) = crate::live::civil_from_days(crate::live::local_day(timestamp));
     format!("{d:02}/{m:02}/{y}")
@@ -162,8 +163,9 @@ struct CallRow<'a> {
 /// log's shape: the day and the clock time ("Yesterday,
 /// 18:47"), with the talk time appended for connected calls
 /// that recorded one. A missed row's second line is the red
-/// Missed label instead (see `draw_call_row`), so this line
-/// is only ever built for connected calls.
+/// Missed label followed by the date instead (see
+/// `draw_call_row`), so this line is only ever built for
+/// connected calls.
 fn day_time_line(entry: &CallEntry) -> String {
     let mut line =
         format!("{}, {}", relative_day(entry.timestamp), crate::live::fmt_time(entry.timestamp));
@@ -224,9 +226,8 @@ fn picker_call_actions(_live_mode: bool) -> Vec<PickerAction> {
 /// different paradigms: avatar, name (the grouped count
 /// after it), the direction glyph with the day, time and
 /// duration in the subtitle line (a missed call instead
-/// carries the red Missed label as its subtitle and its
-/// date at the title line's right), and the call-back
-/// action at the trailing edge. Returns true
+/// carries the red Missed label and its date as its subtitle),
+/// and the call-back action at the trailing edge. Returns true
 /// when the row or its call-back action was clicked; both
 /// perform the same call-back. There is deliberately no info
 /// action here: the chat the click opens carries the contact
@@ -283,20 +284,7 @@ fn draw_call_row(
             f.layout_no_wrap(count_text.clone(), count_font.clone(), rgb(t.text_secondary)).size().x
         })
     };
-    // A missed row's date sits at the title line's right,
-    // before the call-back zone; its measured width comes
-    // out of the name budget the same way the count's does.
-    let date_text = if entry.missed { missed_date_label(entry.timestamp) } else { String::new() };
-    let date_w = if date_text.is_empty() {
-        0.0
-    } else {
-        ui.ctx().fonts_mut(|f| {
-            f.layout_no_wrap(date_text.clone(), FontId::proportional(12.0), rgb(t.text_secondary))
-                .size()
-                .x
-        }) + 8.0
-    };
-    let name_budget = (rect.right() - 52.0 - count_w - date_w - text_left).max(0.0);
+    let name_budget = (rect.right() - 52.0 - count_w - text_left).max(0.0);
     let name_text = crate::widgets::ellipsize(ui, name, crate::theme::medium(15.0), name_budget);
     let name_pos = Pos2::new(text_left, rect.top() + crate::chat_list::TITLE_DY);
     let name_w = ui.ctx().fonts_mut(|f| {
@@ -318,15 +306,6 @@ fn draw_call_row(
             rgb(t.text_secondary),
         );
     }
-    if !date_text.is_empty() {
-        painter.text(
-            Pos2::new(rect.right() - 52.0, name_pos.y),
-            egui::Align2::RIGHT_CENTER,
-            date_text,
-            FontId::proportional(12.0),
-            rgb(t.text_secondary),
-        );
-    }
     // Subtitle: the direction glyph (danger for missed, the
     // accent for connected), then the day, time and duration
     // for a connected call, or the red Missed label the
@@ -342,12 +321,31 @@ fn draw_call_row(
         rgb(t.bg_panel),
     );
     if entry.missed {
+        // The missed subtitle carries the label and the
+        // date on one line (N26): the red Missed label,
+        // then the date in the secondary color, the row
+        // family's own separator between them. No date
+        // rides at the title line's right, so the right
+        // column stays the call-back action alone.
+        let missed_label = crate::i18n::t("calls.missed");
+        let missed_font = FontId::proportional(12.0);
+        let label_pos = Pos2::new(text_left + 18.0, status_y);
         painter.text(
-            Pos2::new(text_left + 18.0, status_y),
+            label_pos,
             egui::Align2::LEFT_CENTER,
-            crate::i18n::t("calls.missed"),
-            FontId::proportional(12.0),
+            missed_label.clone(),
+            missed_font.clone(),
             rgb(t.danger),
+        );
+        let label_w = ui.ctx().fonts_mut(|f| {
+            f.layout_no_wrap(missed_label, missed_font.clone(), rgb(t.danger)).size().x
+        });
+        painter.text(
+            Pos2::new(label_pos.x + label_w, status_y),
+            egui::Align2::LEFT_CENTER,
+            format!(" · {}", missed_date_label(entry.timestamp)),
+            missed_font,
+            rgb(t.text_secondary),
         );
     } else {
         painter.text(
