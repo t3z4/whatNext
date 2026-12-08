@@ -6,6 +6,10 @@ versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
+
 ### Removed
 
 - The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal; a crash report stays on disk for diagnosis and nothing about it is shown on the next start, matching native
