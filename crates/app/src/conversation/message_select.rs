@@ -49,7 +49,9 @@ fn load_selection(ctx: &egui::Context) -> Option<MessageSelection> {
 
 fn store_selection(ctx: &egui::Context, selection: Option<MessageSelection>) {
     ctx.data_mut(|d| match selection {
-        Some(selection) => d.insert_temp(selection_id(), selection),
+        Some(selection) => {
+            d.insert_temp(selection_id(), selection);
+        }
         None => d.remove::<MessageSelection>(selection_id()),
     });
 }
