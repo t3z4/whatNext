@@ -251,8 +251,7 @@ impl App {
                                 .map(|e| e.aspect)
                                 .unwrap_or_default();
                             for (label, aspect) in aspects {
-                                if crate::widgets::chip(ui, &label, current == aspect, t)
-                                    .clicked()
+                                if crate::widgets::chip(ui, &label, current == aspect, t).clicked()
                                 {
                                     if let Some(editor) = &mut self.conversation.photo_editor {
                                         editor.aspect = aspect;
@@ -482,7 +481,6 @@ impl App {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{clamped_crop, editor_preview_size, reframed_crop};
@@ -523,5 +521,4 @@ mod tests {
         let crop = clamped_crop([0.5, 0.5, 0.51, 0.9]);
         assert!(crop[2] - crop[0] >= 0.05 - 1e-6, "{crop:?}");
     }
-
 }

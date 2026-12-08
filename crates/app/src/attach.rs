@@ -5,10 +5,7 @@
 //! recorder wiring live here, since both are composer attachments.
 
 use super::*;
-use crate::theme::{rgb, SP_2_5};
 use core::model::{Message, MessageKind};
-use core::theme::Tokens;
-use eframe::egui::{Align, CornerRadius, Layout, Pos2, Sense, Stroke, Vec2};
 use state::{now_unix, CameraCapture, Notice, StagedKind, StagedMedia, StagedSendState};
 use std::io::Read as _;
 
@@ -1068,8 +1065,8 @@ fn clamp_u8(v: f32) -> u8 {
 mod tests {
     use super::{
         discard_pasted_temp_in, ext_png_jpeg, pasted_image_path_in, post_camera_frame,
-        post_camera_result, read_staged_file, run_staged_reads,
-        staged_from_path, staged_photo_editable, staged_send_summary, staged_size_problem,
+        post_camera_result, read_staged_file, run_staged_reads, staged_from_path,
+        staged_photo_editable, staged_send_summary, staged_size_problem,
         sweep_stale_pasted_images_in, yuyv_to_rgba, StagedReadJob, MAX_SEND_BYTES,
     };
     /// Writes a small temp file for the read tests and returns

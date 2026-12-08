@@ -53,6 +53,7 @@ file crates/store/src/messages.rs 1593
 
 # Files allowed to contain `impl App` (frozen set).
 implapp crates/app/src/attach.rs
+implapp crates/app/src/attach/editor.rs
 implapp crates/app/src/business.rs
 implapp crates/app/src/call_ui.rs
 implapp crates/app/src/chatlist/filters.rs
