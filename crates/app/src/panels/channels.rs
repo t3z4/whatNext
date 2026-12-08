@@ -202,7 +202,7 @@ impl App {
             self.draw_channel_find_page(root);
             return;
         }
-        let live = self.session.live_mode;
+        let _live = self.session.live_mode;
         let panel = self
             .list_panel(root)
             .frame(

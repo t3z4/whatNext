@@ -34,7 +34,7 @@
 
 use crate::state::upsert_status;
 use crate::state::{App, Notice, PhotoFetchState, StagedStatusMedia, StatusEntry, StatusViewer};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_4};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3};
 use crate::tokens;
 use eframe::egui::{self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
@@ -291,10 +291,10 @@ pub(crate) fn status_audience_row(
     if selected {
         painter.circle_filled(radio_center, 4.5, rgb(t.accent));
     }
-    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-        if matches!(action, AudienceRowAction::None) {
-            action = AudienceRowAction::Select;
-        }
+    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+        && matches!(action, AudienceRowAction::None)
+    {
+        action = AudienceRowAction::Select;
     }
     action
 }
@@ -304,17 +304,19 @@ pub(crate) fn status_audience_row(
 /// audience with its value, label key, glyph, check badge,
 /// glyph tint and subline. The excluded count and the
 /// share-with audience label come from the caller's live state.
-pub(crate) fn status_audience_rows(
-    excluded: usize,
-    audience_label: String,
-) -> Vec<(
+pub(crate) type StatusAudienceRow = (
     &'static str,
     &'static str,
     crate::icons::Icon,
     bool,
     Option<egui::Color32>,
     Option<String>,
-)> {
+);
+
+pub(crate) fn status_audience_rows(
+    excluded: usize,
+    audience_label: String,
+) -> Vec<StatusAudienceRow> {
     vec![
         ("contacts", "privacy.status_contacts", crate::icons::Icon::Person, false, None, None),
         (
@@ -975,7 +977,7 @@ impl App {
         let dark_cover = match self.my_status_cover_cached() {
             Some(tex) => {
                 paint_cover_image(ui, &tex, rect);
-                paint_card_scrim(&ui.painter(), rect);
+                paint_card_scrim(ui.painter(), rect);
                 true
             }
             None => {
@@ -1087,7 +1089,7 @@ impl App {
         if let Some(tex) = self.status_cover_texture(ui, entry) {
             let painter = ui.painter();
             paint_cover_image(ui, &tex, rect);
-            paint_card_scrim(&painter, rect);
+            paint_card_scrim(painter, rect);
             return true;
         }
         if status.kind == backend::LiveMessageKind::Text {

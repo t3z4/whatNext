@@ -428,7 +428,7 @@ pub(crate) fn chat_row(
     let row =
         crate::widgets::list_row(ui, t, ("chat_row", chat.id), row_h, selected, Sense::click());
     let rect = row.rect;
-    let response = &row.response;
+    let _response = &row.response;
     let painter = ui.painter();
     let center = row.avatar_center();
     // The avatar is static on hover, like native (RIF-180 /

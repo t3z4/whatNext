@@ -547,6 +547,7 @@ impl App {
     /// toggle's shape: optimistic apply, a pending snapshot a
     /// KeepFailed restores, and the flag write-through that
     /// persists the state. Demo mode mirrors locally.
+    #[cfg(test)]
     pub(crate) fn toggle_keep_message(&mut self, msg_id: u64) {
         let Some(pos) = self.conversation.conversation.iter().position(|m| m.id == msg_id) else {
             return;

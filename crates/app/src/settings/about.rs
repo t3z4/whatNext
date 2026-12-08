@@ -108,7 +108,7 @@ impl App {
             // the label like the privacy rows do.
             let title_w = ui.fonts_mut(|f| {
                 f.layout_no_wrap(
-                    crate::i18n::t("about_page.version_check").into(),
+                    crate::i18n::t("about_page.version_check"),
                     egui::FontId::proportional(15.0),
                     egui::Color32::WHITE,
                 )

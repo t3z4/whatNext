@@ -1349,6 +1349,7 @@ fn forward_send_button(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
 /// accent check disc on a picked row and nothing at all on
 /// an unpicked one. Returns true when clicked (a click
 /// toggles the pick; nothing forwards here).
+#[allow(clippy::too_many_arguments)]
 fn forward_target_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,

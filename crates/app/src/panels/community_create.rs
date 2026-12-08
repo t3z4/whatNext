@@ -18,7 +18,7 @@ use crate::state::{App, Notice};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_6};
 use core::model::{Chat, ChatKind, Community};
 use core::theme::Tokens;
-use eframe::egui::{self, Pos2, RichText, Sense, Vec2};
+use eframe::egui::{self, RichText, Sense, Vec2};
 
 /// Registers a community created this session: the community
 /// joins the session list (so the overview shows it and its

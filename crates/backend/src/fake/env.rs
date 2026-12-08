@@ -153,6 +153,31 @@ pub(super) fn env_failures() -> Vec<&'static str> {
         .collect()
 }
 
+/// The demo's scripted account restriction, from
+/// `WHATNEXT_FAKE_RESTRICTION`: "timelock" reports an active
+/// reachout timelock and "cap" a used-up new-chat cap, both
+/// ending three days out. Anything else (including unset) is
+/// an unrestricted account, so standard captures are unchanged.
+pub(super) fn env_restriction() -> Option<crate::AccountRestriction> {
+    let ends_at = Some(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64)
+            + 3 * 24 * 60 * 60,
+    );
+    match std::env::var("WHATNEXT_FAKE_RESTRICTION").as_deref() {
+        Ok("timelock") => Some(crate::AccountRestriction {
+            kind: crate::AccountRestrictionKind::ReachoutTimelock,
+            ends_at,
+        }),
+        Ok("cap") => Some(crate::AccountRestriction {
+            kind: crate::AccountRestrictionKind::NewChatCap,
+            ends_at,
+        }),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     /// The lock serializing the test that flips the
@@ -180,30 +205,5 @@ mod tests {
         assert!(super::super::FakeBackend::demo().passkey_required);
         std::env::remove_var("WHATNEXT_FAKE_PASSKEY");
         assert!(!super::super::FakeBackend::demo().passkey_required);
-    }
-}
-
-/// The demo's scripted account restriction, from
-/// `WHATNEXT_FAKE_RESTRICTION`: "timelock" reports an active
-/// reachout timelock and "cap" a used-up new-chat cap, both
-/// ending three days out. Anything else (including unset) is
-/// an unrestricted account, so standard captures are unchanged.
-pub(super) fn env_restriction() -> Option<crate::AccountRestriction> {
-    let ends_at = Some(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64)
-            + 3 * 24 * 60 * 60,
-    );
-    match std::env::var("WHATNEXT_FAKE_RESTRICTION").as_deref() {
-        Ok("timelock") => Some(crate::AccountRestriction {
-            kind: crate::AccountRestrictionKind::ReachoutTimelock,
-            ends_at,
-        }),
-        Ok("cap") => Some(crate::AccountRestriction {
-            kind: crate::AccountRestrictionKind::NewChatCap,
-            ends_at,
-        }),
-        _ => None,
     }
 }

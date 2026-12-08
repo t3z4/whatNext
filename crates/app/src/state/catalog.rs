@@ -1,7 +1,5 @@
 //! Catalog, product image and order dialog state.
 
-use super::*;
-
 /// The lists create page's draft (the filter dropdown's
 /// new-list door, native WA Lists anatomy): a name and the
 /// chats picked for the Includes section, applied to the

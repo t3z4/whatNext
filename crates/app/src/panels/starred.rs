@@ -920,8 +920,8 @@ mod tests {
         }
         let row = painted_rect(&out, "Sarah Miller").expect("Sarah's starred row paints");
         press(&mut app, &ctx, &mut frame, row.center(), egui::PointerButton::Secondary);
-        let mut out = run_panel(&mut app, &ctx, &mut frame, Vec::new());
-        out = run_panel(&mut app, &ctx, &mut frame, Vec::new());
+        let _ = run_panel(&mut app, &ctx, &mut frame, Vec::new());
+        let out = run_panel(&mut app, &ctx, &mut frame, Vec::new());
         let unstar = painted_rect(&out, "Unstar").expect("the row menu offers Unstar");
         press(&mut app, &ctx, &mut frame, unstar.center(), egui::PointerButton::Primary);
         run_panel(&mut app, &ctx, &mut frame, Vec::new());

@@ -320,6 +320,7 @@ impl UpdateProgress {
 
     /// The current progress as a fraction, per
     /// [`progress_fraction`].
+    #[cfg(test)]
     pub(crate) fn fraction(&self) -> Option<f32> {
         let (received, total) = self.snapshot();
         progress_fraction(received, total)

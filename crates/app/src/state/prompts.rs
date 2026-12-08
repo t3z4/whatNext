@@ -292,6 +292,7 @@ pub(crate) enum UiConfirm {
     /// group is named in the modal. Confirming sends the
     /// report; the outcome arrives as MessageReportedToAdmins
     /// or ReportToAdminsFailed.
+    #[allow(dead_code)]
     ReportToAdmins { chat_id: u64, msg_id: u64, name: String },
     /// Delete a local sticker pack (design standard
     /// section 24): the pack's folder is removed from disk,

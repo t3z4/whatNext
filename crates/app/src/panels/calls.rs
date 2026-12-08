@@ -50,6 +50,7 @@ mod calls_link_send;
 use calls_favorites::{
     draw_favorites_section, favorite_chats, favorites_all_open, set_favorites_all_open,
 };
+#[cfg(test)]
 use calls_link_join::link_creator_name;
 
 /// The demo call history, seeded from the demo contacts and

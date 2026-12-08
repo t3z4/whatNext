@@ -378,7 +378,7 @@ impl App {
     fn header_menu_chat_rows(
         &self,
         ui: &mut egui::Ui,
-        t: Tokens,
+        _t: Tokens,
         chat: &core::model::Chat,
         row: &mut dyn FnMut(&mut egui::Ui, crate::icons::Icon, &str, &'static str),
     ) {
@@ -593,7 +593,7 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_chat))).show(
             root,
             |ui| {
-                let panel_rect = ui.available_rect_before_wrap();
+                let _panel_rect = ui.available_rect_before_wrap();
                 // The header bar is flat and solid: the panel
                 // color with a 1 px hairline along its bottom,
                 // no glass tint and no top highlight. It is the

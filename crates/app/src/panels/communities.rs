@@ -34,7 +34,7 @@
 //! `App::join_community_group`.
 
 use crate::state::{App, Notice};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_SECTION};
+use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_SECTION};
 use crate::tokens;
 use crate::widgets::icon_button;
 use core::model::{

@@ -118,11 +118,11 @@ fn receipt_state_row(
     });
 }
 
-/// The message-info receipt sections (Read by / Played by /
-/// Delivered to, then the message-level status rows) for the
-/// centred message-info popup. Returns whether anything was
-/// painted, so the caller knows whether the delivery fallback
-/// is still owed.
+// The message-info receipt sections (Read by / Played by /
+// Delivered to, then the message-level status rows) for the
+// centred message-info popup. Returns whether anything was
+// painted, so the caller knows whether the delivery fallback
+// is still owed.
 
 /// The message-info popup header: the title row with its
 /// close button, then the message itself as a mini bubble,

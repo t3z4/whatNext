@@ -1,7 +1,5 @@
 //! Store key decisions and stranded data recovery: classifying a key load outcome and moving stranded databases aside. Split out of `live/mod.rs` under the module fences successor-swap pattern (see MODULES.md).
 
-use super::*;
-
 /// What a live start may do about its database key.
 pub(crate) enum KeyDecision {
     /// Start under this key.

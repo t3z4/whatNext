@@ -688,6 +688,7 @@ impl App {
     /// the picker shell so each half stays inside the
     /// module fence's function limit. Returns the picked
     /// day's ordinal, if a day was clicked.
+    #[allow(clippy::too_many_arguments)]
     fn draw_search_calendar_grid(
         &self,
         ui: &mut egui::Ui,

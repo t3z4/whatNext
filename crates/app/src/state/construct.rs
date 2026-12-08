@@ -344,6 +344,7 @@ impl App {
     /// app state to compute a value; after a caught panic no value
     /// crosses the boundary, so no inconsistent state is observed
     /// afterwards.
+    #[cfg(test)]
     pub(crate) fn guard_feature<T>(
         &mut self,
         feature_id: &str,

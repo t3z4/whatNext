@@ -5,7 +5,6 @@
 //! is the reaction tests' live app.
 
 use super::reaction_tests::live_app;
-use super::*;
 use crate::live::jid_id;
 
 const DM_JID: &str = "6281234567890@s.whatsapp.net";

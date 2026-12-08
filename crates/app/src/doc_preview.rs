@@ -179,8 +179,7 @@ impl App {
             egui::pos2(panel.left(), panel.top() + 64.0),
             egui::pos2(panel.right(), panel.bottom() - 168.0),
         );
-        if kind != StagedKind::Document && thumb.is_some() {
-            let (tex_id, tex_size) = thumb.unwrap();
+        if let (true, Some((tex_id, tex_size))) = (kind != StagedKind::Document, thumb) {
             let scale = (420.0 / tex_size.x).min(300.0 / tex_size.y).min(1.5);
             let rect = egui::Rect::from_center_size(stage.center(), tex_size * scale);
             ui.painter().image(
@@ -253,12 +252,11 @@ impl App {
         let mut select: Option<usize> = None;
         let mut remove: Option<usize> = None;
         let mut add_more = false;
-        for i in 0..len {
+        for (i, staged_item) in self.conversation.composer.staged.iter().enumerate() {
             let rect = egui::Rect::from_min_size(egui::pos2(x, y), Vec2::splat(tile));
             let resp = ui
                 .interact(rect, egui::Id::unique(("doc_preview_tile", i)), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
-            let staged_item = &self.conversation.composer.staged[i];
             if let Some(tex) = &staged_item.thumb {
                 ui.painter().image(
                     tex.id(),

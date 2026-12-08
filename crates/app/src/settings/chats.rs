@@ -29,8 +29,8 @@
 //! its back header, the explainer and the rows only.
 //! The explainer names the switch's real home: Settings
 //! > Chats on the phone. On this client the setting has
-//! no switch; the persisted key and the behavior it
-//! drives are unchanged.
+//! > no switch; the persisted key and the behavior it
+//! > drives are unchanged.
 //!
 //! UNVERIFIED / deferred: the native panel also carries
 //! three media rows, "Media upload quality",

@@ -85,6 +85,7 @@ pub mod status {
     /// Close-friends heart glyph: the WDS purple (#C15ADD).
     pub const CLOSE_FRIENDS_PURPLE: Color32 = Color32::from_rgb(0xC1, 0x5A, 0xDD);
     /// Privacy pill radius (14 pt; the pill is 28 pt tall).
+    #[allow(dead_code)]
     pub const PRIVACY_PILL_RADIUS: u8 = 14;
     /// Card scrim alpha (black at 110 over a photo cover).
     pub const SCRIM_ALPHA: u8 = 110;
@@ -104,6 +105,7 @@ pub mod status {
     /// Share-oval label size (12.5 pt, shipped; off-ladder).
     pub const SHARE_OVAL_LABEL_SIZE: f32 = 12.5;
     /// Composer sheet title (15 pt, shipped; off-ladder).
+    #[allow(dead_code)]
     pub const COMPOSER_TITLE_SIZE: f32 = 15.0;
     /// Viewers sheet fill (26,26,26).
     pub const VIEWERS_SHEET_FILL: Color32 = Color32::from_rgb(26, 26, 26);
@@ -233,6 +235,7 @@ pub mod chatlist {
     /// Row titles (17 pt, shipped; off-ladder).
     pub const TITLE_SIZE: f32 = 17.0;
     /// Lock-gate heading (19 pt, shipped; off-ladder).
+    #[allow(dead_code)]
     pub const HEADING_SIZE: f32 = 19.0;
     /// List row titles in pickers (15 pt, shipped; off-ladder).
     pub const ROW_SIZE: f32 = 15.0;

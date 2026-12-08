@@ -1,7 +1,5 @@
 //! JID and identifier helpers: numeric IDs, raw and masked identifier detection, phone formatting checks and human readable errors. Split out of `live/mod.rs` under the module fences successor-swap pattern (see MODULES.md).
 
-use super::*;
-
 /// The assistant's legacy phone-number address: a Meta AI
 /// conversation created before the bot JID migration lives
 /// under it, and native clients treat the number and the bot

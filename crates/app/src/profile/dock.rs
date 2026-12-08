@@ -187,7 +187,6 @@ fn paint_title_group(
     if chat.verified {
         x += gap;
         verified_badge(painter, egui::pos2(x + 9.0, cy), 8.0, t);
-        x += 18.0;
     }
 }
 
@@ -387,6 +386,7 @@ pub(super) fn dock_row(
 /// geometry as [`dock_row`], with a right-aligned value and a
 /// chevron at the edge, and the shared row's hover and press
 /// fills. Returns the row's response.
+#[allow(dead_code)]
 pub(super) fn dock_stat_row(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -637,6 +637,7 @@ pub(crate) fn verify_body(
 /// caller from the loaded conversation. Each row opens the
 /// gallery on its section (section 25): the counts were always
 /// the gallery's index, and now they lead where they promise.
+#[allow(dead_code)]
 pub(super) fn profile_counts_section(
     ui: &mut egui::Ui,
     t: Tokens,
