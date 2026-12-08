@@ -387,25 +387,9 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
             });
             ui.add_space(SP_2);
             if entries.is_empty() {
-                // The composed native anatomy every other list
-                // panel uses: glyph disc, title, caption, and
-                // the action centered under it. The bare
-                // top-left label this replaces read as stray
-                // text, not an empty state.
-                ui.add_space((ui.available_height() * 0.22).max(0.0));
-                crate::widgets::empty_state_composed(
-                    ui,
-                    t,
-                    crate::icons::Icon::BugReport,
-                    &crate::i18n::t("bug_center.empty"),
-                    &crate::i18n::t("bug_center.empty_caption"),
-                );
-                ui.vertical_centered(|ui| {
-                    ui.add_space(SP_2);
-                    if ui.link(crate::i18n::t("bug_center.report_bug")).clicked() {
-                        report_bug = true;
-                    }
-                });
+                if bug_center_empty(ui, t) {
+                    report_bug = true;
+                }
                 return;
             }
             bug_entry_list(app, ui, &entries, &mut copy_idx, &mut report_idx, &mut dismiss_idx, t);
@@ -437,6 +421,30 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
         let url = core::crash::bug_issue_url();
         crate::crash_ui::open_or_copy(app, root, &url);
     }
+}
+
+/// The empty center: the composed native anatomy every other
+/// list panel uses (glyph disc, title, caption, and the Report
+/// a bug action centered under it). The bare top-left label
+/// this replaces read as stray text, not an empty state.
+/// Returns whether the action was clicked.
+fn bug_center_empty(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
+    ui.add_space((ui.available_height() * 0.22).max(0.0));
+    crate::widgets::empty_state_composed(
+        ui,
+        t,
+        crate::icons::Icon::BugReport,
+        &crate::i18n::t("bug_center.empty"),
+        &crate::i18n::t("bug_center.empty_caption"),
+    );
+    let mut clicked = false;
+    ui.vertical_centered(|ui| {
+        ui.add_space(SP_2);
+        if ui.link(crate::i18n::t("bug_center.report_bug")).clicked() {
+            clicked = true;
+        }
+    });
+    clicked
 }
 
 /// The entry list itself, split out of the panel paint so the
@@ -699,9 +707,8 @@ mod tests {
         );
         // Title and action share one center line, well right of
         // the panel inset a top-left label would hug.
-        let center = |want: &str| {
-            painted.iter().find(|(text, _)| text == want).map(|(_, x)| *x).unwrap()
-        };
+        let center =
+            |want: &str| painted.iter().find(|(text, _)| text == want).map(|(_, x)| *x).unwrap();
         assert!((center("No errors yet") - center("Report a bug")).abs() < 2.0, "{painted:?}");
         assert!(center("No errors yet") > 100.0, "centered, not top-left: {painted:?}");
     }
