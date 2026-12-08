@@ -400,6 +400,8 @@ pub(crate) fn initial_groups() -> GroupsState {
         create_name: String::new(),
         create_participants: Vec::new(),
         create_search: String::new(),
+        create_picture: None,
+        pending_create_picture: None,
     }
 }
 

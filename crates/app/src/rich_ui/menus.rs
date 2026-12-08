@@ -1788,11 +1788,7 @@ impl App {
                                 crate::i18n::t("chats.select_country")
                             }
                         };
-                        ui.label(
-                            RichText::new(title)
-                                .font(crate::theme::medium(15.0))
-                                .color(rgb(t.text_primary)),
-                        );
+                        crate::widgets::panel_title(ui, t, &title);
                         if step == crate::state::NewChatStep::Picker {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -3806,6 +3802,25 @@ mod tests {
         let painted = run_new_chat(&mut app, &ctx, 0.10);
         assert!(frame_has_text(&painted, "@t3z4 (You)"), "the self row shows the @username form");
         assert!(frame_has_text(&painted, "Message yourself"), "the self row's subtitle paints");
+    }
+
+    /// The panel header title wears the large panel-title
+    /// step (22 pt semibold, the other panels' header),
+    /// not the 15 pt medium row step.
+    #[test]
+    fn new_chat_title_wears_the_panel_title_step() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        app.panels.new_chat.open = true;
+        let _ = run_new_chat(&mut app, &ctx, 0.0);
+        let painted = run_new_chat(&mut app, &ctx, 0.05);
+        let size = painted.shapes.iter().find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == "New chat" => {
+                shape.galley.job.sections.first().map(|section| section.format.font_id.size)
+            }
+            _ => None,
+        });
+        assert_eq!(size, Some(22.0), "the header title is the panel-title step");
     }
 
     /// The regression this flow fix exists for: with NO

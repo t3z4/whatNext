@@ -895,13 +895,8 @@ impl crate::state::App {
     }
 
     pub(crate) fn apply_chat_upsert(&mut self, live: &LiveChat) {
-        if self.panels.groups.create_pending && live.kind == LiveChatKind::Group {
-            // The answering upsert for the in-flight CreateGroup
-            // (P2-31): the group exists now, so the Busy banner
-            // becomes the Info outcome.
-            self.panels.groups.create_pending = false;
-            self.shell.notice = Some(Notice::info(crate::i18n::t("notice.group_created")));
-        }
+        let group_create_claimed =
+            crate::rich_ui::group_create::claim_group_create(self, live.kind);
         if live.jid == "status@broadcast" {
             // The status broadcast address is not a chat (see
             // apply_message_upsert's guard): no source may
@@ -1191,6 +1186,9 @@ impl crate::state::App {
             }
         }
         self.sort_live_chats();
+        if group_create_claimed {
+            crate::rich_ui::group_create::settle_group_create_picture(self, id);
+        }
         // A session that started on an empty archive has no
         // selection: the session-start pick found no chat and
         // left the sentinel, and every conversation sync keys
