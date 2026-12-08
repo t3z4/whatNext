@@ -382,7 +382,7 @@ pub(crate) fn badge_line_dy(has_parent: bool) -> f32 {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn chat_row(
+pub(crate) fn chat_row_impl(
     ui: &mut egui::Ui,
     chat: &Chat,
     title: &str,
@@ -395,7 +395,9 @@ pub(crate) fn chat_row(
     tags: &[crate::labels::ChatTag],
     parent_line: bool,
     community_avatar: Option<(u8, Option<egui::TextureId>)>,
-) -> egui::Response {
+    menu_chevron: bool,
+    force_hover: bool,
+) -> ChatRowOutcome {
     // The community parent line: a group that belongs to a
     // community carries the community's name as a line above
     // its own name and the composite community avatar (the
@@ -765,9 +767,37 @@ pub(crate) fn chat_row(
             rgb(t.bg_panel),
         );
     }
+    // The hover menu chevron: WhatsApp Web and the desktop
+    // app show a small down arrow at the right end of the
+    // hovered chat row, the visible door to the same menu a
+    // right-click opens. It overlays the snippet line's
+    // right end on the row's own surface, so the pin and
+    // badges under it rest covered while hovered, as in the
+    // reference. Only the hovered row paints it.
+    let mut menu_anchor = None;
+    if menu_chevron && (force_hover || row.response.hovered()) {
+        let chevron_rect = hover_menu_rect(rect, snippet_dy);
+        let chevron = ui.interact(
+            chevron_rect,
+            egui::Id::unique(("chat_row_menu_chevron", chat.id)),
+            Sense::click(),
+        );
+        painter.rect_filled(chevron_rect, egui::CornerRadius::same(8), row.surface);
+        crate::icons::draw(
+            painter,
+            crate::icons::Icon::ChevronDown,
+            chevron_rect.center(),
+            crate::icons::SIZE_MENU,
+            rgb(t.text_secondary),
+            row.surface,
+        );
+        if chevron.clicked() {
+            menu_anchor = Some(chevron_rect.left_bottom());
+        }
+    }
     // The row keeps the default arrow cursor, like native
     // (RIF-180): no pointing hand on list rows.
-    row.response
+    ChatRowOutcome { response: row.response, menu_anchor }
 }
 
 #[cfg(test)]

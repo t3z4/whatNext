@@ -17,7 +17,7 @@ pub(crate) use session::{InteractiveAnswer, ReceiptEntry, SessionState};
 mod chatlist;
 mod conversation;
 mod panels;
-pub(crate) use chatlist::{ChatListState, RowMenuState};
+pub(crate) use chatlist::{ChatListState, RowMenuQa, RowMenuState};
 pub(crate) use conversation::ConversationState;
 pub(crate) use panels::PanelState;
 pub(crate) use panels::PendingCommunityCreate;
