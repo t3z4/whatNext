@@ -278,7 +278,14 @@ mod tests {
         for _ in 0..10 {
             backend::set_data_dir_override(Some(temp_home.clone()));
             std::fs::create_dir_all(&autostart_dir).expect("autostart dir");
-            std::fs::write(&entry, "stale entry").expect("seed a stale entry");
+            // Seed the exact entry the flip would write, so the
+            // flip itself is a compare-first no-op in the
+            // read-only directory and only the rollback removal
+            // needs the directory write that fails.
+            let seeded = crate::autostart::linux_autostart_entry(
+                &std::env::current_exe().expect("current exe"),
+            );
+            std::fs::write(&entry, seeded).expect("seed the current entry");
             std::fs::set_permissions(&autostart_dir, std::fs::Permissions::from_mode(0o555))
                 .expect("make the autostart dir read-only");
             app.services.autostart = false;
