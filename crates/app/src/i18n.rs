@@ -122,11 +122,12 @@ static ACTIVE: RwLock<Option<Locale>> = RwLock::new(None);
 /// saves instead of being scrubbed.
 pub(crate) fn set_language_override(locale: Option<Locale>) {
     *write_lock(&LANGUAGE_OVERRIDE) = locale;
-    // A load happens before activation in production, but a
-    // late override still re-resolves an active session.
-    if read_lock(&ACTIVE).is_some() {
-        *write_lock(&ACTIVE) = Some(resolve(locale, Locale::system()));
-    }
+    // No late re-resolve: production loads the stored choice
+    // before `activate`, and the active locale is fixed for
+    // the session (see `activate`). Re-resolving here let a
+    // settings reload flip every string mid-session, and in
+    // tests it leaked one test's stored "id" document into
+    // every parallel test asserting English copy.
 }
 
 /// The stored manual choice, if any.

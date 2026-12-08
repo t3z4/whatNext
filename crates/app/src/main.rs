@@ -110,6 +110,7 @@ mod demo_avatars {
         }
     }
 }
+#[cfg(any(target_os = "linux", test))]
 mod desktop_install;
 mod doc_preview;
 mod doodle;

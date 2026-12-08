@@ -38,7 +38,11 @@
 //! security keys are not enabled even on Linux: the library's
 //! NFC support needs a PC/SC or libnfc system stack this app
 //! does not ship; USB, BLE and phone transports cover the
-//! authenticators WhatsApp passkeys live on.
+//! authenticators WhatsApp passkeys live on. Off Linux the
+//! ceremony types below are still the UI seam the connect
+//! panel matches on, but nothing constructs them, so they
+//! carry a cfg_attr dead_code allow there instead of
+//! reddening the Windows and macOS clippy legs.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -51,6 +55,7 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 /// The relying party WhatsApp passkeys are registered to, used
 /// when the server's options omit `rpId` (the WebAuthn default
 /// is the origin's domain, and the origin here is WhatsApp's).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const DEFAULT_RP_ID: &str = "web.whatsapp.com";
 
 /// Which authenticator transport the user picked for one
@@ -168,6 +173,7 @@ impl PasskeyRequest {
     /// The relying-party id the ceremony signs for: the
     /// server's, or WhatsApp's when the server left the WebAuthn
     /// default in place.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) fn effective_rp_id(&self) -> &str {
         self.rp_id.as_deref().unwrap_or(DEFAULT_RP_ID)
     }
@@ -176,6 +182,7 @@ impl PasskeyRequest {
     /// issued both the challenge and the rpId inside its own
     /// pairing flow, so the origin is derived from that rpId,
     /// never from caller or user input.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) fn origin(&self) -> String {
         format!("https://{}", self.effective_rp_id())
     }
@@ -196,6 +203,7 @@ fn decode_b64url(text: &str) -> Result<Vec<u8>, base64::DecodeError> {
 
 /// Encodes base64url without padding: the wire encoding of
 /// every binary field in the assertion JSON.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn encode_b64url(bytes: &[u8]) -> String {
     use base64::Engine as _;
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
@@ -210,6 +218,7 @@ fn encode_b64url(bytes: &[u8]) -> String {
 /// JSON map, so the field order is the library's by
 /// construction; every interpolated value is base64url or a
 /// fixed literal, so no escaping question arises.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn assemble_assertion_json(
     credential_id: &[u8],
     client_data_json: &[u8],
@@ -245,6 +254,7 @@ pub(crate) struct ProducedAssertion {
 /// carries the honest, user-facing wording the gate settles
 /// with; the connect panel never has to invent a reason.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) enum PasskeyFailure {
     /// The user cancelled (at the PIN prompt, or the
     /// authenticator reported the cancellation).
@@ -294,6 +304,7 @@ impl PasskeyFailure {
 
 /// Why the authenticator is asking for a PIN.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) enum PinReason {
     /// The relying party (WhatsApp) required a PIN.
     RelyingPartyRequest,
@@ -328,6 +339,7 @@ pub(crate) struct PinPrompt {
 
 /// Progress the ceremony reports while it runs.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) enum CeremonyEvent {
     /// Looking for an authenticator on the chosen transport.
     Searching,
@@ -354,6 +366,7 @@ pub(crate) enum CeremonyEvent {
 /// The UI side of a ceremony, as the engine sees it. The
 /// production implementation bridges to the connect panel over
 /// channels; tests script it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) trait CeremonyUi: Send + Sync {
     /// Reports a progress event. Never blocks.
     fn event(&self, event: CeremonyEvent);
@@ -438,6 +451,7 @@ pub(crate) enum PasskeyStage {
 
 /// One message from a running ceremony to the session that
 /// owns it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) enum CeremonyMessage {
     /// A progress event.
     Event(CeremonyEvent),
@@ -535,6 +549,7 @@ impl CeremonySlot {
 /// they are drained promptly. PIN answers block the calling
 /// (ceremony) thread until the panel answers or the wait
 /// budget runs out.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) struct ChannelUi {
     tx: std::sync::mpsc::Sender<CeremonyMessage>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -554,6 +569,7 @@ impl ChannelUi {
     }
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 impl CeremonyUi for ChannelUi {
     fn event(&self, event: CeremonyEvent) {
         let _ = self.tx.send(CeremonyMessage::Event(event));

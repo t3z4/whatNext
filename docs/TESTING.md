@@ -68,6 +68,14 @@ the local wall time and convert it), call action disc counts
 that ignore the Windows row having no video disc (no camera
 capture there), and path comparisons through the display form
 (the separator is a backslash on Windows; compare paths).
+The same venue blindness hides in clippy: code only the
+Linux engine constructs (the passkey ceremony types, the
+desktop installer) is dead code on Windows and macOS, so it
+is cfg-gated or carries a cfg_attr allow there. And process
+globals are venue too: the stored-language test once flipped
+the active locale for every parallel test asserting English
+copy, because recording the override re-resolved the active
+locale; the active locale is fixed at activation now.
 
 ## Classification
 
