@@ -537,8 +537,14 @@ impl Tokens {
     /// action buttons and the selected list row top the ladder
     /// at #2E2F2F, pinned as their own token (`bg_search`).
     /// The accent is the native bright green (#21C063), the
-    /// outgoing bubble its deep green (#144D37), and the unread
-    /// badge wears the accent with the on-color the shared rule
+    /// outgoing bubble its deep green (#144D37), and the
+    /// incoming bubble #242626: that fill is the served WDS
+    /// dark block's `--WDS-systems-bubble-surface-incoming`
+    /// value (the same block whose accent, tray, composer
+    /// and outgoing-bubble values match the measured native
+    /// rungs above), so it no longer rests on the pill-rung
+    /// rationale alone. The unread badge wears the accent
+    /// with the on-color the shared rule
     /// computes for it. Text is neutral: the native surfaces
     /// carry almost no hue, so the ink ramp is grey, not the
     /// blue-green tint of the retired generated ladder.
@@ -1085,6 +1091,10 @@ mod tests {
         assert_eq!(t.bg_panel_alt, Rgb(0x24, 0x26, 0x26));
         assert_eq!(t.accent, Rgb(0x21, 0xC0, 0x63));
         assert_eq!(t.bubble_out, Rgb(0x14, 0x4D, 0x37));
+        // The incoming fill pins the WDS dark block's
+        // --WDS-systems-bubble-surface-incoming value
+        // exactly, not merely the pill rung it shares.
+        assert_eq!(t.bubble_in, Rgb(0x24, 0x26, 0x26));
         assert_eq!(t.bubble_in, t.bg_panel_alt);
         // The notice-card surfaces are the WDS system-bubble
         // surfaces: on the dark scheme all three rest on the

@@ -119,7 +119,6 @@ impl App {
         // below paint (see `roster_counts`).
         let counts = roster_counts(&self.chatlist.chats);
         draw_chat_list_filter_chips(self, ui, t, &counts, filtered);
-        draw_chat_list_label_chip(self, ui, t);
         draw_chat_list_archived_row(self, ui, t, &counts);
         draw_chat_list_archived_explainer(self, ui, t);
         let (mut photos, searching) = draw_chat_list_search_prep(self, ui);
