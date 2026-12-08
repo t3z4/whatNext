@@ -54,9 +54,7 @@ pub(super) async fn try_handle_core(
             // send cannot stall another chat's.
             // A routing regression must not kill the worker:
             // the send did not happen, and the user hears so.
-            ctx.events.emit(BackendEvent::Error {
-                message: "The message could not be sent. Try again.".to_owned(),
-            });
+            routing_error(ctx, "The message could not be sent. Try again.");
         }
         BackendCommand::WarmChatCache { chat_jid } => {
             // Fire-and-forget by contract: the warm runs
@@ -91,18 +89,11 @@ pub(super) async fn try_handle_core(
                 ctx.events.emit(BackendEvent::Error { message: problem });
             }
         }
-        // Shutdown never reaches the handler: the
-        // dispatch loop intercepts it while obtaining the
-        // command, and `await_handler` intercepts it while
-        // a handler runs. If that invariant ever breaks,
-        // say so on the event stream instead of panicking
-        // the worker into a supervisor restart that would
-        // reconnect a session the user asked to stop.
+        // Shutdown is intercepted before dispatch; if that
+        // invariant breaks, say so instead of panicking the
+        // worker into a restart the user asked to stop.
         BackendCommand::Shutdown => {
-            ctx.events.emit(BackendEvent::Error {
-                message: "The connection could not be stopped cleanly. Restart whatNext."
-                    .to_owned(),
-            });
+            routing_error(ctx, "The connection could not be stopped cleanly. Restart whatNext.");
         }
         _ => return Err(cmd),
     }
@@ -170,9 +161,13 @@ pub(super) async fn dispatch_command(ctx: &mut SessionCtx<'_>, cmd: BackendComma
     // that one action instead of a worker panic that drops
     // the whole session.
     let _ = cmd;
-    ctx.events.emit(BackendEvent::Error {
-        message: "That action could not be completed. Try again.".to_owned(),
-    });
+    routing_error(ctx, "That action could not be completed. Try again.");
+}
+
+/// A misrouted or unclaimed command degrades to a visible
+/// error for that one action, never a worker panic.
+fn routing_error(ctx: &SessionCtx<'_>, message: &str) {
+    ctx.events.emit(BackendEvent::Error { message: message.to_owned() });
 }
 
 use super::super::session_helpers::logout_problem;

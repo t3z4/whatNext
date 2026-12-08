@@ -271,11 +271,9 @@ pub struct BackendChannels {
 /// joins its helper threads before it exits, so a dropped
 /// backend returns all of its threads to the process.
 ///
-/// If the operating system refuses to spawn the worker
-/// thread, the returned channels carry one `Error` event
-/// naming the failure instead of panicking: the UI renders
-/// it in the connection status, and commands sent into the
-/// dead channel fail visibly at their call sites.
+/// If the OS refuses to spawn the worker thread, the
+/// returned channels carry one `Error` event naming the
+/// failure instead of panicking.
 pub fn spawn_backend<F>(factory: F, config: BackendConfig, wake: WakeFn) -> BackendChannels
 where
     F: Fn() -> Box<dyn Backend> + Send + 'static,
@@ -284,14 +282,12 @@ where
     let (evt_tx, evt_rx) = std::sync::mpsc::sync_channel::<BackendEvent>(EVENT_CHANNEL_CAPACITY);
     let sink = EventSink { tx: evt_tx, wake };
     let report = sink.clone();
-    let spawned = std::thread::Builder::new()
+    let _ = std::thread::Builder::new()
         .name("whatNext-backend".to_owned())
-        .spawn(move || supervise(factory, &config, cmd_rx, sink));
-    if let Err(error) = spawned {
-        report.emit(BackendEvent::Error {
-            message: format!("The connection worker could not start: {error}"),
-        });
-    }
+        .spawn(move || supervise(factory, &config, cmd_rx, sink))
+        .map_err(|e| report.emit(BackendEvent::Error {
+            message: format!("The connection worker could not start: {e}"),
+        }));
     BackendChannels { commands: cmd_tx, events: evt_rx }
 }
 
