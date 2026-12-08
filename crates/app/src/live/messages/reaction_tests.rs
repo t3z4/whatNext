@@ -17,7 +17,7 @@ pub(super) fn live_app() -> (
 ) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     // App::new starts a real live session against this
     // machine's data dir (Args defaults to live), and that
     // start kicks off the deferred archive load on a worker
@@ -1130,6 +1130,24 @@ fn a_status_reply_whose_dispatch_fails_is_not_announced_as_sent() {
 fn a_group_creation_whose_dispatch_fails_keeps_its_form() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
     app.chatlist.chats = core::model::demo_chats();
+    // Every demo DM is a saved contact here: a live session's
+    // picker lists saved people only (RIF-257), and this test's
+    // guest is the picker's first contact. The demo chats carry
+    // no JIDs in this harness, so each DM is addressed under a
+    // synthetic JID and saved under its title.
+    let dms: Vec<(u64, String)> = app
+        .chatlist
+        .chats
+        .iter()
+        .filter(|c| c.kind == core::model::ChatKind::Dm)
+        .map(|c| (c.id, c.title.clone()))
+        .collect();
+    let live = app.session.live.as_mut().unwrap();
+    for (id, title) in dms {
+        let jid = format!("10000000{id:03}@s.whatsapp.net");
+        live.jids.insert(id, jid.clone());
+        live.saved_contacts.insert(jid, title);
+    }
     let guest = app.new_chat_contacts().into_iter().next().expect("a demo contact");
     app.panels.groups.create_name = "Study".to_owned();
     app.panels.groups.create_participants = vec![guest];
@@ -1149,7 +1167,10 @@ fn a_community_creation_whose_dispatch_fails_keeps_its_form() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
     app.panels.community_create_name = "Study".to_owned();
     drop(cmd_rx);
-    assert!(!crate::community::community_create::do_create_community(&mut app), "the dialog stays open on a dispatch failure");
+    assert!(
+        !crate::community::community_create::do_create_community(&mut app),
+        "the dialog stays open on a dispatch failure"
+    );
     assert_eq!(app.panels.community_create_name, "Study");
     let notice = app.shell.notice.as_ref().expect("a notice stands");
     assert_eq!(notice.text, crate::i18n::t("notice.dispatch_failed"));

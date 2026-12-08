@@ -95,9 +95,9 @@ impl crate::state::App {
     }
 
     /// Applies a chat clearing the server reported (the chat
-    /// was cleared on the phone). This client has no
-    /// clear-chat action of its own, so there is no local
-    /// behavior to mirror and nothing is sent back; the
+    /// was cleared on the phone, or my own clear command was
+    /// confirmed back). A clear from another device needs no
+    /// local behavior to mirror and nothing is sent back; the
     /// adoption is the removal of the cleared messages,
     /// everywhere they live locally: the session mirror, the
     /// per-message helper entries, and the archive rows. The

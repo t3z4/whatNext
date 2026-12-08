@@ -560,7 +560,11 @@ impl App {
         let mut open_mine = false;
         {
             // The My Status row is a shared list row, on the
-            // shared grid like every other panel row.
+            // shared grid like every other panel row. Native
+            // S11 carries no trailing control here: avatar,
+            // title and time only, so the subtitle takes the
+            // full row width. Status privacy lives in the
+            // header kebab instead.
             let row = crate::widgets::list_row_std(ui, t, "my_status_row", false, Sense::click());
             let rect = row.rect;
             let resp = &row.response;
@@ -927,7 +931,9 @@ impl App {
         let mut action = FeedRowAction::None;
         resp.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
-            if crate::widgets::menu_item_text(ui, t, &label).clicked() {
+            let icon =
+                if row.muted { crate::icons::Icon::Bell } else { crate::icons::Icon::BellOff };
+            if crate::widgets::menu_item_icon(ui, t, Some(icon), &label, None).clicked() {
                 action = FeedRowAction::ToggleMute;
                 ui.close();
             }
@@ -1266,7 +1272,9 @@ impl App {
         let mut action = FeedRowAction::None;
         lrow.response.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
-            if crate::widgets::menu_item_text(ui, t, &label).clicked() {
+            let icon =
+                if row.muted { crate::icons::Icon::Bell } else { crate::icons::Icon::BellOff };
+            if crate::widgets::menu_item_icon(ui, t, Some(icon), &label, None).clicked() {
                 action = FeedRowAction::ToggleMute;
                 ui.close();
             }
@@ -1429,8 +1437,7 @@ impl App {
     }
 
     /// The Status privacy page, drilled into the Status
-    /// panel from the My Status row's Privacy pill or the
-    /// header kebab's Status privacy item: the account's
+    /// panel from the header kebab's Status privacy item: the account's
     /// status audience as four radio choices, modeled on
     /// the reference client's status privacy screen.
     /// Picking an audience writes the account's
@@ -2934,11 +2941,9 @@ impl App {
                 d.insert_temp(egui::Id::unique("status_viewer_snap"), viewer.clone());
             });
         }
-        let Some(p) = crate::anim::popup_phase(
-            ctx,
-            "status_viewer",
-            self.panels.updates.viewer.is_some(),
-        ) else {
+        let Some(p) =
+            crate::anim::popup_phase(ctx, "status_viewer", self.panels.updates.viewer.is_some())
+        else {
             return;
         };
         let exiting = self.panels.updates.viewer.is_none();
@@ -3816,7 +3821,7 @@ mod tests {
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here (the calls tests' pattern).
-        let mut app = App::new(Args::parse(), ctx);
+        let mut app = App::new(Args::from_env(), ctx);
         app.session.live = None;
         app.shell.screen = Screen::Updates;
         app
@@ -4456,6 +4461,63 @@ mod tests {
         // drivers do, so the drop does not panic.
         out.textures_delta.clear();
         painted_texts(&out.shapes)
+    }
+
+    /// Drives the desktop Updates surface at window size and
+    /// returns the texts the frame painted.
+    fn drive_desktop(ctx: &egui::Context, app: &mut App) -> Vec<String> {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+            time: Some(1.0),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("desktop_updates_test_root"),
+                egui::UiBuilder::new()
+                    .max_rect(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+            );
+            app.draw_updates(&mut root);
+        });
+        // The headless frame's texture deltas (the font
+        // atlas on a fresh context) have no renderer to
+        // apply them; clear them, as the other frame
+        // drivers do, so the drop does not panic.
+        out.textures_delta.clear();
+        painted_texts(&out.shapes)
+    }
+
+    /// A feed row's second line is its newest status's age
+    /// alone: no preview body, no update count. The My Status
+    /// row carries no Privacy pill, and the right side shows
+    /// the two oval actions.
+    #[test]
+    fn feed_row_subtitle_is_the_age_alone() {
+        let ctx = egui::Context::default();
+        let mut app = updates_app(&ctx);
+        app.apply_status_received(status("s1", SARAH, "Sarah", "morning", 1_000, false));
+        app.apply_status_received(status("s2", SARAH, "Sarah", "later", 3_000, false));
+        let texts = drive_desktop(&ctx, &mut app);
+        assert!(
+            texts
+                .iter()
+                .any(|x| x == &format!("Today at {}", crate::live::fmt_time(3_000))),
+            "newest status age on the row: {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|x| x == "later" || x.contains("2 updates")),
+            "no preview body and no update count on the row: {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|x| x == "Privacy"),
+            "no Privacy pill on the My Status row: {texts:?}"
+        );
+        assert!(texts.iter().any(|x| x == "Text status"), "text status oval action: {texts:?}");
+        assert!(
+            texts.iter().any(|x| x == "Photo and video"),
+            "photo and video oval action: {texts:?}"
+        );
     }
 
     /// The portrait Updates surface composes the phone

@@ -36,6 +36,21 @@ pub const MENU_MIN_W: f32 = 200.0;
 /// with an ellipsis instead of widening the menu past it.
 pub const MENU_MAX_W: f32 = 256.0;
 
+/// The attach menu's icon disc: a 24 pt coloured disc in the
+/// 32 pt menu row (4 pt clear on each side), carrying a 14 pt
+/// white glyph (the native glyph reads a little over half the
+/// disc). The exact native diameter is UNVERIFIED (RIF-195);
+/// the fit to the row is what this pins.
+pub const MENU_DISC_D: f32 = 24.0;
+/// The glyph size on an attach menu disc.
+pub const MENU_DISC_GLYPH: f32 = 14.0;
+
+/// The one menu row height (32 pt): standard rows, stacked
+/// rows' single line, and the attach disc rows all share it,
+/// so a menu's height is its row count times this plus the
+/// frame margins.
+pub const MENU_ROW_H: f32 = 32.0;
+
 /// The cap for the stacked rows (a list message's pickable
 /// rows): their text is sender-controlled and wraps, so the
 /// sheet they live in may run wider than a standard menu, up
@@ -105,7 +120,11 @@ fn paint_row_label(ui: &egui::Ui, rect: egui::Rect, x: f32, max_w: f32, label: &
 /// only inside a disabled scope, so a menu playing its exit
 /// animation (drawn disabled) can never be clicked through.
 fn menu_sense(ui: &egui::Ui) -> egui::Sense {
-    if ui.is_enabled() { egui::Sense::click() } else { egui::Sense::hover() }
+    if ui.is_enabled() {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    }
 }
 
 /// Paints one menu row's hover and pressed wash through the
@@ -154,6 +173,20 @@ pub fn menu_item_icon_tinted(
     menu_item_row(ui, t, Some((icon, color)), label, None, false)
 }
 
+/// A popup menu row with the native attach treatment: the icon
+/// is a white glyph on a disc of the caller's colour (the
+/// attach menu's coloured set, RIF-195), in the standard icon
+/// gutter so the label aligns with the plain rows.
+pub fn menu_item_icon_disc(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    icon: crate::icons::Icon,
+    disc: Rgb,
+    label: &str,
+) -> egui::Response {
+    menu_item_disc_row(ui, t, icon, disc, label)
+}
+
 /// A popup menu row with no icon at all: the label starts at
 /// the row's text inset, with no gutter reserved for a glyph.
 /// Other menus (message rows, header overflow) use this form.
@@ -173,7 +206,7 @@ fn menu_item_text_row(ui: &mut egui::Ui, t: Tokens, label: &str, danger: bool) -
     // Text inset 16 on the left, the same again on the right.
     let content_w = 32.0 + text_w(ui, label, crate::theme::medium(12.0));
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 32.0), menu_sense(ui));
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
     paint_row_label(
         ui,
@@ -352,7 +385,7 @@ fn menu_item_row(
         None => 38.0 + label_w + 16.0,
     };
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 32.0), menu_sense(ui));
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
     if let Some((icon, color)) = icon {
         crate::icons::draw(
@@ -387,6 +420,43 @@ fn menu_item_row(
             rgb(t.text_faint),
         );
     }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The attach menu's disc row: the same 32 pt row, wash and
+/// label inset as [`menu_item_row`], but the icon is a white
+/// glyph on a coloured disc (the native attach set) instead
+/// of a monochrome glyph in the gutter.
+fn menu_item_disc_row(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    icon: crate::icons::Icon,
+    disc: Rgb,
+    label: &str,
+) -> egui::Response {
+    let label_w = text_w(ui, label, crate::theme::medium(12.0));
+    let content_w = 38.0 + label_w + 16.0;
+    let width = menu_row_width(ui, content_w, MENU_MAX_W);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
+    menu_wash(ui, t, rect, &resp, label);
+    let center = egui::pos2(rect.left() + 19.0, rect.center().y);
+    ui.painter().circle_filled(center, MENU_DISC_D / 2.0, rgb(disc));
+    crate::icons::draw(
+        ui.painter(),
+        icon,
+        center,
+        MENU_DISC_GLYPH,
+        egui::Color32::WHITE,
+        rgb(t.bg_panel),
+    );
+    paint_row_label(
+        ui,
+        rect,
+        rect.left() + 38.0,
+        (width - 38.0 - 16.0).max(0.0),
+        label,
+        t.text_primary,
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -503,7 +573,7 @@ pub fn menu_popup<R>(
 
 #[cfg(test)]
 mod tests {
-    use super::{MENU_MAX_W, MENU_MIN_W, MENU_WIDE_MAX_W, resolve_menu_width};
+    use super::{resolve_menu_width, MENU_MAX_W, MENU_MIN_W, MENU_WIDE_MAX_W};
 
     #[test]
     fn sizing_pass_claims_the_measured_content_width() {

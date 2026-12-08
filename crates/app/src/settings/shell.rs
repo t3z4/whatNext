@@ -161,11 +161,12 @@ impl App {
         // chat is selected. With the Help destination open,
         // the Help and feedback page takes that area instead.
         if help_open {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(rgb(t.bg_app)))
-                .show(root, |ui| {
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
+                root,
+                |ui| {
                     self.draw_help_page(ui, t);
-                });
+                },
+            );
         } else {
             self.draw_conversation_placeholder(root);
         }
@@ -691,7 +692,9 @@ impl App {
     /// case: the page's bar then hugs the left panel's right
     /// edge (see `show_scroll_area_at_panel_edge`); the
     /// single-pane page sits in its own wider frame, where
-    /// the plain area stands.
+    /// the bar hugs the window edge through
+    /// `show_scroll_area_at_right_edge` with the frame's
+    /// 28 px inset.
     fn settings_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, at_panel_edge: bool) {
         // A tab switch (or the blocked page opening or closing)
         // crossfades the page in on the motion system's SWITCH
@@ -775,7 +778,17 @@ impl App {
                 page_body,
             );
         } else {
-            crate::widgets::show_scroll_area(ui, "settings_page", page_area, page_body);
+            // The single-pane page's frame insets its content
+            // by 28 px on the sides, so the plain area's bar
+            // would float one inset inside the window edge;
+            // the right-edge variant docks it instead.
+            crate::widgets::show_scroll_area_at_right_edge(
+                ui,
+                "settings_page",
+                page_area,
+                28.0,
+                page_body,
+            );
         }
     }
 
@@ -801,18 +814,15 @@ impl App {
         self.settings.settings_tab = tab;
         self.panels.settings_blocked_open = false;
         // The jump lands on the surface that paints the row:
-        // every registered row anchors on its page's top level
-        // except the lock code, which lives inside the app
-        // lock subpage. Open that subpage for it, and clear
-        // any stale subpage for the rest, or the highlight
-        // would fire on a surface that is not on screen.
-        self.panels.privacy_subpage =
-            if id == "privacy.lock_code" { Some("app_lock") } else { None };
+        // every registered row anchors on its page's top level.
+        // Clear any stale subpage, or the highlight would fire
+        // on a surface that is not on screen.
+        self.panels.privacy_subpage = None;
         // The Help rows live one drill down: the WhatsApp
         // pair inside the WhatsApp help sub-page, Contact us
         // inside the project sub-page. Open the sub-page
         // that paints the row, and clear any stale one for
-        // the rest, the same rule as the lock code above.
+        // the rest.
         self.panels.help_subpage = match id {
             "help.help_center" | "help.privacy_policy" => Some("whatsapp"),
             "help.contact_us" => Some("github"),
@@ -840,7 +850,7 @@ mod tests {
         // this fails there. Log out itself stays reachable
         // from the account menu.
         let ctx = egui::Context::default();
-        let mut args = Args::parse();
+        let mut args = Args::from_env();
         args.live = false;
         let mut app = App::new(args, &ctx);
         let t = app.tokens();

@@ -30,8 +30,7 @@ impl App {
         // over the fill and under the messages, fixed while they
         // scroll, in the resolved scheme's variant.
         if self.settings.chat_doodle {
-            let dark =
-                self.shell.theme_choice.resolve(true) == core::theme::ThemeId::Dark;
+            let dark = self.shell.theme_choice.resolve(true) == core::theme::ThemeId::Dark;
             crate::doodle::paint(ui.painter(), full_rect, dark);
         }
         let col_margin = side_margin(full_rect.width());
@@ -315,9 +314,8 @@ impl App {
                 // not borrow self across the loop's &mut calls.
                 let convo_ids: Vec<u64> =
                     self.conversation.conversation.iter().map(|m| m.id).collect();
-                let divider_before = |i: usize| {
-                    divider.is_some_and(|d| d.first_unread_id == convo_ids[i])
-                };
+                let divider_before =
+                    |i: usize| divider.is_some_and(|d| d.first_unread_id == convo_ids[i]);
                 // Sender grouping (WhatsApp's rhythm):
                 // consecutive messages from the same sender
                 // pack tight (3 px) and share one sender
@@ -585,9 +583,8 @@ impl App {
                                 }
                             }
                             if player.is_playing() {
-                                ui.ctx().request_repaint_after(
-                                    std::time::Duration::from_millis(33),
-                                );
+                                ui.ctx()
+                                    .request_repaint_after(std::time::Duration::from_millis(33));
                             }
                         }
                         gif_frame = self.media.video_frame.as_ref().map(|h| h.id());
@@ -1292,8 +1289,11 @@ impl App {
                         poll_voters,
                         poll_votes_open: self.conversation.poll_votes_open.contains(&msg.id),
                         location_thumb: location_thumb_pair.map(|(id, _)| id),
+                        location_thumb_aspect: location_thumb_pair.map(|(_, a)| a),
                         document_thumb: document_thumb_pair.map(|(id, _)| id),
+                        document_thumb_aspect: document_thumb_pair.map(|(_, a)| a),
                         preview_thumb: preview_thumb_pair.map(|(id, _)| id),
+                        preview_thumb_aspect: preview_thumb_pair.map(|(_, a)| a),
                         tags: self.message_tags(self.chatlist.selected_chat, msg.id),
                         view_once: msg.is_view_once()
                             || self
@@ -1326,13 +1326,8 @@ impl App {
                     // No entrance: a new arrival paints at
                     // rest on the frame it lands (RIF-154);
                     // message_entrance is the resting stub.
-                    let (alpha, rise) = crate::anim::message_entrance(
-                        ui,
-                        chat.id,
-                        msg.id,
-                        idx + 3 >= total,
-                        true,
-                    );
+                    let (alpha, rise) =
+                        crate::anim::message_entrance(ui, chat.id, msg.id, idx + 3 >= total, true);
                     iter_rise = rise;
                     if rise > 0.01 {
                         ui.add_space(rise);

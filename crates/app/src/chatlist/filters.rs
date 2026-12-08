@@ -428,7 +428,7 @@ impl App {
                         crate::widgets::search_pill(
                             ui,
                             t,
-                            egui::Id::new("lists_picker_search"),
+                            egui::Id::unique("lists_picker_search"),
                             &crate::i18n::t("chats.search_hint"),
                             &mut draft.picker_search,
                         );
@@ -990,7 +990,7 @@ mod filter_row_tests {
     /// both: "ITK" on one chat, "developer suko" on three.
     fn demo_app(ctx: &egui::Context) -> App {
         crate::theme::install_fonts(ctx);
-        let mut app = App::new(crate::state::Args::parse(), ctx);
+        let mut app = App::new(crate::state::Args::from_env(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.shell.notice = None;
@@ -1428,9 +1428,7 @@ mod filter_row_tests {
                 continue;
             }
             match &clipped.shape {
-                egui::Shape::Rect(_)
-                    if (r.height() - 28.0).abs() < 0.51 && r.width() > 30.0 =>
-                {
+                egui::Shape::Rect(_) if (r.height() - 28.0).abs() < 0.51 && r.width() > 30.0 => {
                     chips.push(r)
                 }
                 egui::Shape::Circle(_) => disc = Some(r),

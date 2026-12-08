@@ -126,7 +126,7 @@ impl App {
                     PairMode::Qr if crate::connect_shell::two_column(card_w) => 580.0,
                     PairMode::Qr => 920.0,
                     PairMode::Code => 640.0,
-                } + if self.shell.crash_report.is_some() { 128.0 } else { 0.0 };
+                };
                 let top_pad = ((body.height() - content_h) * 0.30).clamp(0.0, 140.0);
                 let col_rect = egui::Rect::from_min_size(
                     Pos2::new(area.center().x - card_w / 2.0, body.top() + top_pad),
@@ -145,23 +145,11 @@ impl App {
     }
 
     /// The connect screen's centred column under the brand
-    /// row: the crash banner when one is parked, the white
-    /// card, and the footer lines. Drawn inside the screen's
-    /// scroll area: at the minimum window the column is taller
-    /// than the body, and every control in it must stay
-    /// reachable.
+    /// row: the white card, and the footer lines. Drawn inside
+    /// the screen's scroll area: at the minimum window the
+    /// column is taller than the body, and every control in it
+    /// must stay reachable.
     fn connect_body(&mut self, col: &mut egui::Ui, t: Tokens, card_w: f32) {
-        // The crash banner renders IN FLOW at the top of
-        // the column on this screen: as a fixed overlay it
-        // painted over the connect header and collided
-        // with the unlock notice (the owner's v0.3.0
-        // report). On the main screens it stays an
-        // overlay; the banner content is shared
-        // (crash_ui::draw_crash_banner).
-        if self.shell.crash_report.is_some() {
-            self.draw_crash_banner(&mut *col, card_w);
-            col.add_space(SP_4);
-        }
         // The one card: white, the native radius, a soft
         // shadow on the wash. It holds the whole link flow;
         // nothing else on the page is a surface.
@@ -860,11 +848,9 @@ impl App {
         // runs the picker still draws, but its dismissals and
         // selections are ignored, the same contract the other
         // popup_phase surfaces follow.
-        let Some(pick_p) = crate::anim::popup_phase(
-            ctx,
-            "country_picker",
-            self.session.country_picker_open,
-        ) else {
+        let Some(pick_p) =
+            crate::anim::popup_phase(ctx, "country_picker", self.session.country_picker_open)
+        else {
             return;
         };
         let exiting = !self.session.country_picker_open;
@@ -1007,11 +993,9 @@ impl App {
     /// anchorless, it centres.
     pub(crate) fn draw_account_menu(&mut self, root: &mut egui::Ui) {
         let ctx = root.ctx().clone();
-        let Some(menu_p) = crate::anim::popup_phase(
-            &ctx,
-            "account_menu",
-            self.shell.account_menu_open,
-        ) else {
+        let Some(menu_p) =
+            crate::anim::popup_phase(&ctx, "account_menu", self.shell.account_menu_open)
+        else {
             return;
         };
         let exiting = !self.shell.account_menu_open;
@@ -1120,7 +1104,11 @@ impl App {
                                             .as_ref()
                                             .map(|a| a.jid.as_str())
                                             .filter(|j| !j.trim().is_empty())
-                                            .and_then(|j| crate::profile::identity::contact_number_line(self, j));
+                                            .and_then(|j| {
+                                                crate::profile::identity::contact_number_line(
+                                                    self, j,
+                                                )
+                                            });
                                         let sub = number.unwrap_or_else(|| {
                                             session
                                                 .map(|s| {

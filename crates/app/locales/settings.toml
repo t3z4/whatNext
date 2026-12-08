@@ -43,6 +43,7 @@
 "about_page.status_available_generic" = "A new version is available."
 "about_page.status_downloading" = "Downloading the update..."
 "about_page.status_ready" = "The update is installed. Restart whatNext to finish."
+"about_page.status_ready_installer" = "The installer is downloaded and verified. Run it to finish updating."
 "about_page.version_check" = "Version check"
 "about_page.check_updates" = "Check for updates"
 "about_page.auto_check" = "Automatic checks"
@@ -53,6 +54,7 @@
 "about_page.update_now" = "Update now"
 "about_page.finish" = "Finish"
 "about_page.restart_now" = "Restart now"
+"about_page.install_now" = "Install now"
 
 # ---- update dialog (the rail update button's popup) ----
 "about_page.dialog_title_checking" = "Checking for updates"
@@ -69,6 +71,7 @@
 "about_page.dialog_later" = "Later"
 "about_page.dialog_retry" = "Try again"
 "about_page.dialog_ready_body" = "Version {version} is installed. Restart whatNext to use it."
+"about_page.dialog_ready_body_installer" = "The version {version} installer is downloaded and verified. Run it to finish updating; whatNext will close while it installs."
 "about_page.app" = "App"
 "about_page.live_mode" = "Live mode"
 "about_page.live_mode_test" = "Live mode (test mode)"
@@ -121,6 +124,7 @@
 "about_page.failure_updates_folder" = "whatNext could not create its updates folder, so nothing was changed."
 "about_page.failure_swap_failed" = "The new version could not be put in place. Your current version is unchanged."
 "about_page.failure_restart_failed" = "The update is installed, but the new copy could not be started. Please reopen whatNext yourself."
+"about_page.failure_installer_launch_failed" = "The installer could not be started, so nothing was installed. whatNext is still running; please try Install now again."
 
 # ---- settings: appearance ----
 "appearance.theme" = "Theme"
@@ -156,7 +160,6 @@
 "privacy.disable_link_previews" = "Disable link previews"
 "privacy.disable_link_previews_desc" = "To help protect your IP address, previews for links you share in chats will no longer be generated."
 "privacy.learn_more" = "Learn more"
-"privacy.app_lock_row_desc" = "Require a passcode to unlock whatNext"
 "privacy.status_excluded_count" = "{count} contacts excluded"
 "privacy.status_shared_count" = "Only share with {count} contacts"
 "privacy.blocked_none_value" = "None"
@@ -183,12 +186,6 @@
 "privacy.blocked_none_caption" = "When you block someone, they will appear here."
 "privacy.block_contact" = "Block a contact"
 "privacy.block_picker_none" = "No direct chats left to block"
-"privacy.lock_caption" = "One code gates the locked chats folder and the app lock. It protects this window from casual access; it does not encrypt your chat archive, and deleting the settings file removes it."
-"privacy.change_code" = "Change code"
-"privacy.remove_code" = "Remove code"
-"privacy.app_lock" = "App lock"
-"privacy.app_lock_caption" = "Start whatNext behind the lock screen"
-"privacy.lock_now" = "Lock now"
 "notifications.autostart_change_failed" = "Could not change the start at login setting: {error}"
 "notifications.autostart_save_failed" = "Could not save the start at login setting: {error}"
 "notifications.autostart_save_failed_unrestored" = "Could not save the start at login setting: {error}; the start at login entry could not be restored: {rollback_error}"

@@ -324,6 +324,16 @@ impl crate::state::App {
         // member list the same way.
         self.panels.groups.create_pending = false;
         self.panels.groups.participant_add_awaiting = None;
+        // Channel follow and create waits belonged to the
+        // ended run too (RIF-191): their outcome events can
+        // never arrive now, so a surviving follow mark would
+        // refuse that channel's next follow forever and a
+        // surviving create mark would refuse every later
+        // channel create, with its staged picture applied to
+        // a channel this run did not create.
+        self.panels.channel_follow_pending.clear();
+        self.panels.channel_create_pending = false;
+        self.panels.pending_channel_create_picture = None;
         // An open order dialog belonged to the ended run:
         // its answer can never arrive now, and the dialog's
         // Loading state has no other way out.
@@ -474,9 +484,8 @@ impl crate::state::App {
         // unlink), and a fresh link starts without one. The
         // chats' lock state itself is account state and is
         // untouched; only this device's local gate is removed.
-        if self.session.lock_code.is_some() || self.session.app_lock_enabled {
+        if self.session.lock_code.is_some() {
             self.session.lock_code = None;
-            self.session.app_lock_enabled = false;
             let _ = self.persist_settings();
         }
         teardown::clear_status_mirror(self);
@@ -490,8 +499,6 @@ impl crate::state::App {
         self.panels.business.own_editor = None;
         self.panels.business.own_saving = false;
         self.panels.business.own_save_failed = None;
-        self.session.app_locked_now = false;
-        self.session.lock_logout_armed = false;
         self.shell.screen = crate::state::Screen::Connect;
     }
 

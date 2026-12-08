@@ -12,7 +12,7 @@ Modes:
   check_change.py                 change mode when HEAD has a
                                   merge-base distinct from itself
                                   (the base is the merge-base with
-                                  nightly, or --base <ref>): every
+                                  main, or --base <ref>): every
                                   leg runs on the candidate tree
                                   and on the base tree, and only
                                   violations the change itself
@@ -23,7 +23,7 @@ Modes:
                                   from the base are listed in full
                                   and reported as inherited drift.
                                   When HEAD is the base (a clean
-                                  nightly checkout, no change to
+                                  main checkout, no change to
                                   isolate), the run falls back to
                                   full mode.
   check_change.py --base <ref>    change mode against <ref>.
@@ -205,7 +205,7 @@ def resolve_base(explicit):
     if explicit:
         return git("rev-parse", "--verify", f"{explicit}^{{commit}}")
     head = git("rev-parse", "HEAD")
-    for ref in ("nightly", "origin/nightly"):
+    for ref in ("main", "origin/main"):
         try:
             base = git("merge-base", "HEAD", ref)
         except RuntimeError:

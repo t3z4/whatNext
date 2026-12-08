@@ -33,10 +33,7 @@ pub(crate) fn reaction_strip(ui: &mut egui::Ui, t: Tokens) -> Option<StripPick> 
     let mut pick = None;
     ui.horizontal(|ui| {
         for emoji in QUICK_REACTIONS {
-            if ui
-                .add(egui::Button::new(RichText::new(emoji).size(19.0)).frame(false))
-                .clicked()
-            {
+            if ui.add(egui::Button::new(RichText::new(emoji).size(19.0)).frame(false)).clicked() {
                 pick = Some(StripPick::React(emoji.to_owned()));
             }
         }

@@ -12,8 +12,7 @@ pub(crate) enum PairMode {
 /// What a code prompt unlocks when the entered code
 /// verifies. The prompt is the app's modal code entry: the
 /// locked-chats folder gate, and the create-code flow that
-/// runs before a first lock when no code exists yet (the
-/// folder and the app lock share one code; see
+/// runs before a first lock when no code exists yet (see
 /// core::lockcode for what the code does and does not
 /// protect).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,13 +86,21 @@ pub(crate) fn qa_code_prompt(args: &Args) -> Option<CodePrompt> {
 /// The first field's QA seed: the mismatch rig state types
 /// a valid-length code so only the mismatch can fire.
 pub(crate) fn qa_code_entry(args: &Args) -> String {
-    if args.lock_create_mismatch { "2468".to_owned() } else { String::new() }
+    if args.lock_create_mismatch {
+        "2468".to_owned()
+    } else {
+        String::new()
+    }
 }
 
 /// The repeat field's QA seed: one digit off the first
 /// field's seed, so the pair mismatches.
 pub(crate) fn qa_code_repeat(args: &Args) -> String {
-    if args.lock_create_mismatch { "2469".to_owned() } else { String::new() }
+    if args.lock_create_mismatch {
+        "2469".to_owned()
+    } else {
+        String::new()
+    }
 }
 
 #[cfg(test)]

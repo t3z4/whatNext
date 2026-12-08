@@ -182,7 +182,7 @@ pub fn modal_shadow(t: Tokens) -> egui::Shadow {
 }
 
 /// The one backdrop dim for modal surfaces (account modal,
-/// profile panels, the crash details dialog): every modal darkens
+/// profile panels): every modal darkens
 /// the app behind it by the same amount, scaled by the surface's
 /// popup phase progress `p` so the dim fades in and out with the
 /// modal it belongs to. The photo viewer is the deliberate
@@ -594,15 +594,9 @@ fn insert_emphasis_families(fonts: &mut egui::FontDefinitions, has_device_emoji:
     );
     fonts.families.insert(
         egui::FontFamily::Name("bold".into()),
-        chain(
-            &["roboto-bold", "inter-bold", "bold"],
-            &["noto-arabic-bold", "noto-hebrew-bold"],
-        ),
+        chain(&["roboto-bold", "inter-bold", "bold"], &["noto-arabic-bold", "noto-hebrew-bold"]),
     );
-    fonts.families.insert(
-        egui::FontFamily::Name("oblique".into()),
-        chain(&["oblique"], &[]),
-    );
+    fonts.families.insert(egui::FontFamily::Name("oblique".into()), chain(&["oblique"], &[]));
 }
 
 /// Builds the app's font definitions. `device_emoji` carries

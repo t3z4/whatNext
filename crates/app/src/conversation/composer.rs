@@ -4,11 +4,12 @@
 //! the pill's right end), the accessory lines above it, and the
 //! send path.
 
-use super::*;
 use super::composer_mentions::{
-    draft_prefix_at_caret, qr_caret_id, qr_dismissed_id, qr_pending_cursor_id, qr_selected_id, clear_composer_draft, draw_mention_chooser, mention_gate_open,
+    clear_composer_draft, draft_prefix_at_caret, draw_mention_chooser, mention_gate_open,
+    qr_caret_id, qr_dismissed_id, qr_pending_cursor_id, qr_selected_id,
     send_live_text_from_composer,
 };
+use super::*;
 
 impl App {
     /// Closes every composer-attached floating surface: the media
@@ -22,6 +23,8 @@ impl App {
     pub(crate) fn close_composer_surfaces(&mut self) {
         self.conversation.picker.open = false;
         self.conversation.composer.rich_menu_open = false;
+        // Dropping the session stops its capture thread.
+        self.conversation.composer.camera_capture = None;
     }
 
     /// Whether the unknown-business safety card belongs
@@ -765,9 +768,7 @@ impl App {
                                 // the pill shrinks back the frame
                                 // the draft does.
                                 let staged_active = !self.conversation.composer.staged.is_empty();
-                                let rec_secs =
-                                    (crate::motion::dur::HOVER
-                                        / 1000.0) as f32;
+                                let rec_secs = (crate::motion::dur::HOVER / 1000.0) as f32;
                                 let rec_p = crate::anim::scalar(
                                     ui,
                                     "rec_bar_p",
@@ -823,8 +824,7 @@ impl App {
                                     // at ordinary widths the
                                     // computed width is far
                                     // above either floor.
-                                    let field_w =
-                                        (ui.available_width() - consumed - 8.0).max(24.0);
+                                    let field_w = (ui.available_width() - consumed - 8.0).max(24.0);
                                     let rows = composer_visual_rows(
                                         ui,
                                         active_text,

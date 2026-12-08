@@ -51,8 +51,6 @@ pub(crate) enum ShortcutAction {
     MarkUnread,
     /// Block or unblock the open direct chat's contact.
     BlockChat,
-    /// Lock the app now (needs a lock code).
-    LockApp,
     /// Move keyboard focus to the chat-list search field.
     FocusSearch,
     /// Open the in-chat search strip on the open chat.
@@ -309,17 +307,6 @@ pub(crate) const SHORTCUTS: &[Shortcut] = &[
         action: ShortcutAction::StickerPanel,
         section: ShortcutSection::Main,
         key: egui::Key::S,
-        command: true,
-        alt: true,
-        shift: false,
-    },
-    Shortcut {
-        id: "shortcut_lock_app",
-        label_key: "shortcuts.lock_app",
-        chord: "Ctrl+Alt+L",
-        action: ShortcutAction::LockApp,
-        section: ShortcutSection::Main,
-        key: egui::Key::L,
         command: true,
         alt: true,
         shift: false,
@@ -589,13 +576,6 @@ impl App {
                     self.toggle_block_contact(id);
                 }
             }
-            ShortcutAction::LockApp => {
-                if self.session.lock_code.is_some() {
-                    self.session.app_locked_now = true;
-                    self.session.code_entry.clear();
-                    self.session.code_error = None;
-                }
-            }
             ShortcutAction::FocusSearch => {
                 // The search field lives on the chat list: land
                 // on the Chats screen with the list in front (in
@@ -756,7 +736,6 @@ mod tests {
                 "Ctrl+Alt+,",
                 "Ctrl+Alt+E",
                 "Ctrl+Alt+S",
-                "Ctrl+Alt+L",
                 "Alt+I",
                 "Ctrl+Shift+B",
                 "Alt+A",
@@ -800,7 +779,6 @@ mod tests {
                 "shortcut_open_settings",
                 "shortcut_emoji_panel",
                 "shortcut_sticker_panel",
-                "shortcut_lock_app",
                 "shortcut_chat_info",
                 "shortcut_block",
                 "shortcut_attach_options",
@@ -867,7 +845,7 @@ mod tests {
     /// the demo roster loaded, no live session behind it.
     fn handler_app(ctx: &egui::Context) -> App {
         crate::theme::install_fonts(ctx);
-        let mut app = App::new(crate::state::Args::parse(), ctx);
+        let mut app = App::new(crate::state::Args::from_env(), ctx);
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here and wants the plain demo shell.

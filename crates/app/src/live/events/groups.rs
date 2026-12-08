@@ -24,14 +24,19 @@ fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<BackendEven
             }
             None
         }
-        BackendEvent::ChannelDirectoryFailed { message } => {
+        BackendEvent::ChannelDirectoryFailed { message, detail } => {
             let message = core::crash::scrub_for_display(&message);
-            tracing::warn!("channel directory failed: {message}");
+            let detail = core::crash::scrub_for_display(&detail);
+            // The banner names the surface, cause, and retry;
+            // the technical detail stays in the log, never in
+            // the banner (the error-report rig that carried it
+            // was dropped in RIF-99).
+            tracing::warn!("channel directory failed: {message} ({detail})");
             app.panels.channel_find_loading = false;
             if let Some(session) = &mut app.session.live {
                 session.channel_directory_requested = false;
             }
-            app.shell.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(directory_failure_notice(&message)));
             None
         }
         event => Some(event),
@@ -213,6 +218,11 @@ pub(super) fn try_apply(
             app.panels.channel_create_name.clear();
             app.panels.channel_create_desc.clear();
             app.panels.channel_create_error = None;
+            app.panels.channel_create_picture = None;
+            // The picked picture rides the creation: the
+            // pending bytes are set on the new channel now
+            // that its JID has landed.
+            channel_admin::set_created_channel_picture(app, &channel.jid);
             // The backend filed the channel's chat row
             // ahead of this event; open it.
             let chat_id = jid_id(&channel.jid);
@@ -221,6 +231,10 @@ pub(super) fn try_apply(
             }
         }
         BackendEvent::ChannelCreateFailed { message } => {
+            // The failure clears the pending picture too:
+            // the retry re-stashes the bytes from the
+            // preview still on the page.
+            channel_admin::clear_failed_channel_create(app);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel create failed: {message}");
             app.panels.channel_create_error = Some(human_error(&message));

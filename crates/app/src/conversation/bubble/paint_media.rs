@@ -126,7 +126,13 @@ pub(super) fn paint_media(
                         rgb(t.accent).gamma_multiply(0.35),
                     );
                 }
-                crate::conversation::selection::register(ui, msg.id, &g, Pos2::new(x, y), body_text);
+                crate::conversation::selection::register(
+                    ui,
+                    msg.id,
+                    &g,
+                    Pos2::new(x, y),
+                    body_text,
+                );
                 painter.galley(Pos2::new(x, y), g.clone(), text_color);
                 // Links take the pointing hand: hovering a
                 // URL span shows the click affordance the
@@ -183,13 +189,16 @@ pub(super) fn paint_media(
                 t,
                 mine,
                 tex,
+                // The thumbnail's own aspect, or the demo
+                // fixture's when the row paints that (RIF-253).
+                media.photo_aspect.or_else(|| media.photo.map(|_| crate::media::DEMO_PHOTO_ASPECT)),
                 if opened { "Opened" } else { "Photo" },
                 opened,
             );
         }
         MessageKind::Image { caption, view_once: false } => {
-            let tile_h = photo_tile_h(media.photo_aspect, inner_w);
-            let img_rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(inner_w, tile_h));
+            let tile = photo_tile_size(media.photo_aspect, inner_w);
+            let img_rect = Rect::from_min_size(Pos2::new(x, y), tile);
             // The tile paints the photo itself when its bytes
             // are here (or the demo fixture, where that is the
             // disclosed content). Until then it paints the
@@ -272,7 +281,7 @@ pub(super) fn paint_media(
                     painter,
                     msg.id,
                     &g,
-                    Pos2::new(x, y + tile_h + 4.0),
+                    Pos2::new(x, y + tile.y + 4.0),
                     &caption_display,
                     text_color,
                     &t,
@@ -358,12 +367,13 @@ pub(super) fn paint_media(
                     t,
                     mine,
                     tex,
+                    media.video_aspect,
                     if opened { "Opened" } else { "Video" },
                     opened,
                 );
             } else {
-                let tile_h = photo_tile_h(media.video_aspect, inner_w);
-                let img_rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(inner_w, tile_h));
+                let tile = photo_tile_size(media.video_aspect, inner_w);
+                let img_rect = Rect::from_min_size(Pos2::new(x, y), tile);
                 painter.rect_filled(
                     img_rect,
                     CornerRadius::same(INNER_CARD_RADIUS),
@@ -387,29 +397,35 @@ pub(super) fn paint_media(
                 // the centre disc is a dark translucent circle
                 // with a white glyph, and the duration rides on
                 // a dark scrim chip so it survives bright frames.
+                // On an ultra-wide frame's short strip both
+                // controls shrink and clamp inside the tile
+                // instead of spilling over the caption
+                // (RIF-253); the tile keeps its source aspect.
+                let dur = format!("{}:{:02}", secs / 60, secs % 60);
+                let g = layout_text(ui, &dur, FontId::proportional(10.0), Color32::WHITE, 60.0);
+                let controls = video_tile_controls(img_rect, g.size().x + 10.0);
                 let c = img_rect.center();
                 let disc_fill = Color32::from_rgba_unmultiplied(0, 0, 0, 150);
-                painter.circle_filled(c, 22.0, disc_fill);
+                painter.circle_filled(c, controls.disc_r, disc_fill);
                 crate::icons::draw(
                     painter,
                     crate::icons::Icon::Play,
                     c,
-                    crate::icons::SIZE_CONTROL,
+                    controls.glyph,
                     Color32::WHITE,
                     disc_fill,
                 );
-                let dur = format!("{}:{:02}", secs / 60, secs % 60);
-                let g = layout_text(ui, &dur, FontId::proportional(10.0), Color32::WHITE, 60.0);
-                let chip = Rect::from_min_size(
-                    Pos2::new(x + 6.0, y + tile_h - 22.0),
-                    Vec2::new(g.size().x + 10.0, 16.0),
-                );
+                let chip = controls.chip;
                 painter.rect_filled(
                     chip,
                     CornerRadius::same(4),
                     Color32::from_rgba_unmultiplied(0, 0, 0, 160),
                 );
-                painter.galley(Pos2::new(chip.left() + 5.0, chip.top() + 2.0), g, Color32::WHITE);
+                painter.galley(
+                    Pos2::new(chip.left() + 5.0, chip.top() + (chip.height() - g.size().y) / 2.0),
+                    g,
+                    Color32::WHITE,
+                );
                 if media.video_gif {
                     // A GIF animates in place: the live frame
                     // texture paints over the poster and no play
@@ -430,7 +446,8 @@ pub(super) fn paint_media(
                     // (the duration owns the bottom-left): a
                     // short strip rect at the top makes the
                     // shared badge painter land there.
-                    let strip = Rect::from_min_size(Pos2::new(x, y), Vec2::new(inner_w, 26.0));
+                    let strip =
+                        Rect::from_min_size(Pos2::new(x, y), Vec2::new(tile.x, tile.y.min(26.0)));
                     paint_tile_badge(ui, painter, strip, "GIF", t);
                 }
                 if !caption.is_empty() {
@@ -451,7 +468,7 @@ pub(super) fn paint_media(
                         painter,
                         msg.id,
                         &g,
-                        Pos2::new(x, y + tile_h + 4.0),
+                        Pos2::new(x, y + tile.y + 4.0),
                         &caption_display,
                         text_color,
                         &t,
@@ -565,7 +582,8 @@ pub(super) fn paint_media(
                     );
                 }
             }
-            let wave = voice_wave_rect(x, y, inner_w, snap.is_some(), !mine && snap.is_none(), !mine);
+            let wave =
+                voice_wave_rect(x, y, inner_w, snap.is_some(), !mine && snap.is_none(), !mine);
             let bar_x0 = wave.left();
             let bar_x1 = wave.right();
             let bar_cy = wave.center().y;
@@ -636,7 +654,11 @@ pub(super) fn paint_media(
                 // The unplayed dot: an incoming note nobody has
                 // played in this client yet wears the accent dot
                 // beside its duration, the native unplayed mark.
-                painter.circle_filled(Pos2::new(bar_x0 + dur_w + 9.0, y + 38.5), 4.0, rgb(t.accent));
+                painter.circle_filled(
+                    Pos2::new(bar_x0 + dur_w + 9.0, y + 38.5),
+                    4.0,
+                    rgb(t.accent),
+                );
             }
             if !mine && snap.is_none() {
                 let dl = voice_dl_rect(x, y, inner_w);

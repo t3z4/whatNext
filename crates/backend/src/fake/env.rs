@@ -78,6 +78,17 @@ pub(super) fn business_fixture_enabled() -> bool {
     std::env::var_os("WHATNEXT_FAKE_BUSINESS").is_some()
 }
 
+/// Whether the unsaved-numbers fixture is scripted: three
+/// direct chats with raw-number titles and no saved entry,
+/// the owner report's shape (RIF-257: a +55 number and +62
+/// numbers flooding New chat with photos and About lines).
+/// Gated like the other fixture families so the standard
+/// fixtures (and every screenshot pair built on them) are
+/// unchanged unless a capture asks for it.
+pub(super) fn unsaved_fixture_enabled() -> bool {
+    std::env::var_os("WHATNEXT_FAKE_UNSAVED").is_some()
+}
+
 /// Whether the demo's pairing is gated behind a passkey
 /// check (SHORTCAKE_PASSKEY): the demo fake arms its
 /// `passkey_required` fixture, so the connect flow stops at

@@ -96,3 +96,41 @@ pub(crate) struct LocationDraft {
     pub(crate) latitude: String,
     pub(crate) longitude: String,
 }
+
+/// A live camera capture session behind the attach Camera row
+/// (RIF-195): a worker thread owns the camera and posts RGBA
+/// preview frames through the one-slot channel (stale frames
+/// dropped by the sender, so the preview never lags the camera
+/// by more than a frame); the setup channel carries the open
+/// result. Dropping the session stops the thread, so a session
+/// abandoned without an explicit close cannot poll the camera
+/// forever.
+pub(crate) struct CameraCapture {
+    /// The worker's frame channel: RGBA pixels plus width and
+    /// height per frame.
+    pub(crate) frame_rx: std::sync::mpsc::Receiver<(Vec<u8>, u32, u32)>,
+    /// The setup result: Ok once the camera opened, Err with
+    /// the reason when no camera could be opened.
+    pub(crate) setup_rx: std::sync::mpsc::Receiver<Result<(), String>>,
+    /// Tells the worker to stop; sent on drop.
+    pub(crate) stop_tx: std::sync::mpsc::Sender<()>,
+    /// Setup finished without error; the preview is live.
+    pub(crate) ready: bool,
+    /// The setup failure, when the camera could not be opened.
+    pub(crate) error: Option<String>,
+    /// The last preview frame's texture, rebuilt on each new
+    /// frame (the call preview's load_texture per frame).
+    pub(crate) preview_texture: Option<egui::TextureHandle>,
+    /// The last preview frame's size, for the dialog layout.
+    pub(crate) preview_size: (u32, u32),
+    /// The last preview frame's pixels, kept for Take photo:
+    /// the photo is written from these bytes, not from the
+    /// texture (a texture cannot be read back).
+    pub(crate) last_frame: Option<(Vec<u8>, u32, u32)>,
+}
+
+impl Drop for CameraCapture {
+    fn drop(&mut self) {
+        let _ = self.stop_tx.send(());
+    }
+}

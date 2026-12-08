@@ -170,13 +170,7 @@ pub(crate) fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let cur = core::theme::mix(core::theme::mix(BUTTON_GREEN, hovered, hov), active, press);
     let radius = CornerRadius::same((rect.height() / 2.0).round() as u8);
     ui.painter().rect_filled(rect, radius, rgb(cur));
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        label,
-        font,
-        Color32::WHITE,
-    );
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font, Color32::WHITE);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -218,8 +212,7 @@ pub(crate) fn steps(ui: &mut egui::Ui, items: &[String], complete: bool) {
             ui.ctx().fonts_mut(|f| f.layout(text.clone(), font.clone(), rgb(INK), width - text_x))
         })
         .collect();
-    let heights: Vec<f32> =
-        galleys.iter().map(|g| (g.size().y + 22.0).max(54.0)).collect();
+    let heights: Vec<f32> = galleys.iter().map(|g| (g.size().y + 22.0).max(54.0)).collect();
     let total: f32 = heights.iter().sum();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, total), Sense::hover());
     let painter = ui.painter();
@@ -238,14 +231,7 @@ pub(crate) fn steps(ui: &mut egui::Ui, items: &[String], complete: bool) {
     for (i, (center, galley)) in centers.iter().zip(galleys.iter()).enumerate() {
         if marks[i] == StepMark::Check {
             painter.circle_filled(*center, 14.0, rgb(BUTTON_GREEN));
-            draw_icon(
-                painter,
-                Icon::Check,
-                *center,
-                15.0,
-                Color32::WHITE,
-                rgb(BUTTON_GREEN),
-            );
+            draw_icon(painter, Icon::Check, *center, 15.0, Color32::WHITE, rgb(BUTTON_GREEN));
         } else {
             painter.circle_filled(*center, 14.0, Color32::WHITE);
             painter.circle_stroke(*center, 14.0, Stroke::new(1.0_f32, rgb(HAIRLINE)));
@@ -299,14 +285,7 @@ pub(crate) fn footer(ui: &mut egui::Ui) {
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     let (icon_rect, _) = line2.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-    draw_icon(
-        line2.painter(),
-        Icon::Lock,
-        icon_rect.center(),
-        15.0,
-        rgb(INK_SECONDARY),
-        rgb(WASH),
-    );
+    draw_icon(line2.painter(), Icon::Lock, icon_rect.center(), 15.0, rgb(INK_SECONDARY), rgb(WASH));
     line2.add_space(6.0);
     line2.label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(INK_SECONDARY)));
     ui.add_space(12.0);
@@ -327,50 +306,30 @@ pub(crate) fn footer(ui: &mut egui::Ui) {
 /// proportional size, for the footer's centred rows.
 fn text_width(ui: &egui::Ui, text: &str, size: f32) -> f32 {
     ui.ctx()
-        .fonts_mut(|f| f.layout_no_wrap(text.to_owned(), FontId::proportional(size), Color32::WHITE))
+        .fonts_mut(|f| {
+            f.layout_no_wrap(text.to_owned(), FontId::proportional(size), Color32::WHITE)
+        })
         .size()
         .x
 }
 
-/// The WA glyph at the native QR's centre: the real WhatsApp
-/// logo from WA Web's own asset set (`wa-logo` in the
-/// vendored WDS extraction), rasterised unmodified except
-/// for its ink, which is the measured QR ink. Never drawn by
-/// hand and never substituted: a decode failure paints no
-/// glyph rather than an imitation.
-const WA_LOGO_PNG: &[u8] = include_bytes!("../assets/wa-logo.png");
-
-/// The decoded WA glyph texture, decoded once and kept for
-/// the life of the app (the brand texture's caching pattern).
-pub(crate) fn wa_logo_texture(ctx: &egui::Context) -> Option<egui::TextureId> {
-    thread_local! {
-        static CACHE: std::cell::RefCell<Option<Option<egui::TextureHandle>>> =
-            const { std::cell::RefCell::new(None) };
-    }
-    CACHE.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if slot.is_none() {
-            *slot = Some(image::load_from_memory(WA_LOGO_PNG).ok().map(|img| {
-                let rgba = img.to_rgba8();
-                let size = [rgba.width() as usize, rgba.height() as usize];
-                let color = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-                ctx.load_texture("connect-wa-logo", color, egui::TextureOptions::LINEAR)
-            }));
-        }
-        slot.as_ref().unwrap().as_ref().map(egui::TextureHandle::id)
-    })
-}
-
-/// Paints the QR's centre the native way: a white disc
-/// clearing the modules, the WA glyph inside it. The disc
-/// and glyph scale with the code (the native proportions:
-/// disc about 27% of the code's width, glyph about 21%).
+/// The app's own mark at the QR's centre: the shared brand
+/// texture (the whatNext bubble from `packaging/icons/`),
+/// in the seat the native page gives its own logo. The mark
+/// is the black variant: this shell is always the light one
+/// and the disc is white, so the dark mark reads exactly as
+/// the native glyph did in its measured ink. The disc and
+/// mark scale with the code (the native proportions: disc
+/// about 27% of the code's width, mark about 21%), and the
+/// mark paints square: it is a square raster, so the old
+/// glyph's 372/384 aspect would distort it. A decode failure
+/// paints no mark rather than an imitation.
 pub(crate) fn paint_qr_center(painter: &egui::Painter, rect: Rect) {
     let center = rect.center();
     painter.circle_filled(center, rect.width() * 0.135, Color32::WHITE);
-    if let Some(tex) = wa_logo_texture(painter.ctx()) {
+    if let Some(tex) = crate::widgets::brand_texture(painter.ctx(), Tokens::native_light()) {
         let w = rect.width() * 0.21;
-        let glyph = Rect::from_center_size(center, Vec2::new(w, w * (372.0 / 384.0)));
+        let glyph = Rect::from_center_size(center, Vec2::splat(w));
         painter.image(
             tex,
             glyph,
@@ -382,7 +341,43 @@ pub(crate) fn paint_qr_center(painter: &egui::Painter, rect: Rect) {
 
 #[cfg(test)]
 mod tests {
-    use super::{card_width, step_marks, two_column, StepMark, CARD_MAX_W};
+    use super::{card_width, paint_qr_center, step_marks, two_column, StepMark, CARD_MAX_W};
+
+    #[test]
+    fn qr_center_paints_the_whatnext_mark_not_the_whatsapp_logo() {
+        // The QR centre must carry the app's own mark, never the
+        // WhatsApp logo: paint it on a bare context and read the
+        // textures the paint allocated by name. On the old code
+        // this fails: the paint loaded `connect-wa-logo` and
+        // never touched the brand texture.
+        let ctx = egui::Context::default();
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(304.0));
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            paint_qr_center(ui.painter(), rect);
+        });
+        // The paint allocates textures; the run's delta must be
+        // cleared before the context drops, or egui's
+        // debug_assert on unapplied deltas fails the test (the
+        // shell tests do the same).
+        out.textures_delta.clear();
+        let names: Vec<String> =
+            ctx.tex_manager().read().allocated().map(|(_, meta)| meta.name.clone()).collect();
+        assert!(
+            names.iter().any(|name| name == "whatNext-brand"),
+            "the QR centre paints the shared whatNext brand texture, got: {names:?}"
+        );
+        assert!(
+            !names.iter().any(|name| name == "connect-wa-logo"),
+            "the WhatsApp logo texture must never load, got: {names:?}"
+        );
+    }
 
     #[test]
     fn steps_are_numbered_until_the_flow_actually_links() {

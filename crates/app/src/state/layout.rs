@@ -15,12 +15,53 @@ pub(crate) enum Screen {
     Locked,
     Labels,
     Updates,
+    BugCenter,
     Settings,
     Connect,
     Debug,
 }
 
 impl Screen {
+    /// Every top-level screen, for the QA surface catalog and
+    /// the dev protocol (RIF-271/RIF-273).
+    pub(crate) const ALL: [Self; 14] = [
+        Self::Chats,
+        Self::Calls,
+        Self::Channels,
+        Self::Groups,
+        Self::Communities,
+        Self::Starred,
+        Self::Archived,
+        Self::Locked,
+        Self::Labels,
+        Self::Updates,
+        Self::BugCenter,
+        Self::Settings,
+        Self::Connect,
+        Self::Debug,
+    ];
+
+    /// The stable machine-readable name (state dump, dev
+    /// protocol, `--screen`/`--surface` values).
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Chats => "chats",
+            Self::Calls => "calls",
+            Self::Channels => "channels",
+            Self::Groups => "groups",
+            Self::Communities => "communities",
+            Self::Starred => "starred",
+            Self::Archived => "archived",
+            Self::Locked => "locked",
+            Self::Labels => "labels",
+            Self::Updates => "updates",
+            Self::BugCenter => "bug-center",
+            Self::Settings => "settings",
+            Self::Connect => "connect",
+            Self::Debug => "debug",
+        }
+    }
+
     pub(crate) fn parse(s: &str) -> Option<Self> {
         match s.to_ascii_lowercase().as_str() {
             "chats" | "chat" => Some(Self::Chats),
@@ -33,6 +74,7 @@ impl Screen {
             "locked" => Some(Self::Locked),
             "labels" => Some(Self::Labels),
             "updates" | "status" => Some(Self::Updates),
+            "bug-center" | "bugs" => Some(Self::BugCenter),
             "settings" => Some(Self::Settings),
             "connect" | "link" => Some(Self::Connect),
             "debug" => Some(Self::Debug),
@@ -87,6 +129,7 @@ impl Screen {
                 | Self::Starred
                 | Self::Calls
                 | Self::Communities
+                | Self::BugCenter
                 | Self::Labels
         )
     }
@@ -205,6 +248,30 @@ pub(crate) fn list_panel_width(window_width: f32) -> f32 {
     let grown = (window_width * LIST_PANEL_SHARE).max(LIST_PANEL_WIDTH);
     let yield_cap = window_width - RAIL_WIDTH - CHAT_FLOOR_WIDTH;
     grown.min(yield_cap).max(LIST_PANEL_MIN_WIDTH)
+}
+
+/// The conversation column's left edge: the left edge the
+/// composer pill starts at, so the surfaces that hang off
+/// the composer (the attach menu, the emoji/sticker picker)
+/// anchor to it instead of to a hard-coded screen offset.
+/// The old anchor (`screen.left() + 430.0`) assumed the
+/// standard list-panel width, so it drifted off the composer
+/// on wide windows (where the panel grows at its share) and
+/// in the small modes (where there is no list beside the
+/// conversation at all). Two-pane is the rail plus the
+/// panel's rule width; plain single-pane is beside the rail
+/// (the conversation takes the list's place); portrait has
+/// no rail, so the conversation starts at the screen's left.
+/// Pure, like [`list_panel_width`]: the shell refreshes the
+/// mode flags every frame, so a resize re-anchors at once.
+pub(crate) fn composer_left(screen: egui::Rect, single_pane: bool, portrait: bool) -> f32 {
+    if portrait {
+        screen.left()
+    } else if single_pane {
+        screen.left() + RAIL_WIDTH
+    } else {
+        screen.left() + RAIL_WIDTH + list_panel_width(screen.width())
+    }
 }
 
 /// The window width where the two-pane shell stops

@@ -49,12 +49,16 @@ pub(super) fn paint_cards(
                     CornerRadius { nw: INNER_CARD_RADIUS, ne: INNER_CARD_RADIUS, se: 0, sw: 0 },
                     inner_card_fill(t, mine),
                 );
-                painter.image(
-                    tex,
-                    banner,
-                    Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
-                    Color32::WHITE,
-                );
+                // The banner is a fixed shape: the preview
+                // cover-crops into it from its own aspect,
+                // never stretches (RIF-253). With no known
+                // aspect the full window stands, as before.
+                let uv = media
+                    .document_thumb_aspect
+                    .map_or(Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)), |a| {
+                        cover_uv(banner.size(), Vec2::new(a, 1.0))
+                    });
+                painter.image(tex, banner, uv, Color32::WHITE);
             }
             let row_x = x + DOC_CARD_PAD_X;
             let row_w = inner_w - 2.0 * DOC_CARD_PAD_X;
@@ -320,13 +324,15 @@ pub(super) fn paint_cards(
                 // gets the row; the expanded area then states
                 // the total only through the option counts
                 // above, never invented voter rows.
-                painter.hline(
-                    x..=x + inner_w,
-                    oy + 0.5,
-                    Stroke::new(1.0_f32, rgb(t.border)),
-                );
+                painter.hline(x..=x + inner_w, oy + 0.5, Stroke::new(1.0_f32, rgb(t.border)));
                 let label = crate::i18n::t("poll.view_votes");
-                let g = layout_text(ui, &label, FontId::proportional(13.0), rgb(t.accent), inner_w - 24.0);
+                let g = layout_text(
+                    ui,
+                    &label,
+                    FontId::proportional(13.0),
+                    rgb(t.accent),
+                    inner_w - 24.0,
+                );
                 painter.galley(Pos2::new(x, oy + 8.0), g, rgb(t.accent));
                 crate::icons::draw(
                     painter,
@@ -431,13 +437,7 @@ pub(super) fn paint_cards(
             let name_h = g.size().y;
             painter.galley(Pos2::new(col_x, y), g, text_color);
             let when = frame.derived.event_when.as_deref().unwrap_or("");
-            let g = layout_text(
-                ui,
-                when,
-                FontId::proportional(INNER_BODY_SIZE),
-                secondary,
-                col_w,
-            );
+            let g = layout_text(ui, when, FontId::proportional(INNER_BODY_SIZE), secondary, col_w);
             let when_h = (g.size().y + 2.0).max(EVENT_LINE_H);
             painter.galley(Pos2::new(col_x, y + name_h + 2.0), g, secondary);
             let mut cy = y + event_head_h(name_h, when_h);
@@ -630,12 +630,16 @@ pub(super) fn paint_cards(
                     CornerRadius::same(INNER_CARD_RADIUS),
                     rgb(t.bg_panel_alt),
                 );
-                painter.image(
-                    tex,
-                    banner,
-                    Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
-                    Color32::WHITE,
-                );
+                // The banner is a fixed shape: the map snapshot
+                // cover-crops into it from its own aspect, never
+                // stretches (RIF-253). With no known aspect the
+                // full window stands, as before.
+                let uv = media
+                    .location_thumb_aspect
+                    .map_or(Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)), |a| {
+                        cover_uv(banner.size(), Vec2::new(a, 1.0))
+                    });
+                painter.image(tex, banner, uv, Color32::WHITE);
                 row_y += 106.0;
             }
             let cy = row_y + 21.0;
@@ -698,7 +702,13 @@ pub(super) fn paint_cards(
                     rgb(t.accent),
                     bubble_color,
                 );
-                let g = layout_text(ui, label, FontId::proportional(13.0), rgb(t.accent), inner_w - 32.0);
+                let g = layout_text(
+                    ui,
+                    label,
+                    FontId::proportional(13.0),
+                    rgb(t.accent),
+                    inner_w - 32.0,
+                );
                 painter.galley(
                     Pos2::new(x + 28.0, ry + (CONTACT_ACTION_H - g.size().y) / 2.0),
                     g,

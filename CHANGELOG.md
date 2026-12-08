@@ -16,6 +16,38 @@ versioning.
   harness from release builds; they compile into debug and test
   builds only
 
+## [0.7.0] - 2026-12-08
+
+### Added
+
+- Dev-agent tooling: `--surface` opens any screen or dialog by name, `--state-dump` writes a JSON state summary (counts and mode only), `--diagnostic-bundle` exports the one-click debug bundle with that summary inside, and `--dev-protocol` drives the running app over a local file channel (state, navigate, select chat, surfaces, bundle, screenshot); contract in FOR_YOUR_AGENT.md
+- Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs
+- Bug center in the sidebar: error notices and the pending crash
+  report are collected in one list, with copy and GitHub report
+  actions, instead of vanishing with their banner. The center is
+  the sole crash surface; dismissing or reporting the crash
+  entry records the dismissal so it does not return
+
+### Changed
+
+- The rail carries a BETA label and a swap icon, drops the Channels dot, and always shows Meta AI
+
+### Removed
+
+- The local-code app lock (lock screen, Privacy form, Lock now actions, and its shortcut); the lock code still gates the locked-chats folder. Lock the desktop session to gate the window, and check the desktop notification policy for lock-screen visibility: turning previews off hides message text, not ordinary chat or sender names, while locked chats stay generic. Downgrading after this build saves settings requires re-enabling the old app lock in the older build
+- The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal, matching native; no banner or modal announces a previous crash on the next start, the bug center lists the report instead
+
+### Fixed
+
+- The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
+- The Channels panel gains its search pill, drops the discovery
+  block under the followed rows (the search still offers the
+  invite lookup for a link or code the directory does not
+  carry), and the create page photo disc is a real picker
+  whose picture is sent once the channel lands, with one
+  create in flight at a time so it cannot land on another
+- Community join rows are whole-row entries with a member-count line and no Join pill; See all in the Communities panel opens the community home instead of expanding in place
+
 ## [0.6.0] - 2026-12-08
 
 ### Added

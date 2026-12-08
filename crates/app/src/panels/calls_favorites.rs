@@ -207,13 +207,12 @@ pub(super) fn draw_favorite_row(
 }
 
 /// The collapsed Favorites section: the header, then up to
-/// [`FAVORITES_COLLAPSED`] rows. The "See all" pill is the
-/// door to the favorites the cap hides, so it is offered
-/// only when there are more favorites than the section
-/// shows (the rule the sibling See all affordances follow:
-/// communities expand only when rows are hidden, the
-/// members panel only when more remain). At or under the
-/// cap the full list would repeat the rows already here.
+/// [`FAVORITES_COLLAPSED`] rows. The "See all" pill is part
+/// of the section header's native anatomy (N24), so it is
+/// offered whenever the section renders, even when the cap
+/// hides nothing: with three or fewer favorites the full
+/// list behind it repeats the rows already here, which is
+/// what the native panel does.
 pub(super) fn draw_favorites_section(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -221,12 +220,7 @@ pub(super) fn draw_favorites_section(
     photos: &std::collections::HashMap<u64, egui::TextureId>,
 ) -> FavoriteActions {
     let mut actions = FavoriteActions::default();
-    if section_header(
-        ui,
-        t,
-        &crate::i18n::t("calls.favorites"),
-        favorites.len() > FAVORITES_COLLAPSED,
-    ) {
+    if section_header(ui, t, &crate::i18n::t("calls.favorites"), true) {
         actions.see_all = true;
     }
     ui.add_space(crate::theme::SP_1);

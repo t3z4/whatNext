@@ -21,6 +21,9 @@ impl App {
         // Motion: the picker fades/rises in when it opens and
         // plays the same run back, shorter, when it closes.
         let now = ctx.input(|i| i.time);
+        // The click-away rule only fires on a click that lands
+        // while the picker was already open (see below).
+        let was_open = self.shell.anim.picker_was_open;
         if self.conversation.picker.open && !self.shell.anim.picker_was_open {
             self.shell.anim.picker = Some(self.fresh_anim(crate::motion::dur::SLIDE, ctx));
             self.shell.anim.picker_closing = false;
@@ -70,6 +73,11 @@ impl App {
         // which made the whole picker feel sticky.
         let screen = ctx.content_rect();
         let t = self.shell.tokens;
+        // The panel anchors to the composer's left edge (the
+        // conversation column's left edge, never a hard-coded
+        // screen offset: RIF-195); the vertical slot is
+        // unchanged (bottom-470, 340 panel).
+        let left = crate::state::composer_left(screen, self.shell.single_pane, self.shell.portrait);
         // Fake-frost underlay behind the panel: the panel's outer
         // size is its 340 px content plus the popup frame's
         // margins, and the underlay rect pads it a little on every
@@ -78,10 +86,7 @@ impl App {
         // stops bleeding through in two layers; it slides with
         // the panel so the two never separate mid-animation.
         let underlay = egui::Rect::from_min_size(
-            egui::Pos2::new(
-                screen.left() + 430.0 - 10.0,
-                screen.bottom() - 470.0 + picker_slide - 10.0,
-            ),
+            egui::Pos2::new(left - 10.0, screen.bottom() - 470.0 + picker_slide - 10.0),
             Vec2::new(364.0 + 20.0, 360.0 + 20.0),
         );
         ctx.layer_painter(egui::LayerId::background()).rect_filled(
@@ -89,11 +94,8 @@ impl App {
             CornerRadius::same(crate::theme::RADIUS_PANEL),
             crate::theme::glass_underlay(t),
         );
-        egui::Area::new(egui::Id::unique("media_picker"))
-            .fixed_pos(egui::Pos2::new(
-                screen.left() + 430.0,
-                screen.bottom() - 470.0 + picker_slide,
-            ))
+        let panel_resp = egui::Area::new(egui::Id::unique("media_picker"))
+            .fixed_pos(egui::Pos2::new(left, screen.bottom() - 470.0 + picker_slide))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
@@ -114,39 +116,95 @@ impl App {
                     self.picker_tab_row(ui, t, &active);
                 });
             });
+        self.dismiss_picker_on_click_away(ctx, was_open, panel_resp.response.rect);
+    }
+
+    /// Dismissal without a close button (RIF-195): Escape
+    /// closes, and a primary click outside the panel closes
+    /// it (the panel rect is the Area's own record from this
+    /// frame, the same pattern the menus use for outside
+    /// dismissal). The composer emoji button toggle still
+    /// closes it too. Only fires on a click that lands while
+    /// the picker was already open: the click that opens it
+    /// (the composer emoji button, drawn before this popup)
+    /// must not dismiss it in the same frame.
+    fn dismiss_picker_on_click_away(
+        &mut self,
+        ctx: &egui::Context,
+        was_open: bool,
+        panel: egui::Rect,
+    ) {
+        if !self.conversation.picker.open {
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.conversation.picker.open = false;
+        } else if was_open && ctx.input(|i| i.pointer.primary_clicked()) {
+            let outside =
+                ctx.input(|i| i.pointer.interact_pos().is_some_and(|pos| !panel.contains(pos)));
+            if outside {
+                self.conversation.picker.open = false;
+            }
+        }
+    }
+
+    /// The icon for one picker tab, by tab id (RIF-195): the
+    /// picker strip owns the tab icons, so the feature tabs
+    /// only contribute an id and a label (the icon lives here
+    /// rather than on `PickerTab`, whose file sits exactly at
+    /// its legacy ceiling). Unknown ids fall back to the emoji
+    /// tab's smile.
+    fn picker_tab_icon(tab_id: &str) -> crate::icons::Icon {
+        match tab_id {
+            "stickers" => crate::icons::Icon::Sticker,
+            _ => crate::icons::Icon::Smile,
+        }
     }
 
     /// The one tab row for the whole picker, along the bottom
-    /// for every tab: Emoji (always present) plus the
-    /// feature-owned tabs as shared chips (one tab treatment,
-    /// the pill family's Chip size), with the close button
-    /// pinned right.
+    /// for every tab: icon tabs, no close button (RIF-195).
+    /// Emoji (always present) plus the feature-owned tabs
+    /// declare their own tab icon; the active tab reads in
+    /// the accent, the rest in the secondary text colour.
+    /// Dismissal is the composer emoji button toggle, a
+    /// primary click outside the panel, or Escape (see
+    /// draw_picker).
     fn picker_tab_row(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, active: &str) {
         ui.horizontal(|ui| {
-            if crate::widgets::chip(ui, &crate::i18n::t("emoji.tab"), active == "emoji", t)
-                .clicked()
+            let tab_size = crate::tokens::pickers::TAB_BUTTON_SIZE;
+            let fg = |tab: &str| {
+                if active == tab {
+                    Some(t.accent)
+                } else {
+                    Some(t.text_secondary)
+                }
+            };
+            if crate::widgets::icon_button(
+                ui,
+                t,
+                crate::icons::Icon::Smile,
+                tab_size,
+                &crate::i18n::t("emoji.tab"),
+                fg("emoji"),
+            )
+            .clicked()
             {
                 self.conversation.picker.tab = "emoji".to_owned();
             }
             for tab in Self::picker_tabs() {
-                if crate::widgets::chip(ui, &tab.label, active == tab.tab_id, t).clicked() {
-                    self.conversation.picker.tab = tab.tab_id.clone();
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if crate::widgets::icon_button(
                     ui,
                     t,
-                    crate::icons::Icon::X,
-                    26.0,
-                    &crate::i18n::t("common.close"),
-                    None,
+                    Self::picker_tab_icon(&tab.tab_id),
+                    tab_size,
+                    &tab.label,
+                    fg(&tab.tab_id),
                 )
                 .clicked()
                 {
-                    self.conversation.picker.open = false;
+                    self.conversation.picker.tab = tab.tab_id.clone();
                 }
-            });
+            }
         });
     }
 
@@ -563,7 +621,7 @@ impl App {
                 // surface. The toggle's state rides in the
                 // context's temp data, the same place the
                 // forward picker keeps its snapshot.
-                let manage_id = egui::Id::new("sticker_manage_packs_open");
+                let manage_id = egui::Id::unique("sticker_manage_packs_open");
                 let manage_open = ui.ctx().data(|d| d.get_temp::<bool>(manage_id).unwrap_or(false));
                 if crate::widgets::button(
                     ui,
@@ -1700,7 +1758,7 @@ mod tests {
     fn demo_sticker_files_as_a_sticker_bubble() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
         let before = app.conversation.conversation.len();
         app.send_sticker(&ctx, std::path::Path::new("star.png"), "Star");
         assert_eq!(app.conversation.conversation.len(), before + 1);
@@ -1734,14 +1792,17 @@ mod tests {
 
     /// The sticker picker is a bounded panel: its content
     /// is 340 pt wide inside the popup frame (364 with the
-    /// frame's margins), anchored at the picker's fixed
-    /// position (430 pt from the screen's left edge, the
-    /// frost underlay padding it to 420..804). However many
-    /// stickers a pack holds, the tiles wrap into rows
-    /// inside that panel; nothing the picker paints may
-    /// leave the underlay's bounds. A pack with far more
-    /// stickers than one row holds is the case that used
-    /// to stretch the panel across the whole window.
+    /// frame's margins), anchored at the composer's left edge
+    /// (RIF-195: the conversation column's left edge, never a
+    /// hard-coded screen offset). However many stickers a
+    /// pack holds, the tiles wrap into rows inside that
+    /// panel; nothing the picker paints may leave the
+    /// panel's bounds. A pack with far more stickers than
+    /// one row holds is the case that used to stretch the
+    /// panel across the whole window. The bounds below derive
+    /// from that anchor (12 pt of slack each side), not from
+    /// a hard-coded position, so the test follows the anchor
+    /// when the layout does.
     #[test]
     fn sticker_picker_stays_bounded_with_a_large_pack() {
         let ctx = egui::Context::default();
@@ -1792,12 +1853,17 @@ mod tests {
             "the tiles wrap into rows inside the panel ({} row bands)",
             tile_rows.len()
         );
+        // The panel's left edge in this harness viewport
+        // (1440x900, two-pane): the same anchor the draw path
+        // reads, with the test app's own layout flags.
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0));
+        let left = crate::state::composer_left(screen, app.shell.single_pane, app.shell.portrait);
         assert!(
-            max_x <= 806.0,
+            max_x <= left + 376.0,
             "nothing the picker paints leaves the panel's right edge (max x {max_x})"
         );
         assert!(
-            min_x >= 418.0,
+            min_x >= left - 12.0,
             "nothing the picker paints leaves the panel's left edge (min x {min_x})"
         );
     }

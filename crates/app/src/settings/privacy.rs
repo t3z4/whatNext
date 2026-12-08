@@ -167,17 +167,6 @@ impl App {
             ) {
                 open_blocked = true;
             }
-            divider(ui, t);
-            if nav_row(
-                ui,
-                &mut self.settings.settings_highlight,
-                "privacy.app_lock",
-                t,
-                &crate::i18n::t("privacy.app_lock"),
-                &crate::i18n::t("privacy.app_lock_row_desc"),
-            ) {
-                open = Some("app_lock");
-            }
         });
         group_label(ui, t, &crate::i18n::t("privacy.advanced_group"));
         settings_card(ui, t, |ui| {
@@ -299,17 +288,11 @@ impl App {
             self.settings.link_previews = !self.settings.link_previews;
             let _ = self.persist_settings();
         }
-        paint_highlight(
-            ui,
-            &mut self.settings.settings_highlight,
-            id,
-            rect,
-            t,
-        );
+        paint_highlight(ui, &mut self.settings.settings_highlight, id, rect, t);
     }
 
     /// One Privacy sub-page in place of the row list: the
-    /// radio pickers and the app-lock surface, each with
+    /// radio pickers, each with
     /// its own back header, the blocked page's pattern.
     fn privacy_subpage(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, sub: &'static str) {
         match sub {
@@ -320,7 +303,6 @@ impl App {
             "calls" => self.privacy_calls_page(ui, t),
             "status" => self.privacy_status_page(ui, t),
             "timer" => self.privacy_timer_page(ui, t),
-            "app_lock" => self.privacy_app_lock_page(ui, t),
             _ => self.panels.privacy_subpage = None,
         }
     }
@@ -584,30 +566,6 @@ impl App {
         self.status_privacy_section(ui, t);
     }
 
-    /// The App lock page: the lock code surface (see
-    /// [`App::lock_code_section`]) under its own back
-    /// header. The lock section is a search target
-    /// (privacy.lock_code): the jump's highlight paints
-    /// over the section's scope, like the status
-    /// section's.
-    fn privacy_app_lock_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        let title = crate::i18n::t("privacy.app_lock");
-        if self.privacy_subpage_header(ui, t, &title) {
-            self.panels.privacy_subpage = None;
-            return;
-        }
-        let scoped = ui.scope(|ui| {
-            self.lock_code_section(ui, t);
-        });
-        paint_highlight(
-            ui,
-            &mut self.settings.settings_highlight,
-            "privacy.lock_code",
-            scoped.response.rect,
-            t,
-        );
-    }
-
     /// The status privacy editor of the Status picker page:
     /// who may see my status updates. The four audiences
     /// are the protocol's own (my contacts, my contacts
@@ -686,167 +644,6 @@ impl App {
             self.panels.updates.privacy_picker_draft =
                 self.panels.updates.status_privacy_list.clone();
             self.panels.updates.privacy_picker = Some(mode);
-        }
-    }
-
-    /// The lock code surface of the App lock page: create,
-    /// change or remove the local lock code, the app-lock
-    /// switch it enables, and Lock now. Changing or removing
-    /// asks for the current code inline; the outcome is
-    /// stated inline on failure and as a notice on success.
-    /// The caption states the code's bounds (see
-    /// core::lockcode): a window gate, not encryption.
-    fn lock_code_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        let has_code = self.session.lock_code.is_some();
-        let mut action: Option<&'static str> = None;
-        settings_card(ui, t, |ui| {
-            ui.label(
-                RichText::new(crate::i18n::t("privacy.lock_caption"))
-                    .size(14.0)
-                    .color(rgb(t.text_secondary)),
-            );
-            ui.add_space(SP_2);
-            if has_code {
-                crate::widgets::text_field_password(
-                    ui,
-                    t,
-                    &mut self.session.lock_current_entry,
-                    &crate::i18n::t("locked.current_hint"),
-                    240.0,
-                );
-                ui.add_space(SP_1);
-            }
-            crate::widgets::text_field_password(
-                ui,
-                t,
-                &mut self.session.lock_new_entry,
-                &crate::i18n::t("locked.new_code_hint"),
-                240.0,
-            );
-            if let Some(key) = self.session.lock_form_error {
-                ui.add_space(SP_1);
-                ui.label(RichText::new(crate::i18n::t(key)).size(14.0).color(rgb(t.danger)));
-            }
-            ui.add_space(SP_2);
-            ui.horizontal(|ui| {
-                if has_code {
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("privacy.change_code"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        action = Some("change");
-                    }
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("privacy.remove_code"),
-                        crate::widgets::Btn::Danger,
-                    )
-                    .clicked()
-                    {
-                        action = Some("remove");
-                    }
-                } else if crate::widgets::button(
-                    ui,
-                    t,
-                    &crate::i18n::t("locked.create_code"),
-                    crate::widgets::Btn::Primary,
-                )
-                .clicked()
-                {
-                    action = Some("create");
-                }
-            });
-            if has_code {
-                divider(ui, t);
-                let mut v = self.session.app_lock_enabled;
-                switch_row_hl(
-                    ui,
-                    &mut self.settings.settings_highlight,
-                    "privacy.app_lock",
-                    t,
-                    &crate::i18n::t("privacy.app_lock"),
-                    &crate::i18n::t("privacy.app_lock_caption"),
-                    &mut v,
-                );
-                if v != self.session.app_lock_enabled {
-                    self.session.app_lock_enabled = v;
-                    let _ = self.persist_settings();
-                }
-                divider(ui, t);
-                row_with(ui, t, &crate::i18n::t("privacy.lock_now"), "", |ui| {
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("privacy.lock_now"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        action = Some("lock_now");
-                    }
-                });
-            }
-        });
-        match action {
-            Some("create") => {
-                if self.session.lock_new_entry.chars().count() < core::lockcode::MIN_CODE_LEN {
-                    self.session.lock_form_error = Some("locked.too_short");
-                } else {
-                    self.session.lock_code =
-                        Some(core::lockcode::LockCode::new(&self.session.lock_new_entry.clone()));
-                    let _ = self.persist_settings();
-                    self.session.lock_new_entry.clear();
-                    self.session.lock_form_error = None;
-                }
-            }
-            Some("change") => {
-                if !self
-                    .session
-                    .lock_code
-                    .as_ref()
-                    .is_some_and(|c| c.verify(&self.session.lock_current_entry))
-                {
-                    self.session.lock_form_error = Some("locked.wrong_code");
-                } else if self.session.lock_new_entry.chars().count() < core::lockcode::MIN_CODE_LEN
-                {
-                    self.session.lock_form_error = Some("locked.too_short");
-                } else {
-                    self.session.lock_code =
-                        Some(core::lockcode::LockCode::new(&self.session.lock_new_entry.clone()));
-                    let _ = self.persist_settings();
-                    self.session.lock_current_entry.clear();
-                    self.session.lock_new_entry.clear();
-                    self.session.lock_form_error = None;
-                }
-            }
-            Some("remove") => {
-                if !self
-                    .session
-                    .lock_code
-                    .as_ref()
-                    .is_some_and(|c| c.verify(&self.session.lock_current_entry))
-                {
-                    self.session.lock_form_error = Some("locked.wrong_code");
-                } else {
-                    self.session.lock_code = None;
-                    self.session.app_lock_enabled = false;
-                    let _ = self.persist_settings();
-                    self.session.lock_current_entry.clear();
-                    self.session.lock_new_entry.clear();
-                    self.session.lock_form_error = None;
-                }
-            }
-            Some("lock_now") => {
-                self.session.app_locked_now = true;
-                self.session.code_entry.clear();
-                self.session.code_error = None;
-            }
-            _ => {}
         }
     }
 }

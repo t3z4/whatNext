@@ -103,6 +103,10 @@ pub(crate) struct Args {
     /// QA hook (--editor): open the photo editor on the staged
     /// photo (screenshots; pairs with --stage).
     pub(crate) editor: bool,
+    /// QA hook (--send-staged): send whatever --stage staged,
+    /// so a staged photo lands in the stream as a sent message
+    /// (screenshots; pairs with --stage).
+    pub(crate) send_staged: bool,
     pub(crate) live: bool,
     pub(crate) screen_explicit: bool,
     pub(crate) fake_backend: bool,
@@ -114,6 +118,19 @@ pub(crate) struct Args {
     /// treatment for this run only; nothing persists.
     pub(crate) treatment_override: TreatmentOverride,
     pub(crate) debug: bool,
+    /// Dev-agent protocol (--dev-protocol): poll the local
+    /// file channel in the data dir for JSON requests
+    /// (state, navigate, select_chat, surfaces,
+    /// export_bundle, screenshot). Opt-in only; see
+    /// FOR_YOUR_AGENT.md.
+    pub(crate) dev_protocol: bool,
+    /// QA/dev hook (--state-dump <path>): write the JSON
+    /// state dump to this path on the first frame.
+    pub(crate) state_dump: Option<String>,
+    /// One-click diagnostic bundle (--diagnostic-bundle):
+    /// export the bundle (logs + state summary + build info,
+    /// bodies excluded) on the first frame, no dialog.
+    pub(crate) diagnostic_bundle: bool,
     pub(crate) select_chat: Option<u64>,
     pub(crate) scroll_to: Option<usize>,
     pub(crate) picker: Option<String>,
@@ -130,6 +147,9 @@ pub(crate) struct Args {
     /// QA hook (--chat-lock): open the profile dock on its
     /// chat lock page (screenshots).
     pub(crate) chat_lock: bool,
+    /// QA hook (--notifications): open the profile dock on
+    /// its notifications page (screenshots).
+    pub(crate) notifications: bool,
     pub(crate) header_menu: bool,
     /// QA hook (--row-menu): open the first chat's row
     /// context menu over the chat list (screenshots).
@@ -203,6 +223,9 @@ pub(crate) struct Args {
     /// QA hook (--forward-picker): open the forward picker
     /// over the selected chat's first message (screenshots).
     pub(crate) forward_picker: bool,
+    /// QA hook (--attach-menu): open the attach menu over the
+    /// selected chat (screenshots).
+    pub(crate) attach_menu: bool,
     /// QA hook (--menu-choice): open the delete-forms choice
     /// sheet over the selected chat's first message
     /// (screenshots).
@@ -259,6 +282,11 @@ pub(crate) struct Args {
     /// QA hook (--status-viewer): seed a two-item demo
     /// status run and open the viewer on it (screenshots).
     pub(crate) status_viewer: bool,
+    /// QA hook (--status-feed): seed a demo status feed and
+    /// stay on the panel (screenshots): two authors recent,
+    /// one fully viewed, plus my own statuses, so the feed
+    /// rows render without opening the viewer.
+    pub(crate) status_feed: bool,
     /// QA hook (--status-composer): open the status
     /// composer on a seeded text draft (screenshots).
     pub(crate) status_composer: bool,
@@ -324,13 +352,16 @@ impl Args {
     /// `live = false` directly.
     #[cfg(test)]
     pub(crate) fn for_test() -> Self {
-        let mut args = Self::parse();
+        let mut args = Self::from_env();
         args.live = false;
         args
     }
 
-    pub(crate) fn parse() -> Self {
-        let argv: Vec<String> = std::env::args().collect();
+    pub(crate) fn from_env() -> Self {
+        Self::parse(std::env::args().collect())
+    }
+
+    pub(crate) fn parse(argv: Vec<String>) -> Self {
         let mut args = Self {
             theme: ThemeId::Dark,
             screen: Screen::Chats,
@@ -354,6 +385,7 @@ impl Args {
             own_business_editor: false,
             stage: None,
             editor: false,
+            send_staged: false,
             // Live is the default: an installed copy opens as the
             // real client (link screen or the stored session).
             // Demo data is opt-in via --demo only.
@@ -362,6 +394,9 @@ impl Args {
             fake_backend: false,
             fake_linked: false,
             debug: false,
+            dev_protocol: false,
+            state_dump: None,
+            diagnostic_bundle: false,
             select_chat: None,
             scroll_to: None,
             picker: None,
@@ -370,6 +405,7 @@ impl Args {
             verify: false,
             dock_starred: false,
             chat_lock: false,
+            notifications: false,
             header_menu: false,
             row_menu: false,
             list_menu: false,
@@ -391,6 +427,7 @@ impl Args {
             event_builder: false,
             location_dialog: false,
             forward_picker: false,
+            attach_menu: false,
             menu_choice: false,
             join_group: false,
             contact_picker: false,
@@ -407,6 +444,7 @@ impl Args {
             privacy_page: None,
             status_privacy_page: None,
             status_viewer: false,
+            status_feed: false,
             status_composer: false,
             status_privacy_picker: None,
             new_chat_open: false,
@@ -517,6 +555,7 @@ impl Args {
                 "--event-builder" => args.event_builder = true,
                 "--location-dialog" => args.location_dialog = true,
                 "--forward-picker" => args.forward_picker = true,
+                "--attach-menu" => args.attach_menu = true,
                 "--menu-choice" => args.menu_choice = true,
                 "--join-group" => args.join_group = true,
                 "--contact-picker" => args.contact_picker = true,
@@ -557,7 +596,6 @@ impl Args {
                             "calls" => Some("calls"),
                             "status" => Some("status"),
                             "timer" => Some("timer"),
-                            "app_lock" => Some("app_lock"),
                             _ => None,
                         };
                     }
@@ -579,6 +617,9 @@ impl Args {
                 }
                 "--status-viewer" => {
                     args.status_viewer = true;
+                }
+                "--status-feed" => {
+                    args.status_feed = true;
                 }
                 "--status-composer" => {
                     args.status_composer = true;
@@ -705,6 +746,9 @@ impl Args {
                 "--editor" => {
                     args.editor = true;
                 }
+                "--send-staged" => {
+                    args.send_staged = true;
+                }
                 "--open-viewonce" => {
                     args.open_viewonce = true;
                 }
@@ -772,6 +816,10 @@ impl Args {
                     args.chat_lock = true;
                     args.profile = true;
                 }
+                "--notifications" => {
+                    args.notifications = true;
+                    args.profile = true;
+                }
                 "--catalog" => {
                     args.catalog = true;
                     args.profile = true;
@@ -823,8 +871,32 @@ impl Args {
                 }
                 "--debug" => {
                     // Opt-in debug mode: banner + inspector +
-                    // structured tracing (docs/REAL-TEST-FLOW.md).
+                    // structured tracing (FOR_YOUR_AGENT.md).
                     args.debug = true;
+                }
+                "--dev-protocol" => {
+                    // Opt-in local dev-agent channel; implies
+                    // debug so the trace ring feeds state dumps.
+                    args.dev_protocol = true;
+                    args.debug = true;
+                }
+                "--state-dump" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.state_dump = Some(v.clone());
+                        i += 1;
+                    }
+                }
+                "--diagnostic-bundle" => {
+                    args.diagnostic_bundle = true;
+                }
+                "--surface" => {
+                    // One flag per surface (RIF-271): the
+                    // catalog in QA_SURFACES maps each name to
+                    // the screen or QA hook that opens it.
+                    if let Some(v) = argv.get(i + 1) {
+                        args.apply_surface(v);
+                        i += 1;
+                    }
                 }
                 "--saturation" => {
                     if let Some(v) = argv.get(i + 1) {

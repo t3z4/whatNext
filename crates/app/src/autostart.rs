@@ -145,7 +145,7 @@ fn write_if_changed(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()>
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(path, bytes)
+    crate::extras::write_file_atomic(path, bytes)
 }
 
 /// Removes a file, treating an already-absent file as success:
@@ -304,8 +304,9 @@ mod tests {
             "/Applications/whatNext.app/Contents/MacOS/whatNext",
         ));
         assert!(plist.contains("<string>dev.rifan.whatNext</string>"));
-        assert!(plist
-            .contains("<string>/Applications/whatNext.app/Contents/MacOS/whatNext</string>"));
+        assert!(
+            plist.contains("<string>/Applications/whatNext.app/Contents/MacOS/whatNext</string>")
+        );
         assert!(plist.contains("<key>RunAtLoad</key>\n\t<true/>"));
     }
 
