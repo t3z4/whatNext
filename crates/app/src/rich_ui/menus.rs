@@ -1644,7 +1644,13 @@ impl App {
                                         if crate::widgets::button(
                                             ui,
                                             t,
-                                            &crate::i18n::t("groups.join"),
+                                            &crate::i18n::t(
+                                                if super::group_join::join_preview_showing(self) {
+                                                    "groups.join"
+                                                } else {
+                                                    "groups.join_preview_action"
+                                                },
+                                            ),
                                             crate::widgets::Btn::Primary,
                                         )
                                         .clicked()
