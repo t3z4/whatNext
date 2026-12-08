@@ -1,7 +1,23 @@
 name: CI
 
+# Trunk flow: every pull request to main runs the full required
+# matrix below (fences, locales, docs, format, check, clippy,
+# tests, feature matrix, and the platform test jobs), and a pull
+# request merges only when every job is green. The staging entry
+# is transitional: it covers pull requests still targeting the
+# staging branch until staging is retired after the current ship
+# lands on main, then it is removed and main is the only target.
+# workflow_dispatch stays for a manual control run of the same
+# matrix. Building the release app is not a CI job: that happens
+# only for a version tag in build.yml.
 on:
+  pull_request:
+    branches: [main, staging]
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -12,23 +28,61 @@ env:
 jobs:
   # Module boundary fences (MODULES.md): pure Python, so this job
   # needs no Rust toolchain and no dependency installation beyond
-  # the checkout; ubuntu-latest ships python3. Fails the workflow
-  # when any fence fails. The --ratchet comparison needs a
-  # per-change base ref, which a manual workflow_dispatch run
-  # does not have (no pull request base, and the branch bases
-  # available here predate the fences), so the ratchet stays a
-  # local / pre-push gate: scripts/check-modules.sh --ratchet <base>.
+  # the checkout; ubuntu-latest ships python3. The leg is
+  # change-scoped, through the same preflight a developer runs:
+  # only violations the change itself introduces (new, worsened,
+  # or ratchet-loosening against the pull request base) fail the
+  # job, and inherited drift is printed in full, never hidden.
+  # The plain fence audit (scripts/check-modules.sh) stays a
+  # local full-tree report until the inherited drift is paid
+  # down; gating a pull request on drift it did not create would
+  # block every change. A manual run compares against main.
   fences:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Module fences
-        run: scripts/check-modules.sh
+      - name: Module fences (change-scoped, against main)
+        if: github.event_name != 'pull_request'
+        run: scripts/check-change.sh --fences-only --base origin/main
 
-  # Linux is the strict gate: fmt + clippy -D warnings + tests
-  # + release build.
+      - name: Module fences (change-scoped, against the pull request base)
+        if: github.event_name == 'pull_request'
+        run: scripts/check-change.sh --fences-only --base ${{ github.event.pull_request.base.sha }}
+
+  # Locale catalogs: every key the code names exists in the source
+  # locale, translations carry no orphan keys, and the coverage
+  # list in docs/I18N.md still matches the tree.
+  locales:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locale catalogs
+        run: scripts/check-locales.sh
+
+  # Documentation drift plus CI parity: paths named in the dev
+  # docs exist, version literals match the workspace version, and
+  # the workflows still run the same commands as the local gate.
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Documentation drift
+        run: scripts/check-docs.sh
+
+      - name: CI parity
+        run: scripts/check-ci-parity.sh
+
+  # Linux is the strict gate: fmt + check + clippy -D warnings
+  # + tests. No release build here: the app is built for release
+  # only from a version tag (build.yml).
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -49,8 +103,8 @@ jobs:
       # The gate script is the gate: the same commands a
       # developer runs locally (CONTRIBUTING.md section 4).
       # scripts/check-ci-parity.sh proves the two stay equal.
-      - name: Gate (format, clippy, tests, release build)
-        run: scripts/ci/gate.sh
+      - name: Gate (format, check, clippy, tests)
+        run: scripts/ci/gate.sh --with-check --skip-release
 
   # Feature combinations the workspace build cannot see: the app crate
   # enables backend's `calls` feature, so feature unification hides a
@@ -77,13 +131,9 @@ jobs:
       - name: Feature matrix (standalone resolves and their clippy)
         run: scripts/ci/feature-matrix.sh
 
-  # Windows: build + test, with the same OpenSSL setup the
-  # release workflow uses, plus fmt and clippy. Clippy runs
-  # with warnings denied but is informational
-  # (continue-on-error) until a control run proves the Windows
-  # tree warning-clean; promotion to a strict gate is deleting
-  # the continue-on-error line on the Clippy step. Tests and
-  # the release build stay strict.
+  # Windows: fmt, clippy with warnings denied, and tests, with
+  # the same OpenSSL setup the release workflow uses. Every leg
+  # is required; there is no informational leg.
   windows:
     runs-on: windows-latest
     timeout-minutes: 90
@@ -114,21 +164,15 @@ jobs:
       - name: Format
         run: cargo fmt --all -- --check
 
-      - name: Clippy (warnings denied, informational for now)
-        continue-on-error: true
+      - name: Clippy (warnings denied)
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - name: Tests
         run: cargo test --workspace
 
-      - name: Release build
-        run: cargo build --release -p app
 
-  # macOS: build + test, plus fmt and clippy. Clippy is
-  # informational for the same reason as the windows job;
-  # promotion is deleting its continue-on-error line once a
-  # control run proves the macOS tree warning-clean. Tests
-  # and the release build stay strict.
+  # macOS: fmt, clippy with warnings denied, and tests. Every
+  # leg is required; there is no informational leg.
   macos:
     runs-on: macos-latest
     timeout-minutes: 90
@@ -149,18 +193,15 @@ jobs:
       - name: Format
         run: cargo fmt --all -- --check
 
-      - name: Clippy (warnings denied, informational for now)
-        continue-on-error: true
+      - name: Clippy (warnings denied)
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - name: Tests
         run: cargo test --workspace
 
-      - name: Release build
-        run: cargo build --release -p app
 
-  # ARM64 targets: build + test on GitHub ARM runners, so every
-  # change is exercised on the architectures the releases ship.
+  # ARM64 targets: tests on GitHub ARM runners, so every change
+  # is exercised on the architectures the releases ship.
   linux-arm:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
@@ -176,10 +217,10 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      # Tests and the release build only: the x86_64 linux job
-      # owns the format and clippy legs.
-      - name: Gate (tests and release build)
-        run: scripts/ci/gate.sh --skip-fmt --skip-clippy
+      # Tests only: the x86_64 linux job owns the format, check,
+      # and clippy legs.
+      - name: Gate (tests)
+        run: scripts/ci/gate.sh --skip-fmt --skip-clippy --skip-release
 
   windows-arm:
     runs-on: windows-11-arm
@@ -207,6 +248,3 @@ jobs:
 
       - name: Tests
         run: cargo test --workspace
-
-      - name: Release build
-        run: cargo build --release -p app

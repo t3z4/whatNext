@@ -11,8 +11,10 @@ still true; run it after touching any workflow or gate script.
 
 | CI job (file) | Shared script | Local command |
 |---|---|---|
-| fences (`.github/workflows/ci.yml`) | `scripts/check-modules.sh` | `scripts/check-modules.sh` |
-| linux (`.github/workflows/ci.yml`) | `scripts/ci/gate.sh` | `scripts/ci/gate.sh` |
+| fences (`.github/workflows/ci.yml`) | `scripts/check-change.sh --fences-only --base <pr-base>` | `scripts/check-change.sh --fences-only` |
+| locales (`.github/workflows/ci.yml`) | `scripts/check-locales.sh` | `scripts/check-locales.sh` |
+| docs (`.github/workflows/ci.yml`) | `scripts/check-docs.sh`, `scripts/check-ci-parity.sh` | same |
+| linux (`.github/workflows/ci.yml`) | `scripts/ci/gate.sh --with-check --skip-release` | same |
 | feature-matrix (`.github/workflows/ci.yml`) | `scripts/ci/feature-matrix.sh` | `scripts/ci/feature-matrix.sh` |
 | linux, feature-matrix, linux-arm deps (`.github/workflows/ci.yml`) | `scripts/ci/linux-deps.sh` | `scripts/ci/linux-deps.sh` |
 | windows, macos, windows-arm (`.github/workflows/ci.yml`) | none (see gaps) | `scripts/ci/gate.sh` on the matching host |
@@ -22,12 +24,14 @@ still true; run it after touching any workflow or gate script.
 | Windows packaging (`.github/workflows/build.yml`) | `scripts/ci/package-windows.ps1` (mirror, not yet called) | read-only rehearsal by eye |
 | macOS packaging (`.github/workflows/build.yml`) | `packaging/macos/assemble-app.sh`, `packaging/macos/make-dmg.sh` | same scripts on a Mac |
 | release staging and signing (`.github/workflows/build.yml`) | asset order in `scripts/ci/release-assets.txt` | `scripts/release-rehearsal.sh` |
-| nightly Linux deps (`.github/workflows/nightly.yml`) | `scripts/ci/linux-deps.sh` | same |
 
-`scripts/ci/gate.sh` runs, in order: the format check, clippy
+The CI linux job runs `scripts/ci/gate.sh --with-check
+--skip-release`: the format check, the workspace check, clippy
 with warnings denied over the whole workspace with all
-features, the workspace tests, and the release build of the
-app. `scripts/ci/feature-matrix.sh` runs the standalone
+features, and the workspace tests. The release build of the
+app is not a CI leg; it happens only from a version tag in
+the Build workflow. Running the gate script with no flags
+locally adds that release leg as a local proof. `scripts/ci/feature-matrix.sh` runs the standalone
 resolves: backend with default features, backend with the
 calls feature, backend with no default features, the store
 crate on its own, and clippy over the backend and store
@@ -48,7 +52,7 @@ difference is the documented one in `docs/TESTING.md`.
 
 ## Gaps found on the base tree, and what closed them
 
-Measured against the nightly tree this work branched from:
+Measured against the tree this work branched from:
 
 1. The local gate in CONTRIBUTING.md section 4 and the CI
    linux job had drifted in both directions. The local gate
@@ -69,8 +73,8 @@ Measured against the nightly tree this work branched from:
    although CI has a fences job. Section 4 now lists the fences
    as the first gate leg.
 4. The Linux system dependency lists existed in four places
-   (three CI jobs, the release workflow, the nightly workflow,
-   plus the documented list in CONTRIBUTING.md section 3) and
+   (the CI jobs, the release workflow, plus the documented
+   list in CONTRIBUTING.md section 3) and
    had already drifted: the documented local list requires
    `pkg-config`, `libudev-dev`, and `libssl-dev`, which no
    workflow installed; the workflows only worked because the
@@ -91,19 +95,26 @@ Measured against the nightly tree this work branched from:
 
 ## Intentional gaps (recorded, not drift)
 
-- The CI workflow stays manual-only, and the Build workflow
-  keeps exactly its triggers (pushes to the main branch,
-  version tags, and manual runs naming an existing tag). No
-  parity work may widen a trigger; the parity checker fails
-  if a trigger block changes shape.
-- The windows and macos CI jobs run clippy as informational
-  (continue-on-error) until a control run proves those trees
-  warning-clean; their tests and release builds are strict.
-  The ARM CI jobs run no format or clippy leg; the x86_64
-  linux job owns those legs.
-- The fences ratchet comparison stays a local and pre-push
-  gate: a manual CI run has no per-change base ref to compare
-  against.
+- The triggers are the trunk flow and nothing else: CI runs
+  on pull requests to `main` (plus the transitional `staging`
+  target, removed when staging is retired after the current
+  ship lands on `main`) and on manual dispatch; the Build
+  workflow runs only on version tags and on manual runs
+  naming an existing tag, so the release app builds only
+  from a version tag. There is no nightly workflow. No parity
+  work may widen a trigger; the parity checker fails if a
+  trigger block changes shape.
+- Every CI leg is required, including windows and macos
+  clippy with warnings denied; there is no informational leg.
+  The ARM CI jobs run no format, check, or clippy leg; the
+  x86_64 linux job owns those legs.
+- The fences leg is change-scoped in CI, through the same
+  preflight a developer runs: only new, worsened, or
+  ratchet-loosening violations against the pull request base
+  fail the job, and inherited drift is printed in full. The
+  plain full-tree fence audit stays a local report until the
+  inherited drift is paid down. A manual CI run compares
+  against `main`.
 - `scripts/ci/package-windows.ps1` mirrors the Windows
   packaging and signing steps but the workflow does not call
   it yet: no Windows runner is available in the local or box
@@ -153,9 +164,8 @@ in `rehearsal-out/` with a rehearsal report file.
 Platform scope: the rehearsal covers the host leg. On Linux
 x86_64 with `--package` it stages the full Linux asset subset
 (binary, RPM, .deb, AppImage, installer script).
-On Linux arm64 it stages the nightly-style arm64 binary name;
-the stable set has no Linux arm64 asset, and the report says
-so. On macOS arm64 it stages the raw binary asset; the .app
+On Linux arm64 it stages an arm64 binary name; the release
+set has no Linux arm64 asset, and the report says so. On macOS arm64 it stages the raw binary asset; the .app
 and DMG legs use the packaging scripts the workflow calls and
 need a Mac. The Windows leg cannot be rehearsed from this
 script; its packaging mirror is

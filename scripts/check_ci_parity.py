@@ -4,13 +4,19 @@ are the same thing, mechanically.
 
 Checks, all derived from the files themselves:
 
-  1. Triggers. ci.yml and nightly.yml are workflow_dispatch
-     only; build.yml triggers are exactly push to main, push of
-     v* tags, and workflow_dispatch with a required tag input.
-     Any widening fails here before it can ship quietly.
-  2. Wiring. The ci.yml fences, linux, feature-matrix, and
-     linux-arm jobs call the shared scripts under scripts/ci/
-     and carry no inline cargo or apt commands of their own.
+  1. Triggers. ci.yml runs on pull requests to main (plus the
+     transitional staging target, removed when staging retires
+     after the current ship) and on workflow_dispatch;
+     build.yml triggers are exactly push of v* tags and
+     workflow_dispatch with a required tag input, so the
+     release app builds only from a version tag. There is no
+     nightly workflow. Any widening fails here before it can
+     ship quietly.
+  2. Wiring. The ci.yml fences, locales, docs, linux,
+     feature-matrix, and linux-arm jobs call the shared
+     scripts and carry no inline cargo or apt commands of
+     their own. No ci.yml job builds the release app and no
+     leg is informational (continue-on-error).
      build.yml calls the shared binary-name guard in all three
      build jobs, the shared Linux deps script in its Linux job,
      and the shared Linux packaging script there.
@@ -32,11 +38,11 @@ Checks, all derived from the files themselves:
      and docs/CI-PARITY.md exists.
 
 Known intentional gaps are printed as warnings, not failures:
-the windows and macos CI jobs keep informational clippy, the
-ARM CI jobs run no fmt or clippy leg, the fences ratchet stays
-local-only, the Windows packaging script is a documented mirror
-that build.yml does not call yet, and the macOS signing steps
-stay inline because they are bound to runner secrets.
+the ARM CI jobs run no fmt, check, or clippy leg (the x86_64
+linux job owns those legs), the Windows packaging script is a
+documented mirror that build.yml does not call yet, and the
+macOS signing steps stay inline because they are bound to
+runner secrets.
 
 Usage: check_ci_parity.py [--root DIR]
 Exit code 0 means parity holds (warnings allowed).
@@ -91,8 +97,10 @@ def job_block(workflow_text, job):
 # --- 1. triggers -------------------------------------------------
 
 ci = read(".github/workflows/ci.yml")
-nightly = read(".github/workflows/nightly.yml")
 build = read(".github/workflows/build.yml")
+if (ROOT / ".github/workflows/nightly.yml").is_file():
+    fail("nightly.yml exists again (the release app builds only "
+         "from a version tag; there is no nightly channel)")
 
 
 def trigger_block(text):
@@ -108,27 +116,41 @@ def trigger_block(text):
     return ""
 
 
-for name, text in (("ci.yml", ci), ("nightly.yml", nightly)):
-    trig = trigger_block(text)
-    if "workflow_dispatch:" not in trig:
-        fail(f"{name}: workflow_dispatch trigger missing")
-    for bad in ("push:", "pull_request", "schedule:", "branches:", "tags:"):
-        if bad in trig:
-            fail(f"{name}: unexpected trigger content {bad!r} "
-                 f"(must stay workflow_dispatch only)")
+trig = trigger_block(ci)
+for needle in ("pull_request:", "branches: [main, staging]",
+               "workflow_dispatch:"):
+    if needle not in trig:
+        fail(f"ci.yml: expected trigger content missing: {needle!r}")
+for bad in ("push:", "schedule:", "tags:"):
+    if bad in trig:
+        fail(f"ci.yml: unexpected trigger content {bad!r} "
+             f"(must stay pull_request to main/staging plus "
+             f"workflow_dispatch)")
 
 trig = trigger_block(build)
-for needle in ("push:", "branches: [main]", 'tags: ["v*"]',
+for needle in ("push:", 'tags: ["v*"]',
                "workflow_dispatch:", "tag:"):
     if needle not in trig:
         fail(f"build.yml: expected trigger content missing: {needle!r}")
-if "nightly" in trig or "beta" in trig:
-    fail("build.yml: trigger block names nightly or beta "
-         "(must stay main + v* tags + workflow_dispatch)")
+for bad in ("branches:", "pull_request", "schedule:",
+            "nightly", "beta", "staging"):
+    if bad in trig:
+        fail(f"build.yml: unexpected trigger content {bad!r} "
+             "(must stay v* tags + workflow_dispatch naming a tag)")
+
+if "continue-on-error" in ci:
+    fail("ci.yml: a leg is informational (continue-on-error); "
+         "every PR leg is required")
+if "cargo build --release" in ci:
+    fail("ci.yml: builds the release app; that happens only "
+         "from a version tag in build.yml")
 
 # --- 2. wiring ---------------------------------------------------
 
-for job, script in (("fences", "scripts/check-modules.sh"),
+for job, script in (("fences", "scripts/check-change.sh"),
+                    ("locales", "scripts/check-locales.sh"),
+                    ("docs", "scripts/check-docs.sh"),
+                    ("docs", "scripts/check-ci-parity.sh"),
                     ("linux", "scripts/ci/gate.sh"),
                     ("feature-matrix", "scripts/ci/feature-matrix.sh"),
                     ("linux-arm", "scripts/ci/linux-deps.sh"),
@@ -160,8 +182,6 @@ if "scripts/ci/linux-deps.sh --release" not in build:
     fail("build.yml: Linux job does not call linux-deps.sh --release")
 if "scripts/ci/package-linux.sh" not in build:
     fail("build.yml: Linux job does not call package-linux.sh")
-if "scripts/ci/linux-deps.sh" not in nightly:
-    fail("nightly.yml: Linux dependency step does not call linux-deps.sh")
 
 # --- 3. script contents ------------------------------------------
 
@@ -184,10 +204,19 @@ for cmd in ("cargo check -p backend\n",
 
 check_change = read("scripts/check_change.py")
 known = gate + "\n" + fm
+# The --platform cross-check legs are documented local-only
+# legs (CONTRIBUTING.md section 4): they need cross targets a
+# pull request runner does not install, so they are named here
+# exactly instead of being silently unknown to CI.
+platform_legs = {
+    "cargo check --workspace --target x86_64-pc-windows-gnu",
+    "cargo check -p camera --target aarch64-apple-darwin",
+    "cargo check -p camera --target x86_64-pc-windows-gnu",
+}
 for cmd in sorted(set(re.findall(r'"cargo",\s*((?:"[^"]+",?\s*)+)', check_change))):
     parts = [p.strip().strip('",') for p in cmd.split(",")]
     rendered = "cargo " + " ".join(p for p in parts if p)
-    if rendered not in known:
+    if rendered not in known and rendered not in platform_legs:
         fail(f"check_change.py runs a cargo leg CI does not know: {rendered}")
 
 # --- 4. release shape ---------------------------------------------
@@ -216,14 +245,17 @@ else:
         fail("build.yml: SHA256SUMS order differs from "
              f"scripts/ci/release-assets.txt\n  workflow: {listed}\n  list:     {assets}")
 
-create = re.search(r"gh release create .*", release_block, re.S)
-if create:
-    tail = create.group(0)
-    for asset in assets:
-        if f"release/{asset}" not in tail and \
-                f'release/{asset.replace("@VERSION@", "${TAG#v}")}' not in tail and \
-                asset.replace("@VERSION@", "${TAG#v}") not in tail:
-            fail(f"build.yml: release creation does not publish {asset}")
+# The publish step stages every asset into one array and hands
+# that array to both the create and the upload path, so the
+# asset list is checked against the whole release job and the
+# array hand-off is checked on both paths.
+for asset in assets:
+    staged = f"release/{asset.replace('@VERSION@', '${TAG#v}')}"
+    if staged not in release_block:
+        fail(f"build.yml: release job does not stage {asset}")
+if release_block.count('"${assets[@]}"') < 2:
+    fail("build.yml: release create and upload must both publish "
+         "the staged assets array")
 
 # --- 5. rehearsal safety ------------------------------------------
 
@@ -254,13 +286,8 @@ if not (ROOT / "docs" / "CI-PARITY.md").is_file():
 
 # --- intentional gaps (warnings) ----------------------------------
 
-warn("ci.yml windows and macos jobs: clippy is informational "
-     "(continue-on-error) until a control run proves those trees "
-     "warning-clean; tests and release builds stay strict")
-warn("ci.yml linux-arm and windows-arm jobs: no fmt or clippy "
-     "leg; the x86_64 linux job owns those legs")
-warn("fences --ratchet stays a local and pre-push gate: a manual "
-     "workflow_dispatch run has no per-change base ref")
+warn("ci.yml linux-arm and windows-arm jobs: no fmt, check, or "
+     "clippy leg; the x86_64 linux job owns those legs")
 warn("scripts/ci/package-windows.ps1 mirrors build.yml but is "
      "not called by it yet (no Windows runner to prove the move)")
 warn("build.yml macOS signing and notarizing steps stay inline: "
@@ -277,4 +304,4 @@ if failures:
     print(f"ci parity: {len(failures)} failure(s)")
     sys.exit(1)
 print("ci parity: ok (local gate and CI run the same commands; "
-      "triggers unchanged; release shape matches)")
+      "trunk triggers hold; release shape matches)")

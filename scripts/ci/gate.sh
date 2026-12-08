@@ -1,9 +1,12 @@
 #!/bin/sh
 # The Linux gate: exactly the legs the linux job of
-# .github/workflows/ci.yml runs, in the same order, plus one
-# optional leg. The workflow calls this script, and a developer
-# runs the same script locally, so the two cannot drift apart;
-# scripts/check-ci-parity.sh proves the wiring mechanically.
+# .github/workflows/ci.yml runs, in the same order. The
+# workflow calls this script with --with-check --skip-release
+# (the release app builds only from a version tag, in
+# build.yml); a developer runs the same script locally, where
+# the default shape also proves the release build, so the two
+# cannot drift apart; scripts/check-ci-parity.sh proves the
+# wiring mechanically.
 #
 # Usage: scripts/ci/gate.sh [--with-check] [--skip-test]
 #        [--skip-release] [--skip-fmt] [--skip-clippy]
@@ -13,13 +16,11 @@
 #                   cargo test --workspace
 #                   cargo build --release -p app
 #   --with-check    also run cargo check --workspace
-#                   --all-targets, after the format leg. This
-#                   leg was in CONTRIBUTING.md section 4 but
-#                   not in CI before DX-06; it stays opt-in
-#                   because clippy --all-targets already type
-#                   checks the same targets, and the parity
-#                   checker records it as a known local-only
-#                   leg rather than letting it drift silently.
+#                   --all-targets, after the format leg. The
+#                   CI linux job passes this flag, so the
+#                   check leg is a required pull request leg
+#                   even though clippy --all-targets type
+#                   checks the same targets.
 #   --skip-test     skip the test leg (fast loop only; the
 #                   result is not the gate).
 #   --skip-release  skip the release build leg.
