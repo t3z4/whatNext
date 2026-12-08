@@ -55,7 +55,6 @@ pub(crate) struct SettingHighlight {
     pub(crate) scroll: bool,
 }
 
-
 /// Paints the search-jump highlight over `rect` while the
 /// active highlight targets `id`: a faint accent wash plus a
 /// 3 px accent bar on the row's left edge, fading out over the
@@ -932,14 +931,6 @@ mod tests {
         assert!(!wrapped_text_stacks(592.0));
     }
 
-
-
-
-
-
-
-
-
     #[test]
     fn open_setting_for_a_shortcut_opens_the_dialog() {
         let ctx = egui::Context::default();
@@ -961,11 +952,6 @@ mod tests {
         assert_eq!(hl.started, 3.0);
         assert!(app.settings.settings_search.is_empty(), "the search field clears after a jump");
     }
-
-
-
-
-
 
     #[test]
     fn open_setting_switches_the_page_and_arms_the_highlight() {
@@ -1068,8 +1054,6 @@ mod tests {
         assert_eq!(ids("Help Center"), ["help"]);
         assert!(ids("profile zzznomatch").is_empty());
     }
-
-
 
     #[test]
     fn panel_search_has_no_deep_index() {
