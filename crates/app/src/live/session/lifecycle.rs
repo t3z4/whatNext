@@ -321,6 +321,7 @@ impl crate::state::App {
         // wait is settled by the ended run's refreshed
         // member list the same way.
         self.panels.groups.create_pending = false;
+        self.panels.groups.pending_create_picture = None;
         self.panels.groups.participant_add_awaiting = None;
         // Channel follow and create waits belonged to the
         // ended run too (RIF-191): their outcome events can
