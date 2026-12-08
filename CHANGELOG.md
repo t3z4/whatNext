@@ -18,6 +18,7 @@ versioning.
   carry), and the create page photo disc is a real picker
   whose picture is sent once the channel lands, with one
   create in flight at a time so it cannot land on another
+- Community join rows are whole-row entries with a member-count line and no Join pill; See all in the Communities panel opens the community home instead of expanding in place
 
 ## [0.6.0] - 2026-12-08
 
