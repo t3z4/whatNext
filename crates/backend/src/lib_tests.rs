@@ -687,10 +687,7 @@ fn restart_policy_budgets_backoff_and_resets_after_a_healthy_run() {
     assert_eq!(policy.next_backoff(1, died_fast), Some(Duration::from_millis(400)));
     assert_eq!(policy.next_backoff(2, died_fast), Some(Duration::from_millis(1600)));
     assert_eq!(policy.next_backoff(3, died_fast), None);
-    assert_eq!(
-        policy.next_backoff(3, Duration::from_secs(61)),
-        Some(Duration::from_millis(100))
-    );
+    assert_eq!(policy.next_backoff(3, Duration::from_secs(61)), Some(Duration::from_millis(100)));
 }
 
 #[test]

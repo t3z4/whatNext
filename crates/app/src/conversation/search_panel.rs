@@ -101,9 +101,7 @@ impl App {
                         self.conversation.chat_search.query.trim().is_empty(),
                     );
                     if let Some(label) = label {
-                        ui.label(
-                            RichText::new(label).size(13.0).color(rgb(t.text_secondary)),
-                        );
+                        ui.label(RichText::new(label).size(13.0).color(rgb(t.text_secondary)));
                         ui.add_space(SP_1);
                     }
                     let can_prev = step_match(
@@ -267,66 +265,65 @@ impl App {
             .fill(theme::glass_tint(t, t.bg_search))
             .corner_radius(20.0)
             .inner_margin(egui::Margin::symmetric(12, 0));
-        let out = frame
-            .show(ui, |ui| {
-                ui.set_width(field_w);
-                ui.horizontal(|ui| {
-                    ui.set_height(40.0);
-                    let (icon_rect, _) = ui
-                        .allocate_exact_size(Vec2::new(22.0, ui.available_height()), Sense::hover());
+        let out = frame.show(ui, |ui| {
+            ui.set_width(field_w);
+            ui.horizontal(|ui| {
+                ui.set_height(40.0);
+                let (icon_rect, _) =
+                    ui.allocate_exact_size(Vec2::new(22.0, ui.available_height()), Sense::hover());
+                crate::icons::draw(
+                    ui.painter(),
+                    crate::icons::Icon::Search,
+                    icon_rect.center(),
+                    19.0,
+                    rgb(t.text_faint),
+                    theme::glass_tint(t, t.bg_search),
+                );
+                let clear_w = if has_query { 26.0 } else { 0.0 };
+                let editor_w = (ui.available_width() - clear_w).max(40.0);
+                let resp = ui.add_sized(
+                    [editor_w, ui.available_height()],
+                    egui::TextEdit::singleline(&mut self.conversation.chat_search.query)
+                        .id(egui::Id::unique("in_chat_search_field"))
+                        .frame(egui::Frame::NONE)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .font(FontId::proportional(15.0))
+                        .text_color(rgb(t.text_primary))
+                        .hint_text(
+                            RichText::new(hint)
+                                .font(FontId::proportional(15.0))
+                                .color(rgb(t.text_faint)),
+                        ),
+                );
+                if has_query {
+                    let (x_rect, x_resp) = ui.allocate_exact_size(
+                        Vec2::new(26.0, ui.available_height()),
+                        Sense::click(),
+                    );
+                    if x_resp.hovered() {
+                        ui.painter().circle_filled(
+                            x_rect.center(),
+                            11.0,
+                            theme::glass_wash(t, t.bg_panel_alt, 90),
+                        );
+                    }
                     crate::icons::draw(
                         ui.painter(),
-                        crate::icons::Icon::Search,
-                        icon_rect.center(),
-                        19.0,
-                        rgb(t.text_faint),
+                        crate::icons::Icon::X,
+                        x_rect.center(),
+                        16.0,
+                        rgb(t.text_secondary),
                         theme::glass_tint(t, t.bg_search),
                     );
-                    let clear_w = if has_query { 26.0 } else { 0.0 };
-                    let editor_w = (ui.available_width() - clear_w).max(40.0);
-                    let resp = ui.add_sized(
-                        [editor_w, ui.available_height()],
-                        egui::TextEdit::singleline(&mut self.conversation.chat_search.query)
-                            .id(egui::Id::unique("in_chat_search_field"))
-                            .frame(egui::Frame::NONE)
-                            .align(egui::Align2::LEFT_CENTER)
-                            .font(FontId::proportional(15.0))
-                            .text_color(rgb(t.text_primary))
-                            .hint_text(
-                                RichText::new(hint)
-                                    .font(FontId::proportional(15.0))
-                                    .color(rgb(t.text_faint)),
-                            ),
-                    );
-                    if has_query {
-                        let (x_rect, x_resp) = ui.allocate_exact_size(
-                            Vec2::new(26.0, ui.available_height()),
-                            Sense::click(),
-                        );
-                        if x_resp.hovered() {
-                            ui.painter().circle_filled(
-                                x_rect.center(),
-                                11.0,
-                                theme::glass_wash(t, t.bg_panel_alt, 90),
-                            );
-                        }
-                        crate::icons::draw(
-                            ui.painter(),
-                            crate::icons::Icon::X,
-                            x_rect.center(),
-                            16.0,
-                            rgb(t.text_secondary),
-                            theme::glass_tint(t, t.bg_search),
-                        );
-                        if x_resp.clicked() {
-                            self.conversation.chat_search.query.clear();
-                            self.conversation.chat_search.focus_armed = true;
-                        }
+                    if x_resp.clicked() {
+                        self.conversation.chat_search.query.clear();
+                        self.conversation.chat_search.focus_armed = true;
                     }
-                    resp
-                })
-                .inner
-            });
+                }
+                resp
+            })
+            .inner
+        });
         if out.inner.has_focus() {
             ui.painter().rect_stroke(
                 out.response.rect,
@@ -334,12 +331,8 @@ impl App {
                 Stroke::new(1.5, rgb(t.accent)),
                 egui::StrokeKind::Inside,
             );
-            let (enter, shift) = ui.ctx().input(|i| {
-                (
-                    i.key_pressed(egui::Key::Enter),
-                    i.modifiers.shift,
-                )
-            });
+            let (enter, shift) =
+                ui.ctx().input(|i| (i.key_pressed(egui::Key::Enter), i.modifiers.shift));
             if enter {
                 self.step_search_match(if shift { -1 } else { 1 });
             }
