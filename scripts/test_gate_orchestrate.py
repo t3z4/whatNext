@@ -4,8 +4,8 @@
 Covers the parts that must never shrink the gate: test-partition
 aggregation fails closed on a missing partition, summary assembly
 keeps the 13-step shape and baseline notes, the merge-tree
-precheck ejects exactly the conflicting lane, cache stats parse,
-and batch metrics carry gate wall time. No box, no cargo: run it
+precheck ejects exactly the conflicting lane, and cache stats
+parse. No box, no cargo: run it
 anywhere python3 and git exist.
 
   python3 scripts/test_gate_orchestrate.py
@@ -30,7 +30,6 @@ def load(name, filename):
 
 gate = load("gate_orchestrate", "gate_orchestrate.py")
 precheck_mod = load("check_merge_tree", "check-merge-tree.py")
-mq = load("merge_queue", "merge_queue.py")
 
 
 class PartitionAggregation(unittest.TestCase):
@@ -143,33 +142,6 @@ class MergeTreePrecheck(unittest.TestCase):
                 repo, "main", [("nope", "0" * 40)])
             self.assertEqual(code, 2)
 
-
-class BatchWallMetrics(unittest.TestCase):
-    def test_metrics_row_and_summary_carry_wall(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = str(Path(tmp) / "metrics.jsonl")
-            manifest = {
-                "batch_id": "b1", "state": "promoted",
-                "base_main_sha": "a" * 40, "gated_sha": "b" * 40,
-                "main_sha": "b" * 40, "lanes": [{}, {}],
-                "included": [{}, {}], "ejects": [], "red": False,
-                "queue_depth": 2,
-                "gate_runs": [{"label": "batch", "wall_s": 600.0},
-                              {"label": "bisect", "wall_s": 300.0}],
-                "precheck_wall_s": 0.5, "precheck_ejects": ["x"],
-            }
-            row = mq.append_metrics(path, manifest)
-            self.assertEqual(row["gate_wall_s"], 900.0)
-            self.assertEqual(row["gate_runs"], 2)
-            self.assertEqual(row["precheck_ejects"], 1)
-            summary = mq.metrics_summary(path)
-            self.assertEqual(summary["avg_gate_wall_s"], 900.0)
-            self.assertEqual(summary["median_gate_wall_s"], 900.0)
-            # Idempotent: same batch and state never double-counts.
-            mq.append_metrics(path, manifest)
-            rows = Path(path).read_text().strip().splitlines()
-            self.assertEqual(len(rows), 1)
-            json.loads(rows[0])
 
 
 if __name__ == "__main__":

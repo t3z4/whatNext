@@ -23,8 +23,8 @@ Flow, scope identical to the verified three-box gate:
            (scripts/gate-cache.sh).
 
 Evidence keeps the old shape (summary.txt with the same 13 steps,
-phase0-verdict.txt, meta.txt, inventory) so adjudication in
-scripts/merge_queue_gate.py is unchanged, and adds metrics.json /
+phase0-verdict.txt, meta.txt, inventory) so the caller adjudicates
+the same steps as the single-box gate, and adds metrics.json /
 metrics.txt: wall time per phase and per shard, partition exits,
 and compile-cache mode and hit/miss counts. A missing or
 unrecorded test partition makes the aggregated test step exit 2:
