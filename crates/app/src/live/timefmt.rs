@@ -88,6 +88,37 @@ pub(crate) fn unix_from_local_wall(wall: i64) -> i64 {
     unix_from_wall_in_zone(wall, local_zone())
 }
 
+/// The next whole hour on the zone's local wall clock
+/// after `now`, as a unix instant: strictly after `now`,
+/// and reading `HH:00` locally. Rounding on the local
+/// grid, not the UTC grid, is what makes this hold in
+/// zones whose offset is not a whole hour (Asia/Kolkata
+/// at UTC+5:30 would otherwise open at `:30`). A next
+/// hour that falls in a DST spring-forward gap resolves
+/// forward out of the gap through
+/// [`unix_from_wall_in_zone`], so it still reads as a
+/// whole local hour.
+pub(crate) fn next_local_round_hour_in_zone(
+    now: i64,
+    zone: Option<tz::TimeZoneRef<'static>>,
+) -> i64 {
+    let wall = now + utc_offset_in_zone(now, zone);
+    let mut next_wall = (wall.div_euclid(3600) + 1) * 3600;
+    loop {
+        let ts = unix_from_wall_in_zone(next_wall, zone);
+        if ts > now {
+            return ts;
+        }
+        next_wall += 3600;
+    }
+}
+
+/// [`next_local_round_hour_in_zone`] for the device's
+/// local zone.
+pub(crate) fn next_local_round_hour(now: i64) -> i64 {
+    next_local_round_hour_in_zone(now, local_zone())
+}
+
 /// Unix seconds → "HH:MM" in the given zone (display only).
 pub(crate) fn fmt_time_in_zone(timestamp: i64, zone: Option<tz::TimeZoneRef<'static>>) -> String {
     let secs = (timestamp + utc_offset_in_zone(timestamp, zone)).rem_euclid(86_400);
