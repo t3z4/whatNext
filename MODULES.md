@@ -121,7 +121,7 @@ into `mod.rs` or `root.rs`.
 | `business.rs` | `BusinessState`, `OwnBusinessForm`, `OwnBusinessDayForm`, `OwnBusinessCategoryForm`, `LabelPickerTarget` | inside `PanelState` |
 | `pickers.rs` | `UpdateState`, `PickerState` | inside `ShellState` / `MediaState` |
 | `composer.rs` | `ComposerState`, `ParkedComposer`, `TextSelection`, `Notice`, `NoticeKind`, the `impl App` notice methods | inside `ConversationState` |
-| `search.rs` | `GlobalSearch`, `GlobalHit`, `ChatSearch`, `PhotoEditor`, `CropAspect` | inside `ShellState` / `ConversationState` / `MediaState` |
+| `search.rs` | `ChatSearch`, `PhotoEditor`, `CropAspect` | inside `ShellState` / `ConversationState` / `MediaState` |
 | `drafts.rs` | `PollDraft`, `EventDraft`, `StagedMedia`, `StagedKind`, `StagedSendState`, `LocationDraft` | inside `ComposerState` |
 | `tests.rs` | the `state::tests` module (path unchanged) | test only |
 

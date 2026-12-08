@@ -757,13 +757,7 @@ impl Store {
                     // covers the missing-table case too (it reads
                     // zero rows then), and the index is skipped
                     // instead of failing the open.
-                    let expires_column_exists: bool = tx.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('messages')
-                         WHERE name = 'expires_at')",
-                        [],
-                        |row| row.get(0),
-                    )?;
-                    if expires_column_exists {
+                    if column_exists(&tx, "messages", "expires_at")? {
                         tx.execute_batch(
                             "CREATE INDEX IF NOT EXISTS idx_messages_expires_at
                                 ON messages (expires_at) WHERE expires_at != 0;",
@@ -791,6 +785,10 @@ impl Store {
                     )?;
                     tx.execute_batch("PRAGMA user_version = 18;")?;
                 }
+                18 => {
+                    migrate_search_index(&tx)?;
+                    tx.execute_batch("PRAGMA user_version = 19;")?;
+                }
                 _ => return Err(StoreError::BadSchemaVersion(version)),
             }
             tx.commit()?;
@@ -798,6 +796,76 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Whether `table` has `column`. The probe reads zero rows
+/// for a missing table, so it covers that case too: a
+/// migration step whose table or column never arrived can
+/// skip its DDL instead of failing the open.
+fn column_exists(
+    tx: &rusqlite::Transaction<'_>,
+    table: &str,
+    column: &str,
+) -> Result<bool, StoreError> {
+    Ok(tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        params![table, column],
+        |row| row.get(0),
+    )?)
+}
+
+/// The v19 step: the trigram full-text index over
+/// `search_text`. Search was a substring scan over every row
+/// (8.8 s at 1M messages in the 0.6.0 baseline), so its cost
+/// tracked archive size instead of hit count. An
+/// external-content FTS5 table with the trigram tokenizer
+/// indexes every 3-character substring of `search_text`,
+/// which turns a phrase MATCH into the same substring test
+/// the scan ran, served from the index. `columnsize = 0`:
+/// nothing ranks by bm25, so the per-column size table is
+/// dead weight. Triggers keep the index in step with the
+/// content table; the update trigger skips rewrites that
+/// leave `search_text` unchanged (a re-sync upsert of the
+/// same message), which would otherwise pay a delete plus
+/// insert in the index for no change. The rebuild populates
+/// the index from the rows already archived, in the same
+/// transaction, so a crash mid-migration retries the whole
+/// step instead of leaving a half-built index at the new
+/// version. A file with no `search_text` column (see
+/// [`add_column_if_missing`]) has nothing to index and skips
+/// the DDL, like the v15 and v17 index steps.
+fn migrate_search_index(tx: &rusqlite::Transaction<'_>) -> Result<(), StoreError> {
+    if column_exists(tx, "messages", "search_text")? {
+        tx.execute_batch(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+                search_text,
+                content = 'messages',
+                content_rowid = 'rowid',
+                tokenize = 'trigram',
+                columnsize = 0
+            );
+            CREATE TRIGGER IF NOT EXISTS messages_fts_ai
+            AFTER INSERT ON messages BEGIN
+                INSERT INTO messages_fts (rowid, search_text)
+                VALUES (new.rowid, new.search_text);
+            END;
+            CREATE TRIGGER IF NOT EXISTS messages_fts_ad
+            AFTER DELETE ON messages BEGIN
+                INSERT INTO messages_fts (messages_fts, rowid, search_text)
+                VALUES ('delete', old.rowid, old.search_text);
+            END;
+            CREATE TRIGGER IF NOT EXISTS messages_fts_au
+            AFTER UPDATE OF search_text ON messages
+            WHEN old.search_text IS NOT new.search_text BEGIN
+                INSERT INTO messages_fts (messages_fts, rowid, search_text)
+                VALUES ('delete', old.rowid, old.search_text);
+                INSERT INTO messages_fts (rowid, search_text)
+                VALUES (new.rowid, new.search_text);
+            END;
+            INSERT INTO messages_fts (messages_fts) VALUES ('rebuild');",
+        )?;
+    }
+    Ok(())
 }
 
 /// Runs one `ALTER TABLE ... ADD COLUMN` unless the table
