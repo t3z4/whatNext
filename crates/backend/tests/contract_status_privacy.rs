@@ -92,6 +92,8 @@ fn status_privacy_set_fetch_round_trip() {
                 "6281111111111@s.whatsapp.net".to_owned(),
                 "6282222222222@s.whatsapp.net".to_owned(),
             ],
+            share_to_fb: Some(true),
+            share_to_ig: None,
         })
         .unwrap();
     let set = until_state(&ch);
@@ -103,6 +105,13 @@ fn status_privacy_set_fetch_round_trip() {
         )),
         "the set answers with the audience it wrote: {set:?}"
     );
+    let flag = |events: &[BackendEvent], key: &str| -> Option<String> {
+        events.iter().rev().find_map(|e| match e {
+            BackendEvent::PrivacyState(map) => map.get(key).cloned(),
+            _ => None,
+        })
+    };
+    assert_eq!(flag(&set, "statusprivacy_share_fb").as_deref(), Some("true"));
     ch.commands.send(BackendCommand::FetchStatusPrivacy).unwrap();
     let fetched = until_state(&ch);
     assert_eq!(audience(&fetched), audience(&set), "the fetch reads back what the set wrote");
@@ -110,6 +119,8 @@ fn status_privacy_set_fetch_round_trip() {
         .send(BackendCommand::SetStatusPrivacy {
             mode: "share_with".to_owned(),
             jids: vec!["6281111111111@s.whatsapp.net".to_owned()],
+            share_to_fb: None,
+            share_to_ig: Some(true),
         })
         .unwrap();
     let replaced = until_state(&ch);
@@ -118,6 +129,12 @@ fn status_privacy_set_fetch_round_trip() {
         Some(("share_with".to_owned(), "6281111111111@s.whatsapp.net".to_owned())),
         "the second set replaces mode and list together: {replaced:?}"
     );
+    assert_eq!(
+        flag(&replaced, "statusprivacy_share_fb").as_deref(),
+        Some("true"),
+        "an audience edit preserves the cross-post flag it did not name"
+    );
+    assert_eq!(flag(&replaced, "statusprivacy_share_ig").as_deref(), Some("true"));
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
 
@@ -148,6 +165,8 @@ fn status_privacy_close_friends_round_trip() {
         .send(BackendCommand::SetStatusPrivacy {
             mode: "close_friends".to_owned(),
             jids: vec!["6281111111111@s.whatsapp.net".to_owned()],
+            share_to_fb: None,
+            share_to_ig: None,
         })
         .unwrap();
     let set = until_state(&ch);

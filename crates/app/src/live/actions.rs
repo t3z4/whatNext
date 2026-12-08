@@ -357,11 +357,9 @@ impl crate::state::App {
         self.chatlist.filter = core::filter::ChatFilter::Locked;
     }
 
-    /// Submits the open code prompt: verifies the entered
-    /// code, or creates the code from the create form, then
-    /// performs the action the prompt was opened for. A
-    /// failed submit keeps the prompt open with its inline
-    /// error.
+    /// Submits the open code prompt: verifies or creates
+    /// the code, then performs the prompt's action. A failed
+    /// submit keeps it open with its inline error.
     pub(crate) fn submit_code_prompt(&mut self) {
         let Some(prompt) = self.session.code_prompt.clone() else {
             return;
@@ -390,8 +388,13 @@ impl crate::state::App {
                     self.session.code_error = Some(error);
                     return;
                 }
-                self.session.lock_code =
-                    Some(core::lockcode::LockCode::new(&self.session.code_entry));
+                match crate::state::create_lock_code(&self.session.code_entry) {
+                    Ok(code) => self.session.lock_code = Some(code),
+                    Err(error) => {
+                        self.session.code_error = Some(error);
+                        return;
+                    }
+                }
                 let _ = self.persist_settings();
                 match prompt {
                     crate::state::CodePrompt::CreateThenFolder => {
@@ -1659,6 +1662,7 @@ mod channel_tests {
             meta_ai_jid: None,
             connected_at: None,
             syncing: false,
+            sync_paused: false,
             sync_last_activity: None,
             synced_once: false,
             seeded_unread: std::collections::HashSet::new(),
@@ -2213,7 +2217,7 @@ mod channel_tests {
     #[test]
     pub(super) fn code_prompt_gates_the_locked_folder() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
-        app.session.lock_code = Some(core::lockcode::LockCode::new("2468"));
+        app.session.lock_code = core::lockcode::LockCode::try_new("2468");
         app.session.code_prompt = Some(crate::state::CodePrompt::OpenFolder);
         app.session.code_entry = "0000".to_owned();
         app.submit_code_prompt();
@@ -2234,7 +2238,7 @@ mod channel_tests {
     #[test]
     pub(super) fn request_locked_folder_opens_the_prompt_over_the_list() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
-        app.session.lock_code = Some(core::lockcode::LockCode::new("2468"));
+        app.session.lock_code = core::lockcode::LockCode::try_new("2468");
         app.shell.screen = crate::state::Screen::Chats;
         app.chatlist.filter = core::filter::ChatFilter::All;
         app.request_locked_folder();
@@ -2261,7 +2265,7 @@ mod channel_tests {
     #[test]
     pub(super) fn a_passing_code_opens_the_locked_folder() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
-        app.session.lock_code = Some(core::lockcode::LockCode::new("2468"));
+        app.session.lock_code = core::lockcode::LockCode::try_new("2468");
         app.shell.screen = crate::state::Screen::Chats;
         app.chatlist.filter = core::filter::ChatFilter::All;
         app.request_locked_folder();
@@ -2301,7 +2305,7 @@ mod channel_tests {
     #[test]
     pub(super) fn lock_settings_survive_the_round_trip() {
         let (mut app, _tx, _ctx, _cmd_rx) = live_app();
-        app.session.lock_code = Some(core::lockcode::LockCode::new("2468"));
+        app.session.lock_code = core::lockcode::LockCode::try_new("2468");
         let doc = app.settings_json();
         let (mut fresh, _tx2, _ctx2, _rx2) = live_app();
         fresh.apply_settings_document(&doc);

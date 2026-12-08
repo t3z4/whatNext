@@ -80,6 +80,12 @@ impl crate::state::App {
                 };
                 let heal = if followed != adopted { Some(followed.clone()) } else { None };
                 self.panels.updates.status_privacy_list = followed;
+                if let Some(on) = map.get("statusprivacy_share_fb") {
+                    self.panels.updates.status_share_fb = on == "true";
+                }
+                if let Some(on) = map.get("statusprivacy_share_ig") {
+                    self.panels.updates.status_share_ig = on == "true";
+                }
                 self.panels.updates.status_privacy_synced = true;
                 // No heal write in contacts mode: the
                 // command keeps the record's stored list
@@ -94,6 +100,8 @@ impl crate::state::App {
                     self.send_backend(BackendCommand::SetStatusPrivacy {
                         mode: mode.clone(),
                         jids,
+                        share_to_fb: None,
+                        share_to_ig: None,
                     });
                 }
             } else if !self.panels.updates.status_privacy_synced {
@@ -273,6 +281,8 @@ impl crate::state::App {
             && !self.send_backend_outcome(BackendCommand::SetStatusPrivacy {
                 mode: mode.to_owned(),
                 jids: jids.clone(),
+                share_to_fb: None,
+                share_to_ig: None,
             })
         {
             return;
@@ -290,6 +300,36 @@ impl crate::state::App {
         }
         self.panels.updates.status_privacy_mode = mode.to_owned();
         self.panels.updates.status_privacy_list = jids;
+    }
+
+    /// Applies a cross-post toggle from the Status privacy
+    /// page: the record write carries the current audience
+    /// unchanged plus the one flag the toggle names, so the
+    /// other flag and the audience survive it. The mirror
+    /// records the flag only once the command has left, the
+    /// same dispatch-first discipline as the audience edit;
+    /// the backend's answer re-asserts both flags.
+    pub(crate) fn set_status_cross_post(
+        &mut self,
+        share_to_fb: Option<bool>,
+        share_to_ig: Option<bool>,
+    ) {
+        if self.session.live_mode
+            && !self.send_backend_outcome(BackendCommand::SetStatusPrivacy {
+                mode: self.panels.updates.status_privacy_mode.clone(),
+                jids: self.panels.updates.status_privacy_list.clone(),
+                share_to_fb,
+                share_to_ig,
+            })
+        {
+            return;
+        }
+        if let Some(on) = share_to_fb {
+            self.panels.updates.status_share_fb = on;
+        }
+        if let Some(on) = share_to_ig {
+            self.panels.updates.status_share_ig = on;
+        }
     }
 
     /// Which world the My Profile editor runs in, from the

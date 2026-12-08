@@ -518,22 +518,7 @@ pub(crate) fn draw_chat_list_search_prep(
     } else {
         std::collections::HashMap::new()
     };
-    // Global message search (section 25): while a
-    // query is typed, the panel also carries the
-    // message matches across every chat, in a
-    // Messages section below the chat rows. The
-    // results refresh once per query change, and
-    // the chat rows' scroll area shrinks to make
-    // room: matched sets are bounded (the roster,
-    // and the 100-result cap), so the section split
-    // stays stable while searching. The unsearched
-    // list keeps its full-height area untouched.
-    // The refresh runs before the row filter: the
-    // filter borrows the roster for its result list.
     let searching = !app.chatlist.search.trim().is_empty();
-    if searching {
-        app.refresh_global_search();
-    }
     // Verified badges: settle the flags from the
     // session's book, and ask (once per identity)
     // for the DM roster's verified names. The work

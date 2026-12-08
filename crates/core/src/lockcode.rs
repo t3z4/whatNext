@@ -73,18 +73,16 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 
 impl LockCode {
     /// Creates a stored code for `code` with a fresh random
-    /// salt.
-    ///
-    /// # Panics
-    /// Only if the OS randomness source fails, which the
-    /// store's key generation already treats as fatal at
-    /// first run; a machine that cannot produce randomness
-    /// cannot run the archive either.
+    /// salt, or `None` when the OS randomness source fails.
+    /// The caller surfaces that as an inline error and keeps
+    /// the previous code (or no code): a weak or predictable
+    /// salt is never substituted, and the failure never
+    /// panics the app.
     #[must_use]
-    pub fn new(code: &str) -> Self {
+    pub fn try_new(code: &str) -> Option<Self> {
         let mut salt = [0u8; SALT_BYTES];
-        getrandom::fill(&mut salt).expect("OS randomness is required to salt a lock code");
-        Self::with_salt(code, &salt)
+        getrandom::fill(&mut salt).ok()?;
+        Some(Self::with_salt(code, &salt))
     }
 
     /// Creates a stored code under a caller-supplied salt
@@ -157,7 +155,7 @@ mod tests {
     /// input (no code), never a char-boundary panic at load.
     #[test]
     fn from_parts_with_non_ascii_even_length_parts_is_no_code() {
-        let valid = LockCode::new("9999");
+        let valid = LockCode::try_new("9999").expect("OS randomness in tests");
         assert!(LockCode::from_parts("\u{20ac}a", valid.digest()).is_none());
         assert!(LockCode::from_parts(valid.salt(), "\u{20ac}a").is_none());
     }
@@ -181,7 +179,7 @@ mod tests {
 
     #[test]
     fn parts_round_trip_and_garbage_is_no_code() {
-        let stored = LockCode::new("9999");
+        let stored = LockCode::try_new("9999").expect("OS randomness in tests");
         let rebuilt = LockCode::from_parts(stored.salt(), stored.digest()).unwrap();
         assert_eq!(rebuilt, stored);
         assert!(rebuilt.verify("9999"));
@@ -192,8 +190,8 @@ mod tests {
 
     #[test]
     fn fresh_codes_get_fresh_salts() {
-        let a = LockCode::new("1234");
-        let b = LockCode::new("1234");
+        let a = LockCode::try_new("1234").expect("OS randomness in tests");
+        let b = LockCode::try_new("1234").expect("OS randomness in tests");
         assert_ne!(a.salt(), b.salt());
         assert_ne!(a.digest(), b.digest());
     }

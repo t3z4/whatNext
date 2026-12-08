@@ -57,6 +57,13 @@ pub(crate) struct LiveSession {
     /// chat list paints no sync row, so no progress number or
     /// phase label is kept for display.
     pub(crate) syncing: bool,
+    /// The catch-up drain was interrupted before finishing
+    /// (the backend's `SyncInterrupted`): the client is not
+    /// caught up and the remainder stays queued server-side.
+    /// The Settings home paints its conditional sync-paused
+    /// warning row while this holds; fresh progress or a
+    /// completion clears it.
+    pub(crate) sync_paused: bool,
     /// When sync activity was last reported (a connect, a
     /// history chunk, an offline-sync preview). The quiet-window
     /// fallback clears `syncing` when this goes stale, because

@@ -231,6 +231,7 @@ pub(super) fn try_apply(
             let episode_started = app.session.live.as_ref().is_some_and(|s| !s.syncing);
             if let Some(session) = &mut app.session.live {
                 session.syncing = true;
+                session.sync_paused = false;
                 session.sync_last_activity = Some(std::time::Instant::now());
             }
             if episode_started {
@@ -244,6 +245,7 @@ pub(super) fn try_apply(
             // synced_once is never latched by an interruption.
             if let Some(session) = &mut app.session.live {
                 session.syncing = true;
+                session.sync_paused = true;
                 session.sync_last_activity = Some(std::time::Instant::now());
             }
         }
@@ -263,6 +265,7 @@ pub(super) fn try_apply(
             };
             if let Some(session) = &mut app.session.live {
                 session.syncing = false;
+                session.sync_paused = false;
                 session.sync_last_activity = None;
                 session.synced_once = true;
                 if !healable_titles.is_empty() {

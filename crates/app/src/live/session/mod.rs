@@ -217,6 +217,7 @@ mod logout_tests {
             meta_ai_jid: None,
             connected_at: None,
             syncing: false,
+            sync_paused: false,
             sync_last_activity: None,
             synced_once: false,
             seeded_unread: std::collections::HashSet::new(),

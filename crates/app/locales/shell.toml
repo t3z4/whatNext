@@ -121,3 +121,9 @@
 
 # ---- labels (P10) ----
 "nav.labels" = "Labels"
+
+# ---- renderer panic boundary ----
+"shell.frame_failed" = "Something went wrong drawing the window. The rest of whatNext is unaffected."
+"shell.frame_failed_title" = "The window could not be drawn"
+"shell.frame_failed_body" = "whatNext is still running and your chats are safe. Try drawing the window again, or restart whatNext if this keeps happening."
+"shell.frame_retry" = "Try again"
