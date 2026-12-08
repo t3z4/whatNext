@@ -5,9 +5,9 @@
 //! The native Windows client gives every rail destination its
 //! own right-side empty state instead of one generic placeholder:
 //! Chats carries a row of shortcut circles, Calls three large
-//! tiles, Status a pictogram with two shortcut circles, and
-//! Channels and Communities a pictogram with no actions at
-//! all.
+//! tiles, Status a pictogram with two shortcut circles,
+//! Channels a pictogram with Create and Explore circles, and
+//! Communities a pictogram with no actions.
 //! The Chats circles are Send document, Add contact and Invite
 //! friends; the native fourth circle (Ask Meta AI) is skipped
 //! by the owner's ruling. Invite friends copies the account's
@@ -55,6 +55,10 @@ enum EmptyAction {
     CallNumber,
     /// Open the call-link creation dialog.
     NewCallLink,
+    /// Open the channel creation page.
+    CreateChannel,
+    /// Open the channel directory (Explore).
+    ExploreChannels,
 }
 
 /// The bare pictogram a destination's empty state carries,
@@ -530,12 +534,36 @@ impl App {
                         // unreachable fallback and only ever
                         // paints the pictogram and the lines.
                     }
-                    Screen::Channels | Screen::Communities => {
-                        // No actions: the native Channels and
-                        // Communities empty states carry none
-                        // (channel discovery lives in the
-                        // Channels panel's own block and its
-                        // Find page, not on this pane).
+                    Screen::Channels => {
+                        // The two native action circles
+                        // (RIF-212): Create channel and
+                        // Explore channels, wired to the same
+                        // pages the panel header opens.
+                        if shortcut_circle(
+                            ui,
+                            t,
+                            "channels_create",
+                            crate::icons::Icon::Plus,
+                            &crate::i18n::t("channels.create"),
+                            cx - 72.0,
+                            y,
+                        ) {
+                            action = Some(EmptyAction::CreateChannel);
+                        }
+                        if shortcut_circle(
+                            ui,
+                            t,
+                            "channels_explore",
+                            crate::icons::Icon::Search,
+                            &crate::i18n::t("channels.explore_more"),
+                            cx + 72.0,
+                            y,
+                        ) {
+                            action = Some(EmptyAction::ExploreChannels);
+                        }
+                    }
+                    Screen::Communities => {
+                        // No actions on the Communities pane.
                     }
                     _ => {
                         // Chats (and the filtered chat-list modes):
@@ -624,6 +652,12 @@ impl App {
                 self.calls.link_create_open = true;
                 self.calls.link_created = None;
             }
+            Some(EmptyAction::CreateChannel) => {
+                self.panels.channel_create_open = true;
+            }
+            Some(EmptyAction::ExploreChannels) => {
+                self.open_channel_find_page();
+            }
             None => {}
         }
     }
@@ -657,9 +691,11 @@ impl App {
     }
 }
 
-/// The composed empty state for a call history with no calls
-/// at all: a soft disc with the phone glyph, a title and a
-/// supporting line, centred in the space the panel hands it.
+/// The empty state for a call history with no calls at
+/// all: a title and a supporting line, centred in the space
+/// the panel hands it. No disc or glyph: the native panel
+/// carries none here, and the 72pt disc was invented
+/// (RIF-212).
 /// The search and filter no-match case keeps the plain
 /// `widgets::empty_state` label; this one is only for a truly
 /// empty history, so it can afford to be a small illustration.
@@ -674,21 +710,9 @@ pub(crate) fn calls_empty_state(ui: &mut egui::Ui, t: core::theme::Tokens) {
     // first, because its height decides where the block starts.
     let hint_galley =
         painter.layout(hint, FontId::proportional(12.0), rgb(t.text_secondary), 280.0);
-    const DISC_D: f32 = 72.0;
-    let total_h = DISC_D + 16.0 + 22.0 + 6.0 + hint_galley.size().y;
+    let total_h = 22.0 + 6.0 + hint_galley.size().y;
     let mut y = rect.top() + ((height - total_h) / 2.0).max(0.0);
     let cx = rect.center().x;
-    let disc_center = Pos2::new(cx, y + DISC_D / 2.0);
-    painter.circle_filled(disc_center, DISC_D / 2.0, rgb(t.bg_panel_alt));
-    crate::icons::draw(
-        painter,
-        crate::icons::Icon::Phone,
-        disc_center,
-        crate::icons::SIZE_DISPLAY,
-        rgb(t.accent),
-        rgb(t.bg_panel_alt),
-    );
-    y += DISC_D + 16.0;
     painter.text(
         Pos2::new(cx, y + 11.0),
         Align2::CENTER_CENTER,
