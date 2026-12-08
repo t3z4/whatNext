@@ -11,6 +11,11 @@ still true; run it after touching any workflow or gate script.
 
 | CI job (file) | Shared script | Local command |
 |---|---|---|
+| fmt, clippy, check, tests (`.github/workflows/pr-gate.yml`) | none, the cargo commands of `scripts/ci/gate.sh` plus its `--with-check` leg, one job each | `scripts/ci/gate.sh --with-check --skip-release` |
+| fences (`.github/workflows/pr-gate.yml`) | `scripts/check-change.sh --fences-only --base <base>` | same, against the merge-base with `staging` |
+| locales (`.github/workflows/pr-gate.yml`) | `scripts/check-locales.sh` | same |
+| docs (`.github/workflows/pr-gate.yml`) | `scripts/check-docs.sh`, `scripts/check-ci-parity.sh` | same |
+| Linux deps, pr-gate clippy, check, tests | `scripts/ci/linux-deps.sh` | same |
 | fences (`.github/workflows/ci.yml`) | `scripts/check-modules.sh` | `scripts/check-modules.sh` |
 | linux (`.github/workflows/ci.yml`) | `scripts/ci/gate.sh` | `scripts/ci/gate.sh` |
 | feature-matrix (`.github/workflows/ci.yml`) | `scripts/ci/feature-matrix.sh` | `scripts/ci/feature-matrix.sh` |
@@ -34,9 +39,20 @@ crate on its own, and clippy over the backend and store
 standalone resolves. The change preflight
 (`scripts/check-change.sh`) runs the fences and the same cargo
 legs against a change's merge-base; the parity checker also
-verifies that every cargo leg the preflight knows appears in
-one of the two gate scripts, so the preflight cannot invent a
-leg CI does not run.
+verifies that every leg in the preflight's `CARGO_LEGS` list
+appears in one of the two gate scripts, so the preflight
+cannot invent a leg CI does not run. The preflight's opt-in
+`--platform` cross-check legs (camera for
+`x86_64-pc-windows-gnu` and `aarch64-apple-darwin`, plus the
+report-only workspace windows-gnu leg) are local-only: CI
+runs no cross-target leg, so the parity checker freezes that
+leg set to the documented one instead of subset-checking it.
+The release job publishes one `assets` array through both
+`gh release create` and the existing-release
+`gh release upload --clobber` path; the parity checker
+verifies the array order against
+`scripts/ci/release-assets.txt` plus `SHA256SUMS` and
+`SHA256SUMS.sig`, and that both publish paths use the array.
 
 For the test leg, the repo runner (`scripts/test-app.sh`, see
 `docs/TESTING.md`) remains the recommended local shape on
@@ -91,11 +107,14 @@ Measured against the nightly tree this work branched from:
 
 ## Intentional gaps (recorded, not drift)
 
-- The CI workflow stays manual-only, and the Build workflow
-  keeps exactly its triggers (pushes to the main branch,
-  version tags, and manual runs naming an existing tag). No
-  parity work may widen a trigger; the parity checker fails
-  if a trigger block changes shape.
+- The PR gate runs on pull requests into `staging`, on
+  pushes to `staging`, and manually, and it carries no app
+  build leg, so `staging` never builds the app. The CI
+  workflow stays manual-only, and the Build workflow keeps
+  exactly its triggers (pushes to the main branch, version
+  tags, and manual runs naming an existing tag). No parity
+  work may widen a trigger; the parity checker fails if a
+  trigger block changes shape.
 - The windows and macos CI jobs run clippy as informational
   (continue-on-error) until a control run proves those trees
   warning-clean; their tests and release builds are strict.
@@ -116,6 +135,10 @@ Measured against the nightly tree this work branched from:
   macOS runner keychain, so they cannot be rehearsed locally.
   The unsigned packaging path (app bundle and DMG assembly)
   is already script-based and is rehearsable on a Mac.
+- The preflight's `--platform` cross-check legs stay
+  local-only: CI has no windows-gnu or darwin cross-target
+  leg to mirror them in, so the parity checker records the
+  gap as a warning and freezes the leg set instead.
 - The release job's staging and publishing steps stay inline
   in the Build workflow, because publishing is exactly what
   must never become a local script. What is shared is the

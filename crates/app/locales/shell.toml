@@ -1,5 +1,5 @@
 # whatNext interface strings, English (source locale): shell domain.
-# Shell strings: navigation, connect flow, crash banner, lock screen, shortcuts, account menu.
+# Shell strings: navigation, connect flow, notice banner, shortcuts, account menu.
 # Keys are dotted paths; values may contain named placeholders
 # like {name} or {count}. See docs/I18N.md.
 
@@ -14,6 +14,7 @@
 "nav.settings" = "Settings"
 "nav.account" = "Account"
 "nav.update" = "Update"
+"nav.bug_center" = "Bug center"
 "nav.calls" = "Calls"
 "nav.meta_ai" = "Meta AI"
 "nav.updates" = "Updates"
@@ -42,19 +43,9 @@
 "account.log_out_title" = "Log out?"
 "account.log_out_body" = "Do you want to log out?"
 
-# ---- crash banner ----
-"crash.title" = "whatNext crashed last time"
-"crash.body" = "It ran into a problem and closed. You can send the report to help fix it, or view what was recorded."
 "connect.start_fresh" = "Start fresh"
 "connect.start_fresh_title" = "Start fresh?"
-"connect.start_fresh_body" = "The key that unlocks your saved chats cannot be read, so the chats and the linked account on this computer cannot be opened. Starting fresh sets them aside in a backup folder inside whatNext's data folder and starts over like a first run. You will need to link your phone again."
-"crash.report" = "Report on GitHub"
-"crash.details" = "View details"
-"crash.dismiss" = "Dismiss"
-"crash.details_title" = "Crash report"
-"crash.details_body" = "whatNext {version} ran into a problem and closed. The report holds the error and the technical trace; nothing from your chats is in it."
-"crash.copy" = "Copy"
-"crash.copied" = "Copied"
+"connect.start_fresh_body" = "Your saved chats cannot be opened. Starting fresh sets them aside in a backup folder and starts over. You will need to link your phone again."
 "connect.link_with_number" = "Log in with phone number"
 "connect.link_with_qr" = "Log in with QR code"
 "connect.could_not_connect_dot" = "Could not connect."
@@ -104,9 +95,6 @@
 "connect.passkey_verifying" = "Passkey accepted. Finishing the link…"
 "connect.passkey_confirm_body" = "Check this code matches the one shown for this link, then confirm."
 "connect.passkey_confirm_button" = "Confirm"
-"lockscreen.body" = "Enter your lock code to unlock whatNext."
-"lockscreen.forgot" = "Forgot your code? Logging out unlinks this device and removes the code. Your chats on your phone are not affected."
-"lockscreen.logout_confirm" = "Log out and unlink"
 "shortcuts.title" = "Keyboard shortcuts"
 "shortcuts.ok" = "OK"
 "shortcuts.calls" = "Calls"
@@ -124,7 +112,6 @@
 "shortcuts.search" = "Search"
 "shortcuts.search_chat" = "Search chat"
 "shortcuts.open_settings" = "Settings"
-"shortcuts.lock_app" = "Lock app"
 "shortcuts.profile_about" = "Profile and About"
 "shortcuts.chat_info" = "Open chat info"
 "shortcuts.attach_options" = "Open attachment options"

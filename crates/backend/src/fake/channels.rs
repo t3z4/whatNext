@@ -305,6 +305,7 @@ fn try_handle_channel_lists(ctx: &mut FakeCtx<'_>, cmd: &BackendCommand) -> bool
             if take_failure(&mut ctx.fail_next, "FetchChannelDirectory") {
                 ctx.events.emit(BackendEvent::ChannelDirectoryFailed {
                     message: "Loading the channel directory failed: connection lost".to_owned(),
+                    detail: "fake backend seeded failure: connection lost".to_owned(),
                 });
             } else {
                 ctx.events.emit(BackendEvent::ChannelDirectoryListed {

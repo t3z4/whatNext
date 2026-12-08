@@ -795,9 +795,16 @@ mod tests {
                         steps.push(y1 - (y0 + h_about + gap + SP_2));
                         divider(ui, t);
                         let y2 = ui.cursor().min.y;
-                        let h_sw = row_height(ui, "App lock", "Off", 512.0);
+                        let h_sw = row_height(ui, "Automatic checks", "", 512.0);
                         let mut on = false;
-                        switch_row(ui, "privacy.lock", t, "App lock", "Off", &mut on);
+                        switch_row(
+                            ui,
+                            "about.auto_check",
+                            t,
+                            "Automatic checks",
+                            "",
+                            &mut on,
+                        );
                         steps.push(ui.cursor().min.y - y2 - h_sw - gap);
                     },
                 );
@@ -859,22 +866,6 @@ mod tests {
         assert_eq!(app.settings.settings_tab, "Chats");
         assert!(app.shell.settings_page_open);
         assert!(app.settings.settings_search.is_empty(), "the search field clears after a jump");
-    }
-
-    #[test]
-    fn open_setting_for_the_lock_code_opens_the_app_lock_subpage() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
-        app.session.live = None;
-        app.session.live_mode = false;
-        // The lock code lives inside the app lock subpage, so
-        // the jump has to open it.
-        app.open_setting("Privacy & Security", "privacy.lock_code");
-        assert_eq!(app.panels.privacy_subpage, Some("app_lock"));
-        // A jump to a top-level row clears a stale subpage.
-        app.open_setting("Privacy & Security", "privacy.last_seen");
-        assert_eq!(app.panels.privacy_subpage, None);
     }
 
     #[test]

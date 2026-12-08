@@ -148,7 +148,7 @@ impl App {
             .data(|d| d.get_temp::<f32>(egui::Id::unique("sticker_pack_grid_h")))
             .unwrap_or(320.0);
         let mut close = false;
-        if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if !exiting && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             close = true;
         }
         let backdrop_hit = crate::widgets::dialog_backdrop(ctx, "sticker_pack_view", t, p);
