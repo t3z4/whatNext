@@ -50,6 +50,10 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_tray_actions(ctx);
         crate::deep_link::poll_link_inbox(self, ctx);
+        // Dev-agent one-shots and the opt-in protocol channel
+        // run here too, so they answer while hidden in tray.
+        self.consume_pending_dev_actions();
+        self.poll_dev_protocol(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

@@ -16,6 +16,15 @@ pub(crate) struct DebugState {
     pub(crate) include_bodies: bool,
     /// Inspector toggle: reveal message bodies locally.
     pub(crate) reveal_bodies: bool,
+    /// Dev-agent protocol channel on (--dev-protocol).
+    pub(crate) dev_protocol: bool,
+    /// Pending --state-dump path, consumed on the first frame.
+    pub(crate) pending_state_dump: Option<std::path::PathBuf>,
+    /// Pending one-click bundle export (--diagnostic-bundle
+    /// or the protocol's export_bundle action).
+    pub(crate) pending_bundle: bool,
+    /// Last dev-protocol request id handled (dedupe).
+    pub(crate) last_dev_request: Option<String>,
 }
 
 /// Runtime animation state: in-flight runs and their edge-detection flags.
