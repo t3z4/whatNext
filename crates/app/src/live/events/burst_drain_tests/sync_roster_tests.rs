@@ -263,7 +263,6 @@ pub(super) fn roster_generation_tracks_roster_changes_only() {
     assert_eq!(generation(&app), 5, "an unread-only re-upsert bumps it");
     tx.send(BackendEvent::ChatDeleted {
         chat_jid: CHAT_JID.to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);

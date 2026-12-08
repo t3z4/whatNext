@@ -67,7 +67,7 @@ pub(super) fn live_app() -> (
     let _ = std::fs::create_dir_all(&temp_home);
     guard.set_home(temp_home.clone());
     backend::set_data_dir_override(Some(temp_home));
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     // App::new starts a real live session against this
     // machine's data dir (Args defaults to live), and that
     // start kicks off the deferred archive load on a worker
@@ -125,7 +125,6 @@ pub(super) fn live_app() -> (
         times: HashMap::new(),
         fake: true,
         logout_requested: false,
-        app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         photo_refs: HashMap::new(),

@@ -247,20 +247,6 @@ pub(super) fn try_apply(
                 session.sync_last_activity = Some(std::time::Instant::now());
             }
         }
-        BackendEvent::AppStateResynced => {
-            if let Some(session) = &mut app.session.live {
-                session.app_state_resyncing = false;
-            }
-            app.clear_busy_notice();
-        }
-        BackendEvent::AppStateResyncFailed { message } => {
-            if let Some(session) = &mut app.session.live {
-                session.app_state_resyncing = false;
-            }
-            let message = core::crash::scrub_for_display(&message);
-            tracing::warn!("app state resync failed: {message}");
-            app.shell.notice = Some(Notice::error(human_error(&message)));
-        }
         BackendEvent::SyncCompleted => {
             // On a fresh pairing, Connected fired before
             // the history sync delivered the roster, so the

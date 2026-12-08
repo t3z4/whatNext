@@ -274,7 +274,6 @@ mod community_view_tests {
             times: HashMap::new(),
             fake: true,
             logout_requested: false,
-            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: HashSet::new(),
             photo_refs: HashMap::new(),

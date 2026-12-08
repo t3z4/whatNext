@@ -15,7 +15,7 @@ use crate::state::{App, Args};
 pub(super) fn app() -> (App, egui::Context) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     // App::new may have attempted a real live start against
     // this machine's data dir; the gate tests own the state
     // from here.
@@ -62,7 +62,6 @@ pub(super) fn session(status: LinkStatus, with_payload: bool) -> LiveSession {
         times: HashMap::new(),
         fake: false,
         logout_requested: false,
-        app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         photo_refs: HashMap::new(),

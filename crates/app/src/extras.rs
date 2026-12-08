@@ -213,12 +213,10 @@ impl App {
             v["default_ephemeral_secs"].as_u64().unwrap_or(0) as u32;
         self.settings.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
         self.settings.link_previews = v["link_previews"].as_bool().unwrap_or(true);
-        if let Some(z) = v["zoom_percent"].as_u64() {
-            // The same clamp the Appearance control
-            // applies, so a hand-edited file cannot push
-            // the render scale outside the offered range.
-            self.settings.zoom_percent = (z as u32).clamp(80, 120);
-        }
+        // A stored "zoom_percent" key (written while the app
+        // carried its own 80-120% render zoom) is a retired
+        // key now: zoom belongs to the OS, so it is never
+        // read, and the next save drops it.
         // A stored "list_panel_width" key (written while the
         // list split could be dragged) is a retired key now:
         // the panel width is fixed at the measured native
@@ -416,7 +414,6 @@ impl App {
             "default_ephemeral_secs": self.settings.default_ephemeral_secs,
             "chat_doodle": self.settings.chat_doodle,
             "link_previews": self.settings.link_previews,
-            "zoom_percent": self.settings.zoom_percent,
             "theme": self.shell.theme_choice,
             "drafts": crate::comment_drafts::drafts_document(self),
             "draft_comment_targets": crate::comment_drafts::document(self),

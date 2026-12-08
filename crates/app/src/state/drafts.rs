@@ -15,6 +15,12 @@ pub(crate) struct PollDraft {
     pub(crate) quiz: bool,
     /// Index into `options` of the correct answer, in quiz mode.
     pub(crate) correct: Option<usize>,
+    /// The channel chat this poll posts to, when the builder
+    /// was opened from a channel's attach menu. `None` posts
+    /// to the selected chat. One builder serves both: a
+    /// channel draft hides the quiz toggle (the channel
+    /// contract has no quiz) and sends CreateChannelPoll.
+    pub(crate) channel: Option<u64>,
 }
 
 /// The event builder's draft: the create form's fields, and the

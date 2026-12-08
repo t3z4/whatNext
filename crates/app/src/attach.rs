@@ -1856,7 +1856,7 @@ mod tests {
     fn an_empty_location_draft_is_refused_not_sent() {
         let ctx = eframe::egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.conversation.composer.location_draft = Some(crate::state::LocationDraft {

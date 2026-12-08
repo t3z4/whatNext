@@ -421,23 +421,33 @@ pub(crate) fn draw_chat_list_empty(app: &mut App, ui: &mut egui::Ui, t: Tokens, 
     // honest state: nothing was matched
     // against anything, so "no match" would lie.
     let roster_empty = app.chatlist.chats.is_empty() && !searching;
-    // A search with no result keeps the legacy
-    // label: that empty state belongs to RIF-206.
-    // The plain All list names no filter, so it
-    // keeps the legacy label too.
+    // A search with no result and the plain All
+    // list both take the composed empty state
+    // below; only a named filter gets the
+    // filter-naming form with its link back.
     let label_name = app.panels.business.label_filter.as_ref().and_then(|id| {
         app.panels.business.labels.iter().find(|l| &l.id == id).map(|l| l.name.clone())
     });
     let filter_name = filters::filter_empty_name(app.chatlist.filter, label_name.as_deref());
     let mut show_all = false;
     if roster_empty || searching || filter_name.is_none() {
-        ui.label(
-            RichText::new(crate::i18n::t(if roster_empty {
+        // The composed native anatomy: glyph disc,
+        // title, caption. A search names the search
+        // glyph; an empty roster the chat glyph.
+        crate::widgets::empty_state_composed(
+            ui,
+            t,
+            if searching {
+                crate::icons::Icon::Search
+            } else {
+                crate::icons::Icon::Chat
+            },
+            &crate::i18n::t(if roster_empty {
                 "chats.none_yet"
             } else {
                 "chats.no_match"
-            }))
-            .color(rgb(t.text_secondary)),
+            }),
+            &crate::i18n::t("chats.no_match_caption"),
         );
     } else {
         // The native filter empty state: the
@@ -446,16 +456,26 @@ pub(crate) fn draw_chat_list_empty(app: &mut App, ui: &mut egui::Ui, t: Tokens, 
         // All under it. The link is `ui.link`, so
         // it wears the accent green the theme sets
         // for hyperlinks, the native link color.
+        ui.add_space((ui.available_height() * 0.30).max(0.0));
+        crate::widgets::empty_state_composed(
+            ui,
+            t,
+            match app.chatlist.filter {
+                ChatFilter::Archived => crate::icons::Icon::Archive,
+                ChatFilter::Favorites => crate::icons::Icon::Star,
+                ChatFilter::Groups => crate::icons::Icon::Group,
+                ChatFilter::Channels => crate::icons::Icon::Channel,
+                ChatFilter::Locked => crate::icons::Icon::Shield,
+                _ => crate::icons::Icon::Chat,
+            },
+            &crate::i18n::tf(
+                "chats.no_chats_in_filter",
+                "filter",
+                filter_name.as_deref().unwrap_or_default(),
+            ),
+            "",
+        );
         ui.vertical_centered(|ui| {
-            ui.add_space((ui.available_height() * 0.30).max(0.0));
-            ui.label(
-                RichText::new(crate::i18n::tf(
-                    "chats.no_chats_in_filter",
-                    "filter",
-                    filter_name.as_deref().unwrap_or_default(),
-                ))
-                .color(rgb(t.text_secondary)),
-            );
             ui.add_space(SP_1);
             if ui.link(crate::i18n::t("chats.view_all_chats")).clicked() {
                 show_all = true;

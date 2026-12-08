@@ -970,13 +970,6 @@ pub(super) fn try_apply(
             app.conversation.pending_unread.remove(&chat_id);
             app.apply_chat_read_changed(chat_id, read, unread_count);
         }
-        BackendEvent::ChatDeleted { from_snapshot_replay: true, .. } => {
-            // A deletion replayed by a snapshot resync is a record of what the server once
-            // held, not a fresh instruction: applying it would wipe this chat's local archive
-            // rows, and a repair action must never destroy the archive it is repairing around.
-            // The replay's non-destructive state arrives as its own events and applies as
-            // usual; only the local deletion is suppressed, here at the application layer.
-        }
         BackendEvent::ChatDeleted { chat_jid, .. } => {
             let chat_id = jid_id(&chat_jid);
             if app.conversation.pending_chat_deletes.remove(&chat_id) {
@@ -999,20 +992,12 @@ pub(super) fn try_apply(
                 }
             }
         }
-        BackendEvent::ChatCleared { from_snapshot_replay: true, .. } => {
-            // A replayed clear is suppressed like a replayed deletion (see the ChatDeleted
-            // arm above): the local archive rows survive a resync repair.
-        }
         BackendEvent::ChatCleared { chat_jid, delete_starred, last_message_timestamp, .. } => {
             let chat_id = jid_id(&chat_jid);
             if app.conversation.pending_clears.remove(&chat_id).is_some() {
                 app.clear_busy_notice();
             }
             app.apply_chat_cleared(chat_id, &chat_jid, delete_starred, last_message_timestamp);
-        }
-        BackendEvent::MessageDeletedForMe { from_snapshot_replay: true, .. } => {
-            // A replayed delete-for-me is suppressed like a replayed deletion (see the ChatDeleted
-            // arm above): the local archive row survives a resync repair.
         }
         BackendEvent::MessageDeletedForMe { chat_jid, message_id: pid, .. } => {
             let chat_id = jid_id(&chat_jid);

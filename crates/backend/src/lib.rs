@@ -28,8 +28,12 @@
 //! Crash containment: [`spawn_backend`] supervises the worker thread.
 //! If the backend panics, or its run returns an error (the startup
 //! failure path, see [`Backend::run`]), the supervisor emits
-//! [`BackendEvent::Crashed`] and restarts the backend **once** from
-//! its factory. A second failure produces a final `Crashed` +
+//! [`BackendEvent::Crashed`] and restarts the backend from its
+//! factory under a bounded restart budget: up to three restarts
+//! with growing backoff, and a run that stayed up for a minute
+//! resets the budget, so a long healthy session that dies once
+//! is not punished for a crash loop from an hour ago. Exhausting
+//! the budget produces a final `Crashed` +
 //! [`BackendEvent::Error`] and the worker stops, the UI stays alive
 //! and shows a persistent error state.
 #![forbid(unsafe_code)]
@@ -258,8 +262,8 @@ pub struct BackendChannels {
 /// Spawns a supervised backend worker thread.
 ///
 /// `factory` builds a fresh backend instance, it is called once at
-/// start and, if the worker panics or its run returns an error, once
-/// more for the single restart.
+/// start and again for each restart the budget allows (see the
+/// crate docs).
 /// The returned channels stay valid across the restart.
 /// When every command sender is dropped the session ends: the
 /// run's command channel closes (the same end a `Shutdown`
@@ -285,8 +289,8 @@ where
 }
 
 /// The supervisor: run the backend, contain a panic or an error
-/// return, restart once, then give up loudly (via events) rather
-/// than silently. A run that returns `Ok(())` ended on purpose and
+/// return, restart under the budget, then give up loudly (via
+/// events) rather than silently. A run that returns `Ok(())` ended on purpose and
 /// is not restarted.
 ///
 /// Commands flow UI → outer channel → pump thread → per-run channel →
@@ -295,6 +299,48 @@ where
 /// already forwarded into a crashed run's channel are lost; the
 /// documented contract is that the UI re-issues its Connect command
 /// when it sees [`BackendEvent::Crashed`].
+/// The restart budget: how many restarts a crash loop gets, how
+/// long the supervisor waits before each, and how long a run must
+/// stay up for the budget to reset. Pure data plus one decision
+/// function, so the policy is unit-testable without threads.
+#[derive(Debug, Clone, Copy)]
+struct RestartPolicy {
+    max_restarts: u32,
+    backoffs: [std::time::Duration; 3],
+    healthy_reset: std::time::Duration,
+}
+
+impl RestartPolicy {
+    const DEFAULT: Self = Self {
+        max_restarts: 3,
+        backoffs: [
+            std::time::Duration::from_millis(100),
+            std::time::Duration::from_millis(400),
+            std::time::Duration::from_millis(1600),
+        ],
+        healthy_reset: std::time::Duration::from_secs(60),
+    };
+
+    /// Decides after a failed run: `restarts_used` restarts have
+    /// already been spent in this crash loop and the run that just
+    /// died stayed up for `run_lived`. Returns the backoff before
+    /// the next restart, or `None` when the budget is exhausted.
+    /// A run that lived past `healthy_reset` starts a fresh loop,
+    /// so its failure always earns the first restart.
+    fn next_backoff(
+        &self,
+        restarts_used: u32,
+        run_lived: std::time::Duration,
+    ) -> Option<std::time::Duration> {
+        let used = if run_lived >= self.healthy_reset { 0 } else { restarts_used };
+        if used >= self.max_restarts {
+            return None;
+        }
+        let idx = (used as usize).min(self.backoffs.len() - 1);
+        Some(self.backoffs[idx])
+    }
+}
+
 fn supervise<F>(
     factory: F,
     config: &BackendConfig,
@@ -436,7 +482,11 @@ fn supervise<F>(
             }
         });
 
-    for attempt in 1..=2u64 {
+    let policy = RestartPolicy::DEFAULT;
+    let mut attempt = 0u64;
+    let mut restarts_used = 0u32;
+    loop {
+        attempt += 1;
         let (run_tx, run_rx) = std::sync::mpsc::channel::<BackendCommand>();
         if ui_gone.load(Ordering::SeqCst) {
             // The UI went away before this attempt could start:
@@ -460,6 +510,7 @@ fn supervise<F>(
                 state.1 = None;
             }
         }
+        let run_started = std::time::Instant::now();
         let run_sink = sink.clone();
         let cfg = config.clone();
         // Construction is inside the guard too: a panicking factory
@@ -480,7 +531,7 @@ fn supervise<F>(
         // on purpose and must not be restarted. Every other outcome
         // is a failure with a summary: a panic payload, or the Err a
         // run returns when it died before or outside a session (the
-        // startup failure path). Both get the same restart-once,
+        // startup failure path). Both get the same budgeted-restart,
         // then-give-up treatment below.
         let summary = match result {
             Ok(Ok(())) => break,
@@ -504,8 +555,32 @@ fn supervise<F>(
         // same display scrubber the crash report banner uses:
         // every consumer of the event receives the redacted form.
         let summary = core::crash::scrub_for_display(&summary);
-        if attempt == 1 {
+        if let Some(backoff) = policy.next_backoff(restarts_used, run_started.elapsed()) {
+            // A healthy-length run resets the loop (see
+            // `next_backoff`); mirror that here so the count the
+            // next failure sees matches the decision just made.
+            if run_started.elapsed() >= policy.healthy_reset {
+                restarts_used = 0;
+            }
+            restarts_used += 1;
             sink.emit(BackendEvent::Crashed { summary, restarted: true });
+            // Back off before the restart so a deterministic crash
+            // cannot spin the factory; wake in slices so a UI that
+            // goes away during the wait ends the session at once
+            // instead of after the full backoff.
+            let deadline = std::time::Instant::now() + backoff;
+            while std::time::Instant::now() < deadline {
+                if ui_gone.load(Ordering::SeqCst) {
+                    break;
+                }
+                std::thread::sleep(
+                    (deadline - std::time::Instant::now())
+                        .min(std::time::Duration::from_millis(25)),
+                );
+            }
+            if ui_gone.load(Ordering::SeqCst) {
+                break;
+            }
         } else {
             // Giving up: shut the shared queue down first.
             // The flag makes the pump drop the outer
@@ -523,7 +598,7 @@ fn supervise<F>(
             }
             sink.emit(BackendEvent::Crashed { summary, restarted: false });
             sink.emit(BackendEvent::Error {
-                message: "The connection failed twice and stopped. \
+                message: "The connection kept failing and stopped. \
                           Restart whatNext to reconnect."
                     .to_owned(),
             });
