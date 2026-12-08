@@ -332,12 +332,10 @@ fn main() -> eframe::Result {
         // sits under the narrowest of those sizes instead of
         // forbidding them outright.
         .with_min_inner_size([320.0, 480.0])
-        // The window is frameless: the app draws its own
-        // titlebar (shell.rs) with the drag, double-click and
-        // window-control behavior the platform frame would
-        // have provided, on every platform, so the shell's
-        // top edge is the same everywhere.
-        .with_decorations(false)
+        // The window carries the platform frame, like the
+        // native client: the OS titlebar owns drag,
+        // double-click maximize and the window controls, and
+        // the shell starts below it.
         .with_title("whatNext")
         // The app id must match the desktop file basename
         // (packaging/whatNext.desktop): on Wayland the shell

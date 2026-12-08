@@ -6,6 +6,10 @@ versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- The window uses the native platform frame and titlebar, replacing the custom frameless titlebar and hand-drawn window controls
+
 ### Added
 
 - Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs

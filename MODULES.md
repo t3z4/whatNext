@@ -40,7 +40,7 @@ sees `App`, session state, or the backend.
 
 | Module | Owns (surface) | State partition | Gate command |
 |---|---|---|---|
-| `shell/` | rail, titlebar, layout (fixed list width, mobile mode), destination router, effect execution | `ShellState` | `cargo test -p app shell::` |
+| `shell/` | rail, layout (fixed list width, mobile mode), destination router, effect execution | `ShellState` | `cargo test -p app shell::` |
 | `chatlist/` | list header, filter chips, rows, archived row (the list body split into `list_body_parts.rs` and `list_body_rows.rs`) | `ChatListState` | `cargo test -p app chat_list::` |
 | `conversation/` | message stream, `bubble/` (text, media, poll, voice, system, measure, click, head, paint_media, paint_cards, paint_interactive, tail), composer | `ConversationState` | `cargo test -p app conversation::` |
 | `panels/status.rs` | Status panel (module `updates`) | `PanelState` | `cargo test -p app updates::` |
