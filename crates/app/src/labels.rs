@@ -501,7 +501,11 @@ impl App {
             sorted.sort_by(|a, b| a.name.cmp(&b.name));
             sorted
         };
-        let mut close = false;
+        // Dismissal is the menu pattern: a click on the dim
+        // or Escape. There is no explicit Close button; the
+        // toggles already applied, so nothing needs a
+        // confirming exit.
+        let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
         let mut toggles: Vec<(String, bool)> = Vec::new();
         egui::Area::new(egui::Id::unique("label_picker_dim"))
             .order(egui::Order::Foreground)
@@ -590,17 +594,6 @@ impl App {
                         if resp.clicked() {
                             toggles.push((label.id.clone(), !on));
                         }
-                    }
-                    ui.add_space(SP_2);
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("common.close"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        close = true;
                     }
                 });
             });
