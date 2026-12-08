@@ -23,6 +23,8 @@ versioning.
 
 - Panel empty states for search, Starred and Archived use
   the composed native anatomy
+- The join-group preview card shows the group's own photo
+  instead of the default group disc
 
 ### Changed
 

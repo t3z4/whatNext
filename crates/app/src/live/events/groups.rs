@@ -603,14 +603,13 @@ pub(super) fn try_apply(
         }
         BackendEvent::GroupInviteInfo {
             link,
+            group_jid,
             title,
             member_count,
             description,
             creator_jid,
-            ..
         } => {
-            // The creator resolves through the name directory
-            // and masks when unknown, never a raw JID.
+            // The creator resolves by name, masking when unknown.
             let names: std::collections::HashMap<String, String> =
                 app.session.live.as_ref().map(|session| session.names.clone()).unwrap_or_default();
             let creator_label = creator_jid
@@ -619,6 +618,7 @@ pub(super) fn try_apply(
                 .filter(|label| !label.is_empty());
             app.panels.groups.join_preview = Some(crate::state::JoinPreview {
                 link,
+                group_jid,
                 title,
                 member_count,
                 description,

@@ -244,12 +244,14 @@ pub(crate) struct NewChatContact {
 }
 
 /// One invite-link preview as the join dialog paints it:
-/// the link it was fetched for, the group's name, member
-/// count and description, and the creator's resolved
-/// display label (never a raw JID).
+/// the link it was fetched for, the group's JID (the key
+/// its photo resolves through), name, member count and
+/// description, and the creator's resolved display label
+/// (never a raw JID).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct JoinPreview {
     pub(crate) link: String,
+    pub(crate) group_jid: String,
     pub(crate) title: String,
     pub(crate) member_count: u32,
     pub(crate) description: Option<String>,
