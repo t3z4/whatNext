@@ -10,7 +10,8 @@
 //! - [`connect`], the link flow (QR / pairing code) + account popup.
 //! - [`live`], live mode: backend events → UI data, archive
 //!   write-through.
-//! - [`crash_ui`], the "crashed last time" banner and report flow.
+//! - [`crash_ui`], the notice banner system and the shared
+//!   open-a-URL helper.
 //! - [`settings`], the full settings page.
 //! - [`widgets`] / [`theme`], shared drawing helpers and visuals.
 //!
@@ -43,6 +44,7 @@ mod attach;
 mod autostart;
 #[path = "conversation/bubble/mod.rs"]
 mod bubble;
+mod bug_center;
 mod business;
 mod call_ui;
 #[path = "panels/calls.rs"]

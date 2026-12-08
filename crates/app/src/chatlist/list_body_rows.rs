@@ -1,0 +1,470 @@
+//! Helpers for `draw_chat_list_body`: the visible rows, the row strip,
+//! the clicked chat, the QA menus, the row-action dispatch and the
+//! empty state, split out so the orchestrator stays small. Pure moves,
+//! no behavior change.
+
+use super::*;
+
+/// What the visible-rows preparation hands to the row strip.
+pub(crate) struct ChatListRows {
+    pub(crate) visible_idx: Vec<usize>,
+    pub(crate) row_heights: Vec<f32>,
+    pub(crate) scroll: egui::ScrollArea,
+    pub(crate) no_visible: bool,
+    pub(crate) community_avatars: std::collections::HashMap<String, (u8, Option<egui::TextureId>)>,
+}
+
+pub(crate) fn chat_list_community_avatars(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    visible_idx: &[usize],
+) -> std::collections::HashMap<String, (u8, Option<egui::TextureId>)> {
+    let community_avatars: std::collections::HashMap<String, (u8, Option<egui::TextureId>)> =
+        if visible_idx.iter().any(|&i| app.chatlist.chats.get(i).is_some_and(chat_has_parent_line))
+        {
+            app.communities()
+                .into_iter()
+                .map(|c| {
+                    let photo = app.chat_avatar_photo_for(
+                        ui.ctx(),
+                        c.announcement_chat_id,
+                        ChatKind::Group,
+                        &c.name,
+                    );
+                    (c.name, (c.avatar_seed, photo))
+                })
+                .collect()
+        } else {
+            std::collections::HashMap::new()
+        };
+    community_avatars
+}
+
+pub(crate) fn draw_chat_list_visible(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    searching: bool,
+) -> ChatListRows {
+    let visible = app.visible_chats();
+    // Per-row heights: a row carrying a community
+    // parent line stands taller than the standard
+    // row (PARENT_ROW_H), so the scroll code below
+    // works from this table instead of one shared
+    // height. The row painter and this table read
+    // the same condition (`chat_has_parent_line`),
+    // so they cannot disagree about a row's height.
+    let row_heights: Vec<f32> = visible
+        .iter()
+        .map(|&i| {
+            if app.chatlist.chats.get(i).is_some_and(chat_has_parent_line) {
+                PARENT_ROW_H
+            } else {
+                ROW_H
+            }
+        })
+        .collect();
+    // The bottom content margin is the portrait nav
+    // inset plus an end runway (SP_6, 24pt): empty
+    // scroll extent after the last row, so at full
+    // scroll the last row rests above the panel's
+    // bottom edge with air under it instead of sitting
+    // flush on the edge (and, before the pinned footer
+    // was removed, under its filled strip, which
+    // clipped the last row's tail).
+    let mut scroll =
+        egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(egui::Margin {
+            bottom: (app.nav_scroll_inset() + SP_6) as i8,
+            ..Default::default()
+        });
+    if searching {
+        // Shrink to the matched rows (bounded by the
+        // space the Messages section needs), so both
+        // sections share the panel while searching.
+        let rows_h = row_heights.iter().sum::<f32>() + 8.0;
+        let cap = (ui.available_height() - 190.0).max(70.0);
+        scroll = scroll.auto_shrink([false, true]).max_height(rows_h.min(cap));
+    } else if visible.is_empty() {
+        // No rows: collapse the area to nothing, so
+        // the empty label drawn after it lands at the
+        // top of the panel. At full height the label
+        // was pushed under the empty area and only
+        // its top sliver stayed visible at the
+        // window's bottom edge (archived and filtered
+        // lists with no matches).
+        scroll = scroll.auto_shrink([false, true]).max_height(0.0);
+    }
+    let no_visible = visible.is_empty();
+    // Row indices into the roster, copied out
+    // before the row closure so the closure can
+    // hold the app mutably (its avatar pass ensures
+    // pictures) while it paints: the memo's own
+    // indices, cloned once, instead of a vector of
+    // chat references that would keep the roster
+    // borrowed for the whole call.
+    let visible_idx: Vec<usize> = visible.iter().copied().collect();
+    drop(visible);
+    // The community avatar inputs for parent-line
+    // rows, resolved once per frame from the
+    // community entities themselves: each
+    // community's own seed, and its photo through
+    // the same funnel the community home resolves
+    // its picture through (the announcement chat's
+    // avatar). Keyed by community name, the tag the
+    // group chats carry. A row whose community is
+    // not in this map (it cannot happen for a
+    // listed group: `communities()` derives from
+    // the same tags) falls back to its plain avatar.
+    let community_avatars = chat_list_community_avatars(app, ui, &visible_idx);
+    ChatListRows { visible_idx, row_heights, scroll, no_visible, community_avatars }
+}
+
+/// What the row strip hands back to the orchestrator: the clicked
+/// chat, the row-menu action cell, and whether no row was visible.
+pub(crate) struct ChatListRowStrip {
+    pub(crate) clicked: Option<u64>,
+    pub(crate) row_action: std::cell::Cell<Option<(u64, RowPick)>>,
+    pub(crate) no_visible: bool,
+}
+
+pub(crate) fn draw_chat_list_row_strip(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    t: Tokens,
+    rows: ChatListRows,
+    photos: &mut std::collections::HashMap<u64, egui::TextureId>,
+) -> ChatListRowStrip {
+    let mut clicked: Option<u64> = None;
+    // A row context-menu pick (chat id, what it asks
+    // for), applied after the list renders. Archiving
+    // lives on the left, on the rows themselves (the
+    // WhatsApp Web pattern): the conversation header
+    // menu carries no archive item, and the Archived
+    // entry row above the rows is the way back into
+    // the archived list.
+    let row_action = std::cell::Cell::new(None::<(u64, RowPick)>);
+    let ChatListRows { visible_idx, row_heights, scroll, no_visible, community_avatars } = rows;
+    crate::widgets::show_scroll_rows_variable_at_panel_edge(
+        ui,
+        "chat_rows",
+        scroll,
+        &row_heights,
+        |ui, range| {
+            // The avatar pass runs for exactly the
+            // rows about to be painted:
+            // ensuring the whole roster decoded
+            // pictures for chats far off screen on
+            // every frame, and a texture miss
+            // decodes on this thread. Painted rows
+            // still resolve their picture before
+            // they draw, so a row scrolled into view
+            // wears its avatar on the same frame as
+            // before; the pipeline dedups and caches,
+            // so a row already resolved costs a map
+            // lookup.
+            if app.session.live.is_some() {
+                for &row in &visible_idx[range.clone()] {
+                    let Some(chat) = app.chatlist.chats.get(row) else { continue };
+                    let chat_id = chat.id;
+                    let jid = app.session.live.as_ref().and_then(|s| s.jids.get(&chat_id)).cloned();
+                    if let Some(jid) = jid {
+                        app.ensure_avatar(ui.ctx(), &jid);
+                        if let Some(tex) = app.live_avatar(&jid) {
+                            photos.insert(chat_id, tex.id());
+                        }
+                    }
+                }
+            }
+            for idx in range {
+                let Some(chat) = app.chatlist.chats.get(visible_idx[idx]) else {
+                    continue;
+                };
+                let state = app.row_state_for(chat);
+                let tags = app.chat_tags(chat.id);
+                let row_title = app.display_chat_title(chat);
+                let resp = chat_row(
+                    ui,
+                    chat,
+                    &row_title,
+                    chat.id == app.chatlist.selected_chat,
+                    t,
+                    state,
+                    None,
+                    photos.get(&chat.id).copied(),
+                    app.is_own_chat(chat),
+                    &tags,
+                    true,
+                    chat.community.as_ref().and_then(|name| community_avatars.get(name).copied()),
+                );
+                if resp.clicked() {
+                    clicked = Some(chat.id);
+                }
+                // A right-click opens the row's context
+                // menu: the hand-drawn popup in row_menu.rs
+                // (the stock egui popup cannot carry the
+                // native menu's width or fill). The popup
+                // itself is drawn after the list, below.
+                if resp.secondary_clicked() {
+                    if let Some(anchor) = resp.interact_pointer_pos() {
+                        app.chatlist.row_menu = Some(crate::state::RowMenuState {
+                            chat_id: chat.id,
+                            anchor,
+                            opened_frame: ui.ctx().cumulative_frame_nr(),
+                        });
+                    }
+                }
+            }
+        },
+    );
+    ChatListRowStrip { clicked, row_action, no_visible }
+}
+
+pub(crate) fn open_clicked_chat(app: &mut App, id: u64) {
+    // Picking a chat leaves the community home: the
+    // conversation takes the content area back, and
+    // the chat was not entered through a community,
+    // so the header's way back to one goes away.
+    app.panels.open_community = None;
+    app.panels.community_home_from_overview = false;
+    app.panels.community_origin = None;
+    // In single-pane mode the click must present
+    // the conversation: this
+    // application keeps its own switch sequence
+    // instead of routing through select_chat_now
+    // because two of its effects differ from that
+    // path (the demo branch below clears the
+    // listed chat's unread badge, which
+    // select_chat_now's demo branch does not, and
+    // its unread-at-open capture predates the
+    // detached-slot fallback), so the pane flag is
+    // set here directly.
+    app.shell.conversation_open = true;
+    let previous = app.chatlist.selected_chat;
+    if id != previous {
+        // Per-chat composer state: park
+        // everything the composer holds for the
+        // chat being left (draft, staged files,
+        // quote and edit targets), restore the
+        // target chat's. The same helper runs on
+        // every switch path (see state.rs).
+        app.switch_composer_chat(previous, id);
+    }
+    // The unread count at open time, captured
+    // before the demo branch below clears the
+    // badge: the divider snapshot is taken from
+    // it once the conversation is loaded.
+    let unread_at_open = app.chatlist.chats.iter().find(|c| c.id == id).map_or(0, |c| c.unread);
+    app.chatlist.selected_chat = id;
+    if app.session.live_mode {
+        app.sync_conversation();
+        // Read-by-action: merely opening a chat no
+        // longer marks anything read. Receipts and
+        // the badge wait for a real action inside
+        // the conversation (scroll to the newest
+        // messages, use the composer, send a reply);
+        // see live.rs `note_read_engagement`.
+    } else {
+        // Demo mode: ONE state machine, the
+        // rendered conversation is a working copy.
+        // Write it back into the chat being left,
+        // then load the newly selected chat.
+        if previous != id {
+            // The detached case is the announcement
+            // view: its working copy goes back to
+            // the detached slot, never to the list.
+            app.write_back_conversation(previous);
+        }
+        // Opening a chat clears its unread badge;
+        // receipt semantics live in the demo
+        // data itapp.
+        if let Some(chat) = app.chatlist.chats.iter_mut().find(|c| c.id == id) {
+            chat.unread = 0;
+        }
+        app.conversation.conversation = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| c.messages.clone())
+            .unwrap_or_default();
+    }
+    app.conversation.unread_divider =
+        crate::state::unread_divider_for(unread_at_open, &app.conversation.conversation);
+}
+
+pub(crate) fn draw_chat_list_qa_menus(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    t: Tokens,
+    row_action: &std::cell::Cell<Option<(u64, RowPick)>>,
+) {
+    if app.chatlist.qa_row_menu {
+        // QA hook (--row-menu): stage the first chat's row
+        // menu open, so the screenshot rig can capture the
+        // surface a right-click opens (the rig cannot
+        // right-click). It opens the same popup state a
+        // right-click sets, re-asserted every frame (which
+        // also keeps the dismissal exemption live), so the
+        // staged surface is the real one by construction.
+        if let Some(chat) = app.chatlist.chats.first() {
+            app.chatlist.row_menu = Some(crate::state::RowMenuState {
+                chat_id: chat.id,
+                anchor: Pos2::new(84.0, 236.0),
+                opened_frame: ui.ctx().cumulative_frame_nr(),
+            });
+        }
+    }
+    if let Some(open) = app.chatlist.row_menu {
+        // The menu's chat may have left the roster (a
+        // filter change, a delete): a menu whose chat is
+        // gone closes instead of drawing stale rows.
+        match app.chatlist.chats.iter().find(|c| c.id == open.chat_id).cloned() {
+            Some(chat) => {
+                row_menu::draw_row_menu_popup(
+                    ui.ctx(),
+                    t,
+                    &mut app.chatlist.row_menu,
+                    &chat,
+                    row_action,
+                );
+            }
+            None => app.chatlist.row_menu = None,
+        }
+    }
+    if app.chatlist.qa_list_menu {
+        // QA hook (--list-menu): stage the chat-list
+        // kebab menu open in an area, so the screenshot
+        // rig can capture the surface the kebab opens
+        // (the rig cannot click it). The body is the
+        // kebab menu's own, drawn through the same
+        // helper the popup uses; a pick here goes
+        // nowhere, the staging is for capture only.
+        egui::Area::new(egui::Id::unique("qa_list_menu"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(Pos2::new(272.0, 92.0))
+            .show(ui.ctx(), |ui| {
+                crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL).show(ui, |ui| {
+                    ui.set_width(220.0);
+                    let _ = kebab::list_kebab_menu(
+                        ui,
+                        t,
+                        matches!(app.panels.business.own_profile, Some(Some(_))),
+                    );
+                });
+            });
+    }
+}
+
+pub(crate) fn apply_chat_row_action(app: &mut App, row_action: Option<(u64, RowPick)>) {
+    let Some((id, pick)) = row_action else {
+        return;
+    };
+    match pick {
+        RowPick::ViewProfile => {
+            // The profile dock belongs to the open
+            // chat: open this chat first when it is not
+            // the selected one, then open its dock. A
+            // channel opens its channel info surface,
+            // the header menu's own routing.
+            let is_channel = app
+                .chatlist
+                .chats
+                .iter()
+                .find(|c| c.id == id)
+                .is_some_and(|c| c.kind == ChatKind::Channel);
+            if is_channel {
+                app.open_channel_info(id);
+            } else {
+                if id != app.chatlist.selected_chat {
+                    app.select_chat_now(id);
+                }
+                app.panels.profile_open = true;
+            }
+        }
+        RowPick::SetLocked(target_locked) => {
+            app.request_lock_chat(id, target_locked);
+        }
+        RowPick::SetPinned(target_pinned) => {
+            if let Some(c) = app.chatlist.chats.iter().find(|c| c.id == id) {
+                let (archived, muted) = (c.archived, c.muted);
+                app.apply_chat_action(id, archived, target_pinned, muted);
+            }
+        }
+        RowPick::Mute(choice) => {
+            app.apply_mute_for(id, choice);
+        }
+        RowPick::MarkUnread => {
+            app.mark_chat_unread(id);
+        }
+        RowPick::ClearChat => {
+            if let Some(c) = app.chatlist.chats.iter().find(|c| c.id == id) {
+                app.shell.ui_confirm =
+                    Some(crate::state::UiConfirm::ClearChat { chat_id: id, name: c.title.clone() });
+            }
+        }
+        RowPick::LabelPicker => {
+            app.panels.business.label_picker = Some(crate::state::LabelPickerTarget::Chat(id));
+        }
+        RowPick::DeleteChat => {
+            if let Some(c) = app.chatlist.chats.iter().find(|c| c.id == id) {
+                app.shell.ui_confirm = Some(crate::state::UiConfirm::DeleteChat {
+                    chat_id: id,
+                    name: c.title.clone(),
+                });
+            }
+        }
+    }
+}
+
+pub(crate) fn draw_chat_list_empty(app: &mut App, ui: &mut egui::Ui, t: Tokens, searching: bool) {
+    // A fresh account with zero chats and no
+    // filter or search active gets its own
+    // honest state: nothing was matched
+    // against anything, so "no match" would lie.
+    let roster_empty = app.chatlist.chats.is_empty() && !searching;
+    // A search with no result keeps the legacy
+    // label: that empty state belongs to RIF-206.
+    // The plain All list names no filter, so it
+    // keeps the legacy label too.
+    let label_name = app.panels.business.label_filter.as_ref().and_then(|id| {
+        app.panels.business.labels.iter().find(|l| &l.id == id).map(|l| l.name.clone())
+    });
+    let filter_name = filters::filter_empty_name(app.chatlist.filter, label_name.as_deref());
+    let mut show_all = false;
+    if roster_empty || searching || filter_name.is_none() {
+        ui.label(
+            RichText::new(crate::i18n::t(if roster_empty {
+                "chats.none_yet"
+            } else {
+                "chats.no_match"
+            }))
+            .color(rgb(t.text_secondary)),
+        );
+    } else {
+        // The native filter empty state: the
+        // message names the filter and centers in
+        // the panel, with the green link back to
+        // All under it. The link is `ui.link`, so
+        // it wears the accent green the theme sets
+        // for hyperlinks, the native link color.
+        ui.vertical_centered(|ui| {
+            ui.add_space((ui.available_height() * 0.30).max(0.0));
+            ui.label(
+                RichText::new(crate::i18n::tf(
+                    "chats.no_chats_in_filter",
+                    "filter",
+                    filter_name.as_deref().unwrap_or_default(),
+                ))
+                .color(rgb(t.text_secondary)),
+            );
+            ui.add_space(SP_1);
+            if ui.link(crate::i18n::t("chats.view_all_chats")).clicked() {
+                show_all = true;
+            }
+        });
+    }
+    if show_all {
+        app.panels.business.label_filter = None;
+        app.shell.screen = crate::state::Screen::Chats;
+        app.chatlist.filter = ChatFilter::All;
+    }
+}

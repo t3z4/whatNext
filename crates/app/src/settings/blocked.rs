@@ -304,12 +304,14 @@ impl App {
                     // target. There is no per-row Block
                     // button; picking the contact is the
                     // block action, the native picker
-                    // grammar.
-                    let row_resp = ui
+                    // grammar. The click registers with
+                    // ui.interact over the row band: the
+                    // scope response never fired clicked(),
+                    // so a row pick blocked nothing (RIF-117).
+                    let painted = ui
                         .scope(|ui| {
                             ui.horizontal(|ui| {
-                                let chat =
-                                    self.chatlist.chats.iter().find(|c| c.id == *id);
+                                let chat = self.chatlist.chats.iter().find(|c| c.id == *id);
                                 let (rect, _) =
                                     ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
                                 match chat {
@@ -350,8 +352,20 @@ impl App {
                                 );
                             });
                         })
-                        .response;
-                    let row_resp = row_resp.interact(Sense::click());
+                        .response
+                        .rect;
+                    // The band spans the card's full width,
+                    // not just the painted content, so the
+                    // whole row is the pick target.
+                    let row_rect = egui::Rect::from_min_max(
+                        painted.min,
+                        egui::pos2(ui.max_rect().right(), painted.max.y),
+                    );
+                    let row_resp = ui.interact(
+                        row_rect,
+                        egui::Id::unique(("block_picker_row", *id)),
+                        egui::Sense::click(),
+                    );
                     if row_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         toggle = Some(*id);
                         self.panels.block_picker_open = false;

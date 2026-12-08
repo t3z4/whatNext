@@ -7,6 +7,7 @@ use super::*;
 mod mirror;
 mod polls_events;
 mod upsert;
+mod upsert_parts;
 
 #[cfg(test)]
 mod mirror_pruning_tests;

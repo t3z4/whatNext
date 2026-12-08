@@ -55,9 +55,10 @@ that recipe for one domain.
 - Every PR description states: **what** changed, **why**, and **how it
   was tested**. Any UI or design change must include **before and after
   screenshots**; a UI PR without them is sent back unreviewed.
-- `main` must always build. No direct pushes to `main`; work flows from
-  short-lived work branches to `main` by pull request only (see
-  section 8).
+- `main` must always build and `staging` must always pass the PR
+  gate. No direct pushes to either; work flows from short-lived
+  work branches into `staging` by pull request, and `staging`
+  promotes to `main` by pull request (see section 8).
 
 ## 3. Development setup
 
@@ -143,9 +144,24 @@ Crate names in this repo are short on purpose:
 ## 4. The checks
 
 Every PR must pass this gate locally before it is opened. The
-gate is a set of scripts, and CI runs the same scripts: the
+gate is a set of scripts, and CI runs the same legs: the
 parity map is docs/CI-PARITY.md, and
 `scripts/check-ci-parity.sh` proves the map mechanically.
+
+On GitHub the gate is `.github/workflows/pr-gate.yml`. It runs
+on every pull request into `staging`, and again on every push
+to `staging` as a self-check on the merged tree. Its legs run
+as parallel jobs, one per job, so a failure names its leg
+without waiting for the legs before it: `fmt`, `clippy`,
+`check`, `tests`, `fences`, `locales`, and `docs`, with a
+final `gate` job that needs them all and is the single check
+to require for `staging`. The `fences` job runs in change
+mode against the pull request base (the previous `staging`
+head on a push), so only violations the change itself
+introduces fail it and inherited drift is printed in full. It never builds the app: there is
+no release build leg in it, and the Build workflow stays on
+pushes to `main` and version tags only, so a push to
+`staging` produces no artifacts.
 
 ```bash
 scripts/check-modules.sh              # module fences
@@ -163,12 +179,12 @@ cargo test --workspace
 cargo build --release -p app
 ```
 
-One local-only leg is available as `scripts/ci/gate.sh
---with-check`, which adds `cargo check --workspace
---all-targets` after the format leg. It is not a CI leg
-(clippy with all targets type checks the same targets); it is
-kept, labelled, and recorded by the parity checker instead of
-drifting silently.
+The workspace check leg, `cargo check --workspace
+--all-targets`, runs in the PR gate as its own `check` job.
+Locally it is `scripts/ci/gate.sh --with-check`, which adds
+the same command after the format leg; the manual
+multi-platform CI workflow does not carry it, because its
+clippy leg with all targets type checks the same targets.
 
 For the test leg, prefer the repo runner over a bare
 `cargo test --workspace`:
@@ -199,11 +215,13 @@ section's gate plus the module fences there, and collects the evidence
 bundle. The full workflow (box selection, lifecycle, patch transfer,
 disk hygiene, evidence layout) is docs/BOX-WORKFLOW.md.
 
-Lanes land through the merge queue (`scripts/merge_queue.py`, gate
-wrapper `scripts/merge_queue_gate.py`): one full gate per batch of
-up to five ticketed lanes, `main` only ever fast-forwards to the
-exact gated SHA. The ticket, batch, bisect, manifest, and reporting
-rules are docs/MERGE-QUEUE.md.
+Lanes land one pull request at a time into `staging`, gated
+by the PR gate above; there is no batching step between a
+green pull request and `staging`. The merge queue scripts
+(`scripts/merge_queue.py`, gate wrapper
+`scripts/merge_queue_gate.py`, rules in docs/MERGE-QUEUE.md)
+remain in the tree for the batches already gated with them,
+but they are not the path new work takes.
 
 ### The change preflight
 
@@ -264,12 +282,16 @@ round-trip. For iteration while you work, use the fast loop in
 docs/DEVELOPMENT.md (`scripts/dev.sh`), but the gate itself is
 always these commands in the default target dir.
 
-Workflow triggers differ per workflow. The CI workflow
+Workflow triggers differ per workflow. The PR gate
+(`.github/workflows/pr-gate.yml`) runs automatically on pull
+requests into `staging` and on pushes to `staging`, and can
+be run manually. The CI workflow
 (`.github/workflows/ci.yml`) is manual-only
 (`workflow_dispatch`). The Build workflow
-(`.github/workflows/build.yml`) also runs automatically on pushes
+(`.github/workflows/build.yml`) runs automatically on pushes
 to `main` and on `v*` version tags, and can be run manually with
-an existing version tag as its input.
+an existing version tag as its input. A push to `staging`
+therefore reruns the checks and builds nothing.
 
 ## 5. Review standards
 
@@ -414,39 +436,50 @@ type(scope): subject
   `feat(app): motion settings, micro-animations and localization`,
   `docs: fix contributor guide references and changelog structure`.
 - Check your subjects before pushing with
-  `scripts/check-commits.sh origin/main..HEAD`. No CI job runs
+  `scripts/check-commits.sh origin/staging..HEAD`. No CI job runs
   this check; the maintainer verifies commit subjects again at
   review.
 
 ### Branches and releases
 
-GitHub Flow: `main` plus short-lived work branches. `main` is the
-only long-lived branch. There is no rolling train and no automatic
+The simple flow: short-lived work branches merge into
+`staging` by pull request, and `staging` promotes to `main`
+by pull request. `main` and `staging` are the only long-lived
+branches. There is no rolling train and no automatic
 promotion.
 
-- `main` is the only long-lived branch and is always releasable. It
-  receives no direct feature work and no direct pushes.
-- Branch short-lived work branches off `main`
-  (`t3z4/<issue-key>-<slug>`, for example
-  `t3z4/RIF-261-contributing-github-flow`) and open a pull request
-  back to `main`. One pull request per job.
-- A pull request merges only when the gate is green against the
-  `main` baseline and the review is done. A conflicting pull request
-  never merges; if the gate fails because of the pull request's own
-  changes, the pull request does not merge and `main` stays untouched.
-- Merge pull requests with a merge commit. Rebase your branch onto
-  `main` to resolve conflicts before merging. Never cherry-pick
-  commits onto `main`, and never replay commits selectively:
-  cherry-picking silently drops commits.
-- Releases are tags on `main` (`v0.6.0`, `v0.7.0`, ...). Pushing a
+- `main` is always releasable and `staging` always passes the
+  PR gate. Neither receives direct feature work or direct
+  pushes.
+- Branch short-lived work branches off `staging`, named
+  `<type>/<slug>` with a Conventional Commits type (for
+  example `ci/pr-gate` or `fix/channel-directory-error`), and
+  open a pull request back to `staging`. One pull request per
+  job. The PR gate (section 4) runs on the pull request, and
+  again on `staging` itself after the merge.
+- A pull request merges only when the PR gate is green and
+  the review is done. A conflicting pull request never merges;
+  if the gate fails because of the pull request's own
+  changes, the pull request does not merge and `staging`
+  stays untouched.
+- Merge pull requests with a merge commit. Rebase your branch
+  onto `staging` to resolve conflicts before merging, and
+  delete the work branch once it has merged. Never
+  cherry-pick commits onto `staging` or `main`, and never
+  replay commits selectively: cherry-picking silently drops
+  commits. Promotion is a pull request from `staging` to
+  `main`, merged the same way.
+- Releases are tags on `main` (`v<version>`). Pushing a
   tag runs the Build workflow, which builds all three platforms
   (`linux-x86_64`, `windows-x86_64`, `macos-arm64`) and publishes
   the release with signed checksums. The same workflow can be run
   manually from the Actions tab with an existing tag as input. The
-  next release is the big 0.7.0 or 0.8.0; its version is decided at
+  next release is a big one; its version is decided at
   release time by scope.
-- Automated builds run on `main` only (plus version tags). Every
-  other workflow is manual-only via workflow_dispatch.
+- Automated builds run on `main` only (plus version tags). A
+  push to `staging` reruns the PR gate checks and builds
+  nothing. The multi-platform CI workflow is manual-only via
+  workflow_dispatch.
 - SemVer. Release notes live in `docs/releases/v<version>.md`:
   short, one `+ ...` line per change, no prose sections. The
   matching CHANGELOG.md section carries the same changes in

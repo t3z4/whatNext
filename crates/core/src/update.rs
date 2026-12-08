@@ -292,18 +292,31 @@ struct RawAsset {
     size: u64,
 }
 
+/// The Windows installer asset: the only Windows file a release
+/// publishes. It is an installer, not the app binary, so the
+/// updater launches it after verification instead of swapping it
+/// in place of the running executable.
+pub const WINDOWS_INSTALLER_ASSET: &str = "whatNext-Setup.exe";
+
+/// True when a release asset is an installer to launch after
+/// verification, rather than a binary to swap into place.
+#[must_use]
+pub fn is_installer_asset(name: &str) -> bool {
+    name == WINDOWS_INSTALLER_ASSET
+}
+
 /// The release asset file name for an OS and CPU architecture pair,
-/// exactly as the Release workflow publishes it. Windows binaries
-/// carry the `.exe` suffix; Linux and macOS binaries have none.
-/// Returns `None` for platforms with no published binary (for
-/// example macOS on Intel, which the project does not ship).
+/// exactly as the Release workflow publishes it. Windows ships
+/// only the per-user installer, and only for x86_64; Linux and
+/// macOS ship raw binaries. Returns `None` for platforms with no
+/// published download (for example macOS on Intel or Windows on
+/// ARM, which the project does not ship).
 #[must_use]
 pub(crate) fn asset_name_for(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
         ("linux", "x86_64") => Some("whatNext-linux-x86_64"),
         ("linux", "aarch64") => Some("whatNext-linux-arm64"),
-        ("windows", "x86_64") => Some("whatNext-windows-x86_64.exe"),
-        ("windows", "aarch64") => Some("whatNext-windows-arm64.exe"),
+        ("windows", "x86_64") => Some(WINDOWS_INSTALLER_ASSET),
         ("macos", "aarch64") => Some("whatNext-macos-arm64"),
         _ => None,
     }
@@ -623,8 +636,7 @@ mod tests {
         "assets": [
             { "name": "whatNext-linux-x86_64", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-linux-x86_64", "size": 45952768 },
             { "name": "whatNext-linux-arm64", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-linux-arm64", "size": 44201088 },
-            { "name": "whatNext-windows-x86_64.exe", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-windows-x86_64.exe", "size": 39752704 },
-            { "name": "whatNext-windows-arm64.exe", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-windows-arm64.exe", "size": 34813440 },
+            { "name": "whatNext-Setup.exe", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-Setup.exe", "size": 39752704 },
             { "name": "whatNext-macos-arm64", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-macos-arm64", "size": 36900272 },
             { "name": "whatnext_0.2.0_amd64.deb", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatnext_0.2.0_amd64.deb", "size": 21000000 },
             { "name": "whatNext-linux-x86_64.rpm", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-linux-x86_64.rpm", "size": 21000001 },
@@ -784,8 +796,8 @@ mod tests {
         assert_eq!(rel.tag, "v0.2.0");
         assert_eq!(rel.version, Version::parse("0.2.0").unwrap());
         assert!(rel.notes.contains("One-click updates"));
-        // Exact names per platform, Windows with .exe, and never a
-        // package file where a raw binary is wanted.
+        // Exact names per platform, the Windows installer, and
+        // never a package file where a raw binary is wanted.
         assert_eq!(
             rel.asset_for("linux", "x86_64").map(|a| a.name.as_str()),
             Some("whatNext-linux-x86_64")
@@ -796,12 +808,13 @@ mod tests {
         );
         assert_eq!(
             rel.asset_for("windows", "x86_64").map(|a| a.name.as_str()),
-            Some("whatNext-windows-x86_64.exe")
+            Some("whatNext-Setup.exe")
         );
-        assert_eq!(
-            rel.asset_for("windows", "aarch64").map(|a| a.name.as_str()),
-            Some("whatNext-windows-arm64.exe")
-        );
+        // No Windows ARM build is published, so there is no asset
+        // to offer there, and the x86_64 asset is the installer.
+        assert!(rel.asset_for("windows", "aarch64").is_none());
+        assert!(is_installer_asset("whatNext-Setup.exe"));
+        assert!(!is_installer_asset("whatNext-linux-x86_64"));
         assert_eq!(
             rel.asset_for("macos", "aarch64").map(|a| a.name.as_str()),
             Some("whatNext-macos-arm64")
@@ -895,14 +908,14 @@ mod tests {
         assert!(!verify_sha256(b"abd", ABC_HASH));
         let sums = format!(
             "{ABC_HASH}  whatNext-linux-x86_64\n\
-             e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *whatNext-windows-x86_64.exe\n\
+             e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *whatNext-Setup.exe\n\
              garbage line\n"
         );
         let parsed = parse_sha256sums(&sums);
         assert_eq!(parsed.len(), 2);
         assert_eq!(expected_hash(&parsed, "whatNext-linux-x86_64"), Some(ABC_HASH));
         assert_eq!(
-            expected_hash(&parsed, "whatNext-windows-x86_64.exe"),
+            expected_hash(&parsed, "whatNext-Setup.exe"),
             Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
         );
         assert!(expected_hash(&parsed, "whatNext-macos-arm64").is_none());

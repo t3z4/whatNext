@@ -59,8 +59,11 @@ fn message_bubble_survives_a_pane_narrower_than_the_bubble_floor() {
                             poll_voters: Vec::new(),
                             poll_votes_open: false,
                             location_thumb: None,
+                            location_thumb_aspect: None,
                             document_thumb: None,
+                            document_thumb_aspect: None,
                             preview_thumb: None,
+                            preview_thumb_aspect: None,
                             view_once: false,
                             tags: Vec::new(),
                         };
@@ -116,8 +119,11 @@ fn embed_test_media() -> MediaCtx {
         poll_voters: Vec::new(),
         poll_votes_open: false,
         location_thumb: None,
+        location_thumb_aspect: None,
         document_thumb: None,
+        document_thumb_aspect: None,
         preview_thumb: None,
+        preview_thumb_aspect: None,
         view_once: false,
         tags: Vec::new(),
     }
