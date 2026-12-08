@@ -392,7 +392,7 @@ fn match_label(current: Option<usize>, len: usize, query_empty: bool) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use super::step_match;
+    use super::{match_label, step_match};
 
     #[test]
     fn stepping_clamps_at_both_ends() {
