@@ -192,10 +192,11 @@ not cover the WhatsApp connection.
 - A global panic hook (installed first in `main`) writes a
   structured, redacted crash report (JSON) to
   `<data dir>/crashes/`, never message bodies, credentials, or
-  phone numbers; home paths are reduced to `~`.
-- On the next start, an unseen report produces the "crashed
-  last time" banner with [Report on GitHub] [View details]
-  [Dismiss]. The issue flow uses one repo constant
+  phone numbers; home paths are reduced to `~`. The report
+  stays on disk for diagnosis: nothing about a previous crash
+  is shown on the next start, the native behaviour (there is
+  no crash banner or crash details modal). The report flow
+  for a manual bug report uses one repo constant
   (`core::crash::GITHUB_REPO` = `t3z4/whatNext`, the official
   public repo) and the `open` crate with a clipboard fallback.
 - The workspace keeps `panic = "unwind"` (never `abort`) so
@@ -217,7 +218,10 @@ signature over SHA256SUMS (SHA256SUMS.sig), and the app pins
 the release signing public key and refuses a release whose
 signature does not verify, so a substituted checksum file
 cannot bless a substituted binary.
-On Linux, an AppImage path from the environment is
+The Linux release ships an AppImage asset
+(`whatNext-linux-x86_64.AppImage`, packed by
+`scripts/ci/package-appimage.sh`); install steps are in
+`docs/INSTALL.md`. On Linux, an AppImage path from the environment is
 only treated as the install target when it exists, is a
 file, and proves it is this app's own AppImage: an ELF
 carrying the AppImage type-2 marker, or the running

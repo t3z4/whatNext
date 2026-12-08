@@ -1,17 +1,20 @@
 ---
 name: Crash report
-about: whatNext crashed, the in-app "Report on GitHub" button prefills this template
+about: whatNext crashed, attach the local crash report from the crashes folder
 title: "[crash] "
 labels: crash
 ---
 
 ## Summary
 
-<!-- The panic message and location, prefilled by the app. -->
+<!-- The panic message and location, from the crash report JSON
+in <data dir>/crashes/. The report stays on disk; nothing is
+prefilled or uploaded automatically, so attach or paste it
+manually. -->
 
 ## App & system
 
-<!-- Version, OS, arch, prefilled by the app. -->
+<!-- Version, OS, arch, from the crash report or the About page. -->
 
 ## What were you doing?
 
