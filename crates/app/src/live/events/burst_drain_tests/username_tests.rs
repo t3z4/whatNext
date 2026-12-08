@@ -17,7 +17,6 @@ fn username_outcomes_and_contact_info_land_in_the_dialog_and_panel_caches() {
     crate::live::actions::username_lookup::start_username_lookup(
         &mut app,
         "@emma.wilson".to_owned(),
-        false,
     );
     assert_eq!(app.panels.new_chat.username_checking.as_deref(), Some("@emma.wilson"));
     match cmd_rx.try_recv() {
@@ -36,7 +35,6 @@ fn username_outcomes_and_contact_info_land_in_the_dialog_and_panel_caches() {
     crate::live::actions::username_lookup::start_username_lookup(
         &mut app,
         "@sarah.miller".to_owned(),
-        false,
     );
     let _ = cmd_rx.try_recv();
     tx.send(BackendEvent::UsernameLookupFailed {
@@ -147,7 +145,6 @@ fn username_resolution_opens_only_while_its_check_is_outstanding() {
     crate::live::actions::username_lookup::start_username_lookup(
         &mut app,
         "@emma.wilson".to_owned(),
-        false,
     );
     tx.send(BackendEvent::ContactResolved {
         chat: resolved_dm("10000000007@s.whatsapp.net", "Emma Wilson", false),
@@ -177,7 +174,6 @@ fn username_lookup_resolving_to_a_locked_chat_does_not_open_it() {
     crate::live::actions::username_lookup::start_username_lookup(
         &mut app,
         "@sender.handle".to_owned(),
-        false,
     );
     tx.send(BackendEvent::ContactResolved {
         chat: resolved_dm(CHAT_JID, "Sender", true),
@@ -205,7 +201,6 @@ fn stale_username_success_after_reopen_opens_nothing_and_frees_the_slot() {
     crate::live::actions::username_lookup::start_username_lookup(
         &mut app,
         "@emma.wilson".to_owned(),
-        false,
     );
     let _ = cmd_rx.try_recv();
     // The picker closes and reopens; a lookup for another
@@ -215,7 +210,6 @@ fn stale_username_success_after_reopen_opens_nothing_and_frees_the_slot() {
     crate::live::actions::username_lookup::start_username_lookup(
         &mut app,
         "@sarah.miller".to_owned(),
-        false,
     );
     assert!(app.panels.new_chat.username_checking.is_none(), "the second lookup waits");
     assert!(cmd_rx.try_recv().is_err(), "no second lookup command was sent");
@@ -238,7 +232,6 @@ fn stale_username_success_after_reopen_opens_nothing_and_frees_the_slot() {
     crate::live::actions::username_lookup::start_username_lookup(
         &mut app,
         "@sarah.miller".to_owned(),
-        false,
     );
     // Other commands (the presence watch on the seeded
     // selection) may sit ahead of the lookup in the
@@ -274,7 +267,6 @@ fn username_failure_after_close_releases_the_in_flight_slot() {
     crate::live::actions::username_lookup::start_username_lookup(
         &mut app,
         "@emma.wilson".to_owned(),
-        false,
     );
     let _ = cmd_rx.try_recv();
     app.close_new_chat();
@@ -285,7 +277,6 @@ fn username_failure_after_close_releases_the_in_flight_slot() {
     crate::live::actions::username_lookup::start_username_lookup(
         &mut app,
         "@sarah.miller".to_owned(),
-        false,
     );
     // Other commands (the presence watch on the seeded
     // selection) may sit ahead of the lookup in the
@@ -311,7 +302,6 @@ fn username_success_after_starting_a_new_group_keeps_the_group_draft() {
     crate::live::actions::username_lookup::start_username_lookup(
         &mut app,
         "@emma.wilson".to_owned(),
-        false,
     );
     let _ = cmd_rx.try_recv();
     crate::rich_ui::group_create::start_new_group(&mut app);

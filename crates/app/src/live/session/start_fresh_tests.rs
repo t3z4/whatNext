@@ -1,6 +1,7 @@
 //! Fresh-start tests: stranded data handling at session start.
 
-use super::{move_stranded_data_aside, stranded_files};
+use super::move_stranded_data_aside;
+use crate::live::stranded::stranded_files;
 
 pub(super) fn temp_data_dir(tag: &str) -> std::path::PathBuf {
     let dir =

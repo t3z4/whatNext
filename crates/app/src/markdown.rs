@@ -147,58 +147,45 @@ fn try_mention(
     if chars[i] != '@' || !(i == 0 || chars[i - 1].is_whitespace()) {
         return None;
     }
-        // A resolved span for this message, longest match:
-        // the whole display name is the mention, however
-        // many words it has.
-        let span_len = span_chars
-            .iter()
-            .find(|s| {
-                chars[i..].starts_with(s.as_slice())
-                    && chars
-                        .get(i + s.len())
-                        .is_none_or(|next| !next.is_alphanumeric() && *next != '_')
-            })
-            .map(Vec::len);
-        if let Some(len) = span_len {
-            flush_segment(out, cur, Style::default());
-            out.push((
-                chars[i..i + len].iter().collect(),
-                Style { mention: true, ..Style::default() },
-            ));
-            return Some(i + len);
-        }
-        // Number form: `@+<digits>`, the way a phone mention
-        // is written and the way the display fallback formats
-        // one. The `+` is part of the mention; without this
-        // rule the token scan below stops before it starts
-        // and the number paints as raw text.
-        if i + 2 < chars.len() && chars[i + 1] == '+' && chars[i + 2].is_ascii_digit() {
-            let mut j = i + 2;
-            while j < chars.len() && chars[j].is_ascii_digit() {
-                j += 1;
-            }
-            flush_segment(out, cur, Style::default());
-            out.push((
-                chars[i..j].iter().collect(),
-                Style { mention: true, ..Style::default() },
-            ));
-            return Some(j);
-        }
-        // Single token: `@word`.
-        let mut j = i + 1;
-        while j < chars.len()
-            && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '.')
-        {
+    // A resolved span for this message, longest match:
+    // the whole display name is the mention, however
+    // many words it has.
+    let span_len = span_chars
+        .iter()
+        .find(|s| {
+            chars[i..].starts_with(s.as_slice())
+                && chars.get(i + s.len()).is_none_or(|next| !next.is_alphanumeric() && *next != '_')
+        })
+        .map(Vec::len);
+    if let Some(len) = span_len {
+        flush_segment(out, cur, Style::default());
+        out.push((chars[i..i + len].iter().collect(), Style { mention: true, ..Style::default() }));
+        return Some(i + len);
+    }
+    // Number form: `@+<digits>`, the way a phone mention
+    // is written and the way the display fallback formats
+    // one. The `+` is part of the mention; without this
+    // rule the token scan below stops before it starts
+    // and the number paints as raw text.
+    if i + 2 < chars.len() && chars[i + 1] == '+' && chars[i + 2].is_ascii_digit() {
+        let mut j = i + 2;
+        while j < chars.len() && chars[j].is_ascii_digit() {
             j += 1;
         }
-        if j > i + 1 {
-            flush_segment(out, cur, Style::default());
-            out.push((
-                chars[i..j].iter().collect(),
-                Style { mention: true, ..Style::default() },
-            ));
-            return Some(j);
-        }
+        flush_segment(out, cur, Style::default());
+        out.push((chars[i..j].iter().collect(), Style { mention: true, ..Style::default() }));
+        return Some(j);
+    }
+    // Single token: `@word`.
+    let mut j = i + 1;
+    while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '.') {
+        j += 1;
+    }
+    if j > i + 1 {
+        flush_segment(out, cur, Style::default());
+        out.push((chars[i..j].iter().collect(), Style { mention: true, ..Style::default() }));
+        return Some(j);
+    }
     None
 }
 
@@ -212,20 +199,20 @@ fn try_link(
     cur: &mut String,
 ) -> Option<usize> {
     let c = chars[i];
-        if (c == 'h' || c == 'H')
-            && (i == 0
-                || chars[i - 1].is_whitespace()
-                || matches!(chars[i - 1], '(' | '[' | '{' | '"' | '\''))
-        {
-            if let Some(len) = url_char_len(&chars, i) {
-                flush_segment(out, cur, Style::default());
-                out.push((
-                    chars[i..i + len].iter().collect(),
-                    Style { link: true, ..Style::default() },
-                ));
-                return Some(i + len);
-            }
+    if (c == 'h' || c == 'H')
+        && (i == 0
+            || chars[i - 1].is_whitespace()
+            || matches!(chars[i - 1], '(' | '[' | '{' | '"' | '\''))
+    {
+        if let Some(len) = url_char_len(&chars, i) {
+            flush_segment(out, cur, Style::default());
+            out.push((
+                chars[i..i + len].iter().collect(),
+                Style { link: true, ..Style::default() },
+            ));
+            return Some(i + len);
         }
+    }
     None
 }
 
@@ -560,7 +547,11 @@ fn append_inline(
     mention_spans: &[String],
 ) {
     for (segment, style) in parse_mentions(text, mention_spans) {
-        job.append(&segment, 0.0, style_format(style, size, color, code_bg, mention_color, leading));
+        job.append(
+            &segment,
+            0.0,
+            style_format(style, size, color, code_bg, mention_color, leading),
+        );
     }
 }
 

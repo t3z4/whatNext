@@ -119,8 +119,7 @@ pub fn record_frame(duration: Duration) {
         Some(Mutex::new(file))
     });
     if let Some(file) = log {
-        let scenario =
-            std::env::var("WHATNEXT_SCENARIO").unwrap_or_else(|_| "unspecified".into());
+        let scenario = std::env::var("WHATNEXT_SCENARIO").unwrap_or_else(|_| "unspecified".into());
         if let Ok(mut f) = file.lock() {
             let _ = writeln!(f, "{scenario} {}", duration.as_micros());
         }

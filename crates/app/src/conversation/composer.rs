@@ -4,11 +4,12 @@
 //! the pill's right end), the accessory lines above it, and the
 //! send path.
 
-use super::*;
 use super::composer_mentions::{
-    draft_prefix_at_caret, qr_caret_id, qr_dismissed_id, qr_pending_cursor_id, qr_selected_id, clear_composer_draft, draw_mention_chooser, mention_gate_open,
+    clear_composer_draft, draft_prefix_at_caret, draw_mention_chooser, mention_gate_open,
+    qr_caret_id, qr_dismissed_id, qr_pending_cursor_id, qr_selected_id,
     send_live_text_from_composer,
 };
+use super::*;
 
 impl App {
     /// Closes every composer-attached floating surface: the media
@@ -767,9 +768,7 @@ impl App {
                                 // the pill shrinks back the frame
                                 // the draft does.
                                 let staged_active = !self.conversation.composer.staged.is_empty();
-                                let rec_secs =
-                                    (crate::motion::dur::HOVER
-                                        / 1000.0) as f32;
+                                let rec_secs = (crate::motion::dur::HOVER / 1000.0) as f32;
                                 let rec_p = crate::anim::scalar(
                                     ui,
                                     "rec_bar_p",
@@ -825,8 +824,7 @@ impl App {
                                     // at ordinary widths the
                                     // computed width is far
                                     // above either floor.
-                                    let field_w =
-                                        (ui.available_width() - consumed - 8.0).max(24.0);
+                                    let field_w = (ui.available_width() - consumed - 8.0).max(24.0);
                                     let rows = composer_visual_rows(
                                         ui,
                                         active_text,
@@ -878,15 +876,18 @@ impl App {
                                             // The recording bar takes the
                                             // input row: pulsing dot, the
                                             // running timer, the live level
-                                            // waveform, cancel and stop. It
+                                            // waveform and cancel. It
                                             // crossfades in over the input.
+                                            // Ending the recording is the
+                                            // composer send button's job,
+                                            // like native (RIF-201).
                                             ui.scope(|ui| {
                                                 if rec_p < 0.999 {
                                                     ui.set_opacity(rec_p);
                                                 }
-                                                draw_recording_bar(self, ui, t, now, engaged);
+                                                draw_recording_bar(self, ui, t, now);
                                             });
-                                            has_text = false;
+                                            has_text = true;
                                         } else {
                                             // While media is staged the
                                             // input row IS the caption
@@ -1080,13 +1081,13 @@ impl App {
                                         // grows (reply bar,
                                         // multi-line draft).
                                         // While a recording runs
-                                        // the slot stays out: the
-                                        // recording bar carries
-                                        // its own stop disc and
-                                        // trash, and a second stop
-                                        // disc beside them would
-                                        // duplicate the control.
-                                        if rec_p <= 0.001 {
+                                        // the slot is the send
+                                        // button that ends and
+                                        // sends the note, like
+                                        // native (RIF-201): the
+                                        // bar itself carries no
+                                        // stop disc.
+                                        {
                                             // No send pulse (RIF-159): the button
                                             // keeps its resting radius on send,
                                             // like native.
@@ -1211,13 +1212,11 @@ impl App {
                     };
                     // The slot lives inside the pill now, at
                     // the input row's right end (drawn there,
-                    // above); while a recording runs it stays
-                    // out, and the recording bar's own stop
-                    // disc ends the note, so a click here can
-                    // only arrive outside a recording.
+                    // above); while a recording runs it is
+                    // the send button that ends the note.
                     let recording = self.media.recorder.is_some();
                     if send_clicked && recording {
-                        // The stop disc ends and sends the note.
+                        // The send button ends and sends the note.
                         self.finish_recording(engaged);
                     } else if send_clicked && !has_text && !recording {
                         // The mic starts a voice recording. An
@@ -1925,13 +1924,14 @@ fn fade(color: Color32, f: f32) -> Color32 {
 }
 
 /// The live recording bar: a pulsing red dot, the running timer,
-/// the level waveform as it fills, and cancel/stop controls. It
-/// draws in place of the composer input while a voice note records.
-fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64, engaged: &mut bool) {
+/// the level waveform as it fills, and the cancel control. It
+/// draws in place of the composer input while a voice note
+/// records; ending the recording is the composer send button's
+/// job, like native, so the bar carries no stop disc (RIF-201).
+fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64) {
     let secs = app.media.recorder.as_ref().map_or(0, |r| r.elapsed_secs());
     let levels = app.media.recorder.as_ref().map_or(Vec::new(), |r| r.levels(24));
     let mut cancel = false;
-    let mut stop = false;
     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
         // The pulsing red dot: a soft two-beat breathing alpha so
         // the bar reads as live without any hard blink.
@@ -1944,8 +1944,8 @@ fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64, eng
             RichText::new(label).font(crate::theme::semibold(12.0)).color(rgb(t.text_primary)),
         );
         // The level waveform grows across whatever width the row
-        // still has, leaving room for the two controls.
-        let wave_w = (ui.available_width() - 84.0).max(60.0);
+        // still has, leaving room for the cancel control.
+        let wave_w = (ui.available_width() - 42.0).max(60.0);
         let (wave, _) = ui.allocate_exact_size(Vec2::new(wave_w, 22.0), Sense::hover());
         let bars = levels.len().max(1);
         let bw = wave.width() / bars as f32;
@@ -1956,7 +1956,9 @@ fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64, eng
                 Pos2::new(x + 0.5, wave.center().y - h / 2.0),
                 Vec2::new((bw - 1.5).max(1.0), h),
             );
-            ui.painter().rect_filled(rect, CornerRadius::same(2), rgb(t.accent));
+            // Neutral waveform, like native: the green accent
+            // belongs to sent voice notes, not the live bar.
+            ui.painter().rect_filled(rect, CornerRadius::same(2), rgb(t.text_secondary));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             // Discard wears the delete glyph, not the generic
@@ -1976,36 +1978,10 @@ fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64, eng
             {
                 cancel = true;
             }
-            // Stop: the red disc that ends and sends the note,
-            // mirroring the morph slot's recording state.
-            let (srect, sresp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
-            let sresp = sresp.on_hover_cursor(egui::CursorIcon::PointingHand);
-            ui.painter().circle_filled(
-                srect.center(),
-                14.0,
-                rgb(if sresp.is_pointer_button_down_on() {
-                    core::theme::pressed_step(t.danger)
-                } else {
-                    t.danger
-                }),
-            );
-            crate::icons::draw(
-                ui.painter(),
-                crate::icons::Icon::Stop,
-                srect.center(),
-                crate::icons::SIZE_MENU,
-                rgb(t.on_danger()),
-                rgb(t.danger),
-            );
-            if sresp.clicked() {
-                stop = true;
-            }
         });
     });
     if cancel {
         app.cancel_recording();
-    } else if stop {
-        app.finish_recording(engaged);
     }
 }
 

@@ -288,13 +288,7 @@ impl App {
             self.settings.link_previews = !self.settings.link_previews;
             let _ = self.persist_settings();
         }
-        paint_highlight(
-            ui,
-            &mut self.settings.settings_highlight,
-            id,
-            rect,
-            t,
-        );
+        paint_highlight(ui, &mut self.settings.settings_highlight, id, rect, t);
     }
 
     /// One Privacy sub-page in place of the row list: the
@@ -663,7 +657,6 @@ impl App {
             self.panels.updates.privacy_picker = Some(mode);
         }
     }
-
 }
 
 /// One audience row's value line: the fetched value's

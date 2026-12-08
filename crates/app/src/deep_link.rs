@@ -365,15 +365,14 @@ pub(crate) fn start_inbox_watcher(ctx: &egui::Context) {
     if WATCH_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    let _ = std::thread::Builder::new().name("whatNext-link-inbox-watch".to_owned()).spawn(
-        || loop {
+    let _ =
+        std::thread::Builder::new().name("whatNext-link-inbox-watch".to_owned()).spawn(|| loop {
             std::thread::sleep(INBOX_WATCH_INTERVAL);
             let ctx = WATCH_CTX.lock().ok().and_then(|slot| slot.clone());
             if let Some(ctx) = ctx {
                 wake_for_inbox(&ctx, &backend::data_dir());
             }
-        },
-    );
+        });
 }
 
 /// Reads and deletes inbox files, oldest name first, within

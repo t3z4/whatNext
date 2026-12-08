@@ -24,7 +24,6 @@ pub(super) fn batched_delete_is_not_undone_by_a_queued_upsert() {
     tx.send(counted_upsert(4)).unwrap();
     tx.send(BackendEvent::ChatDeleted {
         chat_jid: CHAT_JID.to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -35,7 +34,6 @@ pub(super) fn batched_delete_is_not_undone_by_a_queued_upsert() {
     // chat is re-created and lands in both layers.
     tx.send(BackendEvent::ChatDeleted {
         chat_jid: CHAT_JID.to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     tx.send(counted_upsert(2)).unwrap();
@@ -71,7 +69,6 @@ pub(super) fn batched_delete_is_not_undone_by_a_queued_message() {
     .unwrap();
     tx.send(BackendEvent::ChatDeleted {
         chat_jid: CHAT_JID.to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -105,7 +102,6 @@ pub(super) fn batched_removals_are_not_undone_by_queued_messages() {
         chat_jid: CHAT_JID.to_owned(),
         delete_starred: true,
         last_message_timestamp: None,
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -119,7 +115,6 @@ pub(super) fn batched_removals_are_not_undone_by_queued_messages() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "x1".to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -303,7 +298,6 @@ pub(super) fn a_star_flip_in_the_clear_batch_decides_the_archive() {
         chat_jid: CHAT_JID.to_owned(),
         delete_starred: false,
         last_message_timestamp: None,
-        from_snapshot_replay: false,
     };
     // Filed unstarred, starred in the same batch, then
     // a keep-starred clear: the mirror spares it, and
@@ -503,7 +497,6 @@ pub(super) fn a_batched_delete_of_the_newest_falls_the_preview_back() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "n1".to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -552,7 +545,6 @@ pub(super) fn a_delete_of_the_newest_restores_the_survivors_preview_anatomy() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "p1".to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -658,7 +650,6 @@ pub(super) fn a_refresh_after_a_restart_keeps_the_revoked_placeholder() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "n1".to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);

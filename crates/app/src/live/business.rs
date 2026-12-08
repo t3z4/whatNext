@@ -1237,7 +1237,7 @@ mod tests {
     fn bare_app() -> crate::state::App {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        crate::state::App::new(crate::state::Args::parse(), &ctx)
+        crate::state::App::new(crate::state::Args::from_env(), &ctx)
     }
 
     fn a_label(id: &str, name: &str) -> backend::LiveLabel {
