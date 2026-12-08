@@ -148,7 +148,6 @@ impl App {
             .data(|d| d.get_temp::<f32>(egui::Id::unique("sticker_pack_grid_h")))
             .unwrap_or(320.0);
         let mut close = false;
-        // Consume Escape: the picker draws later this frame and must not read the same press.
         if !exiting && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             close = true;
         }
