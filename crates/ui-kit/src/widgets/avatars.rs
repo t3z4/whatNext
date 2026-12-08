@@ -3,7 +3,7 @@
 
 use crate::theme::rgb;
 use core::theme::{Rgb, Tokens};
-use egui::{self, Color32, CornerRadius, FontId, Pos2, Stroke, Vec2};
+use egui::{self, Color32, CornerRadius, Pos2, Stroke, Vec2};
 
 /// A WhatsApp default-avatar tint pair: a tinted disc and the
 /// deeper (dark theme: brighter) tone of the mark laid over it,

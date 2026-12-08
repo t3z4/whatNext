@@ -452,7 +452,7 @@ fn write_bundle<W: std::io::Write + std::io::Seek>(
     let mut zip = zip::ZipWriter::new(sink);
     let opts = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
-    let mut add = |zip: &mut zip::ZipWriter<W>, name: &str, text: &str| -> Result<(), BundleError> {
+    let add = |zip: &mut zip::ZipWriter<W>, name: &str, text: &str| -> Result<(), BundleError> {
         zip.start_file(name, opts)?;
         zip.write_all(redact(text).as_bytes())?;
         Ok(())
