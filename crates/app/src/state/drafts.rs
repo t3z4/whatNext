@@ -70,6 +70,10 @@ pub(crate) struct StagedMedia {
     pub(crate) mime: String,
     /// View-once toggle (single photo or video only).
     pub(crate) view_once: bool,
+    /// HD toggle (photos only, RIF-196): off is the native
+    /// standard quality (long side capped at 1600 px, JPEG
+    /// re-encode at send), on sends the original bytes.
+    pub(crate) hd: bool,
     /// Decoded preview texture (photos only, lazy on first paint).
     pub(crate) thumb: Option<egui::TextureHandle>,
 }
@@ -83,7 +87,10 @@ pub(crate) struct StagedMedia {
 /// whose result never arrives is counted as failed, never
 /// silently dropped.
 pub(crate) struct StagedSendState {
-    pub(crate) rx: std::sync::mpsc::Receiver<Result<Vec<u8>, String>>,
+    /// Each result pairs the bytes with the mime they actually
+    /// are when the standard-quality transform changed it
+    /// (`None` keeps the staged item's own mime).
+    pub(crate) rx: std::sync::mpsc::Receiver<Result<(Vec<u8>, Option<String>), String>>,
     pub(crate) pending: std::collections::VecDeque<crate::attach::PendingStagedSend>,
     pub(crate) sent: usize,
     pub(crate) failed: Vec<(String, String)>,

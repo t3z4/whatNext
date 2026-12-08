@@ -102,13 +102,71 @@ pub(crate) struct PhotoEditor {
     /// Snapshots undone and not yet redone or invalidated by
     /// a fresh edit: the redo stack.
     pub(crate) redo: Vec<EditorSnapshot>,
+    /// The active editor tool (RIF-196 slice 2).
+    pub(crate) tool: EditorTool,
+    /// Overlay elements (pen strokes, text, stickers) in
+    /// normalized coordinates over the working image, in
+    /// paint order. They composite into the applied JPEG.
+    pub(crate) elements: Vec<OverlayElement>,
+    /// The selected overlay element, for moving and
+    /// deleting; `None` when nothing is selected.
+    pub(crate) selected: Option<usize>,
+    /// The active overlay colour (pen and text), RGB.
+    pub(crate) color: [u8; 3],
+    /// Pen width as a fraction of the image width.
+    pub(crate) pen_width: f32,
+    /// The text tool's draft, placed on Add.
+    pub(crate) text_draft: String,
+    /// Text height as a fraction of the image height.
+    pub(crate) text_size: f32,
+    /// Sticker files offered by the sticker tool, read once
+    /// when the editor opens (the local packs, the same set
+    /// the composer picker offers).
+    pub(crate) sticker_files: Vec<std::path::PathBuf>,
+    /// Preview textures for sticker files, decoded lazily
+    /// and cached by path for the editor session.
+    pub(crate) sticker_textures: Vec<(std::path::PathBuf, egui::TextureHandle)>,
 }
 
-/// One restorable editor state: the crop, the aspect preset
-/// and the working image's quarter turns when it was taken.
-#[derive(Clone, Copy)]
+/// The photo editor's tools (RIF-196 slice 2), in native
+/// toolbar order after crop: pen, text, sticker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum EditorTool {
+    /// Crop rectangle and aspect presets.
+    #[default]
+    Crop,
+    /// Freehand pen strokes.
+    Pen,
+    /// Placed text.
+    Text,
+    /// Placed stickers from the local packs.
+    Sticker,
+}
+
+/// One overlay element over the working image. Coordinates
+/// are normalized over the working image (0..1 on each
+/// axis), so a rotation or crop transform is arithmetic,
+/// never a re-decode.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum OverlayElement {
+    /// A freehand pen stroke: polyline points, colour, and
+    /// width as a fraction of the image width.
+    Stroke { points: Vec<[f32; 2]>, color: [u8; 3], width: f32 },
+    /// Placed text: centre, colour, and cap height as a
+    /// fraction of the image height.
+    Text { text: String, center: [f32; 2], color: [u8; 3], size: f32 },
+    /// A placed sticker image: its file, centre, and width
+    /// as a fraction of the image width.
+    Sticker { path: std::path::PathBuf, center: [f32; 2], width: f32 },
+}
+
+/// One restorable editor state: the crop, the aspect preset,
+/// the working image's quarter turns and the overlay
+/// elements when it was taken.
+#[derive(Clone)]
 pub(crate) struct EditorSnapshot {
     pub(crate) crop: [f32; 4],
     pub(crate) aspect: CropAspect,
     pub(crate) rotations: u8,
+    pub(crate) elements: Vec<OverlayElement>,
 }

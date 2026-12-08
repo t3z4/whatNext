@@ -10,6 +10,7 @@ use state::{now_unix, CameraCapture, Notice, StagedKind, StagedMedia, StagedSend
 use std::io::Read as _;
 
 mod editor;
+mod overlay;
 
 pub(crate) use editor::staged_photo_editable;
 
@@ -143,6 +144,36 @@ fn sweep_stale_pasted_images_in(data_dir: &std::path::Path) {
 /// position.
 pub(crate) struct StagedReadJob {
     path: std::path::PathBuf,
+    /// Apply the native standard-quality photo transform
+    /// (RIF-196): a photo sent without the HD toggle is
+    /// capped at a 1600 px long side and re-encoded as JPEG
+    /// on the worker, like native standard quality. HD
+    /// photos, GIFs, videos and documents read verbatim.
+    standard_photo: bool,
+}
+
+/// The native standard-quality cap: the long side a photo
+/// sent without HD is downscaled to (measured native
+/// behaviour; HD preserves the original).
+pub(crate) const STANDARD_PHOTO_MAX_SIDE: u32 = 1600;
+
+/// Transforms photo bytes to native standard quality: decode,
+/// cap the long side at [`STANDARD_PHOTO_MAX_SIDE`], encode
+/// JPEG at quality 80. `None` when the bytes do not decode
+/// or encode, so the caller sends the original verbatim
+/// rather than dropping the photo.
+fn standard_photo_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
+    let image = image::load_from_memory(bytes).ok()?;
+    let image = if image.width().max(image.height()) > STANDARD_PHOTO_MAX_SIDE {
+        image.thumbnail(STANDARD_PHOTO_MAX_SIDE, STANDARD_PHOTO_MAX_SIDE)
+    } else {
+        image
+    };
+    let mut out: Vec<u8> = Vec::new();
+    let mut encoder =
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80);
+    encoder.encode_image(&image).ok()?;
+    Some(out)
 }
 
 /// Reads one staged file for sending, on the worker thread.
@@ -152,7 +183,7 @@ pub(crate) struct StagedReadJob {
 /// cannot exceed the cap. The error is the user-facing reason
 /// (without the file name, which the matching send descriptor
 /// carries).
-fn read_staged_file(job: &StagedReadJob) -> Result<Vec<u8>, String> {
+fn read_staged_file(job: &StagedReadJob) -> Result<(Vec<u8>, Option<String>), String> {
     let meta = std::fs::metadata(&job.path).map_err(|e| format!("could not be read: {e}"))?;
     if !meta.is_file() {
         return Err("not a file".to_owned());
@@ -168,7 +199,12 @@ fn read_staged_file(job: &StagedReadJob) -> Result<Vec<u8>, String> {
     if let Some(problem) = staged_size_problem(bytes.len() as u64) {
         return Err(problem);
     }
-    Ok(bytes)
+    if job.standard_photo {
+        if let Some(transformed) = standard_photo_bytes(&bytes) {
+            return Ok((transformed, Some("image/jpeg".to_owned())));
+        }
+    }
+    Ok((bytes, None))
 }
 
 /// The staged-send worker body: reads the jobs in order and
@@ -177,7 +213,7 @@ fn read_staged_file(job: &StagedReadJob) -> Result<Vec<u8>, String> {
 /// gone (the app shut down mid-send).
 fn run_staged_reads(
     jobs: Vec<StagedReadJob>,
-    tx: std::sync::mpsc::Sender<Result<Vec<u8>, String>>,
+    tx: std::sync::mpsc::Sender<Result<(Vec<u8>, Option<String>), String>>,
 ) {
     for job in &jobs {
         if tx.send(read_staged_file(job)).is_err() {
@@ -525,7 +561,10 @@ impl App {
             let view_once = single && item.kind != StagedKind::Document && item.view_once;
             let item_caption = if first_caption_used { String::new() } else { caption.clone() };
             first_caption_used = true;
-            jobs.push(StagedReadJob { path: item.path.clone() });
+            let standard_photo = item.kind == StagedKind::Photo
+                && !item.hd
+                && item.mime != "image/gif";
+            jobs.push(StagedReadJob { path: item.path.clone(), standard_photo });
             pending.push_back(PendingStagedSend {
                 item,
                 chat_id,
@@ -566,7 +605,7 @@ impl App {
         }
         // Drain the channel first (ending the borrow), then
         // pair each result with its descriptor in order.
-        let mut results: Vec<Result<Vec<u8>, String>> = Vec::new();
+        let mut results: Vec<Result<(Vec<u8>, Option<String>), String>> = Vec::new();
         let mut disconnected = false;
         if let Some(send) = &self.conversation.staged_send {
             loop {
@@ -580,7 +619,10 @@ impl App {
                 }
             }
         }
-        let mut completed: Vec<(PendingStagedSend, Result<Vec<u8>, String>)> = Vec::new();
+        let mut completed: Vec<(
+            PendingStagedSend,
+            Result<(Vec<u8>, Option<String>), String>,
+        )> = Vec::new();
         if let Some(send) = &mut self.conversation.staged_send {
             for result in results {
                 let Some(entry) = send.pending.pop_front() else { break };
@@ -595,9 +637,13 @@ impl App {
             // gets sent, never the file itself.
             let temp_path = entry.item.path.clone();
             match result {
-                Ok(bytes) if self.session.live.is_some() => {
+                Ok((bytes, mime)) if self.session.live.is_some() => {
                     if let Some(send) = &mut self.conversation.staged_send {
                         send.sent += 1;
+                    }
+                    let mut entry = entry;
+                    if let Some(mime) = mime {
+                        entry.item.mime = mime;
                     }
                     self.send_staged_item(entry, bytes);
                 }
@@ -942,7 +988,7 @@ fn staged_from_path(ctx: &egui::Context, path: &std::path::Path) -> StagedMedia 
         StagedKind::Document => "application/octet-stream".to_owned(),
     };
     let thumb = if kind == StagedKind::Photo { crate::media::load_thumb(ctx, path) } else { None };
-    StagedMedia { kind, name, path: path.to_path_buf(), mime, view_once: false, thumb }
+    StagedMedia { kind, name, path: path.to_path_buf(), mime, view_once: false, hd: false, thumb }
 }
 
 /// The capture size the Camera dialog negotiates: the same
@@ -1067,7 +1113,7 @@ mod tests {
     use super::{
         discard_pasted_temp_in, ext_png_jpeg, pasted_image_path_in, post_camera_frame,
         post_camera_result, read_staged_file, run_staged_reads, staged_from_path,
-        staged_photo_editable, staged_send_summary, staged_size_problem,
+        staged_photo_editable, staged_send_summary, staged_size_problem, standard_photo_bytes,
         sweep_stale_pasted_images_in, yuyv_to_rgba, StagedReadJob, MAX_SEND_BYTES,
     };
     /// Writes a small temp file for the read tests and returns
@@ -1081,7 +1127,7 @@ mod tests {
     }
 
     fn read_job(path: &std::path::Path) -> StagedReadJob {
-        StagedReadJob { path: path.to_path_buf() }
+        StagedReadJob { path: path.to_path_buf(), standard_photo: false }
     }
 
     #[test]
@@ -1146,8 +1192,9 @@ mod tests {
     #[test]
     fn a_small_file_reads_back_verbatim() {
         let path = temp_file("small.bin", b"hello staged world");
-        let bytes = read_staged_file(&read_job(&path)).expect("a small file reads");
+        let (bytes, mime) = read_staged_file(&read_job(&path)).expect("a small file reads");
         assert_eq!(bytes, b"hello staged world");
+        assert_eq!(mime, None, "a verbatim read keeps the staged mime");
         let _ = std::fs::remove_file(&path);
     }
 
@@ -1202,9 +1249,15 @@ mod tests {
         run_staged_reads(jobs, tx);
         let results: Vec<_> = rx.iter().collect();
         assert_eq!(results.len(), 3, "one result per file, none dropped");
-        assert_eq!(results[0].as_ref().map(Vec::as_slice), Ok(&b"one"[..]));
+        assert_eq!(
+            results[0].as_ref().map(|(b, _)| b.as_slice()),
+            Ok(&b"one"[..])
+        );
         assert!(results[1].is_err(), "the vanished file fails in its own slot");
-        assert_eq!(results[2].as_ref().map(Vec::as_slice), Ok(&b"two!"[..]));
+        assert_eq!(
+            results[2].as_ref().map(|(b, _)| b.as_slice()),
+            Ok(&b"two!"[..])
+        );
         let _ = std::fs::remove_file(&first);
         let _ = std::fs::remove_file(&second);
     }
@@ -1396,5 +1449,29 @@ mod tests {
             "the draft is restored for correction"
         );
         assert!(app.shell.notice.is_some(), "the refusal is explained");
+    }
+
+    /// RIF-196: standard quality caps the long side at
+    /// 1600 px and re-encodes as JPEG; a small photo keeps
+    /// its size; undecodable bytes fall back to verbatim.
+    #[test]
+    fn standard_quality_caps_the_long_side_and_reencodes_jpeg() {
+        let big = image::DynamicImage::new_rgb8(3200, 1200);
+        let mut png: Vec<u8> = Vec::new();
+        big.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("fixture encodes");
+        let out = standard_photo_bytes(&png).expect("a decodable photo transforms");
+        let decoded = image::load_from_memory(&out).expect("the transform decodes");
+        assert_eq!((decoded.width(), decoded.height()), (1600, 600));
+        assert_eq!(&out[..2], &[0xFF, 0xD8], "the transform is JPEG");
+        let small = image::DynamicImage::new_rgb8(320, 240);
+        let mut png: Vec<u8> = Vec::new();
+        small
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .expect("fixture encodes");
+        let out = standard_photo_bytes(&png).expect("a small photo transforms");
+        let decoded = image::load_from_memory(&out).expect("the transform decodes");
+        assert_eq!((decoded.width(), decoded.height()), (320, 240), "no upscale, no shrink");
+        assert!(standard_photo_bytes(b"not an image").is_none(), "verbatim fallback");
     }
 }

@@ -8,6 +8,7 @@ versioning.
 
 ### Added
 
+- The photo stage and editor are complete: HD toggle on the stage and in the editor (standard quality caps the long side at 1600 px at send, HD sends the original), pen, text and sticker tools with undo and redo over every edit
 - Gallery media and document items have a context menu with Forward, Star, Download, Show in chat and Delete
 - Screenshot scenarios for the group settings and invite link dock pages, through a --group-page QA hook
 - The event form has a calendar date picker with month navigation

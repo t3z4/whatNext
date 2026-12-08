@@ -42,7 +42,7 @@ flags = [
     "--channel-info", "--channel-poll",
     "--verify", "--dock-starred", "--chat-lock", "--notifications", "--disappearing", "--group-page",
     "--catalog", "--product-detail", "--gallery",
-    "--picker", "--sticker-pack", "--stage", "--editor", "--send-staged",
+    "--picker", "--sticker-pack", "--stage", "--editor", "--editor-tools", "--send-staged",
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
@@ -720,7 +720,7 @@ name = "stage-photo"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}"]
-notes = "The full-screen photo stage a photo pick opens (RIF-196): the photo at stage size, the edit entry top right, the thumbnail strip, the caption pill with the view-once toggle and the send disc. The rig generates the PNG (a flat two-tone card) into the shot's temp dir."
+notes = "The full-screen photo stage a photo pick opens (RIF-196): the photo at stage size, the HD toggle and edit entry top right, the thumbnail strip, the caption pill with the view-once toggle and the send disc. The rig generates the PNG (a flat two-tone card) into the shot's temp dir."
 
 [[scenario]]
 name = "sent-photo-portrait"
@@ -751,7 +751,14 @@ name = "photo-editor"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--editor"]
-notes = "The photo editor open on the staged photo."
+notes = "The photo editor open on the staged photo: toolbar with HD, undo and redo, the Crop/Pen/Text/Sticker tool row, aspect presets and the crop rectangle."
+
+[[scenario]]
+name = "photo-editor-tools"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--editor", "--editor-tools"]
+notes = "The photo editor with the RIF-196 tools seeded by --editor-tools: HD on, a pen stroke, placed text and a placed sticker over the photo, the pen row with its colour palette and widths."
 
 [[scenario]]
 name = "settings"
