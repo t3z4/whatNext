@@ -115,6 +115,7 @@ versioning.
 ### Fixed
 
 - A channel's header menu names its first row Channel info instead of Contact info, and carries no chat-generic rows
+- The Starred panel drops its one-item kebab (it only repeated the back chevron), rows take the chat list title size, and media rows read as plain text instead of a custom chip pill
 - A location card always shows its map banner: the payload snapshot when the sender carried one, a centered pin otherwise, with no tile server contacted
 - Settings > Chats drops the Default chat theme row, which only reopened the app theme chooser; it returns with a real per-chat theme picker
 - The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
