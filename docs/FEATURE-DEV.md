@@ -375,8 +375,8 @@ change.
    in `crates/app/src/shell/mod.rs` as `Screen::Starred` (the
    enum is in `crates/app/src/state/layout.rs`).
 4. State stays in the panels partition,
-   `crates/app/src/state/panels.rs` (`starred_search`, the
-   memoized starred view), under the `statefield` rules of
+   `crates/app/src/state/panels.rs` (the memoized
+   starred view), under the `statefield` rules of
    layer 5.
 5. Strings are `starred.` keys in
    `crates/app/locales/panels.toml` (with shared `nav.` and

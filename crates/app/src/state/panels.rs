@@ -83,9 +83,6 @@ impl ChannelFindFilter {
 /// Panel state, partitioned out of the root `App` struct at
 /// modularization step 3b.
 pub(crate) struct PanelState {
-    /// The Starred panel's own search text (the chat list's
-    /// `search` keeps belonging to the chat list alone).
-    pub(crate) starred_search: String,
     /// Updates state: my posted status for the session and the status composer modal's form state.
     pub(crate) updates: UpdatesState,
     /// QA hook (--community-scroll <px>): the community home's
