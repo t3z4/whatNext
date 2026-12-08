@@ -213,6 +213,11 @@ pub(super) fn try_apply(
             app.panels.channel_create_name.clear();
             app.panels.channel_create_desc.clear();
             app.panels.channel_create_error = None;
+            app.panels.channel_create_picture = None;
+            // The picked picture rides the creation: the
+            // pending bytes are set on the new channel now
+            // that its JID has landed.
+            channel_admin::set_created_channel_picture(app, &channel.jid);
             // The backend filed the channel's chat row
             // ahead of this event; open it.
             let chat_id = jid_id(&channel.jid);
@@ -221,6 +226,10 @@ pub(super) fn try_apply(
             }
         }
         BackendEvent::ChannelCreateFailed { message } => {
+            // The failure clears the pending picture too:
+            // the retry re-stashes the bytes from the
+            // preview still on the page.
+            channel_admin::clear_failed_channel_create(app);
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channel create failed: {message}");
             app.panels.channel_create_error = Some(human_error(&message));

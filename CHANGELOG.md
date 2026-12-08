@@ -10,6 +10,15 @@ versioning.
 
 - The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal; a crash report stays on disk for diagnosis and nothing about it is shown on the next start, matching native
 
+### Fixed
+
+- The Channels panel gains its search pill, drops the discovery
+  block under the followed rows (the search still offers the
+  invite lookup for a link or code the directory does not
+  carry), and the create page photo disc is a real picker
+  whose picture is sent once the channel lands, with one
+  create in flight at a time so it cannot land on another
+
 ## [0.6.0] - 2026-12-08
 
 ### Added
