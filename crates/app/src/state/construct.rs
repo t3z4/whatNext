@@ -218,6 +218,7 @@ impl App {
                     staged_caption: String::new(),
                     doc_preview: None,
                     location_draft: None,
+                    camera_capture: None,
                     reply_to: None,
                     comment_to: None,
                     editing_id: None,
@@ -926,6 +927,11 @@ impl App {
                 });
             }
         }
+        if args.attach_menu {
+            // QA hook: open the attach menu over the selected
+            // chat (screenshots).
+            app.conversation.composer.rich_menu_open = true;
+        }
         if args.forward_picker || args.menu_choice {
             // QA hooks: open the forward picker / the
             // delete-forms sheet over the open conversation's
@@ -1269,6 +1275,10 @@ impl App {
         // that happens to be open next, a wrong-recipient
         // hazard; cancelling matches WhatsApp's own behavior.
         self.cancel_recording();
+        // A camera capture in progress is cancelled the same
+        // way: dropping the session stops its thread, and the
+        // dialog belongs to the chat it opened in.
+        self.conversation.composer.camera_capture = None;
         // The draft text keeps its existing parking rule (an
         // empty draft leaves no entry; the chat list's Draft row
         // state reads the same map).

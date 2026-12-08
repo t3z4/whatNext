@@ -249,6 +249,51 @@ pub mod chatlist {
     pub const AVATAR_GLYPH: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 235);
 }
 
+/// Attach menu (`rich_ui/menus.rs`, RIF-195): the native
+/// attach rows carry one coloured disc each, a white glyph
+/// on the option's own colour. The colours were sampled from
+/// a real WhatsApp attach sheet (annulus sampling around
+/// each disc centre; JPEG, so +/- a few units): Document
+/// #7F66FF, Photos & videos #B758E6, Camera #E82B6D, Audio
+/// #E45D30, Contact #0290D0, Poll #02988C, Event #E82B6D,
+/// Location #1D9950. The hue family is corroborated by
+/// three further independent screenshots; the exact disc
+/// diameter (24 pt, fitting the 32 pt menu row) is a fit
+/// choice, parity UNVERIFIED.
+pub mod attach {
+    use core::theme::Rgb;
+
+    /// Document row disc (violet).
+    pub const DOCUMENT_DISC: Rgb = Rgb(0x7F, 0x66, 0xFF);
+    /// Photos & videos row disc (purple).
+    pub const PHOTOS_DISC: Rgb = Rgb(0xB7, 0x58, 0xE6);
+    /// Camera row disc (pink).
+    pub const CAMERA_DISC: Rgb = Rgb(0xE8, 0x2B, 0x6D);
+    /// Audio row disc (orange).
+    pub const AUDIO_DISC: Rgb = Rgb(0xE4, 0x5D, 0x30);
+    /// Contact row disc (blue).
+    pub const CONTACT_DISC: Rgb = Rgb(0x02, 0x90, 0xD0);
+    /// Poll row disc (teal).
+    pub const POLL_DISC: Rgb = Rgb(0x02, 0x98, 0x8C);
+    /// Event row disc (pink, same as Camera).
+    pub const EVENT_DISC: Rgb = Rgb(0xE8, 0x2B, 0x6D);
+    /// Location row disc (green).
+    pub const LOCATION_DISC: Rgb = Rgb(0x1D, 0x99, 0x50);
+    /// The gap between the menu's bottom edge and the
+    /// measured composer stack's top (12 pt): the menu is
+    /// bottom-pivoted on that edge, so an expanded composer
+    /// pushes it up instead of sliding under it.
+    pub const MENU_COMPOSER_GAP: f32 = 12.0;
+}
+
+/// Emoji/sticker picker (`rich_ui/pickers.rs`, RIF-195):
+/// the icon tab row along the panel bottom.
+pub mod pickers {
+    /// Tab icon hit square (36 pt; the glyph reads at the
+    /// SIZE_TAB grid value).
+    pub const TAB_BUTTON_SIZE: f32 = 36.0;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,6 +320,16 @@ mod tests {
         assert_eq!(channels::NAME_SIZE, 15.5);
         assert_eq!(community::BODY_SIZE, 14.5);
         assert_eq!(chatlist::TITLE_SIZE, 17.0);
+        assert_eq!(attach::DOCUMENT_DISC, Rgb(0x7F, 0x66, 0xFF));
+        assert_eq!(attach::PHOTOS_DISC, Rgb(0xB7, 0x58, 0xE6));
+        assert_eq!(attach::CAMERA_DISC, Rgb(0xE8, 0x2B, 0x6D));
+        assert_eq!(attach::AUDIO_DISC, Rgb(0xE4, 0x5D, 0x30));
+        assert_eq!(attach::CONTACT_DISC, Rgb(0x02, 0x90, 0xD0));
+        assert_eq!(attach::POLL_DISC, Rgb(0x02, 0x98, 0x8C));
+        assert_eq!(attach::EVENT_DISC, Rgb(0xE8, 0x2B, 0x6D));
+        assert_eq!(attach::LOCATION_DISC, Rgb(0x1D, 0x99, 0x50));
+        assert_eq!(attach::MENU_COMPOSER_GAP, 12.0);
+        assert_eq!(pickers::TAB_BUTTON_SIZE, 36.0);
         assert_eq!(RADIUS_PANEL, 16);
         assert_eq!(TEXT_BODY2, 14.0);
         assert_eq!(TEXT_MICRO, 10.0);

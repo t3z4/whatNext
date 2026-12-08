@@ -89,7 +89,8 @@ Args parser accepts (`crates/app/src/state/args.rs`), grouped as mode
 flags, surface flags, and treatment-sweep modifiers, and one
 `[[scenario]]` entry per named capture, grouped by surface: chatlist,
 conversation, panels, profile, calls, settings, connect. The
-parser accepts 94 flags and the catalog carries 129 scenarios.
+parser currently accepts 95 flags and the catalog carries
+130 scenarios.
 
 The catalog cannot drift silently:
 
@@ -131,6 +132,12 @@ it adds no QA hooks to the app.
   before capturing, the cleanup the hand-run capture did with
   xdotool. On a surface with no call ringing, that spot is empty
   background and the click is harmless.
+- `attach-menu` opens the composer's attach menu over the first
+  demo chat (`--attach-menu`): the eight native rows in native
+  order, each a white glyph on its coloured disc.
+- `status-feed` opens the Updates screen with the seeded demo
+  feed (`--status-feed`): segmented rings, time-only subtitles,
+  the Recent/Viewed split, and the empty-state ovals.
 - `business-catalog` depends on the fake roster's chat order for
   `--select-chat`; if the selected chat is not the business chat the
   shot records the catalog surface as it opens for that chat.

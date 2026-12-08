@@ -31,6 +31,23 @@ fn menu_placement(
     }
 }
 
+/// The attach menu's bottom-left anchor point: the
+/// composer's left edge, one gap above the measured
+/// composer stack's top (screen bottom minus the lift
+/// minus the stack height). The menu is bottom-pivoted on
+/// this point, so its own height never needs estimating
+/// and a multi-line draft pushes it up clear of the text.
+/// Pure, so the anchoring rule is testable without a frame.
+fn attach_menu_anchor(left: f32, screen_bottom: f32, stack_h: f32) -> egui::Pos2 {
+    egui::pos2(
+        left,
+        screen_bottom
+            - crate::conversation::COMPOSER_LIFT
+            - stack_h
+            - crate::tokens::attach::MENU_COMPOSER_GAP,
+    )
+}
+
 /// Where the reaction pill hangs from its bubble: centred
 /// on the bubble, directly above it; when the space above
 /// cannot hold the pill it flips directly below the bubble.
@@ -1382,6 +1399,62 @@ impl App {
         }
     }
 
+    /// The attach menu's rows in native order (frag-a2 §24):
+    /// disc icon, disc colour, label key, and whether a channel
+    /// offers the row. The loop in draw_rich_menu paints them
+    /// and dispatches on the icon; the order here is the order
+    /// on screen.
+    const ATTACH_ROWS: [(crate::icons::Icon, core::theme::Rgb, &str, bool); 8] = [
+        (
+            crate::icons::Icon::Document,
+            crate::tokens::attach::DOCUMENT_DISC,
+            "attach.document",
+            true,
+        ),
+        (
+            crate::icons::Icon::Image,
+            crate::tokens::attach::PHOTOS_DISC,
+            "attach.photo_video",
+            true,
+        ),
+        (
+            crate::icons::Icon::PhotoCamera,
+            crate::tokens::attach::CAMERA_DISC,
+            "attach.camera",
+            true,
+        ),
+        (crate::icons::Icon::Headphones, crate::tokens::attach::AUDIO_DISC, "attach.audio", true),
+        (crate::icons::Icon::Person, crate::tokens::attach::CONTACT_DISC, "attach.contact", false),
+        (crate::icons::Icon::Poll, crate::tokens::attach::POLL_DISC, "attach.poll", true),
+        (
+            crate::icons::Icon::CalendarMonth,
+            crate::tokens::attach::EVENT_DISC,
+            "attach.event",
+            false,
+        ),
+        (
+            crate::icons::Icon::LocationOn,
+            crate::tokens::attach::LOCATION_DISC,
+            "attach.location",
+            false,
+        ),
+    ];
+
+    /// One attach menu row: a white glyph on its coloured disc
+    /// (RIF-195). Returns true when the row is picked; the
+    /// caller runs the row's action. A helper rather than a
+    /// repeated six-line widget call, so draw_rich_menu stays
+    /// inside its legacy ceiling.
+    fn attach_menu_row(
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        icon: crate::icons::Icon,
+        disc: core::theme::Rgb,
+        key: &str,
+    ) -> bool {
+        crate::widgets::menu_item_icon_disc(ui, t, icon, disc, &crate::i18n::t(key)).clicked()
+    }
+
     pub(crate) fn draw_rich_menu(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
         let Some(menu_p) = crate::anim::popup_phase(
@@ -1422,134 +1495,98 @@ impl App {
         // dismissal; the rows below only record the pick. No
         // outside-click rule: the menu closes on Escape and row
         // picks, as before. The shell sizes the menu to its
-        // content (A1-18), no fixed width. The menu sits tall
-        // enough for the four WhatsApp attach items plus the
-        // feature extras.
-        let anchor = egui::Pos2::new(screen.left() + 430.0, screen.bottom() - 320.0);
+        // content (A1-18), no fixed width.
+        // In a channel, the attach menu keeps the items the
+        // channel contract backs (media, documents, polls):
+        // location, contact and event posts have no channel
+        // command behind them. Camera captures a photo
+        // (media) and Audio stages as a document, so both
+        // stay.
+        let in_channel = self
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == self.chatlist.selected_chat)
+            .is_some_and(|c| c.kind == core::model::ChatKind::Channel);
+        // The native eight rows in the native order (frag-a2
+        // §24), five in a channel. The menu anchors to the
+        // composer's left edge (the conversation column's
+        // left edge, never a hard-coded screen offset) and
+        // is bottom-pivoted one gap above the measured
+        // composer stack, so neither its row count nor a
+        // multi-line draft lets it cover the composer.
+        let left = crate::state::composer_left(screen, self.shell.single_pane, self.shell.portrait);
+        let anchor = attach_menu_anchor(left, screen.bottom(), self.conversation.composer.stack_h);
         let ((), shown) = crate::widgets::menu_popup(
             ctx,
             t,
             "rich_menu",
             menu_p,
             exiting,
-            crate::widgets::MenuAnchor::At(anchor),
+            crate::widgets::MenuAnchor::Pivot(Align2::LEFT_BOTTOM, anchor),
             anchor,
             crate::widgets::MenuDismiss::None,
             |ui| {
-                // In a channel, the attach menu keeps
-                // the items the channel contract backs
-                // (media, documents, polls): location
-                // and contact posts have no channel
-                // command behind them.
-                let in_channel = self
-                    .chatlist
-                    .chats
-                    .iter()
-                    .find(|c| c.id == self.chatlist.selected_chat)
-                    .is_some_and(|c| c.kind == core::model::ChatKind::Channel);
-                if crate::widgets::menu_item_icon(
-                    ui,
-                    t,
-                    Some(crate::icons::Icon::Image),
-                    &crate::i18n::t("attach.photo_video"),
-                    None,
-                )
-                .clicked()
-                {
-                    self.pick_photos(ctx);
-                    close = true;
-                }
-                if crate::widgets::menu_item_icon(
-                    ui,
-                    t,
-                    Some(crate::icons::Icon::Document),
-                    &crate::i18n::t("attach.document"),
-                    None,
-                )
-                .clicked()
-                {
-                    self.pick_document(ctx);
-                    close = true;
-                }
-                if !in_channel
-                    && crate::widgets::menu_item_icon(
-                        ui,
-                        t,
-                        Some(crate::icons::Icon::LocationOn),
-                        &crate::i18n::t("attach.location"),
-                        None,
-                    )
-                    .clicked()
-                {
-                    // The draft opens empty: the
-                    // fields carry grey example hints,
-                    // and a send with real numbers the
-                    // user typed is the only way the
-                    // dialog dispatches. A prefilled
-                    // coordinate pair would send a place
-                    // the user never chose.
-                    self.conversation.composer.location_draft = Some(crate::state::LocationDraft {
-                        name: String::new(),
-                        latitude: String::new(),
-                        longitude: String::new(),
-                    });
-                    close = true;
-                }
-                if !in_channel
-                    && crate::widgets::menu_item_icon(
-                        ui,
-                        t,
-                        Some(crate::icons::Icon::Person),
-                        &crate::i18n::t("attach.contact"),
-                        None,
-                    )
-                    .clicked()
-                {
-                    self.panels.contact_picker_open = true;
-                    close = true;
-                }
-                if crate::widgets::menu_item_icon(
-                    ui,
-                    t,
-                    Some(crate::icons::Icon::Poll),
-                    &crate::i18n::t("attach.poll"),
-                    None,
-                )
-                .clicked()
-                {
-                    if in_channel {
-                        // A channel poll posts through
-                        // the channel contract, with
-                        // its own composer.
-                        self.panels.channel_poll_for = Some(self.chatlist.selected_chat);
-                        self.panels.channel_poll_question.clear();
-                        self.panels.channel_poll_options = vec![String::new(), String::new()];
-                        self.panels.channel_poll_multiple = false;
-                    } else {
-                        self.conversation.composer.poll_draft = Some(super::poll::new_poll_draft());
+                for (icon, disc, key, in_channel_row) in Self::ATTACH_ROWS {
+                    if in_channel && !in_channel_row {
+                        continue;
                     }
-                    close = true;
-                }
-                if !in_channel
-                    && crate::widgets::menu_item_icon(
-                        ui,
-                        t,
-                        Some(crate::icons::Icon::CalendarMonth),
-                        &crate::i18n::t("attach.event"),
-                        None,
-                    )
-                    .clicked()
-                {
-                    // Events live in DM and group chats;
-                    // channels have no library event
-                    // support, so the item is not offered
-                    // there (no dead controls).
-                    self.conversation.composer.event_draft = Some(crate::state::EventDraft {
-                        date: crate::state::today_string(),
-                        start_time: "19:00".to_owned(),
-                        ..Default::default()
-                    });
-                    close = true;
+                    if Self::attach_menu_row(ui, t, icon, disc, key) {
+                        match icon {
+                            crate::icons::Icon::Document => self.pick_document(ctx),
+                            crate::icons::Icon::Image => self.pick_photos(ctx),
+                            crate::icons::Icon::PhotoCamera => self.open_camera_capture(ctx),
+                            crate::icons::Icon::Headphones => self.pick_audio(ctx),
+                            crate::icons::Icon::Person => {
+                                self.panels.contact_picker_open = true;
+                            }
+                            crate::icons::Icon::Poll => {
+                                if in_channel {
+                                    // A channel poll posts through
+                                    // the channel contract, with
+                                    // its own composer.
+                                    self.panels.channel_poll_for =
+                                        Some(self.chatlist.selected_chat);
+                                    self.panels.channel_poll_question.clear();
+                                    self.panels.channel_poll_options =
+                                        vec![String::new(), String::new()];
+                                    self.panels.channel_poll_multiple = false;
+                                } else {
+                                    self.conversation.composer.poll_draft =
+                                        Some(super::poll::new_poll_draft());
+                                }
+                            }
+                            crate::icons::Icon::CalendarMonth => {
+                                // Events live in DM and group chats;
+                                // channels have no library event
+                                // support, so the item is not offered
+                                // there (no dead controls).
+                                self.conversation.composer.event_draft =
+                                    Some(crate::state::EventDraft {
+                                        date: crate::state::today_string(),
+                                        start_time: "19:00".to_owned(),
+                                        ..Default::default()
+                                    });
+                            }
+                            crate::icons::Icon::LocationOn => {
+                                // The draft opens empty: the
+                                // fields carry grey example hints,
+                                // and a send with real numbers the
+                                // user typed is the only way the
+                                // dialog dispatches. A prefilled
+                                // coordinate pair would send a place
+                                // the user never chose.
+                                self.conversation.composer.location_draft =
+                                    Some(crate::state::LocationDraft {
+                                        name: String::new(),
+                                        latitude: String::new(),
+                                        longitude: String::new(),
+                                    });
+                            }
+                            _ => {}
+                        }
+                        close = true;
+                    }
                 }
             },
         );
@@ -2774,6 +2811,20 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The attach menu hangs above the measured composer:
+    /// at the default one-line stack (84) its bottom edge
+    /// sits where the old fixed 108 gap put it, and a
+    /// five-line stack pushes the anchor up by exactly the
+    /// growth, so the menu never overlaps the draft text.
+    #[test]
+    fn attach_menu_anchor_tracks_the_measured_composer() {
+        let one_line = attach_menu_anchor(504.0, 900.0, 84.0);
+        assert_eq!(one_line, egui::pos2(504.0, 900.0 - 108.0));
+        let five_line = attach_menu_anchor(504.0, 900.0, 84.0 + 4.0 * 17.0);
+        assert_eq!(five_line.y, one_line.y - 68.0);
+        assert_eq!(five_line.x, one_line.x);
     }
 
     /// The Copy text row of the message context menu, clicked
