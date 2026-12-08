@@ -41,6 +41,7 @@ Lane
   [ ] Evidence: gate bundle totals, inventory hash, exact HEAD
   [ ] Pull request to main (.github/pull_request_template.md)
   [ ] Required CI matrix green on the pull request
+  [ ] Merge to main by pull request, branch deleted after merge
 
 1. Contract (crates/backend/src/contract/)
   [ ] Command variant in commands.rs, answering event in

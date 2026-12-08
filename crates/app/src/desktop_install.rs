@@ -72,7 +72,7 @@ fn write_if_changed(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()>
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(path, bytes)
+    crate::extras::write_file_atomic(path, bytes)
 }
 
 /// Installs (or refreshes) the user-level desktop entry and
