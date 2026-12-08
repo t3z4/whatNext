@@ -6,6 +6,11 @@ versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- Panel empty states for search, Starred and Archived use
+  the composed native anatomy
+
 ### Changed
 
 - One poll builder for chat and channel polls instead of
