@@ -407,9 +407,7 @@ pub(super) fn measure_kind(
             let coords = frame.derived.location_coords.as_deref().unwrap_or("");
             let cw = measure_text(ui, coords, FontId::proportional(12.0));
             content_w = content_w.max((body_galley.size().x + 44.0).max(cw + 44.0));
-            kind_h = body_galley.size().y
-                + 22.0
-                + if media.location_thumb.is_some() { 106.0 } else { 0.0 };
+            kind_h = body_galley.size().y + 22.0 + 106.0;
         }
         MessageKind::Contact { name, phone } => {
             // The paint pass lays the name at inner width
