@@ -286,7 +286,7 @@ impl App {
                     egui::TextEdit::singleline(&mut self.conversation.chat_search.query)
                         .id(egui::Id::unique("in_chat_search_field"))
                         .frame(egui::Frame::NONE)
-                        .align(egui::Align2::LEFT_CENTER)
+                        .align(Align2::LEFT_CENTER)
                         .font(FontId::proportional(15.0))
                         .text_color(rgb(t.text_primary))
                         .hint_text(
@@ -392,7 +392,7 @@ fn match_label(current: Option<usize>, len: usize, query_empty: bool) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::step_match;
 
     #[test]
     fn stepping_clamps_at_both_ends() {

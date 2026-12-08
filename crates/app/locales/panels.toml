@@ -307,6 +307,7 @@
 "locked.wrong_code" = "That code does not match."
 "locked.mismatch" = "The two codes do not match."
 "locked.too_short" = "Use at least 4 characters."
+"locked.create_failed" = "The code could not be created. Try again."
 "locked.unlock" = "Unlock"
 "locked.show_code" = "Show code"
 "locked.hide_code" = "Hide code"

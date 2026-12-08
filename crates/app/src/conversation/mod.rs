@@ -855,6 +855,7 @@ impl App {
                     header_frame.response.rect.bottom() - 0.5,
                     Stroke::new(1.0_f32, rgb(t.border)),
                 );
+                self.draw_chat_search_strip(ui);
 
                 // The in-chat search strip (WA Web anatomy)
                 // under the header while a search session is

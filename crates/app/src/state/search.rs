@@ -1,4 +1,4 @@
-//! Global and in-chat search state, and the photo editor state.
+//! In-chat search state, and the photo editor state.
 
 use super::*;
 
