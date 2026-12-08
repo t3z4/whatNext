@@ -990,7 +990,7 @@ mod filter_row_tests {
     /// both: "ITK" on one chat, "developer suko" on three.
     fn demo_app(ctx: &egui::Context) -> App {
         crate::theme::install_fonts(ctx);
-        let mut app = App::new(crate::state::Args::parse(), ctx);
+        let mut app = App::new(crate::state::Args::from_env(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.shell.notice = None;
@@ -1117,7 +1117,7 @@ mod filter_row_tests {
         use core::filter::ChatFilter;
         assert_eq!(
             super::filter_empty_name(ChatFilter::Favorites, None).as_deref(),
-            Some("Favorites")
+            Some("Favourites")
         );
         assert_eq!(super::filter_empty_name(ChatFilter::Unread, None).as_deref(), Some("Unread"));
         assert_eq!(super::filter_empty_name(ChatFilter::Groups, None).as_deref(), Some("Groups"));
@@ -1182,7 +1182,7 @@ mod filter_row_tests {
         for (id, name, list_type) in [
             ("b1", "Unread", 1),
             ("b2", "Groups", 2),
-            ("b3", "Favorites", 3),
+            ("b3", "Favourites", 3),
             ("b4", "Communities", 6),
         ] {
             app.panels.business.labels.push(backend::LiveLabel {

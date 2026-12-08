@@ -510,6 +510,7 @@ pub struct MenuPopup {
 /// shell's callers own theirs: run `popup_phase` first,
 /// return early when it runs out, and close on
 /// `dismissed` or on a row pick.
+#[allow(clippy::too_many_arguments)]
 pub fn menu_popup<R>(
     ctx: &egui::Context,
     t: Tokens,

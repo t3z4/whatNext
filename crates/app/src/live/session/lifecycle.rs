@@ -1,4 +1,4 @@
-//! Session lifecycle while live: presence, the backend command channel, log out, app-state resync and session teardown. Split out of `session.rs` under the module fences successor-swap pattern (see MODULES.md).
+//! Session lifecycle while live: presence, the backend command channel, log out and session teardown. Split out of `session.rs` under the module fences successor-swap pattern (see MODULES.md).
 
 use super::*;
 
@@ -100,8 +100,8 @@ impl crate::state::App {
 
     /// Starts the new-chat picker's username lookup (see
     /// `crate::live::actions::username_lookup`).
-    pub(crate) fn start_username_lookup(&mut self, username: String, with_key: bool) {
-        crate::live::actions::username_lookup::start_username_lookup(self, username, with_key);
+    pub(crate) fn start_username_lookup(&mut self, username: String) {
+        crate::live::actions::username_lookup::start_username_lookup(self, username);
     }
 
     pub(crate) fn send_backend(&mut self, cmd: BackendCommand) {
@@ -157,45 +157,6 @@ impl crate::state::App {
         self.shell.screen = crate::state::Screen::Connect;
     }
 
-    /// Whether the Settings resync action may run: a session
-    /// exists, this device is linked, and no resync is already
-    /// running. A session still pairing has no synced state to
-    /// repair, and a dead session cannot act. A lost session
-    /// counts only when it completed a link first: the
-    /// connection stamp the Connected handler sets beside
-    /// `Linked` is the record, and a session that only ever
-    /// waited for a scan has none.
-    pub(crate) fn can_resync_app_state(&self) -> bool {
-        self.session.live.as_ref().is_some_and(|session| {
-            !session.app_state_resyncing
-                && (matches!(session.status, LinkStatus::Linked)
-                    || (matches!(session.status, LinkStatus::Lost(_))
-                        && session.connected_at.is_some()))
-        })
-    }
-
-    /// Starts a user-triggered app-state resync (the Settings >
-    /// Chats repair action): claims the session's resync latch,
-    /// sends the command exactly once, and leaves a Busy notice
-    /// standing so the start is visible; the backend's result
-    /// event replaces it with the outcome. A call while one is
-    /// already running, or without a linked session, sends
-    /// nothing. On a dead command channel the dispatch failure
-    /// is surfaced by `send_backend_outcome` and the latch stays
-    /// unspent, so the action can be tried again.
-    pub(crate) fn start_app_state_resync(&mut self) {
-        if !self.can_resync_app_state() {
-            return;
-        }
-        if !self.send_backend_outcome(BackendCommand::ResyncAppState) {
-            return;
-        }
-        if let Some(session) = &mut self.session.live {
-            session.app_state_resyncing = true;
-        }
-        self.shell.notice = Some(Notice::busy(crate::i18n::t("notice.resyncing_app_state")));
-    }
-
     /// Releases every in-flight operation whose outcome was
     /// settled only by the run that just ended, whether it
     /// ended by logout ([`App::end_live_session`]) or by a
@@ -249,13 +210,6 @@ impl crate::state::App {
         // its staged media go with the session. The composer
         // open state is the user's own and stays.
         self.panels.updates.posting = false;
-        // An app-state resync in flight belonged to the ended
-        // session too: its result event can never arrive now,
-        // and the latch gates the Settings repair action, so
-        // it is released with the session.
-        if let Some(session) = &mut self.session.live {
-            session.app_state_resyncing = false;
-        }
         self.panels.updates.pending_media = None;
         // Media fetches in flight belonged to the ended
         // session: their outcome events can never arrive now,
