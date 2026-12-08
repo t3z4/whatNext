@@ -417,9 +417,9 @@ pub(crate) struct UpdatesState {
     /// `share_with`, the included people for `close_friends`.
     pub(crate) status_privacy_list: Vec<String>,
     /// The Status privacy page is open inside the Status
-    /// panel (from the My Status row's Privacy pill or the
-    /// header kebab's Status privacy item): it replaces the
-    /// feed until backed out of, the panel's drill-in shape.
+    /// panel (from the header kebab's Status privacy item):
+    /// it replaces the feed until backed out of, the panel's
+    /// drill-in shape.
     pub(crate) privacy_open: bool,
     /// The audience list being edited in the Status privacy
     /// page's contact picker: the mode spelling whose list
