@@ -383,7 +383,6 @@ fn poll_builder_fields(
             });
         }
     });
-    }
     if draft.options.len() < 12
         && crate::widgets::button(
             ui,
