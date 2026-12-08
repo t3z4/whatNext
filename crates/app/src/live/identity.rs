@@ -182,6 +182,20 @@ pub(crate) fn human_error(message: &str) -> String {
     }
 }
 
+/// How long a failed directory ask waits before the next
+/// one: a minute, doubling per consecutive failure, capped
+/// at fifteen minutes. A refusal or rate limit is the
+/// server saying wait; re-asking on every tab show only
+/// earns another refusal and another banner.
+pub(crate) fn directory_retry_at(failures: u32) -> std::time::Instant {
+    std::time::Instant::now() + directory_backoff(failures)
+}
+
+pub(crate) fn directory_backoff(failures: u32) -> std::time::Duration {
+    let shift = failures.saturating_sub(1).min(4);
+    std::time::Duration::from_secs((60_u64 << shift).min(900))
+}
+
 /// The directory failure banner: what failed, why, and the
 /// retry, built from the backend's `Loading the channel
 /// directory failed: {reason}` message. The reason's first

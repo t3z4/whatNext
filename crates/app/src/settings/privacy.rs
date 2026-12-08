@@ -16,6 +16,8 @@
 //! for the same rule).
 
 use super::*;
+use crate::empty_states::composed as empty;
+use crate::icons::Icon;
 
 impl App {
     pub(crate) fn page_privacy(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
@@ -489,7 +491,7 @@ impl App {
         ui.add_space(SP_2);
         let contacts = self.privacy_contact_options();
         if contacts.is_empty() {
-            crate::empty_states::privacy_no_contacts(ui, t);
+            empty(ui, t, Icon::Person, "updates.privacy_none", "updates.privacy_none_caption");
             return;
         }
         let chosen =

@@ -9,8 +9,8 @@
 //! Channels a pictogram with Create and Explore circles, and
 //! Communities a pictogram with no actions.
 //! The Chats circles are Send document, Add contact and Invite
-//! friends; the native fourth circle (Ask Meta AI) is skipped
-//! by the owner's ruling. Invite friends copies the account's
+//! friends; the native fourth circle (Ask Meta AI) follows
+//! the Meta AI entry work. Invite friends copies the account's
 //! own click-to-chat link (`https://wa.me/<own number>`, built
 //! from the adopted own-profile JID) to the clipboard and says
 //! so in a notice: that is the invite artifact this app can
@@ -32,6 +32,25 @@
 //! and Channels right panes have no footer at all.
 
 use crate::state::{App, NewChatStep, Screen};
+
+/// The composed list-panel empty state by locale keys: the
+/// one-line call every panel uses, so the anatomy (disc,
+/// title, caption) cannot drift between surfaces.
+pub(crate) fn composed(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    icon: crate::icons::Icon,
+    title_key: &str,
+    caption_key: &str,
+) {
+    crate::widgets::empty_state_composed(
+        ui,
+        t,
+        icon,
+        &crate::i18n::t(title_key),
+        &crate::i18n::t(caption_key),
+    );
+}
 use crate::theme::rgb;
 use core::theme::{Rgb, Tokens};
 use eframe::egui::{self, Align2, FontId, Pos2, Sense, Vec2};
@@ -728,19 +747,6 @@ pub(crate) fn calls_empty_state(ui: &mut egui::Ui, t: core::theme::Tokens) {
     painter.galley(hint_rect.min, hint_galley, rgb(t.text_secondary));
 }
 
-/// A composed list-panel empty state by locale keys, so call
-/// sites stay one line inside the fenced panel functions.
-pub(crate) fn composed(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    icon: crate::icons::Icon,
-    title: &str,
-    caption: &str,
-) {
-    let (title, caption) = (crate::i18n::t(title), crate::i18n::t(caption));
-    crate::widgets::empty_state_composed(ui, t, icon, &title, &caption);
-}
-
 /// The calls search/filter no-match state. In portrait the
 /// caller passes the bottom-bar inset and the block rides the
 /// same inset scroll area as the Recent rows, so its caption
@@ -763,20 +769,3 @@ pub(crate) fn calls_no_match(ui: &mut egui::Ui, t: Tokens, nav_inset: Option<f32
     }
 }
 
-pub(crate) fn labels_empty(ui: &mut egui::Ui, t: Tokens) {
-    composed(ui, t, crate::icons::Icon::Label, "labels.empty", "labels.empty_caption");
-}
-
-pub(crate) fn status_empty(ui: &mut egui::Ui, t: Tokens) {
-    composed(ui, t, crate::icons::Icon::Status, "updates.empty", "updates.empty_caption");
-}
-
-pub(crate) fn privacy_no_contacts(ui: &mut egui::Ui, t: Tokens) {
-    composed(
-        ui,
-        t,
-        crate::icons::Icon::Person,
-        "updates.privacy_no_contacts",
-        "updates.privacy_no_contacts_caption",
-    );
-}

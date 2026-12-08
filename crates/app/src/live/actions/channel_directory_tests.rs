@@ -7,8 +7,10 @@ use super::channel_tests::{drain_all, live_app, sent_commands};
 use backend::{BackendCommand, BackendEvent};
 
 /// The panel's show asks for the directory once: the
-/// latch holds while the answer is in flight, and the
-/// failure releases it so a later show asks again.
+/// latch holds while the answer is in flight, and a
+/// failure backs off instead of re-asking (and
+/// re-banner-ing) on the next show. Once the backoff
+/// instant passes, a show asks again.
 #[test]
 pub(super) fn the_panel_asks_for_the_directory_once_per_answer() {
     let (mut app, tx, ctx, cmd_rx) = live_app();
@@ -26,12 +28,22 @@ pub(super) fn the_panel_asks_for_the_directory_once_per_answer() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
-    app.channels_request_directory();
+    assert!(!app.channels_request_directory(), "backoff: no ask is in flight");
+    let sent = sent_commands(&cmd_rx);
+    assert_eq!(
+        sent.iter().filter(|c| matches!(c, BackendCommand::FetchChannelDirectory)).count(),
+        0,
+        "a refusal is not re-asked on the next show: {sent:?}"
+    );
+    if let Some(session) = &mut app.session.live {
+        session.channel_directory_retry_at = None;
+    }
+    assert!(app.channels_request_directory(), "after backoff the ask goes out");
     let sent = sent_commands(&cmd_rx);
     assert_eq!(
         sent.iter().filter(|c| matches!(c, BackendCommand::FetchChannelDirectory)).count(),
         1,
-        "the failure released the latch, so the next show asks again: {sent:?}"
+        "the expired backoff lets the next show ask again: {sent:?}"
     );
 }
 
@@ -81,4 +93,40 @@ pub(super) fn the_owners_generic_wording_still_gets_a_specific_frame() {
         notice.text
     );
     assert_eq!(notice.kind, crate::state::NoticeKind::Error);
+}
+
+/// A failure never clears the cached directory: the
+/// recommendations the server already gave stand, and
+/// nothing invented replaces them.
+#[test]
+pub(super) fn a_directory_failure_keeps_the_cached_directory() {
+    let (mut app, tx, ctx, _cmd_rx) = live_app();
+    tx.send(BackendEvent::ChannelDirectoryListed {
+        channels: vec![backend::LiveChannel {
+            jid: "120363000000000001@newsletter".to_owned(),
+            name: "City News".to_owned(),
+            description: String::new(),
+            followers: 10,
+            verified: false,
+            role: backend::LiveChannelRole::Guest,
+            muted: false,
+            follower_muted: false,
+            invite_code: None,
+            created_at: 0,
+        }],
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    tx.send(BackendEvent::ChannelDirectoryFailed {
+        message: "Loading the channel directory failed: WhatsApp refused it for this account"
+            .to_owned(),
+        detail: "MEX GraphQL error: code=403".to_owned(),
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    let session = app.session.live.as_ref().expect("live session");
+    assert_eq!(session.channel_directory.len(), 1, "the cache stands after a refusal");
+    assert_eq!(session.channel_directory[0].name, "City News");
+    assert_eq!(session.channel_directory_failures, 1);
+    assert!(session.channel_directory_retry_at.is_some(), "the refusal backs off");
 }

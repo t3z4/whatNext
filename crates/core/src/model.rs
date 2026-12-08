@@ -1019,12 +1019,11 @@ pub struct Chat {
     pub messages: Vec<Message>,
 }
 
+#[path = "model_identity.rs"]
+mod identity;
 impl Chat {
-    /// Refreshes the snippet anatomy fields (`preview_mine`,
-    /// `preview_delivery`, `preview_media`) from the last loaded
-    /// message. A no-op when the conversation is not in memory
-    /// (live chats loaded from the archive keep whatever anatomy
-    /// the arrival path recorded).
+    /// Refreshes the snippet anatomy fields from the last
+    /// loaded message; a no-op when not in memory.
     pub fn sync_preview_from_last(&mut self) {
         if let Some(m) = self.messages.last() {
             self.preview_mine = m.is_mine();
