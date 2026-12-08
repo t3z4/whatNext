@@ -92,7 +92,7 @@ fn tile(ctx: &egui::Context, dark: bool) -> Option<(egui::TextureId, Vec2)> {
                 build(DOODLE_LIGHT_PNG, LIGHT_INK, LIGHT_PEAK_ALPHA, "chat-doodle-light"),
             ));
         }
-        let (dark_tile, light_tile) = slot.as_ref().unwrap();
+        let (dark_tile, light_tile) = slot.as_ref()?;
         let tile = if dark { dark_tile } else { light_tile };
         tile.as_ref().map(|t| (t.handle.id(), t.size))
     })
