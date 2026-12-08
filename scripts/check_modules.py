@@ -31,9 +31,10 @@ Usage:
                                 the manifest has loosened versus REF
   check_modules.py --write-manifest
                                 regenerate the manifest from the
-                                current tree (step 0 bootstrap only;
-                                afterwards the manifest is edited by
-                                hand and may only shrink)
+                                current tree (step 0 bootstrap, or an
+                                owner-approved trunk re-baseline after
+                                recorded drift; otherwise the manifest
+                                is edited by hand and may only shrink)
   check_modules.py --headroom   list the ten files and ten
                                 functions closest to their ceilings
                                 (informational; always exits 0)
@@ -233,8 +234,8 @@ UIKIT_FORBIDDEN = (
 
 
 LOCALE_DOMAINS = {
-    "common": {"common", "time", "error", "e2ee", "notice", "presence"},
-    "shell": {"nav", "connect", "crash", "lockscreen", "shortcuts", "account", "sync"},
+    "common": {"common", "time", "error", "e2ee", "notice", "presence", "bug_center"},
+    "shell": {"nav", "connect", "shortcuts", "account", "sync"},
     "chatlist": {"chats", "chats_page", "labels", "search", "lists"},
     "conversation": {
         "conversation", "chat", "composer", "attach", "emoji", "viewer",
@@ -598,6 +599,11 @@ def write_manifest():
                 if pat in text:
                     uidep.add((rel, pat))
     fields = app_struct_fields() or []
+    statefields = []
+    for struct_name, rel in STATE_STRUCT_FILES.items():
+        sfields = struct_fields_in(ROOT / rel, struct_name)
+        if sfields:
+            statefields += [(struct_name, name) for name in sfields]
     out = [
         "# Legacy manifest for scripts/check_modules.py.",
         "# RATCHET RULE: entries may only shrink or disappear. Adding an",
@@ -627,6 +633,11 @@ def write_manifest():
     out.append("# Removed at step 4 (ui-kit extraction).")
     for (rel, pat) in sorted(uidep):
         out.append(f"uidep {rel} {pat}")
+    out.append("")
+    out.append("# Domain state struct fields (step 3 partition freeze):")
+    out.append("# struct, field.")
+    for struct_name, name in sorted(statefields):
+        out.append(f"statefield {struct_name} {name}")
     MANIFEST_PATH.write_text("\n".join(out) + "\n")
     print(
         f"manifest written: {len(file_entries)} files, {len(implapp)} "

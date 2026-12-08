@@ -60,7 +60,7 @@ pub(super) fn draw_link_send_picker(app: &mut crate::state::App, ctx: &egui::Con
             crate::widgets::search_pill(
                 ui,
                 t,
-                egui::Id::new("call_link_send_search"),
+                egui::Id::unique("call_link_send_search"),
                 &crate::i18n::t("calls.search_hint"),
                 &mut query,
             );

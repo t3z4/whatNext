@@ -1,11 +1,12 @@
 # whatNext interface strings, Indonesian: conversation
 # domain. Partial file: the conversation header and its
 # menu, the message context menu and the chat dialogs are
-# translated; composer, attach, pickers, events and viewer
-# keys fall back to English for now. Header menu wording
-# follows native WhatsApp's Indonesian (Info kontak, Cari,
-# Tutup obrolan, Kirim tautan menelepon, Telepon grup baru,
-# Senyapkan notifikasi).
+# translated; composer, pickers, events and viewer keys
+# fall back to English for now. The attach menu labels
+# and the camera dialog are translated (RIF-195). Header
+# menu wording follows native WhatsApp's Indonesian (Info
+# kontak, Cari, Tutup obrolan, Kirim tautan menelepon,
+# Telepon grup baru, Senyapkan notifikasi).
 
 "chat.loading_older" = "Memuat pesan lama..."
 "chat.you_suffix" = "(Anda)"
@@ -108,3 +109,12 @@
 "poll.view_votes" = "Lihat suara"
 "message.deleted" = "Pesan ini telah dihapus"
 "message.deleted_mine" = "Anda menghapus pesan ini"
+
+# ---- attach menu and camera capture (RIF-195) ----
+"attach.camera" = "Kamera"
+"attach.audio" = "Audio"
+"attach.filter_audio" = "File audio"
+"attach.camera_title" = "Kamera"
+"attach.camera_take_photo" = "Ambil foto"
+"attach.camera_starting" = "Membuka kamera..."
+"attach.camera_failed" = "Kamera berhenti. Tutup dialog ini dan coba lagi."

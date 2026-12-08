@@ -757,6 +757,88 @@ pub(super) fn delete_chat_failure_keeps_the_chat() {
     assert!(notice_kind(&app) == Some(crate::state::NoticeKind::Error), "the failure is announced");
 }
 
+/// Section 24, RIF-254: the header menu's Clear chat row,
+/// the chat-list row menu and the profile dock all park the
+/// same confirmation, and confirming it must send the clear
+/// command: a parked confirmation that sends nothing is the
+/// dead row the owner reported. Nothing goes out before the
+/// confirm, and the confirmation then keeps the starred
+/// message, drops the rest, and leaves the chat listed.
+#[test]
+pub(super) fn confirming_the_parked_clear_chat_sends_the_command() {
+    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let mut starred = alice_group_message();
+    starred.starred = true;
+    let mid = open_message(&mut app, &tx, &ctx, starred);
+    let mut other = alice_group_message();
+    other.id = "g2".to_owned();
+    let mid2 = open_message(&mut app, &tx, &ctx, other);
+    let chat_id = jid_id(GROUP_JID);
+    // Opening the group conversation fetches its member
+    // list: drain that setup command, so the parking
+    // assertion below reads only what parking itself sends.
+    let _ = sent_commands(&cmd_rx);
+    // The menu rows' effect, exactly: park the confirmation.
+    app.shell.ui_confirm =
+        Some(crate::state::UiConfirm::ClearChat { chat_id, name: "Alice group".to_owned() });
+    assert!(cmd_rx.try_recv().is_err(), "parking the confirmation sends nothing");
+    app.shell.clear_keep_starred = true;
+    app.execute_ui_confirm(&ctx);
+    let sent = sent_commands(&cmd_rx);
+    assert!(
+        sent.iter().any(|c| matches!(
+            c,
+            BackendCommand::ClearChat { chat_jid, keep_starred } if chat_jid == GROUP_JID && *keep_starred
+        )),
+        "confirming sends the clear with the keep-starred choice: {sent:?}"
+    );
+    tx.send(BackendEvent::ChatCleared {
+        chat_jid: GROUP_JID.to_owned(),
+        delete_starred: false,
+        last_message_timestamp: None,
+        from_snapshot_replay: false,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id), "the chat stays in the list");
+    assert!(app.conversation.conversation.iter().any(|m| m.id == mid), "the starred message stays");
+    assert!(app.conversation.conversation.iter().all(|m| m.id != mid2), "the rest is cleared");
+}
+
+/// Section 24, RIF-254: the same parked-confirmation rule
+/// for Delete chat: confirming sends the delete command, and
+/// the server's confirmation then takes the chat out of the
+/// list. A parked confirmation that sends nothing is the
+/// dead row the owner reported.
+#[test]
+pub(super) fn confirming_the_parked_delete_chat_sends_the_command() {
+    let (mut app, tx, ctx, cmd_rx) = live_app();
+    let _mid = open_message(&mut app, &tx, &ctx, alice_group_message());
+    let chat_id = jid_id(GROUP_JID);
+    assert!(app.chatlist.chats.iter().any(|c| c.id == chat_id));
+    app.shell.ui_confirm =
+        Some(crate::state::UiConfirm::DeleteChat { chat_id, name: "Alice group".to_owned() });
+    assert!(cmd_rx.try_recv().is_err(), "parking the confirmation sends nothing");
+    app.execute_ui_confirm(&ctx);
+    let sent = sent_commands(&cmd_rx);
+    assert!(
+        sent.iter()
+            .any(|c| matches!(c, BackendCommand::DeleteChat { chat_jid } if chat_jid == GROUP_JID)),
+        "confirming sends the delete: {sent:?}"
+    );
+    assert!(
+        app.chatlist.chats.iter().any(|c| c.id == chat_id),
+        "the chat stays until the server confirms"
+    );
+    tx.send(BackendEvent::ChatDeleted {
+        chat_jid: GROUP_JID.to_owned(),
+        from_snapshot_replay: false,
+    })
+    .unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
+}
+
 /// Section 24: a failed timed mute restores the exact
 /// previous state (unmuted, no end), and a failed unmute of
 /// a timed mute restores the end with it.

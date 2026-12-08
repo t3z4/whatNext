@@ -1129,6 +1129,24 @@ fn a_status_reply_whose_dispatch_fails_is_not_announced_as_sent() {
 fn a_group_creation_whose_dispatch_fails_keeps_its_form() {
     let (mut app, _tx, _ctx, cmd_rx) = live_app();
     app.chatlist.chats = core::model::demo_chats();
+    // Every demo DM is a saved contact here: a live session's
+    // picker lists saved people only (RIF-257), and this test's
+    // guest is the picker's first contact. The demo chats carry
+    // no JIDs in this harness, so each DM is addressed under a
+    // synthetic JID and saved under its title.
+    let dms: Vec<(u64, String)> = app
+        .chatlist
+        .chats
+        .iter()
+        .filter(|c| c.kind == core::model::ChatKind::Dm)
+        .map(|c| (c.id, c.title.clone()))
+        .collect();
+    let live = app.session.live.as_mut().unwrap();
+    for (id, title) in dms {
+        let jid = format!("10000000{id:03}@s.whatsapp.net");
+        live.jids.insert(id, jid.clone());
+        live.saved_contacts.insert(jid, title);
+    }
     let guest = app.new_chat_contacts().into_iter().next().expect("a demo contact");
     app.panels.groups.create_name = "Study".to_owned();
     app.panels.groups.create_participants = vec![guest];
