@@ -415,6 +415,16 @@ pub(crate) fn matches(emoji: &(&'static str, &'static str), query: &str) -> bool
         || emoji.1.split_whitespace().any(|k| k.contains(query))
 }
 
+/// Whether one sticker (or pack) name matches the sticker
+/// picker's search: a case-insensitive substring, with an
+/// empty query matching everything. Local stickers carry
+/// only their file and pack names, so those are what the
+/// search honestly covers.
+pub(crate) fn sticker_name_matches(name: &str, query: &str) -> bool {
+    let query = query.trim();
+    query.is_empty() || name.to_lowercase().contains(&query.to_lowercase())
+}
+
 /// Loads the recent-emoji list from disk (empty on first run).
 pub(crate) fn load_recents() -> Vec<String> {
     let path = crate::extras::feature_state_dir().join(RECENT_KEY);
@@ -451,7 +461,7 @@ fn push_recent(recents: &mut Vec<String>, emoji: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{matches, push_recent, GROUPS, RECENT_CAP};
+    use super::{matches, push_recent, sticker_name_matches, GROUPS, RECENT_CAP};
 
     #[test]
     fn groups_are_labeled_and_nonempty() {
@@ -476,6 +486,14 @@ mod tests {
         assert!(!matches(thumbs, "cat"));
         let cat = GROUPS[1].emoji.iter().find(|e| e.0 == "🐱").expect("cat");
         assert!(matches(cat, "kuc"));
+    }
+
+    #[test]
+    fn sticker_search_matches_names_case_insensitively() {
+        assert!(sticker_name_matches("Happy Cat", "cat"));
+        assert!(sticker_name_matches("Happy Cat", "HAPPY"));
+        assert!(sticker_name_matches("anything", "  "));
+        assert!(!sticker_name_matches("Happy Cat", "dog"));
     }
 
     #[test]
