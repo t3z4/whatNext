@@ -298,6 +298,7 @@ pub(crate) fn apply_dialog_args(app: &mut App, args: &Args) {
                 question: "Lunch?".to_owned(),
                 options: vec!["Yes".to_owned(), "No".to_owned()],
                 multiple: false,
+                channel: None,
             });
         }
         if args.event_builder {
@@ -373,7 +374,13 @@ pub(crate) fn apply_channel_args(app: &mut App, args: &Args) {
                 app.open_channel_info(chat_id);
             }
             if args.channel_poll {
-                app.panels.channel_poll_for = Some(chat_id);
+                app.chatlist.selected_chat = chat_id;
+                app.conversation.composer.poll_draft = Some(crate::state::PollDraft {
+                    question: String::new(),
+                    options: vec![String::new(), String::new()],
+                    multiple: false,
+                    channel: Some(chat_id),
+                });
             }
         }
     }

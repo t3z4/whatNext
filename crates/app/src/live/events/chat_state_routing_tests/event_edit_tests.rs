@@ -1332,7 +1332,6 @@ pub(super) fn a_poll_vote_snapshot_from_an_ended_session_cannot_roll_back_the_ne
                 .collect(),
             multiple: false,
             my_votes: my_votes.to_vec(),
-            correct: None,
         };
         tx.send(BackendEvent::MessageUpsert(msg)).unwrap();
     };

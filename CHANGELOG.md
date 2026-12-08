@@ -4,6 +4,43 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- Panel empty states for search, Starred and Archived use
+  the composed native anatomy
+
+### Changed
+
+- One poll builder for chat and channel polls instead of
+  two duplicate forms
+- One shared dialpad body for the new-chat and call-a-number
+  surfaces instead of two copies
+- New community creation is a full in-panel page like native,
+  not a centered dialog
+
+### Removed
+
+- The orphaned app-state resync engine: its Settings surface was
+  removed earlier, so the command, the result events, the replay
+  tagging and the backend run go with it
+- Consumer-less facade re-exports in the live and state modules
+- The debug inspector, demo portrait fixtures and profiling
+  harness from release builds; they compile into debug and test
+  builds only
+- Demo-mode disclaimers from the community and status
+  creation flows
+- The Locked and Labels entry rows above the chat list, matching
+  native; only the Archived entry remains, and the favourites
+  wording and search hint follow the native strings
+
+- The scroll-activity scrollbar boost; scroll bars keep their
+  resting width while scrolling, like native
+
+- Voice recording ends from the composer send button, with no
+  separate stop disc in the recording bar
+
 ## [0.7.0] - 2026-12-08
 
 ### Added

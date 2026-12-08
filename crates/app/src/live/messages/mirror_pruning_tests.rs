@@ -71,7 +71,6 @@ pub(super) fn live_app() -> (
         passkey_ceremony: Default::default(),
         fake: true,
         logout_requested: false,
-        app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         photo_refs: HashMap::new(),
@@ -414,7 +413,6 @@ pub(super) fn poll_upsert(id: &str) -> LiveMessage {
         options: vec![("Deli".to_owned(), 0), ("Sushi".to_owned(), 0), ("Delivery".to_owned(), 0)],
         multiple: true,
         my_votes: Vec::new(),
-        correct: None,
     };
     msg.poll_secret = Some(vec![7u8; 32]);
     msg.poll_creator = Some(CHAT_JID.to_owned());

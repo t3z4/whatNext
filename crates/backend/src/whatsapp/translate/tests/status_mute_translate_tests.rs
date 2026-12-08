@@ -31,7 +31,7 @@ fn mute_event(muted: bool) -> Event {
 #[test]
 fn user_status_mute_crosses_the_boundary() {
     let (sink, rx) = sink();
-    translate_event(&mute_event(true), &sink, &[], &mut super::IdentityBook::default(), false);
+    translate_event(&mute_event(true), &sink, &[], &mut super::IdentityBook::default());
     assert!(matches!(
         rx.try_recv(),
         Ok(BackendEvent::StatusMuteChanged { ref author_jid, muted: true })
@@ -42,7 +42,7 @@ fn user_status_mute_crosses_the_boundary() {
 #[test]
 fn user_status_unmute_crosses_the_boundary() {
     let (sink, rx) = sink();
-    translate_event(&mute_event(false), &sink, &[], &mut super::IdentityBook::default(), false);
+    translate_event(&mute_event(false), &sink, &[], &mut super::IdentityBook::default());
     assert!(matches!(
         rx.try_recv(),
         Ok(BackendEvent::StatusMuteChanged { ref author_jid, muted: false })

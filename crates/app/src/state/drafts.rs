@@ -11,6 +11,11 @@ pub(crate) struct PollDraft {
     pub(crate) options: Vec<String>,
     /// Multiple-choice toggle.
     pub(crate) multiple: bool,
+    /// The channel chat this poll posts to, when the builder
+    /// was opened from a channel's attach menu. `None` posts
+    /// to the selected chat. One builder serves both: a
+    /// channel draft sends CreateChannelPoll.
+    pub(crate) channel: Option<u64>,
 }
 
 /// The event builder's draft: the create form's fields, and the

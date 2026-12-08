@@ -1674,7 +1674,6 @@ mod channel_tests {
             times: HashMap::new(),
             fake: true,
             logout_requested: false,
-            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: std::collections::HashSet::new(),
             poll_ballots: HashMap::new(),
@@ -1825,7 +1824,6 @@ mod channel_tests {
             options: vec![("Every weekend".to_owned(), 412), ("Once a month".to_owned(), 187)],
             multiple: false,
             my_votes: Vec::new(),
-            correct: None,
         };
         msg
     }

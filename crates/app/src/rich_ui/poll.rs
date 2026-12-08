@@ -205,17 +205,30 @@ impl App {
         }
         let multiple = draft.multiple;
         if self.session.live_mode {
-            let chat_id = self.chatlist.selected_chat;
+            // One builder, two send contracts: a channel draft
+            // posts through CreateChannelPoll (the poll lands
+            // from the backend's history, its failure a
+            // banner); a chat draft through CreatePoll.
+            let chat_id = draft.channel.unwrap_or(self.chatlist.selected_chat);
             if let Some(jid) =
                 self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned())
             {
-                let sent = self.send_backend_outcome(BackendCommand::CreatePoll {
-                    chat_jid: jid,
-                    question: draft.question.trim().to_owned(),
-                    options: options.iter().map(|(o, _)| o.clone()).collect(),
-                    multiple,
-                    correct: None,
-                });
+                let command = if draft.channel.is_some() {
+                    BackendCommand::CreateChannelPoll {
+                        jid,
+                        question: draft.question.trim().to_owned(),
+                        options: options.iter().map(|(o, _)| o.clone()).collect(),
+                        multiple,
+                    }
+                } else {
+                    BackendCommand::CreatePoll {
+                        chat_jid: jid,
+                        question: draft.question.trim().to_owned(),
+                        options: options.iter().map(|(o, _)| o.clone()).collect(),
+                        multiple,
+                    }
+                };
+                let sent = self.send_backend_outcome(command);
                 if !sent {
                     // The dispatch itself failed: no
                     // upsert or failure event can ever arrive,
@@ -241,12 +254,13 @@ impl App {
                 options,
                 multiple,
                 my_votes: Vec::new(),
-                correct: None,
             },
             ..Message::mine(900 + self.conversation.sent_counter, String::new(), "19:36")
         };
-        self.conversation.conversation.push(msg.clone());
-        let chat_id = self.chatlist.selected_chat;
+        let chat_id = draft.channel.unwrap_or(self.chatlist.selected_chat);
+        if chat_id == self.chatlist.selected_chat {
+            self.conversation.conversation.push(msg.clone());
+        }
         if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
             chat.messages.push(msg);
         }
@@ -347,17 +361,28 @@ fn poll_builder_fields(
         field_w,
     )
     .on_hover_text(crate::i18n::t("poll.question"));
-    for (i, opt) in draft.options.iter_mut().enumerate() {
-        ui.horizontal(|ui| {
-            ui.label(format!("{}.", i + 1));
-            crate::widgets::text_field(
-                ui,
-                t,
-                opt,
-                &crate::i18n::t("poll.option"),
-                (field_w - 24.0).max(80.0),
-            );
-        });
+    // The options list scrolls between the pinned question
+    // field above and the pinned toggles and action row
+    // below: at 12 options the unscrolled content totals
+    // about 620 px centred on the 480 minimum height, which
+    // pushed the action row below the bottom edge. The cap
+    // follows the same derivation: the screen height minus
+    // the dialog chrome (about 350 px at the minimum).
+    let options_max = (ui.ctx().content_rect().height() - 272.0).max(120.0);
+    egui::ScrollArea::vertical().max_height(options_max).show(ui, |ui| {
+        for (i, opt) in draft.options.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                ui.label(format!("{}.", i + 1));
+                crate::widgets::text_field(
+                    ui,
+                    t,
+                    opt,
+                    &crate::i18n::t("poll.option"),
+                    (field_w - 24.0).max(80.0),
+                );
+            });
+        }
+    });
     }
     if draft.options.len() < 12
         && crate::widgets::button(
@@ -374,11 +399,15 @@ fn poll_builder_fields(
 }
 
 /// A fresh poll draft for the composer builder: an empty
-/// question, two blank options, no toggles set.
-pub(crate) fn new_poll_draft() -> crate::state::PollDraft {
+/// question, two blank options, no toggles set. `channel`
+/// targets the draft at a channel chat (the same builder,
+/// the channel send contract); `None` targets the selected
+/// chat.
+pub(crate) fn new_poll_draft(channel: Option<u64>) -> crate::state::PollDraft {
     crate::state::PollDraft {
         question: String::new(),
         options: vec![String::new(), String::new()],
         multiple: false,
+        channel,
     }
 }

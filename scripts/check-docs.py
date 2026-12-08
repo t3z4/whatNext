@@ -204,7 +204,7 @@ def main():
     )] + [MODULES]
     for doc in version_docs:
         text = (ROOT / doc).read_text(errors="ignore")
-        for m in sorted(set(re.findall(r"(?<![\d.])\d+\.\d+\.\d+(?![\d.])", text))):
+        for m in sorted(set(re.findall(r"(?<![\d.])\d+\.\d+\.\d+(?!\d)(?!\.\d)", text))):
             if m != version:
                 fail(doc, f"version literal {m} does not match workspace version {version}")
 

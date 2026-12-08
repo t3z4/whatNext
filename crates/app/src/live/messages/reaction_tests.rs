@@ -80,7 +80,6 @@ pub(super) fn live_app() -> (
         times: HashMap::new(),
         fake: true,
         logout_requested: false,
-        app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         poll_ballots: HashMap::new(),
@@ -1048,6 +1047,7 @@ fn a_poll_creation_whose_dispatch_fails_restores_the_draft() {
         question: "Lunch?".to_owned(),
         options: vec!["Yes".to_owned(), "No".to_owned()],
         multiple: false,
+        channel: None,
     });
     drop(cmd_rx);
     app.send_poll_draft();

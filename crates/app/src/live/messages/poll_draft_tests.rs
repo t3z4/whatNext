@@ -23,6 +23,7 @@ fn a_poll_draft_sends_create_poll_without_a_correct_answer() {
         question: "Capital of France?".to_owned(),
         options: vec![String::new(), "London".to_owned(), "Paris".to_owned()],
         multiple: true,
+        channel: None,
     });
     app.send_poll_draft();
     assert!(app.conversation.composer.poll_draft.is_none(), "the draft is consumed");
@@ -51,6 +52,7 @@ fn an_incomplete_poll_draft_is_not_sent() {
         question: "Capital of France?".to_owned(),
         options: vec!["London".to_owned()],
         multiple: false,
+        channel: None,
     });
     app.send_poll_draft();
     assert!(app.conversation.composer.poll_draft.is_some(), "the draft is restored");

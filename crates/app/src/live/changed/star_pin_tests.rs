@@ -80,7 +80,6 @@ pub(super) fn live_app() -> (
         times: HashMap::new(),
         fake: true,
         logout_requested: false,
-        app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         poll_ballots: HashMap::new(),
@@ -679,7 +678,6 @@ pub(super) fn clear_chat_keeps_starred_when_asked() {
         chat_jid: GROUP_JID.to_owned(),
         delete_starred: false,
         last_message_timestamp: None,
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -730,7 +728,6 @@ pub(super) fn delete_chat_removes_and_sends() {
     );
     tx.send(BackendEvent::ChatDeleted {
         chat_jid: GROUP_JID.to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -796,7 +793,6 @@ pub(super) fn confirming_the_parked_clear_chat_sends_the_command() {
         chat_jid: GROUP_JID.to_owned(),
         delete_starred: false,
         last_message_timestamp: None,
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -832,7 +828,6 @@ pub(super) fn confirming_the_parked_delete_chat_sends_the_command() {
     );
     tx.send(BackendEvent::ChatDeleted {
         chat_jid: GROUP_JID.to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -1132,7 +1127,6 @@ pub(super) fn failed_poll_vote_restores_my_selection() {
         options: vec![("Deli".to_owned(), 1), ("Sushi".to_owned(), 0)],
         multiple: false,
         my_votes: vec![0],
-        correct: None,
     };
     let mid = open_message(&mut app, &tx, &ctx, poll);
     let my_votes =
@@ -1222,7 +1216,6 @@ pub(super) fn a_poll_vote_on_a_dead_channel_applies_nothing() {
         options: vec![("Deli".to_owned(), 1), ("Sushi".to_owned(), 0)],
         multiple: false,
         my_votes: vec![0],
-        correct: None,
     };
     let mid = open_message(&mut app, &tx, &ctx, poll);
     drop(cmd_rx);

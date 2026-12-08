@@ -8,6 +8,7 @@
 mod avatars;
 mod brand;
 mod buttons;
+mod dialpad;
 mod dialog;
 mod indicators;
 mod inputs;
@@ -18,6 +19,7 @@ mod scroll;
 pub use avatars::*;
 pub use brand::*;
 pub use buttons::*;
+pub use dialpad::*;
 pub use dialog::*;
 pub use indicators::*;
 pub use inputs::*;

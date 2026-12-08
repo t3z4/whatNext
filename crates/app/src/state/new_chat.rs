@@ -86,13 +86,10 @@ pub(crate) struct NewChatState {
     /// inline in the picker.
     pub(crate) username_error: Option<String>,
     /// The username exists but its identity is withheld
-    /// until the lookup repeats with the account's
-    /// username key: the username as typed, kept so the
-    /// key retry targets the same account.
+    /// behind the account's username key: the username as
+    /// typed, shown inline in the picker. There is no key
+    /// form; the native flow resolves lookups inline.
     pub(crate) username_key_required: Option<String>,
-    /// The username key as typed in the picker, for the
-    /// key-required retry.
-    pub(crate) username_key: String,
 }
 
 impl NewChatState {
@@ -133,7 +130,6 @@ impl NewChatState {
             username_not_found: None,
             username_error: None,
             username_key_required: None,
-            username_key: String::new(),
         }
     }
 
@@ -149,6 +145,5 @@ impl NewChatState {
         self.username_not_found = None;
         self.username_error = None;
         self.username_key_required = None;
-        self.username_key.clear();
     }
 }
