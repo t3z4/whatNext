@@ -148,13 +148,8 @@ impl App {
             .data(|d| d.get_temp::<f32>(egui::Id::unique("sticker_pack_grid_h")))
             .unwrap_or(320.0);
         let mut close = false;
-        // Consume the Escape this dialog owns: the picker
-        // draws after this dialog in the same frame and
-        // would otherwise read the same press and close too,
-        // instead of staying open for more pack browsing.
-        if !exiting
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
+        // Consume Escape: the picker draws later this frame and must not read the same press.
+        if !exiting && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             close = true;
         }
         let backdrop_hit = crate::widgets::dialog_backdrop(ctx, "sticker_pack_view", t, p);

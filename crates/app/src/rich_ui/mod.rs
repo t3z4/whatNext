@@ -851,6 +851,63 @@ impl App {
         }
     }
 
+    /// Drains the capture session's channels before
+    /// painting: the setup or terminal-failure result,
+    /// then the latest frame (the texture is rebuilt from
+    /// it). A failure reports itself and clears `ready`,
+    /// which disables Take photo, so a frozen frame is
+    /// never staged as fresh; a disconnected frame channel
+    /// with no failure post reports the same way.
+    fn drain_camera_capture(
+        capture: &mut Option<crate::state::CameraCapture>,
+        ctx: &egui::Context,
+    ) {
+        let Some(capture) = capture else { return };
+        if let Ok(result) = capture.setup_rx.try_recv() {
+            match result {
+                Ok(()) => capture.ready = true,
+                // A setup failure, or the worker's
+                // terminal failure after a live preview:
+                // report it and disable Take photo (the
+                // button keys off `ready`), so a frozen
+                // frame is never staged as a fresh photo.
+                Err(note) => {
+                    capture.ready = false;
+                    capture.error = Some(note);
+                }
+            }
+        }
+        loop {
+            match capture.frame_rx.try_recv() {
+                Ok(frame) => {
+                    capture.preview_size = (frame.1, frame.2);
+                    capture.last_frame = Some(frame.clone());
+                    let image = egui::ColorImage::from_rgba_unmultiplied(
+                        [frame.1 as usize, frame.2 as usize],
+                        &frame.0,
+                    );
+                    capture.preview_texture = Some(ctx.load_texture(
+                        "camera_preview",
+                        image,
+                        egui::TextureOptions::LINEAR,
+                    ));
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    // The worker ended without a terminal
+                    // result (its failure post already set
+                    // the error when it sent one).
+                    if capture.error.is_none() {
+                        capture.ready = false;
+                        capture.error =
+                            Some(crate::i18n::t("attach.camera_failed"));
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
     /// The attach Camera row's capture dialog (RIF-195): a
     /// live preview from the capture session, Take photo to
     /// stage the frame as a photo, Cancel (or Escape, or a
@@ -871,53 +928,7 @@ impl App {
         if crate::widgets::dialog_backdrop(ctx, "camera_dialog", t, p) && open {
             self.conversation.composer.camera_capture = None;
         }
-        // Drain the frame channel before painting: the latest
-        // frame wins, and the texture is rebuilt from it.
-        if let Some(capture) = self.conversation.composer.camera_capture.as_mut() {
-            if let Ok(result) = capture.setup_rx.try_recv() {
-                match result {
-                    Ok(()) => capture.ready = true,
-                    // A setup failure, or the worker's
-                    // terminal failure after a live preview:
-                    // report it and disable Take photo (the
-                    // button keys off `ready`), so a frozen
-                    // frame is never staged as a fresh photo.
-                    Err(note) => {
-                        capture.ready = false;
-                        capture.error = Some(note);
-                    }
-                }
-            }
-            loop {
-                match capture.frame_rx.try_recv() {
-                    Ok(frame) => {
-                        capture.preview_size = (frame.1, frame.2);
-                        capture.last_frame = Some(frame.clone());
-                        let image = egui::ColorImage::from_rgba_unmultiplied(
-                            [frame.1 as usize, frame.2 as usize],
-                            &frame.0,
-                        );
-                        capture.preview_texture = Some(ctx.load_texture(
-                            "camera_preview",
-                            image,
-                            egui::TextureOptions::LINEAR,
-                        ));
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        // The worker ended without a terminal
-                        // result (its failure post already set
-                        // the error when it sent one).
-                        if capture.error.is_none() {
-                            capture.ready = false;
-                            capture.error =
-                                Some(crate::i18n::t("attach.camera_failed"));
-                        }
-                        break;
-                    }
-                }
-            }
-        }
+        Self::drain_camera_capture(&mut self.conversation.composer.camera_capture, ctx);
         let mut cancel = false;
         let mut take = false;
         egui::Area::new(egui::Id::unique("camera_dialog"))
