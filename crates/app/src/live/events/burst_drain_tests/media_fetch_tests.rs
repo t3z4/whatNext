@@ -631,7 +631,10 @@ pub(super) fn video_fetch_sends_the_command_with_the_archived_reference() {
     app.ensure_video_fetch(mid, false);
     assert!(cmd_rx.try_recv().is_err(), "a running fetch is not duplicated");
 
-    // The landed file flips the route to Ready.
+    // The landed file flips the route to Ready (the
+    // route checks the cached file still exists, so the
+    // fixture path is a real file).
+    std::fs::write("/tmp/whatNext-test-video.mp4", b"video").unwrap();
     tx.send(BackendEvent::VideoReady {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "vid-1".to_owned(),
