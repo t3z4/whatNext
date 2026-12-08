@@ -40,7 +40,6 @@ pub(super) fn live_app() -> (
         retired_contact_forms: std::collections::HashMap::new(),
         saved_contacts_report_step: 0,
         orphaned_contact_forms: std::collections::HashSet::new(),
-        sync_finishing: false,
         chat_positions: std::collections::HashMap::new(),
         roster_generation: 0,
         archive_starred_generation: 0,
@@ -55,10 +54,9 @@ pub(super) fn live_app() -> (
         meta_ai_jid: None,
         connected_at: None,
         syncing: false,
+        sync_paused: false,
         sync_last_activity: None,
         synced_once: false,
-        sync_percent: None,
-        sync_completed_at: None,
         seeded_unread: std::collections::HashSet::new(),
         msg_index: HashMap::new(),
         msg_index_complete: std::collections::HashSet::new(),
@@ -412,8 +410,8 @@ pub(super) fn poll_upsert(id: &str) -> LiveMessage {
         question: "Lunch?".to_owned(),
         options: vec![("Deli".to_owned(), 0), ("Sushi".to_owned(), 0), ("Delivery".to_owned(), 0)],
         multiple: true,
-        my_votes: Vec::new(),
         correct: None,
+        my_votes: Vec::new(),
     };
     msg.poll_secret = Some(vec![7u8; 32]);
     msg.poll_creator = Some(CHAT_JID.to_owned());
