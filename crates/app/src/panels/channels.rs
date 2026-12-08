@@ -273,26 +273,7 @@ impl App {
                         (clicked, row_pick) = self.channels_row_list(ui, &rows);
                         if !query.is_empty() {
                             follow_jid = self.channels_search_suggestions(ui, &query);
-                            // The invite lookup stays on
-                            // the desktop panel without the
-                            // discovery block: the query can
-                            // be a link or code for a channel
-                            // the cached directory does not
-                            // carry, and a name match among
-                            // the suggestions resolves
-                            // neither. Same action and label
-                            // as the Find page's own lookup.
-                            ui.add_space(SP_2);
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                &crate::i18n::t("channels.find_action"),
-                                crate::widgets::Btn::Secondary,
-                            )
-                            .clicked()
-                            {
-                                lookup = true;
-                            }
+                            lookup = Self::channels_invite_lookup_button(ui, t);
                         }
                     },
                 );
@@ -300,17 +281,7 @@ impl App {
                     self.follow_channel(jid);
                 }
                 if lookup {
-                    // Seed the Find page with the panel
-                    // query as typed, open it so the found
-                    // card has its surface, and submit at
-                    // once: the lookup is the wait now, so
-                    // the directory skeleton does not mask
-                    // its answer.
-                    let code = self.panels.channel_panel_query.trim().to_owned();
-                    self.panels.channel_find_query = code.clone();
-                    self.open_channel_find_page();
-                    self.panels.channel_find_loading = false;
-                    self.submit_channel_lookup(code);
+                    self.open_channel_lookup_from_panel();
                 }
                 self.apply_channel_row_pick(clicked, row_pick);
             });
@@ -405,6 +376,37 @@ impl App {
             }
         }
         follow
+    }
+
+    /// The invite lookup action under the desktop panel's
+    /// search suggestions: the query can be a link or code
+    /// for a channel the cached directory does not carry,
+    /// and a name match among the suggestions resolves
+    /// neither, so the lookup stays reachable without the
+    /// discovery block. Same action and label as the Find
+    /// page's own lookup. Returns whether it was clicked.
+    fn channels_invite_lookup_button(ui: &mut egui::Ui, t: Tokens) -> bool {
+        ui.add_space(SP_2);
+        crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("channels.find_action"),
+            crate::widgets::Btn::Secondary,
+        )
+        .clicked()
+    }
+
+    /// Opens the invite lookup from the desktop panel
+    /// search: seed the Find page with the panel query as
+    /// typed, open it so the found card has its surface,
+    /// and submit at once. The lookup is the wait now, so
+    /// the directory skeleton does not mask its answer.
+    fn open_channel_lookup_from_panel(&mut self) {
+        let code = self.panels.channel_panel_query.trim().to_owned();
+        self.panels.channel_find_query = code.clone();
+        self.open_channel_find_page();
+        self.panels.channel_find_loading = false;
+        self.submit_channel_lookup(code);
     }
 
     /// The followed rows themselves: the shared chat row
