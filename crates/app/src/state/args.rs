@@ -251,6 +251,9 @@ pub(crate) struct Args {
     /// QA hook (--contact-picker): open the contact-share
     /// picker over the selected chat (screenshots).
     pub(crate) contact_picker: bool,
+    /// QA hook (--lists-intro): open the Lists intro popup
+    /// over the chat list (screenshots).
+    pub(crate) lists_intro: bool,
     /// QA hook (--channel-info): open the channel info dialog
     /// on the first channel chat (screenshots).
     pub(crate) channel_info: bool,
@@ -456,6 +459,7 @@ impl Args {
                 "--menu-choice" => args.menu_choice = true,
                 "--join-group" => args.join_group = true,
                 "--contact-picker" => args.contact_picker = true,
+                "--lists-intro" => args.lists_intro = true,
                 "--channel-info" => args.channel_info = true,
                 "--channel-poll" => args.channel_poll = true,
                 "--lock-prompt" => args.lock_prompt = true,

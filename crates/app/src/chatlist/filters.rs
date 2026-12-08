@@ -717,14 +717,41 @@ impl App {
         }
     }
 
-    /// The lists intro dialog (native WA Lists
-    /// onboarding): the heading, the three icon rows, and
-    /// the Continue pill at the bottom right, centered over
-    /// a dim. The native illustration is not in the
-    /// vendored WA asset set, so the dialog ships without
-    /// one rather than with an invented substitute (named
-    /// gap in the audit report). A backdrop click or
-    /// Escape dismisses without opening the create page.
+    /// The Lists intro header: the contact-filters
+    /// illustration centred over the centred title
+    /// (WAWebListsIntroPopup).
+    fn draw_lists_intro_header(ui: &mut egui::Ui, t: Tokens) {
+        // WAWebListsIntroPopup: the contact-filters
+        // illustration centred over a centred title,
+        // then the three icon rows and Continue.
+        let ill = crate::empty_states::Pictogram::ListsIntro.display_size();
+        ui.horizontal(|ui| {
+            let pad = ((ui.available_width() - ill.x) / 2.0).max(0.0);
+            ui.add_space(pad);
+            let (irect, _) = ui.allocate_exact_size(ill, egui::Sense::hover());
+            crate::empty_states::paint_pictogram(
+                ui,
+                crate::empty_states::Pictogram::ListsIntro,
+                irect,
+            );
+        });
+        ui.add_space(crate::theme::SP_4);
+        ui.vertical_centered(|ui| {
+            ui.label(
+                egui::RichText::new(crate::i18n::t("lists.intro_title"))
+                    .size(tokens::chatlist::INTRO_TITLE_SIZE)
+                    .strong()
+                    .color(rgb(t.text_primary)),
+            );
+        });
+    }
+
+    /// The lists intro dialog (WAWebListsIntroPopup): the
+    /// contact-filters illustration centred over the title,
+    /// the three icon rows (switch-account, lock-person,
+    /// settings), and the Continue pill at the bottom right,
+    /// centred over a dim. A backdrop click or Escape
+    /// dismisses without opening the create page.
     pub(crate) fn draw_lists_intro(&mut self, ctx: &egui::Context) {
         if !self.panels.business.lists_intro_open {
             return;
@@ -751,33 +778,33 @@ impl App {
                 crate::theme::popup_frame(t).show(ui, |ui| {
                     ui.set_width(400.0);
                     ui.add_space(crate::theme::SP_4);
-                    ui.label(
-                        egui::RichText::new(crate::i18n::t("lists.intro_title"))
-                            .size(tokens::chatlist::INTRO_TITLE_SIZE)
-                            .strong()
-                            .color(rgb(t.text_primary)),
-                    );
+                    Self::draw_lists_intro_header(ui, t);
                     ui.add_space(crate::theme::SP_6);
                     for (icon, key) in [
-                        (crate::icons::Icon::Label, "lists.intro_filters"),
-                        (crate::icons::Icon::Lock, "lists.intro_private"),
+                        (crate::icons::Icon::SwitchAccount, "lists.intro_filters"),
+                        (crate::icons::Icon::LockPerson, "lists.intro_private"),
                         (crate::icons::Icon::Settings, "lists.intro_edit"),
                     ] {
                         ui.horizontal(|ui| {
                             let (irect, _) = ui
                                 .allocate_exact_size(egui::Vec2::splat(28.0), egui::Sense::hover());
+                            // The native row icon width is 24
+                            // (WAWebListsIntroPopup).
                             crate::icons::draw(
                                 ui.painter(),
                                 icon,
                                 irect.center(),
-                                crate::icons::SIZE_ROW,
+                                24.0,
                                 rgb(t.text_secondary),
                                 rgb(t.bg_panel),
                             );
-                            ui.label(
-                                egui::RichText::new(crate::i18n::t(key))
-                                    .size(tokens::TEXT_BODY2)
-                                    .color(rgb(t.text_primary)),
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(crate::i18n::t(key))
+                                        .size(tokens::TEXT_BODY2)
+                                        .color(rgb(t.text_primary)),
+                                )
+                                .wrap(),
                             );
                         });
                         ui.add_space(crate::theme::SP_3);

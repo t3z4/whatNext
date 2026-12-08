@@ -12,9 +12,9 @@
 //! client's two-style language: filled only when selected,
 //! never on hover alone.
 //!
-//! Eight glyphs are not Material at all: Status, Channel,
-//! Communities, ChatPlus, ChatLines, MetaAi, Verified and
-//! CalendarSearch are
+//! Ten glyphs are not Material at all: Status, Channel,
+//! Communities, ChatPlus, ChatLines, MetaAi, Verified,
+//! CalendarSearch, SwitchAccount and LockPerson are
 //! WhatsApp's own WDS icons, compiled into the `whatNext-wds` and
 //! `whatNext-wds-filled` fonts (registered in theme.rs) from
 //! the verbatim WDS SVG files in `packaging/wds/` by
@@ -150,6 +150,8 @@ pub enum Icon {
     Headphones,
     SwapHoriz,
     BugReport,
+    SwitchAccount,
+    LockPerson,
 }
 
 /// The icon size grid (design standard, icon discipline):
@@ -293,12 +295,12 @@ pub fn glyph(icon: Icon) -> char {
         Icon::AddPhoto => '\u{e439}',                             // add_a_photo
         // Verified never reaches this font either:
         // draw() routes them to the WDS fonts (see wds_glyph).
-        Icon::Verified => '\u{ef76}',   // verified (WDS in draw)
-        Icon::Update => '\u{e923}',     // update
-        Icon::Sticker => '\u{e707}',    // sticker
-        Icon::Headphones => '\u{f01f}', // headphones
-        Icon::SwapHoriz => '\u{e8d4}',  // swap_horiz
-        Icon::BugReport => '\u{e868}',  // bug_report
+        Icon::Verified | Icon::SwitchAccount | Icon::LockPerson => '\u{ef76}', // WDS in draw
+        Icon::Update => '\u{e923}',                                            // update
+        Icon::Sticker => '\u{e707}',                                           // sticker
+        Icon::Headphones => '\u{f01f}',                                        // headphones
+        Icon::SwapHoriz => '\u{e8d4}',                                         // swap_horiz
+        Icon::BugReport => '\u{e868}',                                         // bug_report
     }
 }
 
