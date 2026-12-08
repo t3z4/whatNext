@@ -265,10 +265,12 @@ mod tests {
 
     #[test]
     fn bulk_copy_keeps_conversation_order_and_skips_unselected() {
-        let mut msgs = core::model::demo_messages_for(1);
-        msgs[0].body = "first".to_owned();
-        msgs[1].body = "second".to_owned();
-        let selected: HashSet<u64> = [msgs[1].id, msgs[0].id].into_iter().collect();
+        let msgs = vec![
+            core::model::Message::mine(1, "first", "10:00"),
+            core::model::Message::theirs(2, "Sarah", "second", "10:01"),
+            core::model::Message::mine(3, "third", "10:02"),
+        ];
+        let selected: HashSet<u64> = [2, 1].into_iter().collect();
         assert_eq!(selected_copy_text(&msgs, &selected), "first\nsecond");
         assert_eq!(selected_copy_text(&msgs, &HashSet::new()), "");
     }
