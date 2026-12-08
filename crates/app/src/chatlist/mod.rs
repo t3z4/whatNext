@@ -2,13 +2,13 @@
 //! context menu (archiving lives here, on the left).
 
 use crate::state::App;
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_6, SP_HALF};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_6, SP_HALF};
 use crate::tokens;
 use crate::widgets::chip;
 use core::filter::ChatFilter;
 use core::model::ChatKind;
 use core::theme::Tokens;
-use eframe::egui::{self, FontId, Margin, Pos2, RichText, Sense, Vec2};
+use eframe::egui::{self, Margin, Pos2, RichText, Sense, Vec2};
 
 /// Shared chat-row metrics: owned by the shared list-row
 /// component (`crate::widgets::list_row`), re-exported here so
@@ -156,7 +156,7 @@ impl App {
 mod search_tests {
     use super::{chat_preview_display, preview_adds_beyond_label, App};
     use crate::state::Args;
-    use core::model::{Chat, ChatKind, PreviewMedia};
+    use core::model::{Chat, PreviewMedia};
 
     fn chat(preview: &str, sender: Option<&str>, media: Option<PreviewMedia>) -> Chat {
         let mut chat = core::model::demo_announcement_chat();
@@ -188,8 +188,6 @@ mod search_tests {
         assert!(preview_adds_beyond_label("a caption", "Photo"));
     }
 
-    #[test]
-    
     /// RIF-251: the Favorites filter with no favorite chats
     /// paints the native empty state (the message naming the
     /// filter, plus the link back to All), not the legacy
@@ -219,8 +217,6 @@ mod search_tests {
         );
     }
 
-    #[test]
-    
     fn app() -> (App, egui::Context) {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
@@ -317,8 +313,7 @@ mod search_tests {
             "an unsearched All list must not paint the archived chat, got {texts:?}"
         );
     }
-
-    }
+}
 
 #[cfg(test)]
 mod counts_tests {
@@ -517,8 +512,7 @@ mod fingerprint_tests {
             "flipping one chat's lock state moves the fingerprint"
         );
     }
-
-    }
+}
 
 #[cfg(test)]
 mod meta_ai_row_tests {
