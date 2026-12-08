@@ -279,53 +279,58 @@ impl App {
                     }
                 });
             }
-            crate::widgets::show_scroll_area(ui, "emoji_grid", egui::ScrollArea::vertical(), |ui| {
-                ui.set_width(if query.is_empty() { 292.0 } else { 340.0 });
-                let mut used: Option<String> = None;
-                if query.is_empty() && !recents.is_empty() {
-                    section_label(ui, t, &crate::i18n::t("emoji.recent"));
-                    ui.horizontal_wrapped(|ui| {
-                        for emoji in recents.iter().take(crate::rich_ui::emoji::RECENT_CAP) {
-                            if emoji_button(ui, emoji) {
-                                used = Some(emoji.clone());
+            crate::widgets::show_scroll_area(
+                ui,
+                "emoji_grid",
+                egui::ScrollArea::vertical(),
+                |ui| {
+                    ui.set_width(if query.is_empty() { 292.0 } else { 340.0 });
+                    let mut used: Option<String> = None;
+                    if query.is_empty() && !recents.is_empty() {
+                        section_label(ui, t, &crate::i18n::t("emoji.recent"));
+                        ui.horizontal_wrapped(|ui| {
+                            for emoji in recents.iter().take(crate::rich_ui::emoji::RECENT_CAP) {
+                                if emoji_button(ui, emoji) {
+                                    used = Some(emoji.clone());
+                                }
+                            }
+                        });
+                        ui.add_space(SP_1_5);
+                    }
+                    for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
+                        let hits: Vec<&(&str, &str)> =
+                            group.emoji.iter().filter(|e| emoji::matches(e, &query)).collect();
+                        if hits.is_empty() {
+                            continue;
+                        }
+                        if query.is_empty() {
+                            let label = ui.label(
+                                RichText::new(crate::i18n::t(group.label_key))
+                                    .font(egui::FontId::proportional(crate::tokens::TEXT_BODY2))
+                                    .color(rgb(t.text_secondary)),
+                            );
+                            ui.add_space(SP_1);
+                            if jump == Some(idx) {
+                                label.scroll_to_me(Some(egui::Align::TOP));
+                                jumped = true;
                             }
                         }
-                    });
-                    ui.add_space(SP_1_5);
-                }
-                for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
-                    let hits: Vec<&(&str, &str)> =
-                        group.emoji.iter().filter(|e| emoji::matches(e, &query)).collect();
-                    if hits.is_empty() {
-                        continue;
-                    }
-                    if query.is_empty() {
-                        let label = ui.label(
-                            RichText::new(crate::i18n::t(group.label_key))
-                                .font(egui::FontId::proportional(crate::tokens::TEXT_BODY2))
-                                .color(rgb(t.text_secondary)),
-                        );
-                        ui.add_space(SP_1);
-                        if jump == Some(idx) {
-                            label.scroll_to_me(Some(egui::Align::TOP));
-                            jumped = true;
-                        }
-                    }
-                    ui.horizontal_wrapped(|ui| {
-                        for emoji in hits {
-                            let shown = crate::rich_ui::emoji::apply_skin_tone(emoji.0, tone);
-                            if emoji_button(ui, &shown) {
-                                used = Some(shown);
+                        ui.horizontal_wrapped(|ui| {
+                            for emoji in hits {
+                                let shown = crate::rich_ui::emoji::apply_skin_tone(emoji.0, tone);
+                                if emoji_button(ui, &shown) {
+                                    used = Some(shown);
+                                }
                             }
-                        }
-                    });
-                    ui.add_space(SP_1_5);
-                }
-                if let Some(emoji) = used {
-                    emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
-                    self.conversation.composer.draft.push_str(&emoji);
-                }
-            });
+                        });
+                        ui.add_space(SP_1_5);
+                    }
+                    if let Some(emoji) = used {
+                        emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
+                        self.conversation.composer.draft.push_str(&emoji);
+                    }
+                },
+            );
         });
         if jumped {
             self.conversation.picker.emoji_category_jump = None;

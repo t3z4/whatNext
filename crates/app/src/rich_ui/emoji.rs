@@ -425,7 +425,8 @@ pub(crate) const SKIN_TONE_MODIFIERS: [char; 5] =
 /// hands and people. Everything else (faces, animals,
 /// objects) has no toned form and inserts unchanged.
 const SKIN_TONE_ELIGIBLE: &[&str] = &[
-    "✋", "👍", "👎", "👌", "✌️", "🤞", "🤟", "🤘", "👏", "🙌", "🙏", "🤝", "💪", "👋", "🤙", "👶", "🧑",
+    "✋", "👍", "👎", "👌", "✌️", "🤞", "🤟", "🤘", "👏", "🙌", "🙏", "🤝", "💪", "👋", "🤙", "👶",
+    "🧑",
 ];
 
 /// Applies the picker's skin tone to one emoji. Ineligible
