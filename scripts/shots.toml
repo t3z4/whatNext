@@ -1050,7 +1050,7 @@ name = "modal-poll-builder"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--poll-builder"]
-notes = "The poll builder dialog on the shared dialog shell (RIF-76)."
+notes = "The one poll builder in the native anatomy: auto-growing option rows with drag grips, the filled/12 counter, the allow-multiple switch and the round send disc, no quiz mode, no add button (RIF-205)."
 
 [[scenario]]
 name = "modal-event-builder"
@@ -1106,7 +1106,7 @@ name = "modal-channel-poll"
 group = "panels"
 mode = "demo"
 args = ["--screen", "channels", "--channel-poll"]
-notes = "The channel poll composer on the shared dialog shell (RIF-76)."
+notes = "The channel poll in the same one builder as chat polls, posting through the channel send contract (RIF-205)."
 
 [[scenario]]
 name = "modal-call-link-create"

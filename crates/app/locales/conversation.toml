@@ -161,7 +161,6 @@
 "poll.create_title" = "Create poll"
 "poll.send" = "Send poll"
 "poll.option" = "Option"
-"poll.add_option" = "+ Add option"
 "poll.allow_multiple" = "Allow multiple answers"
 "poll.error_needs_question_and_options" = "A poll needs a question and at least two options."
 "poll.channel_loading" = "Loading this channel's updates. Try the vote again in a moment."

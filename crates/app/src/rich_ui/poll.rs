@@ -307,25 +307,66 @@ impl App {
                 }
                 show_popup(self.dialog_frame(), self.shell.tokens, ui, |ui| {
                     ui.set_width(crate::widgets::dialog_content_width(ctx));
-                    crate::widgets::dialog_title(ui, &crate::i18n::t("poll.create_title"));
+                    // Native anatomy: title with a close X, no
+                    // Cancel text button; sending is the round
+                    // accent disc at the bottom right.
+                    ui.horizontal(|ui| {
+                        crate::widgets::dialog_title(ui, &crate::i18n::t("poll.create_title"));
+                        ui.with_layout(
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| {
+                                if crate::widgets::icon_button(
+                                    ui,
+                                    t,
+                                    crate::icons::Icon::X,
+                                    26.0,
+                                    &crate::i18n::t("common.close"),
+                                    None,
+                                )
+                                .clicked()
+                                {
+                                    cancel = true;
+                                }
+                            },
+                        );
+                    });
                     ui.add_space(SP_2);
                     let draft = if exiting {
                         exit_draft.as_mut()
                     } else {
                         self.conversation.composer.poll_draft.as_mut()
                     };
+                    let valid = draft
+                        .as_ref()
+                        .is_some_and(|d| poll_draft_valid(&d.question, &d.options));
                     if let Some(draft) = draft {
                         poll_builder_fields(ui, t, draft);
                     }
-                    let (c, s) = crate::widgets::dialog_actions(
-                        ui,
-                        t,
-                        &crate::i18n::t("common.cancel"),
-                        &crate::i18n::t("poll.send"),
-                        crate::widgets::Btn::Primary,
-                    );
-                    cancel |= c;
-                    send |= s;
+                    ui.add_space(SP_2);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let (rect, resp) =
+                            ui.allocate_exact_size(Vec2::splat(48.0), egui::Sense::click());
+                        let resp = resp
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(crate::i18n::t("poll.send"));
+                        let fill = if valid { rgb(t.accent) } else { rgb(t.bg_panel_alt) };
+                        ui.painter().circle_filled(rect.center(), 24.0, fill);
+                        crate::icons::draw(
+                            ui.painter(),
+                            crate::icons::Icon::Send,
+                            rect.center(),
+                            22.0,
+                            if valid {
+                                egui::Color32::WHITE
+                            } else {
+                                rgb(t.text_faint)
+                            },
+                            fill,
+                        );
+                        if valid && resp.clicked() {
+                            send = true;
+                        }
+                    });
                 });
             });
         crate::anim::popup_transform(
@@ -345,15 +386,68 @@ impl App {
     }
 }
 
-/// The poll builder's form fields: the question, the numbered
-/// option rows, the add-option button and the multiple-answer
-/// toggle. The native builder has no quiz mode. Split out of
-/// the builder popup so the popup itself stays a thin shell.
+/// The native option cap: a poll carries at most twelve
+/// options, and the builder's counter states it.
+pub(crate) const POLL_MAX_OPTIONS: usize = 12;
+
+/// Whether a draft can send: a question and at least two
+/// non-blank options, the same rule `send_poll_draft`
+/// enforces. The send disc reads it for its enabled fill.
+fn poll_draft_valid(question: &str, options: &[String]) -> bool {
+    !question.trim().is_empty()
+        && options.iter().filter(|o| !o.trim().is_empty()).count() >= 2
+}
+
+/// The native auto-grow rule for the option rows: the list
+/// always ends in one blank row to type into (until the cap),
+/// never carries a run of blank rows at the end, and never
+/// drops below the two starting rows. Blank rows in the
+/// middle stay: they are the user's to fill or drag past,
+/// and the send drops them.
+fn normalize_poll_options(options: &mut Vec<String>) {
+    while options.len() > 2
+        && options.last().is_some_and(|o| o.trim().is_empty())
+        && options[options.len() - 2].trim().is_empty()
+    {
+        options.pop();
+    }
+    if options.len() < POLL_MAX_OPTIONS
+        && options.last().is_some_and(|o| !o.trim().is_empty())
+    {
+        options.push(String::new());
+    }
+    while options.len() < 2 {
+        options.push(String::new());
+    }
+}
+
+/// Moves the option at `from` to `to`, clamped into the
+/// list: the drag handle's reorder, kept pure so the row
+/// arithmetic is testable without a pointer.
+fn move_poll_option(options: &mut Vec<String>, from: usize, to: usize) {
+    if from >= options.len() {
+        return;
+    }
+    let to = to.min(options.len() - 1);
+    if from == to {
+        return;
+    }
+    let item = options.remove(from);
+    options.insert(to, item);
+}
+
+/// The poll builder's form fields: the question, the
+/// auto-growing option rows with drag handles, the option
+/// counter and the multiple-answer switch. The native
+/// builder has no quiz mode, no add button and no numbered
+/// rows. Split out of the builder popup so the popup itself
+/// stays a thin shell.
 fn poll_builder_fields(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     draft: &mut crate::state::PollDraft,
 ) {
+    normalize_poll_options(&mut draft.options);
     let field_w = ui.available_width().max(120.0);
     crate::widgets::text_field(
         ui,
@@ -364,39 +458,144 @@ fn poll_builder_fields(
     )
     .on_hover_text(crate::i18n::t("poll.question"));
     // The options list scrolls between the pinned question
-    // field above and the pinned toggles and action row
-    // below: at 12 options the unscrolled content totals
-    // about 620 px centred on the 480 minimum height, which
-    // pushed the action row below the bottom edge. The cap
-    // follows the same derivation: the screen height minus
-    // the dialog chrome (about 350 px at the minimum).
+    // field above and the pinned switch and send disc below:
+    // at 12 options the unscrolled content totals about
+    // 620 px centred on the 480 minimum height, which pushed
+    // the actions below the bottom edge. The cap follows the
+    // same derivation: the screen height minus the dialog
+    // chrome (about 350 px at the minimum).
     let options_max = (ui.ctx().content_rect().height() - 272.0).max(120.0);
+    let mut drag_move: Option<(usize, usize)> = None;
     egui::ScrollArea::vertical().max_height(options_max).show(ui, |ui| {
-        for (i, opt) in draft.options.iter_mut().enumerate() {
+        for i in 0..draft.options.len() {
             ui.horizontal(|ui| {
-                ui.label(format!("{}.", i + 1));
+                // The drag handle: six dots, the native grip.
+                // Dragging it vertically reorders the row by
+                // whole row heights (field plus row spacing).
+                let (grip, grip_resp) =
+                    ui.allocate_exact_size(Vec2::new(20.0, 36.0), egui::Sense::drag());
+                let grip_resp = grip_resp.on_hover_cursor(egui::CursorIcon::Grab);
+                for row in 0..3 {
+                    for col in 0..2 {
+                        ui.painter().circle_filled(
+                            grip.center()
+                                + Vec2::new(
+                                    (col as f32 - 0.5) * 7.0,
+                                    (row as f32 - 1.0) * 7.0,
+                                ),
+                            1.8,
+                            rgb(t.text_faint),
+                        );
+                    }
+                }
+                let drag_key = egui::Id::unique("poll_option_drag");
+                if grip_resp.drag_started() {
+                    ui.data_mut(|d| {
+                        d.insert_temp(drag_key, i);
+                        d.insert_temp(drag_key.with("dy"), 0.0_f32);
+                    });
+                }
+                if grip_resp.dragged() {
+                    let from: usize = ui.data(|d| d.get_temp(drag_key)).unwrap_or(i);
+                    let dy: f32 = ui.data(|d| d.get_temp(drag_key.with("dy"))).unwrap_or(0.0)
+                        + grip_resp.drag_delta().y;
+                    ui.data_mut(|d| d.insert_temp(drag_key.with("dy"), dy));
+                    let steps = (dy / 44.0).round() as isize;
+                    if steps != 0 {
+                        let to = (from as isize + steps)
+                            .clamp(0, draft.options.len().saturating_sub(1) as isize)
+                            as usize;
+                        if to != from {
+                            drag_move = Some((from, to));
+                            ui.data_mut(|d| {
+                                d.insert_temp(drag_key, to);
+                                d.insert_temp(drag_key.with("dy"), 0.0_f32);
+                            });
+                        }
+                    }
+                }
+                let opt = &mut draft.options[i];
                 crate::widgets::text_field(
                     ui,
                     t,
                     opt,
                     &crate::i18n::t("poll.option"),
-                    (field_w - 24.0).max(80.0),
+                    (field_w - 28.0).max(80.0),
                 );
             });
         }
     });
-    if draft.options.len() < 12
-        && crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("poll.add_option"),
-            crate::widgets::Btn::Secondary,
-        )
-        .clicked()
-    {
-        draft.options.push(String::new());
+    if let Some((from, to)) = drag_move {
+        move_poll_option(&mut draft.options, from, to);
     }
-    ui.checkbox(&mut draft.multiple, crate::i18n::t("poll.allow_multiple"));
+    // The counter states the filled options against the cap,
+    // the way the native builder counts them.
+    let filled = draft.options.iter().filter(|o| !o.trim().is_empty()).count();
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.label(
+            egui::RichText::new(format!("{filled}/{POLL_MAX_OPTIONS}"))
+                .size(12.0)
+                .color(rgb(t.text_faint)),
+        );
+    });
+    ui.horizontal(|ui| {
+        ui.label(crate::i18n::t("poll.allow_multiple"));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            crate::widgets::switch(ui, &mut draft.multiple, t);
+        });
+    });
+}
+
+#[cfg(test)]
+mod poll_builder_tests {
+    use super::{move_poll_option, normalize_poll_options, poll_draft_valid};
+
+    fn opts(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// Auto-grow: typing in the last row opens one blank row
+    /// under it, a run of trailing blanks collapses to one,
+    /// the two starting rows never drop, and the cap holds.
+    #[test]
+    fn poll_options_auto_grow_and_prune() {
+        let mut o = opts(&["", ""]);
+        normalize_poll_options(&mut o);
+        assert_eq!(o, opts(&["", ""]));
+        let mut o = opts(&["A", ""]);
+        normalize_poll_options(&mut o);
+        assert_eq!(o, opts(&["A", ""]));
+        let mut o = opts(&["A", "B"]);
+        normalize_poll_options(&mut o);
+        assert_eq!(o, opts(&["A", "B", ""]));
+        let mut o = opts(&["A", "", "", ""]);
+        normalize_poll_options(&mut o);
+        assert_eq!(o, opts(&["A", ""]));
+        let mut full: Vec<String> = (0..12).map(|n| format!("o{n}")).collect();
+        normalize_poll_options(&mut full);
+        assert_eq!(full.len(), 12);
+    }
+
+    /// Drag reorder moves one row and clamps at both ends.
+    #[test]
+    fn poll_option_drag_reorders() {
+        let mut o = opts(&["A", "B", "C"]);
+        move_poll_option(&mut o, 0, 2);
+        assert_eq!(o, opts(&["B", "C", "A"]));
+        move_poll_option(&mut o, 2, 99);
+        assert_eq!(o, opts(&["B", "C", "A"]));
+        move_poll_option(&mut o, 9, 0);
+        assert_eq!(o, opts(&["B", "C", "A"]));
+    }
+
+    /// The send disc enables exactly when the send rule
+    /// passes: a question and two filled options.
+    #[test]
+    fn poll_draft_validity_matches_the_send_rule() {
+        assert!(!poll_draft_valid("", &opts(&["A", "B"])));
+        assert!(!poll_draft_valid("Q?", &opts(&["A", ""])));
+        assert!(poll_draft_valid("Q?", &opts(&["A", "B", ""])));
+    }
 }
 
 /// A fresh poll draft for the composer builder: an empty

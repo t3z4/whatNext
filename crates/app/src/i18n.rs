@@ -591,11 +591,10 @@ mod tests {
             "poll.question",
             "poll.send",
             "poll.option",
-            "poll.add_option",
             "poll.allow_multiple",
             "poll.error_needs_question_and_options",
             "poll.channel_loading",
-            "common.cancel",
+            "common.close",
         ];
         for key in POLL_BUILDER_KEYS {
             let en = en_map().get(*key).unwrap_or_else(|| panic!("{key} missing from en"));
