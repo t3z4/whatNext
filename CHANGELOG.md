@@ -10,7 +10,8 @@ versioning.
 
 - Bug center in the sidebar: error notices and the pending crash
   report are collected in one list, with copy and GitHub report
-  actions, instead of vanishing with their banner
+  actions, instead of vanishing with their banner; dismissing or
+  reporting the crash in the center or on its banner clears both
 
 ## [0.6.0] - 2026-12-08
 

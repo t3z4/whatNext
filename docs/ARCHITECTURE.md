@@ -195,7 +195,11 @@ not cover the WhatsApp connection.
   phone numbers; home paths are reduced to `~`.
 - On the next start, an unseen report produces the "crashed
   last time" banner with [Report on GitHub] [View details]
-  [Dismiss]. The issue flow uses one repo constant
+  [Dismiss], and the same report is listed in the bug center
+  (below). The two are one item with two faces: dismissing or
+  reporting it on either surface clears both and records the
+  dismissal, so neither face outlives the other. The issue
+  flow uses one repo constant
   (`core::crash::GITHUB_REPO` = `t3z4/whatNext`, the official
   public repo) and the `open` crate with a clipboard fallback.
 - The workspace keeps `panic = "unwind"` (never `abort`) so
@@ -255,8 +259,13 @@ both classified from the message text, and offers Copy details and
 Report on GitHub through the shared auditable report
 (`core::error_report`), which opens a prefilled issue URL and sends
 nothing by itself. The pending crash report from a previous run is
-listed there too, read once off disk; dismissing it records the
-dismissal so it does not return.
+listed there too, read once off disk, alongside the crash banner
+that surfaces the same report on start. Dismissing or reporting
+the crash in the center clears the banner, and dismissing or
+reporting it on the banner removes the center entry; either way
+the dismissal is recorded on disk so it does not return.
+Clearing the whole list is not a crash dismissal: the banner
+stays up and the crash entry returns next start.
 
 ## Local persistence
 

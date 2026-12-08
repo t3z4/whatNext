@@ -493,10 +493,18 @@ impl App {
         banner.response.rect.height()
     }
 
+    /// Dismisses the crash on both its faces: the banner
+    /// state here and the bug center's entry for the same
+    /// report, with the dismissal recorded on disk. Every
+    /// banner-side exit (Dismiss, Report, the details
+    /// modal's Report) funnels through here, and the
+    /// center's dismiss/report clears the banner in return,
+    /// so neither face can outlive the other.
     fn dismiss_crash(&mut self) {
         if let Some(report) = &self.shell.crash_report {
             let dir = backend::data_dir().join("crashes");
             let _ = core::crash::mark_seen(&dir, report.timestamp_unix);
+            self.shell.bug_log.dismiss_crash_entry(report.timestamp_unix);
         }
         self.shell.crash_report = None;
         self.shell.crash_details_open = false;
@@ -794,6 +802,36 @@ mod tests {
         app.shell.notice = Some(busy);
         draw_banners_frame(&mut app, &ctx);
         assert_eq!(app.notice_str(), Some("Sending..."));
+    }
+
+    /// Dismissing the crash banner also removes the bug
+    /// center's entry for the same report: one item, two
+    /// faces, neither outlives the other.
+    #[test]
+    fn dismissing_the_crash_banner_clears_the_center_entry() {
+        let ctx = egui::Context::default();
+        let mut app = demo_app(&ctx);
+        let report = core::crash::CrashReport {
+            app_version: "0.6.0".to_owned(),
+            os: "linux".to_owned(),
+            arch: "x86_64".to_owned(),
+            timestamp_unix: 42,
+            panic_message: "boom".to_owned(),
+            location: None,
+            backtrace: String::new(),
+        };
+        app.shell.crash_report = Some(report.clone());
+        app.shell.bug_log.entries.push(crate::bug_center::BugEntry {
+            message: report.summary(),
+            at_unix: report.timestamp_unix,
+            area: crate::bug_center::BugArea::App,
+            cause: crate::bug_center::LikelyCause::Unknown,
+            kind: crate::bug_center::BugKind::Crash,
+            crash: Some(report),
+        });
+        app.dismiss_crash();
+        assert!(app.shell.crash_report.is_none());
+        assert!(app.shell.bug_log.entries.is_empty(), "the center entry went with the banner");
     }
 
     /// When the opener succeeds, nothing is copied and no
