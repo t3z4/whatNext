@@ -5,6 +5,7 @@
 use super::*;
 
 use receipt_split::split_receipt_ids;
+use batch_steps::*;
 
 /// One archived message row for the reported-messages list:
 /// protocol id, sender address, sender display name, own flag, body.
@@ -171,6 +172,7 @@ fn orphaned_forms(
     orphans
 }
 
+mod batch_steps;
 mod calls;
 mod chat_merge;
 mod groups;
@@ -511,926 +513,69 @@ impl crate::state::App {
     /// effect lands in the old order, just spread over more
     /// frames. At least one work unit always runs per call, so a
     /// single expensive unit can never starve the flush.
-    pub(super) fn finish_event_batch(&mut self) {
+pub(super) fn finish_event_batch(&mut self) {
         if !self.session.event_batch.active && !self.session.event_batch.flush_pending {
             return;
         }
-        let started = std::time::Instant::now();
-        let mut units = 0usize;
-        // The budget gate between work units: the first unit of
-        // a call always runs (the starvation rule above), later
-        // units run only while the frame budget lasts.
-        macro_rules! budget_spent {
-            () => {
-                units > 0 && started.elapsed() >= EVENT_FRAME_BUDGET
-            };
-        }
-        // Stops this call mid-flush: the batch keeps its cursor
-        // and its remaining queues, marked pending so the next
-        // drain resumes it before any newer event.
-        macro_rules! defer_flush {
-            () => {{
-                self.session.event_batch.flush_pending = true;
-                return;
-            }};
-        }
-        loop {
-            match self.session.event_batch.flush_step {
-                FlushStep::SortMessages => {
-                    while let Some(chat_id) =
-                        self.session.event_batch.unsorted_chats.iter().next().copied()
-                    {
-                        if budget_spent!() {
-                            defer_flush!();
-                        }
-                        self.session.event_batch.unsorted_chats.remove(&chat_id);
-                        // The trim records the drained rows'
-                        // flag words into the batch's snapshot:
-                        // their archive writes are still queued
-                        // for this flush's write step, which
-                        // resolves a drained row's flags from the
-                        // snapshot, not from the flag map the
-                        // trim empties. The map is
-                        // taken out for the length of the session
-                        // borrow and put back after.
-                        let mut trimmed_flags =
-                            std::mem::take(&mut self.session.event_batch.trimmed_flags);
-                        if let Some(session) = &mut self.session.live {
-                            if let Some(entry) = session.messages.get_mut(&chat_id) {
-                                entry.sort_by_key(|(ts, _)| *ts);
-                            }
-                            // The vec is sorted and final for this
-                            // batch: (re)build its position index
-                            // so the next upserts find their rows
-                            // in O(1).
-                            session.rebuild_msg_index(chat_id);
-                            // The batch may have grown the vec
-                            // past the retention window:
-                            // trim here, after this step's store
-                            // writes are already queued from the
-                            // untrimmed rows, so the archive keeps
-                            // every message the mirror drops.
-                            session.trim_chat_window(chat_id, Some(&mut trimmed_flags));
-                        }
-                        self.session.event_batch.trimmed_flags = trimmed_flags;
-                        units += 1;
-                    }
-                    self.session.event_batch.flush_step = FlushStep::ChatUpserts;
+    let started = std::time::Instant::now();
+    let mut units = 0usize;
+    loop {
+        match self.session.event_batch.flush_step {
+            FlushStep::SortMessages => {
+                if flush_sort_messages(self, &mut units, started) {
+                    return;
                 }
-                FlushStep::ChatUpserts => {
-                    if !self.session.event_batch.chat_upserts.is_empty() {
-                        if budget_spent!() {
-                            defer_flush!();
-                        }
-                        let queued = std::mem::take(&mut self.session.event_batch.chat_upserts);
-                        if let Some(session) = &mut self.session.live {
-                            if session.store.is_some() {
-                                // Chat rows first, before the batch's
-                                // message upserts, preserving the
-                                // order the old immediate writes
-                                // produced. Repeated upserts of one
-                                // chat collapse to the last queued
-                                // row.
-                                let mut latest: HashMap<String, LiveChat> = HashMap::new();
-                                let mut order: Vec<String> = Vec::new();
-                                for chat in queued {
-                                    if !latest.contains_key(&chat.jid) {
-                                        order.push(chat.jid.clone());
-                                    }
-                                    latest.insert(chat.jid.clone(), chat);
-                                }
-                                let mut rows: Vec<LiveChat> = order
-                                    .into_iter()
-                                    .filter_map(|jid| latest.remove(&jid))
-                                    .collect();
-                                // A chat deleted later in this
-                                // batch is already gone from the
-                                // session's JID map, and its
-                                // archive row went with the
-                                // delete's own immediate write:
-                                // its queued row must not
-                                // re-insert it here.
-                                rows.retain(|row| session.jids.contains_key(&jid_id(&row.jid)));
-                                // A rename that landed later in this
-                                // batch (a heal, a confirmed group
-                                // subject) wrote the store directly
-                                // and updated the mirror, but the
-                                // queued copy still carries the
-                                // older title: resolve titles from
-                                // the mirror at flush time, exactly
-                                // as the message flags below are
-                                // resolved, so the archive row ends
-                                // where event order says it should.
-                                // The preview fields resolve the
-                                // same way: the collapse above keeps
-                                // the last queued row, which may be
-                                // a stale upsert whose preview the
-                                // mirror rejected, and stamping the
-                                // row with the chat's current
-                                // activity stamp lets the archive
-                                // adopt the preview the mirror
-                                // actually shows instead of the
-                                // stale one, or none at all when
-                                // the stale row's own stamp falls
-                                // under the archive's stamp gate
-                                // and the fresh row was collapsed
-                                // away.
-                                // The mirror lookup goes through the
-                                // session's chat position map
-                                // instead of a scan per row.
-                                // It runs before the store borrow
-                                // below: the lookup repairs the map
-                                // and needs the session mutably.
-                                for row in &mut rows {
-                                    let chat_id = jid_id(&row.jid);
-                                    if let Some(pos) =
-                                        session.chat_position(&self.chatlist.chats, chat_id)
-                                    {
-                                        row.title = self.chatlist.chats[pos].title.clone();
-                                        row.preview = self.chatlist.chats[pos].preview.clone();
-                                        row.preview_sender =
-                                            self.chatlist.chats[pos].preview_sender.clone();
-                                        // The flag fields resolve
-                                        // from the mirror too: a
-                                        // chat action taken while
-                                        // this flush was deferred
-                                        // writes the mirror and the
-                                        // archive directly, and the
-                                        // queued snapshot would
-                                        // revert it here.
-                                        row.archived = self.chatlist.chats[pos].archived;
-                                        row.locked = self.chatlist.chats[pos].locked;
-                                        row.pinned = self.chatlist.chats[pos].pinned;
-                                        row.ephemeral_secs =
-                                            self.chatlist.chats[pos].ephemeral_secs;
-                                        row.muted = self.chatlist.chats[pos].muted;
-                                        row.mute_until =
-                                            i64::try_from(self.chatlist.chats[pos].mute_until)
-                                                .unwrap_or(0);
-                                        // The unread count resolves
-                                        // the same way: a read-state
-                                        // change in the window wrote
-                                        // the mirror and the archive
-                                        // directly, and the store's
-                                        // stamp guard passes on the
-                                        // re-stamped row below, so
-                                        // the snapshot's frozen count
-                                        // would revert it.
-                                        row.unread = self.chatlist.chats[pos].unread;
-                                    }
-                                    if let Some(stamp) = session.times.get(&chat_id) {
-                                        row.timestamp = *stamp;
-                                    }
-                                }
-                                if let Some(store) = &session.store {
-                                    intake::upsert_chats_logged(store, &rows);
-                                }
-                            }
-                        }
-                        units += 1;
-                    }
-                    self.session.event_batch.flush_step = FlushStep::Favorites;
+            }
+            FlushStep::ChatUpserts => {
+                if flush_chat_upserts(self, &mut units, started) {
+                    return;
                 }
-                FlushStep::Favorites => {
-                    // After the chat upserts above: the favorite
-                    // writer UPDATEs the chat row, so its row must
-                    // exist first (a first link can deliver the
-                    // roster and the favorites in one batch). One
-                    // store call per row, so the budget is checked
-                    // per row and the rest stays queued.
-                    let writes = std::mem::take(&mut self.session.event_batch.favorite_writes);
-                    let mut rest = writes.into_iter();
-                    let mut stopped = false;
-                    while !rest.as_slice().is_empty() {
-                        if budget_spent!() {
-                            stopped = true;
-                            break;
-                        }
-                        let (jid, favorite) = rest.next().expect("the queue was checked");
-                        // A toggle taken while this flush was
-                        // deferred already wrote the mirror and
-                        // the archive directly: the queued value
-                        // is a snapshot, so the write resolves
-                        // from the mirror like the ChatUpserts
-                        // step above.
-                        let favorite = self
-                            .chatlist
-                            .chats
-                            .iter()
-                            .find(|c| self.live_jid(c.id).as_deref() == Some(jid.as_str()))
-                            .map_or(favorite, |c| c.favorite);
-                        let mut write_error = None;
-                        if let Some(session) = &self.session.live {
-                            if let Some(store) = &session.store {
-                                if let Err(error) = store.set_chat_favorite(&jid, favorite) {
-                                    write_error = Some(error);
-                                }
-                            }
-                        }
-                        if let Some(error) = write_error {
-                            self.surface_archive_write_failure(&error);
-                        }
-                        units += 1;
-                    }
-                    self.session.event_batch.favorite_writes = rest.collect();
-                    if stopped {
-                        defer_flush!();
-                    }
-                    self.session.event_batch.flush_step = FlushStep::StoreWrites;
+            }
+            FlushStep::Favorites => {
+                if flush_favorites(self, &mut units, started) {
+                    return;
                 }
-                FlushStep::StoreWrites => {
-                    if !self.session.event_batch.store_writes.is_empty() {
-                        if budget_spent!() {
-                            defer_flush!();
-                        }
-                        let queued = std::mem::take(&mut self.session.event_batch.store_writes);
-                        if let Some(session) = &mut self.session.live {
-                            if let Some(store) = &session.store {
-                                // Repeated upserts of one message
-                                // inside the batch collapse to the
-                                // newest copy. Flags are read from
-                                // the flag map as it stands now, so
-                                // a star or revoke applied later in
-                                // the batch is part of the stored
-                                // row, with one exception: a message
-                                // this flush's trim already drained
-                                // has no map entry left, so its word
-                                // comes from the trim's snapshot,
-                                // taken at drain time when the map
-                                // still held every in-batch change
-                                // The word is resolved
-                                // once per message id and shared by
-                                // every queued copy of it: the
-                                // snapshot is consumed by the
-                                // resolution, so a second copy
-                                // resolving on its own would fall
-                                // through to the emptied map and
-                                // store 0 over the first copy's
-                                // word. Delivery advances
-                                // the batch applied after an upsert
-                                // (a receipt in the same burst) live
-                                // in the mirror, not in the upsert
-                                // copy the batch recorded; overlay
-                                // them so the flush cannot write a
-                                // stale tick state over the receipt's
-                                // own store write. The overlay is
-                                // recorded incrementally where each
-                                // advance happens, so the flush no
-                                // longer rescans the whole mirror to
-                                // rebuild it.
-                                let mut latest: HashMap<u64, (LiveMessage, i64)> = HashMap::new();
-                                let mut order: Vec<u64> = Vec::new();
-                                let mut resolved_flags: HashMap<u64, i64> = HashMap::new();
-                                for mut msg in queued {
-                                    let mid = message_id(&msg.chat_jid, &msg.id);
-                                    if !latest.contains_key(&mid) {
-                                        order.push(mid);
-                                    }
-                                    if let Some(d) =
-                                        self.session.event_batch.delivery_overlay.get(&mid)
-                                    {
-                                        msg.delivery =
-                                            backend::DeliveryState::max_opt(msg.delivery, Some(*d));
-                                    }
-                                    let flags = match resolved_flags.get(&mid) {
-                                        Some(word) => *word,
-                                        None => {
-                                            let word = match self
-                                                .session
-                                                .event_batch
-                                                .trimmed_flags
-                                                .remove(&mid)
-                                            {
-                                                Some(word) => {
-                                                    // A keep can land
-                                                    // after the drain
-                                                    // the
-                                                    // snapshot predates
-                                                    // it, so a snapshot
-                                                    // word without the
-                                                    // keep bit takes the
-                                                    // bit from the live
-                                                    // word, as the
-                                                    // fold does.
-                                                    if word & store::FLAG_KEPT == 0 {
-                                                        match session.flags.get(&mid) {
-                                                            Some(live) => {
-                                                                word | (live & store::FLAG_KEPT)
-                                                            }
-                                                            None => word,
-                                                        }
-                                                    } else {
-                                                        word
-                                                    }
-                                                }
-                                                None => {
-                                                    session.flags.get(&mid).copied().unwrap_or(0)
-                                                }
-                                            };
-                                            resolved_flags.insert(mid, word);
-                                            word
-                                        }
-                                    };
-                                    latest.insert(mid, (msg, flags));
-                                }
-                                let rows: Vec<(LiveMessage, i64)> = order
-                                    .into_iter()
-                                    .filter_map(|mid| latest.remove(&mid))
-                                    .collect();
-                                let mut recheck_jids: Vec<&str> = Vec::new();
-                                for (msg, _) in &rows {
-                                    if !recheck_jids.contains(&msg.chat_jid.as_str()) {
-                                        recheck_jids.push(msg.chat_jid.as_str());
-                                    }
-                                }
-                                if let Err(error) = store.upsert_messages(&rows) {
-                                    self.surface_archive_write_failure(&error);
-                                }
-                                // One preview recheck per chat
-                                // lands with the deferred writes
-                                // below: an upsert that is older
-                                // than a newer archive-only row
-                                // takes the preview at apply time,
-                                // and only the archive, read after
-                                // these writes land, can give it
-                                // back.
-                                for jid in recheck_jids {
-                                    self.session.event_batch.deferred_writes.push(
-                                        DeferredStoreWrite::PreviewRecheck {
-                                            chat_jid: jid.to_owned(),
-                                        },
-                                    );
-                                }
-                            }
-                        }
-                        units += 1;
-                    }
-                    self.session.event_batch.flush_step = FlushStep::DeliveryWrites;
+            }
+            FlushStep::StoreWrites => {
+                if flush_store_writes(self, &mut units, started) {
+                    return;
                 }
-                FlushStep::DeliveryWrites => {
-                    if !self.session.event_batch.delivery_writes.is_empty() {
-                        if budget_spent!() {
-                            defer_flush!();
-                        }
-                        let queued = std::mem::take(&mut self.session.event_batch.delivery_writes);
-                        if let Some(session) = &self.session.live {
-                            if let Some(store) = &session.store {
-                                // After the upserts, so a receipt for
-                                // a message this same batch filed
-                                // lands on the row the flush just
-                                // wrote. Repeated advances of one
-                                // message collapse to the strongest
-                                // state (the store write is monotonic
-                                // anyway; collapsing just skips the
-                                // dead reads).
-                                let mut latest: HashMap<(String, String), backend::DeliveryState> =
-                                    HashMap::new();
-                                let mut order: Vec<(String, String)> = Vec::new();
-                                for (chat_jid, pid, state) in queued {
-                                    let key = (chat_jid, pid);
-                                    if !latest.contains_key(&key) {
-                                        order.push(key.clone());
-                                    }
-                                    let entry = latest.entry(key).or_insert(state);
-                                    *entry =
-                                        backend::DeliveryState::max_opt(Some(*entry), Some(state))
-                                            .unwrap_or(state);
-                                }
-                                let rows: Vec<(String, String, backend::DeliveryState)> = order
-                                    .into_iter()
-                                    .filter_map(|key| {
-                                        latest.remove(&key).map(|state| (key.0, key.1, state))
-                                    })
-                                    .collect();
-                                if let Err(error) = store.set_message_deliveries(&rows) {
-                                    self.surface_archive_write_failure(&error);
-                                }
-                            }
-                        }
-                        units += 1;
-                    }
-                    self.session.event_batch.flush_step = FlushStep::PollTallies;
+            }
+            FlushStep::DeliveryWrites => {
+                if flush_delivery_writes(self, &mut units, started) {
+                    return;
                 }
-                FlushStep::PollTallies => {
-                    // After the upserts, per the batch contract: a
-                    // tally for a poll created in this same batch
-                    // lands on the row the flush just wrote. One
-                    // store call per tally, budgeted per tally.
-                    let writes = std::mem::take(&mut self.session.event_batch.poll_tally_writes);
-                    let mut rest = writes.into_iter();
-                    let mut stopped = false;
-                    while !rest.as_slice().is_empty() {
-                        if budget_spent!() {
-                            stopped = true;
-                            break;
-                        }
-                        let tally = rest.next().expect("the queue was checked");
-                        let mut write_error = None;
-                        if let Some(session) = &self.session.live {
-                            if let Some(store) = &session.store {
-                                if let Err(error) = store.set_poll_tally(
-                                    &tally.chat_jid,
-                                    &tally.message_id,
-                                    &tally.counts,
-                                    &tally.my_votes,
-                                    &tally.ballots,
-                                ) {
-                                    write_error = Some(error);
-                                }
-                            }
-                        }
-                        if let Some(error) = write_error {
-                            self.surface_archive_write_failure(&error);
-                        }
-                        units += 1;
-                    }
-                    self.session.event_batch.poll_tally_writes = rest.collect();
-                    if stopped {
-                        defer_flush!();
-                    }
-                    self.session.event_batch.flush_step = FlushStep::EventTallies;
+            }
+            FlushStep::PollTallies => {
+                if flush_poll_tallies(self, &mut units, started) {
+                    return;
                 }
-                FlushStep::EventTallies => {
-                    // Same contract as the poll tallies above:
-                    // after the upserts, last snapshot wins.
-                    let writes = std::mem::take(&mut self.session.event_batch.event_tally_writes);
-                    let mut rest = writes.into_iter();
-                    let mut stopped = false;
-                    while !rest.as_slice().is_empty() {
-                        if budget_spent!() {
-                            stopped = true;
-                            break;
-                        }
-                        let tally = rest.next().expect("the queue was checked");
-                        let mut write_error = None;
-                        if let Some(session) = &self.session.live {
-                            if let Some(store) = &session.store {
-                                if let Err(error) = store.set_event_tally(
-                                    &tally.chat_jid,
-                                    &tally.message_id,
-                                    tally.going,
-                                    tally.maybe,
-                                    tally.not_going,
-                                    tally.my_rsvp,
-                                    &tally.ballots,
-                                ) {
-                                    write_error = Some(error);
-                                }
-                            }
-                        }
-                        if let Some(error) = write_error {
-                            self.surface_archive_write_failure(&error);
-                        }
-                        units += 1;
-                    }
-                    self.session.event_batch.event_tally_writes = rest.collect();
-                    if stopped {
-                        defer_flush!();
-                    }
-                    self.session.event_batch.flush_step = FlushStep::ChatRows;
+            }
+            FlushStep::EventTallies => {
+                if flush_event_tallies(self, &mut units, started) {
+                    return;
                 }
-                FlushStep::ChatRows => {
-                    if !self.session.event_batch.chat_rows_dirty.is_empty() {
-                        if budget_spent!() {
-                            defer_flush!();
-                        }
-                        let dirty = std::mem::take(&mut self.session.event_batch.chat_rows_dirty);
-                        if let Some(session) = &mut self.session.live {
-                            if session.store.is_some() {
-                                // Written from the mirror as it
-                                // stands now, so the stored count is
-                                // the badge the list shows after the
-                                // whole batch, whatever order the
-                                // increments and read changes arrived
-                                // in. A chat the batch went on to
-                                // delete is no longer in the list and
-                                // is skipped: its rows are already
-                                // gone. One transaction for the whole
-                                // set. The mirror lookup
-                                // goes through the session's chat
-                                // position map instead of a scan per
-                                // row; it runs before the
-                                // store borrow below because the
-                                // lookup repairs the map and needs
-                                // the session mutably.
-                                let mut rows: Vec<LiveChat> = Vec::new();
-                                for chat_id in &dirty {
-                                    let Some(pos) =
-                                        session.chat_position(&self.chatlist.chats, *chat_id)
-                                    else {
-                                        continue;
-                                    };
-                                    let Some(jid) = session.jids.get(chat_id) else {
-                                        continue;
-                                    };
-                                    let ts = session.times.get(chat_id).copied().unwrap_or(0);
-                                    // The batch flush is a
-                                    // write-through like any other:
-                                    // the row carries the
-                                    // community parentage the
-                                    // session knows
-                                    // resolved here
-                                    // because the flush holds the
-                                    // session mutably.
-                                    let mut row = chat_to_live(&self.chatlist.chats[pos], jid, ts);
-                                    if let Some(parent_id) =
-                                        self.session.chat_parents.get(chat_id).copied()
-                                    {
-                                        row.is_parent = parent_id == *chat_id;
-                                        row.parent_jid = session.jids.get(&parent_id).cloned();
-                                    }
-                                    rows.push(row);
-                                }
-                                if !rows.is_empty() {
-                                    if let Some(store) = &session.store {
-                                        intake::upsert_chats_logged(store, &rows);
-                                    }
-                                }
-                            }
-                        }
-                        units += 1;
-                    }
-                    self.session.event_batch.flush_step = FlushStep::DeferredWrites;
+            }
+            FlushStep::ChatRows => {
+                if flush_chat_rows(self, &mut units, started) {
+                    return;
                 }
-                FlushStep::DeferredWrites => {
-                    // Last, after every upsert above: these UPDATE
-                    // rows the batch may have only just created, in
-                    // the order their events arrived. One store
-                    // call per write, budgeted per write.
-                    //
-                    // The sender renames among them land as ONE
-                    // batched call first: the old flush
-                    // paid one store transaction per naming, and a
-                    // sync burst resolves hundreds. A rename touches
-                    // only sender labels and chat preview senders,
-                    // never the fields the other deferred writes
-                    // own, so collecting the renames ahead of the
-                    // rest (which keep their event order) changes
-                    // no outcome; repeated renames of one sender
-                    // keep their order inside the batch call.
-                    if self
-                        .session
-                        .event_batch
-                        .deferred_writes
-                        .iter()
-                        .any(|w| matches!(w, DeferredStoreWrite::RenameSender { .. }))
-                    {
-                        if budget_spent!() {
-                            defer_flush!();
-                        }
-                        let mut renames: Vec<(String, String)> = Vec::new();
-                        let mut others: Vec<DeferredStoreWrite> = Vec::new();
-                        for write in std::mem::take(&mut self.session.event_batch.deferred_writes) {
-                            match write {
-                                DeferredStoreWrite::RenameSender { sender_jid, name } => {
-                                    renames.push((sender_jid, name));
-                                }
-                                other => others.push(other),
-                            }
-                        }
-                        self.session.event_batch.deferred_writes = others;
-                        if let Some(session) = &self.session.live {
-                            if let Some(store) = &session.store {
-                                if let Err(error) = store.rename_senders(&renames) {
-                                    self.surface_archive_write_failure(&error);
-                                }
-                            }
-                        }
-                        units += 1;
-                    }
-                    let writes = std::mem::take(&mut self.session.event_batch.deferred_writes);
-                    let mut rest = writes.into_iter();
-                    let mut stopped = false;
-                    // Chats whose edited fields or bodies
-                    // this pass lands for a message the mirror
-                    // holds no current copy of, plus the chats
-                    // the StoreWrites step marked for a
-                    // recheck, deduplicated: their chat-row
-                    // previews are recomputed below, once the
-                    // writes they depend on are in the archive
-                    let mut preview_recompute_chats: Vec<u64> = Vec::new();
-                    while !rest.as_slice().is_empty() {
-                        if budget_spent!() {
-                            stopped = true;
-                            break;
-                        }
-                        let write = rest.next().expect("the queue was checked");
-                        let mut write_error = None;
-                        if let Some(session) = &self.session.live {
-                            if let Some(store) = &session.store {
-                                match write {
-                                    DeferredStoreWrite::RenameSender { sender_jid, name } => {
-                                        // The renames were collected
-                                        // into the batch call above, so
-                                        // this arm only covers a rename
-                                        // queued after that collection
-                                        // (a refill while the flush sat
-                                        // pending). Re-queue it: the
-                                        // flush's end-of-pass check
-                                        // runs this step again and its
-                                        // batch call applies it.
-                                        self.session.event_batch.deferred_writes.push(
-                                            DeferredStoreWrite::RenameSender { sender_jid, name },
-                                        );
-                                    }
-                                    DeferredStoreWrite::SetEventFields {
-                                        chat_jid,
-                                        message_id,
-                                        name,
-                                        description,
-                                        start_time,
-                                        end_time,
-                                        location,
-                                        join_link,
-                                        scheduled_call,
-                                        extra_guests,
-                                        canceled,
-                                        body,
-                                    } => {
-                                        if let Err(error) = store.set_event_fields(
-                                            &chat_jid,
-                                            &message_id,
-                                            &name,
-                                            &description,
-                                            start_time,
-                                            end_time,
-                                            &location,
-                                            &join_link,
-                                            scheduled_call,
-                                            extra_guests,
-                                            canceled,
-                                            &body,
-                                        ) {
-                                            write_error = Some(error);
-                                        }
-                                        let edited_chat = jid_id(&chat_jid);
-                                        let edited_mid =
-                                            crate::live::message_id(&chat_jid, &message_id);
-                                        // The gate judges the
-                                        // mirror row's content,
-                                        // not just its presence:
-                                        // a same-batch pre-edit
-                                        // upsert of the edited
-                                        // message puts the mid in
-                                        // the mirror without the
-                                        // edit, and presence
-                                        // alone would cancel the
-                                        // recompute the preview
-                                        // is owed.
-                                        let mirror_stale = session
-                                            .messages
-                                            .get(&edited_chat)
-                                            .and_then(|msgs| {
-                                                msgs.iter().find(|(_, m)| m.id == edited_mid)
-                                            })
-                                            .is_none_or(|(_, m)| {
-                                                m.body != body
-                                                    || !matches!(
-                                                        &m.kind,
-                                                        core::model::MessageKind::Event {
-                                                            name: n,
-                                                            description: d,
-                                                            start_time: s,
-                                                            end_time: e,
-                                                            location: l,
-                                                            join_link: j,
-                                                            scheduled_call: sc,
-                                                            extra_guests: eg,
-                                                            canceled: c,
-                                                            ..
-                                                        } if *n == name
-                                                            && *d == description
-                                                            && *s == start_time
-                                                            && *e == end_time
-                                                            && *l == location
-                                                            && *j == join_link
-                                                            && *sc == scheduled_call
-                                                            && *eg == extra_guests
-                                                            && *c == canceled
-                                                    )
-                                            });
-                                        if mirror_stale
-                                            && !preview_recompute_chats.contains(&edited_chat)
-                                        {
-                                            preview_recompute_chats.push(edited_chat);
-                                        }
-                                    }
-                                    DeferredStoreWrite::SetMessageBody {
-                                        chat_jid,
-                                        message_id,
-                                        body,
-                                    } => {
-                                        if let Err(error) =
-                                            store.set_message_body(&chat_jid, &message_id, &body)
-                                        {
-                                            write_error = Some(error);
-                                        }
-                                        let edited_chat = jid_id(&chat_jid);
-                                        let edited_mid =
-                                            crate::live::message_id(&chat_jid, &message_id);
-                                        // The same content rule
-                                        // as the event fields
-                                        // above: the recompute is
-                                        // owed when the mirror
-                                        // holds no row for the
-                                        // edited message, or the
-                                        // row it holds still
-                                        // carries the pre-edit
-                                        // body.
-                                        let mirror_stale = session
-                                            .messages
-                                            .get(&edited_chat)
-                                            .and_then(|msgs| {
-                                                msgs.iter().find(|(_, m)| m.id == edited_mid)
-                                            })
-                                            .is_none_or(|(_, m)| m.body != body);
-                                        if mirror_stale
-                                            && !preview_recompute_chats.contains(&edited_chat)
-                                        {
-                                            preview_recompute_chats.push(edited_chat);
-                                        }
-                                    }
-                                    DeferredStoreWrite::SetMessageReactions {
-                                        chat_jid,
-                                        message_id,
-                                        reactions,
-                                        my_reaction,
-                                    } => {
-                                        if let Err(error) = store.set_message_reactions(
-                                            &chat_jid,
-                                            &message_id,
-                                            &reactions,
-                                            my_reaction.as_deref(),
-                                        ) {
-                                            write_error = Some(error);
-                                        }
-                                    }
-                                    DeferredStoreWrite::PreviewRecheck { chat_jid } => {
-                                        // The batch's upserts
-                                        // for this chat have
-                                        // landed: if the
-                                        // archive's newest row is
-                                        // newer than every row
-                                        // the mirror holds and
-                                        // is not itself mirrored,
-                                        // an older upsert in
-                                        // this batch took a
-                                        // preview that belongs
-                                        // to that row (item
-                                        // 277's lone-upsert leg).
-                                        let recheck_chat = jid_id(&chat_jid);
-                                        let newest =
-                                            store.newest_message(&chat_jid).ok().flatten().filter(
-                                                |(m, _)| {
-                                                    m.sender_jid.as_deref() != Some("\u{1}corrupt")
-                                                },
-                                            );
-                                        if let Some((newest, _)) = newest {
-                                            let newest_mid =
-                                                crate::live::message_id(&chat_jid, &newest.id);
-                                            let (mirrored, mirror_max) = session
-                                                .messages
-                                                .get(&recheck_chat)
-                                                .map_or((false, None), |msgs| {
-                                                    (
-                                                        msgs.iter()
-                                                            .any(|(_, m)| m.id == newest_mid),
-                                                        msgs.iter().map(|(ts, _)| *ts).max(),
-                                                    )
-                                                });
-                                            if !mirrored
-                                                && mirror_max.is_none_or(|ts| newest.timestamp > ts)
-                                                && !preview_recompute_chats.contains(&recheck_chat)
-                                            {
-                                                preview_recompute_chats.push(recheck_chat);
-                                            }
-                                        }
-                                    }
-                                    DeferredStoreWrite::MediaDirectPath {
-                                        chat_jid,
-                                        message_id,
-                                        direct_path,
-                                    } => {
-                                        if let Err(error) = store.update_media_direct_path(
-                                            &chat_jid,
-                                            &message_id,
-                                            &direct_path,
-                                        ) {
-                                            write_error = Some(error);
-                                        }
-                                    }
-                                    DeferredStoreWrite::VideoThumbnail {
-                                        chat_jid,
-                                        message_id,
-                                        bytes,
-                                    } => {
-                                        if let Err(error) = store.set_video_thumbnail(
-                                            &chat_jid,
-                                            &message_id,
-                                            &bytes,
-                                        ) {
-                                            write_error = Some(error);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if let Some(error) = write_error {
-                            self.surface_archive_write_failure(&error);
-                        }
-                        units += 1;
-                    }
-                    // Renames re-queued by the defensive arm above
-                    // stay ahead of the unprocessed rest, matching
-                    // this step's renames-first order.
-                    let mut remaining =
-                        std::mem::take(&mut self.session.event_batch.deferred_writes);
-                    remaining.extend(rest);
-                    self.session.event_batch.deferred_writes = remaining;
-                    // The edits this pass landed (an
-                    // EventEdited apply or an EventEditFailed
-                    // rollback alike: both defer SetEventFields,
-                    // and a MessageEdited apply defers
-                    // SetMessageBody) move their chats' previews
-                    // only now that the archive body carries the
-                    // edited fields. apply_event_edit could not
-                    // refresh them when the edit applied: inside
-                    // the batch its archive refresh is gated off,
-                    // because the write had not landed yet, and
-                    // this flush's ChatRows step already ran on
-                    // the pre-edit row. Following the
-                    // MessageEdited discipline, a chat whose
-                    // edited message the mirror does not hold
-                    // with the edited content takes its preview
-                    // from the archive's newest row; the refresh
-                    // dirties the chat row, and the flush's
-                    // end-of-pass check runs ChatRows again for
-                    // it, so the archived preview moves too. A
-                    // chat whose edited message is mirrored with
-                    // the edited content already took its
-                    // preview from the mirror when the edit
-                    // applied, so only the stale or unmirrored
-                    // edits were collected above: a mirror
-                    // holding some other row for the chat does
-                    // not cancel the refresh it is owed. The
-                    // recheck markers the StoreWrites step
-                    // queued collect under the same rule: the
-                    // archive's newest row, when the mirror
-                    // cannot name it, is the preview's source.
-                    for chat_id in preview_recompute_chats {
-                        self.refresh_preview_from_archive(chat_id);
-                    }
-                    if stopped {
-                        defer_flush!();
-                    }
-                    self.session.event_batch.flush_step = FlushStep::SortChats;
+            }
+            FlushStep::DeferredWrites => {
+                if flush_deferred_writes(self, &mut units, started) {
+                    return;
                 }
-                FlushStep::SortChats => {
-                    if self.session.event_batch.chats_dirty
-                        || self.session.event_batch.force_chat_sort
-                    {
-                        if budget_spent!() {
-                            defer_flush!();
-                        }
-                        // During a sync episode the full sort runs
-                        // on a cadence instead of every flush
-                        // a
-                        // completion in this batch forces it, and
-                        // outside an episode every flush sorts as
-                        // before.
-                        let syncing = self.session.live.as_ref().is_some_and(|s| s.syncing);
-                        let (run, next) = chat_sort_cadence(
-                            syncing,
-                            self.session.event_batch.force_chat_sort,
-                            self.session.event_batch.flushes_since_sort,
-                        );
-                        self.session.event_batch.flushes_since_sort = next;
-                        if run {
-                            self.sort_live_chats_now();
-                            // The sort just rewrote every position
-                            // in the list: rebuild the position map
-                            // from the final order.
-                            if let Some(session) = &mut self.session.live {
-                                session.rebuild_chat_positions(&self.chatlist.chats);
-                            }
-                        }
-                        self.session.event_batch.chats_dirty = false;
-                        self.session.event_batch.force_chat_sort = false;
-                        units += 1;
-                    }
-                    self.session.event_batch.flush_step = FlushStep::Conversation;
+            }
+            FlushStep::SortChats => {
+                if flush_sort_chats(self, &mut units, started) {
+                    return;
                 }
-                FlushStep::Conversation => {
-                    if self.session.event_batch.conversation_dirty {
-                        if budget_spent!() {
-                            defer_flush!();
-                        }
-                        self.sync_conversation_now();
-                        self.session.event_batch.conversation_dirty = false;
-                        units += 1;
-                    }
-                    self.session.event_batch.flush_step = FlushStep::Done;
+            }
+            FlushStep::Conversation => {
+                if flush_conversation(self, &mut units, started) {
+                    return;
                 }
+            }
                 FlushStep::Done => {
                     // While the flush sat pending between frames
                     // the batch stayed active, so a side path may
@@ -1447,15 +592,15 @@ impl crate::state::App {
                         break;
                     }
                 }
-            }
         }
+    }
         // The flush ran to completion: reset the batch for the
         // next drain. Only the sort cadence counter carries over;
         // it is bookkeeping across batches, not flush work.
         let cadence = self.session.event_batch.flushes_since_sort;
         self.session.event_batch = EventBatch::default();
         self.session.event_batch.flushes_since_sort = cadence;
-    }
+}
 
     pub(super) fn apply_event(&mut self, ctx: &egui::Context, event: BackendEvent) {
         // The dispatch is split per domain family in the
