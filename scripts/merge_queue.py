@@ -6,7 +6,9 @@ real-merged, in queue order, onto a staging tip that starts at the main
 tip. Main only ever fast-forwards to the exact SHA that passed the gate.
 No cherry-picking, no selective replay, no silent conflict resolution,
 no silent eject: every eject is recorded with its reason in the batch
-manifest, which is the only persistent state and is checksum protected.
+manifest, which is the only persistent state. The manifest carries an
+unkeyed sha256 checksum: torn-write and corruption detection, not
+tamper-proofing (anyone who can edit the manifest can recompute it).
 
 Fail-closed contract (binding, from the gate protocol judges):
 - automated ancestry verification for every manifest lane head against
@@ -19,18 +21,22 @@ Fail-closed contract (binding, from the gate protocol judges):
   manifest only (see the recover subcommand).
 
 The gate itself is not reimplemented here. The caller passes a gate
-command template; for whatNext that wraps the verified sharded gate
-driver and must exit 0 only when the gate verdict is green (including
-baseline adjudication). Placeholders: {tip} {base} {evidence_dir}
-{batch_id}. The command runs with the queue repository as cwd, so a
-wrapper can check out {tip} on its boxes exactly as the single-lane
-protocol did.
+command template; for whatNext that is scripts/merge_queue_gate.py,
+which runs the verified sharded gate driver (orchestrate.py) as-is
+and exits 0 only when its baseline adjudication of the evidence is
+green. Placeholders: {tip} {base} {evidence_dir} {batch_id}
+{worktree}. Every gate run gets its own throwaway worktree checked
+out at {tip} as cwd, never the shared queue repository, so parallel
+bisect halves cannot check out over each other or gate the wrong
+tree.
 
 Ticket (one JSON object per lane in the queue file):
   {
     "lane_id": "RIF-123",
     "branch": "fix/example",
     "head_sha": "<full sha of the branch head>",
+    "fix_summary": "<one-line fix description for the fixes ledger>",
+    "release": "v0.7.0",             // optional target release
     "priority": 10,                  // lower runs first, FIFO inside
     "queued_at": "2026-12-08T13:00:00+08:00",
     "phase0":  {"status": "green", "evidence": "<path or note>"},
@@ -59,6 +65,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -70,6 +77,9 @@ FLUSH_MINUTES = 15
 RETIRE_QUEUE_THRESHOLD = 2
 REVIEW_AFTER_LANES = 19
 FAIL_LINE = re.compile(r"(?i)\b(FAIL(?:ED)?|ERROR)\b[: ]+([A-Za-z0-9_:\-./]+)")
+# git worktree add/remove on one repository is not safe to race;
+# gate execution itself runs in parallel, bookkeeping is serial.
+WORKTREE_LOCK = threading.Lock()
 
 
 class Halt(Exception):
@@ -110,8 +120,10 @@ def read_manifest(path):
     if manifest.get("schema") != SCHEMA:
         raise Halt("manifest schema mismatch, halting fail-closed")
     if manifest.get("checksum") != checksum(manifest):
-        raise Halt("manifest checksum mismatch (tampered or torn), "
-                   "halting fail-closed; no promotion, no shortcut")
+        raise Halt("manifest checksum mismatch (torn write or "
+                   "corruption; the unkeyed checksum is not "
+                   "tamper-proof), halting fail-closed; no promotion, "
+                   "no shortcut")
     return manifest
 
 
@@ -141,7 +153,8 @@ def validate_ticket(ticket, main_branch):
     """Return a list of ticket defects; empty means the ticket is valid.
     A lane without a full ticket never enters the queue."""
     problems = []
-    for field in ("lane_id", "branch", "head_sha", "queued_at"):
+    for field in ("lane_id", "branch", "head_sha", "queued_at",
+                  "fix_summary"):
         if not ticket.get(field):
             problems.append(f"missing {field}")
     if not re.fullmatch(r"[0-9a-f]{40}", str(ticket.get("head_sha", ""))):
@@ -175,6 +188,11 @@ def select_batch(queue, main_branch, batch_size=BATCH_SIZE,
     even with one lane: a lone lane never waits for a train that is not
     coming."""
     now = now or datetime.now(timezone.utc).astimezone()
+    # Hard cap: a batch is at most BATCH_SIZE lanes, whatever the
+    # caller asks for. The floor of 2 means batch-of-1 can only come
+    # from a thin queue or an expired flush timer, never from a
+    # serial-fallback flag.
+    batch_size = min(max(int(batch_size), 2), BATCH_SIZE)
     lanes, rejected = [], []
     for ticket in queue.get("lanes", []):
         problems = validate_ticket(ticket, main_branch)
@@ -238,8 +256,17 @@ def build_staging(repo, base_sha, lanes, worktree_parent, label):
     finally:
         git(repo, "worktree", "remove", "--force", str(wt), check=False)
         # Keep the staging branch ref until promotion is decided: the
-        # gated tree must stay reachable for recovery from the manifest.
+        # gated tree must stay reachable for recovery from the
+        # manifest. Callers delete it via delete_staging_refs once
+        # the batch is promoted, superseded, or dry-run.
     return tip, included, ejects, merges, branch
+
+
+def delete_staging_refs(repo, branches):
+    """Delete local mq/staging-* refs (never pushed anywhere)."""
+    for branch in branches or []:
+        if branch and branch.startswith("mq/staging-"):
+            git(repo, "branch", "-D", branch, check=False)
 
 
 def verify_ancestry(repo, base_sha, tip, included, merges):
@@ -263,19 +290,44 @@ def verify_ancestry(repo, base_sha, tip, included, merges):
 
 # ---------------------------------------------------------------- gate
 
-def run_gate(template, repo, tip, base, evidence_dir, batch_id, label):
-    cmd = template.format(tip=tip, base=base,
-                          evidence_dir=str(evidence_dir), batch_id=batch_id)
+def run_gate(template, repo, tip, base, evidence_dir, batch_id, label,
+             worktree_parent=None):
+    """Run one gate in its own throwaway worktree checked out at tip.
+    Parallel bisect halves therefore never share a cwd or a checkout:
+    a wrapper may build, check out, or write files in {worktree}
+    without touching the other half or the queue repository."""
     Path(evidence_dir).mkdir(parents=True, exist_ok=True)
-    started = time.time()
-    r = subprocess.run(cmd, shell=True, cwd=str(repo),
-                       capture_output=True, text=True)
+    # A stale adjudicated exit-code from an earlier run in this
+    # evidence dir must never colour this run.
+    (Path(evidence_dir) / "exit-code").unlink(missing_ok=True)
+    parent = Path(worktree_parent) if worktree_parent else \
+        Path(tempfile.mkdtemp(prefix="mq-gate-"))
+    wt = Path(tempfile.mkdtemp(prefix=f"mq-gate-{label}-", dir=parent))
+    with WORKTREE_LOCK:
+        git(repo, "worktree", "add", "--detach", "--force", str(wt), tip)
+    try:
+        head = git_out(wt, "rev-parse", "HEAD")
+        if head != tip:
+            raise Halt(f"gate worktree HEAD {head} != tip {tip}; "
+                       "refusing to gate the wrong tree")
+        cmd = template.format(tip=tip, base=base,
+                              evidence_dir=str(evidence_dir),
+                              batch_id=batch_id, worktree=str(wt))
+        started = time.time()
+        r = subprocess.run(cmd, shell=True, cwd=str(wt),
+                           capture_output=True, text=True)
+    finally:
+        with WORKTREE_LOCK:
+            git(repo, "worktree", "remove", "--force", str(wt),
+                check=False)
     output = (r.stdout or "") + (r.stderr or "")
     log = Path(evidence_dir) / f"gate-{label}-{tip[:12]}.log"
     log.write_text(output)
-    # If the wrapper left a sharded-gate evidence summary, its exit-code
-    # file is authoritative too: a green process exit over a red summary
-    # is a red gate.
+    # If the wrapper left an adjudicated exit-code file, it is
+    # authoritative too: a green process exit over a red adjudication
+    # is a red gate. (The raw sharded-gate exit-code counts baseline
+    # failures; scripts/merge_queue_gate.py overwrites it with the
+    # adjudicated verdict.)
     summary_exit = Path(evidence_dir) / "exit-code"
     green = r.returncode == 0
     if summary_exit.exists():
@@ -298,28 +350,63 @@ def bisect(repo, base_sha, lanes, gate_template, evidence_dir, batch_id,
     mid = len(lanes) // 2
     halves = [lanes[:mid], lanes[mid:]]
     staged = []
-    for i, half in enumerate(halves):
-        tip, included, ejects, merges, _b = build_staging(
-            repo, base_sha, half, worktree_parent, f"bisect{len(half)}-{i}")
-        verify_ancestry(repo, base_sha, tip, included, merges)
-        staged.append((half, tip))
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(
-            lambda s: run_gate(gate_template, repo, s[1], base_sha,
-                               Path(evidence_dir) / f"bisect-{s[1][:8]}",
-                               batch_id, "bisect"), staged))
-    records = [{"lanes": [l["lane_id"] for l in half], "tip": tip,
-                "green": res["green"], "failing": res["failing"]}
-               for (half, tip), res in zip(staged, results)]
-    manifest.setdefault("bisect", []).extend(records)
-    write_manifest(manifest_path, manifest)
-    guilty = []
-    for (half, _tip), res in zip(staged, results):
-        if not res["green"]:
-            sub, _ = bisect(repo, base_sha, half, gate_template,
-                            evidence_dir, batch_id, manifest,
-                            manifest_path, worktree_parent)
-            guilty.extend(sub)
+    staging_branches = []
+    try:
+        for i, half in enumerate(halves):
+            tip, included, ejects, merges, branch = build_staging(
+                repo, base_sha, half, worktree_parent,
+                f"bisect{len(half)}-{i}")
+            staging_branches.append(branch)
+            verify_ancestry(repo, base_sha, tip, included, merges)
+            # A half must partition exactly into included + ejected.
+            # Staging ejects inside a half (conflict or already
+            # ancestor against the half alone) are real ejects: the
+            # lane is guilty for this batch and requeues, it is never
+            # silently dropped from the bisect accounting.
+            half_ids = [l["lane_id"] for l in half]
+            accounted = [l["lane_id"] for l in included] + \
+                [e["lane_id"] for e in ejects]
+            if sorted(accounted) != sorted(half_ids):
+                raise Halt(f"bisect half staging mismatch: half "
+                           f"{half_ids} != included+ejected "
+                           f"{accounted}; halting fail-closed")
+            for eject in ejects:
+                eject = dict(eject)
+                eject["reason"] = ("bisect half staging eject: " +
+                                   eject["reason"])
+                if eject["lane_id"] not in {
+                        x["lane_id"] for x in manifest["ejects"]}:
+                    manifest["ejects"].append(eject)
+            staged.append((half, included, ejects, tip))
+        write_manifest(manifest_path, manifest)
+        # Each half gates in its own worktree (run_gate) and its own
+        # evidence dir; the two threads share nothing mutable.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(
+                lambda s: run_gate(
+                    gate_template, repo, s[3], base_sha,
+                    Path(evidence_dir) / f"bisect-{s[3][:8]}",
+                    batch_id, "bisect", worktree_parent)
+                if s[1] else {"green": False, "failing": []}, staged))
+        records = [{"lanes": [l["lane_id"] for l in half],
+                    "included": [l["lane_id"] for l in included],
+                    "staging_ejects": [e["lane_id"] for e in ejects],
+                    "tip": tip, "green": res["green"],
+                    "failing": res["failing"]}
+                   for (half, included, ejects, tip), res
+                   in zip(staged, results)]
+        manifest.setdefault("bisect", []).extend(records)
+        write_manifest(manifest_path, manifest)
+        guilty = []
+        for (half, included, ejects, _tip), res in zip(staged, results):
+            guilty.extend(e["lane_id"] for e in ejects)
+            if included and not res["green"]:
+                sub, _ = bisect(repo, base_sha, included, gate_template,
+                                evidence_dir, batch_id, manifest,
+                                manifest_path, worktree_parent)
+                guilty.extend(sub)
+    finally:
+        delete_staging_refs(repo, staging_branches)
     if not guilty:
         # Interaction: each half green alone, the combination red.
         last = lanes[-1]
@@ -338,11 +425,27 @@ def bisect(repo, base_sha, lanes, gate_template, evidence_dir, batch_id,
 # ---------------------------------------------------------------- metrics
 
 def append_metrics(path, manifest):
+    """Append one metrics row, idempotently: recovery completing a
+    crashed batch must not double-count it. The dedupe key is
+    (batch_id, state), so a halted row and a later promoted row for
+    the same batch both count, but a repeated promoted row does not."""
     if not path:
         return
+    if Path(path).exists():
+        for line in Path(path).read_text().splitlines():
+            if not line.strip():
+                continue
+            try:
+                old = json.loads(line)
+            except ValueError:
+                continue
+            if old.get("batch_id") == manifest["batch_id"] and \
+                    old.get("state") == manifest.get("state"):
+                return old
     landed = len(manifest.get("included", []))
     row = {
         "batch_id": manifest["batch_id"], "at": now_iso(),
+        "state": manifest.get("state"),
         "base": manifest["base_main_sha"],
         "gated_sha": manifest.get("gated_sha"),
         "main_sha": manifest.get("main_sha"),
@@ -390,7 +493,10 @@ def metrics_summary(path):
                                      f"{REVIEW_AFTER_LANES} landed lanes; "
                                      "never fall back to serial "
                                      "one-lane-at-a-time gating")
-    elif depths and summary["avg_queue_depth_last10"] < RETIRE_QUEUE_THRESHOLD:
+    elif len(depths) >= 10 and \
+            summary["avg_queue_depth_last10"] < RETIRE_QUEUE_THRESHOLD:
+        # The last-ten window must actually be full: one thin batch
+        # is not evidence the queue should retire.
         summary["recommendation"] = ("retire the queue: average queue depth "
                                      f"below {RETIRE_QUEUE_THRESHOLD}; "
                                      "batch-of-1 is the same protocol "
@@ -409,8 +515,91 @@ def remote_main(repo, remote, main_branch):
     return out.split()[0]
 
 
-def promote(repo, manifest, manifest_path, remote, main_branch, push,
-            delete_branches):
+def remote_branch_tip(repo, remote, branch):
+    out = git_out(repo, "ls-remote", remote, f"refs/heads/{branch}")
+    return out.split()[0] if out else None
+
+
+def assert_lane_tips(repo, remote, lanes):
+    """Every lane branch tip on the remote must still be exactly the
+    ticket head. A branch that advanced after its ticket was issued
+    carries work the critic never saw and the gate never gated:
+    landing the stale head and deleting the branch would silently
+    lose that work. Halt instead, branch intact."""
+    for lane in lanes:
+        tip = remote_branch_tip(repo, remote, lane["branch"])
+        if tip != lane["head_sha"]:
+            raise Halt(
+                f"stale ticket: {lane['lane_id']} branch "
+                f"{lane['branch']} tip is {tip}, ticket head_sha is "
+                f"{lane['head_sha']}; promotion cancelled, branch "
+                "left intact, re-ticket at the real head")
+
+
+def delete_lane_branches(repo, manifest, manifest_path, remote):
+    """Delete landed lane branches, idempotently. The tip is
+    re-checked immediately before each deletion: a branch that moved
+    after promotion is never deleted (its new work is not on main);
+    it is recorded as a warning for the coordinator instead."""
+    warnings = manifest.setdefault("branch_delete_warnings", [])
+    for lane in manifest["included"]:
+        if lane.get("branch_deleted"):
+            continue
+        tip = remote_branch_tip(repo, remote, lane["branch"])
+        if tip is None:
+            lane["branch_deleted"] = True
+        elif tip != lane["head_sha"]:
+            lane["branch_deleted"] = False
+            lane["branch_delete_skipped"] = (
+                f"branch tip {tip} != ticket head {lane['head_sha']}; "
+                "left intact, new work is not on main")
+            warning = {"lane_id": lane["lane_id"],
+                       "branch": lane["branch"],
+                       "reason": lane["branch_delete_skipped"]}
+            if warning not in warnings:
+                warnings.append(warning)
+        else:
+            git(repo, "push", remote, "--delete", lane["branch"],
+                check=False)
+            lane["branch_deleted"] = \
+                remote_branch_tip(repo, remote, lane["branch"]) is None
+        write_manifest(manifest_path, manifest)
+    return warnings
+
+
+def ledger_row(manifest, lane):
+    """One row in the fixes ledger's real 3-column shape:
+    | Fix | Lane | Status |. Landed on main is not shipped in a
+    release, and the row says so."""
+    fix = str(lane.get("fix_summary") or lane["lane_id"]) \
+        .replace("|", "/").strip()
+    target = f", target {lane['release']}" if lane.get("release") else ""
+    return (f"| {fix} | {lane['lane_id']} ({lane['branch']}, "
+            f"main {manifest['main_sha'][:12]}, "
+            f"batch {manifest['batch_id']}) | "
+            f"IN NIGHTLY (landed on main "
+            f"{manifest['main_sha'][:12]}{target}; "
+            f"not yet released) |")
+
+
+def complete_side_effects(repo, manifest, manifest_path, remote,
+                          push, delete_branches, ledger_path,
+                          report_path, metrics_path):
+    """Finish everything promotion owes, idempotently: lane branch
+    deletion, ledger rows, batch report, metrics row, staging ref
+    cleanup. Safe to re-run from recovery after a crash in any of
+    these steps; nothing is appended or deleted twice."""
+    if push and delete_branches:
+        delete_lane_branches(repo, manifest, manifest_path, remote)
+    report = write_ledger_and_report(manifest, ledger_path, report_path)
+    append_metrics(metrics_path, manifest)
+    delete_staging_refs(repo, [manifest.get("staging_branch")])
+    manifest["side_effects_complete"] = True
+    write_manifest(manifest_path, manifest)
+    return report
+
+
+def promote(repo, manifest, manifest_path, remote, main_branch, push):
     """Fast-forward main to exactly the gated SHA. Every assertion here
     is binding; any mismatch cancels promotion and halts the queue."""
     gated = manifest.get("gated_sha")
@@ -423,6 +612,9 @@ def promote(repo, manifest, manifest_path, remote, main_branch, push,
         raise Halt("previous main is not an ancestor of the gated SHA; "
                    "promotion cancelled")
     if push:
+        # Re-assert lane tips at promotion time too: a branch may
+        # have advanced while the gate was running.
+        assert_lane_tips(repo, remote, manifest["included"])
         current = remote_main(repo, remote, main_branch)
         if current != expected_prev:
             raise Halt(f"remote main moved: {current} != expected previous "
@@ -441,44 +633,46 @@ def promote(repo, manifest, manifest_path, remote, main_branch, push,
     assert manifest["main_sha"] == gated, "gated SHA != main SHA"
     manifest["state"] = "promoted"
     write_manifest(manifest_path, manifest)
-    if push and delete_branches:
-        for lane in manifest["included"]:
-            git(repo, "push", remote, "--delete", lane["branch"],
-                check=False)
-            gone = git_out(repo, "ls-remote", remote,
-                           f"refs/heads/{lane['branch']}")
-            lane["branch_deleted"] = gone == ""
-        write_manifest(manifest_path, manifest)
+    # Branch deletion, ledger, report, and metrics are the caller's
+    # complete_side_effects step, so recovery can finish them
+    # idempotently after a crash anywhere past this point.
 
 
 def write_ledger_and_report(manifest, ledger_path, report_path):
+    """Ledger rows are appended idempotently (exact-row dedupe, so
+    recovery after a crash mid-append never duplicates a row) and
+    match the ledger's 3-column Fix | Lane | Status table. The
+    report is rewritten whole, which is idempotent by construction."""
     if ledger_path:
-        lines = []
-        for lane in manifest["included"]:
-            lines.append(
-                f"| {lane['lane_id']} | {lane['branch']} | "
-                f"{lane['head_sha'][:12]} | batch {manifest['batch_id']} | "
-                f"main {manifest['main_sha'][:12]} | Shipped to Main |")
-        with open(ledger_path, "a") as fh:
-            fh.write("\n".join(lines) + "\n")
+        existing = Path(ledger_path).read_text() \
+            if Path(ledger_path).exists() else ""
+        lines = [row for row in (ledger_row(manifest, lane)
+                                 for lane in manifest["included"])
+                 if row not in existing]
+        if lines:
+            Path(ledger_path).parent.mkdir(parents=True, exist_ok=True)
+            with open(ledger_path, "a") as fh:
+                fh.write("\n".join(lines) + "\n")
+    report = {
+        "batch_id": manifest["batch_id"],
+        "merged": [l["lane_id"] for l in manifest["included"]],
+        "ejected": manifest.get("ejects", []),
+        "gate": "green" if manifest.get("gated_sha") else "not run",
+        "red": bool(manifest.get("red")),
+        "gated_sha": manifest.get("gated_sha"),
+        "main_sha": manifest.get("main_sha"),
+        "sha_proof": manifest.get("gated_sha") == manifest.get("main_sha"),
+        "branches_deleted": [l["branch"] for l in manifest["included"]
+                             if l.get("branch_deleted")],
+        "branch_delete_warnings":
+            manifest.get("branch_delete_warnings", []),
+        "changelog": [f"+ {l.get('fix_summary') or l['lane_id']}"
+                      for l in manifest["included"]],
+    }
     if report_path:
-        report = {
-            "batch_id": manifest["batch_id"],
-            "merged": [l["lane_id"] for l in manifest["included"]],
-            "ejected": manifest.get("ejects", []),
-            "gate": "green" if manifest.get("gated_sha") else "not run",
-            "red": bool(manifest.get("red")),
-            "gated_sha": manifest.get("gated_sha"),
-            "main_sha": manifest.get("main_sha"),
-            "sha_proof": manifest.get("gated_sha") == manifest.get("main_sha"),
-            "branches_deleted": [l["branch"] for l in manifest["included"]
-                                 if l.get("branch_deleted")],
-            "changelog": [f"+ {l['lane_id']} {l['branch']}"
-                          for l in manifest["included"]],
-        }
         Path(report_path).parent.mkdir(parents=True, exist_ok=True)
         Path(report_path).write_text(json.dumps(report, indent=2) + "\n")
-        return report
+    return report
 
 
 # ---------------------------------------------------------------- commands
@@ -526,6 +720,13 @@ def cmd_run(args):
         if not args.no_fetch else git_out(repo, "rev-parse", args.main_branch)
     if args.expected_main and base != args.expected_main:
         raise Halt(f"main is {base}, expected {args.expected_main}; halting")
+    # The remote branch tip must be exactly the ticket head, checked
+    # right after fetch: a branch that advanced after ticketing is a
+    # stale ticket, and landing its old head would lose the new work
+    # when the branch is deleted. (With --no-fetch there is no remote
+    # truth to check; promote() still asserts before pushing.)
+    if not args.no_fetch:
+        assert_lane_tips(repo, args.remote, batch)
     for lane in batch:
         head = git_out(repo, "rev-parse", lane["head_sha"], check=False)
         if head != lane["head_sha"]:
@@ -543,7 +744,9 @@ def cmd_run(args):
         "schema": SCHEMA, "batch_id": batch_id, "created_at": now_iso(),
         "state": "staging", "base_main_sha": base,
         "expected_prev_main": base, "lanes": batch,
-        "queue_depth": len(queue.get("lanes", [])),
+        # Depth counts ticketed lanes only; rejected tickets are not
+        # queue depth.
+        "queue_depth": len(queue.get("lanes", [])) - len(rejected),
         "included": [], "ejects": [], "gate_runs": [], "red": False,
     }
     write_manifest(manifest_path, manifest)
@@ -560,12 +763,18 @@ def cmd_run(args):
             manifest["included"] = included
             manifest["merge_commits"] = merges
             manifest["staging_tip"] = tip
+            previous_staging = manifest.get("staging_branch")
             manifest["staging_branch"] = staging_branch
             write_manifest(manifest_path, manifest)
+            if previous_staging and previous_staging != staging_branch:
+                # Superseded red staging tree: its ref is dead weight
+                # once the remainder is re-staged.
+                delete_staging_refs(repo, [previous_staging])
             verify_ancestry(repo, base, tip, included, merges)
             if args.dry_run:
                 manifest["state"] = "dry-run"
                 write_manifest(manifest_path, manifest)
+                delete_staging_refs(repo, [staging_branch])
                 print(json.dumps({
                     "dry_run": True, "batch_id": batch_id, "base": base,
                     "would_gate_tip": tip,
@@ -576,7 +785,7 @@ def cmd_run(args):
             if not included:
                 raise Halt("every lane ejected; nothing to gate or promote")
             gate = run_gate(args.gate_cmd, repo, tip, base, evidence,
-                            batch_id, "batch")
+                            batch_id, "batch", worktree_parent)
             manifest["gate_runs"].append(gate)
             manifest["last_failing"] = gate["failing"]
             write_manifest(manifest_path, manifest)
@@ -586,7 +795,8 @@ def cmd_run(args):
                 # filter, same idea as the test classifier isolation rerun.
                 rerun_template = args.rerun_cmd or args.gate_cmd
                 rerun = run_gate(rerun_template, repo, tip, base,
-                                 evidence / "rerun", batch_id, "rerun")
+                                 evidence / "rerun", batch_id, "rerun",
+                                 worktree_parent)
                 manifest["gate_runs"].append(rerun)
                 write_manifest(manifest_path, manifest)
                 if rerun["green"]:
@@ -596,8 +806,11 @@ def cmd_run(args):
                     guilty, _ = bisect(
                         repo, base, included, args.gate_cmd, evidence,
                         batch_id, manifest, manifest_path, worktree_parent)
+                    already_ejected = {e["lane_id"]
+                                       for e in manifest["ejects"]}
                     for lane in included:
-                        if lane["lane_id"] in guilty:
+                        if lane["lane_id"] in guilty and \
+                                lane["lane_id"] not in already_ejected:
                             manifest["ejects"].append({
                                 "lane_id": lane["lane_id"],
                                 "branch": lane["branch"],
@@ -620,14 +833,23 @@ def cmd_run(args):
             write_manifest(manifest_path, manifest)
             break
         promote(repo, manifest, manifest_path, args.remote,
-                args.main_branch, push=not args.no_push,
-                delete_branches=not args.keep_branches)
-        report = write_ledger_and_report(manifest, args.ledger, args.report)
-        append_metrics(args.metrics, manifest)
+                args.main_branch, push=not args.no_push)
+        report = complete_side_effects(
+            repo, manifest, manifest_path, args.remote,
+            push=not args.no_push,
+            delete_branches=not args.keep_branches,
+            ledger_path=args.ledger, report_path=args.report,
+            metrics_path=args.metrics)
         print(json.dumps(report, indent=2))
         return 0
     except Halt:
-        manifest["state"] = "halted"
+        # A halt after promotion must not erase the promoted state:
+        # recovery finishes the side effects from it. Any earlier
+        # halt is recorded as halted (a gated-green tree whose push
+        # never happened requeues; see cmd_recover for the crash
+        # window where the push did happen).
+        if manifest.get("state") != "promoted":
+            manifest["state"] = "halted"
         write_manifest(manifest_path, manifest)
         append_metrics(args.metrics, manifest)
         raise
@@ -652,30 +874,77 @@ def cmd_verify_manifest(args):
 
 def cmd_recover(args):
     """Recovery from the recorded manifest only. Any state the manifest
-    cannot prove halts; nothing is guessed."""
+    cannot prove halts; nothing is guessed. Both crash windows around
+    promotion recover:
+
+    - crash after the push but before state=promoted was written
+      (manifest still gated-green, remote main == gated SHA, or a
+      descendant containing it): the promotion factually happened, so
+      record it and complete the side effects idempotently;
+    - crash after state=promoted but before branch deletion, ledger,
+      report, or metrics finished: complete them idempotently.
+
+    A gated-green batch whose main never moved promotes normally. A
+    main that moved somewhere not containing the gated SHA halts."""
     manifest = read_manifest(args.manifest)
     repo = Path(args.repo)
+    manifest_path = Path(args.manifest)
     state = manifest["state"]
-    if state == "promoted":
-        current = remote_main(repo, args.remote, args.main_branch) \
-            if not args.no_push else manifest["main_sha"]
-        if current != manifest["main_sha"] and \
-                not is_ancestor(repo, manifest["main_sha"], current):
-            raise Halt("manifest says promoted but main does not contain "
-                       "the gated SHA; escalate, do not repair by hand")
-        print("already promoted and main contains the gated SHA")
-        return 0
-    if state == "gated-green":
-        verify_ancestry(repo, manifest["base_main_sha"],
-                        manifest["staging_tip"], manifest["included"],
-                        manifest.get("merge_commits", []))
-        promote(repo, manifest, Path(args.manifest), args.remote,
-                args.main_branch, push=not args.no_push,
-                delete_branches=not args.keep_branches)
-        report = write_ledger_and_report(manifest, args.ledger, args.report)
-        append_metrics(args.metrics, manifest)
-        print(json.dumps(report, indent=2))
-        return 0
+    gated = manifest.get("gated_sha")
+    if state in ("promoted", "gated-green", "halted") and gated:
+        if not args.no_push:
+            # Make sure a descendant main is present locally for the
+            # ancestry proof.
+            git(repo, "fetch", args.remote, args.main_branch,
+                check=False)
+            current = remote_main(repo, args.remote, args.main_branch)
+        else:
+            current = manifest.get("main_sha") or gated
+        contains_gated = current == gated or \
+            is_ancestor(repo, gated, current)
+        if state == "promoted" or contains_gated:
+            if not contains_gated:
+                raise Halt("manifest says promoted but main does not "
+                           "contain the gated SHA; escalate, do not "
+                           "repair by hand")
+            verify_ancestry(repo, manifest["base_main_sha"],
+                            manifest["staging_tip"],
+                            manifest["included"],
+                            manifest.get("merge_commits", []))
+            if state != "promoted":
+                manifest["recovered_from_state"] = state
+            manifest["main_sha"] = gated
+            manifest["state"] = "promoted"
+            manifest["recovered_remote_main"] = current
+            write_manifest(manifest_path, manifest)
+            report = complete_side_effects(
+                repo, manifest, manifest_path, args.remote,
+                push=not args.no_push,
+                delete_branches=not args.keep_branches,
+                ledger_path=args.ledger, report_path=args.report,
+                metrics_path=args.metrics)
+            print(json.dumps(report, indent=2))
+            return 0
+        if state == "gated-green" and \
+                current == manifest["base_main_sha"]:
+            verify_ancestry(repo, manifest["base_main_sha"],
+                            manifest["staging_tip"],
+                            manifest["included"],
+                            manifest.get("merge_commits", []))
+            promote(repo, manifest, manifest_path, args.remote,
+                    args.main_branch, push=not args.no_push)
+            report = complete_side_effects(
+                repo, manifest, manifest_path, args.remote,
+                push=not args.no_push,
+                delete_branches=not args.keep_branches,
+                ledger_path=args.ledger, report_path=args.report,
+                metrics_path=args.metrics)
+            print(json.dumps(report, indent=2))
+            return 0
+        raise Halt(f"remote main is {current}, neither the expected "
+                   f"previous main {manifest['base_main_sha']} nor "
+                   f"the gated SHA {gated} (or a descendant of it); "
+                   "promotion cancelled, requeue against the new main")
     raise Halt(f"manifest state {state!r} cannot be recovered into a "
                "promotion; main untouched, requeue the lanes with fresh "
                "tickets. No manual shortcut.")

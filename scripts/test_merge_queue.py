@@ -4,7 +4,11 @@
 Builds throwaway git repos with a bare remote and proves: green batch
 promotion with gated SHA == main SHA, ancestry verification, conflict
 eject, red bisect eject, interaction recording, tampered manifest
-halt, batch-of-1 immediate close on a thin queue, ticket rejection.
+halt, batch-of-1 immediate close on a thin queue, ticket rejection,
+stale-ticket head halt, both recovery crash windows with idempotent
+side effects, parallel bisect worktree isolation, bisect staging
+ejects, batch-size cap, retirement window, 3-column ledger rows,
+staging ref cleanup, and the gate wrapper's baseline adjudication.
 Run on a worker box, never as release evidence by itself:
   python3 -m unittest scripts.test_merge_queue  (from repo root)
 or: python3 scripts/test_merge_queue.py
@@ -19,6 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import merge_queue as mq
+import merge_queue_gate as mqg
 
 ENV = dict(os.environ, GIT_AUTHOR_NAME="t3z4",
            GIT_AUTHOR_EMAIL="334409533+t3z4@users.noreply.github.com",
@@ -60,6 +65,7 @@ class QueueTest(unittest.TestCase):
         sh(self.repo, "git", "push", "origin", name)
         sh(self.repo, "git", "checkout", "main")
         return {"lane_id": name, "branch": name, "head_sha": head,
+                "fix_summary": f"fix {name}", "release": "v0.7.0",
                 "priority": priority,
                 "queued_at": "2026-12-08T13:00:00+08:00",
                 "phase0": {"status": "green", "evidence": "phase0.log"},
@@ -184,6 +190,254 @@ class QueueTest(unittest.TestCase):
         batch, _, _ = mq.select_batch({"lanes": lanes}, "main")
         self.assertEqual([t["lane_id"] for t in batch],
                          ["feat/first", "feat/late"])
+
+    # --- critic regressions (RIF-276 FAIL fixes) ---
+
+    def recover(self, manifest):
+        return mq.main(["recover", "--repo", str(self.repo),
+                        "--manifest", str(manifest),
+                        "--ledger", str(self.tmp / "ledger.md"),
+                        "--report", str(self.tmp / "report.json"),
+                        "--metrics", str(self.tmp / "metrics.jsonl")])
+
+    def test_stale_ticket_head_halts_branch_intact(self):
+        lane = self.lane("feat/a", "a.txt", "a\n")
+        # Branch advances after the ticket was issued.
+        sh(self.repo, "git", "checkout", "feat/a")
+        (self.repo / "extra.txt").write_text("extra\n")
+        sh(self.repo, "git", "add", ".")
+        sh(self.repo, "git", "commit", "-m", "feat: extra")
+        extra = sh(self.repo, "git", "rev-parse", "HEAD")
+        sh(self.repo, "git", "push", "origin", "feat/a")
+        sh(self.repo, "git", "checkout", "main")
+        code, _, _, _ = self.run_queue([lane])
+        self.assertEqual(code, 4)
+        self.assertEqual(self.remote_main(), self.base)
+        tip = sh(self.tmp, "git", "--git-dir", str(self.remote),
+                 "rev-parse", "feat/a")
+        self.assertEqual(tip, extra)  # unmerged work not deleted
+
+    def _crash_window(self, state):
+        lane = self.lane("feat/a", "a.txt", "a\n")
+        code, manifest_path, _, _ = self.run_queue([lane])
+        self.assertEqual(code, 0)
+        gated = self.remote_main()
+        # Rewind to the crash moment: side effects undone, lane
+        # branch back on the remote, manifest at the crash state.
+        for name in ("ledger.md", "report.json", "metrics.jsonl"):
+            (self.tmp / name).unlink(missing_ok=True)
+        sh(self.repo, "git", "push", "origin",
+           f"{lane['head_sha']}:refs/heads/feat/a")
+        manifest = mq.read_manifest(manifest_path)
+        manifest["state"] = state
+        manifest.pop("side_effects_complete", None)
+        for included in manifest["included"]:
+            included.pop("branch_deleted", None)
+        if state == "gated-green":
+            manifest.pop("main_sha", None)
+        mq.write_manifest(manifest_path, manifest)
+        self.assertEqual(self.recover(manifest_path), 0)
+        manifest = mq.read_manifest(manifest_path)
+        self.assertEqual(manifest["state"], "promoted")
+        self.assertEqual(manifest["main_sha"], gated)
+        gone = sh(self.tmp, "git", "--git-dir", str(self.remote),
+                  "branch", "--list", "feat/a")
+        self.assertEqual(gone, "")
+        ledger = (self.tmp / "ledger.md").read_text().strip().splitlines()
+        self.assertEqual(len(ledger), 1)
+        self.assertTrue((self.tmp / "report.json").exists())
+        metrics = (self.tmp / "metrics.jsonl").read_text().strip() \
+            .splitlines()
+        self.assertEqual(len(metrics), 1)
+        # Idempotent: recovering again duplicates nothing.
+        self.assertEqual(self.recover(manifest_path), 0)
+        self.assertEqual(len((self.tmp / "ledger.md").read_text()
+                             .strip().splitlines()), 1)
+        self.assertEqual(len((self.tmp / "metrics.jsonl").read_text()
+                             .strip().splitlines()), 1)
+
+    def test_recover_crash_after_push_before_promoted(self):
+        self._crash_window("gated-green")
+
+    def test_recover_crash_after_promoted_before_side_effects(self):
+        self._crash_window("promoted")
+
+    def test_interaction_ejects_last_lane_and_records_set(self):
+        lanes = [self.lane("feat/a", "a.txt", "AAA\n", 1),
+                 self.lane("feat/b", "b.txt", "BBB\n", 2)]
+        gate = ("python3 -c \"import subprocess,sys; "
+                "o=subprocess.run(['git','grep','-l','AAA','{tip}'],"
+                "capture_output=True,text=True).stdout; "
+                "p=subprocess.run(['git','grep','-l','BBB','{tip}'],"
+                "capture_output=True,text=True).stdout; "
+                "print('FAIL combo' if o and p else 'ok'); "
+                "sys.exit(1 if o and p else 0)\"")
+        queue = self.tmp / "queue.json"
+        queue.write_text(json.dumps({"lanes": lanes, "preparing": 0}))
+        manifest_path = self.tmp / "manifest.json"
+        code = mq.main(["run", "--repo", str(self.repo),
+                        "--queue", str(queue),
+                        "--manifest", str(manifest_path),
+                        "--gate-cmd", gate,
+                        "--evidence-dir", str(self.tmp / "evidence")])
+        self.assertEqual(code, 0)
+        manifest = mq.read_manifest(manifest_path)
+        self.assertEqual([l["lane_id"] for l in manifest["included"]],
+                         ["feat/a"])
+        self.assertEqual(manifest["interactions"][0]["lane_set"],
+                         ["feat/a", "feat/b"])
+        self.assertEqual(manifest["interactions"][0]["ejected"],
+                         "feat/b")
+
+    def test_parallel_gates_get_isolated_worktrees(self):
+        import concurrent.futures
+        a = self.lane("feat/a", "a.txt", "a\n", 1)
+        b = self.lane("feat/b", "b.txt", "b\n", 2)
+        # Each gate stamps its cwd and sleeps; a shared cwd would let
+        # the other half overwrite the stamp (or the checkout).
+        gate = ("python3 -c \"import pathlib,subprocess,sys,time; "
+                "pathlib.Path('marker.txt').write_text('{tip}'); "
+                "time.sleep(0.3); "
+                "head=subprocess.run(['git','rev-parse','HEAD'],"
+                "capture_output=True,text=True).stdout.strip(); "
+                "ok=pathlib.Path('marker.txt').read_text()=='{tip}' "
+                "and head=='{tip}'; sys.exit(0 if ok else 1)\"")
+        parent = self.tmp / "gate-worktrees"
+        parent.mkdir()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(
+                lambda lane: mq.run_gate(
+                    gate, self.repo, lane["head_sha"], self.base,
+                    self.tmp / f"ev-{lane['lane_id'].replace('/', '-')}",
+                    "batch", "bisect", parent), [a, b]))
+        self.assertTrue(all(r["green"] for r in results), results)
+
+    def test_bisect_staging_eject_in_half_is_guilty_not_dropped(self):
+        lanes = [self.lane("feat/a", "base.txt", "from a\n", 1),
+                 self.lane("feat/b", "base.txt", "from b\n", 2),
+                 self.lane("feat/c", "c.txt", "c\n", 3),
+                 self.lane("feat/d", "d.txt", "d\n", 4)]
+        manifest = {"ejects": []}
+        manifest_path = self.tmp / "bisect-manifest.json"
+        mq.write_manifest(manifest_path,
+                          dict(manifest, schema=mq.SCHEMA,
+                               batch_id="bisect-test"))
+        manifest = mq.read_manifest(manifest_path)
+        parent = self.tmp / "bisect-worktrees"
+        parent.mkdir()
+        guilty, records = mq.bisect(
+            self.repo, self.base, lanes,
+            "python3 -c \"import sys; sys.exit(0)\"",
+            self.tmp / "evidence", "bisect-test", manifest,
+            manifest_path, parent)
+        self.assertIn("feat/b", guilty)
+        self.assertIn("feat/b",
+                      [e["lane_id"] for e in manifest["ejects"]])
+        self.assertIn("feat/b", records[0]["staging_ejects"])
+        refs = sh(self.repo, "git", "branch", "--list", "mq/staging-*")
+        self.assertEqual(refs, "")
+
+    def test_batch_size_capped_and_no_serial_flag(self):
+        lanes = [self.lane(f"feat/l{i}", f"l{i}.txt", "x\n", i)
+                 for i in range(9)]
+        batch, _, _ = mq.select_batch({"lanes": lanes, "preparing": 0},
+                                      "main", batch_size=99)
+        self.assertEqual(len(batch), 5)
+        # --batch-size 1 is not a serial fallback: with lanes still
+        # preparing it does not close a batch of one immediately.
+        batch, _, waiting = mq.select_batch(
+            {"lanes": lanes[:1], "preparing": 3}, "main", batch_size=1,
+            now=mq.parse_time("2026-12-08T13:05:00+08:00"))
+        self.assertIsNotNone(waiting)
+
+    def test_retirement_needs_full_last_ten_window(self):
+        metrics = self.tmp / "metrics.jsonl"
+        row = {"batch_id": "b", "lanes_landed": 1, "red": False,
+               "ejects": 0, "suspected_masking": 0, "queue_depth": 1}
+        metrics.write_text(json.dumps(row) + "\n")
+        self.assertNotIn("retire",
+                         mq.metrics_summary(str(metrics))["recommendation"])
+        metrics.write_text("".join(
+            json.dumps(dict(row, batch_id=f"b{i}")) + "\n"
+            for i in range(10)))
+        self.assertIn("retire",
+                      mq.metrics_summary(str(metrics))["recommendation"])
+
+    def test_ledger_row_three_columns_and_staging_refs_cleaned(self):
+        lanes = [self.lane("feat/a", "a.txt", "a\n")]
+        code, _, _, _ = self.run_queue(lanes)
+        self.assertEqual(code, 0)
+        row = (self.tmp / "ledger.md").read_text().strip()
+        cells = [c.strip() for c in row.strip("|").split("|")]
+        self.assertEqual(len(cells), 3)
+        self.assertEqual(cells[0], "fix feat/a")
+        self.assertIn("feat/a", cells[1])
+        self.assertIn("IN NIGHTLY", cells[2])
+        self.assertIn("not yet released", cells[2])
+        self.assertIn("target v0.7.0", cells[2])
+        refs = sh(self.repo, "git", "branch", "--list", "mq/staging-*")
+        self.assertEqual(refs, "")
+
+    def test_ticket_without_fix_summary_never_queues(self):
+        lane = self.lane("feat/a", "a.txt", "a\n")
+        del lane["fix_summary"]
+        batch, rejected, _ = mq.select_batch({"lanes": [lane]}, "main")
+        self.assertEqual(batch, [])
+        self.assertTrue(rejected)
+
+    def _evidence(self, name, overrides=None, verdict="PASS"):
+        ev = self.tmp / name
+        ev.mkdir(parents=True, exist_ok=True)
+        steps = dict(mqg.KNOWN_BASELINE)
+        steps.update(overrides or {})
+        lines = [f"step {k} exit {v}" for k, v in steps.items()]
+        lines += ["note fences-ratchet new: 0",
+                  "note docs new vs base: 0"]
+        (ev / "summary.txt").write_text("\n".join(lines) + "\n")
+        (ev / "phase0-verdict.txt").write_text(verdict + "\n")
+        (ev / "meta.txt").write_text(f"head: {self.base}\n")
+        (ev / "exit-code").write_text("1\n")  # raw nonzero count
+        return ev
+
+    def test_gate_wrapper_adjudication_green_and_red(self):
+        ev = self._evidence("ev-green")
+        green, reasons = mqg.adjudicate(ev, self.base)
+        self.assertTrue(green, reasons)
+        ev = self._evidence("ev-red", {"test": 1})
+        green, reasons = mqg.adjudicate(ev, self.base)
+        self.assertFalse(green)
+        self.assertTrue(any("test" in r for r in reasons))
+        ev = self._evidence("ev-abort", verdict="ABORT: new fences")
+        green, _ = mqg.adjudicate(ev, self.base)
+        self.assertFalse(green)
+
+    def test_gate_wrapper_dry_run_and_fake_orchestrate(self):
+        self.assertEqual(mqg.main([self.base, self.base,
+                                   str(self.tmp / "ev-dry"),
+                                   "--dry-run"]), 0)
+        # Fake orchestrate.py: writes a baseline-green evidence bundle
+        # exactly like the real one (raw exit-code 1 included).
+        fake = self.tmp / "fake_orchestrate.py"
+        fake.write_text(
+            "import pathlib, sys\n"
+            "mode, tip, base, ev = sys.argv[1:5]\n"
+            "assert mode == 'new'\n"
+            "ev = pathlib.Path(ev); ev.mkdir(parents=True, exist_ok=True)\n"
+            f"steps = {mqg.KNOWN_BASELINE!r}\n"
+            "lines = [f'step {k} exit {v}' for k, v in steps.items()]\n"
+            "lines += ['note fences-ratchet new: 0',\n"
+            "          'note docs new vs base: 0']\n"
+            "(ev / 'summary.txt').write_text('\\n'.join(lines) + '\\n')\n"
+            "(ev / 'phase0-verdict.txt').write_text('PASS\\n')\n"
+            "(ev / 'meta.txt').write_text(f'head: {tip}\\n')\n"
+            "(ev / 'exit-code').write_text('1\\n')\n"
+            "print('RESULT new ok=True')\n")
+        ev = self.tmp / "ev-fake"
+        code = mqg.main([self.base, self.base, str(ev),
+                         "--orchestrate", str(fake), "--no-push-tip"])
+        self.assertEqual(code, 0)
+        self.assertEqual((ev / "exit-code").read_text().strip(), "0")
+        self.assertIn("GREEN", (ev / "adjudication.txt").read_text())
 
 
 if __name__ == "__main__":

@@ -199,10 +199,11 @@ section's gate plus the module fences there, and collects the evidence
 bundle. The full workflow (box selection, lifecycle, patch transfer,
 disk hygiene, evidence layout) is docs/BOX-WORKFLOW.md.
 
-Lanes land through the merge queue (`scripts/merge_queue.py`): one
-full gate per batch of up to five ticketed lanes, `main` only ever
-fast-forwards to the exact gated SHA. The ticket, batch, bisect,
-manifest, and reporting rules are docs/MERGE-QUEUE.md.
+Lanes land through the merge queue (`scripts/merge_queue.py`, gate
+wrapper `scripts/merge_queue_gate.py`): one full gate per batch of
+up to five ticketed lanes, `main` only ever fast-forwards to the
+exact gated SHA. The ticket, batch, bisect, manifest, and reporting
+rules are docs/MERGE-QUEUE.md.
 
 ### The change preflight
 
