@@ -143,9 +143,9 @@ Crate names in this repo are short on purpose:
 ## 4. The checks
 
 Every PR must pass this gate locally before it is opened. The
-gate is a set of scripts, and CI runs the same legs: the
-parity map is docs/CI-PARITY.md, and
-`scripts/check-ci-parity.sh` proves the map mechanically.
+gate is a set of scripts, and CI runs the same legs;
+`scripts/check-ci-parity.sh` proves the workflows and the local
+gate still agree mechanically.
 
 On GitHub the gate is `.github/workflows/ci.yml`, priced by
 event. A pull request to `main` runs the fast gate: `changes`
@@ -221,16 +221,11 @@ on its own by the workspace build.
 Heavy gates run on a worker box, not on the maintainer machine:
 `scripts/box-gate.sh` resumes a box, syncs the branch, runs this
 section's gate plus the module fences there, and collects the evidence
-bundle. The full workflow (box selection, lifecycle, patch transfer,
-disk hygiene, evidence layout) is docs/BOX-WORKFLOW.md.
+bundle.
 
 Lanes land one pull request at a time into `main`, gated by
 the CI matrix above; there is no batching step between a
-green pull request and `main`. The merge queue scripts
-(`scripts/merge_queue.py`, gate wrapper
-`scripts/merge_queue_gate.py`, rules in docs/MERGE-QUEUE.md)
-remain in the tree for the batches already gated with them,
-but they are not the path new work takes.
+green pull request and `main`.
 
 ### The change preflight
 

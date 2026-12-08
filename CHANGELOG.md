@@ -13,6 +13,10 @@ versioning.
 - The video viewer's transport bar gains mute (when the video has sound) and fullscreen, like native
 - Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left
 
+### Removed
+
+- Internal process documents (worker-box workflow, merge queue, CI parity audit) from the public repo, and stale claims in the remaining docs are corrected
+
 ### Fixed
 
 - Panel empty states for search, Starred and Archived use

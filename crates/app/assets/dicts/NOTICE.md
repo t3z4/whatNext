@@ -1,6 +1,6 @@
 # Bundled spell-check dictionaries
 
-The composer spell checker (row 128) bundles two Hunspell
+The composer spell checker bundles two Hunspell
 dictionaries, embedded unmodified from the LibreOffice
 dictionaries mirror (github.com/LibreOffice/dictionaries):
 
