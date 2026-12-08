@@ -28,16 +28,30 @@ use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_6};
 /// The six quick reactions offered by the picker (WhatsApp's set).
 pub(crate) const QUICK_REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
-/// Runs a picker tile add inside a scope with per-state fills: a
-/// resting panel-alt fill, one hover step and one pressed step,
-/// the same derivation the shared chip uses. The stock tile
+/// Runs a picker tile add with per-state fills: a resting
+/// panel-alt fill, one hover step and one pressed step, the
+/// same derivation the shared chip uses. The stock tile
 /// buttons otherwise gave no pointer feedback at all.
+///
+/// The fills are set on the caller's own Ui and restored
+/// afterwards, never in a child scope: a scope is a child
+/// Ui, and a wrapping row's placer cannot know a child
+/// Ui's size before placing it, so its wrap check never
+/// fires for one. Through a scope every tile landed on a
+/// single row, the row's minimum width grew to the whole
+/// unwrapped line, and the picker panel (whose scroll
+/// area follows its content) stretched to fit it, clean
+/// across the window on a long sticker row. Setting the
+/// fills on the row's own Ui for the duration of the add
+/// keeps each tile a direct, pre-sized child of the row,
+/// so wrapping works and the panel keeps its bounds.
 fn tile_add<R>(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    ui.scope(|ui| {
+    let saved = ui.visuals().widgets.clone();
+    {
         let v = ui.visuals_mut();
         v.widgets.inactive.bg_fill = rgb(t.bg_panel_alt);
         v.widgets.inactive.corner_radius = CornerRadius::same(8);
@@ -45,9 +59,10 @@ fn tile_add<R>(
         v.widgets.hovered.corner_radius = CornerRadius::same(8);
         v.widgets.active.bg_fill = rgb(core::theme::pressed_step(t.bg_panel_alt));
         v.widgets.active.corner_radius = CornerRadius::same(8);
-        add(ui)
-    })
-    .inner
+    }
+    let out = add(ui);
+    ui.visuals_mut().widgets = saved;
+    out
 }
 
 /// Shows a popup frame and paints its glass specular edge once the
@@ -664,7 +679,7 @@ impl App {
         });
     }
 
-    /// The under-bubble strip: the flag lines (forwarded, pinned)
+    /// The under-bubble strip: the flag lines (pinned, kept)
     /// and the small flag chip (retained after delete).
     /// Rendered by the conversation under each
     /// bubble; returns nothing but draws into `ui`. Starred state
@@ -672,6 +687,9 @@ impl App {
     /// own meta row (the small star beside the time) and in the
     /// message menu, so a permanent pill under every starred
     /// message would read as a debug annotation, not product UI.
+    /// The forwarded label is not a strip line either: it lives
+    /// inside the bubble's head, where the native client puts
+    /// it (see `bubble::forwarded_label`).
     pub(crate) fn draw_message_strip(&self, ui: &mut egui::Ui, msg: &Message) {
         let t = self.shell.tokens;
         let mine = msg.sender.is_none();
@@ -679,24 +697,13 @@ impl App {
         // never an emoji: the strip is permanent chrome, and
         // chrome speaks the one icon language.
         let mut texts: Vec<(crate::icons::Icon, &'static str)> = Vec::new();
-        if msg.forwarded {
-            // WhatsApp swaps the plain label for the stronger
-            // one once a message has travelled a chain of five
-            // or more chats.
-            let label = if msg.forwarding_score >= backend::FORWARDED_MANY_TIMES_THRESHOLD {
-                "Forwarded many times"
-            } else {
-                "Forwarded"
-            };
-            texts.push((crate::icons::Icon::Forward, label));
-        }
         if msg.pinned {
             texts.push((crate::icons::Icon::Pin, "Pinned"));
         }
         if msg.kept {
             texts.push((crate::icons::Icon::Bookmark, "Kept"));
         }
-        if texts.is_empty() && !msg.deleted_by_sender {
+        if texts.is_empty() {
             return;
         }
         ui.with_layout(
@@ -732,17 +739,6 @@ impl App {
                                 });
                             });
                     }
-                    ui.horizontal(|ui| {
-                        if msg.deleted_by_sender {
-                            chip_label(
-                                ui,
-                                crate::icons::Icon::Delete,
-                                "deleted by sender, retained locally",
-                                t.danger,
-                                t,
-                            );
-                        }
-                    });
                 });
             },
         );
@@ -758,6 +754,7 @@ impl App {
         self.draw_join_group_dialog(ctx);
         self.draw_ui_confirm(ctx);
         self.draw_context_menu(ctx);
+        self.draw_failed_menu(ctx);
         self.draw_menu_choice(ctx);
         self.draw_forward_picker(ctx);
         self.draw_reaction_picker(ctx);
@@ -1079,7 +1076,10 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             decision = Some(false);
         }
-        if !exiting && focus_frame.enter_allowed && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+        if !exiting
+            && focus_frame.enter_allowed
+            && ctx.input(|i| i.key_pressed(egui::Key::Enter))
+        {
             decision = Some(true);
         }
         egui::Area::new(egui::Id::unique("ui_confirm_dim"))
@@ -1300,35 +1300,6 @@ impl App {
     }
 }
 
-fn chip_label(
-    ui: &mut egui::Ui,
-    icon: crate::icons::Icon,
-    text: &str,
-    color: core::theme::Rgb,
-    t: core::theme::Tokens,
-) {
-    egui::Frame::new()
-        .fill(rgb(t.bg_panel_alt))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(6, 2))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(
-                    egui::Vec2::splat(crate::icons::SIZE_BADGE),
-                    egui::Sense::hover(),
-                );
-                crate::icons::draw(
-                    ui.painter(),
-                    icon,
-                    rect.center(),
-                    crate::icons::SIZE_BADGE,
-                    rgb(color),
-                    rgb(t.bg_panel_alt),
-                );
-                ui.label(RichText::new(text).size(crate::theme::TEXT_CAPTION).color(rgb(color)));
-            });
-        });
-}
 
 impl App {
     /// Forwards one message into another chat. Live mode relays

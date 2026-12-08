@@ -9,9 +9,14 @@
 //! toggle, in both directions, rides the profile panel's
 //! block path: the set flips at once, the confirming
 //! Blocklist report speaks the success, and a BlockFailed
-//! restores the set exactly. A "Block a contact" picker over
-//! the roster's direct chats not yet blocked feeds the same
-//! path.
+//! restores the set exactly. Unblock is a direct action on
+//! the row itself (the native affordance), not a menu.
+//! The header's add action opens the "Block a contact"
+//! picker over the roster's direct chats not yet blocked;
+//! its rows are contacts, and picking one blocks it
+//! through the same path. With nobody blocked the page
+//! shows the native empty state (illustration, title and
+//! line) instead of a bare label.
 
 use super::*;
 
@@ -61,6 +66,95 @@ impl App {
         photos
     }
 
+    /// The blocked rows: one row per named blocked contact,
+    /// avatar, name and subtitle, with the native unblock
+    /// text action at the row's right edge. Returns the id
+    /// to toggle (unblock) when its action is clicked.
+    pub(crate) fn blocked_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        entries: &[(u64, String, String)],
+        photos: &std::collections::HashMap<u64, egui::TextureId>,
+    ) -> Option<u64> {
+        let mut toggle = None;
+        settings_card(ui, t, |ui| {
+            for (idx, (id, title, subtitle)) in entries.iter().enumerate() {
+                if idx > 0 {
+                    divider(ui, t);
+                }
+                let chat = self.chatlist.chats.iter().find(|c| c.id == *id);
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                    match chat {
+                        Some(chat) => {
+                            crate::widgets::paint_chat_avatar_photo(
+                                ui.painter(),
+                                rect.center(),
+                                20.0,
+                                chat,
+                                photos.get(id).copied(),
+                            );
+                        }
+                        None => match photos.get(id) {
+                            Some(tex) => {
+                                crate::widgets::paint_photo_avatar(
+                                    ui.painter(),
+                                    rect.center(),
+                                    20.0,
+                                    *tex,
+                                );
+                            }
+                            None => {
+                                crate::widgets::paint_person_avatar(
+                                    ui.painter(),
+                                    rect.center(),
+                                    20.0,
+                                    title,
+                                    (*id % 251) as u8,
+                                );
+                            }
+                        },
+                    }
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(title.clone())
+                                .font(crate::theme::medium(15.0))
+                                .color(rgb(t.text_primary)),
+                        );
+                        if !subtitle.is_empty() {
+                            ui.label(
+                                RichText::new(subtitle.clone())
+                                    .size(12.0)
+                                    .color(rgb(t.text_secondary)),
+                            );
+                        }
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        // Unblock is a direct row action
+                        // (the native affordance): a text
+                        // action on the row itself, not a
+                        // one-item kebab menu.
+                        let unblock = ui
+                            .add(
+                                egui::Label::new(
+                                    RichText::new(crate::i18n::t("profile.unblock"))
+                                        .font(crate::theme::medium(15.0))
+                                        .color(rgb(t.accent)),
+                                )
+                                .sense(Sense::click()),
+                            )
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        if unblock.clicked() {
+                            toggle = Some(*id);
+                        }
+                    });
+                });
+            }
+        });
+        toggle
+    }
+
     pub(crate) fn page_blocked(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         // Header: a back chevron to Privacy & Security and
         // the page's own title, the filtered-list pattern.
@@ -82,6 +176,23 @@ impl App {
                 RichText::new(crate::i18n::t("privacy.blocked"))
                     .font(crate::theme::semibold(crate::theme::TEXT_HEADING)),
             );
+            // The native add action: an add-contact icon
+            // at the header's right edge opening the
+            // contact list to block from.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if crate::widgets::icon_button(
+                    ui,
+                    t,
+                    crate::icons::Icon::PersonAdd,
+                    28.0,
+                    &crate::i18n::t("privacy.block_contact"),
+                    None,
+                )
+                .clicked()
+                {
+                    self.panels.block_picker_open = !self.panels.block_picker_open;
+                }
+            });
         });
         if back {
             self.panels.settings_blocked_open = false;
@@ -114,115 +225,44 @@ impl App {
         let photos = self.blocked_photos(ui.ctx());
         let mut toggle: Option<u64> = None;
         if entries.is_empty() {
-            settings_card(ui, t, |ui| {
+            // The native empty state: the block glyph in a
+            // disc, the title, and the line under it, the
+            // composed anatomy every catalogued native
+            // empty state uses, not a bare label in a card.
+            ui.add_space(SP_4);
+            ui.vertical_centered(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(72.0), Sense::hover());
+                ui.painter().circle_filled(rect.center(), 36.0, rgb(t.bg_panel_alt));
+                crate::icons::draw(
+                    ui.painter(),
+                    crate::icons::Icon::Block,
+                    rect.center(),
+                    crate::icons::SIZE_TAB,
+                    rgb(t.text_secondary),
+                    rgb(t.bg_panel_alt),
+                );
+                ui.add_space(SP_2);
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.blocked_none"))
-                        .size(12.0)
+                        .font(crate::theme::semibold(16.0))
+                        .color(rgb(t.text_primary)),
+                );
+                ui.add_space(SP_1);
+                ui.label(
+                    RichText::new(crate::i18n::t("privacy.blocked_none_caption"))
+                        .size(14.0)
                         .color(rgb(t.text_secondary)),
                 );
             });
-        } else {
-            settings_card(ui, t, |ui| {
-                for (idx, (id, title, subtitle)) in entries.iter().enumerate() {
-                    if idx > 0 {
-                        divider(ui, t);
-                    }
-                    let chat = self.chatlist.chats.iter().find(|c| c.id == *id);
-                    ui.horizontal(|ui| {
-                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
-                        match chat {
-                            Some(chat) => {
-                                crate::widgets::paint_chat_avatar_photo(
-                                    ui.painter(),
-                                    rect.center(),
-                                    20.0,
-                                    chat,
-                                    photos.get(id).copied(),
-                                );
-                            }
-                            None => match photos.get(id) {
-                                Some(tex) => {
-                                    crate::widgets::paint_photo_avatar(
-                                        ui.painter(),
-                                        rect.center(),
-                                        20.0,
-                                        *tex,
-                                    );
-                                }
-                                None => {
-                                    crate::widgets::paint_person_avatar(
-                                        ui.painter(),
-                                        rect.center(),
-                                        20.0,
-                                        title,
-                                        (*id % 251) as u8,
-                                    );
-                                }
-                            },
-                        }
-                        ui.vertical(|ui| {
-                            ui.label(
-                                RichText::new(title.clone())
-                                    .font(crate::theme::medium(15.0))
-                                    .color(rgb(t.text_primary)),
-                            );
-                            if !subtitle.is_empty() {
-                                ui.label(
-                                    RichText::new(subtitle.clone())
-                                        .size(12.0)
-                                        .color(rgb(t.text_secondary)),
-                                );
-                            }
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let kebab = crate::widgets::icon_button(
-                                ui,
-                                t,
-                                crate::icons::Icon::MoreVert,
-                                28.0,
-                                &crate::i18n::t("conversation.more_options"),
-                                None,
-                            );
-                            egui::Popup::menu(&kebab).frame(crate::theme::popup_frame(t)).show(
-                                |ui| {
-                                    if crate::widgets::menu_item_icon(
-                                        ui,
-                                        t,
-                                        Some(crate::icons::Icon::Person),
-                                        &crate::i18n::t("profile.unblock"),
-                                        None,
-                                    )
-                                    .clicked()
-                                    {
-                                        toggle = Some(*id);
-                                        ui.close();
-                                    }
-                                },
-                            );
-                            crate::anim::stock_popup_enter(
-                                ui.ctx(),
-                                egui::Popup::default_response_id(&kebab),
-                                kebab.rect.center(),
-                            );
-                        });
-                    });
-                }
-            });
+        } else if let Some(id) = self.blocked_rows(ui, t, &entries, &photos) {
+            toggle = Some(id);
         }
         ui.add_space(SP_4);
-        // Block a contact: the picker lists the roster's
-        // direct chats not yet blocked; picking one blocks
-        // through the same path and closes the picker.
-        if crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("privacy.block_contact"),
-            crate::widgets::Btn::Secondary,
-        )
-        .clicked()
-        {
-            self.panels.block_picker_open = !self.panels.block_picker_open;
-        }
+        // Block a contact: the header's add action opens
+        // this picker; it lists the roster's direct chats
+        // not yet blocked as plain contact rows, and
+        // picking a row blocks it through the same path
+        // and closes the picker.
         if self.panels.block_picker_open {
             ui.add_space(SP_2);
             let candidates: Vec<(u64, String)> = self
@@ -234,6 +274,18 @@ impl App {
                         && !self.session.blocked_chats.contains(&c.id)
                 })
                 .map(|c| (c.id, c.title.clone()))
+                .collect();
+            let cand_photos: std::collections::HashMap<u64, egui::TextureId> = candidates
+                .iter()
+                .filter_map(|(id, _)| {
+                    self.chatlist
+                        .chats
+                        .iter()
+                        .find(|c| c.id == *id)
+                        .cloned()
+                        .and_then(|chat| self.chat_avatar_photo(ui.ctx(), &chat))
+                        .map(|tex| (*id, tex))
+                })
                 .collect();
             settings_card(ui, t, |ui| {
                 if candidates.is_empty() {
@@ -247,46 +299,63 @@ impl App {
                     if idx > 0 {
                         divider(ui, t);
                     }
-                    ui.horizontal(|ui| {
-                        // The name is a truncating galley bounded
-                        // by the Block button's reserve: an
-                        // unbounded label
-                        // paints past the row and over the button.
-                        let block_label = crate::i18n::t("profile.block");
-                        let spacing = ui.spacing().item_spacing.x;
-                        let name_max = (ui.available_width()
-                            - crate::widgets::button_width(ui, &block_label)
-                            - spacing)
-                            .max(0.0);
-                        let mut job = egui::text::LayoutJob::single_section(
-                            title.clone(),
-                            egui::TextFormat {
-                                font_id: crate::theme::medium(15.0),
-                                color: rgb(t.text_primary),
-                                ..Default::default()
-                            },
-                        );
-                        job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-                            egui::TextWrapMode::Truncate,
-                            name_max,
-                        );
-                        let galley = ui.painter().layout_job(job);
-                        let (rect, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
-                        ui.painter().galley(rect.min, galley, rgb(t.text_primary));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                &block_label,
-                                crate::widgets::Btn::Danger,
-                            )
-                            .clicked()
-                            {
-                                toggle = Some(*id);
-                                self.panels.block_picker_open = false;
-                            }
-                        });
-                    });
+                    // The row is the contact: avatar and
+                    // name, and the whole row is the pick
+                    // target. There is no per-row Block
+                    // button; picking the contact is the
+                    // block action, the native picker
+                    // grammar.
+                    let row_resp = ui
+                        .scope(|ui| {
+                            ui.horizontal(|ui| {
+                                let chat =
+                                    self.chatlist.chats.iter().find(|c| c.id == *id);
+                                let (rect, _) =
+                                    ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                                match chat {
+                                    Some(chat) => {
+                                        crate::widgets::paint_chat_avatar_photo(
+                                            ui.painter(),
+                                            rect.center(),
+                                            20.0,
+                                            chat,
+                                            cand_photos.get(id).copied(),
+                                        );
+                                    }
+                                    None => {
+                                        crate::widgets::paint_person_avatar(
+                                            ui.painter(),
+                                            rect.center(),
+                                            20.0,
+                                            title,
+                                            (*id % 251) as u8,
+                                        );
+                                    }
+                                }
+                                // The name truncates at the
+                                // row's width: an unbounded
+                                // label would paint past the
+                                // row and the card.
+                                let name_max = (ui.available_width() - 48.0).max(0.0);
+                                let shown = crate::widgets::ellipsize(
+                                    ui,
+                                    title,
+                                    crate::theme::medium(15.0),
+                                    name_max,
+                                );
+                                ui.label(
+                                    RichText::new(shown)
+                                        .font(crate::theme::medium(15.0))
+                                        .color(rgb(t.text_primary)),
+                                );
+                            });
+                        })
+                        .response;
+                    let row_resp = row_resp.interact(Sense::click());
+                    if row_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        toggle = Some(*id);
+                        self.panels.block_picker_open = false;
+                    }
                 }
             });
         }

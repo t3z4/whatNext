@@ -5,12 +5,12 @@
 
 # ---- common actions ----
 "common.cancel" = "Batal"
+"common.done" = "Selesai"
 "common.ok" = "OKE"
 "common.edit" = "Edit"
 "common.close" = "Tutup"
 "common.save" = "Simpan"
 "common.remove" = "Hapus"
-"common.message" = "Pesan"
 "common.mute" = "Senyapkan"
 "common.unmute" = "Bunyikan"
 "common.unblock" = "Buka blokir"

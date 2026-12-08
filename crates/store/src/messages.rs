@@ -315,6 +315,9 @@ impl Store {
             my_reaction,
             quoted_sender: msg.quoted_sender.clone(),
             quoted_body: msg.quoted_body.clone(),
+            quoted_id: msg.quoted_id.clone().or_else(|| {
+                stored_reactions.as_ref().and_then(|data| data.quoted_id.clone())
+            }),
             link_preview: msg.link_preview.clone(),
             edited: msg.edited,
             forwarded: msg.forwarded,
@@ -632,6 +635,37 @@ impl Store {
         Ok(changed > 0)
     }
 
+    /// Reads one message row's rich payload, lets `mutate`
+    /// clear fields on it, and writes it back only when
+    /// `mutate` reports a change. A missing row (or no
+    /// payload) and an unchanged payload are quiet no-ops;
+    /// a payload that does not decode fails loudly, exactly
+    /// as the read it replaces did.
+    ///
+    /// # Errors
+    /// [`StoreError`] on SQLite failures.
+    fn mutate_message_data(
+        &self,
+        chat_jid: &str,
+        id: &str,
+        mutate: impl FnOnce(&mut MessageData) -> bool,
+    ) -> Result<(), StoreError> {
+        let Some(mut data) = Self::read_message_data(&self.conn, chat_jid, id)? else {
+            return Ok(());
+        };
+        if !mutate(&mut data) {
+            return Ok(());
+        }
+        let data_json = serde_json::to_string(&data).map_err(|e| {
+            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+        })?;
+        self.conn.execute(
+            "UPDATE messages SET data = ?3 WHERE chat_jid = ?1 AND id = ?2",
+            params![chat_jid, id, data_json],
+        )?;
+        Ok(())
+    }
+
     /// Drops the stored photo reference of one message, leaving
     /// the rest of the row untouched. This is how a view-once
     /// photo's re-download capability ends: the reference is what
@@ -643,33 +677,14 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn clear_photo_ref(&self, chat_jid: &str, id: &str) -> Result<(), StoreError> {
-        use rusqlite::OptionalExtension;
-        let data_text: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT data FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()?
-            .flatten();
-        let Some(data_text) = data_text else { return Ok(()) };
-        let mut data: MessageData = Self::parse_message_data(&data_text, chat_jid, id)?;
-        if data.photo_ref.is_none() && data.photo_thumbnail.is_none() {
-            return Ok(());
-        }
-        data.photo_ref = None;
-        // The thumbnail is part of the same sealed payload as
-        // the reference: a spent view-once photo keeps neither.
-        data.photo_thumbnail = None;
-        let data_json = serde_json::to_string(&data).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        self.conn.execute(
-            "UPDATE messages SET data = ?3 WHERE chat_jid = ?1 AND id = ?2",
-            params![chat_jid, id, data_json],
-        )?;
-        Ok(())
+        self.mutate_message_data(chat_jid, id, |data| {
+            let changed = data.photo_ref.is_some() || data.photo_thumbnail.is_some();
+            data.photo_ref = None;
+            // The thumbnail is part of the same sealed payload as
+            // the reference: a spent view-once photo keeps neither.
+            data.photo_thumbnail = None;
+            changed
+        })
     }
 
     /// Replaces one poll's aggregated tally state: the per-option
@@ -845,32 +860,15 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn clear_video_ref(&self, chat_jid: &str, id: &str) -> Result<(), StoreError> {
-        use rusqlite::OptionalExtension;
-        let data_text: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT data FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()?
-            .flatten();
-        let Some(data_text) = data_text else { return Ok(()) };
-        let mut data: MessageData = Self::parse_message_data(&data_text, chat_jid, id)?;
-        if data.video_ref.is_none() && data.video_thumbnail.is_none() && data.poster_ref.is_none() {
-            return Ok(());
-        }
-        data.video_ref = None;
-        data.video_thumbnail = None;
-        data.poster_ref = None;
-        let data_json = serde_json::to_string(&data).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        self.conn.execute(
-            "UPDATE messages SET data = ?3 WHERE chat_jid = ?1 AND id = ?2",
-            params![chat_jid, id, data_json],
-        )?;
-        Ok(())
+        self.mutate_message_data(chat_jid, id, |data| {
+            let changed = data.video_ref.is_some()
+                || data.video_thumbnail.is_some()
+                || data.poster_ref.is_some();
+            data.video_ref = None;
+            data.video_thumbnail = None;
+            data.poster_ref = None;
+            changed
+        })
     }
 
     /// Clears one view-once voice message's re-download
@@ -884,31 +882,12 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn clear_voice_ref(&self, chat_jid: &str, id: &str) -> Result<(), StoreError> {
-        use rusqlite::OptionalExtension;
-        let data_text: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT data FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()?
-            .flatten();
-        let Some(data_text) = data_text else { return Ok(()) };
-        let mut data: MessageData = Self::parse_message_data(&data_text, chat_jid, id)?;
-        if data.voice_ref.is_none() && data.voice_waveform.is_none() {
-            return Ok(());
-        }
-        data.voice_ref = None;
-        data.voice_waveform = None;
-        let data_json = serde_json::to_string(&data).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        self.conn.execute(
-            "UPDATE messages SET data = ?3 WHERE chat_jid = ?1 AND id = ?2",
-            params![chat_jid, id, data_json],
-        )?;
-        Ok(())
+        self.mutate_message_data(chat_jid, id, |data| {
+            let changed = data.voice_ref.is_some() || data.voice_waveform.is_some();
+            data.voice_ref = None;
+            data.voice_waveform = None;
+            changed
+        })
     }
 
     /// Clears one view-once sticker message's re-download
@@ -919,30 +898,11 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn clear_sticker_ref(&self, chat_jid: &str, id: &str) -> Result<(), StoreError> {
-        use rusqlite::OptionalExtension;
-        let data_text: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT data FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()?
-            .flatten();
-        let Some(data_text) = data_text else { return Ok(()) };
-        let mut data: MessageData = Self::parse_message_data(&data_text, chat_jid, id)?;
-        if data.sticker_ref.is_none() {
-            return Ok(());
-        }
-        data.sticker_ref = None;
-        let data_json = serde_json::to_string(&data).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        self.conn.execute(
-            "UPDATE messages SET data = ?3 WHERE chat_jid = ?1 AND id = ?2",
-            params![chat_jid, id, data_json],
-        )?;
-        Ok(())
+        self.mutate_message_data(chat_jid, id, |data| {
+            let changed = data.sticker_ref.is_some();
+            data.sticker_ref = None;
+            changed
+        })
     }
 
     /// Clears one view-once document message's re-download
@@ -952,30 +912,11 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn clear_document_ref(&self, chat_jid: &str, id: &str) -> Result<(), StoreError> {
-        use rusqlite::OptionalExtension;
-        let data_text: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT data FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()?
-            .flatten();
-        let Some(data_text) = data_text else { return Ok(()) };
-        let mut data: MessageData = Self::parse_message_data(&data_text, chat_jid, id)?;
-        if data.document_ref.is_none() {
-            return Ok(());
-        }
-        data.document_ref = None;
-        let data_json = serde_json::to_string(&data).map_err(|e| {
-            StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
-        })?;
-        self.conn.execute(
-            "UPDATE messages SET data = ?3 WHERE chat_jid = ?1 AND id = ?2",
-            params![chat_jid, id, data_json],
-        )?;
-        Ok(())
+        self.mutate_message_data(chat_jid, id, |data| {
+            let changed = data.document_ref.is_some();
+            data.document_ref = None;
+            changed
+        })
     }
 
     /// Stores fetched poster bytes as one message's video
@@ -1162,6 +1103,7 @@ impl Store {
         msg.my_reaction = data.my_reaction;
         msg.quoted_sender = data.quoted_sender;
         msg.quoted_body = data.quoted_body;
+        msg.quoted_id = data.quoted_id;
         msg.link_preview = data.link_preview;
         msg.edited = data.edited;
         msg.forwarded = data.forwarded;

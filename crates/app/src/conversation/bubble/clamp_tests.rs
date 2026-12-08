@@ -43,13 +43,21 @@ fn message_bubble_survives_a_pane_narrower_than_the_bubble_floor() {
                             video_aspect: None,
                             voice: None,
                             voice_fetch: None,
+                            voice_played: false,
                             sender_photo: None,
                             sender_color: None,
                             quoted_color: None,
+                            quoted_media: false,
+                            quoted_thumb: None,
+                            quoted_thumb_size: None,
+                            quoted_video: false,
                             view_once_opened: false,
                             view_once_unavailable: false,
                             downloading: false,
                             video_gif: false,
+                            gif_frame: None,
+                            poll_voters: Vec::new(),
+                            poll_votes_open: false,
                             location_thumb: None,
                             document_thumb: None,
                             preview_thumb: None,
@@ -92,13 +100,21 @@ fn embed_test_media() -> MediaCtx {
         video_aspect: None,
         voice: None,
         voice_fetch: None,
+        voice_played: false,
         sender_photo: None,
         sender_color: None,
         quoted_color: None,
+        quoted_media: false,
+        quoted_thumb: None,
+        quoted_thumb_size: None,
+        quoted_video: false,
         view_once_opened: false,
         view_once_unavailable: false,
         downloading: false,
         video_gif: false,
+        gif_frame: None,
+        poll_voters: Vec::new(),
+        poll_votes_open: false,
         location_thumb: None,
         document_thumb: None,
         preview_thumb: None,
@@ -218,11 +234,11 @@ where
 #[test]
 fn voice_wave_rect_inverts_when_the_pane_starves_it() {
     for (session, download) in [(true, false), (false, true)] {
-        let wave = voice_wave_rect(0.0, 0.0, 63.357506, session, download);
+        let wave = voice_wave_rect(0.0, 0.0, 63.357506, session, download, false);
         assert!(wave.width() <= 0.0, "starved wave rect inverts: {wave:?}");
         assert_eq!(voice_seek_fraction(wave, 60.0), 0.0);
     }
-    let healthy = voice_wave_rect(0.0, 0.0, 340.0, true, false);
+    let healthy = voice_wave_rect(0.0, 0.0, 340.0, true, false, false);
     assert!(healthy.width() > 0.0);
     assert_eq!(voice_seek_fraction(healthy, healthy.left()), 0.0);
     assert_eq!(voice_seek_fraction(healthy, healthy.right()), 1.0);

@@ -6,13 +6,29 @@ versioning.
 
 ## [0.5.0] - 2026-12-07
 
+The big parity update: the interface is sliced surface by
+surface against native WhatsApp, with shared design tokens
+across the app.
+
 ### Added
 
+- Centralized design tokens for radii, spacing, and surfaces,
+  so every panel draws from the same values
+- Calls family in native sliced form: floating call cards,
+  call picker, call dialogs, and call links
+- Notices wave: banner, crash, and update notices
+- Call window audit fixes: floating card, end-of-call card,
+  and call join flows
 - Calls open on a full-window stage instead of a draggable card, and the invite and new-call pickers gain search
 - The dial is a centered dialog, and creating a call link gains a require-approval switch
 
 ### Fixed
 
+- Continued parity slicing across the shell, chat list,
+  conversation, menus, panels, dock, media, and settings
+  surfaces, tracked in the slicing audit
+- Settings: removed the pinned Log out row and the Remove
+  photo button, matching native
 - The ended-call summary card is gone
 - Notices share one banner: info dismisses in 5 seconds, errors in 10, and a failed send offers Retry
 

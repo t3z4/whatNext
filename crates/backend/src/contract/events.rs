@@ -189,6 +189,14 @@ pub enum BackendEvent {
         /// the ID its command carried, where the echo already
         /// answers to that name directly.
         echo_id: Option<String>,
+        /// The link preview the send attached to the wire
+        /// message, when the outgoing preview step produced
+        /// one: the app stamps it onto the bound echo, so the
+        /// sender's own bubble carries the same embed card the
+        /// recipients render, instead of a preview that exists
+        /// only on the wire. `None` for sends that attach no
+        /// preview.
+        link_preview: Option<LivePreview>,
     },
     /// A message this client tried to send to a chat never reached the server: a text, media, location, contact, interactive, or interactive-response send failed. The event names the send's protocol ID (`message_id`: the
     /// caller-minted [`BackendCommand`] `send_id` when one was supplied, otherwise the ID the backend minted at dispatch), so the app binds the failure to that exact echo rather than guessing by order. The failure means

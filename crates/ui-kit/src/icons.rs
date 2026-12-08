@@ -140,6 +140,7 @@ pub enum Icon {
     AddPhoto,
     MetaAi,
     Verified,
+    Update,
 }
 
 /// The icon size grid (design standard, icon discipline):
@@ -180,8 +181,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::ChatLines => '\u{e0c9}', // chat
         // ChatLines, ChatPlus, Channel and Communities never
         // reach this font: draw() routes them to the WDS fonts
-        // (see wds_glyph below). These arms only keep the table
-        // total.
+        // (see wds_glyph below); these arms keep the table total.
         Icon::ChatPlus => '\u{e0c9}',            // chat (WDS in draw)
         Icon::Megaphone => '\u{ef49}',           // campaign
         Icon::Channel => '\u{ef49}',             // campaign (WDS in draw)
@@ -285,6 +285,7 @@ pub fn glyph(icon: Icon) -> char {
         // draw() routes them to the WDS fonts (see wds_glyph).
         Icon::MetaAi => '\u{e65f}',              // auto_awesome (WDS in draw)
         Icon::Verified => '\u{ef76}',            // verified (WDS in draw)
+        Icon::Update => '\u{e923}',              // update
     }
 }
 

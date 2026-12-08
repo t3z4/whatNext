@@ -1,61 +1,18 @@
-//! The Shortcuts settings page and the Keyboard shortcuts
-//! dialog it opens. Like the reference client, the settings
-//! list entry opens a modal dialog: two columns of label and
-//! key-cap rows over a dim, scrollable, with one green OK
-//! button. The rows render from the same table the shortcut
-//! handler answers (crate::shortcuts::SHORTCUTS), so the
-//! dialog cannot promise a chord the app does not honor, or
-//! hide one it does.
+//! The Keyboard shortcuts dialog. Like the reference
+//! client, the settings list entry opens the modal dialog
+//! directly: two columns of label and key-cap rows over a
+//! dim, scrollable, with one green OK button. There is no
+//! shortcuts settings page behind the entry (a page whose
+//! only row opened this dialog was a wrapper, not a
+//! destination). The rows render from the same table the
+//! shortcut handler answers (crate::shortcuts::SHORTCUTS),
+//! so the dialog cannot promise a chord the app does not
+//! honor, or hide one it does.
 
 use super::*;
 use crate::shortcuts::{Shortcut, ShortcutSection};
 
 impl App {
-    pub(crate) fn page_shortcuts(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        page_header(ui, &crate::i18n::t("settings.shortcuts"));
-        // The page is the dialog's door: showing it raises the
-        // modal once per visit (any other page ends the visit,
-        // see settings_page), and a settings-search jump to a
-        // shortcut row raises it again for that visit.
-        if !self.shell.shortcuts_page_seen {
-            self.shell.shortcuts_page_seen = true;
-            self.shell.shortcuts_open = true;
-        }
-        if self.settings.settings_highlight.as_ref().is_some_and(|h| h.id.starts_with("shortcut_"))
-        {
-            self.shell.shortcuts_open = true;
-        }
-        settings_card(ui, t, |ui| {
-            let (rect, response) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
-            let hov = crate::anim::hover_factor(ui, "shortcuts_open_row", response.hovered());
-            if hov > 0.001 {
-                ui.painter().rect_filled(
-                    rect,
-                    CornerRadius::same(crate::theme::RADIUS_MICRO),
-                    crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
-                );
-            }
-            ui.painter().text(
-                Pos2::new(rect.left() + 12.0, rect.center().y - 9.0),
-                egui::Align2::LEFT_CENTER,
-                crate::i18n::t("shortcuts.title"),
-                FontId::proportional(14.0),
-                rgb(t.text_primary),
-            );
-            ui.painter().text(
-                Pos2::new(rect.left() + 12.0, rect.center().y + 11.0),
-                egui::Align2::LEFT_CENTER,
-                crate::i18n::t("shortcuts.launcher_caption"),
-                FontId::proportional(12.0),
-                rgb(t.text_secondary),
-            );
-            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                self.shell.shortcuts_open = true;
-            }
-        });
-    }
-
     /// The Keyboard shortcuts modal: a dim over the app, a
     /// centered dark panel with the title, the two-column
     /// scrollable row list (the Calls rows under their own

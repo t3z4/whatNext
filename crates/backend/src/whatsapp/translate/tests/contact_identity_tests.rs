@@ -43,7 +43,10 @@ fn bogus_formatted_label_counts_as_unresolved() {
 fn plain_number_chat_still_titles_as_its_number() {
     let book = IdentityBook::default();
     assert_eq!(book.dm_title("6281234567890@s.whatsapp.net", None), "+6281234567890");
-    assert_eq!(book.phone_for("6281234567890@s.whatsapp.net"), Some("+6281234567890".to_owned()));
+    assert_eq!(
+        book.phone_for("6281234567890@s.whatsapp.net"),
+        Some("+6281234567890".to_owned())
+    );
     assert_eq!(book.sender_label("6281234567890@s.whatsapp.net", ""), "+6281234567890");
 }
 
@@ -55,7 +58,10 @@ fn lid_with_learned_pairing_titles_as_the_number() {
     let mut book = IdentityBook::default();
     book.note_mapping("272310987654321@lid", "6281234567890@s.whatsapp.net");
     assert_eq!(book.dm_title("272310987654321@lid", None), "+6281234567890");
-    assert_eq!(book.phone_for("272310987654321@lid"), Some("+6281234567890".to_owned()));
+    assert_eq!(
+        book.phone_for("272310987654321@lid"),
+        Some("+6281234567890".to_owned())
+    );
 }
 
 /// A LID with no learned pairing keeps the masked stand-in:

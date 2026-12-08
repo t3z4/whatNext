@@ -3,8 +3,12 @@
 //! WhatsApp uses `*bold*`, `_italic_`, `~strikethrough~`, and `` `mono` ``
 //! (plus triple-backtick blocks). This module parses that syntax into an
 //! egui [`LayoutJob`] so bubbles can render it for real instead of
-//! showing the raw markers. Deliberately small: no links, no headings,
-//! no nesting beyond one level, matching what WhatsApp itself does.
+//! showing the raw markers. Deliberately small: no headings, no
+//! nesting beyond one level, matching what WhatsApp itself does.
+//! URLs are the one non-marker span: an http(s) run at a word
+//! boundary parses to a link segment, painted in the accent
+//! with an underline, and the bubble maps clicks on it to
+//! opening the URL (see `link_segments`).
 
 use std::sync::Arc;
 
@@ -17,6 +21,7 @@ pub(crate) struct Style {
     pub(crate) strike: bool,
     pub(crate) mono: bool,
     pub(crate) mention: bool,
+    pub(crate) link: bool,
 }
 
 #[cfg(test)]
@@ -41,70 +46,15 @@ pub(crate) fn parse_mentions(text: &str, spans: &[String]) -> Vec<(String, Style
     let mut out: Vec<(String, Style)> = Vec::new();
     let mut cur = String::new();
     let mut i = 0;
-    let flush = |out: &mut Vec<(String, Style)>, cur: &mut String, style: Style| {
-        if !cur.is_empty() {
-            out.push((std::mem::take(cur), style));
-        }
-    };
     while i < chars.len() {
         let c = chars[i];
-        // Mentions at a word boundary (WhatsApp highlights these).
-        if c == '@' && (i == 0 || chars[i - 1].is_whitespace()) {
-            // A resolved span for this message, longest match:
-            // the whole display name is the mention, however
-            // many words it has.
-            let span_len = span_chars
-                .iter()
-                .find(|s| {
-                    chars[i..].starts_with(s.as_slice())
-                        && chars
-                            .get(i + s.len())
-                            .is_none_or(|next| !next.is_alphanumeric() && *next != '_')
-                })
-                .map(Vec::len);
-            if let Some(len) = span_len {
-                flush(&mut out, &mut cur, Style::default());
-                out.push((
-                    chars[i..i + len].iter().collect(),
-                    Style { mention: true, ..Style::default() },
-                ));
-                i += len;
-                continue;
-            }
-            // Number form: `@+<digits>`, the way a phone mention
-            // is written and the way the display fallback formats
-            // one. The `+` is part of the mention; without this
-            // rule the token scan below stops before it starts
-            // and the number paints as raw text.
-            if i + 2 < chars.len() && chars[i + 1] == '+' && chars[i + 2].is_ascii_digit() {
-                let mut j = i + 2;
-                while j < chars.len() && chars[j].is_ascii_digit() {
-                    j += 1;
-                }
-                flush(&mut out, &mut cur, Style::default());
-                out.push((
-                    chars[i..j].iter().collect(),
-                    Style { mention: true, ..Style::default() },
-                ));
-                i = j;
-                continue;
-            }
-            // Single token: `@word`.
-            let mut j = i + 1;
-            while j < chars.len()
-                && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '.')
-            {
-                j += 1;
-            }
-            if j > i + 1 {
-                flush(&mut out, &mut cur, Style::default());
-                out.push((
-                    chars[i..j].iter().collect(),
-                    Style { mention: true, ..Style::default() },
-                ));
-                i = j;
-                continue;
-            }
+        if let Some(next) = try_mention(&chars, &span_chars, i, &mut out, &mut cur) {
+            i = next;
+            continue;
+        }
+        if let Some(next) = try_link(&chars, i, &mut out, &mut cur) {
+            i = next;
+            continue;
         }
         let marker = match c {
             '*' => Some((Style { bold: true, ..Style::default() }, '*')),
@@ -119,7 +69,7 @@ pub(crate) fn parse_mentions(text: &str, spans: &[String]) -> Vec<(String, Style
                 let end = i + 1 + rel;
                 let inner: String = chars[i + 1..end].iter().collect();
                 if !inner.is_empty() && !inner.starts_with(' ') && !inner.ends_with(' ') {
-                    flush(&mut out, &mut cur, Style::default());
+                    flush_segment(&mut out, &mut cur, Style::default());
                     out.push((inner, style));
                     i = end + 1;
                     continue;
@@ -129,8 +79,205 @@ pub(crate) fn parse_mentions(text: &str, spans: &[String]) -> Vec<(String, Style
         cur.push(c);
         i += 1;
     }
-    flush(&mut out, &mut cur, Style::default());
+    flush_segment(&mut out, &mut cur, Style::default());
     out
+}
+
+/// The length in chars of the URL starting at `start`, or
+/// `None` when the text there is not one: the scheme must be
+/// http or https (any case) with at least one character
+/// after it, the run ends at the next whitespace, trailing
+/// sentence punctuation is not part of the URL, and a
+/// closing bracket belongs to the URL only when it is
+/// matched inside it. The same grammar the backend's URL
+/// scan applies when it attaches a sent preview.
+fn url_char_len(chars: &[char], start: usize) -> Option<usize> {
+    let head: String = chars[start..].iter().take(8).collect::<String>().to_lowercase();
+    let scheme_len = if head.starts_with("https://") {
+        8
+    } else if head.starts_with("http://") {
+        7
+    } else {
+        return None;
+    };
+    let mut end = start;
+    while end < chars.len() && !chars[end].is_whitespace() {
+        end += 1;
+    }
+    let mut len = end - start;
+    if len <= scheme_len {
+        return None;
+    }
+    while len > scheme_len && matches!(chars[start + len - 1], '.' | ',' | ';' | ':' | '!' | '?') {
+        len -= 1;
+    }
+    while len > scheme_len {
+        let (open, close) = match chars[start + len - 1] {
+            ')' => ('(', ')'),
+            ']' => ('[', ']'),
+            '}' => ('{', '}'),
+            _ => break,
+        };
+        let span = &chars[start..start + len];
+        let opens = span.iter().filter(|&&c| c == open).count();
+        let closes = span.iter().filter(|&&c| c == close).count();
+        if closes > opens {
+            len -= 1;
+        } else {
+            break;
+        }
+    }
+    if len <= scheme_len {
+        return None;
+    }
+    Some(len)
+}
+
+/// Tries to parse a mention starting at `i` (a word-boundary
+/// `@`): a resolved span (longest match), a `@+<digits>` phone
+/// form, or a single `@word` token. Returns the index just
+/// past the mention when one starts here, else None.
+fn try_mention(
+    chars: &[char],
+    span_chars: &[Vec<char>],
+    i: usize,
+    out: &mut Vec<(String, Style)>,
+    cur: &mut String,
+) -> Option<usize> {
+    if chars[i] != '@' || !(i == 0 || chars[i - 1].is_whitespace()) {
+        return None;
+    }
+        // A resolved span for this message, longest match:
+        // the whole display name is the mention, however
+        // many words it has.
+        let span_len = span_chars
+            .iter()
+            .find(|s| {
+                chars[i..].starts_with(s.as_slice())
+                    && chars
+                        .get(i + s.len())
+                        .is_none_or(|next| !next.is_alphanumeric() && *next != '_')
+            })
+            .map(Vec::len);
+        if let Some(len) = span_len {
+            flush_segment(out, cur, Style::default());
+            out.push((
+                chars[i..i + len].iter().collect(),
+                Style { mention: true, ..Style::default() },
+            ));
+            return Some(i + len);
+        }
+        // Number form: `@+<digits>`, the way a phone mention
+        // is written and the way the display fallback formats
+        // one. The `+` is part of the mention; without this
+        // rule the token scan below stops before it starts
+        // and the number paints as raw text.
+        if i + 2 < chars.len() && chars[i + 1] == '+' && chars[i + 2].is_ascii_digit() {
+            let mut j = i + 2;
+            while j < chars.len() && chars[j].is_ascii_digit() {
+                j += 1;
+            }
+            flush_segment(out, cur, Style::default());
+            out.push((
+                chars[i..j].iter().collect(),
+                Style { mention: true, ..Style::default() },
+            ));
+            return Some(j);
+        }
+        // Single token: `@word`.
+        let mut j = i + 1;
+        while j < chars.len()
+            && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '.')
+        {
+            j += 1;
+        }
+        if j > i + 1 {
+            flush_segment(out, cur, Style::default());
+            out.push((
+                chars[i..j].iter().collect(),
+                Style { mention: true, ..Style::default() },
+            ));
+            return Some(j);
+        }
+    None
+}
+
+/// Tries to parse a link starting at `i` (an http(s) URL at a
+/// word boundary). Returns the index just past the URL when
+/// one starts here, else None.
+fn try_link(
+    chars: &[char],
+    i: usize,
+    out: &mut Vec<(String, Style)>,
+    cur: &mut String,
+) -> Option<usize> {
+    let c = chars[i];
+        if (c == 'h' || c == 'H')
+            && (i == 0
+                || chars[i - 1].is_whitespace()
+                || matches!(chars[i - 1], '(' | '[' | '{' | '"' | '\''))
+        {
+            if let Some(len) = url_char_len(&chars, i) {
+                flush_segment(out, cur, Style::default());
+                out.push((
+                    chars[i..i + len].iter().collect(),
+                    Style { link: true, ..Style::default() },
+                ));
+                return Some(i + len);
+            }
+        }
+    None
+}
+
+/// Pushes the pending plain segment, if any, in the given
+/// style, and clears it: the shared flush for the mention,
+/// link and marker arms.
+fn flush_segment(out: &mut Vec<(String, Style)>, cur: &mut String, style: Style) {
+    if !cur.is_empty() {
+        out.push((std::mem::take(cur), style));
+    }
+}
+
+/// The URL spans of a body in RENDERED byte offsets: the
+/// offsets index into the text of the layout job the bubble
+/// paints, which is the body's parsed segments joined by
+/// single newlines, exactly the walk `job_mentions` performs
+/// line by line. Callers hit-test a click's cursor index
+/// against these spans; the mapping is only exact for
+/// bodies without block structure (see
+/// `has_block_structure`), because fences drop lines and
+/// list items swap their markers in the job text.
+pub(crate) fn link_segments(text: &str, mention_spans: &[String]) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    let mut line_start = 0usize;
+    for (n, line) in text.split('\n').enumerate() {
+        if n > 0 {
+            line_start += 1;
+        }
+        let mut off = line_start;
+        for (seg, style) in parse_mentions(line, mention_spans) {
+            let next = off + seg.len();
+            if style.link {
+                out.push((off, next, seg));
+            }
+            off = next;
+        }
+        line_start += line.len();
+    }
+    out
+}
+
+/// Whether a body carries block structure (fences, list
+/// markers, carriage returns): such bodies render through
+/// job text whose offsets diverge from the parsed segments,
+/// so span-based click mapping does not apply to them.
+pub(crate) fn has_block_structure(text: &str) -> bool {
+    if text.contains('\r') {
+        return true;
+    }
+    let mut in_fence = None;
+    text.split('\n')
+        .any(|line| !matches!(block_line(line, &mut in_fence), Some(BlockLine::Text(_))))
 }
 
 /// The per-frame body path's job cache: a bubble
@@ -437,6 +584,18 @@ pub(crate) fn style_format(
             line_height: leading,
             ..Default::default()
         }
+    } else if style.link {
+        // Links ride the mention accent with an underline:
+        // the accent blue plus the rule under the run is
+        // what sets a link apart from plain text and from
+        // mentions (same blue, no rule) in the native client.
+        TextFormat {
+            font_id: FontId::proportional(size),
+            color: mention_color,
+            underline: Stroke::new(1.0, mention_color),
+            line_height: leading,
+            ..Default::default()
+        }
     } else if style.mono {
         TextFormat {
             font_id: FontId::monospace(size - 1.0),
@@ -607,6 +766,7 @@ pub(crate) fn measure_for_mentions(
 mod tests {
     use super::block_line;
     use super::job;
+    use super::link_segments;
     use super::parse;
     use super::parse_mentions;
     use super::BlockLine;
@@ -646,6 +806,67 @@ mod tests {
         let plain: String = parts.iter().map(|(t, _)| t.as_str()).collect();
         let expected: String = body.chars().filter(|c| !matches!(c, '*' | '`' | '~')).collect();
         assert_eq!(plain, expected);
+    }
+
+    #[test]
+    fn url_in_plain_text_is_its_own_styled_segment() {
+        // A URL in a message body is a link, not plain text:
+        // it parses to its own segment in a non-default style,
+        // and trailing sentence punctuation stays outside it
+        // (owner report, 6 Dec 2026: links rendered as dead
+        // strings).
+        let body = "Read this: https://example.com/city-guide, the guide is complete.";
+        let parts = parse(body);
+        let (text, style) = parts
+            .iter()
+            .find(|(t, _)| t.contains("example.com"))
+            .expect("the URL parses as its own segment");
+        assert_eq!(text, "https://example.com/city-guide");
+        assert_ne!(*style, Style::default(), "the URL segment carries the link style");
+        // The segments still tile the input exactly.
+        let plain: String = parts.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(plain, body);
+    }
+
+    #[test]
+    fn url_needs_a_boundary_and_a_scheme() {
+        // No scheme, no link: a bare host stays plain text,
+        // and a scheme in the middle of a word is not a link
+        // either (the scan only starts at a boundary).
+        for body in ["visit example.com today", "abchttps://example.com"] {
+            let parts = parse(body);
+            assert!(
+                parts.iter().all(|(_, s)| *s == Style::default()),
+                "no styled segment in {body:?}: {parts:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn url_keeps_matched_brackets_and_drops_unmatched_ones() {
+        // The closing bracket of a parenthesized URL is the
+        // sentence's, not the link's; a bracket pair inside
+        // the URL stays whole.
+        let parts = parse("(see https://example.com/a_(b))");
+        let (text, style) =
+            parts.iter().find(|(_, s)| s.link).expect("the URL parses as a link segment");
+        assert_eq!(text, "https://example.com/a_(b)");
+        assert!(style.link);
+    }
+
+    #[test]
+    fn link_segments_index_the_rendered_text() {
+        // For a marker-free body the rendered job text is the
+        // body itself, so each span must slice its own URL
+        // out of the body, across lines too.
+        let body = "first line\nsee https://example.com/x now, and https://example.com/y.";
+        let spans = link_segments(body, &[]);
+        assert_eq!(spans.len(), 2);
+        for (start, end, url) in &spans {
+            assert_eq!(&body[*start..*end], url.as_str());
+        }
+        assert_eq!(spans[0].2, "https://example.com/x");
+        assert_eq!(spans[1].2, "https://example.com/y");
     }
 
     /// The union of the solid triangles of one colour in a row

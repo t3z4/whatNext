@@ -362,30 +362,46 @@ pub(super) async fn delete_status(
 /// carrying the reply context (the quoted message's protocol id, its
 /// author as the participant, and a text preview of its body). A
 /// missing author JID falls back to the chat address, which is the
-/// right participant for direct chats.
+/// right participant for direct chats. A non-empty mention set also
+/// forces the extended form: the participants ride the context's
+/// `mentioned_jid`, the same field the receive path reads back.
 pub(super) fn outgoing_text_message(
     body: &str,
     quoted: Option<&QuotedRef>,
     chat_jid: &Jid,
+    mentions: &[String],
 ) -> wa::Message {
     use whatsapp_rust::prelude::MessageBuilderExt;
-    match quoted {
-        Some(q) => {
-            let mut context = wa::ContextInfo::default();
-            context.stanza_id = Some(q.message_id.clone());
-            context.participant =
-                Some(q.sender_jid.clone().unwrap_or_else(|| chat_jid.to_string()));
-            // A cross-chat quote (a status reply: the quoted
-            // post lives in `status@broadcast`, the reply in the
-            // author's direct chat) carries the quoted message's
-            // home as remote_jid; the protocol emits that field
-            // for cross-chat quotes only, so a same-chat quote
-            // leaves it unset.
-            context.remote_jid = q.remote_jid.clone();
-            context.quoted_message = MessageField::some(wa::Message::text(q.excerpt.clone()));
-            wa::Message::text_with_context(body, context)
+    let mut context = wa::ContextInfo::default();
+    let mut has_context = false;
+    if let Some(q) = quoted {
+        context.stanza_id = Some(q.message_id.clone());
+        context.participant =
+            Some(q.sender_jid.clone().unwrap_or_else(|| chat_jid.to_string()));
+        // A cross-chat quote (a status reply: the quoted
+        // post lives in `status@broadcast`, the reply in the
+        // author's direct chat) carries the quoted message's
+        // home as remote_jid; the protocol emits that field
+        // for cross-chat quotes only, so a same-chat quote
+        // leaves it unset.
+        context.remote_jid = q.remote_jid.clone();
+        context.quoted_message = MessageField::some(wa::Message::text(q.excerpt.clone()));
+        has_context = true;
+    }
+    if !mentions.is_empty() {
+        let mut stamped: Vec<String> = Vec::with_capacity(mentions.len());
+        for jid in mentions {
+            if !stamped.contains(jid) {
+                stamped.push(jid.clone());
+            }
         }
-        None => wa::Message::text(body),
+        context.mentioned_jid = stamped;
+        has_context = true;
+    }
+    if has_context {
+        wa::Message::text_with_context(body, context)
+    } else {
+        wa::Message::text(body)
     }
 }
 
@@ -909,20 +925,41 @@ pub(super) fn attach_link_preview(
 /// can never fail the send itself; it can delay the send (and,
 /// through the per-chat queue, that chat's later sends) by at
 /// most the total preview budget, [`PREVIEW_TOTAL_BUDGET`].
+/// On success the preview also comes back in the live shape,
+/// so the caller can report it on the sent confirmation and
+/// the sender's own echo renders the same embed the wire
+/// carries.
 pub(super) async fn with_link_preview(
     message: wa::Message,
     body: &str,
     enabled: bool,
-) -> wa::Message {
+) -> (wa::Message, Option<crate::LivePreview>) {
     if !enabled || first_url(body).is_none() {
-        return message;
+        return (message, None);
     }
     let body = body.to_owned();
     let preview =
         tokio::task::spawn_blocking(move || fetch_link_preview(&body)).await.ok().flatten();
     match preview {
-        Some(preview) => attach_link_preview(message, &preview),
-        None => message,
+        Some(preview) => {
+            let live = live_link_preview(&preview);
+            (attach_link_preview(message, &preview), Some(live))
+        }
+        None => (message, None),
+    }
+}
+
+/// The live-shape twin of an outgoing preview: the same
+/// title, description, matched URL and thumbnail bytes the
+/// wire attachment carries, in the shape the receive path
+/// produces for other people's previews, so an own message
+/// and a received one render through one conversion.
+pub(super) fn live_link_preview(preview: &OutgoingLinkPreview) -> crate::LivePreview {
+    crate::LivePreview {
+        title: preview.title.clone(),
+        description: preview.description.clone(),
+        url: preview.matched_text.clone(),
+        thumbnail: preview.thumbnail.as_ref().map(|t| t.jpeg.clone()),
     }
 }
 
@@ -1239,6 +1276,21 @@ mod link_preview_tests {
     }
 
     #[test]
+    fn live_preview_matches_what_the_receive_side_reads_back() {
+        // The preview reported on the sent confirmation is
+        // the same preview a recipient's client extracts
+        // from the wire message: one mapping, no drift
+        // between the sender's own embed and everyone
+        // else's.
+        let outgoing = sample_preview();
+        let live = super::live_link_preview(&outgoing);
+        let msg = attach_link_preview(wa::Message::text("look https://example.com/page"), &outgoing);
+        let read_back = super::super::translate::embedded_link_preview(&msg)
+            .expect("the receive side reads the attached preview");
+        assert_eq!(live, read_back);
+    }
+
+    #[test]
     fn attach_keeps_an_existing_quote_context() {
         let jid: Jid = "12025550112@s.whatsapp.net".parse().expect("jid");
         let quoted = crate::QuotedRef {
@@ -1247,12 +1299,66 @@ mod link_preview_tests {
             excerpt: "earlier".to_owned(),
             remote_jid: None,
         };
-        let msg =
-            super::outgoing_text_message("reply https://example.com/page", Some(&quoted), &jid);
+        let msg = super::outgoing_text_message(
+            "reply https://example.com/page",
+            Some(&quoted),
+            &jid,
+            &[],
+        );
         let msg = attach_link_preview(msg, &sample_preview());
         let extended = msg.extended_text_message.as_option().expect("extended text");
         assert_eq!(extended.title.as_deref(), Some("Example Page"));
         let ctx = extended.context_info.as_option().expect("quote context kept");
         assert_eq!(ctx.stanza_id.as_deref(), Some("wamid.9"));
+    }
+
+    #[test]
+    fn mentions_stamp_the_extended_text_context_and_round_trip() {
+        let jid: Jid = "12025550199@g.us".parse().expect("jid");
+        let mentions = vec![
+            "12025550112@s.whatsapp.net".to_owned(),
+            "12025550113@s.whatsapp.net".to_owned(),
+        ];
+        let msg = super::outgoing_text_message(
+            "hi @12025550112 and @12025550113",
+            None,
+            &jid,
+            &mentions,
+        );
+        let extended = msg.extended_text_message.as_option().expect("extended text");
+        let ctx = extended.context_info.as_option().expect("mention context");
+        assert_eq!(ctx.mentioned_jid, mentions);
+        // The receive path reads back exactly the stamped set.
+        let read_back = super::super::util::mentioned_jids_of(&msg);
+        assert_eq!(read_back, mentions);
+    }
+
+    #[test]
+    fn mentions_merge_with_a_quote_and_dedupe() {
+        let jid: Jid = "12025550199@g.us".parse().expect("jid");
+        let quoted = crate::QuotedRef {
+            message_id: "wamid.9".to_owned(),
+            sender_jid: None,
+            excerpt: "earlier".to_owned(),
+            remote_jid: None,
+        };
+        let mentions = vec![
+            "12025550112@s.whatsapp.net".to_owned(),
+            "12025550112@s.whatsapp.net".to_owned(),
+        ];
+        let msg =
+            super::outgoing_text_message("reply @12025550112", Some(&quoted), &jid, &mentions);
+        let extended = msg.extended_text_message.as_option().expect("extended text");
+        let ctx = extended.context_info.as_option().expect("merged context");
+        assert_eq!(ctx.stanza_id.as_deref(), Some("wamid.9"));
+        assert_eq!(ctx.mentioned_jid, vec!["12025550112@s.whatsapp.net".to_owned()]);
+    }
+
+    #[test]
+    fn no_mentions_and_no_quote_stays_plain_text() {
+        let jid: Jid = "12025550199@g.us".parse().expect("jid");
+        let msg = super::outgoing_text_message("plain", None, &jid, &[]);
+        assert!(msg.extended_text_message.as_option().is_none(), "no extended form");
+        assert_eq!(msg.conversation.as_deref(), Some("plain"));
     }
 }

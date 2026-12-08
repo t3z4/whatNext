@@ -70,8 +70,16 @@ impl crate::state::App {
 
     /// Sends a text message to the currently selected live chat,
     /// carrying the reply context when `quoted` is present so the
-    /// quote reaches the wire (extendedText contextInfo).
-    pub(crate) fn send_live_text(&mut self, body: &str, quoted: Option<QuotedRef>) {
+    /// quote reaches the wire (extendedText contextInfo), and the
+    /// mention set the composer picked (empty for most sends), so
+    /// the participants ride the wire as `mentionedJid` and the
+    /// local echo highlights them like any received mention.
+    pub(crate) fn send_live_text(
+        &mut self,
+        body: &str,
+        quoted: Option<QuotedRef>,
+        mentions: &[String],
+    ) {
         let Some(jid) = self
             .session
             .live
@@ -104,6 +112,7 @@ impl crate::state::App {
             chat_jid: jid.clone(),
             send_id: Some(proto_id.clone()),
             body: body.to_owned(),
+            mentions: mentions.to_vec(),
             quoted,
             ephemeral_secs,
         });
@@ -131,6 +140,15 @@ impl crate::state::App {
         // index and the ephemeral index, the same discipline
         // every other push follows.
         self.push_local_message(self.chatlist.selected_chat, now, echo);
+        if !mentions.is_empty() {
+            // The echo's mention set joins the same side table
+            // received messages file into, so the sender's own
+            // bubble highlights its mentions from the first frame
+            // (the backend's upsert will re-file the same set).
+            if let Some(session) = &mut self.session.live {
+                session.message_mentions.insert(echo_app_id, mentions.to_vec());
+            }
+        }
         if let Some(session) = &mut self.session.live {
             // The pending echo is persisted BEFORE the send can
             // resolve: if the app dies mid-send, the archive
@@ -152,6 +170,7 @@ impl crate::state::App {
                 } else {
                     backend::DeliveryState::Failed
                 });
+                archived.mentions = mentions.to_vec();
                 if ephemeral_secs > 0 {
                     archived.expires_at = now + i64::from(ephemeral_secs);
                 }
@@ -184,6 +203,7 @@ impl crate::state::App {
         chat_jid: &str,
         proto_id: &str,
         echo_id: Option<&str>,
+        preview: Option<&backend::LivePreview>,
     ) {
         let chat_id = jid_id(chat_jid);
         let mid = message_id(chat_jid, proto_id);
@@ -230,6 +250,15 @@ impl crate::state::App {
                 let old_id = echo.id;
                 echo.id = mid;
                 echo.delivery = Some(Delivery::Sent);
+                // The preview the send attached rides the
+                // confirmation onto the echo: without it the
+                // sender's own bubble never shows the embed
+                // card, because the echo was composed before
+                // the preview existed and nothing else writes
+                // it back.
+                if let Some(preview) = preview {
+                    echo.link_preview = Some(crate::live::convert::core_link_preview(preview));
+                }
                 // The confirmation is what dates the echo:
                 // it went out at the row's stamp, so the
                 // bubble can show its clock time from here
@@ -266,6 +295,15 @@ impl crate::state::App {
             self.refresh_preview_from_mirror(chat_id);
         }
         if bound {
+            // A carried preview's thumbnail joins the preview
+            // map under the bound ID, so the sender's own
+            // embed paints its picture, the same state an
+            // upsert of the message would have produced.
+            if let Some(thumb) = preview.and_then(|p| p.thumbnail.as_ref()) {
+                if let Some(session) = &mut self.session.live {
+                    session.preview_thumbs.insert(mid, thumb.clone());
+                }
+            }
             // A send whose wire ID the library assigned (a
             // channel comment) filed its pending archive row
             // under the app-minted ID: migrate that row to the
@@ -332,6 +370,34 @@ impl crate::state::App {
                         proto_id,
                         backend::DeliveryState::Sent,
                     );
+                }
+            }
+            // The carried preview is archived with the bound
+            // echo, so the sender's embed survives a restart
+            // instead of living only until the backend's own
+            // upsert happens to land.
+            if let Some(preview) = preview {
+                if let Some(store) = store {
+                    let archived = self.session.live.as_ref().and_then(|session| {
+                        session.messages.get(&chat_id).and_then(|entry| {
+                            entry.iter().find(|row| row.1.id == mid).map(|row| {
+                                let mut m = backend::LiveMessage::text(
+                                    proto_id.to_owned(),
+                                    chat_jid.to_owned(),
+                                    None,
+                                    row.1.body.clone(),
+                                    row.0,
+                                    true,
+                                );
+                                m.delivery = Some(backend::DeliveryState::Sent);
+                                m.link_preview = Some(preview.clone());
+                                m
+                            })
+                        })
+                    });
+                    if let Some(archived) = archived {
+                        let _ = store.upsert_message(&archived, 0);
+                    }
                 }
             }
             if self.chatlist.selected_chat == chat_id {
@@ -518,6 +584,89 @@ impl crate::state::App {
         }
     }
 
+    /// Builds the backend command that re-dispatches a failed
+    /// echo: a comment resend, an interactive answer, or the
+    /// plain kind-matched send. Returns None when the echo's
+    /// kind cannot be re-dispatched honestly.
+    pub(crate) fn resend_command(
+        &self,
+        msg: &Message,
+        msg_id: u64,
+        jid: &str,
+        proto_id: &str,
+        comment_resend: Option<(String, Option<String>, bool)>,
+        ephemeral_secs: u32,
+    ) -> Option<BackendCommand> {
+        // An interactive answer's echo is a plain text
+        // message; without the retained spec it would fall
+        // into the Text arm below and resend as a plain text,
+        // losing the answer's binding to the original.
+        let command = if let Some((parent_proto, parent_sender, parent_from_me)) = comment_resend {
+            BackendCommand::SendComment {
+                chat_jid: jid.to_owned(),
+                send_id: Some(proto_id.to_owned()),
+                parent_id: parent_proto,
+                parent_sender_jid: parent_sender,
+                parent_from_me,
+                body: msg.body.clone(),
+            }
+        } else if let Some(answer) = self.session.interactive_answers.get(&msg_id) {
+            BackendCommand::SendInteractiveResponse {
+                chat_jid: jid.to_owned(),
+                send_id: Some(proto_id.to_owned()),
+                message_id: answer.message_id.clone(),
+                sender_jid: answer.sender_jid.clone(),
+                from_me: false,
+                is_list: answer.is_list,
+                flavor: answer.flavor,
+                choice_index: answer.choice_index,
+                choice_id: answer.choice_id.clone(),
+                choice_text: answer.choice_text.clone(),
+            }
+        } else {
+            match &msg.kind {
+                MessageKind::Text => BackendCommand::SendText {
+                    chat_jid: jid.to_owned(),
+                    send_id: Some(proto_id.to_owned()),
+                    body: msg.body.clone(),
+                    // The echo's mention set is retained in the
+                    // session's side table (filed at send time and
+                    // by upserts), so a retry carries the same
+                    // mentions as the original send.
+                    mentions: self
+                        .session
+                        .live
+                        .as_ref()
+                        .and_then(|s| s.message_mentions.get(&msg_id).cloned())
+                        .unwrap_or_default(),
+                    // The quote context is not retained on the echo
+                    // in wire form, so a resent text goes out plain.
+                    quoted: None,
+                    ephemeral_secs,
+                },
+                MessageKind::Location { name, latitude, longitude } => {
+                    BackendCommand::SendLocation {
+                        chat_jid: jid.to_owned(),
+                        send_id: Some(proto_id.to_owned()),
+                        name: name.clone(),
+                        latitude: *latitude,
+                        longitude: *longitude,
+                        ephemeral_secs,
+                    }
+                }
+                MessageKind::Contact { name, phone } => BackendCommand::SendContact {
+                    chat_jid: jid.to_owned(),
+                    send_id: Some(proto_id.to_owned()),
+                    name: name.clone(),
+                    phone: phone.clone(),
+                    ephemeral_secs,
+                },
+                _ => return None,
+            }
+        };
+        Some(command)
+    }
+
     /// Re-dispatches the send behind one failed echo of the
     /// open chat and flips the echo back to Sending, so the
     /// usual MessageSent bind confirms the retry on the same
@@ -601,62 +750,10 @@ impl crate::state::App {
             }
             None => None,
         };
-        // An interactive answer's echo is a plain text
-        // message; without the retained spec it would fall
-        // into the Text arm below and resend as a plain text,
-        // losing the answer's binding to the original.
-        let command = if let Some((parent_proto, parent_sender, parent_from_me)) = comment_resend {
-            BackendCommand::SendComment {
-                chat_jid: jid.clone(),
-                send_id: Some(proto_id.clone()),
-                parent_id: parent_proto,
-                parent_sender_jid: parent_sender,
-                parent_from_me,
-                body: msg.body.clone(),
-            }
-        } else if let Some(answer) = self.session.interactive_answers.get(&msg_id) {
-            BackendCommand::SendInteractiveResponse {
-                chat_jid: jid.clone(),
-                send_id: Some(proto_id.clone()),
-                message_id: answer.message_id.clone(),
-                sender_jid: answer.sender_jid.clone(),
-                from_me: false,
-                is_list: answer.is_list,
-                flavor: answer.flavor,
-                choice_index: answer.choice_index,
-                choice_id: answer.choice_id.clone(),
-                choice_text: answer.choice_text.clone(),
-            }
-        } else {
-            match &msg.kind {
-                MessageKind::Text => BackendCommand::SendText {
-                    chat_jid: jid.clone(),
-                    send_id: Some(proto_id.clone()),
-                    body: msg.body.clone(),
-                    // The quote context is not retained on the echo
-                    // in wire form, so a resent text goes out plain.
-                    quoted: None,
-                    ephemeral_secs,
-                },
-                MessageKind::Location { name, latitude, longitude } => {
-                    BackendCommand::SendLocation {
-                        chat_jid: jid.clone(),
-                        send_id: Some(proto_id.clone()),
-                        name: name.clone(),
-                        latitude: *latitude,
-                        longitude: *longitude,
-                        ephemeral_secs,
-                    }
-                }
-                MessageKind::Contact { name, phone } => BackendCommand::SendContact {
-                    chat_jid: jid.clone(),
-                    send_id: Some(proto_id.clone()),
-                    name: name.clone(),
-                    phone: phone.clone(),
-                    ephemeral_secs,
-                },
-                _ => return false,
-            }
+        let Some(command) = self.resend_command(
+            &msg, msg_id, &jid, &proto_id, comment_resend, ephemeral_secs,
+        ) else {
+            return false;
         };
         // Dispatch first: flipping the echo to
         // Sending before the dispatch, through the wrapper

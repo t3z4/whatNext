@@ -998,11 +998,13 @@ impl App {
     /// rail avatar (the owner's ruling of 6 Dec 2026: profile
     /// switching lives in the sidebar, not riding through
     /// Settings). The popup lists the one account that exists:
-    /// the app holds a single account slot (see the audit in
-    /// evidence/sidebar-profile-switch), so there is no second
-    /// profile to offer; the rows are the real session actions
-    /// on their existing code paths. The Settings home's profile
-    /// header opens this same popup; anchorless, it centres.
+    /// the app holds a single account slot (see the audit in the
+    /// internal program evidence at
+    /// ~/workspace/zaprust-scratch/whatnext-program/evidence/sidebar-profile-switch),
+    /// so there is no second profile to offer; the rows are the
+    /// real session actions on their existing code paths. The
+    /// Settings home's profile header opens this same popup;
+    /// anchorless, it centres.
     pub(crate) fn draw_account_menu(&mut self, root: &mut egui::Ui) {
         let ctx = root.ctx().clone();
         let Some(menu_p) = crate::anim::popup_phase(
@@ -1118,11 +1120,7 @@ impl App {
                                             .as_ref()
                                             .map(|a| a.jid.as_str())
                                             .filter(|j| !j.trim().is_empty())
-                                            .and_then(|j| {
-                                                crate::profile::identity::contact_number_line(
-                                                    self, j,
-                                                )
-                                            });
+                                            .and_then(|j| crate::profile::identity::contact_number_line(self, j));
                                         let sub = number.unwrap_or_else(|| {
                                             session
                                                 .map(|s| {

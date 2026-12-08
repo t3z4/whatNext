@@ -44,7 +44,10 @@ pub(super) fn heal_unresolved_titles(
             // of the once-per-run mark silencing it for the
             // whole run.
             if !heal_one(&client, &sink, &jid, kind, &identities).await {
-                attempts_task.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&jid);
+                attempts_task
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .remove(&jid);
             }
         }
     });

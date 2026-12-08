@@ -1656,6 +1656,7 @@ pub(in super::super) fn translate_message(
     if let Some(quoted) = quoted_context(ctx) {
         msg.quoted_sender = quoted.0.map(|author_jid| book.author_label(&author_jid));
         msg.quoted_body = quoted.1;
+        msg.quoted_id = Some(quoted.2);
     }
     // A link preview the sender's client attached travels with
     // the message; surface it as carried, never fetch it here.
@@ -1818,16 +1819,20 @@ pub(in super::super) fn translate_status(
 ) -> Option<crate::LiveStatus> {
     let source = &ctx.info.source;
     let (kind, view_once) = classify_kind(ctx);
-    if matches!(kind, LiveMessageKind::Other(_)) && ctx.message.text_content().is_none() {
-        // Bookkeeping payloads (sender-key distribution arrives
-        // as an unclassified protocol payload) are not posts.
-        return None;
-    }
     let text =
         ctx.message.text_content().map(ToOwned::to_owned).or_else(|| structured_text(&ctx.message));
     let mut kind = kind;
     if matches!(kind, LiveMessageKind::Text) && text.is_none() {
         kind = LiveMessageKind::Other(unhandled_label(&ctx.message));
+    }
+    if matches!(kind, LiveMessageKind::Other(_)) && text.is_none() {
+        // Bookkeeping payloads (sender-key distribution arrives
+        // as an unclassified protocol payload, which the
+        // classifier's fallthrough first names Text) are not
+        // posts: the drop check must run after that fallthrough
+        // has been relabeled, or the payload slips past it and
+        // lands in the feed as a labeled non-post.
+        return None;
     }
     let body = body_for(&kind, view_once, text.as_deref());
     let author_jid = source.sender.to_string();
@@ -1865,13 +1870,19 @@ fn history_status(
     let id = key.id.clone()?;
     let from_me = key.from_me.unwrap_or(false);
     let (kind, view_once) = classify_message(proto);
-    if matches!(kind, LiveMessageKind::Other(_)) && proto.text_content().is_none() {
-        return None;
-    }
     let text = proto.text_content().map(ToOwned::to_owned).or_else(|| structured_text(proto));
     let mut kind = kind;
     if matches!(kind, LiveMessageKind::Text) && text.is_none() {
         kind = LiveMessageKind::Other(unhandled_label(proto));
+    }
+    if matches!(kind, LiveMessageKind::Other(_)) && text.is_none() {
+        // Same drop rule as the live path, in the same order:
+        // a bookkeeping payload (a sender-key distribution
+        // record the history payload carries in this
+        // conversation) is not a post, and the classifier's
+        // Text fallthrough must be relabeled before the check
+        // or the record slips past it into the feed.
+        return None;
     }
     let body = body_for(&kind, view_once, text.as_deref());
     let author_jid = key
@@ -2736,21 +2747,20 @@ fn audio_format_label(mimetype: Option<&str>) -> String {
     }
 }
 
-/// Extracts (author JID, excerpt) when a message quotes another
-/// one: the context info of an extended-text message carries the
-/// stanza id + participant + quoted payload. The author crosses
-/// as its JID; the caller resolves it to a display name through
-/// the identity book, like any sender.
+/// Extracts (author JID, excerpt, quoted protocol ID) when a
+/// message quotes another one: the context info of the
+/// carrying sub-message (an extended text, a captioned media
+/// message, whichever slot the sender's client used) carries
+/// the stanza id + participant + quoted payload. The author
+/// crosses as its JID; the caller resolves it to a display
+/// name through the identity book, like any sender. The
+/// stanza ID crosses raw: it is the quoted message's own
+/// protocol ID, the jump target the app resolves into its
+/// message ID space.
 pub(in super::super) fn quoted_context(
     ctx: &MessageContext,
-) -> Option<(Option<String>, Option<String>)> {
-    let extended = ctx.message.get_base_message().extended_text_message.as_option()?;
-    let context = extended.context_info.as_option()?;
-    context.stanza_id.as_ref()?;
-    let excerpt =
-        context.quoted_message.as_option().and_then(|q| q.text_content().map(ToOwned::to_owned));
-    let sender = context.participant.clone();
-    Some((sender, excerpt))
+) -> Option<(Option<String>, Option<String>, String)> {
+    super::util::quoted_context_of(&ctx.message)
 }
 
 /// The effective mute state of a sync `MuteAction` at

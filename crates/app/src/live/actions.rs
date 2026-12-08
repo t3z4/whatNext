@@ -313,20 +313,30 @@ impl crate::state::App {
         self.session.code_error = None;
     }
 
-    /// Enters the locked-chats folder: the screen opens
-    /// either way, but its body stays behind the gate until
-    /// the code passes, so this raises the prompt (the entry
-    /// form, or the create form when no code exists yet).
+    /// Enters the locked-chats folder: the code prompt opens
+    /// directly over the chat list (the native one-step flow:
+    /// row, prompt, folder), and only a passing code switches
+    /// the screen to the folder (see `submit_code_prompt`). No
+    /// gate page stands in front of the prompt: a cancelled
+    /// prompt leaves the list exactly as it was.
     pub(crate) fn request_locked_folder(&mut self) {
+        if self.session.folder_unlocked {
+            self.enter_locked_folder();
+            return;
+        }
+        self.open_code_prompt(if self.session.lock_code.is_some() {
+            crate::state::CodePrompt::OpenFolder
+        } else {
+            crate::state::CodePrompt::CreateThenFolder
+        });
+    }
+
+    /// Switches the list into the locked-chats folder: the
+    /// screen and the filter both move, so the folder's rows
+    /// are what the list paints.
+    fn enter_locked_folder(&mut self) {
         self.shell.screen = crate::state::Screen::Locked;
         self.chatlist.filter = core::filter::ChatFilter::Locked;
-        if !self.session.folder_unlocked {
-            self.open_code_prompt(if self.session.lock_code.is_some() {
-                crate::state::CodePrompt::OpenFolder
-            } else {
-                crate::state::CodePrompt::CreateThenFolder
-            });
-        }
     }
 
     /// Submits the open code prompt: verifies the entered
@@ -347,6 +357,7 @@ impl crate::state::App {
                     .is_some_and(|c| c.verify(&self.session.code_entry))
                 {
                     self.session.folder_unlocked = true;
+                    self.enter_locked_folder();
                     self.close_code_prompt();
                 } else {
                     self.session.code_error = Some(crate::state::CodeError::Wrong);
@@ -367,6 +378,7 @@ impl crate::state::App {
                 match prompt {
                     crate::state::CodePrompt::CreateThenFolder => {
                         self.session.folder_unlocked = true;
+                        self.enter_locked_folder();
                     }
                     crate::state::CodePrompt::CreateThenLock(chat_id) => {
                         self.apply_lock_chat(chat_id, true);
@@ -589,10 +601,9 @@ impl crate::state::App {
     /// standard section 24): 8 hours, 1 week, or always. The
     /// mirror updates at once with the end the wire will carry;
     /// the per-second tick lifts a timed mute when its end
-    /// passes, and the archive row persists both fields. No UI
-    /// caller today (see [`MuteChoice`]): the mute tests drive
-    /// it, and the info-panel work owns its future entry point.
-    #[allow(dead_code)]
+    /// passes, and the archive row persists both fields. The
+    /// chat-row context menu's three mute rows call it (see
+    /// [`MuteChoice`]), as do the mute tests.
     pub(crate) fn apply_mute_for(&mut self, chat_id: u64, choice: MuteChoice) {
         let now = unix_now_secs();
         let (until, action) = match choice {
@@ -1126,8 +1137,12 @@ impl crate::state::App {
         self.panels.new_chat.phone.clear();
         self.panels.new_chat.clear_lookup_state();
         self.panels.new_chat.first_name.clear();
-        self.panels.new_chat.surname.clear();
-        self.panels.new_chat.also_save = true;
+        self.panels.new_chat.last_name.clear();
+        self.panels.new_chat.sync_to_phone = true;
+        self.panels.new_chat.form_country_iso.clear();
+        self.panels.new_chat.form_phone.clear();
+        self.panels.new_chat.form_dirty = false;
+        self.panels.new_chat.country_search.clear();
         self.panels.new_chat.saving = None;
         self.panels.new_chat.save_error = None;
     }
@@ -1378,13 +1393,13 @@ impl crate::state::App {
         self.start_new_chat_lookup();
     }
 
-    /// The new-contact form's Save contact action: dispatch
-    /// the save with the names as collected (the full name is
-    /// the first name and surname joined, the pair the
-    /// contact mutation carries). The save's outcome event
-    /// drives what happens next: a landed save continues
-    /// into the number lookup that opens the chat; a failure
-    /// stays in the form with the reason inline.
+    /// The new-contact form's Save action: dispatch the save
+    /// with the names as collected (the full name is the first
+    /// name and last name joined, the pair the contact
+    /// mutation carries). The save's outcome event drives
+    /// what happens next: a landed save continues into the
+    /// number lookup that opens the chat; a failure stays in
+    /// the form with the reason inline.
     pub(crate) fn do_new_contact_save(&mut self) {
         if self.panels.new_chat.saving.is_some() || self.panels.new_chat.checking.is_some() {
             return;
@@ -1399,9 +1414,8 @@ impl crate::state::App {
         if phone.is_empty() {
             return;
         }
-        let surname = self.panels.new_chat.surname.trim();
-        let full_name =
-            if surname.is_empty() { first.clone() } else { format!("{first} {surname}") };
+        let last = self.panels.new_chat.last_name.trim();
+        let full_name = if last.is_empty() { first.clone() } else { format!("{first} {last}") };
         self.panels.new_chat.save_error = None;
         self.panels.new_chat.error = None;
         self.panels.new_chat.not_found = None;
@@ -1411,7 +1425,7 @@ impl crate::state::App {
             phone: phone.clone(),
             full_name,
             first_name: first,
-            save_on_primary: self.panels.new_chat.also_save,
+            save_on_primary: self.panels.new_chat.sync_to_phone,
             request_id,
         }) {
             self.panels.new_chat.saving = Some((phone, request_id));
@@ -1461,6 +1475,75 @@ pub(crate) fn dialpad_press(phone: &mut String, key: &str) {
 /// picker's number-to-form handoff both use.
 pub(crate) fn dialpad_can_submit(phone: &str) -> bool {
     phone.chars().filter(char::is_ascii_digit).count() >= 7
+}
+
+/// Splits an international number into the country its dial
+/// code names and the national remainder, for the new-contact
+/// form's Country row and national field. The match is the
+/// longest dial code in the country table that prefixes the
+/// number's digits; when several countries share that code
+/// (the +1 zone above all), the locale's own country wins if
+/// it is among them, then the zone's main country, then the
+/// table's first. A number no dial
+/// code prefixes (or no digits at all) splits as the locale's
+/// country with every digit national. Pure over the country
+/// table so the split is testable without a frame.
+pub(crate) fn split_international(number: &str) -> (&'static crate::countries::Country, String) {
+    let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+    let mut best: Option<&'static crate::countries::Country> = None;
+    for country in crate::countries::COUNTRIES {
+        if digits.starts_with(country.dial)
+            && best.is_none_or(|b| country.dial.len() > b.dial.len())
+        {
+            best = Some(country);
+        }
+    }
+    let Some(head) = best else {
+        return (crate::countries::default_country(), digits);
+    };
+    let zone: Vec<&'static crate::countries::Country> =
+        crate::countries::COUNTRIES.iter().filter(|c| c.dial == head.dial).collect();
+    let chosen = if zone.len() == 1 {
+        head
+    } else {
+        // A shared zone code names several countries; the
+        // zone's main country (the libphonenumber convention:
+        // +1 is the US, +44 the UK, +7 Russia) reads as the
+        // number's country, the locale's own country wins
+        // when it shares the zone, and the table's first is
+        // the last resort.
+        const ZONE_MAIN: &[(&str, &str)] = &[
+            ("1", "US"),
+            ("7", "RU"),
+            ("39", "IT"),
+            ("44", "GB"),
+            ("47", "NO"),
+            ("61", "AU"),
+            ("358", "FI"),
+        ];
+        let local = crate::countries::default_country();
+        zone.iter()
+            .copied()
+            .find(|c| c.iso == local.iso)
+            .or_else(|| {
+                ZONE_MAIN
+                    .iter()
+                    .find(|(dial, _)| *dial == head.dial)
+                    .and_then(|(_, iso)| zone.iter().copied().find(|c| c.iso == *iso))
+            })
+            .unwrap_or(head)
+    };
+    (chosen, digits[chosen.dial.len()..].to_owned())
+}
+
+/// Whether the new-contact form's Save may run: a first name
+/// and a composed number that passes the same seven-digit
+/// threshold every other number entry in the panel uses. The
+/// native form's disabled-until-valid Save, on the app's own
+/// plausibility rule.
+pub(crate) fn new_contact_can_save(first_name: &str, dial: &str, national: &str) -> bool {
+    !first_name.trim().is_empty()
+        && dialpad_can_submit(&crate::countries::compose_number(dial, national))
 }
 
 /// Filters the new-chat popup's contact list by the search
@@ -1972,8 +2055,11 @@ mod channel_tests {
         drain_all(&mut app, &ctx);
         assert!(app.panels.channel_found.is_none(), "no card for a failed lookup");
         assert!(
-            app.shell.notice.as_ref().is_some_and(|n| n.kind == crate::state::NoticeKind::Error
-                && n.text.contains("could not be found")),
+            app.shell
+                .notice
+                .as_ref()
+                .is_some_and(|n| n.kind == crate::state::NoticeKind::Error
+                    && n.text.contains("could not be found")),
             "the failure is stated in the banner: {:?}",
             app.shell.notice.as_ref().map(|n| &n.text)
         );
@@ -2153,6 +2239,53 @@ mod channel_tests {
         app.session.code_entry = "2468".to_owned();
         app.submit_code_prompt();
         assert!(app.session.folder_unlocked, "the right code opens the folder");
+        assert!(app.session.code_prompt.is_none());
+    }
+
+    /// Row 126 (RIF-160): opening the locked folder raises
+    /// the code prompt over the chat list: the screen stays
+    /// on the list and the folder stays shut until a code
+    /// passes. No gate page stands in front of the prompt,
+    /// and cancelling it leaves the list exactly as it was.
+    #[test]
+    pub(super) fn request_locked_folder_opens_the_prompt_over_the_list() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        app.session.lock_code = Some(core::lockcode::LockCode::new("2468"));
+        app.shell.screen = crate::state::Screen::Chats;
+        app.chatlist.filter = core::filter::ChatFilter::All;
+        app.request_locked_folder();
+        assert!(app.session.code_prompt.is_some(), "the prompt opens on the row click");
+        assert_eq!(
+            app.shell.screen,
+            crate::state::Screen::Chats,
+            "the list stays behind the prompt"
+        );
+        assert_eq!(app.chatlist.filter, core::filter::ChatFilter::All);
+        assert!(!app.session.folder_unlocked, "the folder stays shut");
+        app.close_code_prompt();
+        assert_eq!(
+            app.shell.screen,
+            crate::state::Screen::Chats,
+            "cancelling the prompt leaves the list"
+        );
+        assert_eq!(app.chatlist.filter, core::filter::ChatFilter::All);
+    }
+
+    /// Row 126 (RIF-160): the right code opens the folder:
+    /// the screen and the filter move to Locked only once
+    /// the code passes.
+    #[test]
+    pub(super) fn a_passing_code_opens_the_locked_folder() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        app.session.lock_code = Some(core::lockcode::LockCode::new("2468"));
+        app.shell.screen = crate::state::Screen::Chats;
+        app.chatlist.filter = core::filter::ChatFilter::All;
+        app.request_locked_folder();
+        app.session.code_entry = "2468".to_owned();
+        app.submit_code_prompt();
+        assert!(app.session.folder_unlocked, "the right code opens the folder");
+        assert_eq!(app.shell.screen, crate::state::Screen::Locked, "the folder opens");
+        assert_eq!(app.chatlist.filter, core::filter::ChatFilter::Locked);
         assert!(app.session.code_prompt.is_none());
     }
 
@@ -2552,6 +2685,48 @@ mod new_chat_tests {
         assert!(!dialpad_can_submit("+12345"));
         assert!(dialpad_can_submit("1234567"));
         assert!(dialpad_can_submit("+62 812-3456"), "formatting does not count, digits do");
+    }
+
+    /// The form's split: the longest dial code that prefixes
+    /// the number names the country, and the rest is the
+    /// national part the form's phone field carries.
+    #[test]
+    fn split_international_names_the_country_and_the_national_part() {
+        let (country, national) = split_international("+62 812-3456-7890");
+        assert_eq!(country.iso, "ID");
+        assert_eq!(national, "81234567890");
+        let (country, national) = split_international("+44 20 7946 0958");
+        assert_eq!(country.iso, "GB");
+        assert_eq!(national, "2079460958");
+        // A shared zone code (+1) still splits; the country is
+        // one of the zone's, and the national part is exact.
+        let (country, national) = split_international("+1 202 555 0123");
+        assert_eq!(country.dial, "1");
+        assert_eq!(national, "2025550123");
+    }
+
+    /// A number no dial code prefixes splits as the locale
+    /// country with every digit national, and an empty number
+    /// splits empty: the form opens on the default country
+    /// with a blank field, never on a guessed one.
+    #[test]
+    fn split_international_falls_back_to_the_locale_country() {
+        let (country, national) = split_international("999999");
+        assert_eq!(country.iso, crate::countries::default_country().iso);
+        assert_eq!(national, "999999");
+        let (_, national) = split_international("");
+        assert_eq!(national, "");
+    }
+
+    /// The form's Save gate: a first name and a composed
+    /// number over the seven-digit threshold, nothing less.
+    #[test]
+    fn new_contact_can_save_needs_a_name_and_a_plausible_number() {
+        assert!(new_contact_can_save("Nadia", "62", "812345678"));
+        assert!(!new_contact_can_save("", "62", "812345678"), "no name, no save");
+        assert!(!new_contact_can_save("  ", "62", "812345678"), "a blank name is no name");
+        assert!(!new_contact_can_save("Nadia", "62", "8123"), "five digits total is too few");
+        assert!(!new_contact_can_save("Nadia", "62", ""), "no number, no save");
     }
 }
 

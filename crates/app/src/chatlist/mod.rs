@@ -733,12 +733,19 @@ impl App {
             }
         }
         ui.ctx().data_mut(|d| d.insert_temp(badge_id, memo));
-        // The locked folder's gate: until the code
-        // passes, the panel shows the gate state and
-        // none of the folder's rows (their titles and
-        // previews are exactly what the code protects).
+        // The locked folder shows no rows until the code
+        // passes: the prompt opens over the chat list
+        // instead (see `request_locked_folder`), so a
+        // Locked screen reached while still locked can
+        // only come from a stale QA flag or a deep link.
+        // Step back to the chat list rather than paint
+        // titles the code protects; while a prompt is
+        // open the panel stays empty behind it.
         if self.shell.screen == crate::state::Screen::Locked && !self.session.folder_unlocked {
-            self.draw_locked_gate(ui, t);
+            if self.session.code_prompt.is_none() {
+                self.shell.screen = crate::state::Screen::Chats;
+                self.chatlist.filter = ChatFilter::All;
+            }
             return;
         }
         let visible = self.visible_chats();
@@ -910,7 +917,8 @@ impl App {
                                 opened_frame: ui.ctx().cumulative_frame_nr(),
                             });
                         }
-                    }                }
+                    }
+                }
             },
         );
         if let Some(id) = clicked {
@@ -1018,7 +1026,8 @@ impl App {
                 }
                 None => self.chatlist.row_menu = None,
             }
-        }        if self.chatlist.qa_list_menu {
+        }
+        if self.chatlist.qa_list_menu {
             // QA hook (--list-menu): stage the chat-list
             // kebab menu open in an area, so the screenshot
             // rig can capture the surface the kebab opens
@@ -1030,15 +1039,16 @@ impl App {
                 .order(egui::Order::Foreground)
                 .fixed_pos(Pos2::new(272.0, 92.0))
                 .show(ui.ctx(), |ui| {
-                    crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL).show(ui, |ui| {
-                        ui.set_width(220.0);
-                        let _ = kebab::list_kebab_menu(
-                            ui,
-                            t,
-                            self.session.lock_code.is_some(),
-                            matches!(self.panels.business.own_profile, Some(Some(_))),
-                        );
-                    });
+                    crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL)
+                        .show(ui, |ui| {
+                            ui.set_width(220.0);
+                            let _ = kebab::list_kebab_menu(
+                                ui,
+                                t,
+                                self.session.lock_code.is_some(),
+                                matches!(self.panels.business.own_profile, Some(Some(_))),
+                            );
+                        });
                 });
         }
         if let Some((id, pick)) = row_action.get() {
@@ -1107,70 +1117,57 @@ impl App {
             // honest state: nothing was matched
             // against anything, so "no match" would lie.
             let roster_empty = self.chatlist.chats.is_empty() && !searching;
-            ui.label(
-                RichText::new(crate::i18n::t(if roster_empty {
-                    "chats.none_yet"
-                } else {
-                    "chats.no_match"
-                }))
-                .color(rgb(t.text_secondary)),
-            );
+            // A search with no result keeps the legacy
+            // label: that empty state belongs to RIF-206.
+            // The plain All list names no filter, so it
+            // keeps the legacy label too.
+            let label_name = self.panels.business.label_filter.as_ref().and_then(|id| {
+                self.panels.business.labels.iter().find(|l| &l.id == id).map(|l| l.name.clone())
+            });
+            let filter_name =
+                filters::filter_empty_name(self.chatlist.filter, label_name.as_deref());
+            let mut show_all = false;
+            if roster_empty || searching || filter_name.is_none() {
+                ui.label(
+                    RichText::new(crate::i18n::t(if roster_empty {
+                        "chats.none_yet"
+                    } else {
+                        "chats.no_match"
+                    }))
+                    .color(rgb(t.text_secondary)),
+                );
+            } else {
+                // The native filter empty state: the
+                // message names the filter and centers in
+                // the panel, with the green link back to
+                // All under it. The link is `ui.link`, so
+                // it wears the accent green the theme sets
+                // for hyperlinks, the native link color.
+                ui.vertical_centered(|ui| {
+                    ui.add_space((ui.available_height() * 0.30).max(0.0));
+                    ui.label(
+                        RichText::new(crate::i18n::tf(
+                            "chats.no_chats_in_filter",
+                            "filter",
+                            filter_name.as_deref().unwrap_or_default(),
+                        ))
+                        .color(rgb(t.text_secondary)),
+                    );
+                    ui.add_space(SP_1);
+                    if ui.link(crate::i18n::t("chats.view_all_chats")).clicked() {
+                        show_all = true;
+                    }
+                });
+            }
+            if show_all {
+                self.panels.business.label_filter = None;
+                self.shell.screen = crate::state::Screen::Chats;
+                self.chatlist.filter = ChatFilter::All;
+            }
         }
         if searching {
             self.draw_global_search_results(ui, t);
         }
-    }
-}
-
-impl App {
-    /// The locked folder's gate body: shown in place of the
-    /// folder's rows until the code prompt passes. It names
-    /// what the folder holds in count only and offers the one
-    /// action that opens it.
-    fn draw_locked_gate(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        let has_code = self.session.lock_code.is_some();
-        ui.vertical_centered(|ui| {
-            ui.add_space(72.0);
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
-            crate::icons::draw(
-                ui.painter(),
-                crate::icons::Icon::Lock,
-                rect.center(),
-                crate::icons::SIZE_DISPLAY,
-                rgb(t.text_secondary),
-                rgb(t.bg_panel),
-            );
-            ui.add_space(16.0);
-            ui.label(
-                RichText::new(crate::i18n::t("nav.locked"))
-                    .font(crate::theme::semibold(tokens::chatlist::HEADING_SIZE))
-                    .color(rgb(t.text_primary)),
-            );
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new(crate::i18n::t(if has_code {
-                    "locked.gate_body"
-                } else {
-                    "locked.gate_create_body"
-                }))
-                .color(rgb(t.text_secondary)),
-            );
-            ui.add_space(16.0);
-            if crate::widgets::button(
-                ui,
-                t,
-                &crate::i18n::t(if has_code { "locked.enter_code" } else { "locked.create_code" }),
-                crate::widgets::Btn::Primary,
-            )
-            .clicked()
-            {
-                self.open_code_prompt(if has_code {
-                    crate::state::CodePrompt::OpenFolder
-                } else {
-                    crate::state::CodePrompt::CreateThenFolder
-                });
-            }
-        });
     }
 }
 
@@ -1637,6 +1634,35 @@ mod search_tests {
         assert_eq!(search_snippet("one\nlazy\ntwo", "lazy"), "one lazy two");
         // No match: the head stands in.
         assert_eq!(search_snippet("nothing here", "zzz"), "nothing here");
+    }
+
+    /// RIF-251: the Favorites filter with no favorite chats
+    /// paints the native empty state (the message naming the
+    /// filter, plus the link back to All), not the legacy
+    /// top-left "No chats match this filter." The demo set
+    /// carries one favorite (a pinned group maps to
+    /// favorite), so the test clears the flags first.
+    #[test]
+    fn favorites_filter_empty_state_names_the_filter_and_offers_all() {
+        use core::filter::ChatFilter;
+        let (mut app, ctx) = app();
+        for chat in &mut app.chatlist.chats {
+            chat.favorite = false;
+        }
+        app.chatlist.filter = ChatFilter::Favorites;
+        let painted = drive_chat_list(&mut app, &ctx);
+        assert!(
+            painted.iter().any(|text| text == "No chats in Favorites"),
+            "the empty state names the filter: {painted:?}"
+        );
+        assert!(
+            painted.iter().any(|text| text == "View all chats"),
+            "the link back to All paints: {painted:?}"
+        );
+        assert!(
+            !painted.iter().any(|text| text == "No chats match this filter."),
+            "the legacy label is gone: {painted:?}"
+        );
     }
 
     #[test]
@@ -2207,7 +2233,10 @@ mod meta_ai_row_tests {
             "no standalone AI chip text paints next to the name: {painted:?}"
         );
         let check = crate::icons::glyph(crate::icons::Icon::Check);
-        let with_badge = painted.iter().filter(|text| text.contains(check)).count();
+        let with_badge = painted
+            .iter()
+            .filter(|text| text.contains(check))
+            .count();
         let (mut plain_app, plain_ctx) = app_with_meta_ai(false);
         let without_badge = drive_chat_list(&mut plain_app, &plain_ctx)
             .iter()

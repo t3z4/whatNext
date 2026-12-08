@@ -191,11 +191,12 @@ pub(super) fn painted_button_rect(out: &egui::FullOutput, label: &str) -> Option
     })
 }
 
-/// The blocked-contacts picker paints
-/// the candidate name as an unbounded label in a
-/// non-wrapping horizontal row, so an ordinary 32-char
-/// name ends past the card row's right edge (276) and
-/// collides with the Block button at 320x480.
+/// The blocked-contacts picker row at the minimum
+/// window: the candidate is a plain contact row (avatar
+/// and name, the whole row the pick target), so an
+/// ordinary 32-char name truncates at the row's width
+/// instead of painting past the window, and no per-row
+/// Block button paints beside it.
 #[test]
 pub(super) fn the_block_picker_row_fits_the_minimum_window() {
     const CANDIDATE_JID: &str = "6287777777777@s.whatsapp.net";
@@ -228,23 +229,28 @@ pub(super) fn the_block_picker_row_fits_the_minimum_window() {
         out = Some(pass);
     }
     let out = out.expect("the settings pass paints");
-    let title = painted_text_rect(&out, CANDIDATE_NAME).expect("the candidate name paints");
-    let block = painted_button_rect(&out, "Block").expect("the Block button paints");
+    // The native picker row is the contact itself: the
+    // name paints (truncated at the row's width) and
+    // there is no per-row Block button beside it; picking
+    // the row is the block action.
+    let title = out
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text.starts_with("Alexander") => {
+                Some(clipped.shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .expect("the candidate name paints");
     assert!(
-        title.right() <= 276.5,
-        "the candidate name ends at {:.1}, past the card row's right edge (276)",
+        title.right() <= 320.0,
+        "the candidate name ends at {:.1}, past the window's right edge (320)",
         title.right()
     );
     assert!(
-        block.right() <= 320.0,
-        "the Block button ends at {:.1}, past the window's right edge (320)",
-        block.right()
-    );
-    assert!(
-        block.left() >= title.right() - 0.5,
-        "the Block button starts at {:.1}, overlapping the name ending at {:.1}",
-        block.left(),
-        title.right()
+        painted_button_rect(&out, "Block").is_none(),
+        "no per-row Block button paints on the native picker row"
     );
 }
 
@@ -934,14 +940,15 @@ pub(super) fn channel_info_dock_block_row_blocks_the_channel_on_click() {
 }
 
 
-/// The Updates feed row ellipsizes
-/// the status preview to the FULL row budget and then
-/// appends " · {count/age subtitle}" outside that
-/// budget, so the composed snippet paints past the
-/// row's right edge (row right - 8) in the 440-wide
-/// panel and the count/age tail is clipped off it.
+/// The Updates feed row's subtitle is the post time alone
+/// (S11): no content preview, no "N updates" count. A long
+/// status body therefore never paints in the row, and the
+/// count suffix never appears either; the age label
+/// ("Today at HH:MM") is the row's only subtitle, inside
+/// the row's right edge (row right - 8) in the 440-wide
+/// panel.
 #[test]
-pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row() {
+pub(super) fn status_feed_row_subtitle_is_the_age_label_alone() {
     const AUTHOR_JID: &str = "6286666666666@s.whatsapp.net";
     let (mut app, _tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     let body = "The quick brown fox jumps over the lazy dog. ".repeat(5);
@@ -999,24 +1006,40 @@ pub(super) fn long_status_preview_reserves_its_count_suffix_inside_the_feed_row(
         "control: the author name ends at {:.1}, past the row's text edge (432)",
         author.right()
     );
-    // The composed snippet is the one painted text that
-    // carries the count subtitle ("3 updates").
-    let snippet = out
+    // The row paints no count suffix and no content
+    // preview: the subtitle is the age label alone.
+    // (On the old code the row painted "{preview} · 3 updates",
+    // so both absences below fail there.)
+    assert!(
+        !out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) => shape.galley.job.text.contains("3 updates"),
+            _ => false,
+        }),
+        "the feed row still paints the \"3 updates\" count suffix"
+    );
+    assert!(
+        !out.shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) => shape.galley.job.text.contains("quick brown fox"),
+            _ => false,
+        }),
+        "the feed row still paints the status body preview"
+    );
+    // Discriminating: the panel row spans x 16..440, so the
+    // age-label subtitle must end by row right - 8 (432).
+    let subtitle = out
         .shapes
         .iter()
         .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.job.text.contains("3 updates") => {
+            egui::Shape::Text(shape) if shape.galley.job.text.starts_with("Today at ") => {
                 Some(clipped.shape.visual_bounding_rect())
             }
             _ => None,
         })
-        .expect("the feed row's snippet paints");
-    // Discriminating: the panel row spans x 16..440,
-    // so its text must end by row right - 8 (432).
+        .expect("the feed row's age-label subtitle paints");
     assert!(
-        snippet.right() <= 432.5,
-        "the feed snippet ends at {:.1}, past the row's right edge minus its inset (432)",
-        snippet.right()
+        subtitle.right() <= 432.5,
+        "the feed subtitle ends at {:.1}, past the row's right edge minus its inset (432)",
+        subtitle.right()
     );
 }
 

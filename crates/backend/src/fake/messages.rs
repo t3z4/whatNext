@@ -247,10 +247,10 @@ pub fn scripted_meta_ai_classic_messages() -> Vec<LiveMessage> {
     vec![prompt, reply]
 }
 
-pub fn scripted_messages() -> Vec<LiveMessage> {
-    // The poll sits after the three-photo album run: the archive
-    // returns messages in timestamp order, so the scripted vector
-    // must agree with that order for the round-trip test.
+/// The scripted poll: lunch options with tallies, a
+/// placeholder creation secret and its creator, like a
+/// real creation message carries.
+fn scripted_poll() -> LiveMessage {
     let mut poll = LiveMessage::text(
         "fake-poll-1",
         FAKE_DM_JID,
@@ -276,27 +276,16 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
     // The fake does no poll crypto; the bytes are a stand-in.
     poll.poll_secret = Some(vec![0xFA; 32]);
     poll.poll_creator = Some(FAKE_DM_JID.to_owned());
-    let mut link = LiveMessage::text(
-        "fake-link-1",
-        FAKE_DM_JID,
-        Some("Sarah Miller".to_owned()),
-        "Read this: https://example.com/city-guide, the guide is complete.",
-        1_700_000_275,
-        false,
-    );
-    link.link_preview = Some(crate::LivePreview {
-        title: "City Guide 2026 (sample)".to_owned(),
-        description: "Scripted link preview from test mode, not a real fetch result.".to_owned(),
-        url: "https://example.com/city-guide".to_owned(),
-        thumbnail: None,
-    });
-    link.reactions = vec![("👍".to_owned(), 1)];
-    // Sarah's event: she is going (her ballot is scripted with
-    // it, so the card's tally and the archived ballots agree),
-    // I have not answered yet. The creation secret is a
-    // placeholder like the poll's: the fake does no event
-    // crypto, the bytes are a stand-in the app archives and
-    // re-registers next session.
+    poll
+}
+
+    /// Sarah's event: she is going (her ballot is scripted with
+    /// it, so the card's tally and the archived ballots agree),
+    /// I have not answered yet. The creation secret is a
+    /// placeholder like the poll's: the fake does no event
+    /// crypto, the bytes are a stand-in the app archives and
+    /// re-registers next session.
+fn scripted_event() -> LiveMessage {
     let mut event = LiveMessage::text(
         "fake-event-1",
         FAKE_DM_JID,
@@ -323,8 +312,12 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
     event.event_secret = Some(vec![5u8; 32]);
     event.event_creator = Some(FAKE_DM_JID.to_owned());
     event.event_ballots = vec![(FAKE_DM_JID.to_owned(), crate::EventRsvp::Going)];
-    // My own event in the same chat: the edit and cancel
-    // targets for the demo, with no answers yet.
+    event
+}
+
+    /// My own event in the same chat: the edit and cancel
+    /// targets for the demo, with no answers yet.
+fn scripted_my_event() -> LiveMessage {
     let mut my_event =
         LiveMessage::text("fake-event-mine-1", FAKE_DM_JID, None, "", 1_700_000_285, true);
     my_event.kind = crate::LiveMessageKind::Event {
@@ -344,6 +337,46 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
     };
     my_event.event_secret = Some(vec![5u8; 32]);
     my_event.event_creator = Some(FAKE_OWN_JID.to_owned());
+    my_event
+}
+
+pub fn scripted_messages() -> Vec<LiveMessage> {
+    // The poll sits after the three-photo album run: the archive
+    // returns messages in timestamp order, so the scripted vector
+    // must agree with that order for the round-trip test.
+    let mut link = LiveMessage::text(
+        "fake-link-1",
+        FAKE_DM_JID,
+        Some("Sarah Miller".to_owned()),
+        "Read this: https://example.com/city-guide, the guide is complete.",
+        1_700_000_275,
+        false,
+    );
+    link.link_preview = Some(crate::LivePreview {
+        title: "City Guide 2026 (sample)".to_owned(),
+        description: "Scripted link preview from test mode, not a real fetch result.".to_owned(),
+        url: "https://example.com/city-guide".to_owned(),
+        thumbnail: None,
+    });
+    link.reactions = vec![("👍".to_owned(), 1)];
+    // My own link message, sent from another device: the body
+    // carries a bare URL and the preview my client attached to
+    // it, so the outgoing rendering (tail, embed card, link
+    // styling) has a scripted carrier in the DM.
+    let mut link_mine = LiveMessage::text(
+        "fake-link-mine",
+        FAKE_DM_JID,
+        None,
+        "I posted the harbor photos here: https://example.com/harbor-album",
+        1_700_000_295,
+        true,
+    );
+    link_mine.link_preview = Some(crate::LivePreview {
+        title: "Harbor Album (sample)".to_owned(),
+        description: "Scripted link preview from test mode, not a real fetch result.".to_owned(),
+        url: "https://example.com/harbor-album".to_owned(),
+        thumbnail: None,
+    });
     let mut photo = LiveMessage::text(
         "fake-photo-1",
         FAKE_DM_JID,
@@ -433,6 +466,50 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
         false,
     );
     undecryptable.kind = crate::LiveMessageKind::Unavailable;
+    // A standalone video for the media-quote fixture below:
+    // a captioned clip a later scripted reply quotes, so the
+    // quote block's video thumbnail has a scripted carrier.
+    let mut video_quote_src = LiveMessage::text(
+        "fake-video-quote-src",
+        FAKE_DM_JID,
+        Some("Sarah Miller".to_owned()),
+        "The harbor at sunset",
+        1_700_000_296,
+        false,
+    );
+    video_quote_src.kind = crate::LiveMessageKind::Media {
+        media: crate::MediaKind::Video,
+        caption: "The harbor at sunset".to_owned(),
+        seconds: 18,
+        size_bytes: 3_100_000,
+    };
+    // A reply quoting Sarah's photo: the media-quote fixture
+    // for the fake DM, carrying the quoted message's own ID
+    // the way the fake's send echo files a quote.
+    let mut photo_quote = LiveMessage::text(
+        "fake-photo-quote-1",
+        FAKE_DM_JID,
+        None,
+        "This one is the keeper for the album cover",
+        1_700_000_297,
+        true,
+    );
+    photo_quote.quoted_sender = Some("Sarah Miller".to_owned());
+    photo_quote.quoted_body = Some("The new living room setup".to_owned());
+    photo_quote.quoted_id = Some("fake-photo-1".to_owned());
+    // A reply quoting the harbor video above, the video half
+    // of the same fixture.
+    let mut video_quote = LiveMessage::text(
+        "fake-video-quote-1",
+        FAKE_DM_JID,
+        None,
+        "Saving that harbor clip for the recap",
+        1_700_000_298,
+        true,
+    );
+    video_quote.quoted_sender = Some("Sarah Miller".to_owned());
+    video_quote.quoted_body = Some("The harbor at sunset".to_owned());
+    video_quote.quoted_id = Some("fake-video-quote-src".to_owned());
     vec![
         LiveMessage::text(
             "fake-1",
@@ -453,13 +530,13 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
         photo,
         photo2,
         photo3,
-        poll,
+        scripted_poll(),
         view_once_photo,
         view_once_video,
         undecryptable,
         link,
-        event,
-        my_event,
+        scripted_event(),
+        scripted_my_event(),
         LiveMessage::text(
             "fake-promo-1",
             FAKE_DM_JID,
@@ -468,6 +545,10 @@ pub fn scripted_messages() -> Vec<LiveMessage> {
             1_700_000_290,
             false,
         ),
+        link_mine,
+        video_quote_src,
+        photo_quote,
+        video_quote,
         LiveMessage::text(
             "fake-3",
             FAKE_DM_JID,
@@ -811,6 +892,10 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
         seconds: 0,
         size_bytes: 4_800_000,
     };
+    // The stress document arrived forwarded, so the forwarded
+    // label's placement has a scripted carrier on a document
+    // bubble, the shape the owner reported.
+    document.forwarded = true;
     let long_caption = "The whole crew at the summit marker after the last climb of the \
         season, with the valley, the lake, the old lighthouse, and three very tired \
         dogs in the back row, taken minutes before the weather turned.";
@@ -2100,7 +2185,7 @@ pub(super) fn try_handle_messages(
             // warm, and the command is fire-and-forget
             // with no answer event in either backend.
         }
-        BackendCommand::SendText { chat_jid, send_id, body, quoted, ephemeral_secs } => {
+        BackendCommand::SendText { chat_jid, send_id, body, mentions, quoted, ephemeral_secs } => {
             ctx.sent_counter += 1;
             // A caller-minted ID is honored exactly, the
             // way the real backend sends under it: the
@@ -2110,6 +2195,10 @@ pub(super) fn try_handle_messages(
             let ts = 1_700_000_300 + i64::try_from(ctx.sent_counter).unwrap_or(0);
             let mut echo =
                 LiveMessage::text(id.clone(), chat_jid.clone(), None, body.clone(), ts, true);
+            // The mention set rides the echo the way the
+            // real backend's wire echo carries it in the
+            // extended text's context info.
+            echo.mentions = mentions;
             if ephemeral_secs > 0 {
                 echo.expires_at = ts + i64::from(ephemeral_secs);
             }
@@ -2138,12 +2227,14 @@ pub(super) fn try_handle_messages(
                 } else {
                     quoted.excerpt.clone()
                 });
+                echo.quoted_id = Some(quoted.message_id.clone());
             }
             ctx.message_state.insert((chat_jid.clone(), id.clone()), echo.clone());
             ctx.events.emit(BackendEvent::MessageSent {
                 chat_jid: chat_jid.clone(),
                 message_id: id.clone(),
                 echo_id: None,
+                link_preview: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(echo));
             // Receipt stages are separate:
@@ -2263,11 +2354,13 @@ pub(super) fn try_handle_messages(
                         scripted_chats().into_iter().find(|c| c.jid == chat_jid).map(|c| c.title)
                     });
                     echo.quoted_body = Some(original.body.clone());
+                    echo.quoted_id = Some(original.id.clone());
                 }
                 ctx.events.emit(BackendEvent::MessageSent {
                     chat_jid: chat_jid.clone(),
                     message_id: id.clone(),
                     echo_id: None,
+                    link_preview: None,
                 });
                 ctx.events.emit(BackendEvent::MessageUpsert(echo));
                 ctx.events.emit(BackendEvent::Receipt {
@@ -2365,6 +2458,7 @@ pub(super) fn try_handle_messages(
                 chat_jid: chat_jid.clone(),
                 message_id: id.clone(),
                 echo_id: None,
+                link_preview: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(msg));
             ctx.events.emit(BackendEvent::Receipt {
@@ -2408,6 +2502,7 @@ pub(super) fn try_handle_messages(
                 chat_jid: chat_jid.clone(),
                 message_id: id.clone(),
                 echo_id: None,
+                link_preview: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(msg));
             ctx.events.emit(BackendEvent::Receipt {
@@ -2825,6 +2920,7 @@ pub(super) fn try_handle_messages(
                 chat_jid: chat_jid.clone(),
                 message_id: id,
                 echo_id: None,
+                link_preview: None,
             });
             ctx.events.emit(BackendEvent::MessageUpsert(echo));
         }

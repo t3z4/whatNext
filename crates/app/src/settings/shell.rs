@@ -161,12 +161,11 @@ impl App {
         // chat is selected. With the Help destination open,
         // the Help and feedback page takes that area instead.
         if help_open {
-            egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
-                root,
-                |ui| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(rgb(t.bg_app)))
+                .show(root, |ui| {
                     self.draw_help_page(ui, t);
-                },
-            );
+                });
         } else {
             self.draw_conversation_placeholder(root);
         }
@@ -312,11 +311,34 @@ impl App {
             });
     }
 
+    /// The account's own phone number in display form
+    /// ("+<digits>"), from the own-profile read-back's
+    /// phone-number JID: the user part before the server,
+    /// with any device suffix dropped. None before a
+    /// read-back lands (demo mode, or a live session that
+    /// has not adopted one yet). The profile editor's Phone
+    /// row is its only reader: the identity read-back lives
+    /// there, not on a settings page of its own.
+    pub(crate) fn own_phone_number(&self) -> Option<String> {
+        self.own_jids().into_iter().find_map(|jid| {
+            if !jid.ends_with("@s.whatsapp.net") {
+                return None;
+            }
+            let user = jid.split('@').next().unwrap_or("");
+            let digits = user.split(':').next().unwrap_or("");
+            if digits.is_empty() {
+                None
+            } else {
+                Some(format!("+{digits}"))
+            }
+        })
+    }
+
     /// The Edit profile panel's body in the settings flow:
     /// the profile editor drawn into the panel the settings
     /// layout is hosting (the left panel, or the full width
     /// in single-pane mode), with the account's phone number
-    /// from the same read-back the Account page reads.
+    /// from the own-profile read-back above.
     fn settings_my_profile_body(
         &mut self,
         ui: &mut egui::Ui,
@@ -356,12 +378,13 @@ impl App {
     /// Applies the Edit profile panel's intents after its
     /// draw (the pattern the modal host used). The panel
     /// has no save button: a committed field editor raises
-    /// `save`, a photo removal raises `remove_photo`, and
-    /// a photo pick that actually landed raises it too;
-    /// all three persist at once through the in-place
-    /// save, and the panel stays open. The back arrow's
-    /// close intent returns to the settings landing by
-    /// clearing the open flag.
+    /// `save`, a photo removal raises `remove_photo` (no UI
+    /// raises it anymore; native Edit profile has no Remove
+    /// photo button), and a photo pick that actually landed
+    /// raises it too; all three persist at once through the
+    /// in-place save, and the panel stays open. The back
+    /// arrow's close intent returns to the settings landing
+    /// by clearing the open flag.
     fn apply_my_profile_intents(&mut self, intents: crate::profile::MyProfileIntents) {
         if intents.pick_photo {
             let picked_before = self.panels.my_profile.picked_photo.clone();
@@ -376,14 +399,17 @@ impl App {
         if intents.save || intents.remove_photo {
             self.save_my_profile_in_place();
         }
-        if intents.own_business_open {
-            self.open_own_business_editor();
+        if intents.own_business_edit.is_some() {
+            self.begin_own_business_field();
         }
-        if intents.own_business_save {
-            self.save_own_business_editor();
+        if let Some(field) = intents.own_business_commit {
+            self.commit_own_business_field(field);
         }
-        if intents.own_business_close {
-            self.close_own_business_editor();
+        if intents.own_business_cancel {
+            self.cancel_own_business_field();
+        }
+        if intents.own_business_fetch_categories {
+            self.ensure_business_categories();
         }
         if intents.close {
             self.panels.my_profile_open = false;
@@ -423,8 +449,9 @@ impl App {
     /// The settings panel's body, shared by the two-pane
     /// left panel and the single-pane full-width panel: the
     /// account name as the title, the search field under it,
-    /// the centred avatar block, the menu rows the search
-    /// keeps, and the red Log out row pinned to the bottom.
+    /// the centred avatar block, and the menu rows the search
+    /// keeps. Log out lives in the account menu, not here:
+    /// the native S4 row list carries no Log out row.
     fn settings_panel_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let name = self.settings_account_name();
         let name = crate::widgets::ellipsize(
@@ -444,10 +471,7 @@ impl App {
         );
         ui.add_space(SP_2);
         let query = self.settings.settings_search.trim().to_lowercase();
-        // The Log out row pins to the panel's bottom; the
-        // scroll area above it takes what remains.
-        let logout_h = 52.0;
-        let scroll_h = (ui.available_height() - logout_h).max(80.0);
+        let scroll_h = ui.available_height().max(80.0);
         crate::widgets::show_scroll_area_at_panel_edge(
             ui,
             "settings_panel",
@@ -477,6 +501,14 @@ impl App {
                                 // two-pane mode).
                                 self.shell.settings_page_open = true;
                             }
+                            None if row.id == "shortcuts" => {
+                                // The Keyboard shortcuts row
+                                // opens the shortcuts dialog
+                                // directly, the native entry's
+                                // destination: there is no
+                                // shortcuts page behind it.
+                                self.shell.shortcuts_open = true;
+                            }
                             None => {
                                 // The Profile row opens the Edit
                                 // profile panel in this same panel
@@ -491,41 +523,6 @@ impl App {
                 }
             },
         );
-        // Log out, in red, at the panel's bottom: the row
-        // parks the same house confirmation the account menu
-        // parks, and its confirm button performs the real
-        // logout. With no linked session there is nothing to
-        // log out of, so the row stays inert, as the account
-        // menu's row stays hidden there.
-        let (rect, response) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), logout_h), Sense::click());
-        let hov = crate::anim::hover_factor(ui, "settings_logout_row", response.hovered());
-        if hov > 0.001 {
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(crate::theme::RADIUS_SMALL),
-                crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
-            );
-        }
-        crate::icons::draw(
-            ui.painter(),
-            crate::icons::Icon::LogOut,
-            Pos2::new(rect.left() + 22.0, rect.center().y),
-            crate::icons::SIZE_MENU,
-            rgb(t.danger),
-            rgb(t.bg_panel),
-        );
-        ui.painter().text(
-            Pos2::new(rect.left() + 52.0, rect.center().y),
-            egui::Align2::LEFT_CENTER,
-            crate::i18n::t("account.log_out"),
-            FontId::proportional(16.0),
-            rgb(t.danger),
-        );
-        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && self.can_log_out()
-        {
-            self.shell.ui_confirm = Some(crate::state::UiConfirm::LogOut);
-        }
     }
 
     /// The panel's centred identity block: the thought
@@ -735,13 +732,6 @@ impl App {
                 // instead of clipping at the window edge
                 // under display scaling.
                 ui.set_max_width(ui.available_width().min(680.0));
-                // The Shortcuts visit ends the same way:
-                // showing any other page re-arms the page's
-                // once-per-visit raise of the shortcuts
-                // dialog.
-                if self.settings.settings_tab != "Shortcuts" {
-                    self.shell.shortcuts_page_seen = false;
-                }
                 if self.panels.settings_blocked_open {
                     // The blocked-contacts page lives inside
                     // the settings panel (reached from Privacy
@@ -758,14 +748,19 @@ impl App {
                     // list panel and keeps the list geometry.
                     egui::Frame::new().inner_margin(Margin::symmetric(24, 0)).show(ui, |ui| {
                         match self.settings.settings_tab {
-                            "Account" => self.page_account(ui, t),
-                            "Appearance" => self.page_appearance(ui, t),
                             "Chats" => self.page_chats(ui, t),
                             "Notifications" => self.page_notifications(ui, t),
                             "Privacy & Security" => self.page_privacy(ui, t),
-                            "Shortcuts" => self.page_shortcuts(ui, t),
                             "Help" => self.page_help(ui, t),
-                            _ => self.page_about(ui, t),
+                            "About" => self.page_about(ui, t),
+                            // Any other tab value is stale
+                            // (the removed Appearance page is
+                            // the one a stored or launched
+                            // state can still name): it lands
+                            // on the Chats page, the theme
+                            // row's native home, never on a
+                            // page it did not ask for.
+                            _ => self.page_chats(ui, t),
                         }
                     });
                 }
@@ -788,7 +783,21 @@ impl App {
     /// activation: switch to the row's page, open it (in
     /// single-pane mode the page replaces the category list),
     /// arm the row highlight, and clear the search field.
+    /// A shortcut entry has no page: the jump raises the
+    /// shortcuts dialog, the surface that paints the entry's
+    /// highlight, and leaves the current page alone.
     pub(crate) fn open_setting(&mut self, tab: &'static str, id: &'static str, now: f64) {
+        if tab == "Shortcuts" {
+            self.panels.settings_blocked_open = false;
+            self.panels.privacy_subpage = None;
+            self.shell.settings_dest_open = true;
+            self.shell.settings_page_open = true;
+            self.shell.shortcuts_open = true;
+            self.settings.settings_highlight =
+                Some(SettingHighlight { id, started: now, scroll: true });
+            self.settings.settings_search.clear();
+            return;
+        }
         self.settings.settings_tab = tab;
         self.panels.settings_blocked_open = false;
         // The jump lands on the surface that paints the row:
@@ -814,5 +823,46 @@ impl App {
         self.settings.settings_highlight =
             Some(SettingHighlight { id, started: now, scroll: true });
         self.settings.settings_search.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::Args;
+
+    #[test]
+    fn settings_home_has_no_pinned_log_out_row() {
+        // RIF-116: the native S4 row list carries no Log out
+        // row, so the red 52pt row pinned to the panel bottom
+        // is gone: the panel paints its rows and no "Log out"
+        // text anywhere. On the old code the row painted, so
+        // this fails there. Log out itself stays reachable
+        // from the account menu.
+        let ctx = egui::Context::default();
+        let mut args = Args::parse();
+        args.live = false;
+        let mut app = App::new(args, &ctx);
+        let t = app.tokens();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(440.0, 800.0));
+        let mut out =
+            ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::Vec2::new(440.0, 800.0),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| app.settings_panel_body(ui, t),
+                    );
+                });
+            });
+        out.textures_delta.clear();
+        let paints = |needle: &str| {
+            out.shapes.iter().any(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => text.galley.job.text.contains(needle),
+                _ => false,
+            })
+        };
+        assert!(paints("Profile"), "the settings panel renders");
+        assert!(!paints("Log out"), "the pinned Log out row is gone");
     }
 }

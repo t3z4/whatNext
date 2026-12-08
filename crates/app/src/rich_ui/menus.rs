@@ -111,27 +111,35 @@ fn receipt_state_row(
 /// close button, then the message itself as a mini bubble,
 /// the way the native popup heads the info with the message
 /// it describes. Sets `close` when the button is clicked.
-fn message_info_header(ui: &mut egui::Ui, t: core::theme::Tokens, msg: &Message, close: &mut bool) {
+fn message_info_header(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    msg: &Message,
+    close: &mut bool,
+) {
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(crate::i18n::t("menu.message_info"))
                 .font(crate::theme::semibold(15.0))
                 .color(rgb(t.text_primary)),
         );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if crate::widgets::icon_button(
-                ui,
-                t,
-                crate::icons::Icon::X,
-                24.0,
-                &crate::i18n::t("common.close"),
-                None,
-            )
-            .clicked()
-            {
-                *close = true;
-            }
-        });
+        ui.with_layout(
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                if crate::widgets::icon_button(
+                    ui,
+                    t,
+                    crate::icons::Icon::X,
+                    24.0,
+                    &crate::i18n::t("common.close"),
+                    None,
+                )
+                .clicked()
+                {
+                    *close = true;
+                }
+            },
+        );
     });
     ui.add_space(SP_2);
     // The message preview: the message
@@ -143,9 +151,17 @@ fn message_info_header(ui: &mut egui::Ui, t: core::theme::Tokens, msg: &Message,
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
-            ui.label(RichText::new(msg.preview_text()).size(13.0).color(rgb(t.text_primary)));
+            ui.label(
+                RichText::new(msg.preview_text())
+                    .size(13.0)
+                    .color(rgb(t.text_primary)),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                ui.label(RichText::new(msg.time.clone()).size(11.0).color(rgb(t.text_faint)));
+                ui.label(
+                    RichText::new(msg.time.clone())
+                        .size(11.0)
+                        .color(rgb(t.text_faint)),
+                );
             });
         });
     ui.add_space(SP_2);
@@ -157,96 +173,91 @@ fn message_info_receipt_sections(
     sections: &MessageInfoSections,
 ) -> bool {
     let mut any_section = false;
-    for (key, rows, icon, color) in [
-        ("menu.read_by", &sections.read_by, crate::icons::Icon::DoneAll, t.tick_read),
-        ("menu.played_by", &sections.played_by, crate::icons::Icon::Play, t.text_faint),
-        ("menu.delivered_to", &sections.delivered_to, crate::icons::Icon::DoneAll, t.text_faint),
-    ] {
-        if rows.is_empty() {
-            continue;
-        }
-        any_section = true;
-        ui.label(
-            RichText::new(crate::i18n::t(key)).size(12.0).strong().color(rgb(t.text_secondary)),
-        );
-        ui.add_space(SP_1);
-        for row in rows {
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(row.label.clone()).size(13.0).color(rgb(t.text_primary)),
-                    );
-                    ui.label(RichText::new(row.at.clone()).size(11.0).color(rgb(t.text_faint)));
+        for (key, rows, icon, color) in [
+            ("menu.read_by", &sections.read_by, crate::icons::Icon::DoneAll, t.tick_read),
+            ("menu.played_by", &sections.played_by, crate::icons::Icon::Play, t.text_faint),
+            ("menu.delivered_to", &sections.delivered_to, crate::icons::Icon::DoneAll, t.text_faint),
+        ] {
+            if rows.is_empty() {
+                continue;
+            }
+            any_section = true;
+            ui.label(
+                RichText::new(crate::i18n::t(key))
+                    .size(12.0)
+                    .strong()
+                    .color(rgb(t.text_secondary)),
+            );
+            ui.add_space(SP_1);
+            for row in rows {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(row.label.clone()).size(13.0).color(rgb(t.text_primary)));
+                        ui.label(RichText::new(row.at.clone()).size(11.0).color(rgb(t.text_faint)));
+                    });
+                    let _ = (icon, color);
                 });
-                let _ = (icon, color);
-            });
+                ui.add_space(SP_1);
+            }
+            ui.add_space(SP_2);
+        }
+        if !sections.status.is_empty() {
+            any_section = true;
+            for (kind, at) in &sections.status {
+                let (icon, color, word) = match kind {
+                    backend::ReceiptKind::Sent => (crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")),
+                    backend::ReceiptKind::Delivered => (crate::icons::Icon::DoneAll, t.text_faint, crate::i18n::t("menu.status_delivered")),
+                    backend::ReceiptKind::Read | backend::ReceiptKind::ReadSelf => {
+                        (crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read"))
+                    }
+                    backend::ReceiptKind::Played | backend::ReceiptKind::PlayedSelf => {
+                        (crate::icons::Icon::Play, t.text_faint, crate::i18n::t("menu.status_played"))
+                    }
+                };
+                receipt_state_row(ui, t, icon, color, &format!("{word} \u{b7} {at}"));
+            }
             ui.add_space(SP_1);
         }
-        ui.add_space(SP_2);
-    }
-    if !sections.status.is_empty() {
-        any_section = true;
-        for (kind, at) in &sections.status {
-            let (icon, color, word) = match kind {
-                backend::ReceiptKind::Sent => {
-                    (crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent"))
-                }
-                backend::ReceiptKind::Delivered => (
-                    crate::icons::Icon::DoneAll,
-                    t.text_faint,
-                    crate::i18n::t("menu.status_delivered"),
-                ),
-                backend::ReceiptKind::Read | backend::ReceiptKind::ReadSelf => {
-                    (crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read"))
-                }
-                backend::ReceiptKind::Played | backend::ReceiptKind::PlayedSelf => {
-                    (crate::icons::Icon::Play, t.text_faint, crate::i18n::t("menu.status_played"))
-                }
-            };
-            receipt_state_row(ui, t, icon, color, &format!("{word} \u{b7} {at}"));
-        }
-        ui.add_space(SP_1);
-    }
     any_section
 }
 
 /// The message-info fallback: when no receipt sections exist,
 /// the delivery state of the message itself as a single row
 /// (or the live-only note when even that is unknown).
-fn message_info_delivery_fallback(ui: &mut egui::Ui, t: core::theme::Tokens, msg: &Message) {
-    let state = match msg.delivery {
-        Some(core::model::Delivery::Failed) => {
-            Some((crate::icons::Icon::X, t.danger, crate::i18n::t("menu.status_failed")))
-        }
-        Some(core::model::Delivery::Sending) => Some((
-            crate::icons::Icon::Schedule,
-            t.text_faint,
-            crate::i18n::t("menu.status_sending"),
-        )),
-        Some(core::model::Delivery::Sent) => {
-            Some((crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")))
-        }
-        Some(core::model::Delivery::Delivered) => Some((
-            crate::icons::Icon::DoneAll,
-            t.text_faint,
-            crate::i18n::t("menu.status_delivered"),
-        )),
-        Some(core::model::Delivery::Read) => {
-            Some((crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read")))
-        }
-        None => None,
-    };
-    match state {
-        Some((icon, color, word)) => receipt_state_row(ui, t, icon, color, &word),
-        None => {
-            ui.label(RichText::new("-").size(12.0).color(rgb(t.text_secondary)));
-        }
-    }
-    ui.label(
-        RichText::new(crate::i18n::t("menu.message_info_live_only"))
-            .size(12.0)
-            .color(rgb(t.text_faint)),
-    );
+fn message_info_delivery_fallback(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    msg: &Message,
+) {
+            let state = match msg.delivery {
+                Some(core::model::Delivery::Failed) => {
+                    Some((crate::icons::Icon::X, t.danger, crate::i18n::t("menu.status_failed")))
+                }
+                Some(core::model::Delivery::Sending) => {
+                    Some((crate::icons::Icon::Schedule, t.text_faint, crate::i18n::t("menu.status_sending")))
+                }
+                Some(core::model::Delivery::Sent) => {
+                    Some((crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")))
+                }
+                Some(core::model::Delivery::Delivered) => {
+                    Some((crate::icons::Icon::DoneAll, t.text_faint, crate::i18n::t("menu.status_delivered")))
+                }
+                Some(core::model::Delivery::Read) => {
+                    Some((crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read")))
+                }
+                None => None,
+            };
+            match state {
+                Some((icon, color, word)) => receipt_state_row(ui, t, icon, color, &word),
+                None => {
+                    ui.label(RichText::new("-").size(12.0).color(rgb(t.text_secondary)));
+                }
+            }
+            ui.label(
+                RichText::new(crate::i18n::t("menu.message_info_live_only"))
+                    .size(12.0)
+                    .color(rgb(t.text_faint)),
+            );
 }
 
 /// One per-person row of a message-info section: who, and
@@ -316,8 +327,12 @@ pub(crate) fn derive_info_sections(
             (kind, _) => out.status.push((kind, entry.at.clone())),
         }
     }
-    let settled: Vec<String> =
-        out.read_by.iter().chain(out.played_by.iter()).map(|r| r.label.clone()).collect();
+    let settled: Vec<String> = out
+        .read_by
+        .iter()
+        .chain(out.played_by.iter())
+        .map(|r| r.label.clone())
+        .collect();
     out.delivered_to.retain(|r| !settled.contains(&r.label));
     out
 }
@@ -540,7 +555,7 @@ impl App {
                     && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.forward"))
                         .clicked()
                 {
-                    self.conversation.forward_from = Some(msg.id);
+                    self.open_forward_picker(msg.id);
                     close = true;
                 }
                 if !in_channel && msg.starred {
@@ -667,6 +682,104 @@ impl App {
         ctx.data_mut(|d| d.insert_temp(menu_rect_key, (msg.id, shown.rect)));
         if close || shown.dismissed {
             self.conversation.bubble_menu = None;
+        }
+    }
+
+    /// The failed-send disc menu (RIF-100): the two rows the
+    /// native error disc offers in place, Resend and Delete,
+    /// on the shared menu popup shell. It mirrors the context
+    /// menu's shape (snapshot, anchor, last-rect dismissal)
+    /// at a smaller size: two rows, no reaction strip, no
+    /// other rows. Resend re-dispatches the failed echo
+    /// through `resend_failed_message`; a refused resend (no
+    /// live session, no bound protocol id) keeps the failure
+    /// and its disc, the banner's rule applied here too.
+    /// Delete parks the for-me-only delete form: a failed
+    /// message never landed on the server, so Delete for
+    /// everyone is not offered.
+    pub(crate) fn draw_failed_menu(&mut self, ctx: &egui::Context) {
+        let t = self.shell.tokens;
+        // While the menu is open, snapshot its message into temp
+        // data: the exit animation keeps drawing the menu for a
+        // few frames after `failed_menu` clears, and by then the
+        // id alone no longer says what the menu was for.
+        if let Some(msg_id) = self.conversation.failed_menu {
+            if let Some(msg) =
+                self.conversation.conversation.iter().find(|m| m.id == msg_id).cloned()
+            {
+                ctx.data_mut(|d| d.insert_temp(egui::Id::unique("failed_menu_snap"), msg));
+            } else {
+                self.conversation.failed_menu = None;
+            }
+        }
+        let Some(menu_p) =
+            crate::anim::popup_phase(ctx, "failed_menu", self.conversation.failed_menu.is_some())
+        else {
+            return;
+        };
+        let exiting = self.conversation.failed_menu.is_none();
+        let Some(msg) = ctx.data(|d| d.get_temp::<Message>(egui::Id::unique("failed_menu_snap")))
+        else {
+            return;
+        };
+        // The menu hangs from its disc: the bubble records the
+        // disc rect in temp data, keyed by the message, every
+        // frame it paints. A menu whose message has not painted
+        // since it opened (a programmatic open) falls back to
+        // the bubble anchor, then to the screen centre.
+        let anchor_rect: Option<egui::Rect> = ctx
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new("failed_disc_anchor").with(msg.id)))
+            .or_else(|| {
+                ctx.data(|d| {
+                    d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor"))
+                })
+                .filter(|(id, _)| *id == msg.id)
+                .map(|(_, rect)| rect)
+            });
+        let menu_rect_key = egui::Id::unique("failed_menu_rect");
+        let last_rect: Option<egui::Rect> = ctx
+            .data(|d| d.get_temp::<(u64, egui::Rect)>(menu_rect_key))
+            .filter(|(id, _)| *id == msg.id)
+            .map(|(_, rect)| rect);
+        let mut close = false;
+        let content = ctx.content_rect();
+        // Two short rows: the placement estimate is the small
+        // two-row size, not the context menu's tall default.
+        let menu_size = last_rect.map_or(egui::vec2(200.0, 96.0), |r| r.size());
+        let (pivot, anchor_pt) = match anchor_rect {
+            Some(anchor) => menu_placement(anchor, content, menu_size),
+            None => (Align2::CENTER_CENTER, content.center()),
+        };
+        let dismiss = last_rect
+            .map_or(crate::widgets::MenuDismiss::None, crate::widgets::MenuDismiss::OutsideRect);
+        let ((), shown) = crate::widgets::menu_popup(
+            ctx,
+            t,
+            "failed_menu",
+            menu_p,
+            exiting,
+            crate::widgets::MenuAnchor::Pivot(pivot, anchor_pt),
+            anchor_pt,
+            dismiss,
+            |ui| {
+                if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.resend")).clicked() {
+                    self.resend_failed_message(msg.id);
+                    close = true;
+                }
+                if crate::widgets::menu_item_text_danger(ui, t, &crate::i18n::t("common.delete"))
+                    .clicked()
+                {
+                    self.open_delete_forms(msg.id, false, true);
+                    close = true;
+                }
+                // No trailing Close row: the menu dismisses on
+                // Escape or a click away, the native way (both
+                // handled by the shell).
+            },
+        );
+        ctx.data_mut(|d| d.insert_temp(menu_rect_key, (msg.id, shown.rect)));
+        if close || shown.dismissed {
+            self.conversation.failed_menu = None;
         }
     }
 
@@ -1019,21 +1132,21 @@ impl App {
         else {
             return;
         };
-        let anchor_rect: Option<egui::Rect> = ctx
-            .data(|d| d.get_temp::<Option<egui::Rect>>(egui::Id::unique("reaction_anchor_snap")))
-            .flatten()
-            .or_else(|| {
-                // No rect was captured at open time (a
-                // programmatic open, e.g. the QA hook): the
-                // stream refreshes the same temp anchor for
-                // the picker's message while it is open, so
-                // adopt the live one.
-                ctx.data(|d| {
-                    d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor"))
-                })
-                .filter(|(id, _)| *id == msg_id)
-                .map(|(_, rect)| rect)
-            });
+        let anchor_rect: Option<egui::Rect> =
+            ctx.data(|d| d.get_temp::<Option<egui::Rect>>(egui::Id::unique("reaction_anchor_snap")))
+                .flatten()
+                .or_else(|| {
+                    // No rect was captured at open time (a
+                    // programmatic open, e.g. the QA hook): the
+                    // stream refreshes the same temp anchor for
+                    // the picker's message while it is open, so
+                    // adopt the live one.
+                    ctx.data(|d| {
+                        d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor"))
+                    })
+                    .filter(|(id, _)| *id == msg_id)
+                    .map(|(_, rect)| rect)
+                });
         let expanded = ctx
             .data(|d| d.get_temp::<bool>(egui::Id::unique("reaction_expanded_snap")))
             .unwrap_or(false);
@@ -1061,7 +1174,11 @@ impl App {
             }
         }
         let content = ctx.content_rect();
-        let est_size = if expanded { egui::vec2(336.0, 380.0) } else { egui::vec2(292.0, 52.0) };
+        let est_size = if expanded {
+            egui::vec2(336.0, 380.0)
+        } else {
+            egui::vec2(292.0, 52.0)
+        };
         let pill_size = last_rect.map_or(est_size, |r| r.size());
         let (pivot, anchor_pt, transform_origin) = match anchor_rect {
             Some(anchor) => {
@@ -1582,8 +1699,9 @@ impl App {
         let mut open_dialpad = false;
         let mut open_self = false;
         let mut picked: Option<crate::state::NewChatContact> = None;
-        let mut message = false;
         let mut save = false;
+        let mut open_country = false;
+        let mut country_picked = false;
         let mut dial_start = false;
         let mut lookup_username = false;
         let mut retry_username_key = false;
@@ -1612,6 +1730,9 @@ impl App {
             }
             crate::state::NewChatStep::GroupInfo => {
                 (crate::shell::panel_key_str("new_chat_group_info"), 3)
+            }
+            crate::state::NewChatStep::CountryPicker => {
+                (crate::shell::panel_key_str("new_chat_country"), 3)
             }
         };
         let panel = self
@@ -1658,6 +1779,9 @@ impl App {
                             }
                             crate::state::NewChatStep::GroupInfo => {
                                 crate::i18n::t("groups.new_title")
+                            }
+                            crate::state::NewChatStep::CountryPicker => {
+                                crate::i18n::t("chats.select_country")
                             }
                         };
                         ui.label(
@@ -1731,13 +1855,14 @@ impl App {
                         ),
                         crate::state::NewChatStep::ContactForm => {
                             let width = ui.available_width() + 20.0;
-                            this.new_chat_form_body(
+                            this.new_chat_form_body(ui, t, width, &mut open_country, &mut save);
+                        }
+                        crate::state::NewChatStep::CountryPicker => {
+                            new_chat::country_picker_body(
                                 ui,
                                 t,
-                                width,
-                                &mut back,
-                                &mut message,
-                                &mut save,
+                                &mut this.panels.new_chat,
+                                &mut country_picked,
                             );
                         }
                         crate::state::NewChatStep::Dialpad => {
@@ -1775,7 +1900,21 @@ impl App {
             if digits.len() >= 7 {
                 self.panels.new_chat.phone = self.panels.new_chat.search.trim().to_owned();
             }
+            // A fresh entry re-seeds the form's country and
+            // national split from the number it was handed.
+            self.panels.new_chat.form_dirty = false;
             self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
+        }
+        if open_country {
+            self.panels.new_chat.step = crate::state::NewChatStep::CountryPicker;
+        }
+        if country_picked || (back && step == crate::state::NewChatStep::CountryPicker) {
+            // The country list sits over the form, not over
+            // the picker: picking a country and Back both
+            // return to the form, so the generic outcome pass
+            // must not also consume this Back.
+            self.panels.new_chat.step = crate::state::NewChatStep::ContactForm;
+            back = false;
         }
         if open_community {
             self.close_new_chat();
@@ -1806,7 +1945,6 @@ impl App {
             self,
             lookup_username,
             retry_username_key,
-            message,
             save,
             dial_start,
             back,
@@ -2241,144 +2379,239 @@ impl App {
             crate::live::dialpad_press(&mut self.panels.new_chat.phone, key);
         }
     }
-    /// The new-chat popup's new-contact form step: the phone
-    /// number, the first name and surname, the also-save-to-
-    /// phone switch, and the Cancel / Message / Save contact
-    /// actions with the reference semantics (Message starts
-    /// the chat saving nothing; Save contact writes the
-    /// contact first and then opens the chat). Lookup and
-    /// save outcomes show inline, as the by-number dialog
-    /// showed them.
+    /// The new-chat popup's new-contact form step, the native
+    /// construction: no intro paragraph; the labeled fields
+    /// in WhatsApp's order (First name, Last name, the Country
+    /// selector row, the Phone field the selected dial code
+    /// leads), the "Sync contact to phone" switch, and the
+    /// one Save action spanning the form's width at the
+    /// panel's bottom, disabled until the form can save.
+    /// Messaging an unsaved number is not a form action: it
+    /// lives on the panel's dialpad step, as in WhatsApp.
+    /// Lookup and save outcomes show inline under the fields.
+    /// The form edits the country and national parts; Save
+    /// composes them into the shared `phone` the save action
+    /// reads.
     fn new_chat_form_body(
         &mut self,
         ui: &mut egui::Ui,
         t: core::theme::Tokens,
         width: f32,
-        back: &mut bool,
-        message: &mut bool,
+        open_country: &mut bool,
         save: &mut bool,
     ) {
-        ui.label(
-            RichText::new(crate::i18n::t("chats.new_contact_intro"))
-                .size(13.0)
-                .color(rgb(t.text_secondary)),
-        );
-        ui.add_space(SP_2);
+        // Until the user edits the form, its country and
+        // national split re-seeds from the composed number on
+        // every frame, so every entry path (the picker's
+        // number handoff, the profile panel, the launch args)
+        // opens the form on the number it was handed.
+        if !self.panels.new_chat.form_dirty {
+            let (country, national) = crate::live::split_international(&self.panels.new_chat.phone);
+            self.panels.new_chat.form_country_iso = country.iso.to_owned();
+            self.panels.new_chat.form_phone = national;
+        }
+        let country = crate::countries::by_iso(&self.panels.new_chat.form_country_iso)
+            .unwrap_or_else(crate::countries::default_country);
         let busy = self.panels.new_chat.checking.is_some() || self.panels.new_chat.saving.is_some();
-        // Field widths follow the popup's (possibly
-        // window-clamped) width: the phone field spans the
-        // content, the name pair splits what remains.
-        let phone_w = width - 20.0;
-        let name_w = (phone_w - 8.0) / 2.0;
-        ui.add_enabled_ui(!busy, |ui| {
-            crate::widgets::text_field(
-                ui,
-                t,
-                &mut self.panels.new_chat.phone,
-                "+62 812 3456 7890",
-                phone_w,
-            );
-            ui.add_space(SP_1_5);
-            ui.horizontal(|ui| {
-                crate::widgets::text_field(
-                    ui,
-                    t,
-                    &mut self.panels.new_chat.first_name,
-                    &crate::i18n::t("chats.first_name"),
-                    name_w,
+        let field_w = width - 20.0;
+        // The Save is laid out first (bottom-up) so it pins
+        // to the panel's bottom, the group pages' footer
+        // scheme; the fields fill the space above it.
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+            let can_save = !busy
+                && crate::live::new_contact_can_save(
+                    &self.panels.new_chat.first_name,
+                    country.dial,
+                    &self.panels.new_chat.form_phone,
                 );
-                crate::widgets::text_field(
-                    ui,
-                    t,
-                    &mut self.panels.new_chat.surname,
-                    &crate::i18n::t("chats.surname"),
-                    name_w,
-                );
-            });
-            ui.add_space(SP_1);
-            if crate::widgets::checkbox_row(
+            if crate::widgets::button_wide(
                 ui,
                 t,
-                self.panels.new_chat.also_save,
-                &crate::i18n::t("chats.also_save_phone"),
-            ) {
-                self.panels.new_chat.also_save = !self.panels.new_chat.also_save;
-            }
-        });
-        if self.panels.new_chat.saving.is_some() {
-            ui.add_space(SP_1);
-            crate::widgets::loading_row(
-                ui,
-                &crate::i18n::t("chats.saving_contact"),
-                14.0,
-                t.text_secondary,
-            );
-        }
-        if self.panels.new_chat.checking.is_some() {
-            ui.add_space(SP_1);
-            crate::widgets::loading_row(
-                ui,
-                &crate::i18n::t("chats.checking_number"),
-                14.0,
-                t.text_secondary,
-            );
-        }
-        if let Some(phone) = &self.panels.new_chat.not_found {
-            ui.add_space(SP_1);
-            ui.label(
-                RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
-            );
-        }
-        if let Some(error) = &self.panels.new_chat.error {
-            ui.add_space(SP_1);
-            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-        }
-        if let Some(error) = &self.panels.new_chat.save_error {
-            ui.add_space(SP_1);
-            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-        }
-        ui.add_space(SP_2);
-        ui.horizontal(|ui| {
-            if crate::widgets::button(
-                ui,
-                t,
-                &crate::i18n::t("common.cancel"),
-                crate::widgets::Btn::Secondary,
+                &crate::i18n::t("common.save"),
+                crate::widgets::Btn::Primary,
+                can_save,
+                field_w,
             )
             .clicked()
             {
-                *back = true;
+                self.panels.new_chat.phone = crate::countries::compose_number(
+                    country.dial,
+                    &self.panels.new_chat.form_phone,
+                );
+                *save = true;
             }
-            if self.session.live_mode {
-                let can_act = !busy && !self.panels.new_chat.phone.trim().is_empty();
-                ui.add_enabled_ui(can_act, |ui| {
-                    if crate::widgets::button(
+            ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                ui.set_width(field_w);
+                ui.add_enabled_ui(!busy, |ui| {
+                    new_chat::labeled_field(
                         ui,
                         t,
-                        &crate::i18n::t("common.message"),
-                        crate::widgets::Btn::Primary,
-                    )
-                    .clicked()
-                    {
-                        *message = true;
-                    }
-                });
-                let can_save = can_act && !self.panels.new_chat.first_name.trim().is_empty();
-                ui.add_enabled_ui(can_save, |ui| {
-                    if crate::widgets::button(
+                        &crate::i18n::t("chats.first_name"),
+                        &mut self.panels.new_chat.first_name,
+                        field_w,
+                    );
+                    ui.add_space(SP_2);
+                    new_chat::labeled_field(
                         ui,
                         t,
-                        &crate::i18n::t("chats.save_contact"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        *save = true;
+                        &crate::i18n::t("chats.last_name"),
+                        &mut self.panels.new_chat.last_name,
+                        field_w,
+                    );
+                    ui.add_space(SP_2);
+                    // Country: the label over a selector row
+                    // (flag, name, the dial code and a
+                    // chevron) on the fields' baseline rule;
+                    // the row drills into the country list.
+                    let (label_rect, _) =
+                        ui.allocate_exact_size(Vec2::new(field_w, 15.0), egui::Sense::hover());
+                    ui.painter().text(
+                        egui::pos2(label_rect.left() + 2.0, label_rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        crate::i18n::t("chats.country"),
+                        egui::FontId::proportional(12.0),
+                        rgb(t.text_secondary),
+                    );
+                    let (row_rect, row_resp) =
+                        ui.allocate_exact_size(Vec2::new(field_w, 38.0), egui::Sense::click());
+                    ui.painter().text(
+                        egui::pos2(row_rect.left() + 2.0, row_rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        crate::countries::flag_emoji(country.iso),
+                        egui::FontId::proportional(20.0),
+                        rgb(t.text_primary),
+                    );
+                    ui.painter().text(
+                        egui::pos2(row_rect.left() + 36.0, row_rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        country.name,
+                        crate::theme::medium(15.0),
+                        rgb(t.text_primary),
+                    );
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::ChevronDown,
+                        egui::pos2(row_rect.right() - 10.0, row_rect.center().y),
+                        crate::icons::SIZE_MENU,
+                        rgb(t.text_secondary),
+                        rgb(t.bg_panel),
+                    );
+                    ui.painter().text(
+                        egui::pos2(row_rect.right() - 36.0, row_rect.center().y),
+                        egui::Align2::RIGHT_CENTER,
+                        format!("+{}", country.dial),
+                        egui::FontId::proportional(14.0),
+                        rgb(t.text_secondary),
+                    );
+                    ui.painter().hline(
+                        row_rect.x_range(),
+                        row_rect.bottom() + 1.0,
+                        egui::Stroke::new(1.0, rgb(t.text_faint)),
+                    );
+                    if row_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        *open_country = true;
                     }
+                    ui.add_space(SP_2);
+                    // Phone: the label over the dial code as a
+                    // fixed prefix and the national input, on
+                    // the same baseline rule as the name
+                    // fields.
+                    let (label_rect, _) =
+                        ui.allocate_exact_size(Vec2::new(field_w, 15.0), egui::Sense::hover());
+                    let prefix = format!("+{}", country.dial);
+                    let prefix_w = ui.ctx().fonts_mut(|f| {
+                        f.layout_no_wrap(
+                            prefix.clone(),
+                            egui::FontId::proportional(15.0),
+                            egui::Color32::WHITE,
+                        )
+                        .size()
+                        .x
+                    });
+                    let frame = egui::Frame::new().inner_margin(egui::Margin::symmetric(2, 6));
+                    let shown = frame.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(&prefix)
+                                    .font(egui::FontId::proportional(15.0))
+                                    .color(rgb(t.text_primary)),
+                            );
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.panels.new_chat.form_phone)
+                                    .frame(egui::Frame::NONE)
+                                    .desired_width((field_w - prefix_w - 16.0).max(0.0)),
+                            )
+                        })
+                        .inner
+                    });
+                    let focused = shown.inner.has_focus();
+                    ui.painter().text(
+                        egui::pos2(label_rect.left() + 2.0, label_rect.center().y),
+                        egui::Align2::LEFT_CENTER,
+                        crate::i18n::t("chats.phone"),
+                        egui::FontId::proportional(12.0),
+                        rgb(if focused { t.accent } else { t.text_secondary }),
+                    );
+                    let rect = shown.response.rect;
+                    let (color, weight) =
+                        if focused { (rgb(t.accent), 2.0) } else { (rgb(t.text_faint), 1.0) };
+                    ui.painter().hline(
+                        rect.x_range(),
+                        rect.bottom() + 1.0,
+                        egui::Stroke::new(weight, color),
+                    );
+                    if shown.inner.changed() {
+                        self.panels.new_chat.form_dirty = true;
+                    }
+                    ui.add_space(SP_2);
+                    // The sync switch: the label at the left,
+                    // the switch at the right edge.
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(crate::i18n::t("chats.sync_contact_to_phone"))
+                                .font(egui::FontId::proportional(15.0))
+                                .color(rgb(t.text_primary)),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            crate::widgets::switch(ui, &mut self.panels.new_chat.sync_to_phone, t);
+                        });
+                    });
                 });
-            }
+                if self.panels.new_chat.saving.is_some() {
+                    ui.add_space(SP_1);
+                    crate::widgets::loading_row(
+                        ui,
+                        &crate::i18n::t("chats.saving_contact"),
+                        14.0,
+                        t.text_secondary,
+                    );
+                }
+                if self.panels.new_chat.checking.is_some() {
+                    ui.add_space(SP_1);
+                    crate::widgets::loading_row(
+                        ui,
+                        &crate::i18n::t("chats.checking_number"),
+                        14.0,
+                        t.text_secondary,
+                    );
+                }
+                if let Some(phone) = &self.panels.new_chat.not_found {
+                    ui.add_space(SP_1);
+                    ui.label(
+                        RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
+                            .size(12.0)
+                            .color(rgb(t.text_secondary)),
+                    );
+                }
+                if let Some(error) = &self.panels.new_chat.error {
+                    ui.add_space(SP_1);
+                    ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+                }
+                if let Some(error) = &self.panels.new_chat.save_error {
+                    ui.add_space(SP_1);
+                    ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
+                }
+            });
         });
     }
 }
@@ -2874,6 +3107,92 @@ mod tests {
         );
     }
 
+    /// Runs the failed-send disc menu for a frame, the
+    /// `run_menu` twin for `draw_failed_menu`.
+    fn run_failed_menu(
+        app: &mut App,
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        time: f64,
+    ) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.draw_failed_menu(ctx));
+        out.textures_delta.clear();
+        out
+    }
+
+    /// A failed own message, staged for the disc menu tests.
+    fn failed_own_message() -> Message {
+        let mut msg = Message::mine(4246, "this never went out", "09:45");
+        msg.delivery = Some(core::model::Delivery::Failed);
+        msg
+    }
+
+    /// The failed-send disc menu (RIF-100) is exactly two
+    /// rows, Resend then Delete: the native error disc's
+    /// in-place remedy, nothing else. Clicking Resend closes
+    /// the menu; with no live session behind the test app
+    /// the resend is refused and the message stays Failed.
+    #[test]
+    fn failed_disc_menu_offers_resend_then_delete() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation.conversation = vec![failed_own_message()];
+        app.conversation.failed_menu = Some(4246);
+
+        let _ = run_failed_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_failed_menu(&mut app, &ctx, Vec::new(), 0.05);
+        assert_eq!(rows_in_order(&painted), ["Resend", "Delete"]);
+
+        let at = label_centre(&painted, "Resend").expect("the Resend row painted");
+        click(&mut app, &ctx, run_failed_menu, at, 0.10);
+        assert_eq!(app.conversation.failed_menu, None, "the pick closed the menu");
+        assert_eq!(app.conversation.menu_choice, None, "resend parks no dialog");
+        assert!(
+            app.conversation
+                .conversation
+                .iter()
+                .any(|m| m.id == 4246 && m.delivery == Some(core::model::Delivery::Failed)),
+            "a refused resend keeps the failure and its disc"
+        );
+    }
+
+    /// The disc menu's Delete parks the for-me-only delete
+    /// form: a failed message never landed on the server, so
+    /// Delete for everyone is not offered.
+    #[test]
+    fn failed_disc_menu_delete_parks_for_me_only_forms() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation.conversation = vec![failed_own_message()];
+        app.conversation.failed_menu = Some(4246);
+
+        let _ = run_failed_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_failed_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let chat_id = app.chatlist.selected_chat;
+        let at = label_centre(&painted, "Delete").expect("the Delete row painted");
+        click(&mut app, &ctx, run_failed_menu, at, 0.10);
+        assert_eq!(app.conversation.failed_menu, None, "the menu closed");
+        assert_eq!(
+            app.conversation.menu_choice,
+            Some(crate::state::MenuChoice::DeleteForms {
+                msg_id: 4246,
+                chat_id,
+                everyone: false,
+                for_me: true
+            }),
+            "only the for-me form is offered for a message that never sent"
+        );
+    }
+
     /// The Pin row is direct too: it opens the duration
     /// dialog, and picking a duration pins the message.
     #[test]
@@ -3105,11 +3424,7 @@ mod tests {
             size,
         );
         assert_eq!(pivot, egui::Align2::CENTER_BOTTOM);
-        assert_eq!(
-            pt,
-            egui::pos2(680.0, 194.0),
-            "the pill hangs 6 px above the bubble, centred on it"
-        );
+        assert_eq!(pt, egui::pos2(680.0, 194.0), "the pill hangs 6 px above the bubble, centred on it");
 
         let (pivot, pt) = reaction_pill_placement(
             egui::Rect::from_min_max(egui::pos2(600.0, 20.0), egui::pos2(760.0, 80.0)),
@@ -3177,16 +3492,15 @@ mod tests {
             d.insert_temp(egui::Id::unique("bubble_menu_anchor"), (4242u64, anchor));
         });
         app.open_reaction_picker(&ctx, 4242);
-        assert_eq!(
-            app.conversation.reaction_picker_anchor,
-            Some(anchor),
-            "the open captured the bubble rect"
-        );
+        assert_eq!(app.conversation.reaction_picker_anchor, Some(anchor), "the open captured the bubble rect");
 
         let _ = run_picker(&mut app, &ctx, Vec::new(), 0.0);
         let painted = run_picker(&mut app, &ctx, Vec::new(), 0.05);
         let at = label_centre(&painted, "\u{1f44d}").expect("the quick reactions painted");
-        assert!(at.x > 560.0 && at.y < 300.0, "the pill sits above the anchor bubble, got {at:?}");
+        assert!(
+            at.x > 560.0 && at.y < 300.0,
+            "the pill sits above the anchor bubble, got {at:?}"
+        );
         assert!(label_centre(&painted, "Close").is_none(), "the pill carries no close row");
 
         click(&mut app, &ctx, run_picker, at, 0.10);
@@ -3228,7 +3542,10 @@ mod tests {
             "the stored anchor follows the live bubble rect while the picker is open"
         );
         let at = label_centre(&painted, "\u{1f44d}").expect("the quick reactions painted");
-        assert!(at.y < 140.0, "the pill hangs above the moved bubble, got {at:?}");
+        assert!(
+            at.y < 140.0,
+            "the pill hangs above the moved bubble, got {at:?}"
+        );
     }
 
     /// Opening search or the profile dock while the
@@ -3289,8 +3606,7 @@ mod tests {
             entry(backend::ReceiptKind::Read, "09:05", Some("111@s.whatsapp.net")),
             entry(backend::ReceiptKind::Read, "09:06", None),
         ];
-        let sections =
-            derive_info_sections(&entries, core::model::ChatKind::Group, Some("Group"), resolve);
+        let sections = derive_info_sections(&entries, core::model::ChatKind::Group, Some("Group"), resolve);
         assert_eq!(sections.read_by.len(), 1, "only the named reader is a person row");
         assert_eq!(sections.read_by[0].label, "Alice");
         assert_eq!(sections.read_by[0].at, "09:05");
@@ -3304,16 +3620,16 @@ mod tests {
     /// a voice message lands in Played by.
     #[test]
     fn info_sections_use_the_peer_for_actorless_dm_receipts() {
-        let entry =
-            |kind, at: &str| crate::state::ReceiptEntry { kind, at: at.to_owned(), actor: None };
+        let entry = |kind, at: &str| crate::state::ReceiptEntry {
+            kind,
+            at: at.to_owned(),
+            actor: None,
+        };
         let entries = vec![
             entry(backend::ReceiptKind::Delivered, "09:01"),
             entry(backend::ReceiptKind::Played, "09:03"),
         ];
-        let sections =
-            derive_info_sections(&entries, core::model::ChatKind::Dm, Some("Alice"), |a| {
-                a.to_owned()
-            });
+        let sections = derive_info_sections(&entries, core::model::ChatKind::Dm, Some("Alice"), |a| a.to_owned());
         assert_eq!(sections.played_by.len(), 1);
         assert_eq!(sections.played_by[0].label, "Alice");
         assert!(sections.delivered_to.is_empty(), "the player is not also delivered-to");
@@ -3326,8 +3642,11 @@ mod tests {
     /// stay aggregate status lines.
     #[test]
     fn info_sections_never_label_channel_receipts_with_the_channel_title() {
-        let entry =
-            |kind, at: &str| crate::state::ReceiptEntry { kind, at: at.to_owned(), actor: None };
+        let entry = |kind, at: &str| crate::state::ReceiptEntry {
+            kind,
+            at: at.to_owned(),
+            actor: None,
+        };
         let entries = vec![
             entry(backend::ReceiptKind::Delivered, "09:01"),
             entry(backend::ReceiptKind::Read, "09:03"),
@@ -3395,11 +3714,11 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         );
-        assert!(label_centre(&out, "+6281234567890").is_some(), "the actor's row painted under it");
         assert!(
-            label_centre(&out, "see you at nine").is_some(),
-            "the message preview heads the popup"
+            label_centre(&out, "+6281234567890").is_some(),
+            "the actor's row painted under it"
         );
+        assert!(label_centre(&out, "see you at nine").is_some(), "the message preview heads the popup");
     }
 
     /// Copy text is a text-message action: a media message's

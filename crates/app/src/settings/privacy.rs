@@ -192,15 +192,18 @@ impl App {
     }
 
     /// The Status row's value line, in the native wording:
-    /// the plain audience name, or the list size for the two
-    /// list audiences ("7 contacts excluded" is the native
-    /// form for the except audience).
-    fn status_audience_label(&self) -> String {
+    /// the plain audience name, or the list size for a list
+    /// audience ("7 contacts excluded" is the native form
+    /// for the except audience). Shared with the Status
+    /// panel's own Status privacy page, which shows the
+    /// same line under the selected audience.
+    pub(crate) fn status_audience_label(&self) -> String {
         let mode = self.panels.updates.status_privacy_mode.as_str();
         let count = self.panels.updates.status_privacy_list.len().to_string();
         match mode {
             "except" => crate::i18n::tf("privacy.status_excluded_count", "count", &count),
             "share_with" => crate::i18n::tf("privacy.status_shared_count", "count", &count),
+            "close_friends" => crate::i18n::tf("privacy.status_included_count", "count", &count),
             _ => crate::i18n::t("privacy.status_contacts"),
         }
     }
@@ -240,8 +243,19 @@ impl App {
         ui.scope_builder(
             egui::UiBuilder::new()
                 .max_rect(label_rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                .layout(egui::Layout::top_down(egui::Align::Min)),
             |ui| {
+                // The column centres on the row like the
+                // switch rows' painted labels (see
+                // paint_label_column in the parent module);
+                // this column carries a live link, so it
+                // centres with air instead of a painted
+                // block. The row closes the page, so the
+                // air lands in the page's bottom padding.
+                ui.add_space(
+                    (height - label_block_height(ui, &title, &format!("{desc} {learn}"), label_w))
+                        / 2.0,
+                );
                 ui.vertical(|ui| {
                     ui.label(RichText::new(&title).size(16.0));
                     ui.horizontal_wrapped(|ui| {
@@ -553,8 +567,15 @@ impl App {
 
     /// The Status picker page: the status audience editor
     /// (see [`App::status_privacy_section`]) under its own
-    /// back header.
+    /// back header. While the section's contact picker is
+    /// open it replaces this page whole: the picker is a
+    /// sub-page of its own, with its own back and confirm
+    /// header, never an inline checklist on this page.
     fn privacy_status_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+        if let Some(mode) = self.panels.updates.privacy_picker.clone() {
+            self.status_privacy_picker(ui, &mode);
+            return;
+        }
         let title = crate::i18n::t("privacy.status_row");
         if self.privacy_subpage_header(ui, t, &title) {
             self.panels.privacy_subpage = None;
@@ -588,22 +609,24 @@ impl App {
     }
 
     /// The status privacy editor of the Status picker page:
-    /// who may see my status updates. The three audiences
+    /// who may see my status updates. The four audiences
     /// are the protocol's own (my contacts, my contacts
-    /// except a list, only share with a list); picking one
-    /// writes the account's status-privacy record through
-    /// the backend, and the list modes edit their list
-    /// here, one checkbox per person offered by
-    /// privacy_contact_options (DM partners plus saved
-    /// contacts), each toggle re-sending the record as it
-    /// now stands. The Updates composer computes each
-    /// post's audience from the same mirror this section
-    /// edits.
+    /// except a list, only share with a list, close
+    /// friends); picking one writes the account's
+    /// status-privacy record through the backend. A list
+    /// audience shows only its live size here, with an Edit
+    /// action: the list itself is edited on the contact
+    /// picker sub-page (see `App::status_privacy_picker`),
+    /// never as an inline checklist on this page, so no
+    /// stray tap on the page can silently change who sees
+    /// the account's statuses. The Updates composer
+    /// computes each post's audience from the same mirror
+    /// this section edits.
     fn status_privacy_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let mode = self.panels.updates.status_privacy_mode.clone();
         let list = self.panels.updates.status_privacy_list.clone();
-        let contacts = self.privacy_contact_options();
         let mut change: Option<(String, Vec<String>)> = None;
+        let mut open_picker: Option<String> = None;
         let scoped = ui.scope(|ui| {
             settings_card(ui, t, |ui| {
                 ui.label(
@@ -612,37 +635,41 @@ impl App {
                         .color(rgb(t.text_secondary)),
                 );
                 ui.add_space(SP_1);
-                for (i, (value, key)) in [
-                    ("contacts", "privacy.status_contacts"),
-                    ("except", "privacy.status_except"),
-                    ("share_with", "privacy.status_share_with"),
-                ]
-                .into_iter()
-                .enumerate()
+                let excluded = self.panels.updates.status_privacy_list.len();
+                for (i, (value, key, icon, check_badge, glyph, subline)) in
+                    crate::updates::status_audience_rows(excluded, self.status_audience_label())
+                        .into_iter()
+                        .enumerate()
                 {
                     if i > 0 {
                         divider_inset(ui, t, 34.0);
                     }
                     let label = crate::i18n::t(key);
-                    if radio_row(ui, t, mode == value, None, &label, "") {
-                        change = Some((value.to_owned(), list.clone()));
-                    }
-                }
-                if mode != "contacts" {
-                    divider(ui, t);
-                    for (jid, name) in &contacts {
-                        let checked = list.contains(jid);
-                        if crate::widgets::checkbox_row(ui, t, checked, name) {
-                            let mut next = list.clone();
-                            if checked {
-                                next.retain(|j| j != jid);
-                            } else {
-                                next.push(jid.clone());
-                            }
-                            change = Some((mode.clone(), next));
+                    match crate::updates::status_audience_row(
+                        ui,
+                        t,
+                        icon,
+                        check_badge,
+                        glyph,
+                        &label,
+                        subline.as_deref(),
+                        mode == value,
+                    ) {
+                        crate::updates::AudienceRowAction::Select => {
+                            change = Some((value.to_owned(), list.clone()));
                         }
+                        crate::updates::AudienceRowAction::OpenPicker => {
+                            open_picker = Some(value.to_owned());
+                        }
+                        crate::updates::AudienceRowAction::None => {}
                     }
                 }
+                ui.add_space(SP_1);
+                ui.label(
+                    RichText::new(crate::i18n::t("privacy.status_privacy_footnote"))
+                        .size(13.0)
+                        .color(rgb(t.text_secondary)),
+                );
             });
         });
         paint_highlight(
@@ -654,6 +681,11 @@ impl App {
         );
         if let Some((mode, jids)) = change {
             self.set_status_privacy(&mode, jids);
+        }
+        if let Some(mode) = open_picker {
+            self.panels.updates.privacy_picker_draft =
+                self.panels.updates.status_privacy_list.clone();
+            self.panels.updates.privacy_picker = Some(mode);
         }
     }
 

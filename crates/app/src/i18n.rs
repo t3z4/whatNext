@@ -424,7 +424,6 @@ mod tests {
             "about_page.built_keyring",
             "about_page.built_image",
             "about_page.built_ureq",
-            "about_page.built_with_summary",
             "about_page.legal",
             "about_page.unofficial",
             "about_page.unofficial_body",
@@ -452,20 +451,20 @@ mod tests {
     }
 
     /// The settings gaps the About fix left behind: the
-    /// Notifications page's first rows, the Account page's
-    /// Security group label, the update failure sentences, and
-    /// the autostart notices. Every string below must exist in
-    /// both catalogs, resolve via `t_in` in both locales, and
-    /// be referenced by an actual `t`/`tf` lookup in its page,
-    /// so a hardcoded literal (or a catalog key the page never
-    /// looks up, like the notification rows were) fails here.
+    /// Notifications page's first rows, the update failure
+    /// sentences, and the autostart notices. Every string
+    /// below must exist in both catalogs, resolve via `t_in`
+    /// in both locales, and be referenced by an actual
+    /// `t`/`tf` lookup in its page, so a hardcoded literal
+    /// (or a catalog key the page never looks up, like the
+    /// notification rows were) fails here.
     #[test]
     fn settings_gap_strings_come_from_the_locale_map() {
         // Keys that did not exist at all before this fix.
         const NEW_KEYS: &str = "notifications.groups_caption \
             notifications.preview_caption notifications.autostart_change_failed \
             notifications.autostart_save_failed \
-            notifications.autostart_save_failed_unrestored account_page.security \
+            notifications.autostart_save_failed_unrestored \
             about_page.failure_bad_release_data about_page.failure_untrusted_asset \
             about_page.failure_checksum_mismatch about_page.failure_checksum_unreadable \
             about_page.failure_no_asset about_page.failure_size_mismatch \
@@ -491,11 +490,10 @@ mod tests {
             "notifications.preview",
         ];
         let notifications = include_str!("settings/notifications.rs");
-        let account = include_str!("settings/account.rs");
         let update = include_str!("update.rs");
         // Whitespace is stripped before the reference check, so
         // a lookup rustfmt wraps across lines still counts.
-        let pages: Vec<String> = [notifications, account, update]
+        let pages: Vec<String> = [notifications, update]
             .iter()
             .map(|page| page.chars().filter(|c| !c.is_whitespace()).collect())
             .collect();

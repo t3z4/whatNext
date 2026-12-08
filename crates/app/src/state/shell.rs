@@ -46,13 +46,10 @@ pub(crate) struct ShellState {
     /// flags, which name a destination up front.
     pub(crate) settings_dest_open: bool,
     /// The Keyboard shortcuts modal is standing (opened from
-    /// the Settings Shortcuts page, dismissed by its OK button
-    /// or Escape).
+    /// the settings panel's Keyboard shortcuts row or a
+    /// settings search jump, dismissed by its OK button or
+    /// Escape).
     pub(crate) shortcuts_open: bool,
-    /// The Shortcuts page has been shown for the current
-    /// visit: the page raises the modal once per visit, and
-    /// showing any other page ends the visit.
-    pub(crate) shortcuts_page_seen: bool,
     /// The Theme chooser modal is standing (opened from the
     /// Settings Chats row or the Appearance page row; the
     /// native client offers this choice as a popup dialog,

@@ -248,6 +248,7 @@ fn context_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Res
         ui.painter().rect_filled(wash, egui::CornerRadius::same(8), rgb(fill_now));
     }
 }
+
 /// A destructive popup menu row: icon and label in the danger
 /// colour, same gutter anatomy as [`menu_item_icon`].
 pub fn menu_item_danger(

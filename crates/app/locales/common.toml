@@ -10,12 +10,12 @@
 # translations must keep the same placeholders. See docs/I18N.md.
 # ---- common actions ----
 "common.cancel" = "Cancel"
+"common.done" = "Done"
 "common.ok" = "OK"
 "common.edit" = "Edit"
 "common.close" = "Close"
 "common.save" = "Save"
 "common.remove" = "Remove"
-"common.message" = "Message"
 "common.mute" = "Mute"
 "common.unmute" = "Unmute"
 "common.unblock" = "Unblock"

@@ -129,7 +129,9 @@ fn create_community_photo_step(app: &mut App, ui: &mut egui::Ui, t: Tokens) -> b
         }
         ui.add_space(SP_1);
         ui.label(
-            RichText::new(crate::i18n::t("community.add_photo")).size(12.5).color(rgb(t.accent)),
+            RichText::new(crate::i18n::t("community.add_photo"))
+                .size(12.5)
+                .color(rgb(t.accent)),
         );
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             pick = true;
@@ -148,14 +150,7 @@ fn create_community_notes(ui: &mut egui::Ui, t: Tokens) {
     ] {
         ui.horizontal_top(|ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-            crate::icons::draw(
-                ui.painter(),
-                icon,
-                rect.center(),
-                15.0,
-                rgb(t.text_faint),
-                rgb(t.bg_panel),
-            );
+            crate::icons::draw(ui.painter(), icon, rect.center(), 15.0, rgb(t.text_faint), rgb(t.bg_panel));
             ui.add_space(4.0);
             ui.add(
                 egui::Label::new(
@@ -176,17 +171,14 @@ fn create_community_notes(ui: &mut egui::Ui, t: Tokens) {
 pub(crate) fn do_create_community(app: &mut App) -> bool {
     let name = app.panels.community_create_name.trim().to_owned();
     if name.is_empty() {
-        app.panels.community_create_error = Some(crate::i18n::t("community.name_required").clone());
+        app.panels.community_create_error =
+            Some(crate::i18n::t("community.name_required").clone());
         return false;
     }
     app.panels.community_create_error = None;
     let description = {
         let text = app.panels.community_create_description.trim().to_owned();
-        if text.is_empty() {
-            None
-        } else {
-            Some(text)
-        }
+        if text.is_empty() { None } else { Some(text) }
     };
     if app.session.live.is_some() {
         if !app.send_backend_outcome(backend::BackendCommand::CreateCommunity {

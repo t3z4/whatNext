@@ -3,6 +3,41 @@
 use super::*;
 
 impl crate::state::App {
+    /// Unarchives a chat on a new incoming message when the
+    /// "Keep chats archived" setting is off: WhatsApp's rule
+    /// is that a new incoming message brings an archived chat
+    /// back to the main list.
+    pub(crate) fn unarchive_on_incoming(&mut self, live: &LiveMessage, chat_id: u64) {
+        // "Keep chats archived" OFF: a new incoming message brings
+        // an archived chat back to the main list (WhatsApp's rule).
+        if !live.from_me && !self.chatlist.keep_archived {
+            let was_archived =
+                self.chatlist.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.archived);
+            if was_archived {
+                if let Some(c) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
+                    c.archived = false;
+                }
+                if self.session.event_batch.active {
+                    // The flush writes the row from the mirror,
+                    // which already carries the unarchive above.
+                    self.session.event_batch.chat_rows_dirty.insert(chat_id);
+                } else {
+                    let snapshot = self.session.live.as_ref().and_then(|session| {
+                        let jid = session.jids.get(&chat_id)?.clone();
+                        let ts = session.times.get(&chat_id).copied().unwrap_or(0);
+                        let chat = self.chatlist.chats.iter().find(|c| c.id == chat_id)?.clone();
+                        Some((chat, jid, ts))
+                    });
+                    if let (Some((chat, jid, ts)), Some(session)) = (snapshot, &self.session.live) {
+                        if let Some(store) = &session.store {
+                            let _ = store.upsert_chat(&self.chat_row_to_live(&chat, &jid, ts));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Applies one backend message upsert. Returns true only when
     /// the upsert pushed a genuinely new incoming message (not an
     /// echo replacement and not a re-upsert of a known id).
@@ -505,34 +540,7 @@ impl crate::state::App {
             };
             self.chatlist.preview_sources.insert(chat_id, source_after);
         }
-        // "Keep chats archived" OFF: a new incoming message brings
-        // an archived chat back to the main list (WhatsApp's rule).
-        if !live.from_me && !self.chatlist.keep_archived {
-            let was_archived =
-                self.chatlist.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.archived);
-            if was_archived {
-                if let Some(c) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
-                    c.archived = false;
-                }
-                if self.session.event_batch.active {
-                    // The flush writes the row from the mirror,
-                    // which already carries the unarchive above.
-                    self.session.event_batch.chat_rows_dirty.insert(chat_id);
-                } else {
-                    let snapshot = self.session.live.as_ref().and_then(|session| {
-                        let jid = session.jids.get(&chat_id)?.clone();
-                        let ts = session.times.get(&chat_id).copied().unwrap_or(0);
-                        let chat = self.chatlist.chats.iter().find(|c| c.id == chat_id)?.clone();
-                        Some((chat, jid, ts))
-                    });
-                    if let (Some((chat, jid, ts)), Some(session)) = (snapshot, &self.session.live) {
-                        if let Some(store) = &session.store {
-                            let _ = store.upsert_chat(&self.chat_row_to_live(&chat, &jid, ts));
-                        }
-                    }
-                }
-            }
-        }
+        self.unarchive_on_incoming(live, chat_id);
         // Keep the chat list preview in step even without a ChatUpsert.
         if !self.chatlist.chats.iter().any(|c| c.id == chat_id) {
             self.apply_chat_upsert(&LiveChat {
@@ -585,6 +593,14 @@ impl crate::state::App {
         if new_incoming {
             self.session.unread_live.entry(chat_id).or_default().push(live.id.clone());
         }
+        // Whether the message mentions the account holder:
+        // the wire's mentioned JIDs against the account's own
+        // JIDs, device parts aside. Computed once for its two
+        // consumers below: the notification planner (a mention
+        // is the one exception WhatsApp keeps to its rule that
+        // archived chats do not notify) and the chat-list
+        // mention badge, which rides the same arrival.
+        let mentions_me = new_incoming && mentions_include(&live.mentions, &self.own_jids());
         // Queue the OS notification for a genuinely new incoming
         // message; the per-frame drain applies the user's settings
         // (toggles, mute, preview, focus) before firing. History
@@ -611,22 +627,6 @@ impl crate::state::App {
                         .sender_jid
                         .as_deref()
                         .is_some_and(|j| self.session.blocked_chats.contains(&jid_id(j)));
-                // Whether the message mentions the account
-                // holder: the wire's mentioned JIDs against the
-                // account's own JIDs, device parts aside. It is
-                // the one exception WhatsApp keeps to its rule
-                // that archived chats do not notify, so the
-                // planner needs it beside the archived flag
-                // (the keep-archived step above has already run,
-                // so the flag read here is the settled one).
-                let own_jids = self.own_jids();
-                let mentions_me = !own_jids.is_empty()
-                    && live.mentions.iter().any(|mentioned| {
-                        own_jids.iter().any(|own| {
-                            crate::chat_list::strip_device_part(own)
-                                == crate::chat_list::strip_device_part(mentioned)
-                        })
-                    });
                 self.session.pending_notifications.push(crate::notify::NotifyRequest {
                     chat_id,
                     title: chat.title.clone(),
@@ -763,11 +763,25 @@ impl crate::state::App {
             // history payload seeded is already counted by that
             // seed: it files and queues for receipts like any
             // arrival, but the badge must not count it twice
-            if new_incoming && !counted_in_seed {
-                // Saturating: a history seed can carry the
-                // wire's own maximum count, and one more
-                // arrival must not wrap the badge back to zero.
-                chat.unread = chat.unread.saturating_add(1);
+            if new_incoming {
+                if !counted_in_seed {
+                    // Saturating: a history seed can carry the
+                    // wire's own maximum count, and one more
+                    // arrival must not wrap the badge back to zero.
+                    chat.unread = chat.unread.saturating_add(1);
+                }
+                // The mention badge rides the same arrival,
+                // seeded chats included: the seed's count
+                // already holds this message, but the seed
+                // never carried a mention count (the chat
+                // conversion zeroes it), so the badge counts
+                // the message here, once, on its first filing.
+                // Clamped to the unread count: the badge never
+                // names more messages than the unread tail
+                // holds (the core model's invariant).
+                if mentions_me {
+                    chat.mentions = chat.mentions.saturating_add(1).min(chat.unread);
+                }
             }
         }
         // The archive row must carry the badge the mirror now

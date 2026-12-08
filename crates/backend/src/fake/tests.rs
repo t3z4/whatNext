@@ -17,7 +17,7 @@ fn fixture_png_is_a_valid_deterministic_png() {
     assert_ne!(bytes, fixture_png("628999@s.whatsapp.net"), "another seed, another hue");
 }
 
-fn start(fake: FakeBackend) -> BackendChannels {
+pub(super) fn start(fake: FakeBackend) -> BackendChannels {
     let wake: WakeFn = Arc::new(|| {});
     spawn_backend(
         move || Box::new(fake.clone()) as Box<dyn Backend>,
@@ -568,6 +568,7 @@ fn send_text_echoes_and_replies_in_the_dm() {
             chat_jid: FAKE_DM_JID.to_owned(),
             send_id: None,
             body: "hello".to_owned(),
+            mentions: Vec::new(),
             quoted: None,
             ephemeral_secs: 0,
         })
@@ -862,7 +863,7 @@ fn injected_delete_for_me_failure_then_success() {
 
 /// Collects events until `done` matches one, with a
 /// deadline; returns everything collected, match included.
-fn collect_until(ch: &BackendChannels, done: &dyn Fn(&BackendEvent) -> bool) -> Vec<BackendEvent> {
+pub(super) fn collect_until(ch: &BackendChannels, done: &dyn Fn(&BackendEvent) -> bool) -> Vec<BackendEvent> {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     let mut out = Vec::new();
     while std::time::Instant::now() < deadline {
@@ -2224,150 +2225,6 @@ fn recording_and_own_presence_are_logged_by_the_fake() {
     assert!(lines.contains("own_presence:false"), "log: {lines}");
 }
 
-/// The lock serializing the tests that flip the process-wide
-/// business fixture gate. business_fixture_enabled reads the
-/// WHATNEXT_FAKE_BUSINESS environment variable on every
-/// call, so two such tests running in parallel can clear the
-/// gate under the other test backend thread: a remove_var that
-/// lands while the other test is saving its profile skips the
-/// directory lookup and stores the category id as its name.
-/// Hold the guard for the whole test body. A poisoned lock is
-/// recovered because each test sets the variable itself first.
-static BUSINESS_FIXTURE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// The category directory command answers through the
-/// fake like the real backend: with the business fixture
-/// on, the scripted directory lands (a query narrows it
-/// by name), and an injected failure answers the failed
-/// event instead. The fixture gate is process-wide, so
-/// this test holds the shared gate lock and sets it for its
-/// own run only.
-#[test]
-fn business_categories_come_from_the_fixture_and_fail_on_injection() {
-    business_categories_scenario();
-}
-
-/// The category directory scenario, shared with the
-/// concurrent-gate regression test below. Holds the shared
-/// fixture-gate lock for its whole run: the gate is
-/// process-wide, so this scenario sets it, runs, and clears
-/// it before returning.
-fn business_categories_scenario() {
-    let _gate = BUSINESS_FIXTURE_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    std::env::set_var("WHATNEXT_FAKE_BUSINESS", "1");
-    let ch = start(FakeBackend::auto());
-    ch.commands.send(BackendCommand::FetchBusinessCategories { query: None }).unwrap();
-    let events =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::BusinessCategoriesFetched { .. }));
-    let categories = events
-        .iter()
-        .find_map(|e| match e {
-            BackendEvent::BusinessCategoriesFetched { categories } => Some(categories.clone()),
-            _ => None,
-        })
-        .expect("the directory is reported");
-    assert!(categories.iter().any(|c| c.id == "cat-cafe" && c.name == "Cafe"));
-    assert!(categories.len() > 1, "the directory is a list, not one entry");
-    ch.commands
-        .send(BackendCommand::FetchBusinessCategories { query: Some("coffee".to_owned()) })
-        .unwrap();
-    let events =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::BusinessCategoriesFetched { .. }));
-    let narrowed = events
-        .iter()
-        .find_map(|e| match e {
-            BackendEvent::BusinessCategoriesFetched { categories } => Some(categories.clone()),
-            _ => None,
-        })
-        .expect("the narrowed directory is reported");
-    assert_eq!(narrowed.len(), 1);
-    assert_eq!(narrowed[0].id, "cat-roastery");
-    ch.commands.send(BackendCommand::Shutdown).unwrap();
-    std::env::remove_var("WHATNEXT_FAKE_BUSINESS");
-
-    let fake = FakeBackend { fail_next: vec!["FetchBusinessCategories"], ..FakeBackend::auto() };
-    let ch = start(fake);
-    ch.commands.send(BackendCommand::FetchBusinessCategories { query: None }).unwrap();
-    let events =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::BusinessCategoriesFetchFailed { .. }));
-    assert!(
-        events.iter().any(|e| matches!(e, BackendEvent::BusinessCategoriesFetchFailed { .. })),
-        "the injected failure is reported"
-    );
-    ch.commands.send(BackendCommand::Shutdown).unwrap();
-}
-
-/// A category picked from the directory keeps its display
-/// name on the own profile: the stored profile starts with
-/// only cat-cafe, so selecting cat-bakery from the directory
-/// used to store the id itself as the name until the next
-/// fetch. The fixture gate is process-wide, so this test
-/// holds the shared gate lock and sets it for its own run
-/// only.
-#[test]
-fn own_business_profile_resolves_new_category_names_from_the_directory() {
-    own_business_profile_scenario();
-}
-
-/// The own-profile scenario, shared with the
-/// concurrent-gate regression test below. Holds the shared
-/// fixture-gate lock for its whole run, like the category
-/// scenario above.
-fn own_business_profile_scenario() {
-    let _gate = BUSINESS_FIXTURE_GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    std::env::set_var("WHATNEXT_FAKE_BUSINESS", "1");
-    let ch = start(FakeBackend::auto());
-    ch.commands
-        .send(BackendCommand::UpdateOwnBusinessProfile {
-            update: crate::LiveBusinessProfileUpdate {
-                categories: Some(vec!["cat-cafe".to_owned(), "cat-bakery".to_owned()]),
-                ..Default::default()
-            },
-        })
-        .unwrap();
-    let saved = collect_until(&ch, &|e| matches!(e, BackendEvent::OwnBusinessProfileSaved));
-    assert!(
-        saved.iter().any(|e| matches!(e, BackendEvent::OwnBusinessProfileSaved)),
-        "the update is saved"
-    );
-    ch.commands.send(BackendCommand::FetchOwnBusinessProfile).unwrap();
-    let events =
-        collect_until(&ch, &|e| matches!(e, BackendEvent::OwnBusinessProfileFetched { .. }));
-    let profile = events
-        .iter()
-        .find_map(|e| match e {
-            BackendEvent::OwnBusinessProfileFetched { profile } => profile.clone(),
-            _ => None,
-        })
-        .expect("the own profile is reported");
-    assert_eq!(
-        profile.categories,
-        vec![
-            crate::LiveBusinessCategory { id: "cat-cafe".to_owned(), name: "Cafe".to_owned() },
-            crate::LiveBusinessCategory { id: "cat-bakery".to_owned(), name: "Bakery".to_owned() },
-        ],
-        "a newly picked directory id resolves to its name, not the id"
-    );
-    ch.commands.send(BackendCommand::Shutdown).unwrap();
-    std::env::remove_var("WHATNEXT_FAKE_BUSINESS");
-}
-
-/// The two gate scenarios run under one lock, so they must
-/// stay green when they overlap: run both on two threads at
-/// once, several rounds, and let a round fail if either
-/// scenario trips an assertion. Without the shared lock the
-/// remove_var of one clears the gate under the other test
-/// backend thread and a round fails about half the time.
-#[test]
-fn business_fixture_gate_survives_concurrent_profile_and_category_runs() {
-    for _ in 0..5 {
-        let categories = std::thread::spawn(business_categories_scenario);
-        let profile = std::thread::spawn(own_business_profile_scenario);
-        categories.join().expect("the category scenario runs to its assertions");
-        profile.join().expect("the profile scenario runs to its assertions");
-    }
-}
-
 /// Audit B Minor 2: Disconnect must stop the fake run, like
 /// the real backend: after LoggedOut, later commands are
 /// not executed.
@@ -2385,6 +2242,7 @@ fn disconnect_stops_the_fake_run() {
         chat_jid: FAKE_DM_JID.to_owned(),
         send_id: Some("fake-after-disconnect-1".to_owned()),
         body: "after disconnect".to_owned(),
+        mentions: Vec::new(),
         quoted: None,
         ephemeral_secs: 0,
     });
@@ -2416,6 +2274,7 @@ fn deferred_read_receipt_does_not_land_after_shutdown() {
             chat_jid: FAKE_GROUP_JID.to_owned(),
             send_id: Some("fake-bfake-read-1".to_owned()),
             body: "read receipt probe".to_owned(),
+            mentions: Vec::new(),
             quoted: None,
             ephemeral_secs: 0,
         })
@@ -2448,6 +2307,7 @@ fn send_text_echo_carries_the_quoted_message() {
             chat_jid: FAKE_DM_JID.to_owned(),
             send_id: Some("fake-bfake-quote-1".to_owned()),
             body: "replying to you".to_owned(),
+            mentions: Vec::new(),
             quoted: Some(crate::QuotedRef {
                 message_id: "fake-1".to_owned(),
                 sender_jid: Some(FAKE_DM_JID.to_owned()),
@@ -2479,6 +2339,43 @@ fn send_text_echo_carries_the_quoted_message() {
         "the echo carries the quoted sender: {echo:?}"
     );
     ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
+/// The scripted DM's media-quote fixtures carry their
+/// targets' protocol IDs, the way the send echo files a
+/// quote: the photo quote names the photo, the video quote
+/// names the video, and both targets are in the fixture.
+/// The older scripted quotes (stress fixtures, live-demo
+/// quote) carry sender and excerpt only, with no ID, so
+/// this pins the new fixtures without claiming the old ones
+/// changed. The photo quote is the 16th scripted message,
+/// so the rig's fake-media-quote scenario locates it with
+/// `--scroll-to 16`, the video quote directly after it.
+#[test]
+fn scripted_dm_media_quotes_carry_their_targets_ids() {
+    let msgs = scripted_messages();
+    assert!(msgs.iter().any(|m| m.id == "fake-photo-1"), "the quoted photo is scripted");
+    assert!(msgs.iter().any(|m| m.id == "fake-video-quote-src"), "the quoted video is scripted");
+    let photo_quote =
+        msgs.iter().find(|m| m.id == "fake-photo-quote-1").expect("the photo quote is scripted");
+    assert_eq!(photo_quote.quoted_id.as_deref(), Some("fake-photo-1"));
+    assert_eq!(photo_quote.quoted_sender.as_deref(), Some("Sarah Miller"));
+    assert_eq!(photo_quote.quoted_body.as_deref(), Some("The new living room setup"));
+    assert_eq!(
+        msgs.iter().position(|m| m.id == "fake-photo-quote-1"),
+        Some(15),
+        "the photo quote is the 16th scripted message"
+    );
+    let video_quote =
+        msgs.iter().find(|m| m.id == "fake-video-quote-1").expect("the video quote is scripted");
+    assert_eq!(video_quote.quoted_id.as_deref(), Some("fake-video-quote-src"));
+    assert_eq!(video_quote.quoted_sender.as_deref(), Some("Sarah Miller"));
+    assert_eq!(video_quote.quoted_body.as_deref(), Some("The harbor at sunset"));
+    assert_eq!(
+        msgs.iter().position(|m| m.id == "fake-video-quote-1"),
+        Some(16),
+        "the video quote is the 17th scripted message"
+    );
 }
 
 /// Audit B Minor 6: the fake dispatch fall-through is loud.
