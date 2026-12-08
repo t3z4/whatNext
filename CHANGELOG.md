@@ -11,6 +11,13 @@ versioning.
 - Panel empty states for search, Starred and Archived use
   the composed native anatomy
 
+### Changed
+
+- One poll builder for chat and channel polls instead of
+  two duplicate forms
+- One shared dialpad body for the new-chat and call-a-number
+  surfaces instead of two copies
+
 ### Removed
 
 - The orphaned app-state resync engine: its Settings surface was
@@ -25,6 +32,9 @@ versioning.
 - The Locked and Labels entry rows above the chat list, matching
   native; only the Archived entry remains, and the favourites
   wording and search hint follow the native strings
+
+- The scroll-activity scrollbar boost; scroll bars keep their
+  resting width while scrolling, like native
 
 ## [0.7.0] - 2026-12-08
 

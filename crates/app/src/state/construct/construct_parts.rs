@@ -42,7 +42,6 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
     SettingsState {
         settings_search: args.settings_search.clone().unwrap_or_default(),
         settings_highlight: None,
-        zoom_percent: 100,
         enter_sends: true,
         spell_check: true,
         spell_personal: Vec::new(),
@@ -458,10 +457,6 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         channel_edit_seed_name: String::new(),
         channel_edit_seed_desc: String::new(),
         channel_admin_target: String::new(),
-        channel_poll_for: None,
-        channel_poll_question: String::new(),
-        channel_poll_options: vec![String::new(), String::new()],
-        channel_poll_multiple: false,
         community_create_open: args.create_community,
         community_create_name: String::new(),
         community_create_description: String::new(),
