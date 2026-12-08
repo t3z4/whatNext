@@ -32,7 +32,7 @@ mod paint_interactive;
 mod paint_media;
 mod poll;
 mod system;
-mod tail;
+pub(crate) mod tail;
 mod text;
 mod voice;
 
