@@ -168,6 +168,7 @@
 "event.create_title" = "Create event"
 "event.edit_title" = "Edit event"
 "event.name" = "Name"
+"event.pick_date" = "Pick a date"
 "event.description" = "Description"
 "event.start_hint" = "Start HH:MM"
 "event.end_hint" = "End HH:MM (optional)"

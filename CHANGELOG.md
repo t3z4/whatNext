@@ -8,6 +8,7 @@ versioning.
 
 ### Added
 
+- The event form has a calendar date picker with month navigation
 - Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left
 
 ### Fixed
