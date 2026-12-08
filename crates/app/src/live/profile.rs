@@ -845,4 +845,90 @@ impl crate::state::App {
         self.apply_chat_read_changed(chat_id, true, 0);
         count
     }
+
+    /// Asks the backend for one identity's certified business
+    /// name, once per identity per session: the answer (or a
+    /// history payload) feeds the name book the surfaces read
+    /// names from. The badge itself hangs on the envelope's
+    /// asserted tier, never on the name. Groups, channels and
+    /// system addresses are never businesses.
+    pub(crate) fn ensure_verified_name(&mut self, jid: &str) {
+        let Some(session) = &mut self.session.live else { return };
+        if session.fake
+            || jid.ends_with("@g.us")
+            || jid.ends_with("@newsletter")
+            || jid == "status@broadcast"
+            || session.verified_names.contains_key(jid)
+            || session.verified_checked.contains(jid)
+        {
+            return;
+        }
+        session.verified_checked.insert(jid.to_owned());
+        // The fetch-once mark stands only when the command
+        // actually left, mirroring the avatar
+        // fetch below: a dead channel would otherwise
+        // strand the mark for the whole session.
+        if session
+            .channels
+            .commands
+            .send(backend::BackendCommand::FetchVerifiedName { jid: jid.to_owned() })
+            .is_err()
+        {
+            session.verified_checked.remove(jid);
+        }
+    }
+
+    /// Brings the materialized chat list's verified flags in
+    /// line with the session's asserted-tier book, so a chat
+    /// badges only when a message envelope has asserted the
+    /// top verification tier for the identity. A certified
+    /// business name alone never badges: every business
+    /// account holds one, verified or not.
+    pub(crate) fn apply_verified_badges(&mut self) {
+        let mut applied = std::collections::HashSet::new();
+        self.apply_verified_badges_into(&mut applied);
+    }
+
+    /// [`App::apply_verified_badges`] against a caller-kept set
+    /// of the chat ids already badged: a chat in the set is not
+    /// written again, every id this call badges joins it, and
+    /// an id whose latest assertion fell below the top tier
+    /// leaves it again as its badge is retracted.
+    /// The chat list keeps the set in its roster-generation memo
+    /// (see chat_list.rs) so the rebuild and the roster scan run
+    /// once per roster generation instead of on every frame;
+    /// the set is only meaningful alongside the
+    /// generation it was built under, and the caller drops it
+    /// when the generation moves.
+    pub(crate) fn apply_verified_badges_into(
+        &mut self,
+        applied: &mut std::collections::HashSet<u64>,
+    ) {
+        let Some(session) = &self.session.live else { return };
+        for chat in &mut self.chatlist.chats {
+            let Some(jid) = session.jids.get(&chat.id) else { continue };
+            // The book's latest assertion for the identity,
+            // under whichever JID form it arrived in. No
+            // assertion at all: no opinion, and the
+            // flag stands as it is; assertions about an
+            // identity live only in this book, while a
+            // channel's own server flag and the demo seed's
+            // marks live outside it.
+            let Some(level) = session.verified_level_resolve(jid) else { continue };
+            if level == "high" {
+                if applied.insert(chat.id) {
+                    chat.verified = true;
+                }
+            } else {
+                // A later assertion below the top tier
+                // retracts the badge within the session:
+                // the book holds the latest
+                // word, not a ratchet, and the id leaves the
+                // applied set so a still later top-tier
+                // assertion badges it again.
+                chat.verified = false;
+                applied.remove(&chat.id);
+            }
+        }
+    }
 }

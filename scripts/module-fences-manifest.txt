@@ -17,7 +17,6 @@ file crates/app/src/live/actions.rs 2150
 file crates/app/src/live/business.rs 1724
 file crates/app/src/live/events/messages.rs 1404
 file crates/app/src/live/events/mod.rs 2054
-file crates/app/src/live/media.rs 1051
 file crates/app/src/markdown.rs 1118
 file crates/app/src/panels/calls.rs 1652
 file crates/app/src/panels/channels.rs 1024
