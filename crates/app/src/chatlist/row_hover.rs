@@ -63,6 +63,7 @@ pub(crate) fn chat_row(
         community_avatar,
         false,
         false,
+        "",
     )
     .response
 }
