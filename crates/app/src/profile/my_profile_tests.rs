@@ -1,6 +1,7 @@
 use super::*;
 
-type ProfileDraw = dyn FnMut(&mut MyProfileState, Vec<egui::Event>) -> (egui::FullOutput, MyProfileIntents);
+type ProfileDraw<'a> =
+    dyn FnMut(&mut MyProfileState, Vec<egui::Event>) -> (egui::FullOutput, MyProfileIntents) + 'a;
 
 fn account() -> AccountProfile {
     AccountProfile {
@@ -419,7 +420,7 @@ fn editor_escape_cancels_and_enter_commits() {
             .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(r) if r.fill == fill))
             .count()
     };
-    let click_about_row = |state: &mut MyProfileState, draw: &mut ProfileDraw| {
+    let click_about_row = |state: &mut MyProfileState, draw: &mut ProfileDraw<'_>| {
         let (settled, _) = draw(state, Vec::new());
         let value_rect = settled
             .shapes

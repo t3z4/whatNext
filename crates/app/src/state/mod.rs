@@ -37,7 +37,6 @@ pub(crate) use settings::SettingsState;
 pub(crate) use shell::ShellState;
 
 mod args;
-mod surfaces;
 mod business;
 mod catalog;
 mod composer;
@@ -50,9 +49,9 @@ mod presence;
 mod prompts;
 mod root;
 mod search;
+mod surfaces;
 
 pub(crate) use args::{resolve_tokens, Args, TreatmentOverride};
-pub(crate) use surfaces::QA_SURFACES;
 pub(crate) use business::{
     BusinessState, LabelPickerTarget, OwnBusinessCategoryForm, OwnBusinessField, OwnBusinessForm,
 };
@@ -87,6 +86,7 @@ pub(crate) use prompts::{
 };
 pub(crate) use root::{now_unix, today_string, unread_divider_for, App, UnreadDivider};
 pub(crate) use search::{ChatSearch, CropAspect, GlobalHit, GlobalSearch, PhotoEditor, SearchHit};
+pub(crate) use surfaces::QA_SURFACES;
 
 #[cfg(test)]
 mod tests;

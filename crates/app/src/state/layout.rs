@@ -24,6 +24,7 @@ pub(crate) enum Screen {
 impl Screen {
     /// Every top-level screen, for the QA surface catalog and
     /// the dev protocol (RIF-271/RIF-273).
+    #[allow(dead_code)]
     pub(crate) const ALL: [Self; 14] = [
         Self::Chats,
         Self::Calls,

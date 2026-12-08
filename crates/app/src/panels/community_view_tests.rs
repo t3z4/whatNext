@@ -146,8 +146,7 @@ fn panel_children_sit_indented_on_a_connector() {
     let mut frame = 0;
     let out = settle_panel(&mut app, &ctx, &mut frame);
     let name = text_rect(&out, "Downtown Community").expect("the header paints");
-    let announcement =
-        text_rect_exact(&out, "Announcements").expect("the announcement row paints");
+    let announcement = text_rect_exact(&out, "Announcements").expect("the announcement row paints");
     assert!(
         announcement.left() > name.left() + 20.0,
         "the announcement row is indented under the header: name {:?}, announcement {:?}",
@@ -176,8 +175,7 @@ fn home_files_the_announcement_under_your_groups() {
     let mut frame = 0;
     let out = settle_home(&mut app, &ctx, &mut frame);
     let label = text_rect(&out, "Groups you're in").expect("the section paints");
-    let caption =
-        text_rect(&out, "Shown together in the chat list").expect("the caption paints");
+    let caption = text_rect(&out, "Shown together in the chat list").expect("the caption paints");
     let announcement = text_rect_exact(&out, "Announcements").expect("the row paints");
     assert!(caption.top() > label.bottom() - 1.0, "the caption rides under the label");
     assert!(
