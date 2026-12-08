@@ -6,6 +6,10 @@ versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left
+
 ### Fixed
 
 - Panel empty states for search, Starred and Archived use
@@ -59,6 +63,16 @@ versioning.
 - The video transport is one control bar inside the frame
   (play/pause, seek, time) instead of a centre disc with
   the seek bar and clock under the frame
+
+### Fixed
+
+- The emoji and sticker picker tabs sit on top of the pane
+  as native icon tabs instead of text chips along the bottom
+
+### Fixed
+
+- Gallery documents download on click, and every gallery
+  item carries a Download / Show in chat context menu
 
 ## [0.7.0] - 2026-12-08
 
