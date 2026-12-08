@@ -42,7 +42,7 @@ flags = [
     "--channel-info", "--channel-poll",
     "--verify", "--dock-starred", "--chat-lock", "--disappearing",
     "--catalog", "--product-detail", "--gallery",
-    "--picker", "--sticker-pack", "--stage", "--editor",
+    "--picker", "--sticker-pack", "--stage", "--editor", "--send-staged",
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
@@ -638,6 +638,30 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}"]
 notes = "A photo staged in the composer. The rig generates the PNG (a flat two-tone card) into the shot's temp dir."
+
+[[scenario]]
+name = "sent-photo-portrait"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--send-staged"]
+stage_png_size = [360, 640]
+notes = "A portrait photo sent in the stream (RIF-253): the rig generates a 360x640 two-tone PNG, stages it and sends it, so the bubble paints a real portrait attachment. Measure the tile: 300x340 squashed before the fix, 191x340 aspect-kept after."
+
+[[scenario]]
+name = "sent-photo-landscape"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--send-staged"]
+stage_png_size = [640, 360]
+notes = "A landscape photo sent in the stream (RIF-253): the rig generates a 640x360 two-tone PNG, stages it and sends it. The tile keeps 300x169 on both sides of the fix (no change expected)."
+
+[[scenario]]
+name = "sent-photo-square"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--send-staged"]
+stage_png_size = [480, 480]
+notes = "A square photo sent in the stream (RIF-253): the rig generates a 480x480 two-tone PNG, stages it and sends it. The tile keeps 300x300 on both sides of the fix (no change expected)."
 
 [[scenario]]
 name = "photo-editor"
