@@ -420,11 +420,7 @@ impl crate::state::App {
                 continue;
             }
             tail += 1;
-            if session
-                .message_mentions
-                .get(&m.id)
-                .is_some_and(|ms| mentions_include(ms, &own))
-            {
+            if session.message_mentions.get(&m.id).is_some_and(|ms| mentions_include(ms, &own)) {
                 count += 1;
             }
         }
@@ -515,8 +511,7 @@ impl crate::state::App {
                         known = rows
                             .into_iter()
                             .map(|(m, _flags)| {
-                                pid_numeric
-                                    .insert(m.id.clone(), message_id(&m.chat_jid, &m.id));
+                                pid_numeric.insert(m.id.clone(), message_id(&m.chat_jid, &m.id));
                                 (m.id, m.timestamp, m.from_me)
                             })
                             .collect();

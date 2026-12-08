@@ -75,11 +75,6 @@ pub(crate) fn draw_chat_list_back_row(app: &mut App, ui: &mut egui::Ui, t: Token
 
 pub(crate) fn draw_chat_list_kebab_header(app: &mut App, ui: &mut egui::Ui, t: Tokens) {
     let mut pick = kebab::KebabPick::None;
-    // The App lock row exists only while a
-    // lock code is set: with no code there is
-    // nothing to lock behind, and the row
-    // would be dead.
-    let has_lock_code = app.session.lock_code.is_some();
     // The business variant of the list menu
     // keys off the account's own business
     // profile; ask for it here so the answer
@@ -109,7 +104,7 @@ pub(crate) fn draw_chat_list_kebab_header(app: &mut App, ui: &mut egui::Ui, t: T
                 app.panels.new_chat.open = true;
             }
             ui.add_space(SP_1);
-            pick = kebab::list_kebab(ui, t, has_lock_code, is_business);
+            pick = kebab::list_kebab(ui, t, is_business);
         });
     });
     match pick {
@@ -130,17 +125,6 @@ pub(crate) fn draw_chat_list_kebab_header(app: &mut App, ui: &mut egui::Ui, t: T
             // The labels entry row's own
             // destination: the labels panel.
             app.shell.screen = crate::state::Screen::Labels;
-        }
-        kebab::KebabPick::LockApp => {
-            if app.session.lock_code.is_some() {
-                // The Lock app shortcut's own
-                // move: engage the lock and
-                // clear the code entry state
-                // behind it.
-                app.session.app_locked_now = true;
-                app.session.code_entry.clear();
-                app.session.code_error = None;
-            }
         }
         kebab::KebabPick::LogOut => {
             app.shell.ui_confirm = Some(crate::state::UiConfirm::LogOut);

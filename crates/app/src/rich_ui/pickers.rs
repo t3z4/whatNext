@@ -621,7 +621,7 @@ impl App {
                 // surface. The toggle's state rides in the
                 // context's temp data, the same place the
                 // forward picker keeps its snapshot.
-                let manage_id = egui::Id::new("sticker_manage_packs_open");
+                let manage_id = egui::Id::unique("sticker_manage_packs_open");
                 let manage_open = ui.ctx().data(|d| d.get_temp::<bool>(manage_id).unwrap_or(false));
                 if crate::widgets::button(
                     ui,
@@ -1759,7 +1759,7 @@ mod tests {
     fn demo_sticker_files_as_a_sticker_bubble() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
         let before = app.conversation.conversation.len();
         app.send_sticker(&ctx, std::path::Path::new("star.png"), "Star");
         assert_eq!(app.conversation.conversation.len(), before + 1);

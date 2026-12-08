@@ -115,13 +115,13 @@ impl TraySession {
     }
 
     pub(crate) fn last_hide(&self) -> Option<Instant> {
-        *self.last_hide.lock().unwrap()
+        *self.last_hide.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Records a hide the frame step just issued.
     pub(crate) fn record_hide(&self, now: Instant) {
         self.hidden.store(true, Ordering::Relaxed);
-        *self.last_hide.lock().unwrap() = Some(now);
+        *self.last_hide.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(now);
     }
 
     /// The window was shown again (tray Open, icon click,
@@ -129,7 +129,7 @@ impl TraySession {
     /// timing is over, one way or the other.
     pub(crate) fn record_show(&self) {
         self.hidden.store(false, Ordering::Relaxed);
-        *self.last_hide.lock().unwrap() = None;
+        *self.last_hide.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 
     /// Latches the proven hide failure: no interception
@@ -139,7 +139,7 @@ impl TraySession {
     pub(crate) fn latch_hide_failed(&self) {
         self.hide_failed.store(true, Ordering::Relaxed);
         self.hidden.store(false, Ordering::Relaxed);
-        *self.last_hide.lock().unwrap() = None;
+        *self.last_hide.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 }
 

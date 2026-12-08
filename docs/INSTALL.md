@@ -29,12 +29,12 @@ sudo dnf install ./whatNext-linux-x86_64.rpm
 ## Linux (Debian and Ubuntu)
 
 Download the `.deb` for the release, for example
-`whatnext_0.6.0_amd64.deb`, from
+`whatnext_0.7.0_amd64.deb`, from
 [Releases](https://github.com/t3z4/whatNext/releases) and
 install it yourself:
 
 ```sh
-sudo apt install ./whatnext_0.6.0_amd64.deb
+sudo apt install ./whatnext_0.7.0_amd64.deb
 ```
 
 ## Linux (AppImage)
@@ -57,7 +57,9 @@ Download `whatNext-Setup.exe` from
 [Releases](https://github.com/t3z4/whatNext/releases) and
 run it. It installs per user, no administrator rights
 needed, and adds a Start menu shortcut. Run it again to
-update or repair.
+update or repair. The in-app updater does the same thing:
+it downloads and verifies `whatNext-Setup.exe`, then launches
+it and closes whatNext while the installer runs.
 
 ## macOS (Apple Silicon)
 

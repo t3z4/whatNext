@@ -324,13 +324,15 @@ pub(super) fn paint_cards(
                 // gets the row; the expanded area then states
                 // the total only through the option counts
                 // above, never invented voter rows.
-                painter.hline(
-                    x..=x + inner_w,
-                    oy + 0.5,
-                    Stroke::new(1.0_f32, rgb(t.border)),
-                );
+                painter.hline(x..=x + inner_w, oy + 0.5, Stroke::new(1.0_f32, rgb(t.border)));
                 let label = crate::i18n::t("poll.view_votes");
-                let g = layout_text(ui, &label, FontId::proportional(13.0), rgb(t.accent), inner_w - 24.0);
+                let g = layout_text(
+                    ui,
+                    &label,
+                    FontId::proportional(13.0),
+                    rgb(t.accent),
+                    inner_w - 24.0,
+                );
                 painter.galley(Pos2::new(x, oy + 8.0), g, rgb(t.accent));
                 crate::icons::draw(
                     painter,
@@ -435,13 +437,7 @@ pub(super) fn paint_cards(
             let name_h = g.size().y;
             painter.galley(Pos2::new(col_x, y), g, text_color);
             let when = frame.derived.event_when.as_deref().unwrap_or("");
-            let g = layout_text(
-                ui,
-                when,
-                FontId::proportional(INNER_BODY_SIZE),
-                secondary,
-                col_w,
-            );
+            let g = layout_text(ui, when, FontId::proportional(INNER_BODY_SIZE), secondary, col_w);
             let when_h = (g.size().y + 2.0).max(EVENT_LINE_H);
             painter.galley(Pos2::new(col_x, y + name_h + 2.0), g, secondary);
             let mut cy = y + event_head_h(name_h, when_h);
@@ -706,7 +702,13 @@ pub(super) fn paint_cards(
                     rgb(t.accent),
                     bubble_color,
                 );
-                let g = layout_text(ui, label, FontId::proportional(13.0), rgb(t.accent), inner_w - 32.0);
+                let g = layout_text(
+                    ui,
+                    label,
+                    FontId::proportional(13.0),
+                    rgb(t.accent),
+                    inner_w - 32.0,
+                );
                 painter.galley(
                     Pos2::new(x + 28.0, ry + (CONTACT_ACTION_H - g.size().y) / 2.0),
                     g,

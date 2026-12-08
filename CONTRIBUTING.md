@@ -55,9 +55,9 @@ that recipe for one domain.
 - Every PR description states: **what** changed, **why**, and **how it
   was tested**. Any UI or design change must include **before and after
   screenshots**; a UI PR without them is sent back unreviewed.
-- `main` must always build. No direct pushes to `main`; work flows from
-  short-lived work branches to `main` by pull request only (see
-  section 8).
+- `main` must always build. No direct pushes to `main`; work
+  flows from short-lived work branches to `main` by pull
+  request only (see section 8).
 
 ## 3. Development setup
 
@@ -143,32 +143,48 @@ Crate names in this repo are short on purpose:
 ## 4. The checks
 
 Every PR must pass this gate locally before it is opened. The
-gate is a set of scripts, and CI runs the same scripts: the
+gate is a set of scripts, and CI runs the same legs: the
 parity map is docs/CI-PARITY.md, and
 `scripts/check-ci-parity.sh` proves the map mechanically.
 
+On GitHub the gate is `.github/workflows/ci.yml`. It runs on
+every pull request to `main`. Its legs run as parallel jobs,
+one per job, so a failure names its leg without waiting for
+the legs before it: `fmt`, `clippy`, `check`, `tests`,
+`fences`, `locales`, `docs`, and `feature-matrix`, plus the
+Windows, macOS, and ARM test jobs, with a final `gate` job
+that needs them all and is the single check to require for
+`main`. The `fences` job runs in change mode against the pull
+request base, so only violations the change itself introduces
+fail it and inherited drift is printed in full. It never
+builds the app: there is no release build leg in it, and the
+Build workflow runs only from a version tag, so a pull
+request and a push to `main` produce no artifacts.
+
 ```bash
-scripts/check-modules.sh              # module fences
-scripts/ci/gate.sh                    # format, clippy, tests, release build
+scripts/check-change.sh --fences-only # module fences, change-scoped
+scripts/check-modules.sh              # full fence audit: fences, locales, icons, docs
+scripts/check-locales.sh              # locale catalogs
+scripts/check-docs.sh                 # documentation drift
+scripts/ci/gate.sh --with-check --skip-release
+                                      # format, check, clippy, tests
 scripts/ci/feature-matrix.sh          # standalone feature resolves
 scripts/check-ci-parity.sh            # workflows and local gate still agree
 ```
 
-`scripts/ci/gate.sh` runs, in order:
+The CI legs run exactly that gate shape, one job per leg:
 
 ```bash
 cargo fmt --all -- --check
+cargo check --workspace --all-targets
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
-cargo build --release -p app
 ```
 
-One local-only leg is available as `scripts/ci/gate.sh
---with-check`, which adds `cargo check --workspace
---all-targets` after the format leg. It is not a CI leg
-(clippy with all targets type checks the same targets); it is
-kept, labelled, and recorded by the parity checker instead of
-drifting silently.
+Running `scripts/ci/gate.sh` with no flags locally adds the
+release build leg (`cargo build --release -p app`) after the
+tests, as a local proof. CI never builds the release app: that
+happens only from a version tag (section 8).
 
 For the test leg, prefer the repo runner over a bare
 `cargo test --workspace`:
@@ -199,11 +215,13 @@ section's gate plus the module fences there, and collects the evidence
 bundle. The full workflow (box selection, lifecycle, patch transfer,
 disk hygiene, evidence layout) is docs/BOX-WORKFLOW.md.
 
-Lanes land through the merge queue (`scripts/merge_queue.py`, gate
-wrapper `scripts/merge_queue_gate.py`): one full gate per batch of
-up to five ticketed lanes, `main` only ever fast-forwards to the
-exact gated SHA. The ticket, batch, bisect, manifest, and reporting
-rules are docs/MERGE-QUEUE.md.
+Lanes land one pull request at a time into `main`, gated by
+the CI matrix above; there is no batching step between a
+green pull request and `main`. The merge queue scripts
+(`scripts/merge_queue.py`, gate wrapper
+`scripts/merge_queue_gate.py`, rules in docs/MERGE-QUEUE.md)
+remain in the tree for the batches already gated with them,
+but they are not the path new work takes.
 
 ### The change preflight
 
@@ -264,12 +282,21 @@ round-trip. For iteration while you work, use the fast loop in
 docs/DEVELOPMENT.md (`scripts/dev.sh`), but the gate itself is
 always these commands in the default target dir.
 
-Workflow triggers differ per workflow. The CI workflow
-(`.github/workflows/ci.yml`) is manual-only
-(`workflow_dispatch`). The Build workflow
-(`.github/workflows/build.yml`) also runs automatically on pushes
-to `main` and on `v*` version tags, and can be run manually with
-an existing version tag as its input.
+Workflow triggers are the trunk flow, nothing else. The CI
+workflow (`.github/workflows/ci.yml`) runs on every pull
+request to `main`: the parallel `fmt`, `clippy`, `check`,
+`tests`, `fences` (change-scoped against the pull request
+base, inherited drift printed in full), `locales`, `docs`, and
+`feature-matrix` jobs, plus the Windows, macOS, and ARM test
+jobs, all under the final `gate` job. Every leg is required;
+a pull request merges only when the whole matrix is green. A manual
+`workflow_dispatch` run of the same matrix stays available as
+a control run. The Build workflow
+(`.github/workflows/build.yml`) builds the release app only
+from a version tag: it runs on pushes of `v*` tags, and can be
+run manually with an existing version tag as its input. Pushes
+to `main` never build the app, and there is no nightly or beta
+channel.
 
 ## 5. Review standards
 
@@ -420,33 +447,35 @@ type(scope): subject
 
 ### Branches and releases
 
-GitHub Flow: `main` plus short-lived work branches. `main` is the
-only long-lived branch. There is no rolling train and no automatic
-promotion.
+The trunk flow: short-lived work branches merge into `main`
+by pull request. `main` is the only long-lived branch. There
+is no rolling train and no automatic promotion.
 
 - `main` is the only long-lived branch and is always releasable. It
   receives no direct feature work and no direct pushes.
 - Branch short-lived work branches off `main`
-  (`t3z4/<issue-key>-<slug>`, for example
-  `t3z4/RIF-261-contributing-github-flow`) and open a pull request
-  back to `main`. One pull request per job.
-- A pull request merges only when the gate is green against the
-  `main` baseline and the review is done. A conflicting pull request
+  (`<type>/<slug>`, for example `feat/chat-search` or
+  `fix/live-panic-paths`) and open a pull request back to
+  `main`. One pull request per job.
+- A pull request merges only when the required CI matrix is
+  green against the `main` baseline and the review is done. A conflicting pull request
   never merges; if the gate fails because of the pull request's own
   changes, the pull request does not merge and `main` stays untouched.
 - Merge pull requests with a merge commit. Rebase your branch onto
   `main` to resolve conflicts before merging. Never cherry-pick
   commits onto `main`, and never replay commits selectively:
   cherry-picking silently drops commits.
-- Releases are tags on `main` (`v0.6.0`, `v0.7.0`, ...). Pushing a
+- Releases are tags on `main`, named `v<version>`. Pushing a
   tag runs the Build workflow, which builds all three platforms
   (`linux-x86_64`, `windows-x86_64`, `macos-arm64`) and publishes
-  the release with signed checksums. The same workflow can be run
-  manually from the Actions tab with an existing tag as input. The
-  next release is the big 0.7.0 or 0.8.0; its version is decided at
-  release time by scope.
-- Automated builds run on `main` only (plus version tags). Every
-  other workflow is manual-only via workflow_dispatch.
+  the GitHub Release with the staged assets and signed
+  checksums. The same workflow can be run manually from the
+  Actions tab with an existing tag as input, for example to
+  rebuild a failed release. The next release is a big one; its
+  version is decided at release time by scope.
+- That is the whole flow: branch off `main`, pull request to
+  `main`, required CI green, merge, tag `main` to release. No
+  other long-lived branch and no other build trigger exists.
 - SemVer. Release notes live in `docs/releases/v<version>.md`:
   short, one `+ ...` line per change, no prose sections. The
   matching CHANGELOG.md section carries the same changes in

@@ -393,7 +393,7 @@ mod tests {
                     // show factor animates against the area's
                     // id, and a fresh id every pass would restart
                     // the animation at zero on each pass.
-                    egui::Id::new("rif248-root"),
+                    egui::Id::unique("rif248-root"),
                     egui::UiBuilder::new()
                         .max_rect(screen)
                         .layout(egui::Layout::top_down(egui::Align::Min)),

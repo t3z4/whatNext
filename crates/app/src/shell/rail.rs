@@ -112,8 +112,10 @@ impl App {
                                 .color(rgb(t.text_secondary)),
                         );
                         ui.add_space(SP_1);
-                        // The update entry, directly above the
-                        // BETA label: a click opens the update
+                        self.rail_bug_center_entry(ui, t);
+                        ui.add_space(SP_1);
+                        // The update entry, above the bug center
+                        // entry: a click opens the update
                         // dialog (and starts a manual check when
                         // nothing stands); the dot is the standing
                         // offer or staged restart, the same signal
@@ -162,6 +164,27 @@ impl App {
         }
     }
 
+    /// The bug center entry in the rail's lower set, directly
+    /// above the profile avatar: a click opens the collected
+    /// error log in the left panel. The dot is an unviewed
+    /// entry, the same signal the Status and Channels entries
+    /// carry; opening the panel clears it.
+    fn rail_bug_center_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
+        let dot = self.shell.bug_log.unseen_count() > 0;
+        let label = crate::i18n::t("nav.bug_center");
+        let selected = self.shell.screen == Screen::BugCenter;
+        if rail_button(ui, crate::icons::Icon::BugReport, &label, selected, 0, dot, t) {
+            self.shell.screen = Screen::BugCenter;
+            if self.shell.single_pane {
+                self.shell.conversation_open = false;
+            }
+            self.chatlist.filter = Screen::BugCenter.filter();
+            self.panels.open_community = None;
+            self.panels.community_home_from_overview = false;
+            self.panels.community_origin = None;
+        }
+    }
+
     /// The profile entry at the rail's bottom: the own
     /// avatar disc in a 40-point allocation with the halo
     /// wash, crossfading on the shared factors like every
@@ -170,41 +193,25 @@ impl App {
     /// rhythm; the disc painted in it is the native profile
     /// disc, measured at 24 points across.
     fn rail_profile_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        let (rect, resp) =
-            ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
         self.shell.profile_anchor = Some(rect.center());
         // Pointer feedback: a halo wash behind
         // the disc, crossfading on the shared
         // factors like every other rail control.
-        let hov = crate::anim::hover_factor(
-            ui,
-            "rail_profile_avatar",
-            resp.hovered(),
-        );
-        let press = crate::anim::press_factor(
-            ui,
-            "rail_profile_avatar",
-            resp.is_pointer_button_down_on(),
-        );
+        let hov = crate::anim::hover_factor(ui, "rail_profile_avatar", resp.hovered());
+        let press =
+            crate::anim::press_factor(ui, "rail_profile_avatar", resp.is_pointer_button_down_on());
         if press > 0.001 {
             ui.painter().circle_filled(
                 rect.center(),
                 15.0,
-                crate::theme::glass_wash(
-                    t,
-                    t.bg_panel_alt,
-                    (press * 170.0) as u8,
-                ),
+                crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
             );
         } else if hov > 0.001 {
             ui.painter().circle_filled(
                 rect.center(),
                 15.0,
-                crate::theme::glass_wash(
-                    t,
-                    t.bg_panel_alt,
-                    (hov * 115.0) as u8,
-                ),
+                crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
             );
         }
         crate::profile::paint_my_avatar_disc(

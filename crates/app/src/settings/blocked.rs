@@ -363,7 +363,7 @@ impl App {
                     );
                     let row_resp = ui.interact(
                         row_rect,
-                        egui::Id::new(("block_picker_row", *id)),
+                        egui::Id::unique(("block_picker_row", *id)),
                         egui::Sense::click(),
                     );
                     if row_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -389,7 +389,7 @@ mod tests {
     /// and discards the dataset, so the test installs it the
     /// same way the demo branch of `App::new` does.
     fn demo_app(ctx: &egui::Context) -> crate::state::App {
-        let mut app = crate::state::App::new(crate::state::Args::parse(), ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.shell.notice = None;

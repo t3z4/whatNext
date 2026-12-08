@@ -27,7 +27,9 @@
 //! Flags: `--theme dark|light|auto`,
 //! `--screen chats|channels|groups|settings|connect`,
 //! `--collapsed`, `--live`, `--demo`,
-//! `--fake-backend`, `--fake-linked`.
+//! `--fake-backend`, `--fake-linked`. Dev-agent flags
+//! (`--surface`, `--state-dump`, `--diagnostic-bundle`,
+//! `--dev-protocol`) are documented in FOR_YOUR_AGENT.md.
 #![forbid(unsafe_code)]
 // Release builds on Windows are GUI-subsystem binaries:
 // no console window opens alongside the app. Debug builds
@@ -44,6 +46,7 @@ mod attach;
 mod autostart;
 #[path = "conversation/bubble/mod.rs"]
 mod bubble;
+mod bug_center;
 mod business;
 mod call_ui;
 #[path = "panels/calls.rs"]
@@ -273,7 +276,7 @@ fn main() -> eframe::Result {
     // parsing only reads argv (no side effects), and the Held
     // branch below needs the captured deep link, if any, so it
     // can forward it to the running instance before exiting.
-    let args = Args::parse();
+    let args = Args::from_env();
     // One instance per data directory: every instance
     // shares the archive, the session state, and the
     // linked account, so a second full instance would
@@ -421,10 +424,7 @@ fn install_panic_hook() {
         let home = directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf());
         match report.clone().write_to(&crash_dir, home.as_deref()) {
             Ok(path) => {
-                eprintln!(
-                    "whatNext: panic captured, crash report written to {}",
-                    path.display()
-                );
+                eprintln!("whatNext: panic captured, crash report written to {}", path.display());
             }
             Err(e) => {
                 eprintln!("whatNext: panic captured, could not write crash report: {e}");

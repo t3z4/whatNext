@@ -1,5 +1,5 @@
 //! The local lock code: the code that gates the locked-chats
-//! folder and the app lock screen.
+//! folder.
 //!
 //! The code itself is never stored. What persists (in the
 //! app's settings document) is a random salt and an iterated
@@ -9,9 +9,9 @@
 //! interactive unlock measurably wait.
 //!
 //! Honesty bounds, stated wherever the code is offered: this
-//! is a window gate, not encryption. It stops a person with
-//! casual access to the open window from reading locked
-//! chats or the app behind it. It does not encrypt the chat
+//! is a folder gate, not encryption. It stops a person with
+//! casual access to this machine from reading locked chats.
+//! It does not encrypt the chat
 //! archive (the archive carries its own key), it does not
 //! sync to the phone or to other devices (the chat-lock
 //! protocol state syncs; no key ever leaves the phone), and

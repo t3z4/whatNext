@@ -64,7 +64,7 @@ A lane without a full ticket is rejected by name and never queued.
   are deleted (tip re-checked immediately before each deletion; a
   branch that moved is left intact and reported), ledger rows are
   written in the ledger's 3-column Fix | Lane | Status shape with
-  the ticket fix summary and an IN NIGHTLY, not yet released status,
+  the ticket fix summary and an IN MAIN, not yet released status,
   issues move to Shipped to Main. GitHub marks each lane PR merged
   because its head is now an ancestor of `main`. One PR per job
   still holds. Local `mq/staging-*` refs are cleaned up once the
