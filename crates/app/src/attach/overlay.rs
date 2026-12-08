@@ -418,8 +418,7 @@ pub(crate) fn element_drag(
 ) {
     if resp.drag_started() {
         if let Some(point) = normalized_point(resp, rect) {
-            let hit =
-                editor.elements.iter().rposition(|element| element_hit(element, point));
+            let hit = editor.elements.iter().rposition(|element| element_hit(element, point));
             editor.selected = hit;
             if hit.is_some() {
                 push_editor_undo(editor);

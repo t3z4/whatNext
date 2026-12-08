@@ -212,10 +212,7 @@ fn read_staged_file(job: &StagedReadJob) -> StagedReadResult {
 /// streams one result per file, so the UI sends the album in
 /// the order it was staged. Stops early when the receiver is
 /// gone (the app shut down mid-send).
-fn run_staged_reads(
-    jobs: Vec<StagedReadJob>,
-    tx: std::sync::mpsc::Sender<StagedReadResult>,
-) {
+fn run_staged_reads(jobs: Vec<StagedReadJob>, tx: std::sync::mpsc::Sender<StagedReadResult>) {
     for job in &jobs {
         if tx.send(read_staged_file(job)).is_err() {
             return;
@@ -619,8 +616,7 @@ impl App {
                 }
             }
         }
-        let mut completed: Vec<(PendingStagedSend, Result<(Vec<u8>, Option<String>), String>)> =
-            Vec::new();
+        let mut completed: Vec<(PendingStagedSend, StagedReadResult)> = Vec::new();
         if let Some(send) = &mut self.conversation.staged_send {
             for result in results {
                 let Some(entry) = send.pending.pop_front() else { break };
