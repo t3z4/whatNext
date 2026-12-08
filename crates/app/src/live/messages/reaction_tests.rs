@@ -66,6 +66,7 @@ pub(super) fn live_app() -> (
         meta_ai_jid: None,
         connected_at: None,
         syncing: false,
+        sync_paused: false,
         sync_last_activity: None,
         synced_once: false,
         sync_percent: None,
@@ -80,7 +81,6 @@ pub(super) fn live_app() -> (
         times: HashMap::new(),
         fake: true,
         logout_requested: false,
-        app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         poll_ballots: HashMap::new(),
@@ -1050,6 +1050,7 @@ fn a_poll_creation_whose_dispatch_fails_restores_the_draft() {
         multiple: false,
         quiz: false,
         correct: None,
+        channel: None,
     });
     drop(cmd_rx);
     app.send_poll_draft();

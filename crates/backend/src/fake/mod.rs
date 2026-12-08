@@ -44,7 +44,6 @@ mod messages;
 mod png;
 mod poll_quiz;
 mod profile;
-mod resync;
 mod status;
 
 pub(super) use business::*;

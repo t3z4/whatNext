@@ -248,6 +248,7 @@ pub(super) fn try_apply(
                     session.sync_finishing = false;
                 }
                 session.syncing = true;
+                session.sync_paused = false;
                 session.sync_last_activity = Some(std::time::Instant::now());
                 // Fresh progress means a live episode: any
                 // completion hold from the previous one ends.
@@ -282,26 +283,13 @@ pub(super) fn try_apply(
                     session.sync_percent = None;
                 }
                 session.syncing = true;
+                session.sync_paused = true;
                 session.sync_last_activity = Some(std::time::Instant::now());
                 session.sync_completed_at = None;
                 // An interruption ends the finishing phase
                 // with the episode it belonged to.
                 session.sync_finishing = false;
             }
-        }
-        BackendEvent::AppStateResynced => {
-            if let Some(session) = &mut app.session.live {
-                session.app_state_resyncing = false;
-            }
-            app.clear_busy_notice();
-        }
-        BackendEvent::AppStateResyncFailed { message } => {
-            if let Some(session) = &mut app.session.live {
-                session.app_state_resyncing = false;
-            }
-            let message = core::crash::scrub_for_display(&message);
-            tracing::warn!("app state resync failed: {message}");
-            app.shell.notice = Some(Notice::error(human_error(&message)));
         }
         BackendEvent::SyncCompleted => {
             // On a fresh pairing, Connected fired before
@@ -319,6 +307,7 @@ pub(super) fn try_apply(
             };
             if let Some(session) = &mut app.session.live {
                 session.syncing = false;
+                session.sync_paused = false;
                 session.sync_last_activity = None;
                 session.synced_once = true;
                 // True completion is the only place 100 is

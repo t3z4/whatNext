@@ -737,6 +737,8 @@ mod tests {
             panic_message: "boom".to_owned(),
             location: None,
             backtrace: String::new(),
+            thread: Some("main".to_owned()),
+            subsystem: Some("ui".to_owned()),
         }
     }
 

@@ -614,8 +614,13 @@ pub(super) fn found_channel_card_truncates_a_long_name_before_the_verified_badge
     );
     // Since the channels discovery rework the found card
     // paints on the Find channels page (the only place a
-    // lookup can start), so the pass opens that page.
+    // lookup can start), so the pass opens that page. The
+    // card answers one query and paints only while the
+    // search text still reads that query, so the fixture
+    // carries the answered query in both fields.
     app.panels.channel_find_page_open = true;
+    app.panels.channel_find_query = "invite-a".to_owned();
+    app.panels.channel_found_query = Some("invite-a".to_owned());
     app.shell.single_pane = true;
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
@@ -1274,11 +1279,17 @@ pub(super) fn status_feed_row_subtitle_is_the_age_label_alone() {
     );
     // Discriminating: the panel row spans x 16..440, so the
     // age-label subtitle must end by row right - 8 (432).
+    // The age label follows the process-wide locale, which
+    // a parallel test can flip to Indonesian mid-run, so
+    // both wordings of the label count as the subtitle.
     let subtitle = out
         .shapes
         .iter()
         .find_map(|clipped| match &clipped.shape {
-            egui::Shape::Text(shape) if shape.galley.job.text.starts_with("Today at ") => {
+            egui::Shape::Text(shape)
+                if shape.galley.job.text.starts_with("Today at ")
+                    || shape.galley.job.text.starts_with("Hari Ini Pukul ") =>
+            {
                 Some(clipped.shape.visual_bounding_rect())
             }
             _ => None,
@@ -1492,15 +1503,14 @@ pub(super) fn channel_info_dock_keeps_the_follower_sample_on_screen_for_a_guest(
 }
 
 
-/// The channel poll
-/// composer paints the question field, one field row
-/// per option, the multiple-answers checkbox and the
-/// Cancel / Send row with no ScrollArea and no height
-/// cap, so at 12 options the content totals about
-/// 620 px centred on the 480 height, with Cancel and
-/// Send offscreen.
+/// The one poll builder (a channel draft here) paints the
+/// question field, one field row per option, the
+/// multiple-answers checkbox and the Cancel / Send row;
+/// the options scroll under a height cap, so at 12 options
+/// Cancel and Send stay on the 480 height instead of
+/// painting offscreen below it.
 #[test]
-pub(super) fn channel_poll_composer_keeps_cancel_and_send_on_screen_at_twelve_options() {
+pub(super) fn channel_poll_builder_keeps_cancel_and_send_on_screen_at_twelve_options() {
     const CHANNEL_JID: &str = "120363000000000003@newsletter";
     let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
     tx.send(BackendEvent::ChatUpsert(LiveChat {
@@ -1525,22 +1535,27 @@ pub(super) fn channel_poll_composer_keeps_cancel_and_send_on_screen_at_twelve_op
     .unwrap();
     drain_all(&mut app, &ctx);
     let chat_id = jid_id(CHANNEL_JID);
-    app.panels.channel_poll_for = Some(chat_id);
-    app.panels.channel_poll_question = "Lunch?".to_owned();
-    app.panels.channel_poll_options = (1..=12).map(|n| format!("Option {n:02}")).collect();
+    app.conversation.composer.poll_draft = Some(crate::state::PollDraft {
+        question: "Lunch?".to_owned(),
+        options: (1..=12).map(|n| format!("Option {n:02}")).collect(),
+        multiple: false,
+        quiz: false,
+        correct: None,
+        channel: Some(chat_id),
+    });
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
     for _ in 0..4 {
         let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
         let mut pass = ctx.run_pass(input, |ctx| {
-            app.draw_channel_poll_composer(ctx);
+            app.draw_poll_builder(ctx);
         });
         pass.textures_delta.clear();
         out = Some(pass);
     }
     let out = out.expect("the poll composer pass paints");
     let cancel = painted_text_rect(&out, "Cancel").expect("control: the Cancel button paints");
-    let send = painted_text_rect(&out, "Post poll").expect("control: the Send button paints");
+    let send = painted_text_rect(&out, "Send poll").expect("control: the Send button paints");
     let first_option =
         painted_text_rect(&out, "1.").expect("control: the first option label paints");
     assert!(
@@ -1562,128 +1577,3 @@ pub(super) fn channel_poll_composer_keeps_cancel_and_send_on_screen_at_twelve_op
     );
 }
 
-/// The #126 merge-blocker, at the application layer: a
-/// snapshot resync replay re-emits the account's stored
-/// clear/delete mutations, and applying one locally would
-/// wipe the chat's archive rows. A repair action must never
-/// destroy the archive, so a replay-tagged delete and a
-/// replay-tagged clear both leave the chat, its list entry
-/// and every stored message exactly as they were, while the
-/// same events untagged (the ordinary path, covered by the
-/// tests above) still apply in full.
-#[test]
-pub(super) fn snapshot_replay_delete_and_clear_leave_the_archive_intact() {
-    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
-    seed_chat(&mut app, &tx, &ctx);
-    let stored = |app: &App| {
-        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
-        store.messages(CHAT_JID).unwrap().len()
-    };
-    let archived = |app: &App| {
-        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
-        store.chats().unwrap().iter().any(|c| c.jid == CHAT_JID)
-    };
-    tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
-        "keep1",
-        CHAT_JID,
-        Some("Sender".to_owned()),
-        "archived history",
-        BASE_TS,
-        false,
-    )))
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    assert_eq!(stored(&app), 1, "the message is archived before the replay");
-    assert!(archived(&app));
-
-    // The replay's clear: the stored messages survive.
-    tx.send(BackendEvent::ChatCleared {
-        chat_jid: CHAT_JID.to_owned(),
-        delete_starred: true,
-        last_message_timestamp: None,
-        from_snapshot_replay: true,
-    })
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    assert_eq!(stored(&app), 1, "a replayed clear must not wipe the archive");
-    assert!(
-        app.chatlist.chats.iter().any(|c| c.id == jid_id(CHAT_JID)),
-        "the chat stays listed after a replayed clear"
-    );
-
-    // The replay's delete: the chat and its rows survive.
-    tx.send(BackendEvent::ChatDeleted {
-        chat_jid: CHAT_JID.to_owned(),
-        from_snapshot_replay: true,
-    })
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    assert!(archived(&app), "a replayed delete must not remove the archive row");
-    assert_eq!(stored(&app), 1, "a replayed delete must not remove stored messages");
-    assert!(
-        app.chatlist.chats.iter().any(|c| c.id == jid_id(CHAT_JID)),
-        "the chat stays listed after a replayed delete"
-    );
-
-    // Control: the same delete untagged still applies in
-    // full, so the suppression is the tag's doing, not a
-    // broken delete path.
-    tx.send(BackendEvent::ChatDeleted {
-        chat_jid: CHAT_JID.to_owned(),
-        from_snapshot_replay: false,
-    })
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    assert!(!archived(&app), "an ordinary delete still removes the archive row");
-    assert_eq!(stored(&app), 0, "an ordinary delete still removes stored messages");
-}
-
-/// The same archive rule for a replayed per-message
-/// deletion: a snapshot resync replay re-emits the
-/// account's stored delete-for-me records, and applying
-/// one locally would remove a message the archive still
-/// holds. A replay-tagged delete-for-me leaves the stored
-/// message exactly as it was, while the same event
-/// untagged (the ordinary path) still removes it.
-#[test]
-pub(super) fn snapshot_replay_delete_for_me_leaves_the_archive_intact() {
-    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
-    seed_chat(&mut app, &tx, &ctx);
-    let stored = |app: &App| {
-        let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
-        store.messages(CHAT_JID).unwrap().len()
-    };
-    tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
-        "keep1",
-        CHAT_JID,
-        Some("Sender".to_owned()),
-        "archived history",
-        BASE_TS,
-        false,
-    )))
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    assert_eq!(stored(&app), 1, "the message is archived before the replay");
-
-    // The replay's delete-for-me: the stored row survives.
-    tx.send(BackendEvent::MessageDeletedForMe {
-        chat_jid: CHAT_JID.to_owned(),
-        message_id: "keep1".to_owned(),
-        from_snapshot_replay: true,
-    })
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    assert_eq!(stored(&app), 1, "a replayed delete-for-me must not remove the archived message");
-
-    // Control: the same deletion untagged still applies in
-    // full, so the suppression is the tag's doing, not a
-    // broken delete path.
-    tx.send(BackendEvent::MessageDeletedForMe {
-        chat_jid: CHAT_JID.to_owned(),
-        message_id: "keep1".to_owned(),
-        from_snapshot_replay: false,
-    })
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    assert_eq!(stored(&app), 0, "an ordinary delete-for-me still removes the message");
-}

@@ -26,6 +26,7 @@ fn a_quiz_draft_sends_create_poll_with_its_correct_index() {
         multiple: true,
         quiz: true,
         correct: Some(2),
+        channel: None,
     });
     app.send_poll_draft();
     assert!(app.conversation.composer.poll_draft.is_none(), "the draft is consumed");
@@ -56,6 +57,7 @@ fn a_quiz_draft_without_a_correct_answer_is_not_sent() {
         multiple: false,
         quiz: true,
         correct: None,
+        channel: None,
     });
     app.send_poll_draft();
     assert!(app.conversation.composer.poll_draft.is_some(), "the draft is restored");

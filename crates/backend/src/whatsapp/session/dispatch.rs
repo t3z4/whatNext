@@ -41,15 +41,6 @@ pub(super) async fn try_handle_core(
             )
             .await;
         }
-        BackendCommand::ResyncAppState => {
-            super::super::app_state_resync::dispatch_resync(
-                &ctx.client,
-                &ctx.events,
-                &ctx.app_state_resyncing,
-                &ctx.events_translated,
-                &ctx.events_in_flight,
-            );
-        }
         BackendCommand::SendText { .. }
         | BackendCommand::SendMedia { .. }
         | BackendCommand::SendLocation { .. }
@@ -61,7 +52,9 @@ pub(super) async fn try_handle_core(
             // on their chat's own send queue (see
             // `execute_chat_send`), so one chat's slow
             // send cannot stall another chat's.
-            unreachable!("chat sends run on the per-chat send queues")
+            // A routing regression must not kill the worker:
+            // the send did not happen, and the user hears so.
+            routing_error(ctx, "The message could not be sent. Try again.");
         }
         BackendCommand::WarmChatCache { chat_jid } => {
             // Fire-and-forget by contract: the warm runs
@@ -96,15 +89,11 @@ pub(super) async fn try_handle_core(
                 ctx.events.emit(BackendEvent::Error { message: problem });
             }
         }
-        // Shutdown never reaches the handler: the
-        // dispatch loop intercepts it while obtaining the
-        // command, and `await_handler` intercepts it while
-        // a handler runs. If that invariant ever breaks,
-        // failing loudly (the supervisor contains the
-        // panic and restarts) beats silently ignoring a
-        // shutdown request.
+        // Shutdown is intercepted before dispatch; if that
+        // invariant breaks, say so instead of panicking the
+        // worker into a restart the user asked to stop.
         BackendCommand::Shutdown => {
-            unreachable!("Shutdown is intercepted before dispatch")
+            routing_error(ctx, "The connection could not be stopped cleanly. Restart whatNext.");
         }
         _ => return Err(cmd),
     }
@@ -166,8 +155,19 @@ pub(super) async fn dispatch_command(ctx: &mut SessionCtx<'_>, cmd: BackendComma
         Ok(()) => return,
         Err(c) => c,
     };
+    // Every command is claimed by exactly one handler by
+    // construction; a command that still reaches here is a
+    // routing bug, and it degrades to a visible error for
+    // that one action instead of a worker panic that drops
+    // the whole session.
     let _ = cmd;
-    unreachable!("a command reached the end of dispatch unclaimed");
+    routing_error(ctx, "That action could not be completed. Try again.");
+}
+
+/// A misrouted or unclaimed command degrades to a visible
+/// error for that one action, never a worker panic.
+fn routing_error(ctx: &SessionCtx<'_>, message: &str) {
+    ctx.events.emit(BackendEvent::Error { message: message.to_owned() });
 }
 
 use super::super::session_helpers::logout_problem;

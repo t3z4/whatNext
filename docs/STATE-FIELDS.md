@@ -201,7 +201,6 @@ the store, and the clock are not root fields: they live inside
 | `app.community_desc_expanded` | `app.panels.community_desc_expanded` |
 | `app.open_community` | `app.panels.open_community` |
 | `app.community_home_from_overview` | `app.panels.community_home_from_overview` |
-| `app.global_search` | `app.panels.global_search` |
 | `app.gallery_section` | `app.panels.gallery_section` |
 | `app.community_origin` | `app.panels.community_origin` |
 | `app.channel_find_open` | `app.panels.channel_find_open` |
@@ -220,10 +219,6 @@ the store, and the clock are not root fields: they live inside
 | `app.channel_edit_seeded_for` | `app.panels.channel_edit_seeded_for` |
 | `app.channel_admin_target` | `app.panels.channel_admin_target` |
 | `app.channel_create_error_reportable` | `app.panels.channel_create_error_reportable` |
-| `app.channel_poll_for` | `app.panels.channel_poll_for` |
-| `app.channel_poll_question` | `app.panels.channel_poll_question` |
-| `app.channel_poll_options` | `app.panels.channel_poll_options` |
-| `app.channel_poll_multiple` | `app.panels.channel_poll_multiple` |
 | `app.community_create_open` | `app.panels.community_create_open` |
 | `app.community_create_name` | `app.panels.community_create_name` |
 | `app.community_create_error` | `app.panels.community_create_error` |
@@ -239,7 +234,6 @@ the store, and the clock are not root fields: they live inside
 |---|---|
 | `app.settings_search` | `app.settings.settings_search` |
 | `app.settings_highlight` | `app.settings.settings_highlight` |
-| `app.zoom_percent` | `app.settings.zoom_percent` |
 | `app.enter_sends` | `app.settings.enter_sends` |
 | `app.spell_check` | `app.settings.spell_check` |
 | `app.spell_personal` | `app.settings.spell_personal` |

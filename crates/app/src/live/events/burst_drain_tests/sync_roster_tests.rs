@@ -253,8 +253,18 @@ pub(super) fn sync_interruption_after_completion_starts_a_clean_episode() {
     drain_all(&mut app, &ctx);
     let session = app.session.live.as_ref().unwrap();
     assert!(session.syncing, "the interrupted drain keeps the row up");
+    assert!(session.sync_paused, "the interruption arms the Settings warning row");
     assert_eq!(session.sync_percent, None, "the completed 100 does not ride into the new episode");
     assert!(session.sync_completed_at.is_none());
+    // Fresh progress means the drain resumed: the warning
+    // row stands down, and completion keeps it down.
+    tx.send(BackendEvent::SyncProgress { percent: Some(10) }).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(!app.session.live.as_ref().unwrap().sync_paused);
+    tx.send(BackendEvent::SyncInterrupted).unwrap();
+    tx.send(BackendEvent::SyncCompleted).unwrap();
+    drain_all(&mut app, &ctx);
+    assert!(!app.session.live.as_ref().unwrap().sync_paused);
 }
 
 /// The flag needs both halves, the
@@ -390,7 +400,6 @@ pub(super) fn roster_generation_tracks_roster_changes_only() {
     assert_eq!(generation(&app), 5, "an unread-only re-upsert bumps it");
     tx.send(BackendEvent::ChatDeleted {
         chat_jid: CHAT_JID.to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);

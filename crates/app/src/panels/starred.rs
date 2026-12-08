@@ -487,11 +487,23 @@ impl App {
                 );
                 ui.add_space(SP_2);
                 if none_starred {
-                    crate::widgets::empty_state(ui, t, &crate::i18n::t("starred.empty"));
+                    crate::widgets::empty_state_composed(
+                        ui,
+                        t,
+                        crate::icons::Icon::Star,
+                        &crate::i18n::t("starred.empty"),
+                        &crate::i18n::t("starred.empty_caption"),
+                    );
                     return;
                 }
                 if memo.visible.is_empty() {
-                    crate::widgets::empty_state(ui, t, &crate::i18n::t("chats.no_match"));
+                    crate::widgets::empty_state_composed(
+                        ui,
+                        t,
+                        crate::icons::Icon::Search,
+                        &crate::i18n::t("chats.no_match"),
+                        &crate::i18n::t("chats.no_match_caption"),
+                    );
                     return;
                 }
                 // Virtualized rows: only the

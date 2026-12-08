@@ -2734,9 +2734,7 @@ fn stream_velocity_id() -> egui::Id {
 }
 
 /// The velocity above which the stream still counts as
-/// moving under the user's hand, in points per second: the
-/// same threshold the scrollbar boost treats as activity, so
-/// the two never disagree about whether a scroll is live.
+/// moving under the user's hand, in points per second.
 pub(crate) const SCROLL_GESTURE_VELOCITY_EPS: f32 = 1.0;
 
 /// Whether a scroll gesture is active over the stream this

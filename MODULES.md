@@ -121,7 +121,7 @@ into `mod.rs` or `root.rs`.
 | `business.rs` | `BusinessState`, `OwnBusinessForm`, `OwnBusinessDayForm`, `OwnBusinessCategoryForm`, `LabelPickerTarget` | inside `PanelState` |
 | `pickers.rs` | `UpdateState`, `PickerState` | inside `ShellState` / `MediaState` |
 | `composer.rs` | `ComposerState`, `ParkedComposer`, `TextSelection`, `Notice`, `NoticeKind`, the `impl App` notice methods | inside `ConversationState` |
-| `search.rs` | `GlobalSearch`, `GlobalHit`, `ChatSearch`, `SearchHit`, `PhotoEditor`, `CropAspect` | inside `ShellState` / `ConversationState` / `MediaState` |
+| `search.rs` | `ChatSearch`, `SearchHit`, `PhotoEditor`, `CropAspect` | inside `ShellState` / `ConversationState` / `MediaState` |
 | `drafts.rs` | `PollDraft`, `EventDraft`, `StagedMedia`, `StagedKind`, `StagedSendState`, `LocationDraft` | inside `ComposerState` |
 | `tests.rs` | the `state::tests` module (path unchanged) | test only |
 
@@ -169,7 +169,7 @@ Session (`live/session/`): start, lifecycle, outbound path.
 |---|---|---|
 | `session/mod.rs` | session module root, the staged archive apply state (`PendingArchiveApply`) | `note_window_visibility` |
 | `session/start.rs` | session start (fresh or live) and the deferred archive load with its staged snapshot apply | `start_fresh`, `start_live`, `poll_archive_load`, `advance_archive_apply` |
-| `session/lifecycle.rs` | lifecycle while live: presence publication, the backend command channel, log out, app-state resync, teardown | `send_backend`, `log_out`, `start_app_state_resync`, `end_live_session`, `request_pair_code` |
+| `session/lifecycle.rs` | lifecycle while live: presence publication, the backend command channel, log out, teardown | `send_backend`, `log_out`, `end_live_session`, `request_pair_code` |
 | `session/sending.rs` | the outbound message path: quoting, local echoes, sending, sent confirmations, resend of failures | `send_live_text`, `push_local_message`, `apply_message_sent`, `resend_failed_message` |
 | `session/passkey_link.rs` | the passkey gate's session plumbing and the in-app ceremony thread | `confirm_passkey_link`, `start_passkey_ceremony`, `poll_passkey_ceremony` |
 | `session/archive_load.rs` | archive snapshot loading from the store and apply-slice arithmetic | `load_archive_snapshot`, `archive_slice_len` |
@@ -187,7 +187,7 @@ each returns the event unclaimed when it is not theirs.
 | `events/intake.rs` | per-frame intake: the capped channel top-up and the logged chat-row flush | `top_up_event_queue`, `upsert_chats_logged` | none directly (moves events and chat rows) |
 | `events/chat_merge.rs` | upsert merge protections: fields an upsert cannot know are preserved | `protect_mute` | none directly (called from the upsert path) |
 | `events/receipt_split.rs` | receipt ID chunking for the event drain | `split_receipt_ids` | none directly |
-| `events/sync.rs` | session and sync events: pairing, connection lifecycle, sync progress, app-state adoption order | `try_apply` | `Connected`, `ConnectionLost`, `LoggedOut`, `Crashed`, `QrCode`, `QrExpired`, `PairCode`, `SyncProgress`, `SyncCompleted`, `SyncInterrupted`, `AppStateResynced`, `AppStateResyncFailed`, `PasskeyRequired`, `PasskeyConfirmation`, `PasskeyFailed`, `TemporaryBan`, `AccountRestricted`, `MetaAiOffered`, `JoinRequestPending`, `Error` |
+| `events/sync.rs` | session and sync events: pairing, connection lifecycle, sync progress, app-state adoption order | `try_apply` | `Connected`, `ConnectionLost`, `LoggedOut`, `Crashed`, `QrCode`, `QrExpired`, `PairCode`, `SyncProgress`, `SyncCompleted`, `SyncInterrupted`, `PasskeyRequired`, `PasskeyConfirmation`, `PasskeyFailed`, `TemporaryBan`, `AccountRestricted`, `MetaAiOffered`, `JoinRequestPending`, `Error` |
 | `events/messages.rs` | message events: upserts, receipts, reactions, edits, revokes, media bytes, history pages, status posts | `try_apply` | `MessageUpsert`, `MessageSent`, `MessageEdited`, `MessageRevoked`, `MessageDeletedForMe`, `Receipt`, `ReactionUpdate`, `PollVote`, `EventResponse`, `EventEdited`, `HistoryPageFetched`, `MediaSaved`, `MediaRefreshed`, the media byte/failure family (`PhotoBytes`, `VideoBytes`, `VoiceBytes`, `StickerBytes` and their `*FetchFailed`), the changed family (`MuteChanged`, `PinChanged`, `LockChanged`, `ArchiveChanged`, `ChatReadChanged`, `DisappearingChanged`, `StarChanged`, `FavoritesSync`, `LinkPreviewsChanged`) and the matching `*Failed` action failures |
 | `events/messages/landing.rs` | landing handlers for fetched media files and the shared deletion guard | `settle_media_saved`, `settle_video_ready`, `sweep_if_chat_deleted` | called from `messages::try_apply` for `MediaSaved` / `VideoReady` |
 | `events/messages/download.rs` | the `MediaDownloadFailed` settle and the one ZIP settle it may perform | `apply_failed` | called from `messages::try_apply` |
@@ -303,9 +303,9 @@ domain handler takes the context plus the command and either
 handles it or hands it back unclaimed.
 
 Split plans for successor files still over 1,500 lines (rule
-6): `contract/events.rs` (2,257) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
+6): `contract/events.rs` (2,219) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
-the `commands.rs` grouping. `fake/messages.rs` (3,324) splits
+the `commands.rs` grouping. `fake/messages.rs` (3,321) splits
 per fixture family (scripted chats, stress, friend threads) if it
 grows. `whatsapp/translate/messages.rs` (2,866) splits the
 history-sync payload path from the live-message path if it

@@ -86,6 +86,10 @@ under a bounded budget (three restarts, backoff 100 ms / 400 ms /
 1.6 s; a run that stayed up for a minute resets the budget).
 Exhausting the budget surfaces a persistent error state instead
 of a zombie UI. The app never dies because the backend did.
+The UI frame has its own `catch_unwind` boundary: a painting
+panic degrades that frame with a notice, up to a budget of
+three contained panics per session, after which the crash
+surfaces honestly instead of painting over broken state.
 State files are replaced atomically (sibling temp file, fsync,
 rename), so a crash mid-save never leaves a torn file behind.
 
@@ -193,19 +197,47 @@ not cover the WhatsApp connection.
 
 ## Crash safety
 
-- A global panic hook (installed first in `main`) writes a
-  structured, redacted crash report (JSON) to
+- A global panic hook (installed first in `main`, once)
+  writes a structured, redacted crash report (JSON) to
   `<data dir>/crashes/`, never message bodies, credentials, or
-  phone numbers; home paths are reduced to `~`. There is no
-  crash banner or crash details modal, the native behaviour:
-  the bug center (below) is the sole crash surface, listing
-  the pending report on the next start, and dismissing or
-  reporting it there records the dismissal so it does not
-  return. The issue flow uses one repo constant
+  phone numbers; home paths are reduced to `~`. The report
+  carries the panicking thread's name and a subsystem
+  attribution (`ui`, `backend`, `store`, `core`, `media`, or
+  `unknown`) derived from the thread name and panic
+  location, so a report names the subsystem that died
+  before anyone reads the backtrace; reports written before
+  those fields existed still parse. The hook body itself
+  runs contained, so a failure while capturing cannot abort
+  the process or lose the original panic, and the default
+  hook is not chained because it would print the raw,
+  unredacted payload to stderr. There is no crash banner or
+  crash details modal, the native behaviour: the bug center
+  (below) is the sole crash surface, listing the pending
+  report on the next start, and dismissing or reporting it
+  there records the dismissal so it does not return. The
+  issue flow uses one repo constant
   (`core::crash::GITHUB_REPO` = `t3z4/whatNext`, the official
   public repo) and the `open` crate with a clipboard fallback.
 - The workspace keeps `panic = "unwind"` (never `abort`) so
   all of the above can work.
+- Recoverable live-path failures are values, not panics. A
+  workspace inventory of `unwrap` / `expect` / `panic!` /
+  `unreachable!` outside tests classifies every remaining
+  site as one of: build-time only (`crates/app/build.rs`),
+  test, fake-backend, replay, or example code, an invariant
+  checked immediately above the call (a memo just stored, a
+  queue just checked non-empty, a bundled table entry), or
+  an in-memory encode that cannot fail. The sites that
+  could fail on user input, files, the network, or a
+  poisoned lock degrade instead: poisoned locale, tray, and
+  credential locks recover their (still valid) value, a
+  backend command that reaches dispatch unclaimed or
+  misrouted becomes a visible `BackendEvent::Error` for
+  that one action, a lock code whose OS randomness fails
+  is an inline create error with no code stored, and a
+  backend worker thread the OS refuses to spawn reports
+  through the event channel. New live-path code follows
+  the same rule (CONTRIBUTING.md section 6).
 
 ## Self-update integrity
 
@@ -295,9 +327,18 @@ their account again on first run.
 
 ## Debug mode
 
-`--debug` (off by default) adds the pinned DEBUG banner, the
-inspector screen, and `tracing` spans to rotating logs under
-`<data dir>/debug/`. Redaction (`core::debug`) runs at the
+`--debug` (off by default) adds `tracing` spans to rotating
+logs under `<data dir>/debug/` in every build. The pinned
+DEBUG banner, the inspector screen (with a live log viewer:
+structured tracing records, filterable by severity and
+module/text) and the live performance overlay (F9 or the
+banner button: frame-time graph against the 16.7 ms budget,
+FPS, p95, resident memory, archive size, backend event
+rate, queued events; unmeasurable values read "n/a")
+compile into debug and test builds only, like the demo
+portrait fixtures and the profiling harness: the release
+binary carries none of that development surface. Redaction
+(`core::debug`) runs at the
 trace choke point and again at bundle export; gate decisions
 are provably identical with debug on or off.
 

@@ -19,7 +19,6 @@
 "updates.posting" = "Posting..."
 "updates.empty_error" = "Type a status first."
 "updates.no_recipients" = "Nobody to post to yet. Your status goes to your saved contacts."
-"updates.demo_note" = "Test mode: the status is kept on this device only."
 "updates.viewed" = "Viewed updates"
 "updates.hidden" = "Hidden"
 "updates.show" = "Show"
@@ -100,13 +99,6 @@
 "channels.info_created" = "Created"
 "channels.info_invite" = "Invite link"
 "channels.info_followers_sample" = "Some followers"
-"channels.poll_title" = "Create a poll"
-"channels.poll_question" = "Question"
-"channels.poll_option" = "Option {n}"
-"channels.poll_add_option" = "Add option"
-"channels.poll_multiple" = "Allow multiple answers"
-"channels.poll_send" = "Post poll"
-"channels.poll_needs" = "A poll needs a question and at least two options."
 "channels.follower_mute" = "Mute follower activity"
 "channels.edit_title" = "Edit channel"
 "channels.edit_save" = "Save"
@@ -233,7 +225,6 @@
 "community.create_note_groups" = "You can add groups to the community, or create new ones, after it is created."
 "community.create" = "Create community"
 "community.name_required" = "Give the community a name first."
-"community.demo_note" = "Demo mode: the community is created locally."
 "community.creating" = "Creating community {name}"
 "community.invite" = "Invite link"
 "community.link" = "Link"
@@ -266,7 +257,8 @@
 "communities.see_examples" = "See example communities"
 
 # ---- starred messages ----
-"starred.empty" = "Nothing starred yet. Star a message and it shows up here."
+"starred.empty" = "Nothing starred yet"
+"starred.empty_caption" = "Star a message and it shows up here."
 
 # ---- my profile (own profile editing) ----
 "profile.my_title" = "My profile"
@@ -315,6 +307,7 @@
 "locked.wrong_code" = "That code does not match."
 "locked.mismatch" = "The two codes do not match."
 "locked.too_short" = "Use at least 4 characters."
+"locked.create_failed" = "The code could not be created. Try again."
 "locked.unlock" = "Unlock"
 "locked.show_code" = "Show code"
 "locked.hide_code" = "Hide code"

@@ -9,7 +9,7 @@
 
 use crate::icons::{draw as draw_icon, Icon};
 use crate::state::{App, Notice, PairMode, Screen};
-use crate::theme::{rgb, SP_1_5, SP_2, SP_2_5, SP_3, SP_3_5, SP_4, SP_4_5, SP_6, SP_HALF};
+use crate::theme::{rgb, SP_1_5, SP_2, SP_2_5, SP_3, SP_4, SP_4_5, SP_6, SP_HALF};
 use crate::tokens;
 use core::theme::Tokens;
 use eframe::egui::{
@@ -169,8 +169,6 @@ impl App {
                         ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
                             self.connect_card_main(ui, t);
                         });
-                        ui.add_space(SP_3_5);
-                        self.connect_status_line(ui, t, FIELD_W);
                     }
                 }
             });
@@ -188,7 +186,8 @@ impl App {
     /// and the mode switch at the card's bottom right. The
     /// native page carries no status line under the steps
     /// and no caption under the code, so neither does this
-    /// card; the pairing-code mode keeps its own status line.
+    /// card; the pairing-code mode carries no status line
+    /// either, only a failure label when linking fails.
     /// A card too narrow for two columns stacks the same
     /// parts in one column. One state owns the whole card
     /// instead: the passkey gate (it replaces the flow until
@@ -332,121 +331,6 @@ impl App {
         }
     }
 
-    /// The pairing-code mode's status line: a fixed-height
-    /// slot, so waiting, confirming, linked and error states
-    /// swap in place without moving anything around them. The
-    /// slot is fixed-width for the same reason, and its labels
-    /// truncate to the slot instead of overflowing it: a long
-    /// line once ran past the card's steps pane and slid
-    /// under the QR plate.
-    fn connect_status_line(&mut self, ui: &mut egui::Ui, t: Tokens, width: f32) {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::hover());
-        let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(
-            egui::Layout::left_to_right(egui::Align::Center).with_main_align(egui::Align::Center),
-        ));
-        // A failed live start owns the line in both pair modes: nothing is waiting to be scanned or entered.
-        if self.session.live_start_error.is_some() {
-            slot.label(
-                RichText::new(crate::i18n::t("connect.could_not_connect_dot"))
-                    .size(tokens::TEXT_LABEL)
-                    .color(rgb(t.danger)),
-            );
-            return;
-        }
-        if self.session.live_mode {
-            if let Some(session) = &self.session.live {
-                let failed = matches!(
-                    session.status,
-                    crate::live::LinkStatus::Failed(_)
-                        | crate::live::LinkStatus::Banned(_)
-                        | crate::live::LinkStatus::Lost(_)
-                        | crate::live::LinkStatus::Crashed(_)
-                );
-                // While the flow is still preparing, the line
-                // guides the user in one human sentence, the
-                // same one wherever the wait shows: preparing
-                // the QR code, or, in code mode, the pairing
-                // code. It never narrates the machinery behind
-                // the wait, and it never claims a scan is being
-                // awaited before a payload exists to scan.
-                let status_label = match waiting_line_key(
-                    self.session.pair_mode,
-                    &session.status,
-                    session.qr.is_some(),
-                ) {
-                    Some(key) => crate::i18n::t(key),
-                    None => session.status.label(),
-                };
-                let (status_text, color) = if session.fake {
-                    (
-                        crate::i18n::tf("connect.test_mode_prefix", "status", &status_label),
-                        t.text_faint,
-                    )
-                } else if failed {
-                    (status_label, t.danger)
-                } else {
-                    (status_label, t.accent)
-                };
-                // Logging out is a wait too: the line reads "Logging out..." while
-                // the backend tears the session down, and it spins like the other
-                // waits instead of sitting static.
-                let waiting = matches!(
-                    session.status,
-                    crate::live::LinkStatus::Starting
-                        | crate::live::LinkStatus::WaitingQr
-                        | crate::live::LinkStatus::PasskeyRequired
-                        | crate::live::LinkStatus::PasskeyConfirm
-                        | crate::live::LinkStatus::LoggingOut
-                );
-                if waiting {
-                    crate::widgets::spinner(&mut slot, 14.0);
-                    slot.add_space(SP_1_5);
-                }
-                slot.add(
-                    egui::Label::new(
-                        RichText::new(status_text).size(tokens::TEXT_LABEL).color(rgb(color)),
-                    )
-                    .wrap_mode(egui::TextWrapMode::Truncate),
-                );
-            }
-            return;
-        }
-        match self.session.pair_mode {
-            PairMode::Qr => {
-                slot.add(
-                    egui::Label::new(
-                        RichText::new(crate::i18n::t("connect.demo_no_code"))
-                            .size(tokens::TEXT_LABEL)
-                            .color(rgb(t.text_secondary)),
-                    )
-                    .wrap_mode(egui::TextWrapMode::Truncate),
-                );
-            }
-            PairMode::Code if self.session.pair_code_shown => {
-                crate::widgets::spinner(&mut slot, 14.0);
-                slot.add_space(SP_1_5);
-                slot.add(
-                    egui::Label::new(
-                        RichText::new(crate::i18n::t("connect.waiting_code_entry"))
-                            .size(tokens::TEXT_LABEL)
-                            .color(rgb(t.text_secondary)),
-                    )
-                    .wrap_mode(egui::TextWrapMode::Truncate),
-                );
-            }
-            PairMode::Code => {
-                slot.add(
-                    egui::Label::new(
-                        RichText::new(crate::i18n::t("connect.enter_number_for_code"))
-                            .size(tokens::TEXT_LABEL)
-                            .color(rgb(t.text_secondary)),
-                    )
-                    .wrap_mode(egui::TextWrapMode::Truncate),
-                );
-            }
-        }
-    }
-
     /// The QR slot's non-code states (see
     /// [`crate::live::ConnectQr`]): each is plain words centered
     /// in the slot, so the eye lands on the state, not on a
@@ -566,6 +450,28 @@ impl App {
         // starting (or the start failed, which the branch above covers).
         // Either way the mode switch below still renders, as it did
         // when it sat under the old card.
+        // A failed, banned, lost or crashed link speaks here,
+        // in the panel: the screen carries no standing status
+        // line, so this label is the failure's only surface in
+        // code mode (the QR slot names it in QR mode).
+        if self.session.live_start_error.is_none() {
+            if let Some(session) = &self.session.live {
+                if matches!(
+                    session.status,
+                    crate::live::LinkStatus::Failed(_)
+                        | crate::live::LinkStatus::Banned(_)
+                        | crate::live::LinkStatus::Lost(_)
+                        | crate::live::LinkStatus::Crashed(_)
+                ) {
+                    ui.label(
+                        RichText::new(session.status.label())
+                            .size(tokens::TEXT_LABEL)
+                            .color(rgb(t.danger)),
+                    );
+                    ui.add_space(SP_2);
+                }
+            }
+        }
         if let Some(message) = self.session.live_start_error.clone() {
             self.connect_start_retry_prompt(ui, t, &message);
         } else if self.session.pair_code_shown {
@@ -587,27 +493,21 @@ impl App {
             };
             let tiles = pair_code_tiles(code.as_deref());
             draw_pair_code_tiles(ui, t, tiles);
-            let caption = if self.session.live_mode {
-                match self.session.live.as_ref().and_then(|s| s.pair_code_at) {
-                    Some(at) => {
-                        let left = crate::live::PAIR_CODE_TTL.saturating_sub(at.elapsed());
-                        crate::i18n::tf(
-                            "connect.live_code_expires",
-                            "time",
-                            &format!("{}:{:02}", left.as_secs() / 60, left.as_secs() % 60),
-                        )
-                    }
-                    None => crate::i18n::t("connect.waiting_code"),
-                }
-            } else {
-                crate::i18n::t("connect.demo_code")
-            };
+            // No caption under the tiles: the native panel
+            // shows the code and its instruction only, with
+            // no expiry countdown and no demo label. The one
+            // state that still speaks is the wait for a code
+            // that has not arrived, so empty tiles are never
+            // left unexplained.
             let waiting_code = self.session.live_mode
                 && self.session.live.as_ref().and_then(|s| s.pair_code_at).is_none();
             if waiting_code {
-                crate::widgets::loading_row(ui, &caption, 14.0, t.text_faint);
-            } else {
-                ui.label(RichText::new(caption).size(tokens::TEXT_MICRO).color(rgb(t.text_faint)));
+                crate::widgets::loading_row(
+                    ui,
+                    &crate::i18n::t("connect.waiting_code"),
+                    14.0,
+                    t.text_faint,
+                );
             }
         } else {
             // The native page's form header: the heading and
@@ -1294,35 +1194,6 @@ impl App {
 #[path = "connect_account_tests.rs"]
 mod connect_account_tests;
 
-/// The locale key for the connect screen's waiting line, when
-/// the flow is in a waiting state: one human sentence that
-/// guides the user while the code they need is being prepared.
-/// `None` for states the status enum already names in plain
-/// language (a code ready to scan or enter, a failure, a link).
-fn waiting_line_key(
-    mode: PairMode,
-    status: &crate::live::LinkStatus,
-    has_qr: bool,
-) -> Option<&'static str> {
-    use crate::live::LinkStatus;
-    match status {
-        LinkStatus::Starting => Some(match mode {
-            PairMode::Qr => "connect.waiting_qr",
-            PairMode::Code => "connect.waiting_code",
-        }),
-        // In code mode there is no QR on screen to scan: while
-        // the session waits, it is waiting for the pairing code.
-        LinkStatus::WaitingQr => match mode {
-            PairMode::Code => Some("connect.waiting_code"),
-            // No payload is painted yet, so the line must not
-            // claim a scan is being awaited.
-            PairMode::Qr if !has_qr => Some("connect.waiting_qr"),
-            PairMode::Qr => None,
-        },
-        _ => None,
-    }
-}
-
 /// The eight code tiles in two rows of four, shared by the
 /// pairing code panel and the passkey verification panel: one
 /// flat-card tile per character, empty while no code exists.
@@ -1535,41 +1406,8 @@ mod qr_layout_tests {
 
 #[cfg(test)]
 mod connect_flow_tests {
-    use super::{
-        country_name_galley, country_picker_rect, pair_code_tiles, waiting_line_key, FIELD_W,
-    };
-    use crate::live::LinkStatus;
-    use crate::state::PairMode;
+    use super::{country_name_galley, country_picker_rect, pair_code_tiles, FIELD_W};
     use egui::{Pos2, Rect, Vec2};
-
-    #[test]
-    fn waiting_line_is_one_human_sentence_per_mode() {
-        // Starting and waiting-for-payload both read as the
-        // preparation line for the mode on screen, never as
-        // machinery narration.
-        assert_eq!(
-            waiting_line_key(PairMode::Qr, &LinkStatus::Starting, false),
-            Some("connect.waiting_qr")
-        );
-        assert_eq!(
-            waiting_line_key(PairMode::Qr, &LinkStatus::WaitingQr, false),
-            Some("connect.waiting_qr")
-        );
-        assert_eq!(
-            waiting_line_key(PairMode::Code, &LinkStatus::Starting, false),
-            Some("connect.waiting_code")
-        );
-        assert_eq!(
-            waiting_line_key(PairMode::Code, &LinkStatus::WaitingQr, false),
-            Some("connect.waiting_code")
-        );
-        // A payload on screen is named by the status itself (a
-        // scan is genuinely being awaited now), as are the
-        // terminal states.
-        assert_eq!(waiting_line_key(PairMode::Qr, &LinkStatus::WaitingQr, true), None);
-        assert_eq!(waiting_line_key(PairMode::Qr, &LinkStatus::CodeReady, false), None);
-        assert_eq!(waiting_line_key(PairMode::Code, &LinkStatus::Linked, false), None);
-    }
 
     #[test]
     fn pair_tiles_are_empty_while_waiting_and_filled_by_a_real_code() {

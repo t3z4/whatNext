@@ -1974,8 +1974,14 @@ pub(super) fn emit_linked_script(
     }
     // The fake has no catch-up to run: its scripted roster IS the
     // synced state, so the sync completes immediately, the same
-    // contract the real backend's sync events give the app.
-    events.emit(BackendEvent::SyncCompleted);
+    // contract the real backend's sync events give the app. The
+    // sync-paused fixture reports the drain interrupted instead,
+    // the state the Settings warning row paints.
+    if sync_paused_fixture_enabled() {
+        events.emit(BackendEvent::SyncInterrupted);
+    } else {
+        events.emit(BackendEvent::SyncCompleted);
+    }
     for chat in scripted_chats() {
         events.emit(BackendEvent::ChatUpsert(chat));
     }
@@ -2819,7 +2825,6 @@ pub(super) fn try_handle_messages(
                 ctx.events.emit(BackendEvent::MessageDeletedForMe {
                     chat_jid,
                     message_id,
-                    from_snapshot_replay: false,
                 });
             }
         }
@@ -2857,7 +2862,6 @@ pub(super) fn try_handle_messages(
                     chat_jid,
                     delete_starred: !keep_starred,
                     last_message_timestamp: None,
-                    from_snapshot_replay: false,
                 });
             }
         }
@@ -2875,8 +2879,7 @@ pub(super) fn try_handle_messages(
             } else {
                 ctx.chat_state.remove(&chat_jid);
                 ctx.message_state.retain(|(chat, _), _| *chat != chat_jid);
-                ctx.events
-                    .emit(BackendEvent::ChatDeleted { chat_jid, from_snapshot_replay: false });
+                ctx.events.emit(BackendEvent::ChatDeleted { chat_jid });
             }
         }
         BackendCommand::MarkChatUnread { chat_jid } => {

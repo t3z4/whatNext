@@ -61,6 +61,13 @@ pub(crate) struct LiveSession {
     /// real completion event. Phases that report no number keep
     /// the row indeterminate.
     pub(crate) syncing: bool,
+    /// The catch-up drain was interrupted before finishing
+    /// (the backend's `SyncInterrupted`): the client is not
+    /// caught up and the remainder stays queued server-side.
+    /// The Settings home paints its conditional sync-paused
+    /// warning row while this holds; fresh progress or a
+    /// completion clears it.
+    pub(crate) sync_paused: bool,
     /// When sync activity was last reported (a connect, a
     /// history chunk, an offline-sync preview). The quiet-window
     /// fallback clears `syncing` when this goes stale, because
@@ -274,13 +281,6 @@ pub(crate) struct LiveSession {
     /// so everything the backend still has to say, including a
     /// deregistration failure, is applied first.
     pub(crate) logout_requested: bool,
-    /// A user-triggered app-state resync is running: claimed
-    /// when the Settings action sends its command, released
-    /// when the backend's resync result event lands. While it
-    /// is set the action stays disabled, so a second trigger
-    /// cannot be sent (the backend guards overlaps too, and
-    /// answers a stray second command with a failure).
-    pub(crate) app_state_resyncing: bool,
     /// Archive flags per numeric message ID (the store's `FLAG_*`
     /// bits: deleted, starred, pinned), preserved across upserts
     /// and persisted in the store.

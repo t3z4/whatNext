@@ -1,4 +1,5 @@
 #[cfg(test)]
+#[allow(clippy::module_inception)]
 mod tests {
     use super::super::{
         avatar_initial, avatar_pair, avatar_pair_light, avatar_pair_themed, center_crop_uv_for,

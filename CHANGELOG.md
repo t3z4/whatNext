@@ -4,6 +4,48 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- Panel empty states for search, Starred and Archived use
+  the composed native anatomy
+
+### Changed
+
+- One poll builder for chat and channel polls instead of
+  two duplicate forms
+- One shared dialpad body for the new-chat and call-a-number
+  surfaces instead of two copies
+- New community creation is a full in-panel page like native,
+  not a centered dialog
+
+### Removed
+
+- The orphaned app-state resync engine: its Settings surface was
+  removed earlier, so the command, the result events, the replay
+  tagging and the backend run go with it
+- Consumer-less facade re-exports in the live and state modules
+- The debug inspector, demo portrait fixtures and profiling
+  harness from release builds; they compile into debug and test
+  builds only
+- Demo-mode disclaimers from the community and status
+  creation flows
+- The Locked and Labels entry rows above the chat list, matching
+  native; only the Archived entry remains, and the favourites
+  wording and search hint follow the native strings
+
+- The scroll-activity scrollbar boost; scroll bars keep their
+  resting width while scrolling, like native
+
+- Voice recording ends from the composer send button, with no
+  separate stop disc in the recording bar
+
+### Removed
+
+- The invented Messages section under chat-list search results;
+  search matches chat titles only, like native
+
 ## [0.7.0] - 2026-12-08
 
 ### Added
@@ -11,6 +53,7 @@ versioning.
 - Select messages in the conversation header menu: multi-select mode with bubble checkboxes and bulk copy, star and delete for me
 - Privacy exception lists (last seen, profile photo, About, groups) are edited on a dedicated contact picker page instead of an inline checklist under the audience radios
 - Group management drills inside the info dock: a group settings page with Everyone / Only admins permission choices, a dedicated invite link page with QR code, and reported messages and member requests on their own pages
+- The Settings home shows the native sync-paused warning row while a catch-up sync stands interrupted
 - Dev-agent tooling: `--surface` opens any screen or dialog by name, `--state-dump` writes a JSON state summary (counts and mode only), `--diagnostic-bundle` exports the one-click debug bundle with that summary inside, and `--dev-protocol` drives the running app over a local file channel (state, navigate, select chat, surfaces, bundle, screenshot); contract in FOR_YOUR_AGENT.md
 - Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs
 - Bug center in the sidebar: error notices and the pending crash
@@ -31,6 +74,17 @@ versioning.
 ### Fixed
 
 - The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
+- Crash reports now name the panicking thread and the
+  subsystem it belongs to, the panic hook installs once and
+  cannot itself abort the process while capturing, and
+  older crash reports still load
+- Recoverable live-path failures no longer panic: poisoned
+  locale, tray, and credential locks recover, an unclaimed
+  or misrouted backend command shows an error for that one
+  action instead of dropping the session, a lock code that
+  cannot get OS randomness fails inline with no code stored,
+  and a backend worker that cannot spawn reports in the
+  connection status
 - The Channels panel gains its search pill, drops the discovery
   block under the followed rows (the search still offers the
   invite lookup for a link or code the directory does not
