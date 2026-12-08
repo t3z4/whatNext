@@ -46,6 +46,9 @@ versioning.
 - The invented Messages section under chat-list search results;
   search matches chat titles only, like native
 
+- The view-once viewer stands alone, with no navigation into
+  the surrounding media
+
 ## [0.7.0] - 2026-12-08
 
 ### Added
