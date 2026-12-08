@@ -347,7 +347,6 @@ pub(crate) fn draw_chat_list_qa_menus(
                     let _ = kebab::list_kebab_menu(
                         ui,
                         t,
-                        app.session.lock_code.is_some(),
                         matches!(app.panels.business.own_profile, Some(Some(_))),
                     );
                 });

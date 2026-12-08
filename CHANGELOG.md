@@ -20,6 +20,7 @@ versioning.
 
 ### Removed
 
+- The local-code app lock (lock screen, Privacy form, Lock now actions, and its shortcut); the lock code still gates the locked-chats folder. Lock the desktop session to gate the window, and check the desktop notification policy for lock-screen visibility: turning previews off hides message text, not ordinary chat or sender names, while locked chats stay generic. Downgrading after this build saves settings requires re-enabling the old app lock in the older build
 - The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal; a crash report stays on disk for diagnosis and nothing about it is shown on the next start, matching native
 
 ### Fixed
