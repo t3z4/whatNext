@@ -100,10 +100,8 @@ fn an_ordinary_number_has_no_well_known_name() {
 #[test]
 fn a_stored_bot_chunk_in_history_files_as_text() {
     let book = IdentityBook::default();
-    let info = history_info(
-        "REPLY1",
-        rich_chunk_message(&["Photosynthesis is", "how plants make food."]),
-    );
+    let info =
+        history_info("REPLY1", rich_chunk_message(&["Photosynthesis is", "how plants make food."]));
     let mut resolved: Vec<(String, String)> = Vec::new();
     let msg = history_message(CLASSIC, &info, &book, &mut resolved)
         .expect("the stored chunk files as a message");

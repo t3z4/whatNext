@@ -2257,7 +2257,9 @@ fn history_sync_status_conversation_becomes_status_events() {
     assert_eq!(statuses[0].timestamp, 1_700_000_000);
     assert!(!statuses[0].from_me);
     assert!(
-        events.iter().all(|e| !matches!(e, BackendEvent::ChatUpsert(_) | BackendEvent::MessageUpsert(_))),
+        events
+            .iter()
+            .all(|e| !matches!(e, BackendEvent::ChatUpsert(_) | BackendEvent::MessageUpsert(_))),
         "the status conversation files no chat and archives no message: {events:?}"
     );
 }

@@ -358,7 +358,9 @@ pub enum BackendEvent {
     },
     /// A [`BackendCommand::FetchChannelDirectory`] failed; the app keeps the directory it already had. `message` is why, in user words; `detail` is the technical cause for the log, never displayed directly.
     ChannelDirectoryFailed {
+        /// Why the directory fetch failed, in user words.
         message: String,
+        /// The technical cause, for the log; never displayed directly.
         detail: String,
     },
     /// A channel lookup by invite code landed (answering [`BackendCommand::LookupChannel`]).

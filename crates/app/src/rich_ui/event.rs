@@ -493,8 +493,7 @@ impl App {
                 ctx.data_mut(|d| d.insert_temp(egui::Id::unique(snap_key), snap));
             }
         }
-        let Some(menu_p) = crate::anim::popup_phase(ctx, phase_key, open)
-        else {
+        let Some(menu_p) = crate::anim::popup_phase(ctx, phase_key, open) else {
             return;
         };
         let exiting = !open;
