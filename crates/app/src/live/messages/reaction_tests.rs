@@ -17,7 +17,7 @@ pub(super) fn live_app() -> (
 ) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     // App::new starts a real live session against this
     // machine's data dir (Args defaults to live), and that
     // start kicks off the deferred archive load on a worker
@@ -80,7 +80,6 @@ pub(super) fn live_app() -> (
         times: HashMap::new(),
         fake: true,
         logout_requested: false,
-        app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         poll_ballots: HashMap::new(),
@@ -1050,6 +1049,7 @@ fn a_poll_creation_whose_dispatch_fails_restores_the_draft() {
         multiple: false,
         quiz: false,
         correct: None,
+        channel: None,
     });
     drop(cmd_rx);
     app.send_poll_draft();

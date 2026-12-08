@@ -1508,20 +1508,15 @@ impl App {
                                 self.panels.contact_picker_open = true;
                             }
                             crate::icons::Icon::Poll => {
-                                if in_channel {
-                                    // A channel poll posts through
-                                    // the channel contract, with
-                                    // its own composer.
-                                    self.panels.channel_poll_for =
-                                        Some(self.chatlist.selected_chat);
-                                    self.panels.channel_poll_question.clear();
-                                    self.panels.channel_poll_options =
-                                        vec![String::new(), String::new()];
-                                    self.panels.channel_poll_multiple = false;
-                                } else {
-                                    self.conversation.composer.poll_draft =
-                                        Some(super::poll::new_poll_draft());
-                                }
+                                // One poll builder for chats and
+                                // channels alike; a channel draft
+                                // carries its target chat and
+                                // sends through the channel
+                                // contract.
+                                let channel =
+                                    in_channel.then_some(self.chatlist.selected_chat);
+                                self.conversation.composer.poll_draft =
+                                    Some(super::poll::new_poll_draft(channel));
                             }
                             crate::icons::Icon::CalendarMonth => {
                                 // Events live in DM and group chats;
@@ -1709,7 +1704,6 @@ impl App {
         let mut country_picked = false;
         let mut dial_start = false;
         let mut lookup_username = false;
-        let mut retry_username_key = false;
         let mut group_next = false;
         let mut group_create = false;
         if root.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1856,7 +1850,6 @@ impl App {
                             &mut open_self,
                             &mut picked,
                             &mut lookup_username,
-                            &mut retry_username_key,
                         ),
                         crate::state::NewChatStep::ContactForm => {
                             let width = ui.available_width() + 20.0;
@@ -1949,7 +1942,6 @@ impl App {
         new_chat::apply_new_chat_outcomes(
             self,
             lookup_username,
-            retry_username_key,
             save,
             dial_start,
             back,
@@ -1999,7 +1991,6 @@ impl App {
         open_self: &mut bool,
         picked: &mut Option<crate::state::NewChatContact>,
         lookup_username: &mut bool,
-        retry_username_key: &mut bool,
     ) {
         crate::widgets::search_pill(
             ui,
@@ -2014,7 +2005,6 @@ impl App {
             t,
             &mut self.panels.new_chat,
             lookup_username,
-            retry_username_key,
         );
         let contacts = crate::live::filter_new_chat_contacts(
             &self.new_chat_contacts(),
@@ -2196,190 +2186,45 @@ impl App {
         });
     }
 
-    /// The new-chat panel's dialpad step: a number input with
-    /// the accent outline, the start-a-chat subtitle, and the
-    /// full on-screen keypad (digits with their letter groups,
-    /// '+', 0, backspace). Keys append to the input; Enter in
-    /// the input (its confirm affordance) starts the chat
-    /// through the same number lookup the contact form's
-    /// Message action runs, reported through `start`.
+    /// The new-chat panel's dialpad step: the shared dialpad
+    /// body (ui-kit) over the panel's number and lookup state.
+    /// Enter starts the chat through the same number lookup
+    /// the contact form's Message action runs, reported
+    /// through `start`; keypad keys append to the number.
     fn new_chat_dialpad_body(
         &mut self,
         ui: &mut egui::Ui,
         t: core::theme::Tokens,
         start: &mut bool,
     ) {
-        // The whole step scrolls: input, subtitle, and the
-        // four keypad rows together are taller than the
-        // minimum window height, so without a scroll area the
-        // last row is painted past the panel and no pointer
-        // can reach it.
-        egui::ScrollArea::vertical().id_salt("new_chat_dialpad").show(ui, |ui| {
-            self.new_chat_dialpad_content(ui, t, start);
-        });
-    }
-
-    fn new_chat_dialpad_content(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: core::theme::Tokens,
-        start: &mut bool,
-    ) {
-        // The number input: a rounded field with the green
-        // outline, the native dialpad construction.
-        let width = ui.available_width();
-        let frame = egui::Frame::new()
-            .stroke(egui::Stroke::new(1.5, rgb(t.accent)))
-            .corner_radius(egui::CornerRadius::same(10))
-            .inner_margin(egui::Margin::symmetric(12, 10));
-        frame.show(ui, |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.panels.new_chat.phone)
-                    .id(egui::Id::unique("new_chat_dialpad_input"))
-                    .hint_text(crate::i18n::t("chats.phone_number"))
-                    .font(egui::FontId::proportional(15.0))
-                    .frame(egui::Frame::NONE)
-                    .desired_width(width - 24.0),
-            )
-        });
-        // Enter confirms, on its own: the dialpad step has no
-        // other Enter consumer, so the key press submits a
-        // valid number directly. (The old rule also demanded
-        // the input lose focus on that same frame, which made
-        // the one confirm path depend on a focus race.)
-        if ui.ctx().input(|i| i.key_pressed(egui::Key::Enter))
-            && crate::live::dialpad_can_submit(&self.panels.new_chat.phone)
-        {
-            *start = true;
-        }
-        ui.add_space(SP_2);
-        ui.vertical_centered(|ui| {
-            ui.label(
-                RichText::new(crate::i18n::t("chats.enter_phone_start"))
-                    .size(13.0)
-                    .color(rgb(t.text_secondary)),
-            );
-        });
-        if self.panels.new_chat.checking.is_some() {
-            ui.add_space(SP_1);
-            crate::widgets::loading_row(
-                ui,
-                &crate::i18n::t("chats.checking_number"),
-                14.0,
-                t.text_secondary,
-            );
-        }
-        if let Some(phone) = &self.panels.new_chat.not_found {
-            ui.add_space(SP_1);
-            ui.label(
-                RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
-            );
-        }
-        if let Some(error) = &self.panels.new_chat.error {
-            ui.add_space(SP_1);
-            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-        }
-        ui.add_space(SP_2);
-        // The keypad: three columns, digits carrying their
-        // letter groups, then '+', 0 and backspace.
-        const KEYS: [(&str, &str); 12] = [
-            ("1", ""),
-            ("2", "ABC"),
-            ("3", "DEF"),
-            ("4", "GHI"),
-            ("5", "JKL"),
-            ("6", "MNO"),
-            ("7", "PQRS"),
-            ("8", "TUV"),
-            ("9", "WXYZ"),
-            ("+", ""),
-            ("0", ""),
-            ("<", ""),
-        ];
-        let mut pressed: Option<&str> = None;
-        for row in KEYS.chunks(3) {
-            ui.columns(3, |cols| {
-                for (col, (main, sub)) in cols.iter_mut().zip(row.iter()) {
-                    let (rect, resp) = col.allocate_exact_size(
-                        Vec2::new(col.available_width(), 64.0),
-                        egui::Sense::click(),
-                    );
-                    let hov =
-                        crate::anim::hover_factor(col, ("dialpad_key", *main), resp.hovered());
-                    if hov > 0.001 {
-                        col.painter().rect_filled(
-                            rect,
-                            egui::CornerRadius::same(8),
-                            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
-                        );
-                    }
-                    let center = rect.center();
-                    if *main == "<" {
-                        // Backspace: a tag outline with an X,
-                        // painted (no glyph in the icon subset).
-                        let outline = egui::Rect::from_center_size(center, Vec2::new(26.0, 18.0));
-                        let stroke = egui::Stroke::new(1.5, rgb(t.text_primary));
-                        let tip = egui::pos2(outline.left() - 6.0, center.y);
-                        col.painter()
-                            .line_segment([egui::pos2(outline.left(), outline.top()), tip], stroke);
-                        col.painter().line_segment(
-                            [tip, egui::pos2(outline.left(), outline.bottom())],
-                            stroke,
-                        );
-                        col.painter().rect_stroke(
-                            egui::Rect::from_min_max(
-                                egui::pos2(outline.left(), outline.top()),
-                                outline.max,
-                            ),
-                            egui::CornerRadius::same(3),
-                            stroke,
-                            egui::StrokeKind::Outside,
-                        );
-                        let x = 4.5;
-                        col.painter().line_segment(
-                            [
-                                egui::pos2(center.x - x + 3.0, center.y - x),
-                                egui::pos2(center.x + x + 3.0, center.y + x),
-                            ],
-                            stroke,
-                        );
-                        col.painter().line_segment(
-                            [
-                                egui::pos2(center.x - x + 3.0, center.y + x),
-                                egui::pos2(center.x + x + 3.0, center.y - x),
-                            ],
-                            stroke,
-                        );
-                    } else {
-                        col.painter().text(
-                            egui::pos2(center.x, center.y - 6.0),
-                            Align2::CENTER_CENTER,
-                            main,
-                            egui::FontId::proportional(24.0),
-                            rgb(t.text_primary),
-                        );
-                        if !sub.is_empty() {
-                            col.painter().text(
-                                egui::pos2(center.x, center.y + 14.0),
-                                Align2::CENTER_CENTER,
-                                sub,
-                                egui::FontId::proportional(11.0),
-                                rgb(t.text_secondary),
-                            );
-                        }
-                    }
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        pressed = Some(main);
-                    }
-                }
-            });
-        }
-        if let Some(key) = pressed {
+        let not_found = self
+            .panels
+            .new_chat
+            .not_found
+            .as_ref()
+            .map(|phone| crate::i18n::tf("chats.not_on_whatsapp", "phone", phone));
+        let action = crate::widgets::dialpad_body(
+            ui,
+            t,
+            "new_chat_dialpad",
+            &mut self.panels.new_chat.phone,
+            self.panels.new_chat.checking.is_some(),
+            &crate::widgets::DialpadLabels {
+                hint: &crate::i18n::t("chats.phone_number"),
+                subtitle: &crate::i18n::t("chats.enter_phone_start"),
+                checking: &crate::i18n::t("chats.checking_number"),
+                not_found: not_found.as_deref(),
+                error: self.panels.new_chat.error.as_deref(),
+            },
+        );
+        if let Some(key) = action.pressed {
             crate::live::dialpad_press(&mut self.panels.new_chat.phone, key);
         }
+        if action.enter && crate::live::dialpad_can_submit(&self.panels.new_chat.phone) {
+            *start = true;
+        }
     }
+
     /// The new-chat popup's new-contact form step, the native
     /// construction: no intro paragraph; the labeled fields
     /// in WhatsApp's order (First name, Last name, the Country
@@ -2723,7 +2568,7 @@ mod tests {
     /// first frame.
     fn menu_app(ctx: &egui::Context) -> App {
         crate::theme::install_fonts(ctx);
-        let mut app = App::new(Args::parse(), ctx);
+        let mut app = App::new(Args::from_env(), ctx);
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here and wants the plain demo shell.
