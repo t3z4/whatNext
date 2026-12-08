@@ -42,8 +42,8 @@ pub(crate) fn take_dropped_paths(ctx: &egui::Context) -> Vec<std::path::PathBuf>
     let dropped = ctx.input(|i| i.raw.dropped_files.clone());
     dropped
         .into_iter()
-        .filter_map(|file| file.path)
-        .filter(|path| !path.is_dir())
+        .map(|file| file.path().to_path_buf())
+        .filter(|path| !path.as_os_str().is_empty() && !path.is_dir())
         .collect()
 }
 
@@ -100,6 +100,23 @@ pub(crate) fn paint_drop_overlay(ui: &egui::Ui, rect: egui::Rect, t: Tokens) {
 mod tests {
     use super::*;
 
+    #[derive(Debug)]
+    struct TestFile(std::path::PathBuf);
+
+    impl egui::DroppedFile for TestFile {
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            std::fs::read(&self.0).map_err(|e| e.to_string())
+        }
+    }
+
+    fn dropped(path: std::path::PathBuf) -> egui::DroppedFileHandle {
+        std::sync::Arc::new(TestFile(path))
+    }
+
     #[test]
     fn dropped_folders_are_ignored_files_are_kept() {
         let ctx = egui::Context::default();
@@ -108,9 +125,9 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         let mut raw = egui::RawInput::default();
         raw.dropped_files = vec![
-            egui::DroppedFile { path: Some(dir.clone()), ..Default::default() },
-            egui::DroppedFile { path: Some(file.clone()), ..Default::default() },
-            egui::DroppedFile::default(),
+            dropped(dir.clone()),
+            dropped(file.clone()),
+            dropped(std::path::PathBuf::new()),
         ];
         let _ = ctx.run_ui(raw, |_| {});
         // run_ui consumed the frame input; read through a
@@ -118,8 +135,8 @@ mod tests {
         // conversation draw reads it mid-frame.
         let mut raw = egui::RawInput::default();
         raw.dropped_files = vec![
-            egui::DroppedFile { path: Some(dir), ..Default::default() },
-            egui::DroppedFile { path: Some(file.clone()), ..Default::default() },
+            dropped(dir),
+            dropped(file.clone()),
         ];
         let mut paths = Vec::new();
         let _ = ctx.run_ui(raw, |ui| {
