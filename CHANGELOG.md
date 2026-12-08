@@ -17,6 +17,8 @@ versioning.
   two duplicate forms
 - One shared dialpad body for the new-chat and call-a-number
   surfaces instead of two copies
+- New community creation is a full in-panel page like native,
+  not a centered dialog
 
 ### Removed
 
