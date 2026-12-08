@@ -42,7 +42,6 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
     SettingsState {
         settings_search: args.settings_search.clone().unwrap_or_default(),
         settings_highlight: None,
-        zoom_percent: 100,
         enter_sends: true,
         spell_check: true,
         spell_personal: Vec::new(),

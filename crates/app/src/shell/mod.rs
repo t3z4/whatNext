@@ -1,7 +1,7 @@
 //! App shell: the root frame dispatch, the navigation rail, and the
 //! collapsed-sidebar strip.
 
-use crate::state::{effective_pixels_per_point, layout_mode_for_content, App, LayoutMode, Screen};
+use crate::state::{layout_mode_for_content, App, LayoutMode, Screen};
 use crate::theme::{apply_visuals, rgb};
 use eframe::egui::{self};
 
@@ -96,16 +96,16 @@ impl eframe::App for App {
         let mode = layout_mode_for_content(ctx.content_rect().size(), density_now);
         self.shell.single_pane = mode != LayoutMode::TwoPane;
         self.shell.portrait = mode == LayoutMode::Portrait;
-        // The render scale: the user's font-size preference
-        // composed with the mode's density factor (1.0 in
+        // The render scale: the mode's density factor (1.0 in
         // every mode, so text size never depends on the mode;
         // see state.rs), applied as egui's zoom factor so it
         // composes OVER the platform's native pixels-per-point
         // instead of replacing it (setting the absolute
         // pixels-per-point discarded the display's own scaling,
         // so a fractionally scaled desktop rendered at 1.0 and
-        // everything read too small).
-        ctx.set_zoom_factor(effective_pixels_per_point(self.settings.zoom_percent, mode));
+        // everything read too small). The app has no zoom of
+        // its own; zoom belongs to the OS.
+        ctx.set_zoom_factor(mode.density_factor());
         self.poll_backend(&ctx);
         self.poll_workers(&ctx);
         // Deep links are drained by logic, which ran before

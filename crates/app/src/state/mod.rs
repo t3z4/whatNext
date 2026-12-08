@@ -72,7 +72,7 @@ pub(crate) use groups::{
     GroupPermissions, GroupsState, MemberRow, NewChatContact, NewChatStep, ReportedRow,
 };
 pub(crate) use layout::{
-    composer_left, effective_pixels_per_point, layout_mode_for_content, layout_mode_for_size,
+    composer_left, layout_mode_for_content, layout_mode_for_size,
     list_panel_width, LayoutMode, Screen, CHAT_FLOOR_WIDTH, CHAT_MIN_WIDTH, LIST_PANEL_MIN_WIDTH,
     LIST_PANEL_SHARE, LIST_PANEL_WIDTH, PORTRAIT_MIN_ASPECT, RAIL_WIDTH, SINGLE_PANE_BREAKPOINT,
 };

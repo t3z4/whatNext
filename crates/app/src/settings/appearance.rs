@@ -4,11 +4,9 @@
 //! choice is the single Theme row inside Chat settings,
 //! and this dialog is what that row opens. The font-size
 //! and motion preferences have no native settings
-//! counterpart, so their controls are gone too; the
-//! stored values still load and apply exactly as before
-//! (the render zoom and the motion system read the same
-//! fields), they simply have no settings page editing
-//! them any more. The chat doodle switch lives on the
+//! counterpart, so their controls are gone too, and the
+//! in-app render zoom itself is gone with them: zoom
+//! belongs to the OS. The chat doodle switch lives on the
 //! Chat settings page, with the theme row family.
 
 use super::*;
