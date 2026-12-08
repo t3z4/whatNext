@@ -267,8 +267,8 @@ mod tests {
     fn bulk_copy_keeps_conversation_order_and_skips_unselected() {
         let mut msgs = core::model::demo_chats()
             .into_iter()
-            .next()
-            .expect("a demo chat")
+            .find(|chat| chat.messages.len() >= 2)
+            .expect("a demo chat with messages")
             .messages;
         assert!(msgs.len() >= 2, "the demo chat carries messages");
         msgs[0].body = "first".to_owned();

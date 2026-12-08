@@ -426,6 +426,9 @@ pub(super) fn join_request_row_buttons_stay_on_screen_at_the_minimum_window() {
     app.panels.groups.join_requests =
         Some((chat_id, vec![(REQUESTER_JID.to_owned(), REQUESTER_NAME.to_owned())]));
     app.chatlist.selected_chat = chat_id;
+    // Member requests drill to their own dock page; open
+    // it the way the info body's row does.
+    app.panels.profile_group_page = Some("requests");
     let fill = crate::theme::rgb(app.tokens().bg_panel);
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
     let mut out = None;
