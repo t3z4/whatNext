@@ -17,14 +17,14 @@
 
 ![Chats](docs/assets/showcase-home.png)
 
-## What's new in 0.5.0
+## What's new in 0.6.0
 
-0.5.0 is the big parity update. Design tokens are centralized across
-the app, and the calls, notices, and call window surfaces ship in
-their native sliced form. The interface is sliced surface by surface
-against native WhatsApp, with every deviation tracked in the audit and
-fixed in the open. Every screenshot on this page comes from the actual
-0.5.0 build, on the demo dataset.
+0.6.0 continues the parity wave: settings, bubbles, mentions, status,
+and the calls panel ship in their native sliced form, with dead code
+and orphan locale keys cleaned up. The interface is sliced surface by
+surface against native WhatsApp, with every deviation tracked in the
+audit and fixed in the open. Every screenshot on this page comes from
+an actual build, on the demo dataset.
 
 ## Screenshots
 
@@ -70,12 +70,12 @@ sudo dnf install ./whatNext-linux-x86_64.rpm
 ### Linux (Debian and Ubuntu)
 
 Download the `.deb` for the release, for example
-`whatnext_0.5.0_amd64.deb`, from
+`whatnext_0.6.0_amd64.deb`, from
 [Releases](https://github.com/t3z4/whatNext/releases) and
 install it yourself:
 
 ```sh
-sudo apt install ./whatnext_0.5.0_amd64.deb
+sudo apt install ./whatnext_0.6.0_amd64.deb
 ```
 
 ### Windows

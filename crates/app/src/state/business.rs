@@ -39,12 +39,13 @@ pub(crate) struct OwnBusinessCategoryForm {
 /// One field of the own business profile, for the
 /// per-field edit rhythm: the summary shows every field
 /// read-only with its own pencil, and committing one field
-/// sends only that field's delta. The business name is not
-/// a field here: the contract profile carries no business
-/// name (the display name is the account name, edited in
-/// the personal profile form above).
+/// sends only that field's delta. The business name is the
+/// account name, edited here through the push-name path
+/// (`UpdateOwnProfile`); it never rides the business
+/// profile delta, which carries no name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OwnBusinessField {
+    Name,
     Description,
     Email,
     Address,
@@ -55,14 +56,18 @@ pub(crate) enum OwnBusinessField {
 
 /// The own business profile editor's draft: every field
 /// the `UpdateOwnBusinessProfile` delta can carry, seeded
-/// from the fetched own profile. The contract profile has
-/// no business name field (the business's display name is
-/// the account name, edited in the profile form above);
-/// what it carries is description, email, address,
-/// websites, categories and opening hours, and those are
-/// exactly the fields here.
+/// from the fetched own profile, plus the business name,
+/// seeded from the account name and saved through the
+/// push-name path instead of the business delta. The
+/// contract profile has no business name field; the
+/// business's display name is the account name, and this
+/// draft carries it so the section can edit it first, the
+/// way the native business info panel lists the name
+/// first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OwnBusinessForm {
+    /// The business name (the account name).
+    pub(crate) name: String,
     pub(crate) description: String,
     pub(crate) email: String,
     pub(crate) address: String,
@@ -93,9 +98,11 @@ fn hhmm_to_minutes(text: &str) -> Option<u32> {
 }
 
 impl OwnBusinessForm {
-    /// Seeds the draft from one fetched own profile.
-    pub(crate) fn seed(profile: &backend::LiveBusinessProfile) -> Self {
+    /// Seeds the draft from one fetched own profile and
+    /// the account name (the business name).
+    pub(crate) fn seed(profile: &backend::LiveBusinessProfile, account_name: &str) -> Self {
         Self {
+            name: account_name.to_owned(),
             description: profile.description.clone(),
             email: profile.email.clone().unwrap_or_default(),
             address: profile.address.clone().unwrap_or_default(),
@@ -155,11 +162,11 @@ impl OwnBusinessForm {
         let mut update = backend::LiveBusinessProfileUpdate::default();
         for field in [
             OwnBusinessField::Description,
-            OwnBusinessField::Email,
             OwnBusinessField::Address,
-            OwnBusinessField::Websites,
-            OwnBusinessField::Categories,
             OwnBusinessField::Hours,
+            OwnBusinessField::Categories,
+            OwnBusinessField::Websites,
+            OwnBusinessField::Email,
         ] {
             self.fill_field_update(field, profile, &mut update)?;
         }
@@ -175,6 +182,8 @@ impl OwnBusinessForm {
     /// exactly that field's change, and the rest of the
     /// profile stays untouched. Same `Ok(None)` / `Err(())`
     /// contract as [`build_update`](Self::build_update).
+    /// The name carries no business delta (it travels on
+    /// `UpdateOwnProfile`): `Ok(None)` for it always.
     pub(crate) fn build_field_update(
         &self,
         field: OwnBusinessField,
@@ -189,6 +198,25 @@ impl OwnBusinessForm {
         }
     }
 
+    /// The business name's delta against the account
+    /// name, for the push-name save: `Ok(None)` when the
+    /// draft names the account as it already is,
+    /// `Ok(Some(name))` with the trimmed new name when it
+    /// changed, `Err(())` when the draft is empty or all
+    /// whitespace (WhatsApp requires a name; the caller
+    /// words that for the user).
+    pub(crate) fn name_delta(&self, current_name: &str) -> Result<Option<String>, ()> {
+        let new = self.name.trim();
+        if new.is_empty() {
+            return Err(());
+        }
+        if new == current_name.trim() {
+            Ok(None)
+        } else {
+            Ok(Some(new.to_owned()))
+        }
+    }
+
     /// Fills `update` with one field's delta against the
     /// fetched profile, leaving the other fields alone.
     /// Returns `Err(())` when the hours field carries a
@@ -200,6 +228,10 @@ impl OwnBusinessForm {
         update: &mut backend::LiveBusinessProfileUpdate,
     ) -> Result<(), ()> {
         match field {
+            OwnBusinessField::Name => {
+                // The name travels on UpdateOwnProfile, never
+                // the business delta: nothing to fill here.
+            }
             OwnBusinessField::Description => {
                 update.description =
                     text_delta(&self.description, Some(profile.description.as_str()));
@@ -411,6 +443,12 @@ pub(crate) struct BusinessState {
     pub(crate) own_editor: Option<OwnBusinessForm>,
     /// An own business profile save is in flight.
     pub(crate) own_saving: bool,
+    /// Whether the in-flight own business save is a
+    /// business-name save (on `UpdateOwnProfile`, not the
+    /// business delta): its landing is the account
+    /// read-back, not the business saved event, so the
+    /// landing has to know which save to close.
+    pub(crate) own_name_saving: bool,
     /// The own business profile save's failure, in user
     /// words, shown inside the editor.
     pub(crate) own_save_failed: Option<String>,
@@ -468,6 +506,7 @@ impl BusinessState {
             own_profile_fetching: false,
             own_editor: None,
             own_saving: false,
+            own_name_saving: false,
             own_save_failed: None,
             business_categories: None,
             business_categories_fetching: false,

@@ -443,9 +443,14 @@ impl App {
                 channel_poll_options: vec![String::new(), String::new()],
                 channel_poll_multiple: false,
                 community_create_open: args.create_community,
-                community_create_name: String::new(), community_create_description: String::new(),
-                community_create_error: None, community_create_picture: None,
-                pending_community_create: None, community_archive_open: None, community_add_group_open: None, community_link_picker_open: false,
+                community_create_name: String::new(),
+                community_create_description: String::new(),
+                community_create_error: None,
+                community_create_picture: None,
+                pending_community_create: None,
+                community_archive_open: None,
+                community_add_group_open: None,
+                community_link_picker_open: false,
                 community_subgroup_name: String::new(),
                 starred_memo: std::cell::RefCell::new(None),
             },
@@ -749,6 +754,14 @@ impl App {
                 });
             }
             app.open_status_viewer(Some("628111@s.whatsapp.net".to_owned()), false, 0);
+        }
+        if args.status_composer && !app.session.live_mode {
+            // QA hook: open the status composer on a seeded
+            // text draft, so screenshots can reach the
+            // composer without clicking through the panel.
+            // Demo mode only: the draft is a rig fixture.
+            app.panels.updates.composer_open = true;
+            app.panels.updates.draft = "A quiet Sunday morning".to_owned();
         }
         if let Some(id) = args.select_chat {
             // The demo announcement chat can be selected directly (screenshots,

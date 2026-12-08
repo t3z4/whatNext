@@ -960,7 +960,7 @@ impl App {
                         }
                         MenuChoice::PinDuration { .. } => pin_sheet(ui, t, &mut pin_pick),
                         MenuChoice::MuteDuration { .. } => mute_sheet(ui, t, &mut mute_pick),
-MenuChoice::ListPick { .. } => {
+                        MenuChoice::ListPick { .. } => {
                             // The selection sheet of a list
                             // message: its title, then each
                             // section's rows under the
@@ -1368,9 +1368,7 @@ MenuChoice::ListPick { .. } => {
                             "message_info_scroll",
                             egui::ScrollArea::vertical().max_height(300.0),
                             |ui| {
-                                let mut any_section = false;
-                                let any_section =
-                                    message_info_receipt_sections(ui, t, &sections);
+                                let any_section = message_info_receipt_sections(ui, t, &sections);
                                 if !any_section {
                                     message_info_delivery_fallback(ui, t, &msg);
                                 }

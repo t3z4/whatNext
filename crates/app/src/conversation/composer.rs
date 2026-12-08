@@ -6,7 +6,8 @@
 
 use super::*;
 use super::composer_mentions::{
-    draft_prefix_at_caret, qr_caret_id, qr_dismissed_id, qr_pending_cursor_id, qr_selected_id,
+    draft_prefix_at_caret, qr_caret_id, qr_dismissed_id, qr_pending_cursor_id, qr_selected_id, clear_composer_draft, draw_mention_chooser, mention_gate_open,
+    send_live_text_from_composer,
 };
 
 impl App {
@@ -239,7 +240,7 @@ impl App {
         // The mention chooser's keyboard gate, the same
         // discipline for an `@` fragment in a group chat (see
         // `mention_gate_open` in composer_mentions).
-        let mention_gate_open = self.mention_gate_open(&ctx);
+        let mention_gate_open = mention_gate_open(self, &ctx);
         // A chooser pick last frame left a caret placement
         // behind: apply it to the field's stored state before
         // the field draws, so the caret lands after the
@@ -735,7 +736,7 @@ impl App {
                                                     {
                                                         self.conversation.composer.editing_id =
                                                             None;
-                                                        self.clear_composer_draft();
+                                                        clear_composer_draft(self);
                                                         let _ = self.persist_settings();
                                                     }
                                                 },
@@ -1317,7 +1318,7 @@ impl App {
                                     // deleted since the reply was
                                     // armed.
                                     let wire_excerpt = quoted.as_ref().map(|q| q.excerpt.clone());
-                                    self.send_live_text_from_composer(&body, quoted);
+                                    send_live_text_from_composer(self, &body, quoted);
                                     // Attach the quote
                                     // context to the local
                                     // echo; the backend's
@@ -1404,7 +1405,7 @@ impl App {
                                 *engaged = true;
                             }
                             if !comment_send_blocked {
-                                self.clear_composer_draft();
+                                clear_composer_draft(self);
                                 // The sent draft leaves the
                                 // persisted set with the send, or a
                                 // restart would resurrect it.
@@ -1645,7 +1646,7 @@ impl App {
         // chat, drawn after the quick-reply popup; a caret can
         // sit inside only one of the two fragments at a time,
         // so the popups never stack.
-        self.draw_mention_chooser(ui, full_rect, t, fmargin);
+        draw_mention_chooser(self, ui, full_rect, t, fmargin);
     }
 }
 

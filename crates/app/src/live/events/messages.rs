@@ -7,6 +7,38 @@ mod download;
 mod landing;
 mod reaction_write;
 
+/// Applies a send failure: the failure binds to the named chat's echo for the named
+/// protocol ID alone (see `fail_chat_sending_echo`); sends in flight to other chats are
+/// untouched. A failed TEXT echo also gives its body back to that chat's composer draft,
+/// the one place the text still exists once the composer has cleared it, but only into
+/// an empty draft. A failed COMMENT echo is the exception: no plain draft comes back (its
+/// target is not restored with it); its Resend is the comment retry. The notice wording is
+/// the app's own, built from the structured kind (see `send_failure_message`); the backend
+/// sent no text with this event. The send failure is the notice system's canonical
+/// retryable failure: when the failed echo sits in the chat the user is looking at, the
+/// banner offers Retry, which resends that echo (its protocol id is still bound, so the
+/// resend is the same send). In any other chat the resend gesture stays on the message
+/// itself, and the banner carries no action.
+fn apply_message_send_failed(
+    app: &mut App,
+    chat_jid: &str,
+    message_id: &str,
+    failure: backend::SendFailure,
+) {
+    let mut failed_id = None;
+    if let Some(failed) = app.fail_chat_sending_echo(chat_jid, message_id) {
+        if matches!(failed.kind, MessageKind::Text) && failed.comment_parent.is_none() {
+            app.restore_failed_text_draft(jid_id(chat_jid), &failed.body);
+        }
+        failed_id = Some(failed.id);
+    }
+    let mut notice = Notice::error(send_failure_message(failure));
+    if let Some(id) = failed_id.filter(|_| app.chatlist.selected_chat == jid_id(chat_jid)) {
+        notice = notice.with_action(crate::state::NoticeAction::ResendFailedMessage(id));
+    }
+    app.shell.notice = Some(notice);
+}
+
 /// Applies one event of this family to the app. Returns the
 /// event back when it belongs to another family; the sets are
 /// disjoint and together cover every `BackendEvent` variant
@@ -32,34 +64,7 @@ pub(super) fn try_apply(
             );
         }
         BackendEvent::MessageSendFailed { chat_jid, message_id, failure } => {
-            // The failure binds to the named chat's echo for the named protocol ID alone (see
-            // `fail_chat_sending_echo`); sends in flight to other chats are untouched. A failed
-            // TEXT echo also gives its body back to that chat's composer draft, the one place
-            // the text still exists once the composer has cleared it, but only into an empty
-            // draft. A failed COMMENT echo is the exception: no plain draft comes back (its
-            // target is not restored with it); its Resend is the comment retry. The notice
-            // wording is the app's own, built from the structured kind (see
-            // `send_failure_message`); the backend sent no text with this event.
-            let mut failed_id = None;
-            if let Some(failed) = app.fail_chat_sending_echo(&chat_jid, &message_id) {
-                if matches!(failed.kind, MessageKind::Text) && failed.comment_parent.is_none() {
-                    app.restore_failed_text_draft(jid_id(&chat_jid), &failed.body);
-                }
-                failed_id = Some(failed.id);
-            }
-            // The send failure is the notice system's canonical
-            // retryable failure: when the failed echo sits in the
-            // chat the user is looking at, the banner offers
-            // Retry, which resends that echo (its protocol id is
-            // still bound, so the resend is the same send). In
-            // any other chat the resend gesture stays on the
-            // message itself, and the banner carries no action.
-            let mut notice = Notice::error(send_failure_message(failure));
-            if let Some(id) = failed_id.filter(|_| app.chatlist.selected_chat == jid_id(&chat_jid))
-            {
-                notice = notice.with_action(crate::state::NoticeAction::ResendFailedMessage(id));
-            }
-            app.shell.notice = Some(notice);
+            apply_message_send_failed(app, &chat_jid, &message_id, failure);
         }
         BackendEvent::Receipt { chat_jid, message_ids, kind, at, actor }
             if chat_jid == STATUS_BROADCAST_JID =>
@@ -127,7 +132,11 @@ pub(super) fn try_apply(
                     app.session.receipt_log_order.push_back(mid);
                 }
                 let log = app.session.receipt_log.entry(mid).or_default();
-                log.push(crate::state::ReceiptEntry { kind, at: fmt_time(at), actor: actor.clone() });
+                log.push(crate::state::ReceiptEntry {
+                    kind,
+                    at: fmt_time(at),
+                    actor: actor.clone(),
+                });
                 // The receipt log only feeds the message-info popover; keep it bounded.
                 if log.len() > 32 {
                     log.drain(..log.len() - 32);
