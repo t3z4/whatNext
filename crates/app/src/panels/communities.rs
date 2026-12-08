@@ -425,10 +425,12 @@ fn managed_group_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
-    egui::Popup::menu(&kebab)
-        .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-        .width(208.0)
-        .show(|ui| {
+    crate::widgets::stock_menu_popup(
+        &kebab,
+        t,
+        Some(208.0),
+        crate::widgets::StockMenuFrame::Menu,
+        |ui| {
             if crate::widgets::menu_item_danger(
                 ui,
                 t,
@@ -440,11 +442,7 @@ fn managed_group_row(
                 action = ManagedGroupAction::Unlink;
                 ui.close();
             }
-        });
-    crate::anim::stock_popup_enter(
-        ui.ctx(),
-        egui::Popup::default_response_id(&kebab),
-        kebab.rect.center(),
+        },
     );
     action
 }
@@ -484,10 +482,12 @@ fn draw_community_admin_sections(
                 false,
             );
             if let Some(kebab) = kebab {
-                egui::Popup::menu(&kebab)
-                    .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-                    .width(208.0)
-                    .show(|ui| {
+                crate::widgets::stock_menu_popup(
+                    &kebab,
+                    t,
+                    Some(208.0),
+                    crate::widgets::StockMenuFrame::Menu,
+                    |ui| {
                         let (label_key, op) = if row.admin {
                             ("profile.remove_admin", backend::ParticipantOp::Demote)
                         } else {
@@ -517,11 +517,7 @@ fn draw_community_admin_sections(
                             intents.remove_member = Some((row.address.clone(), row.label.clone()));
                             ui.close();
                         }
-                    });
-                crate::anim::stock_popup_enter(
-                    ui.ctx(),
-                    egui::Popup::default_response_id(&kebab),
-                    kebab.rect.center(),
+                    },
                 );
             }
             ui.add_space(SP_1);

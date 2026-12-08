@@ -105,10 +105,12 @@ fn draw_label_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
-    egui::Popup::menu(&kebab)
-        .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-        .width(208.0)
-        .show(|ui| {
+    crate::widgets::stock_menu_popup(
+        &kebab,
+        t,
+        Some(208.0),
+        crate::widgets::StockMenuFrame::Menu,
+        |ui| {
             if crate::widgets::menu_item_icon(
                 ui,
                 t,
@@ -132,11 +134,7 @@ fn draw_label_row(
                 action = Some(LabelRowAction::Delete);
                 ui.close();
             }
-        });
-    crate::anim::stock_popup_enter(
-        ui.ctx(),
-        egui::Popup::default_response_id(&kebab),
-        kebab.rect.center(),
+        },
     );
     let body_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
     if ui

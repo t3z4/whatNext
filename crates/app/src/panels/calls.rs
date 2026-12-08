@@ -574,10 +574,12 @@ impl App {
                     t,
                     &crate::i18n::t("conversation.more_options"),
                 );
-                egui::Popup::menu(&kebab)
-                    .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-                    .width(220.0)
-                    .show(|ui| {
+                crate::widgets::stock_menu_popup(
+                    &kebab,
+                    t,
+                    Some(220.0),
+                    crate::widgets::StockMenuFrame::Menu,
+                    |ui| {
                         // The link rows show in demo mode too:
                         // choosing one there is refused with
                         // the live-mode notice, the same rule
@@ -606,11 +608,7 @@ impl App {
                             kebab_join_link = true;
                             ui.close();
                         }
-                    });
-                crate::anim::stock_popup_enter(
-                    ui.ctx(),
-                    egui::Popup::default_response_id(&kebab),
-                    kebab.rect.center(),
+                    },
                 );
             });
         });

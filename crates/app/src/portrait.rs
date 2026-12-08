@@ -249,10 +249,12 @@ impl App {
                     t,
                     &crate::i18n::t("conversation.more_options"),
                 );
-                egui::Popup::menu(&kebab)
-                    .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-                    .width(220.0)
-                    .show(|ui| {
+                crate::widgets::stock_menu_popup(
+                    &kebab,
+                    t,
+                    Some(220.0),
+                    crate::widgets::StockMenuFrame::Menu,
+                    |ui| {
                         if crate::widgets::menu_item_icon(
                             ui,
                             t,
@@ -265,11 +267,7 @@ impl App {
                             privacy = true;
                             ui.close();
                         }
-                    });
-                crate::anim::stock_popup_enter(
-                    ui.ctx(),
-                    egui::Popup::default_response_id(&kebab),
-                    kebab.rect.center(),
+                    },
                 );
                 ui.add_space(crate::theme::SP_1);
                 if crate::widgets::icon_button(
@@ -516,7 +514,7 @@ impl App {
                 let resp = resp
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .on_hover_text(crate::i18n::t("updates.composer_title"));
-                crate::updates::status_create_menu(ui, t, &resp, &mut media, &mut composer);
+                crate::updates::status_create_menu(t, &resp, &mut media, &mut composer);
             });
         self.open_status_create(media, composer);
     }

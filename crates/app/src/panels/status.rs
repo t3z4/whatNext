@@ -127,16 +127,17 @@ enum FeedRowAction {
 /// flags and the caller applies them with
 /// `App::open_status_create`.
 pub(crate) fn status_create_menu(
-    ui: &mut egui::Ui,
     t: core::theme::Tokens,
     anchor: &egui::Response,
     media: &mut bool,
     composer: &mut bool,
 ) {
-    egui::Popup::menu(anchor)
-        .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-        .width(220.0)
-        .show(|ui| {
+    crate::widgets::stock_menu_popup(
+        anchor,
+        t,
+        Some(220.0),
+        crate::widgets::StockMenuFrame::Menu,
+        |ui| {
             if crate::widgets::menu_item_icon(
                 ui,
                 t,
@@ -161,11 +162,7 @@ pub(crate) fn status_create_menu(
                 *composer = true;
                 ui.close();
             }
-        });
-    crate::anim::stock_popup_enter(
-        ui.ctx(),
-        egui::Popup::default_response_id(anchor),
-        anchor.rect.center(),
+        },
     );
 }
 
@@ -559,17 +556,19 @@ impl App {
                     "status_header_plus",
                     &crate::i18n::t("updates.composer_title"),
                 );
-                status_create_menu(ui, t, &plus, &mut header_media, &mut header_composer);
+                status_create_menu(t, &plus, &mut header_media, &mut header_composer);
                 ui.add_space(SP_1);
                 let kebab = crate::widgets::panel_kebab(
                     ui,
                     t,
                     &crate::i18n::t("conversation.more_options"),
                 );
-                egui::Popup::menu(&kebab)
-                    .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-                    .width(220.0)
-                    .show(|ui| {
+                crate::widgets::stock_menu_popup(
+                    &kebab,
+                    t,
+                    Some(220.0),
+                    crate::widgets::StockMenuFrame::Menu,
+                    |ui| {
                         if crate::widgets::menu_item_icon(
                             ui,
                             t,
@@ -582,11 +581,7 @@ impl App {
                             header_privacy = true;
                             ui.close();
                         }
-                    });
-                crate::anim::stock_popup_enter(
-                    ui.ctx(),
-                    egui::Popup::default_response_id(&kebab),
-                    kebab.rect.center(),
+                    },
                 );
             });
         });
@@ -1114,7 +1109,7 @@ impl App {
             rgb(t.text_primary),
         );
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-        status_create_menu(ui, t, &resp, media, composer);
+        status_create_menu(t, &resp, media, composer);
     }
 
     /// Paints one status card's cover into `rect` and
@@ -3410,10 +3405,12 @@ impl App {
                             core::theme::Rgb(26, 26, 26),
                             core::theme::Rgb(45, 45, 45),
                         );
-                        egui::Popup::menu(&kebab)
-                            .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-                            .width(220.0)
-                            .show(|ui| {
+                        crate::widgets::stock_menu_popup(
+                            &kebab,
+                            t,
+                            Some(220.0),
+                            crate::widgets::StockMenuFrame::Menu,
+                            |ui| {
                                 ui.ctx().data_mut(|d| {
                                     d.insert_temp(
                                         egui::Id::unique("status_viewer_menu_open"),
@@ -3452,11 +3449,7 @@ impl App {
                                         ui.close();
                                     }
                                 }
-                            });
-                        crate::anim::stock_popup_enter(
-                            ui.ctx(),
-                            egui::Popup::default_response_id(&kebab),
-                            kebab.rect.center(),
+                            },
                         );
                         if crate::widgets::icon_button_on(
                             ui,

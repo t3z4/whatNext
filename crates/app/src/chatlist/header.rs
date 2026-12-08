@@ -54,10 +54,12 @@ impl App {
                     &crate::i18n::t("conversation.more_options"),
                     None,
                 );
-                egui::Popup::menu(&kebab)
-                    .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-                    .width(220.0)
-                    .show(|ui| {
+                crate::widgets::stock_menu_popup(
+                    &kebab,
+                    t,
+                    Some(220.0),
+                    crate::widgets::StockMenuFrame::Menu,
+                    |ui| {
                         if crate::widgets::menu_item_icon(
                             ui,
                             t,
@@ -94,11 +96,7 @@ impl App {
                             go = Some(crate::state::Screen::Settings);
                             ui.close();
                         }
-                    });
-                crate::anim::stock_popup_enter(
-                    ui.ctx(),
-                    egui::Popup::default_response_id(&kebab),
-                    kebab.rect.center(),
+                    },
                 );
             });
         });

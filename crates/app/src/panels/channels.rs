@@ -27,6 +27,7 @@
 use crate::state::{App, Notice, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_4, SP_6};
 use crate::tokens;
+use crate::widgets::{stock_menu_popup, StockMenuFrame};
 use backend::BackendCommand;
 use core::model::{Chat, ChatKind};
 use core::theme::Tokens;
@@ -47,43 +48,48 @@ pub(crate) fn followers_text(count: u64) -> String {
 /// the picker's own emoji table in a scrollable grid,
 /// grouped as the picker groups it. Returns the picked
 /// emoji; the popup closes on the pick.
-fn channel_emoji_pick(t: Tokens, anchor: &egui::Response, ctx: &egui::Context) -> Option<String> {
+fn channel_emoji_pick(t: Tokens, anchor: &egui::Response) -> Option<String> {
     let mut picked: Option<String> = None;
-    egui::Popup::menu(anchor).frame(crate::theme::popup_frame(t)).width(272.0).show(|ui| {
-        egui::ScrollArea::vertical().max_height(264.0).auto_shrink([false, false]).show(ui, |ui| {
-            for group in crate::rich_ui::emoji::GROUPS {
-                ui.label(
-                    RichText::new(crate::i18n::t(group.label_key))
-                        .size(tokens::TEXT_MICRO)
-                        .strong()
-                        .color(rgb(t.text_secondary)),
-                );
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::splat(2.0);
-                    for (emoji, _) in group.emoji {
-                        let cell = ui.add(
-                            egui::Button::new(
-                                egui::RichText::new(*emoji).size(tokens::channels::EMOJI_SIZE),
-                            )
-                            .frame(false)
-                            .min_size(Vec2::splat(33.0)),
+    crate::widgets::stock_menu_popup(
+        anchor,
+        t,
+        Some(272.0),
+        crate::widgets::StockMenuFrame::Padded,
+        |ui| {
+            egui::ScrollArea::vertical().max_height(264.0).auto_shrink([false, false]).show(
+                ui,
+                |ui| {
+                    for group in crate::rich_ui::emoji::GROUPS {
+                        ui.label(
+                            RichText::new(crate::i18n::t(group.label_key))
+                                .size(tokens::TEXT_MICRO)
+                                .strong()
+                                .color(rgb(t.text_secondary)),
                         );
-                        if cell.clicked() {
-                            picked = Some((*emoji).to_owned());
-                        }
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::splat(2.0);
+                            for (emoji, _) in group.emoji {
+                                let cell = ui.add(
+                                    egui::Button::new(
+                                        egui::RichText::new(*emoji)
+                                            .size(tokens::channels::EMOJI_SIZE),
+                                    )
+                                    .frame(false)
+                                    .min_size(Vec2::splat(33.0)),
+                                );
+                                if cell.clicked() {
+                                    picked = Some((*emoji).to_owned());
+                                }
+                            }
+                        });
+                        ui.add_space(SP_2);
                     }
-                });
-                ui.add_space(SP_2);
+                },
+            );
+            if picked.is_some() {
+                ui.close();
             }
-        });
-        if picked.is_some() {
-            ui.close();
-        }
-    });
-    crate::anim::stock_popup_enter(
-        ctx,
-        egui::Popup::default_response_id(anchor),
-        anchor.rect.center(),
+        },
     );
     picked
 }
@@ -949,39 +955,37 @@ impl App {
                             None,
                         );
                         let mut picked: Option<crate::state::ChannelFindFilter> = None;
-                        egui::Popup::menu(&filter_resp).frame(crate::theme::popup_frame(t)).show(
-                            |ui| {
-                                ui.set_min_width(180.0);
-                                for filter in crate::state::ChannelFindFilter::ALL {
-                                    let active = filter == self.panels.channel_find_filter;
-                                    let icon =
-                                        if active { Some(crate::icons::Icon::Check) } else { None };
-                                    // A filter the channel
-                                    // metadata cannot honour
-                                    // (see ChannelFindFilter::
-                                    // supported) renders
-                                    // disabled: present in the
-                                    // native menu's shape, but
-                                    // not a selection that
-                                    // changes nothing.
-                                    let resp = ui
-                                        .add_enabled_ui(filter.supported(), |ui| {
-                                            crate::widgets::menu_item_icon(
-                                                ui,
-                                                t,
-                                                icon,
-                                                &crate::i18n::t(filter.label_key()),
-                                                None,
-                                            )
-                                        })
-                                        .inner;
-                                    if resp.clicked() {
-                                        picked = Some(filter);
-                                        ui.close();
-                                    }
+                        stock_menu_popup(&filter_resp, t, None, StockMenuFrame::Padded, |ui| {
+                            ui.set_min_width(180.0);
+                            for filter in crate::state::ChannelFindFilter::ALL {
+                                let active = filter == self.panels.channel_find_filter;
+                                let icon =
+                                    if active { Some(crate::icons::Icon::Check) } else { None };
+                                // A filter the channel
+                                // metadata cannot honour
+                                // (see ChannelFindFilter::
+                                // supported) renders
+                                // disabled: present in the
+                                // native menu's shape, but
+                                // not a selection that
+                                // changes nothing.
+                                let resp = ui
+                                    .add_enabled_ui(filter.supported(), |ui| {
+                                        crate::widgets::menu_item_icon(
+                                            ui,
+                                            t,
+                                            icon,
+                                            &crate::i18n::t(filter.label_key()),
+                                            None,
+                                        )
+                                    })
+                                    .inner;
+                                if resp.clicked() {
+                                    picked = Some(filter);
+                                    ui.close();
                                 }
-                            },
-                        );
+                            }
+                        });
                         if let Some(filter) = picked {
                             self.panels.channel_find_filter = filter;
                         }
@@ -1398,7 +1402,7 @@ impl App {
                 &crate::i18n::t("emoji.tab"),
                 None,
             );
-            picked = channel_emoji_pick(t, &smile, ui.ctx());
+            picked = channel_emoji_pick(t, &smile);
             resp.has_focus()
         });
         let rect = row.response.rect;
@@ -1442,7 +1446,7 @@ impl App {
                             &crate::i18n::t("emoji.tab"),
                             None,
                         );
-                        picked = channel_emoji_pick(t, &smile, ui.ctx());
+                        picked = channel_emoji_pick(t, &smile);
                     });
                 });
                 ui.add_space(SP_1);
