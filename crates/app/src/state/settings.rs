@@ -17,6 +17,7 @@ pub(crate) struct SettingsState {
     /// settings.json. The shell applies it as the render
     /// zoom, the only scale on the designed size (see
     /// [`effective_pixels_per_point`]).
+    #[allow(dead_code)]
     pub(crate) zoom_percent: u32,
     pub(crate) enter_sends: bool,
     /// Composer spell checking: underline

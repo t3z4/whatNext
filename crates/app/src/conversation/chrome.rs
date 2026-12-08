@@ -96,68 +96,6 @@ pub(crate) fn paint_drop_overlay(ui: &egui::Ui, rect: egui::Rect, t: Tokens) {
     );
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[derive(Debug)]
-    struct TestFile(std::path::PathBuf);
-
-    impl egui::DroppedFile for TestFile {
-        fn path(&self) -> &std::path::Path {
-            &self.0
-        }
-
-        fn bytes(&self) -> Result<Vec<u8>, String> {
-            std::fs::read(&self.0).map_err(|e| e.to_string())
-        }
-    }
-
-    fn dropped(path: std::path::PathBuf) -> egui::DroppedFileHandle {
-        std::sync::Arc::new(TestFile(path))
-    }
-
-    #[test]
-    fn dropped_folders_are_ignored_files_are_kept() {
-        let ctx = egui::Context::default();
-        let dir = std::env::temp_dir();
-        let file = dir.join("whatnext-drop-test.txt");
-        std::fs::write(&file, b"x").unwrap();
-        let mut raw = egui::RawInput::default();
-        raw.dropped_files =
-            vec![dropped(dir.clone()), dropped(file.clone()), dropped(std::path::PathBuf::new())];
-        let _ = ctx.run_ui(raw, |_| {});
-        // run_ui consumed the frame input; read through a
-        // second frame carrying the same drop, the way the
-        // conversation draw reads it mid-frame.
-        let mut raw = egui::RawInput::default();
-        raw.dropped_files = vec![dropped(dir), dropped(file.clone())];
-        let mut paths = Vec::new();
-        let _ = ctx.run_ui(raw, |ui| {
-            paths = take_dropped_paths(ui.ctx());
-        });
-        assert_eq!(paths, [file.clone()]);
-        let _ = std::fs::remove_file(file);
-    }
-
-    #[test]
-    fn hovering_files_trigger_the_overlay() {
-        let ctx = egui::Context::default();
-        let mut raw = egui::RawInput::default();
-        raw.hovered_files = vec![egui::HoveredFile::default()];
-        let mut hovering = false;
-        let _ = ctx.run_ui(raw, |ui| {
-            hovering = files_hovering(ui.ctx());
-        });
-        assert!(hovering);
-        let mut hovering = true;
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
-            hovering = files_hovering(ui.ctx());
-        });
-        assert!(!hovering, "no hover, no overlay");
-    }
-}
-
 /// A blocked direct chat's strip under the header, with the
 /// way back right there. The conversation stays readable
 /// and the history stays put (WhatsApp keeps blocked chats
@@ -200,5 +138,76 @@ pub(crate) fn draw_blocked_strip(
         if unblock {
             app.toggle_block_contact(chat.id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug)]
+    struct TestFile(std::path::PathBuf);
+
+    impl egui::DroppedFile for TestFile {
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            std::fs::read(&self.0).map_err(|e| e.to_string())
+        }
+    }
+
+    fn dropped(path: std::path::PathBuf) -> egui::DroppedFileHandle {
+        std::sync::Arc::new(TestFile(path))
+    }
+
+    #[test]
+    fn dropped_folders_are_ignored_files_are_kept() {
+        let ctx = egui::Context::default();
+        let dir = std::env::temp_dir();
+        let file = dir.join("whatnext-drop-test.txt");
+        std::fs::write(&file, b"x").unwrap();
+        let raw = egui::RawInput {
+            dropped_files: vec![
+                dropped(dir.clone()),
+                dropped(file.clone()),
+                dropped(std::path::PathBuf::new()),
+            ],
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(raw, |_| {});
+        // run_ui consumed the frame input; read through a
+        // second frame carrying the same drop, the way the
+        // conversation draw reads it mid-frame.
+        let raw = egui::RawInput {
+            dropped_files: vec![dropped(dir), dropped(file.clone())],
+            ..Default::default()
+        };
+        let mut paths = Vec::new();
+        let _ = ctx.run_ui(raw, |ui| {
+            paths = take_dropped_paths(ui.ctx());
+        });
+        assert_eq!(paths.as_slice(), std::slice::from_ref(&file));
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn hovering_files_trigger_the_overlay() {
+        let ctx = egui::Context::default();
+        let raw = egui::RawInput {
+            hovered_files: vec![egui::HoveredFile::default()],
+            ..Default::default()
+        };
+        let mut hovering = false;
+        let _ = ctx.run_ui(raw, |ui| {
+            hovering = files_hovering(ui.ctx());
+        });
+        assert!(hovering);
+        let mut hovering = true;
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            hovering = files_hovering(ui.ctx());
+        });
+        assert!(!hovering, "no hover, no overlay");
     }
 }

@@ -806,11 +806,7 @@ impl App {
                 egui::Pos2::new(frame_rect.left(), frame_rect.bottom() - bar_h),
                 egui::Vec2::new(frame_rect.width(), bar_h),
             );
-            painter.rect_filled(
-                control,
-                egui::CornerRadius::ZERO,
-                tokens::viewer::CONTROL_BAR,
-            );
+            painter.rect_filled(control, egui::CornerRadius::ZERO, tokens::viewer::CONTROL_BAR);
             let disc_center = egui::Pos2::new(control.left() + 24.0, control.center().y);
             let disc = egui::Rect::from_center_size(disc_center, egui::Vec2::splat(36.0));
             let resp = ui.interact(disc, egui::Id::unique("video_toggle"), egui::Sense::click());

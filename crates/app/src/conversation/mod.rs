@@ -78,7 +78,7 @@ pub(crate) fn chat_search_fold(conversation: &[core::model::Message]) -> u64 {
 
 use crate::bubble::{message_bubble, BubbleAction, MediaCtx};
 use crate::state::App;
-use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_HALF};
+use crate::theme::{rgb, SP_1, SP_2, SP_HALF};
 use core::model::{Delivery, Message};
 use core::theme::Tokens;
 use eframe::egui::{
