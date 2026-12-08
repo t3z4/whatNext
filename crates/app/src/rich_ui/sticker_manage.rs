@@ -72,7 +72,7 @@ pub(crate) fn sticker_manage_section(
                 && !app.conversation.picker.sticker_new_pack.trim().is_empty()
             {
                 let name = app.conversation.picker.sticker_new_pack.clone();
-                match stickers::create_pack(&root, &name) {
+                match stickers::create_pack(root, &name) {
                     Ok(_) => {
                         app.conversation.picker.sticker_new_pack.clear();
                         app.refresh_sticker_packs();
