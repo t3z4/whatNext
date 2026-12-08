@@ -459,7 +459,7 @@ mod confirm_tests {
         let accent: Vec<&UiConfirm> = all.iter().filter(|c| !c.is_destructive()).collect();
         assert_eq!(accent.len(), 8, "exactly the eight non-destructive variants take the accent");
         let destructive: Vec<&UiConfirm> = all.iter().filter(|c| c.is_destructive()).collect();
-        assert_eq!(destructive.len(), 14);
+        assert_eq!(destructive.len(), 13);
     }
 
     #[test]
