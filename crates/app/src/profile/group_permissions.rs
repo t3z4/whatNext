@@ -25,22 +25,12 @@ fn admins_only_radios(
     title_key: &'static str,
     current: bool,
 ) -> Option<bool> {
-    ui.label(
-        RichText::new(crate::i18n::t(title_key)).size(12.0).color(rgb(t.text_secondary)),
-    );
+    ui.label(RichText::new(crate::i18n::t(title_key)).size(12.0).color(rgb(t.text_secondary)));
     let mut pick = None;
-    if crate::widgets::radio_row(ui, t, !current, None, &crate::i18n::t("profile.everyone"), "")
-    {
+    if crate::widgets::radio_row(ui, t, !current, None, &crate::i18n::t("profile.everyone"), "") {
         pick = admins_only_pick(false, current);
     }
-    if crate::widgets::radio_row(
-        ui,
-        t,
-        current,
-        None,
-        &crate::i18n::t("profile.only_admins"),
-        "",
-    ) {
+    if crate::widgets::radio_row(ui, t, current, None, &crate::i18n::t("profile.only_admins"), "") {
         pick = admins_only_pick(true, current);
     }
     pick
@@ -65,9 +55,7 @@ fn restriction_switch(
                 picked = Some(on);
             }
             ui.label(
-                RichText::new(crate::i18n::t(label_key))
-                    .size(12.0)
-                    .color(rgb(t.text_primary)),
+                RichText::new(crate::i18n::t(label_key)).size(12.0).color(rgb(t.text_primary)),
             );
         },
     );
@@ -89,9 +77,12 @@ pub(crate) fn draw_group_permission_rows(
     // offered a choice the server would reject.
     if app.panels.groups.own_admin.get(&chat_id).copied().unwrap_or(false) {
         let perms = app.panels.groups.permissions.get(&chat_id).copied().unwrap_or_default();
-        if let Some(admins_only) =
-            admins_only_radios(ui, t, "profile.add_members_permission", perms.member_add_admins_only)
-        {
+        if let Some(admins_only) = admins_only_radios(
+            ui,
+            t,
+            "profile.add_members_permission",
+            perms.member_add_admins_only,
+        ) {
             if let Some(jid) = app.live_jid(chat_id) {
                 app.send_backend(backend::BackendCommand::SetGroupMemberAddMode {
                     chat_jid: jid,
@@ -112,9 +103,12 @@ pub(crate) fn draw_group_permission_rows(
                 });
             }
         }
-        if let Some(restrict) =
-            restriction_switch(ui, t, "profile.no_frequently_forwarded", perms.no_frequently_forwarded)
-        {
+        if let Some(restrict) = restriction_switch(
+            ui,
+            t,
+            "profile.no_frequently_forwarded",
+            perms.no_frequently_forwarded,
+        ) {
             if let Some(jid) = app.live_jid(chat_id) {
                 app.send_backend(backend::BackendCommand::SetGroupNoFrequentlyForwarded {
                     chat_jid: jid,
@@ -164,20 +158,13 @@ pub(crate) fn draw_group_mode_rows(
         admins_only_radios(ui, t, "profile.send_messages_permission", announce_on)
     {
         if let Some(jid) = app.live_jid(chat_id) {
-            app.send_backend(backend::BackendCommand::SetGroupAnnounce {
-                chat_jid: jid,
-                announce,
-            });
+            app.send_backend(backend::BackendCommand::SetGroupAnnounce { chat_jid: jid, announce });
         }
     }
-    if let Some(locked) =
-        admins_only_radios(ui, t, "profile.edit_group_info_permission", locked_on)
+    if let Some(locked) = admins_only_radios(ui, t, "profile.edit_group_info_permission", locked_on)
     {
         if let Some(jid) = app.live_jid(chat_id) {
-            app.send_backend(backend::BackendCommand::SetGroupLocked {
-                chat_jid: jid,
-                locked,
-            });
+            app.send_backend(backend::BackendCommand::SetGroupLocked { chat_jid: jid, locked });
         }
     }
 }

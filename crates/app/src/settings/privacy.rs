@@ -444,12 +444,8 @@ impl App {
             }
         }
         if current == "contact_blacklist" {
-            let count = self
-                .session
-                .privacy_exception_lists
-                .get(category)
-                .map_or(0, Vec::len)
-                .to_string();
+            let count =
+                self.session.privacy_exception_lists.get(category).map_or(0, Vec::len).to_string();
             ui.add_space(SP_1);
             ui.label(
                 RichText::new(crate::i18n::tf("privacy.status_excluded_count", "count", &count))

@@ -339,8 +339,7 @@ pub(crate) fn draw_profile_group_invite_page(
                 );
             });
             ui.add_space(SP_2);
-            if button(ui, dock.t, &crate::i18n::t("profile.show_link"), Btn::Secondary).clicked()
-            {
+            if button(ui, dock.t, &crate::i18n::t("profile.show_link"), Btn::Secondary).clicked() {
                 if let Some(jid) = app.live_jid(dock.chat.id) {
                     app.send_backend(backend::BackendCommand::FetchGroupInviteLink {
                         chat_jid: jid,
