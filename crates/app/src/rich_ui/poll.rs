@@ -466,27 +466,17 @@ fn poll_builder_fields(
     // The scroll area shrinks to its rows under the cap, so
     // a two-option poll is a short dialog, not a tall one.
     let options_max = (ui.ctx().content_rect().height() - 400.0).max(80.0);
+    // Few rows render directly so the dialog hugs them; the
+    // scroll area only stands when the rows outgrow the cap
+    // (it otherwise claims the cap height for three rows).
     let mut drag_move: Option<(usize, usize)> = None;
-    egui::ScrollArea::vertical().max_height(options_max).auto_shrink([false, true]).show(
-        ui,
-        |ui| {
-            for i in 0..draft.options.len() {
-                ui.horizontal(|ui| {
-                    if let Some(moved) = poll_option_grip(ui, t, i, draft.options.len()) {
-                        drag_move = Some(moved);
-                    }
-                    let opt = &mut draft.options[i];
-                    crate::widgets::text_field(
-                        ui,
-                        t,
-                        opt,
-                        &crate::i18n::t("poll.option"),
-                        (field_w - 28.0).max(80.0),
-                    );
-                });
-            }
-        },
-    );
+    if (draft.options.len() as f32) * 40.0 <= options_max {
+        drag_move = poll_option_rows(ui, t, draft, field_w);
+    } else {
+        egui::ScrollArea::vertical().max_height(options_max).show(ui, |ui| {
+            drag_move = poll_option_rows(ui, t, draft, field_w);
+        });
+    }
     if let Some((from, to)) = drag_move {
         move_poll_option(&mut draft.options, from, to);
     }
@@ -506,6 +496,33 @@ fn poll_builder_fields(
             crate::widgets::switch(ui, &mut draft.multiple, t);
         });
     });
+}
+
+/// The option rows themselves: drag grip plus field, one
+/// per option. Returns a pending drag reorder, if any.
+fn poll_option_rows(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    draft: &mut crate::state::PollDraft,
+    field_w: f32,
+) -> Option<(usize, usize)> {
+    let mut drag_move = None;
+    for i in 0..draft.options.len() {
+        ui.horizontal(|ui| {
+            if let Some(moved) = poll_option_grip(ui, t, i, draft.options.len()) {
+                drag_move = Some(moved);
+            }
+            let opt = &mut draft.options[i];
+            crate::widgets::text_field(
+                ui,
+                t,
+                opt,
+                &crate::i18n::t("poll.option"),
+                (field_w - 28.0).max(80.0),
+            );
+        });
+    }
+    drag_move
 }
 
 /// One option row's drag handle: six dots, the native grip.
