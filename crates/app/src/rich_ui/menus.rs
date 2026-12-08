@@ -1741,7 +1741,6 @@ impl App {
         let mut country_picked = false;
         let mut dial_start = false;
         let mut lookup_username = false;
-        let mut retry_username_key = false;
         let mut group_next = false;
         let mut group_create = false;
         if root.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1888,7 +1887,6 @@ impl App {
                             &mut open_self,
                             &mut picked,
                             &mut lookup_username,
-                            &mut retry_username_key,
                         ),
                         crate::state::NewChatStep::ContactForm => {
                             let width = ui.available_width() + 20.0;
@@ -1981,7 +1979,6 @@ impl App {
         new_chat::apply_new_chat_outcomes(
             self,
             lookup_username,
-            retry_username_key,
             save,
             dial_start,
             back,
@@ -2031,7 +2028,6 @@ impl App {
         open_self: &mut bool,
         picked: &mut Option<crate::state::NewChatContact>,
         lookup_username: &mut bool,
-        retry_username_key: &mut bool,
     ) {
         crate::widgets::search_pill(
             ui,
@@ -2046,7 +2042,6 @@ impl App {
             t,
             &mut self.panels.new_chat,
             lookup_username,
-            retry_username_key,
         );
         let contacts = crate::live::filter_new_chat_contacts(
             &self.new_chat_contacts(),
