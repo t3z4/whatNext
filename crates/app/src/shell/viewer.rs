@@ -1,6 +1,6 @@
 use super::viewer_helpers::{
-    video_clock, video_size, video_transport, viewer_backdrop, viewer_icon_button,
-    TransportAction, VIEWER_TEXT, VIEWER_TEXT_SECONDARY,
+    video_clock, video_size, video_transport, viewer_backdrop, viewer_icon_button, TransportAction,
+    VIEWER_TEXT, VIEWER_TEXT_SECONDARY,
 };
 use crate::state::App;
 use crate::theme::rgb;
@@ -842,8 +842,7 @@ impl App {
                         }
                     }
                     Some(TransportAction::ToggleFullscreen) => {
-                        ui.ctx()
-                            .send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
                     }
                     None => {}
                 }

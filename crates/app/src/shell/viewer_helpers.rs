@@ -191,11 +191,7 @@ pub(crate) fn video_transport(
     if duration > 0.0 {
         let frac = (position / duration).clamp(0.0, 1.0) as f32;
         let filled = egui::Rect::from_min_size(bar.min, egui::Vec2::new(bar.width() * frac, 4.0));
-        painter.rect_filled(
-            filled,
-            egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
-            accent,
-        );
+        painter.rect_filled(filled, egui::CornerRadius::same(tokens::RADIUS_HAIRLINE), accent);
     }
     let bar_resp = ui.interact(
         bar.expand2(egui::Vec2::new(0.0, 10.0)),
