@@ -26,6 +26,7 @@ versioning.
 ### Removed
 
 - Internal process documents (worker-box workflow, merge queue, CI parity audit) from the public repo, and stale claims in the remaining docs are corrected
+- The retired merge queue driver, its gate wrapper, and their tests; nothing referenced them after the queue was abolished
 
 ### Fixed
 

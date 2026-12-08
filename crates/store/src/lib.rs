@@ -448,6 +448,10 @@ struct MessageData {
     /// before this field existed read back as None.
     #[serde(default)]
     comment_parent_id: Option<String>,
+    /// Channel post view count (admins only), archived so the
+    /// eye counter survives a restart; old rows read `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    views_count: Option<u64>,
 }
 
 /// One stored profile picture row: (picture_id, bytes,
