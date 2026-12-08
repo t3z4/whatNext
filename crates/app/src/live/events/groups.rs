@@ -4,6 +4,7 @@ use super::*;
 use crate::state::App;
 
 pub(super) mod channel_admin;
+pub(super) mod community_link;
 
 /// Applies the channel directory answers ahead of the
 /// family match: a listed answer replaces the directory
@@ -54,7 +55,8 @@ pub(super) fn try_apply(
 ) -> Option<BackendEvent> {
     let event = channel_admin::try_apply(app, event)
         .and_then(|event| channel_admin::try_apply_mute(app, event))
-        .and_then(|event| try_apply_directory(app, event))?;
+        .and_then(|event| try_apply_directory(app, event))
+        .and_then(|event| community_link::try_apply(app, event))?;
     match event {
         BackendEvent::CommunityCreated { jid, name } => {
             crate::community::community_create::register_created_community(app, &jid, &name);
@@ -766,44 +768,6 @@ pub(super) fn try_apply(
         BackendEvent::ReportedMessagesFailed { chat_jid, message } => {
             let chat_id = jid_id(&chat_jid);
             app.panels.groups.reported_error = Some((chat_id, human_error(&message)));
-        }
-        BackendEvent::JoinRequests { chat_jid, requests } => {
-            let rows = app.resolve_request_rows(requests);
-            app.panels.groups.join_requests = Some((jid_id(&chat_jid), rows));
-        }
-        BackendEvent::ChatCommunity { chat_jid, parent_jid, is_parent } => {
-            let chat_id = jid_id(&chat_jid);
-            if is_parent {
-                app.session.chat_parents.insert(chat_id, chat_id);
-            }
-            if let Some(parent) = &parent_jid {
-                app.session.chat_parents.insert(chat_id, jid_id(parent));
-            }
-            // The child's community tag is the parent's
-            // title; the parent's tag is its own title.
-            let tag = if is_parent {
-                app.chatlist.chats.iter().find(|c| c.id == chat_id).map(|c| c.title.clone())
-            } else if let Some(parent) = &parent_jid {
-                let pid = jid_id(parent);
-                app.chatlist.chats.iter().find(|c| c.id == pid).map(|c| c.title.clone())
-            } else {
-                None
-            };
-            if let Some(tag) = tag.filter(|t| !t.is_empty() && !is_unresolved_identifier(t)) {
-                if let Some(chat) = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
-                    chat.community = Some(tag);
-                }
-            }
-            if !is_parent && parent_jid.is_none() {
-                // A group reporting no community stands
-                // alone: an unlink (or a deactivation the
-                // server already applied) clears the mapping
-                // and the tag an earlier link had set.
-                app.session.chat_parents.remove(&chat_id);
-                if let Some(chat) = app.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
-                    chat.community = None;
-                }
-            }
         }
         event => return Some(event),
     }
