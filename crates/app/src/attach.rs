@@ -645,7 +645,26 @@ impl App {
     /// to its own chat; only the local echo is skipped, the
     /// same rule the GIF send follows.
     fn send_staged_item(&mut self, entry: PendingStagedSend, bytes: Vec<u8>) {
-        let PendingStagedSend { item, chat_id, jid, caption, view_once, ephemeral_secs } = entry;
+        let PendingStagedSend { mut item, chat_id, jid, caption, view_once, ephemeral_secs } =
+            entry;
+        // Media upload quality (Settings > Chats,
+        // RIF-198): a still photo recompresses to the
+        // chosen cap before it leaves. GIFs keep their
+        // animation, videos and documents their bytes.
+        let bytes = if item.kind == StagedKind::Photo && item.mime != "image/gif" {
+            match recompress_photo(&bytes, self.settings.media_upload_hd) {
+                Some(encoded) => {
+                    item.mime = "image/jpeg".to_owned();
+                    if let Some((stem, _)) = item.name.rsplit_once('.') {
+                        item.name = format!("{stem}.jpg");
+                    }
+                    encoded
+                }
+                None => bytes,
+            }
+        } else {
+            bytes
+        };
         let backend_kind = match item.kind {
             StagedKind::Photo => backend::MediaKind::Photo,
             StagedKind::Video => backend::MediaKind::Video,
@@ -912,6 +931,31 @@ impl App {
     }
 }
 
+/// Recompresses one still photo to the media upload
+/// quality cap (Settings > Chats): Standard caps the long
+/// edge at 1600 px, HD at 4096 px, both as JPEG. `None`
+/// keeps the original bytes: an undecodable file, or an
+/// encode that came out larger than a within-cap
+/// original, is never made worse by the setting.
+fn recompress_photo(bytes: &[u8], hd: bool) -> Option<Vec<u8>> {
+    let cap: u32 = if hd { 4096 } else { 1600 };
+    let quality: u8 = if hd { 92 } else { 80 };
+    let img = crate::extras::decode_image_limited(bytes)?;
+    let (w, h) = (img.width(), img.height());
+    let resized = if w.max(h) > cap {
+        img.resize(cap, cap, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    let mut out = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
+    resized.to_rgb8().write_with_encoder(encoder).ok()?;
+    if w.max(h) <= cap && out.len() >= bytes.len() {
+        return None;
+    }
+    Some(out)
+}
+
 /// Maps "jpeg"/"jpg" to jpeg, everything else passes through, so
 /// the mime matches what the protocol side expects.
 fn ext_png_jpeg(ext: &str) -> &str {
@@ -1066,6 +1110,7 @@ fn clamp_u8(v: f32) -> u8 {
 mod tests {
     use super::{
         discard_pasted_temp_in, ext_png_jpeg, pasted_image_path_in, post_camera_frame,
+        recompress_photo,
         post_camera_result, read_staged_file, run_staged_reads, staged_from_path,
         staged_photo_editable, staged_send_summary, staged_size_problem,
         sweep_stale_pasted_images_in, yuyv_to_rgba, StagedReadJob, MAX_SEND_BYTES,
@@ -1082,6 +1127,26 @@ mod tests {
 
     fn read_job(path: &std::path::Path) -> StagedReadJob {
         StagedReadJob { path: path.to_path_buf() }
+    }
+
+    #[test]
+    fn upload_quality_caps_the_long_edge() {
+        // A 3200x100 noise PNG: Standard caps at 1600,
+        // HD keeps the size, garbage keeps its bytes.
+        let img = image::RgbImage::from_fn(3200, 100, |x, y| {
+            image::Rgb([(x % 251) as u8, (y % 241) as u8, ((x + y) % 239) as u8])
+        });
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let standard = recompress_photo(&png, false).expect("standard encodes");
+        let decoded = image::load_from_memory(&standard).unwrap();
+        assert_eq!(decoded.width(), 1600);
+        assert_eq!(decoded.height(), 50);
+        let hd = recompress_photo(&png, true).expect("hd encodes");
+        assert_eq!(image::load_from_memory(&hd).unwrap().width(), 3200);
+        assert!(recompress_photo(b"not an image", false).is_none());
     }
 
     #[test]

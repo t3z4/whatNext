@@ -65,6 +65,21 @@ impl crate::state::App {
     /// Only real live sessions fetch: demo and test mode paint
     /// their fixture photo instead.
     pub(crate) fn ensure_photo_fetch(&mut self, msg_id: u64) {
+        // The auto-download policy (Settings > Chats,
+        // RIF-198): with photos off, or at Standard
+        // quality, the wire thumbnail paints and the full
+        // bytes wait for an explicit open (the viewer
+        // calls `fetch_photo_now`).
+        if !self.settings.auto_download_photos || self.settings.auto_download_quality == 1 {
+            return;
+        }
+        self.fetch_photo_now(msg_id);
+    }
+
+    /// The explicit photo fetch behind the viewer's open:
+    /// the user's own tap, so the auto-download policy
+    /// does not gate it.
+    pub(crate) fn fetch_photo_now(&mut self, msg_id: u64) {
         if self.photo_demo_allowed() || self.media.textures.contains_key(&msg_id) {
             return;
         }
@@ -336,7 +351,7 @@ impl crate::state::App {
         if self.media.photo_fetch.get(&msg_id) == Some(&crate::state::PhotoFetchState::Failed) {
             self.media.photo_fetch.remove(&msg_id);
         }
-        self.ensure_photo_fetch(msg_id);
+        self.fetch_photo_now(msg_id);
     }
 
     /// Re-runs a failed sticker fetch (clicking a failed
@@ -872,6 +887,12 @@ impl crate::state::App {
     /// poster bytes to fetch, the same rule the photo fetch
     /// follows.
     pub(crate) fn ensure_poster_fetch(&mut self, msg_id: u64) {
+        // Auto-download media off for videos: no poster
+        // fetch on view either; the tile keeps its neutral
+        // ground until the user opens the video.
+        if !self.settings.auto_download_videos {
+            return;
+        }
         if self.photo_demo_allowed()
             || self.media.video_textures.contains_key(&msg_id)
             || self.media.poster_fetch.contains_key(&msg_id)

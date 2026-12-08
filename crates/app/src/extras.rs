@@ -212,6 +212,15 @@ impl App {
         self.settings.default_ephemeral_secs =
             v["default_ephemeral_secs"].as_u64().unwrap_or(0) as u32;
         self.settings.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
+        self.settings.media_upload_hd = v["media_upload_hd"].as_bool().unwrap_or(false);
+        self.settings.auto_download_quality =
+            v["auto_download_quality"].as_u64().unwrap_or(0).min(2) as u8;
+        self.settings.auto_download_photos =
+            v["auto_download_photos"].as_bool().unwrap_or(true);
+        self.settings.auto_download_videos =
+            v["auto_download_videos"].as_bool().unwrap_or(true);
+        self.settings.default_chat_theme =
+            v["default_chat_theme"].as_u64().unwrap_or(0).min(6) as u8;
         self.settings.link_previews = v["link_previews"].as_bool().unwrap_or(true);
         // A stored "zoom_percent" key (written while the app
         // carried its own 80-120% render zoom) is a retired
@@ -413,6 +422,11 @@ impl App {
             "keep_archived": self.chatlist.keep_archived,
             "default_ephemeral_secs": self.settings.default_ephemeral_secs,
             "chat_doodle": self.settings.chat_doodle,
+            "media_upload_hd": self.settings.media_upload_hd,
+            "auto_download_quality": self.settings.auto_download_quality,
+            "auto_download_photos": self.settings.auto_download_photos,
+            "auto_download_videos": self.settings.auto_download_videos,
+            "default_chat_theme": self.settings.default_chat_theme,
             "link_previews": self.settings.link_previews,
             "theme": self.shell.theme_choice,
             "drafts": crate::comment_drafts::drafts_document(self),

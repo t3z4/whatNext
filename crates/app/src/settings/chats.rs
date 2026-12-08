@@ -27,21 +27,15 @@
 //! > no switch; the persisted key and the behavior it
 //! > drives are unchanged.
 //!
-//! Deferred, with the backing each row needs named
-//! (RIF-198): the native panel also carries three media
-//! rows, "Media upload quality", "Auto-download quality"
-//! and "Auto-download media", and a "Default chat theme"
-//! row. All four are omitted here on purpose, not
-//! forgotten, and none is substituted by a row that
-//! opens something else: upload quality needs a
-//! send-path recompression setting (photos upload at
-//! their original bytes today), the auto-download rows
-//! need a download-policy gate in the media fetch path
-//! (media fetches on view today), and a default chat
-//! theme needs a per-chat theme picker (only the app
-//! theme exists). The standing rule is that a row with
-//! no behavior behind it does not ship; each row lands
-//! with its backing, and the same record lives in
+//! The native panel's media rows and Default chat theme
+//! row carry their real backing (RIF-198): upload quality
+//! recompresses still photos on send (1600 px Standard,
+//! 4096 px HD; GIFs, videos and documents keep their
+//! bytes), the auto-download rows gate the on-view media
+//! fetch (photos and video posters/bytes; voice notes and
+//! documents still fetch on the user's tap, as native),
+//! and the default chat theme tints the conversation
+//! ground. The same record lives in
 //! docs/FEATURE-MATRIX.md.
 
 use super::*;
@@ -138,6 +132,131 @@ impl App {
         });
     }
 
+    /// Which media row stands expanded (egui temp data:
+    /// 0 none, 1 upload, 2 quality, 3 media, 4 theme).
+    fn chats_expanded(ui: &egui::Ui) -> u8 {
+        ui.ctx().data(|d| d.get_temp::<u8>(egui::Id::unique("chats_media_expanded"))).unwrap_or(0)
+    }
+
+    fn set_chats_expanded(ui: &egui::Ui, value: u8) {
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("chats_media_expanded"), value));
+    }
+
+    /// The Media card: upload quality, auto-download
+    /// quality and auto-download media, each a chevron row
+    /// expanding its picker in place.
+    pub(crate) fn chats_media_card(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+        let expanded = Self::chats_expanded(ui);
+        settings_card(ui, t, |ui| {
+            let upload_value = crate::i18n::t(if self.settings.media_upload_hd {
+                "chats_page.quality_hd"
+            } else {
+                "chats_page.quality_standard"
+            });
+            if nav_row(
+                ui,
+                "chats.upload_quality",
+                t,
+                &crate::i18n::t("chats_page.media_upload_quality"),
+                &upload_value,
+            ) {
+                Self::set_chats_expanded(ui, if expanded == 1 { 0 } else { 1 });
+            }
+            if expanded == 1 {
+                for (hd, key) in
+                    [(false, "chats_page.quality_standard"), (true, "chats_page.quality_hd")]
+                {
+                    if radio_row(
+                        ui,
+                        t,
+                        self.settings.media_upload_hd == hd,
+                        None,
+                        &crate::i18n::t(key),
+                        "",
+                    ) && self.settings.media_upload_hd != hd
+                    {
+                        self.settings.media_upload_hd = hd;
+                        let _ = self.persist_settings();
+                    }
+                }
+            }
+            divider(ui, t);
+            let quality_value = crate::i18n::t(match self.settings.auto_download_quality {
+                1 => "chats_page.quality_standard",
+                2 => "chats_page.quality_hd",
+                _ => "chats_page.quality_auto",
+            });
+            if nav_row(
+                ui,
+                "chats.auto_download_quality",
+                t,
+                &crate::i18n::t("chats_page.auto_download_quality"),
+                &quality_value,
+            ) {
+                Self::set_chats_expanded(ui, if expanded == 2 { 0 } else { 2 });
+            }
+            if expanded == 2 {
+                for (value, key) in [
+                    (0u8, "chats_page.quality_auto"),
+                    (1, "chats_page.quality_standard"),
+                    (2, "chats_page.quality_hd"),
+                ] {
+                    if radio_row(
+                        ui,
+                        t,
+                        self.settings.auto_download_quality == value,
+                        None,
+                        &crate::i18n::t(key),
+                        "",
+                    ) && self.settings.auto_download_quality != value
+                    {
+                        self.settings.auto_download_quality = value;
+                        let _ = self.persist_settings();
+                    }
+                }
+            }
+            divider(ui, t);
+            let media_value = match (
+                self.settings.auto_download_photos,
+                self.settings.auto_download_videos,
+            ) {
+                (true, true) => crate::i18n::t("chats_page.auto_download_all"),
+                (true, false) => crate::i18n::t("chats_page.media_photos"),
+                (false, true) => crate::i18n::t("chats_page.media_videos"),
+                (false, false) => crate::i18n::t("chats_page.auto_download_none"),
+            };
+            if nav_row(
+                ui,
+                "chats.auto_download_media",
+                t,
+                &crate::i18n::t("chats_page.auto_download_media"),
+                &media_value,
+            ) {
+                Self::set_chats_expanded(ui, if expanded == 3 { 0 } else { 3 });
+            }
+            if expanded == 3 {
+                if crate::widgets::checkbox_row(
+                    ui,
+                    t,
+                    self.settings.auto_download_photos,
+                    &crate::i18n::t("chats_page.media_photos"),
+                ) {
+                    self.settings.auto_download_photos = !self.settings.auto_download_photos;
+                    let _ = self.persist_settings();
+                }
+                if crate::widgets::checkbox_row(
+                    ui,
+                    t,
+                    self.settings.auto_download_videos,
+                    &crate::i18n::t("chats_page.media_videos"),
+                ) {
+                    self.settings.auto_download_videos = !self.settings.auto_download_videos;
+                    let _ = self.persist_settings();
+                }
+            }
+        });
+    }
+
     pub(crate) fn page_chats(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         if self.chats_header(ui, t) {
             return;
@@ -173,10 +292,60 @@ impl App {
                 self.settings.chat_doodle = doodle;
                 let _ = self.persist_settings();
             }
+            divider(ui, t);
+            let chat_theme_value = crate::i18n::t(match self.settings.default_chat_theme {
+                1 => "chats_page.chat_theme_sand",
+                2 => "chats_page.chat_theme_sage",
+                3 => "chats_page.chat_theme_sky",
+                4 => "chats_page.chat_theme_rose",
+                5 => "chats_page.chat_theme_lilac",
+                6 => "chats_page.chat_theme_slate",
+                _ => "chats_page.chat_theme_default",
+            });
+            if nav_row(
+                ui,
+                "chats.default_chat_theme",
+                t,
+                &crate::i18n::t("chats_page.default_chat_theme"),
+                &chat_theme_value,
+            ) {
+                let expanded = Self::chats_expanded(ui);
+                Self::set_chats_expanded(ui, if expanded == 4 { 0 } else { 4 });
+            }
+            if Self::chats_expanded(ui) == 4 {
+                let dark = self.shell.theme_choice.resolve(true) == ThemeId::Dark;
+                ui.horizontal(|ui| {
+                    for theme in 0..=6u8 {
+                        let fill = match crate::state::default_chat_theme_rgb(theme, dark) {
+                            Some((r, g, b)) => egui::Color32::from_rgb(r, g, b),
+                            None => rgb(t.bg_chat),
+                        };
+                        let (rect, response) =
+                            ui.allocate_exact_size(egui::Vec2::splat(36.0), Sense::click());
+                        ui.painter().circle_filled(rect.center(), 16.0, fill);
+                        if self.settings.default_chat_theme == theme {
+                            ui.painter().circle_stroke(
+                                rect.center(),
+                                17.0,
+                                egui::Stroke::new(2.0_f32, rgb(t.accent)),
+                            );
+                        }
+                        if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+                            && self.settings.default_chat_theme != theme
+                        {
+                            self.settings.default_chat_theme = theme;
+                            let _ = self.persist_settings();
+                        }
+                    }
+                });
+            }
         });
         ui.add_space(SP_4);
         group_label(ui, t, &crate::i18n::t("chats_page.chat_settings"));
         self.chats_chat_settings_card(ui, t);
+        ui.add_space(SP_4);
+        group_label(ui, t, &crate::i18n::t("chats_page.media"));
+        self.chats_media_card(ui, t);
         if open_theme {
             self.open_theme_dialog();
         }
