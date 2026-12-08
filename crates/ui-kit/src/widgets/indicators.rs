@@ -211,13 +211,16 @@ fn centered_empty_label(ui: &mut egui::Ui, text: &str, font: egui::FontId, color
     job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Wrap, width);
     job.halign = egui::Align::Center;
     let galley = ui.painter().layout_job(job);
-    // Allocate exactly the galley: the centred layout
-    // centres this allocation, and the job's own halign
-    // centres wrapped lines inside it. Allocating the
-    // full width instead double-centres and clips the
-    // caption's left edge.
-    let (rect, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
-    ui.painter().galley(rect.min, galley, color);
+    // Centre on the galley's own ink rect: its size is
+    // the wrap width, not the text width, so centring by
+    // size double-counts the halign offset and clips the
+    // caption's left edge in the real panel.
+    let (rect, _) = ui.allocate_exact_size(
+        egui::Vec2::new(ui.available_width(), galley.size().y),
+        Sense::hover(),
+    );
+    let pos = egui::Pos2::new(rect.center().x - galley.rect.center().x, rect.top());
+    ui.painter().galley(pos, galley, color);
 }
 
 /// The composed native empty state for a list panel: the glyph
