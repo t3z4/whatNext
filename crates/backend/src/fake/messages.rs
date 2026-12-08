@@ -340,7 +340,7 @@ fn scripted_my_event() -> LiveMessage {
     my_event
 }
 
-/// The scripted message set the fake backend seeds its chats with.
+/// The scripted demo message set, in timestamp order.
 pub fn scripted_messages() -> Vec<LiveMessage> {
     // The poll sits after the three-photo album run: the archive
     // returns messages in timestamp order, so the scripted vector

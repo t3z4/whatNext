@@ -4500,7 +4500,9 @@ mod tests {
         app.apply_status_received(status("s2", SARAH, "Sarah", "later", 3_000, false));
         let texts = drive_desktop(&ctx, &mut app);
         assert!(
-            texts.iter().any(|x| x == &crate::live::fmt_time(3_000)),
+            texts
+                .iter()
+                .any(|x| x == &format!("Today at {}", crate::live::fmt_time(3_000))),
             "newest status age on the row: {texts:?}"
         );
         assert!(
