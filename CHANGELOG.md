@@ -36,6 +36,8 @@ versioning.
   surfaces instead of two copies
 - New community creation is a full in-panel page like native,
   not a centered dialog
+- The photo editor is a full-window stage with a top toolbar,
+  not a centered modal card
 
 ### Removed
 
