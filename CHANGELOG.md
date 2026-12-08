@@ -24,6 +24,7 @@ versioning.
 ### Fixed
 
 - The new-group next button wears the native forward arrow instead of a chevron
+- The dialpad keypad stays fixed in place: its backspace key wears the native glyph, lookup states no longer shift the keys, and the step no longer scrolls
 - Panel empty states for search, Starred and Archived use
   the composed native anatomy
 
