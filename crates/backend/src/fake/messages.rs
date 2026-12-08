@@ -1974,8 +1974,14 @@ pub(super) fn emit_linked_script(
     }
     // The fake has no catch-up to run: its scripted roster IS the
     // synced state, so the sync completes immediately, the same
-    // contract the real backend's sync events give the app.
-    events.emit(BackendEvent::SyncCompleted);
+    // contract the real backend's sync events give the app. The
+    // sync-paused fixture reports the drain interrupted instead,
+    // the state the Settings warning row paints.
+    if sync_paused_fixture_enabled() {
+        events.emit(BackendEvent::SyncInterrupted);
+    } else {
+        events.emit(BackendEvent::SyncCompleted);
+    }
     for chat in scripted_chats() {
         events.emit(BackendEvent::ChatUpsert(chat));
     }
