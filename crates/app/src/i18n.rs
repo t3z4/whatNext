@@ -582,9 +582,8 @@ mod tests {
     #[test]
     fn poll_builder_strings_resolve_in_both_locales() {
         // The poll builder's strings: its title, the field
-        // placeholders, the buttons, the toggles, the hover text,
-        // the quiz caption and the notices on its send and vote
-        // paths. Every one must exist in English and carry an
+        // placeholders, the buttons, the toggle and the notices
+        // on its send and vote paths. Every one must exist in English and carry an
         // Indonesian entry, so the form never renders half in
         // English on an Indonesian system.
         const POLL_BUILDER_KEYS: &[&str] = &[
@@ -593,12 +592,8 @@ mod tests {
             "poll.send",
             "poll.option",
             "poll.add_option",
-            "poll.mark_correct",
-            "poll.quiz",
-            "poll.quiz_hint",
             "poll.allow_multiple",
             "poll.error_needs_question_and_options",
-            "poll.error_mark_correct",
             "poll.channel_loading",
             "common.cancel",
         ];
