@@ -33,7 +33,7 @@ flags = [
     "--search", "--chat-search", "--settings-search", "--account-menu",
     "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--failed-message", "--failed-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
-    "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
+    "--locked-open", "--error-notice", "--info-notice", "--frame-fallback", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
     "--call-link-create", "--poll-builder", "--event-builder", "--location-dialog",
@@ -362,6 +362,13 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--error-notice"]
 notes = "A standing Error notice banner spanning the full window width, its own message shown in the banner."
+
+[[scenario]]
+name = "frame-fallback"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--frame-fallback"]
+notes = "The renderer panic boundary fallback surface: title, body, and the manual retry, drawn instead of the full frame after consecutive panicking frames."
 
 [[scenario]]
 name = "bug-center"

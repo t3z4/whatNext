@@ -45,6 +45,11 @@ versioning.
 ### Fixed
 
 - The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
+- A panic in one subsystem no longer takes the app down:
+  media decode failures degrade to the failed-fetch state,
+  a panicking frame shows a notice and redraws, and three
+  panicking frames in a row stop on a fallback surface
+  with a manual retry instead of looping
 - Crash reports now name the panicking thread and the
   subsystem it belongs to, the panic hook installs once and
   cannot itself abort the process while capturing, and

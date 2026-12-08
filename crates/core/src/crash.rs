@@ -710,6 +710,37 @@ pub(crate) fn percent_encode(s: &str) -> String {
     out
 }
 
+/// Runs one subsystem's work behind a `catch_unwind`
+/// boundary: a panic inside `f` becomes `Err` carrying a
+/// scrubbed one-line summary naming the subsystem, and the
+/// caller degrades that subsystem (a notice, an empty
+/// result, a fallback surface) instead of the process
+/// dying. The panic hook still records the crash report
+/// before the unwind reaches here.
+///
+/// Containment is not a transaction: state `f` mutated
+/// before panicking stays mutated, so callers guard work
+/// whose partial effects are safe to keep or drop, and say
+/// so at the call site. This is the shared boundary the
+/// backend supervisor pattern generalises from; it never
+/// swallows the panic silently, the summary is the
+/// caller's to surface.
+pub fn guard_subsystem<T>(subsystem: &str, f: impl FnOnce() -> T) -> Result<T, String> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            let message = if let Some(s) = payload.downcast_ref::<&str>() {
+                (*s).to_owned()
+            } else if let Some(s) = payload.downcast_ref::<String>() {
+                s.clone()
+            } else {
+                "unknown panic".to_owned()
+            };
+            Err(scrub_for_display(&format!("{subsystem}: {message}")))
+        }
+    }
+}
+
 fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -979,5 +1010,15 @@ mod tests {
         assert_eq!(loaded.subsystem, None);
         assert!(loaded.full_text().contains("Subsystem: unknown"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn guard_subsystem_passes_values_and_contains_panics() {
+        assert_eq!(guard_subsystem("media", || 41 + 1), Ok(42));
+        let err = guard_subsystem("media", || panic!("decoder blew up")).unwrap_err();
+        assert!(err.contains("media"), "{err}");
+        assert!(err.contains("decoder blew up"), "{err}");
+        let err = guard_subsystem("ui", || std::panic::panic_any(7_u32)).unwrap_err();
+        assert!(err.contains("unknown panic"), "{err}");
     }
 }
