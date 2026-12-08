@@ -23,18 +23,17 @@ pub struct OwnProfile {
     /// The account's push name (display name).
     pub name: String,
     /// The account's own phone-number JID, in the non-AD form the chat list
-    /// addresses DM chats by. The app needs the exact address to tell the
-    /// self chat apart from a contact saved under the account's own name; a
-    /// name comparison cannot make that distinction. Empty when the backend
-    /// does not know the address yet (or a value was built without one).
+    /// addresses DM chats by: the exact address that tells the self chat
+    /// apart from a contact saved under the account's own name. Empty when unknown.
     pub jid: String,
-    /// The account's own LID, in the same non-AD form, or
-    /// empty when the account has none known. A self chat can
-    /// be addressed under the LID instead of the phone-number
-    /// JID, so the app matches against both forms.
+    /// The account's own LID, in the same non-AD form, or empty when none
+    /// is known: a self chat can be addressed under either form.
     pub lid: String,
     /// The account's About / text status (empty when unset).
     pub about: String,
+    /// The account's reserved @username without the `@`, read through the
+    /// user-info query; `None` when none is reserved or it could not answer.
+    pub username: Option<String>,
     /// The account's current profile picture as encoded image
     /// bytes, or `None` when the account has no picture (or its bytes could not be downloaded).
     pub photo: Option<Vec<u8>>,

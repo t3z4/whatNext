@@ -40,7 +40,7 @@ flags = [
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
     "--attach-menu",
     "--channel-info", "--channel-poll",
-    "--verify", "--dock-starred", "--chat-lock", "--notifications", "--disappearing",
+    "--verify", "--dock-starred", "--chat-lock", "--notifications", "--disappearing", "--group-page",
     "--catalog", "--product-detail", "--gallery",
     "--picker", "--sticker-pack", "--stage", "--editor", "--send-staged",
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
@@ -105,6 +105,13 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1"]
 notes = "The first demo chat open in the conversation pane."
+
+[[scenario]]
+name = "conversation-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--theme", "light"]
+notes = "The first demo chat open in the conversation pane, light scheme. The README showcase grid pairs this against the dark community and channels shots."
 
 [[scenario]]
 name = "conversation-top"
@@ -625,6 +632,20 @@ args = ["--screen", "chats", "--select-chat", "1", "--disappearing"]
 notes = "The profile dock on the disappearing-messages panel."
 
 [[scenario]]
+name = "group-settings"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--group-page", "settings"]
+notes = "The profile dock drilled into the group settings page of the demo group (chat 1): photo, name and description, add participant, share history, invite link row, approval and permission rows (RIF-148)."
+
+[[scenario]]
+name = "group-invite"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--group-page", "invite"]
+notes = "The profile dock drilled into the group invite link page of the demo group (chat 1). Demo mode has no fetched link, so the page shows its loading state and the show-link action (RIF-150)."
+
+[[scenario]]
 name = "gallery-media"
 group = "profile"
 mode = "demo"
@@ -731,6 +752,13 @@ group = "settings"
 mode = "demo"
 args = ["--screen", "settings"]
 notes = "The Settings panel."
+
+[[scenario]]
+name = "settings-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--theme", "light"]
+notes = "The Settings panel in the light scheme. The README showcase grid pairs this against the dark community and channels shots."
 
 [[scenario]]
 name = "settings-search"
