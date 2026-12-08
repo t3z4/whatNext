@@ -3,7 +3,7 @@
 # Keys are dotted paths; values may contain named placeholders
 # like {name} or {count}. See docs/I18N.md.
 
-"calls.search_hint" = "Search name or number"
+"calls.search_hint" = "Search name, number, or @username"
 "calls.all" = "All"
 "calls.missed" = "Missed"
 "calls.voice" = "Voice call"
@@ -41,13 +41,13 @@
 "call.more_people" = "more"
 "call.everyone_here" = "Everyone in the group is already in this call."
 "call.incoming_group" = "Incoming group call"
-"call.links_title" = "Call links"
 "call.create_link" = "Create a call link"
 "call.join_link" = "Join with a link"
 "call.link_kind_video" = "Video call link"
 "call.link_kind_audio" = "Voice call link"
 "call.link_created_note" = "Anyone with this link can ask to join the call."
 "call.copy_link" = "Copy link"
+"call.share_link" = "Share link"
 "call.send_link_via_whatsapp" = "Send link via WhatsApp"
 "call.link_paste_hint" = "Paste a call link"
 "call.link_resolving" = "Checking link…"

@@ -536,24 +536,10 @@ impl crate::state::App {
         }
     }
 
-    /// Finishes a staged archive apply whose last chat has
-    /// been seeded: the post-seeding steps run here, in
-    /// order. The formal
-    /// pending load closes last of all, so the events that
-    /// queued behind the staging apply only from the next
-    /// application block on, in their original order.
-    pub(crate) fn finish_archive_apply(
-        &mut self,
-        session: LiveSession,
-        staging: PendingArchiveApply,
-    ) {
-        let PendingArchiveApply { call_records, problems, poll_secrets, .. } = staging;
-        self.session.live = Some(session);
-        // The archive's favorite flags belong to the chats just
-        // loaded: the conversion cannot carry them (they are
-        // not part of the synced chat row), so they are applied
-        // from the archive's own record here.
-        self.apply_stored_favorites();
+    /// Deletes archive rows whose disappearing timer ran out
+    /// while the app was away, and removes each deleted row's
+    /// saved download and cached playback file with it.
+    pub(crate) fn expire_archive_messages(&mut self) {
         // The snapshot is installed; before anything reads the
         // archive, rows whose disappearing timer ran out while
         // the app was away are deleted from the archive itself.
@@ -581,6 +567,27 @@ impl crate::state::App {
                 }
             }
         }
+    }
+
+    /// Finishes a staged archive apply whose last chat has
+    /// been seeded: the post-seeding steps run here, in
+    /// order. The formal
+    /// pending load closes last of all, so the events that
+    /// queued behind the staging apply only from the next
+    /// application block on, in their original order.
+    pub(crate) fn finish_archive_apply(
+        &mut self,
+        session: LiveSession,
+        staging: PendingArchiveApply,
+    ) {
+        let PendingArchiveApply { call_records, problems, poll_secrets, .. } = staging;
+        self.session.live = Some(session);
+        // The archive's favorite flags belong to the chats just
+        // loaded: the conversion cannot carry them (they are
+        // not part of the synced chat row), so they are applied
+        // from the archive's own record here.
+        self.apply_stored_favorites();
+        self.expire_archive_messages();
         if !problems.is_empty() {
             // A partial load: the archive opened and the rest
             // loaded, but something was lost on the way in and

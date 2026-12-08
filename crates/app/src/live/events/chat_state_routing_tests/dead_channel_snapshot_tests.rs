@@ -113,6 +113,7 @@ pub(super) fn a_product_image_dispatch_failure_releases_the_loading_state() {
             tokens,
             &mut app.panels.business,
             CHAT_JID,
+            BUSINESS_NAME,
             &mut commands,
         );
     });
