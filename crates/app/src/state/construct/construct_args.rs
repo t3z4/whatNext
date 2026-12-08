@@ -125,6 +125,71 @@ pub(crate) fn apply_status_args(app: &mut App, args: &Args) {
         }
         app.open_status_viewer(Some("628111@s.whatsapp.net".to_owned()), false, 0);
     }
+    if args.status_feed && !app.session.live_mode {
+        // QA hook: seed a demo feed and stay on the panel,
+        // so screenshots can show the feed rows (segmented
+        // rings, time-only subtitles, Recent/Viewed split)
+        // and the empty-state ovals without opening the
+        // viewer. Demo mode only: the seeded statuses are
+        // rig fixtures and never enter a live session.
+        let now = now_unix() as i64;
+        for (id, jid, name, body, ago) in [
+            ("qa-feed-s1", "628111@s.whatsapp.net", "Sarah", "First seeded status", 900),
+            ("qa-feed-s2", "628111@s.whatsapp.net", "Sarah", "Second seeded status", 300),
+            ("qa-feed-s3", "628111@s.whatsapp.net", "Sarah", "Third seeded status", 60),
+            ("qa-feed-e1", "628222@s.whatsapp.net", "Emma", "Seeded status", 7_200),
+            ("qa-feed-l1", "628333@s.whatsapp.net", "Liam", "Viewed already", 10_800),
+        ] {
+            app.apply_status_received(backend::LiveStatus {
+                id: id.to_owned(),
+                author_jid: jid.to_owned(),
+                author_name: Some(name.to_owned()),
+                body: body.to_owned(),
+                timestamp: now - ago,
+                from_me: false,
+                kind: backend::LiveMessageKind::Text,
+                background_argb: Some(0xFF00_A884),
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: None,
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            });
+        }
+        for (id, body, ago) in [
+            ("qa-feed-m1", "My first seeded status", 1_800),
+            ("qa-feed-m2", "My second seeded status", 600),
+        ] {
+            app.apply_status_received(backend::LiveStatus {
+                id: id.to_owned(),
+                author_jid: String::new(),
+                author_name: None,
+                body: body.to_owned(),
+                timestamp: now - ago,
+                from_me: true,
+                kind: backend::LiveMessageKind::Text,
+                background_argb: Some(0xFF00_A884),
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: None,
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            });
+        }
+        // Liam's run is fully viewed, so it files under
+        // Viewed; Sarah's oldest is viewed, so her ring
+        // mixes one viewed segment with two unviewed ones.
+        app.panels.updates.viewed.insert("qa-feed-l1".to_owned());
+        app.panels.updates.viewed.insert("qa-feed-s1".to_owned());
+    }
     if args.status_composer && !app.session.live_mode {
         // QA hook: open the status composer on a seeded
         // text draft, so screenshots can reach the

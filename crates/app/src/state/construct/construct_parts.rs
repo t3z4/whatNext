@@ -103,18 +103,11 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
         account_menu_open_frame: None,
         profile_anchor: None,
         notice: if args.error_notice {
-            Some(Notice::error_detailed(
-                "Export failed: the export worker stopped.",
-                "channel closed before the export finished",
-                "chat export",
-            ))
+            Some(Notice::error("Export failed: the export worker stopped."))
         } else {
             args.info_notice.then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
         },
         error_copied_at: None,
-        crash_report: core::crash::unseen_report(&backend::data_dir().join("crashes")),
-        crash_details_open: false,
-        crash_copied: false,
         ui_confirm: None,
         clear_keep_starred: false,
         anim: AnimState {
