@@ -347,22 +347,14 @@ pub(super) fn a_home_left_by_an_earlier_process_starts_from_defaults() {
     );
 }
 
-/// The font-size preference persists in the settings
-/// document: what the Appearance chips set is what
-/// persist_settings writes, at every offered step, so a
-/// restart reopens at the chosen size (the loader reads
-/// the same key back, clamped to the offered range).
+/// The removed in-app zoom leaves no trace in the settings
+/// document: the zoom_percent field is gone, so no key may
+/// appear here, and a stored key from an older build is
+/// dropped on the next save.
 #[test]
-pub(super) fn settings_json_carries_the_font_size_preference() {
-    let (mut app, _tx, _ctx, _cmd_rx, _data_dir_guard) = live_app();
-    for percent in [85_u32, 100, 115] {
-        app.settings.zoom_percent = percent;
-        assert_eq!(
-            app.settings_json()["zoom_percent"],
-            serde_json::json!(percent),
-            "the {percent}% step must reach the settings document"
-        );
-    }
+pub(super) fn settings_json_has_no_zoom_percent_key() {
+    let (app, _tx, _ctx, _cmd_rx, _data_dir_guard) = live_app();
+    assert!(app.settings_json().get("zoom_percent").is_none());
 }
 
 /// The removed Custom title bar toggle leaves no trace in

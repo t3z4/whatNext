@@ -342,34 +342,18 @@ pub(crate) fn layout_mode_for_content(content: egui::Vec2, density_now: f32) -> 
 }
 
 impl LayoutMode {
-    /// The mode's density factor, composed with the user's
-    /// font-size preference into the render zoom. It is 1.0 in
-    /// every mode on purpose: text size never depends on the
-    /// window size or the layout mode (WhatsApp keeps text
-    /// sizes constant; a smaller window shows less content,
-    /// never smaller text). The small modes used to step down
-    /// (0.95 single-pane, 0.90 portrait), which shrank every
-    /// label and row in exactly the windows the owner grades
-    /// hardest; the factor stays as the single composition
-    /// point so the mode can never reintroduce a scale of its
-    /// own.
+    /// The mode's density factor. It is 1.0 in every mode on
+    /// purpose: text size never depends on the window size or
+    /// the layout mode (WhatsApp keeps text sizes constant; a
+    /// smaller window shows less content, never smaller
+    /// text), and the app carries no render zoom of its own,
+    /// so zoom belongs to the OS. The small modes used to
+    /// step down (0.95 single-pane, 0.90 portrait), which
+    /// shrank every label and row in exactly the windows the
+    /// owner grades hardest; the factor stays as the single
+    /// composition point so the mode can never reintroduce a
+    /// scale of its own.
     pub(crate) fn density_factor(self) -> f32 {
         1.0
     }
-}
-
-/// The zoom factor the shell renders at: the user's font-size
-/// preference (a percent, 100 is the designed size) composed
-/// with the layout mode's density factor, which is 1.0 in
-/// every mode, so the preference is the only scale on the
-/// designed size. The shell
-/// applies it through `Context::set_zoom_factor`, so egui
-/// composes it over the platform's native pixels-per-point
-/// (the rendered scale is native x this factor); it must
-/// never be applied as an absolute pixels-per-point, which
-/// would discard the display's own scaling. One composition
-/// point, so the setting and the mode can never disagree
-/// about the final scale.
-pub(crate) fn effective_pixels_per_point(zoom_percent: u32, mode: LayoutMode) -> f32 {
-    zoom_percent as f32 / 100.0 * mode.density_factor()
 }

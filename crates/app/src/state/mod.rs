@@ -71,9 +71,8 @@ pub(crate) use groups::{
     GroupPermissions, GroupsState, MemberRow, NewChatContact, NewChatStep, ReportedRow,
 };
 pub(crate) use layout::{
-    composer_left, effective_pixels_per_point, layout_mode_for_content, layout_mode_for_size,
-    list_panel_width, LayoutMode, Screen, CHAT_MIN_WIDTH, LIST_PANEL_MIN_WIDTH, LIST_PANEL_WIDTH,
-    RAIL_WIDTH,
+    composer_left, layout_mode_for_content, layout_mode_for_size, list_panel_width, LayoutMode,
+    Screen, CHAT_MIN_WIDTH, LIST_PANEL_MIN_WIDTH, LIST_PANEL_WIDTH, RAIL_WIDTH,
 };
 pub(crate) use pickers::{PickerState, StickerPackView, UpdateState};
 pub(crate) use presence::{
