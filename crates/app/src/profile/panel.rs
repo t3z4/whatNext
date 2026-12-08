@@ -1775,7 +1775,7 @@ impl App {
             self.shell.disappearing_open = false;
             self.panels.profile_open = false;
             self.shell.screen = crate::state::Screen::Settings;
-            self.open_setting("Privacy & Security", "privacy.default_timer"));
+            self.open_setting("Privacy & Security", "privacy.default_timer");
         }
         self.apply_gallery_actions(gallery_actions);
         if intents.toggle_block {
