@@ -312,23 +312,20 @@ impl App {
                     // accent disc at the bottom right.
                     ui.horizontal(|ui| {
                         crate::widgets::dialog_title(ui, &crate::i18n::t("poll.create_title"));
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                if crate::widgets::icon_button(
-                                    ui,
-                                    t,
-                                    crate::icons::Icon::X,
-                                    26.0,
-                                    &crate::i18n::t("common.close"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    cancel = true;
-                                }
-                            },
-                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if crate::widgets::icon_button(
+                                ui,
+                                t,
+                                crate::icons::Icon::X,
+                                26.0,
+                                &crate::i18n::t("common.close"),
+                                None,
+                            )
+                            .clicked()
+                            {
+                                cancel = true;
+                            }
+                        });
                     });
                     ui.add_space(SP_2);
                     let draft = if exiting {
@@ -336,9 +333,8 @@ impl App {
                     } else {
                         self.conversation.composer.poll_draft.as_mut()
                     };
-                    let valid = draft
-                        .as_ref()
-                        .is_some_and(|d| poll_draft_valid(&d.question, &d.options));
+                    let valid =
+                        draft.as_ref().is_some_and(|d| poll_draft_valid(&d.question, &d.options));
                     if let Some(draft) = draft {
                         poll_builder_fields(ui, t, draft);
                     }
@@ -398,8 +394,7 @@ pub(crate) const POLL_MAX_OPTIONS: usize = 12;
 /// non-blank options, the same rule `send_poll_draft`
 /// enforces. The send disc reads it for its enabled fill.
 fn poll_draft_valid(question: &str, options: &[String]) -> bool {
-    !question.trim().is_empty()
-        && options.iter().filter(|o| !o.trim().is_empty()).count() >= 2
+    !question.trim().is_empty() && options.iter().filter(|o| !o.trim().is_empty()).count() >= 2
 }
 
 /// The native auto-grow rule for the option rows: the list
@@ -415,9 +410,7 @@ fn normalize_poll_options(options: &mut Vec<String>) {
     {
         options.pop();
     }
-    if options.len() < POLL_MAX_OPTIONS
-        && options.last().is_some_and(|o| !o.trim().is_empty())
-    {
+    if options.len() < POLL_MAX_OPTIONS && options.last().is_some_and(|o| !o.trim().is_empty()) {
         options.push(String::new());
     }
     while options.len() < 2 {
@@ -540,8 +533,8 @@ fn poll_option_grip(
         return None;
     }
     let from: usize = ui.data(|d| d.get_temp(drag_key)).unwrap_or(i);
-    let dy: f32 = ui.data(|d| d.get_temp(drag_key.with("dy"))).unwrap_or(0.0)
-        + grip_resp.drag_delta().y;
+    let dy: f32 =
+        ui.data(|d| d.get_temp(drag_key.with("dy"))).unwrap_or(0.0) + grip_resp.drag_delta().y;
     ui.data_mut(|d| d.insert_temp(drag_key.with("dy"), dy));
     let steps = (dy / 44.0).round() as isize;
     if steps == 0 {
