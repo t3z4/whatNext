@@ -167,6 +167,7 @@ WANTED = [
     ("Timer", ["timer"]),
     ("ArrowBack", ["arrow_back"]),
     ("ArrowForward", ["arrow_forward"]),
+    ("Backspace", ["backspace"]),
     ("AtSign", ["alternate_email"]),
     ("AddPhoto", ["add_a_photo"]),
     ("Update", ["update"]),
