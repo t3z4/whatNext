@@ -681,8 +681,7 @@ impl App {
         let bytes = match debug::build_bundle(&inputs) {
             Ok(bytes) => bytes,
             Err(e) => {
-                self.shell.notice =
-                    Some(Notice::error(format!("Bundle export failed: {e}")));
+                self.shell.notice = Some(Notice::error(format!("Bundle export failed: {e}")));
                 return;
             }
         };

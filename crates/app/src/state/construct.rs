@@ -1066,9 +1066,10 @@ impl App {
                     matches!(&m.kind, core::model::MessageKind::Image { view_once: false, .. })
                 })
                 .or_else(|| {
-                    app.conversation.conversation.iter().find(|m| {
-                        matches!(&m.kind, core::model::MessageKind::Image { .. })
-                    })
+                    app.conversation
+                        .conversation
+                        .iter()
+                        .find(|m| matches!(&m.kind, core::model::MessageKind::Image { .. }))
                 });
             if let Some(msg) = photo {
                 app.media.viewing_photo = Some(msg.id);

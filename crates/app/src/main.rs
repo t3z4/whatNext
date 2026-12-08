@@ -423,10 +423,7 @@ fn install_panic_hook() {
         let home = directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf());
         match report.clone().write_to(&crash_dir, home.as_deref()) {
             Ok(path) => {
-                eprintln!(
-                    "whatNext: panic captured, crash report written to {}",
-                    path.display()
-                );
+                eprintln!("whatNext: panic captured, crash report written to {}", path.display());
             }
             Err(e) => {
                 eprintln!("whatNext: panic captured, could not write crash report: {e}");
