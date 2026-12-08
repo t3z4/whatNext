@@ -1712,6 +1712,11 @@ impl App {
             ctx.content_rect().center(),
             grp_p,
         );
+        self.finish_join_group_dialog(join, close);
+    }
+    /// Applies the join dialog's join/close outcome, split
+    /// from `draw_join_group_dialog`.
+    fn finish_join_group_dialog(&mut self, join: bool, mut close: bool) {
         if join && self.do_join_group() {
             close = true;
         }
@@ -2486,6 +2491,87 @@ impl App {
                 }
             });
         });
+    }
+
+    /// The attach-menu location form: place name plus editable
+    /// coordinates, on the shared dialog shell (tinted scrim,
+    /// dialog frame, dialog title and action row) like every
+    /// centered dialog.
+    pub(super) fn draw_location_dialog(&mut self, ctx: &egui::Context) {
+        let open = self.conversation.composer.location_draft.is_some();
+        let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open) else {
+            return;
+        };
+        let t = self.shell.tokens;
+        if open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.conversation.composer.location_draft = None;
+        }
+        if crate::widgets::dialog_backdrop(ctx, "location_dialog", t, p) && open {
+            self.conversation.composer.location_draft = None;
+        }
+        let mut cancel = false;
+        let mut send = false;
+        egui::Area::new(egui::Id::unique("location_dialog"))
+            .pivot(Align2::CENTER_CENTER)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                if p < 0.999 {
+                    ui.set_opacity(p);
+                }
+                show_popup(self.dialog_frame(), t, ui, |ui| {
+                    ui.set_width(crate::widgets::dialog_content_width(ctx));
+                    let Some(draft) = self.conversation.composer.location_draft.as_mut() else {
+                        return;
+                    };
+                    crate::widgets::dialog_title(ui, &crate::i18n::t("attach.location"));
+                    ui.add_space(SP_2);
+                    ui.label(
+                        RichText::new(crate::i18n::t("attach.location_name"))
+                            .font(crate::theme::medium(12.0)),
+                    );
+                    crate::widgets::text_field(
+                        ui,
+                        t,
+                        &mut draft.name,
+                        &crate::i18n::t("attach.location_name_hint"),
+                        ui.available_width(),
+                    );
+                    ui.add_space(SP_1);
+                    ui.horizontal(|ui| {
+                        let half = (ui.available_width() - 12.0) / 2.0;
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new(crate::i18n::t("attach.lat"))
+                                    .font(crate::theme::medium(12.0)),
+                            );
+                            crate::widgets::text_field(ui, t, &mut draft.latitude, "-6.2", half);
+                        });
+                        ui.vertical(|ui| {
+                            ui.label(
+                                RichText::new(crate::i18n::t("attach.lon"))
+                                    .font(crate::theme::medium(12.0)),
+                            );
+                            crate::widgets::text_field(ui, t, &mut draft.longitude, "106.8", half);
+                        });
+                    });
+                    let (c, s) = crate::widgets::dialog_actions(
+                        ui,
+                        t,
+                        &crate::i18n::t("common.cancel"),
+                        &crate::i18n::t("attach.location_send"),
+                        crate::widgets::Btn::Primary,
+                    );
+                    cancel |= c;
+                    send |= s;
+                });
+            });
+        if cancel {
+            self.conversation.composer.location_draft = None;
+        }
+        if send {
+            self.send_location_draft();
+        }
     }
 }
 
