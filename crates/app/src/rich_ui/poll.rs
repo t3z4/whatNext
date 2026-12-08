@@ -343,30 +343,9 @@ impl App {
                         poll_builder_fields(ui, t, draft);
                     }
                     ui.add_space(SP_2);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (rect, resp) =
-                            ui.allocate_exact_size(Vec2::splat(48.0), egui::Sense::click());
-                        let resp = resp
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text(crate::i18n::t("poll.send"));
-                        let fill = if valid { rgb(t.accent) } else { rgb(t.bg_panel_alt) };
-                        ui.painter().circle_filled(rect.center(), 24.0, fill);
-                        crate::icons::draw(
-                            ui.painter(),
-                            crate::icons::Icon::Send,
-                            rect.center(),
-                            22.0,
-                            if valid {
-                                egui::Color32::WHITE
-                            } else {
-                                rgb(t.text_faint)
-                            },
-                            fill,
-                        );
-                        if valid && resp.clicked() {
-                            send = true;
-                        }
-                    });
+                    if poll_send_disc(ui, t, valid) {
+                        send = true;
+                    }
                 });
             });
         crate::anim::popup_transform(
@@ -384,6 +363,31 @@ impl App {
             self.conversation.composer.poll_draft = None;
         }
     }
+}
+
+/// The round accent send disc at the builder's bottom
+/// right, muted until the draft can send. True on a click
+/// that may send.
+fn poll_send_disc(ui: &mut egui::Ui, t: core::theme::Tokens, valid: bool) -> bool {
+    let mut clicked = false;
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(48.0), egui::Sense::click());
+        let resp = resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::i18n::t("poll.send"));
+        let fill = if valid { rgb(t.accent) } else { rgb(t.bg_panel_alt) };
+        ui.painter().circle_filled(rect.center(), 24.0, fill);
+        crate::icons::draw(
+            ui.painter(),
+            crate::icons::Icon::Send,
+            rect.center(),
+            22.0,
+            if valid { egui::Color32::WHITE } else { rgb(t.text_faint) },
+            fill,
+        );
+        clicked = valid && resp.clicked();
+    });
+    clicked
 }
 
 /// The native option cap: a poll carries at most twelve
@@ -469,50 +473,8 @@ fn poll_builder_fields(
     egui::ScrollArea::vertical().max_height(options_max).show(ui, |ui| {
         for i in 0..draft.options.len() {
             ui.horizontal(|ui| {
-                // The drag handle: six dots, the native grip.
-                // Dragging it vertically reorders the row by
-                // whole row heights (field plus row spacing).
-                let (grip, grip_resp) =
-                    ui.allocate_exact_size(Vec2::new(20.0, 36.0), egui::Sense::drag());
-                let grip_resp = grip_resp.on_hover_cursor(egui::CursorIcon::Grab);
-                for row in 0..3 {
-                    for col in 0..2 {
-                        ui.painter().circle_filled(
-                            grip.center()
-                                + Vec2::new(
-                                    (col as f32 - 0.5) * 7.0,
-                                    (row as f32 - 1.0) * 7.0,
-                                ),
-                            1.8,
-                            rgb(t.text_faint),
-                        );
-                    }
-                }
-                let drag_key = egui::Id::unique("poll_option_drag");
-                if grip_resp.drag_started() {
-                    ui.data_mut(|d| {
-                        d.insert_temp(drag_key, i);
-                        d.insert_temp(drag_key.with("dy"), 0.0_f32);
-                    });
-                }
-                if grip_resp.dragged() {
-                    let from: usize = ui.data(|d| d.get_temp(drag_key)).unwrap_or(i);
-                    let dy: f32 = ui.data(|d| d.get_temp(drag_key.with("dy"))).unwrap_or(0.0)
-                        + grip_resp.drag_delta().y;
-                    ui.data_mut(|d| d.insert_temp(drag_key.with("dy"), dy));
-                    let steps = (dy / 44.0).round() as isize;
-                    if steps != 0 {
-                        let to = (from as isize + steps)
-                            .clamp(0, draft.options.len().saturating_sub(1) as isize)
-                            as usize;
-                        if to != from {
-                            drag_move = Some((from, to));
-                            ui.data_mut(|d| {
-                                d.insert_temp(drag_key, to);
-                                d.insert_temp(drag_key.with("dy"), 0.0_f32);
-                            });
-                        }
-                    }
+                if let Some(moved) = poll_option_grip(ui, t, i, draft.options.len()) {
+                    drag_move = Some(moved);
                 }
                 let opt = &mut draft.options[i];
                 crate::widgets::text_field(
@@ -544,6 +506,56 @@ fn poll_builder_fields(
             crate::widgets::switch(ui, &mut draft.multiple, t);
         });
     });
+}
+
+/// One option row's drag handle: six dots, the native grip.
+/// Dragging it vertically asks for a reorder by whole row
+/// heights (field plus row spacing), returned as
+/// (from, to) for the caller to apply after the row loop.
+fn poll_option_grip(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    i: usize,
+    len: usize,
+) -> Option<(usize, usize)> {
+    let (grip, grip_resp) = ui.allocate_exact_size(Vec2::new(20.0, 36.0), egui::Sense::drag());
+    let grip_resp = grip_resp.on_hover_cursor(egui::CursorIcon::Grab);
+    for row in 0..3 {
+        for col in 0..2 {
+            ui.painter().circle_filled(
+                grip.center() + Vec2::new((col as f32 - 0.5) * 7.0, (row as f32 - 1.0) * 7.0),
+                1.8,
+                rgb(t.text_faint),
+            );
+        }
+    }
+    let drag_key = egui::Id::unique("poll_option_drag");
+    if grip_resp.drag_started() {
+        ui.data_mut(|d| {
+            d.insert_temp(drag_key, i);
+            d.insert_temp(drag_key.with("dy"), 0.0_f32);
+        });
+    }
+    if !grip_resp.dragged() {
+        return None;
+    }
+    let from: usize = ui.data(|d| d.get_temp(drag_key)).unwrap_or(i);
+    let dy: f32 = ui.data(|d| d.get_temp(drag_key.with("dy"))).unwrap_or(0.0)
+        + grip_resp.drag_delta().y;
+    ui.data_mut(|d| d.insert_temp(drag_key.with("dy"), dy));
+    let steps = (dy / 44.0).round() as isize;
+    if steps == 0 {
+        return None;
+    }
+    let to = (from as isize + steps).clamp(0, len.saturating_sub(1) as isize) as usize;
+    if to == from {
+        return None;
+    }
+    ui.data_mut(|d| {
+        d.insert_temp(drag_key, to);
+        d.insert_temp(drag_key.with("dy"), 0.0_f32);
+    });
+    Some((from, to))
 }
 
 #[cfg(test)]
