@@ -1466,11 +1466,7 @@ fn camera_capture_thread(
         match camera.next_frame(std::time::Duration::from_millis(200)) {
             camera::FrameOutcome::Timeout => {}
             camera::FrameOutcome::Failed => {
-                post_camera_result(
-                    &setup_tx,
-                    &ctx,
-                    Err(crate::i18n::t("attach.camera_failed")),
-                );
+                post_camera_result(&setup_tx, &ctx, Err(crate::i18n::t("attach.camera_failed")));
                 return;
             }
             camera::FrameOutcome::Frame(frame) => {
@@ -1525,11 +1521,10 @@ fn clamp_u8(v: f32) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::{
-        clamped_crop, discard_pasted_temp_in, ext_png_jpeg, pasted_image_path_in, read_staged_file,
-        post_camera_frame, post_camera_result, reframed_crop, run_staged_reads, staged_from_path,
-        staged_photo_editable,
-        staged_send_summary, staged_size_problem, sweep_stale_pasted_images_in, yuyv_to_rgba,
-        StagedReadJob, MAX_SEND_BYTES,
+        clamped_crop, discard_pasted_temp_in, ext_png_jpeg, pasted_image_path_in,
+        post_camera_frame, post_camera_result, read_staged_file, reframed_crop, run_staged_reads,
+        staged_from_path, staged_photo_editable, staged_send_summary, staged_size_problem,
+        sweep_stale_pasted_images_in, yuyv_to_rgba, StagedReadJob, MAX_SEND_BYTES,
     };
     /// Writes a small temp file for the read tests and returns
     /// its path.
