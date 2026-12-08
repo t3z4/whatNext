@@ -14,7 +14,6 @@ impl crate::state::App {
     pub(crate) fn demo_fixtures_allowed(&self) -> bool {
         !self.session.live_mode || self.session.live.as_ref().is_some_and(|s| s.fake)
     }
-
     /// Whether the generated demo photo may stand in for a photo
     /// message's pixels (see [`App::demo_fixtures_allowed`]). In
     /// a real live session a received photo shows its own bytes
@@ -22,7 +21,6 @@ impl crate::state::App {
     pub(crate) fn photo_demo_allowed(&self) -> bool {
         self.demo_fixtures_allowed()
     }
-
     /// What a photo message's tile may honestly show right now
     /// (see [`crate::media::PhotoTile`]): the decoded real bytes
     /// when they are here, the demo fixture where that is the
@@ -40,7 +38,6 @@ impl crate::state::App {
             None => crate::media::PhotoTile::Idle,
         }
     }
-
     /// What one sticker message's tile may honestly show,
     /// decided exactly like [`App::photo_tile`]: the sticker's
     /// own decoded bytes, a fetch in flight, a failed fetch, or
@@ -56,7 +53,6 @@ impl crate::state::App {
             None => crate::media::PhotoTile::Idle,
         }
     }
-
     /// Starts the display fetch for one photo message of the open
     /// chat, unless its bytes are already here or a fetch is
     /// already running. The fetch passes the message's archived
@@ -67,10 +63,9 @@ impl crate::state::App {
     pub(crate) fn ensure_photo_fetch(&mut self, msg_id: u64) {
         // Auto-download policy (RIF-198): photos off
         // leaves full bytes to the viewer's explicit open.
-        if !self.settings.auto_download_photos {
-            return;
+        if self.settings.auto_download_photos {
+            self.fetch_photo_now(msg_id);
         }
-        self.fetch_photo_now(msg_id);
     }
 
     /// The explicit photo fetch behind the viewer's open.
@@ -800,6 +795,10 @@ impl crate::state::App {
         Some((id, size.x / size.y.max(1.0)))
     }
 
+    fn cached_video_file(&self, msg_id: u64) -> bool {
+        self.media.video_files.get(&msg_id).is_some_and(|p| std::path::Path::new(p).exists())
+    }
+
     /// Where pressing play on one video message stands (see
     /// [`crate::media::VideoPlayRoute`]). One decision function
     /// for the bubble and the viewer, so the play gesture can
@@ -808,14 +807,7 @@ impl crate::state::App {
         if !self.session.live_mode {
             return crate::media::VideoPlayRoute::DemoUnavailable;
         }
-        // A cached path whose file was evicted is not
-        // ready: the open falls through to a refetch.
-        let cached_file = self
-            .media
-            .video_files
-            .get(&msg_id)
-            .is_some_and(|path| std::path::Path::new(path).exists());
-        if cached_file || self.media.video_bytes.contains_key(&msg_id) {
+        if self.cached_video_file(msg_id) || self.media.video_bytes.contains_key(&msg_id) {
             return crate::media::VideoPlayRoute::Ready;
         }
         match self.media.video_fetch.get(&msg_id) {
@@ -833,14 +825,8 @@ impl crate::state::App {
     /// Only live sessions fetch; demo mode's scripted videos
     /// have no bytes to fetch (see `video_play_route`).
     pub(crate) fn ensure_video_fetch(&mut self, msg_id: u64, view_once: bool) {
-        // Drop a stale cache entry whose file was evicted,
-        // so the fetch below can run again.
-        if self
-            .media
-            .video_files
-            .get(&msg_id)
-            .is_some_and(|path| !std::path::Path::new(path).exists())
-        {
+        // Drop a stale entry whose file was evicted.
+        if self.media.video_files.contains_key(&msg_id) && !self.cached_video_file(msg_id) {
             self.media.video_files.remove(&msg_id);
             self.media.video_fetch.remove(&msg_id);
         }
@@ -898,9 +884,8 @@ impl crate::state::App {
     /// poster bytes to fetch, the same rule the photo fetch
     /// follows.
     pub(crate) fn ensure_poster_fetch(&mut self, msg_id: u64) {
-        // Auto-download videos off: no poster fetch either.
         if !self.settings.auto_download_videos {
-            return;
+            return; // Auto-download off: no poster fetch.
         }
         if self.photo_demo_allowed()
             || self.media.video_textures.contains_key(&msg_id)
