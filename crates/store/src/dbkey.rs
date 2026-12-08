@@ -38,6 +38,37 @@ const KEYRING_SERVICE: &str = "whatNext";
 const KEYRING_ACCOUNT: &str = "database-key";
 const KEY_FILE_NAME: &str = "db.key";
 
+/// Stack size for the thread that runs OS keyring calls.
+///
+/// On Linux the keyring crate's persistent store pairs the
+/// kernel keyring with the Secret Service over a vendored
+/// libdbus. The first `get_password` in a process therefore
+/// runs libdbus session-bus setup (address lookup, connect,
+/// authentication, Hello) plus the Secret Service search on
+/// the caller's stack. Callers are the UI thread and, in
+/// tests, a libtest thread (2 MiB) already carrying the whole
+/// app harness; the parallel app suite aborted with a glibc
+/// stack-smashing report inside that first keyring read, at
+/// the first fresh-home harness, with no named test failure.
+/// Keyring reads and writes are once-per-start operations, so
+/// they run on a dedicated thread with a main-thread-class
+/// stack and the caller's depth leaves the equation.
+const KEYRING_STACK_BYTES: usize = 8 * 1024 * 1024;
+
+/// Runs one keyring operation on the dedicated large-stack
+/// thread. `None` when the thread cannot start or the
+/// operation panics; callers treat that like a keyring that
+/// cannot answer, never as an affirmative empty entry.
+fn on_keyring_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    std::thread::Builder::new()
+        .name("whatNext-keyring".into())
+        .stack_size(KEYRING_STACK_BYTES)
+        .spawn(work)
+        .ok()?
+        .join()
+        .ok()
+}
+
 /// Loads the database key, creating and storing one on first use.
 ///
 /// Lookup order is the key file first (the durable source), then
@@ -91,9 +122,31 @@ fn load_or_create_key_from(
     if let Some(key) = read_key_file(&file)? {
         return Ok(key);
     }
-    let entry = keyring::Entry::new(service, account).ok();
-    if let Some(entry) = &entry {
-        match entry.get_password() {
+    // The entry is created and first read on the keyring
+    // stack; it comes back for the best-effort mirror write
+    // below. A thread that cannot run reads as a keyring
+    // that cannot answer: fail closed when a database
+    // exists, exactly like an unreadable keyring, and never
+    // as an affirmative empty entry.
+    let service = service.to_owned();
+    let account = account.to_owned();
+    let (entry, saved) = match on_keyring_stack(move || {
+        let entry = keyring::Entry::new(&service, &account).ok();
+        let saved = entry.as_ref().map(|entry| entry.get_password());
+        (entry, saved)
+    }) {
+        Some(pair) => pair,
+        None => {
+            if existing_database(data_dir).is_some() {
+                return Err(StoreError::Io(std::io::Error::other(
+                    "the database key could not be read from the system keyring",
+                )));
+            }
+            (None, None)
+        }
+    };
+    if let Some(saved) = saved {
+        match saved {
             Ok(saved) => {
                 if let Some(key) = decode_key(&saved) {
                     // Recovery: the key survived only in the
@@ -142,8 +195,9 @@ fn load_or_create_key_from(
     // already holds safely.
     std::fs::create_dir_all(data_dir).map_err(StoreError::Io)?;
     write_key_file(&file, &encoded)?;
-    if let Some(entry) = &entry {
-        let _ = entry.set_password(&encoded);
+    if let Some(entry) = entry {
+        let mirror = encoded.clone();
+        let _ = on_keyring_stack(move || entry.set_password(&mirror));
     }
     Ok(key)
 }

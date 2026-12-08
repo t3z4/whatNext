@@ -441,45 +441,11 @@ pub(crate) trait SlotStore {
     fn delete_slot(&self, slot: &str) -> Result<(), CredentialError>;
 }
 
-/// [`SlotStore`] over the OS keyring, under one service name.
 #[cfg(feature = "keyring-store")]
-pub(crate) struct KeyringSlotStore {
-    pub(crate) service: &'static str,
-}
-
+#[path = "credentials_keyring.rs"]
+mod keyring_store;
 #[cfg(feature = "keyring-store")]
-impl SlotStore for KeyringSlotStore {
-    fn read_slot(&self, slot: &str) -> Result<Option<Vec<String>>, CredentialError> {
-        let entry = keyring::Entry::new(self.service, slot)
-            .map_err(|e| CredentialError::Io(e.to_string()))?;
-        match entry.get_password() {
-            Ok(raw) => serde_json::from_str(&raw)
-                .map(Some)
-                .map_err(|e| CredentialError::Corrupt(e.to_string())),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(CredentialError::Io(e.to_string())),
-        }
-    }
-
-    fn write_slot(&self, slot: &str, keys: &[String]) -> Result<(), CredentialError> {
-        let entry = keyring::Entry::new(self.service, slot)
-            .map_err(|e| CredentialError::Io(e.to_string()))?;
-        let raw =
-            serde_json::to_string(keys).map_err(|e| CredentialError::Corrupt(e.to_string()))?;
-        entry.set_password(&raw).map_err(|e| CredentialError::Io(e.to_string()))
-    }
-
-    fn delete_slot(&self, slot: &str) -> Result<(), CredentialError> {
-        let entry = keyring::Entry::new(self.service, slot)
-            .map_err(|e| CredentialError::Io(e.to_string()))?;
-        // The vendored keyring 3.x exposes deletion as
-        // `Entry::delete_credential`.
-        match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(CredentialError::Io(e.to_string())),
-        }
-    }
-}
+pub(crate) use keyring_store::KeyringSlotStore;
 
 /// Loads every indexed slot from the keyring store.
 ///
