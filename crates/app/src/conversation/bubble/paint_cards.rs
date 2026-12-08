@@ -617,19 +617,26 @@ pub(super) fn paint_cards(
             }
         }
         MessageKind::Location { name, .. } => {
-            // Location card: the payload's own map snapshot
-            // above the pin row when it carried one, then
-            // pin + name + coordinates. Clicking the card
+            // Location card: the map banner always renders
+            // (RIF-213), then pin + name + coordinates.
+            // The banner's picture source is the payload's
+            // own map snapshot (LocationMessage
+            // jpegThumbnail, carried by the backend); no
+            // tile server is contacted, so rendering a
+            // location never leaks its coordinates to a
+            // third party and works offline. Without a
+            // snapshot the banner is the honest fallback:
+            // the neutral panel fill with a centered pin,
+            // never fabricated streets. Clicking the card
             // opens the coordinates externally (the click
             // arm is with the other bubble actions).
-            let mut row_y = y;
+            let banner = Rect::from_min_size(Pos2::new(x, y), Vec2::new(inner_w, 100.0));
+            painter.rect_filled(
+                banner,
+                CornerRadius::same(INNER_CARD_RADIUS),
+                rgb(t.bg_panel_alt),
+            );
             if let Some(tex) = media.location_thumb {
-                let banner = Rect::from_min_size(Pos2::new(x, y), Vec2::new(inner_w, 100.0));
-                painter.rect_filled(
-                    banner,
-                    CornerRadius::same(INNER_CARD_RADIUS),
-                    rgb(t.bg_panel_alt),
-                );
                 // The banner is a fixed shape: the map snapshot
                 // cover-crops into it from its own aspect, never
                 // stretches (RIF-253). With no known aspect the
@@ -640,8 +647,17 @@ pub(super) fn paint_cards(
                         cover_uv(banner.size(), Vec2::new(a, 1.0))
                     });
                 painter.image(tex, banner, uv, Color32::WHITE);
-                row_y += 106.0;
+            } else {
+                crate::icons::draw(
+                    painter,
+                    crate::icons::Icon::LocationOn,
+                    banner.center(),
+                    32.0,
+                    rgb(t.text_secondary),
+                    rgb(t.bg_panel_alt),
+                );
             }
+            let row_y = y + 106.0;
             let cy = row_y + 21.0;
             // The pin disc is an inner element of this
             // bubble, so it takes the bubble's own inner
