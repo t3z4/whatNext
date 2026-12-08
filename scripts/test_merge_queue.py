@@ -372,7 +372,7 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(len(cells), 3)
         self.assertEqual(cells[0], "fix feat/a")
         self.assertIn("feat/a", cells[1])
-        self.assertIn("IN NIGHTLY", cells[2])
+        self.assertIn("IN MAIN", cells[2])
         self.assertIn("not yet released", cells[2])
         self.assertIn("target v0.7.0", cells[2])
         refs = sh(self.repo, "git", "branch", "--list", "mq/staging-*")

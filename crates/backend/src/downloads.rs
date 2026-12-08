@@ -300,7 +300,10 @@ mod tests {
         assert!(!stem.starts_with('.'), "stem {stem:?} starts with a dot");
         // Ordinary JIDs keep their established stems: digits,
         // the broadcast name, and dash-containing group parts.
-        assert_eq!(downloaded_media_stem("6281234567890@s.whatsapp.net", "ABC"), "6281234567890-ABC");
+        assert_eq!(
+            downloaded_media_stem("6281234567890@s.whatsapp.net", "ABC"),
+            "6281234567890-ABC"
+        );
         assert_eq!(downloaded_media_stem("status@broadcast", "M1"), "status-M1");
         assert_eq!(
             downloaded_media_stem("12025550123-998877@g.us", "GRP1"),

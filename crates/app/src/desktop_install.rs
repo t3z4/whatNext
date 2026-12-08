@@ -108,9 +108,7 @@ mod tests {
         assert!(entry.contains("Icon=whatNext\n"));
         assert!(entry.contains("StartupWMClass=whatNext\n"));
         assert!(entry.contains("Exec=/home/user/whatNext-linux-x86_64 %u\n"));
-        assert!(
-            entry.contains("MimeType=x-scheme-handler/whatNext;\n")
-        );
+        assert!(entry.contains("MimeType=x-scheme-handler/whatNext;\n"));
         assert!(entry.contains("Name=whatNext\n"));
     }
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # System dependencies for the Linux jobs, shared by CI, the
-# release build, and a local machine running
+# release build and a local machine running
 # the gate. This is the single source for the apt package list:
 # the workflows call this script instead of carrying their own
 # copies, and CONTRIBUTING.md section 3 points here too.
