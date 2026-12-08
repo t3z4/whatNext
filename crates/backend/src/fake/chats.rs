@@ -245,61 +245,8 @@ pub fn scripted_chats() -> Vec<LiveChat> {
             from_history: false,
         });
     }
-    if business_fixture_enabled() {
-        chats.push(LiveChat {
-            jid: FAKE_BIZ_JID.to_owned(),
-            title: "Bumi Roast Coffee (live demo)".to_owned(),
-            kind: LiveChatKind::Dm,
-            preview: "It ships tomorrow morning, tracking follows by noon.".to_owned(),
-            preview_sender: None,
-            timestamp: 1_700_000_430,
-            unread: 1,
-            unread_reported: false,
-            archived: false,
-            locked: false,
-            pinned: false,
-            ephemeral_secs: 0,
-            muted: false,
-            mute_until: 0,
-            parent_jid: None,
-            is_parent: false,
-            from_history: false,
-        });
-    }
-    if unsaved_fixture_enabled() {
-        // RIF-257: three 1:1 chats the account holds with
-        // people the address book does not know, titled by
-        // their numbers exactly as the owner report shows
-        // them. Their previews are ordinary incoming texts;
-        // the fixture stages the flood the picker must not
-        // list, so the before capture shows the numbers and
-        // the after capture does not.
-        for (jid, title, preview, timestamp) in [
-            (FAKE_UNSAVED_BR_JID, "+5521998833643", "Oi, tudo bem?", 1_700_000_440),
-            (FAKE_UNSAVED_ID1_JID, "+62 858-2242-1144", "Halo, masih ada?", 1_700_000_435),
-            (FAKE_UNSAVED_ID2_JID, "+6281348217768", "Permisi kak", 1_700_000_425),
-        ] {
-            chats.push(LiveChat {
-                jid: jid.to_owned(),
-                title: title.to_owned(),
-                kind: LiveChatKind::Dm,
-                preview: preview.to_owned(),
-                preview_sender: None,
-                timestamp,
-                unread: 1,
-                unread_reported: false,
-                archived: false,
-                locked: false,
-                pinned: false,
-                ephemeral_secs: 0,
-                muted: false,
-                mute_until: 0,
-                parent_jid: None,
-                is_parent: false,
-                from_history: false,
-            });
-        }
-    }
+    chats.extend(business_fixture_chats());
+    chats.extend(unsaved_fixture_chats());
     if stress_fixture_enabled() {
         chats.push(LiveChat {
             jid: FAKE_STRESS_JID.to_owned(),
@@ -394,5 +341,75 @@ pub fn scripted_chats() -> Vec<LiveChat> {
             from_history: false,
         });
     }
+    chats
+}
+
+/// The RIF-257 unsaved-numbers fixture chats: three 1:1
+/// chats titled by their numbers, with no saved entry.
+fn unsaved_fixture_chats() -> Vec<LiveChat> {
+    let mut chats = Vec::new();
+    if !unsaved_fixture_enabled() {
+        return chats;
+    }
+    // RIF-257: three 1:1 chats the account holds with
+    // people the address book does not know, titled by
+    // their numbers exactly as the owner report shows
+    // them. Their previews are ordinary incoming texts;
+    // the fixture stages the flood the picker must not
+    // list, so the before capture shows the numbers and
+    // the after capture does not.
+    for (jid, title, preview, timestamp) in [
+        (FAKE_UNSAVED_BR_JID, "+5521998833643", "Oi, tudo bem?", 1_700_000_440),
+        (FAKE_UNSAVED_ID1_JID, "+62 858-2242-1144", "Halo, masih ada?", 1_700_000_435),
+        (FAKE_UNSAVED_ID2_JID, "+6281348217768", "Permisi kak", 1_700_000_425),
+    ] {
+        chats.push(LiveChat {
+            jid: jid.to_owned(),
+            title: title.to_owned(),
+            kind: LiveChatKind::Dm,
+            preview: preview.to_owned(),
+            preview_sender: None,
+            timestamp,
+            unread: 1,
+            unread_reported: false,
+            archived: false,
+            locked: false,
+            pinned: false,
+            ephemeral_secs: 0,
+            muted: false,
+            mute_until: 0,
+            parent_jid: None,
+            is_parent: false,
+            from_history: false,
+        });
+    }
+    chats
+}
+
+/// The business fixture chat, when enabled.
+fn business_fixture_chats() -> Vec<LiveChat> {
+    let mut chats = Vec::new();
+    if !business_fixture_enabled() {
+        return chats;
+    }
+    chats.push(LiveChat {
+        jid: FAKE_BIZ_JID.to_owned(),
+        title: "Bumi Roast Coffee (live demo)".to_owned(),
+        kind: LiveChatKind::Dm,
+        preview: "It ships tomorrow morning, tracking follows by noon.".to_owned(),
+        preview_sender: None,
+        timestamp: 1_700_000_430,
+        unread: 1,
+        unread_reported: false,
+        archived: false,
+        locked: false,
+        pinned: false,
+        ephemeral_secs: 0,
+        muted: false,
+        mute_until: 0,
+        parent_jid: None,
+        is_parent: false,
+        from_history: false,
+    });
     chats
 }
