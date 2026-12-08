@@ -226,6 +226,7 @@ helpers live in `events/burst_drain_tests/mod.rs` and
 | File | Pins |
 |---|---|
 | `actions/channel_admin_tests.rs` | channel admin operations and channel creation |
+| `actions/channel_directory_tests.rs` | the channel directory ask latch and its failure banner detail |
 | `changed/star_pin_tests.rs` | the changed-state adoption family (star, pin, mute, lock, delete and their failures) |
 | `events/burst_drain_tests/mod.rs` | the burst-drain harness root and shared event builders |
 | `events/burst_drain_tests/burst_archive_tests.rs` | burst drain: archive, delete, edit, pin, revoke and star landings |

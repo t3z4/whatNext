@@ -24,14 +24,19 @@ fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<BackendEven
             }
             None
         }
-        BackendEvent::ChannelDirectoryFailed { message } => {
+        BackendEvent::ChannelDirectoryFailed { message, detail } => {
             let message = core::crash::scrub_for_display(&message);
-            tracing::warn!("channel directory failed: {message}");
+            let detail = core::crash::scrub_for_display(&detail);
+            // The banner names the surface, cause, and retry;
+            // the technical detail stays in the log, never in
+            // the banner (the error-report rig that carried it
+            // was dropped in RIF-99).
+            tracing::warn!("channel directory failed: {message} ({detail})");
             app.panels.channel_find_loading = false;
             if let Some(session) = &mut app.session.live {
                 session.channel_directory_requested = false;
             }
-            app.shell.notice = Some(Notice::error(human_error(&message)));
+            app.shell.notice = Some(Notice::error(directory_failure_notice(&message)));
             None
         }
         event => Some(event),

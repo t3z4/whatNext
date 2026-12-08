@@ -2195,34 +2195,6 @@ mod channel_tests {
         assert_eq!(suggestions[0].jid, "10000000012@newsletter");
     }
 
-    /// The panel's show asks for the directory once: the
-    /// latch holds while the answer is in flight, and the
-    /// failure releases it so a later show asks again.
-    #[test]
-    pub(super) fn the_panel_asks_for_the_directory_once_per_answer() {
-        let (mut app, tx, ctx, cmd_rx) = live_app();
-        app.channels_request_directory();
-        app.channels_request_directory();
-        let sent = sent_commands(&cmd_rx);
-        assert_eq!(
-            sent.iter().filter(|c| matches!(c, BackendCommand::FetchChannelDirectory)).count(),
-            1,
-            "one directory ask while the answer is in flight: {sent:?}"
-        );
-        tx.send(BackendEvent::ChannelDirectoryFailed {
-            message: "Loading the channel directory failed: connection lost".to_owned(),
-        })
-        .unwrap();
-        drain_all(&mut app, &ctx);
-        app.channels_request_directory();
-        let sent = sent_commands(&cmd_rx);
-        assert_eq!(
-            sent.iter().filter(|c| matches!(c, BackendCommand::FetchChannelDirectory)).count(),
-            1,
-            "the failure released the latch, so the next show asks again: {sent:?}"
-        );
-    }
-
     /// Rows 103/126: the folder gate. A wrong code keeps the
     /// folder shut with the inline error and the prompt open
     /// for another try; the right code opens it.
@@ -2732,3 +2704,6 @@ mod new_chat_tests {
 
 #[cfg(test)]
 mod channel_admin_tests;
+
+#[cfg(test)]
+mod channel_directory_tests;
