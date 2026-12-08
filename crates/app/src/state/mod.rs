@@ -58,7 +58,8 @@ pub(crate) use business::{
 };
 pub(crate) use catalog::{
     CatalogState, LabelForm, ListsCreateDraft, OrderDialog, OrderDialogState, ProductDetail,
-    ProductImageMap, ProductImageState, };
+    ProductImageMap, ProductImageState,
+};
 pub(crate) use composer::{
     ComposerState, MentionPick, Notice, NoticeAction, NoticeKind, ParkedComposer, TextSelection,
     NOTICE_INFO_TTL,
@@ -71,7 +72,8 @@ pub(crate) use groups::{
 };
 pub(crate) use layout::{
     effective_pixels_per_point, layout_mode_for_content, layout_mode_for_size, list_panel_width,
-    LayoutMode, Screen, CHAT_FLOOR_WIDTH, CHAT_MIN_WIDTH, LIST_PANEL_MIN_WIDTH, LIST_PANEL_WIDTH, PORTRAIT_MIN_ASPECT, RAIL_WIDTH, SINGLE_PANE_BREAKPOINT,
+    LayoutMode, Screen, CHAT_FLOOR_WIDTH, CHAT_MIN_WIDTH, LIST_PANEL_MIN_WIDTH, LIST_PANEL_WIDTH,
+    PORTRAIT_MIN_ASPECT, RAIL_WIDTH, SINGLE_PANE_BREAKPOINT,
 };
 pub(crate) use pickers::{PickerState, StickerPackView, UpdateState};
 pub(crate) use presence::{

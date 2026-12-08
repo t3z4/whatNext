@@ -81,8 +81,8 @@ pub(crate) use convert::{
     to_message_with_flags, to_rsvp, voice_waveform_bars,
 };
 pub(crate) use identity::{
-    human_error, is_bot_chat, is_formatted_phone, is_plausible_phone_user, is_server_masked_phone, is_unresolved_identifier,
-    jid_id, message_id, STATUS_BROADCAST_JID,
+    human_error, is_bot_chat, is_formatted_phone, is_plausible_phone_user, is_server_masked_phone,
+    is_unresolved_identifier, jid_id, message_id, STATUS_BROADCAST_JID,
 };
 pub(crate) use labels::{
     count_reactions, fallback_person_label, jid_user_part, masked_identifier, member_detail,
@@ -93,7 +93,8 @@ pub(crate) use live_session::{ArchiveLoad, LiveSession, PendingArchiveLoad};
 pub(crate) use live_session_ops::ConnectQr;
 pub(crate) use stranded::{key_decision, move_stranded_data_aside, stranded_files, KeyDecision};
 pub(crate) use timefmt::{
-    civil_from_days, day_label_display, fmt_day, fmt_day_canonical, event_tile_parts, fmt_event_form_fields, fmt_event_when, fmt_time, last_seen_label, local_day,
+    civil_from_days, day_label_display, fmt_day, fmt_day_canonical, event_tile_parts,
+    fmt_event_form_fields, fmt_event_when, fmt_time, last_seen_label, local_day,
     unix_from_local_wall, MONTH_NAMES,
 };
 
