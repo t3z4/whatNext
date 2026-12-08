@@ -1132,7 +1132,7 @@ fn mentions_thumbnail_and_sticker_ref_round_trip() {
     assert_eq!(loaded.sticker_ref, msg.sticker_ref);
 }
 
-fn photo_reference() -> backend::PhotoRef {
+pub(crate) fn photo_reference() -> backend::PhotoRef {
     backend::PhotoRef {
         direct_path: "/v/t62.7118-24/photo.enc".to_owned(),
         media_key: vec![7u8; 32],
@@ -1470,4 +1470,25 @@ fn corrupt_payload_rows_degrade_per_row_and_fail_loudly_on_write() {
         matches!(err, StoreError::CorruptData { .. }),
         "a rewrite over corrupt data fails loudly, got {err:?}"
     );
+}
+
+/// A rewrite over a row whose stored payload no longer
+/// decodes is refused, whatever kind the rewrite carries:
+/// the row is not replayed as plain text, not overwritten,
+/// The view-once caption scrub skips a row it cannot read
+/// instead of aborting: one corrupt payload must not block
+/// the archive open that runs the scrub, and the bulk read
+/// already skips such a row, so nothing readable can leak
+/// from it. The readable view-once rows around it are still
+pub(crate) fn poster_reference() -> backend::PosterRef {
+    backend::PosterRef {
+        direct_path: "/v/t62.7118-24/poster.enc".to_owned(),
+        media_key: vec![7u8; 32],
+        file_sha256: vec![11u8; 32],
+        file_enc_sha256: vec![12u8; 32],
+    }
+}
+
+pub(crate) fn search_text(id: &str, chat: &str, body: &str, ts: i64) -> LiveMessage {
+    LiveMessage::text(id, chat, Some("Ana".to_owned()), body, ts, false)
 }
