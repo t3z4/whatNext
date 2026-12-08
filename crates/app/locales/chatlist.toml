@@ -71,8 +71,6 @@
 "chats_page.title" = "Chat"
 "chats_page.animated_autoplay" = "Autoplay animated images"
 "chats_page.animated_autoplay_caption" = "Make emoji and GIFs move automatically"
-"search.messages" = "Messages"
-"search.no_messages" = "No messages found"
 "search.in_chat_hint" = "Search in chat"
 "search.no_results" = "No results"
 "search.match_count" = "{current} of {total}"
