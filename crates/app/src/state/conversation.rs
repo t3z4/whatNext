@@ -262,6 +262,16 @@ pub(crate) struct ConversationState {
     /// stick-to-bottom territory, where the anchor fix never
     /// applies (the stick owns the position there).
     pub(crate) stream_was_bottom: bool,
+    /// Per-chat scroll memory for the session: the offset and
+    /// at-bottom flag each chat was left at, restored when the
+    /// chat opens again so a chat left mid-history lands where
+    /// it was left, like the native client. Session-only: a
+    /// restart opens every chat at its bottom.
+    pub(crate) stream_scroll_memory: std::collections::HashMap<u64, (f32, bool)>,
+    /// A restored offset waiting for the next stream draw to
+    /// apply it once (the scroll area takes it as its offset
+    /// for that frame only, then the user owns it again).
+    pub(crate) stream_restore_offset: Option<f32>,
     /// The in-chat search session (section 25).
     pub(crate) chat_search: ChatSearch,
     /// The photo editor session (section 25), when open.

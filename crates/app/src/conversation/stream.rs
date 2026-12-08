@@ -80,13 +80,36 @@ impl App {
         // the heights and the anchor (they re-measure within
         // the first windowful of the new chat).
         if self.conversation.stream_anchor_chat != chat.id {
+            // Remember where the chat being left stood, and
+            // restore where this chat was left: a chat left
+            // mid-history reopens at that position, a chat
+            // left at its bottom (or never opened) reopens
+            // stuck to the bottom.
+            if self.conversation.stream_anchor_chat != 0 {
+                self.conversation.stream_scroll_memory.insert(
+                    self.conversation.stream_anchor_chat,
+                    (
+                        self.conversation.stream_last_offset,
+                        self.conversation.stream_was_bottom,
+                    ),
+                );
+            }
             self.conversation.stream_anchor_chat = chat.id;
             self.conversation.stream_heights.clear();
             self.conversation.stream_anchor = None;
             self.conversation.stream_anchor_offset = 0.0;
-            self.conversation.stream_last_offset = 0.0;
-            self.conversation.stream_last_viewport = 0.0;
-            self.conversation.stream_was_bottom = true;
+            match self.conversation.stream_scroll_memory.get(&chat.id) {
+                Some(&(offset, false)) => {
+                    self.conversation.stream_last_offset = offset;
+                    self.conversation.stream_was_bottom = false;
+                    self.conversation.stream_restore_offset = Some(offset);
+                }
+                _ => {
+                    self.conversation.stream_last_offset = 0.0;
+                    self.conversation.stream_was_bottom = true;
+                    self.conversation.stream_restore_offset = None;
+                }
+            }
         }
         // QA hook (--scroll-to N): locate the Nth message of
         // the conversation once, through the same one-shot
@@ -177,9 +200,17 @@ impl App {
         let scroll_out = crate::widgets::show_scroll_area_at_right_edge(
             &mut child,
             "conversation_stream",
-            egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(
-                !self.chatlist.qa_scroll_top && self.conversation.scroll_to_message.is_none(),
-            ),
+            {
+                let area = egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(
+                    !self.chatlist.qa_scroll_top
+                        && self.conversation.scroll_to_message.is_none()
+                        && self.conversation.stream_restore_offset.is_none(),
+                );
+                match self.conversation.stream_restore_offset.take() {
+                    Some(offset) => area.vertical_scroll_offset(offset),
+                    None => area,
+                }
+            },
             col_margin,
             |ui| {
                 // The content's top edge in frame coordinates:

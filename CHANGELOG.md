@@ -6,6 +6,10 @@ versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left
+
 ### Fixed
 
 - Panel empty states for search, Starred and Archived use
