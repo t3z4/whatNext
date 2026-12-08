@@ -1,0 +1,461 @@
+use super::*;
+use crate::state::App;
+
+pub(crate) fn apply_early_args(app: &mut App, args: &Args) {
+    app.load_persisted_state();
+    // The persisted load recorded any stored language
+    // choice; resolve the UI locale now (stored choice,
+    // then the system language), before the first frame
+    // looks a string up.
+    crate::i18n::activate();
+    app.shell.tokens = app.base_tokens();
+    crate::update::cleanup_stale_backup();
+    if !args.live {
+        // Demo data exercises the chat list's two transient row states: Alex is typing in the
+        // Sunrise Yoga Club group, and a draft is parked in the Maple Street Neighbors group.
+        app.session.typing_names.insert(3, "Alex".to_owned());
+        app.conversation
+            .composer
+            .chat_drafts
+            .insert(6, "Can we move the block cleanup to Saturday?".to_owned());
+    }
+    if app.shell.debug.mode {
+        core::debug::set_debug(true);
+        app.trace_push("ui", "debug mode on (banner + inspector + tracing)", None);
+    }
+}
+
+pub(crate) fn apply_live_args(app: &mut App, args: &Args, egui_ctx: &egui::Context) {
+    if args.live {
+        app.start_live(egui_ctx, args.fake_backend, args.fake_linked);
+        if !args.screen_explicit {
+            // A plain launch lands on the link screen until the backend reports a linked session; the
+            // Connected event then moves to Chats on its own (see live.rs). An explicit --screen always wins.
+            app.shell.screen = Screen::Connect;
+            // Session-restore gate: with a stored session, the link screen's
+            // pairing composition must never paint, not even for one frame: the shell
+            // holds the first paint on the restoring spinner until the backend's outcome is known. A start failure owns the connect screen instead.
+            if app.session.stored_session
+                && app.session.live_start_error.is_none()
+                && app.session.live.is_some()
+            {
+                app.session.restore_gate = Some(std::time::Instant::now());
+            }
+        }
+    }
+}
+
+pub(crate) fn apply_fake_backend(app: &mut App, args: &Args) {
+    if args.fake_backend {
+        // QA seeds for the connect screen's failure and
+        // logged-out states (rig scenarios
+        // `connect-start-failed` and `connect-logged-out`):
+        // neither state is reachable from a clean fake
+        // start, so the rig asks for them by name. Both
+        // seed exactly the state the real paths produce, and
+        // both are inert unless the toggle is set.
+        if std::env::var_os("WHATNEXT_FAKE_START_ERROR").is_some() {
+            // The key failure a real start reports, with a
+            // fixed detail so the capture is deterministic.
+            // No session exists behind it, and the notice
+            // matches it, so the connect screen suppresses
+            // the banner over the prompt exactly as it does
+            // for a real failure. The spawned fake backend
+            // is shut down first, so no orphan keeps
+            // running behind the seeded state.
+            let message = "whatNext could not unlock your saved chats, so it did not connect. The unlock key stored on this device could not be read (the key file could not be read). Nothing was changed. Make the key available again (the key file in the app data folder, or unlock your keyring) and try connecting again.".to_owned();
+            app.send_backend(backend::BackendCommand::Shutdown);
+            app.session.live = None;
+            app.session.live_start_error = Some(message.clone());
+            app.shell.notice = Some(crate::state::Notice::error(message));
+        }
+        if std::env::var_os("WHATNEXT_FAKE_LOGGED_OUT").is_some() {
+            // The state the logout path leaves behind: no
+            // session, the logged-out flag set. The connect
+            // screen starts a fresh link from here on its
+            // own, so the capture shows the plain login
+            // page the relink lands on. The spawned fake
+            // backend is shut down first, like a real
+            // logout does.
+            app.send_backend(backend::BackendCommand::Shutdown);
+            app.session.live = None;
+            app.session.logged_out = true;
+        }
+    }
+}
+
+pub(crate) fn apply_status_args(app: &mut App, args: &Args) {
+    if args.calls_join_link_preview {
+        // QA hook: resolve the seeded fake call link, so
+        // the screenshot captures the join dialog's preview
+        // state once the backend's answer lands.
+        app.start_call_link_preview();
+    }
+    if args.status_viewer && !app.session.live_mode {
+        // QA hook: seed a two-item demo run from one
+        // author and open the viewer on its first item,
+        // so screenshots can reach the viewer without
+        // clicking through the panel. Demo mode only:
+        // the seeded statuses are rig fixtures and never
+        // enter a live session.
+        let now = now_unix() as i64;
+        for (id, body, ago) in [
+            ("qa-status-1", "First seeded status", 900),
+            ("qa-status-2", "Second seeded status", 300),
+        ] {
+            app.apply_status_received(backend::LiveStatus {
+                id: id.to_owned(),
+                author_jid: "628111@s.whatsapp.net".to_owned(),
+                author_name: Some("Sarah".to_owned()),
+                body: body.to_owned(),
+                timestamp: now - ago,
+                from_me: false,
+                kind: backend::LiveMessageKind::Text,
+                background_argb: Some(0xFF00_A884),
+                reactions: Vec::new(),
+                my_reaction: None,
+                photo_ref: None,
+                photo_thumbnail: None,
+                video_ref: None,
+                video_thumbnail: None,
+                poster_ref: None,
+                video_width: None,
+                video_height: None,
+            });
+        }
+        app.open_status_viewer(Some("628111@s.whatsapp.net".to_owned()), false, 0);
+    }
+    if args.status_composer && !app.session.live_mode {
+        // QA hook: open the status composer on a seeded
+        // text draft, so screenshots can reach the
+        // composer without clicking through the panel.
+        // Demo mode only: the draft is a rig fixture.
+        app.panels.updates.composer_open = true;
+        app.panels.updates.draft = "A quiet Sunday morning".to_owned();
+    }
+}
+
+pub(crate) fn apply_selection_args(app: &mut App, args: &Args) {
+    if let Some(id) = args.select_chat {
+        // The demo announcement chat can be selected directly (screenshots,
+        // debugging): it takes the detached slot, never a chat-list place.
+        if !app.session.live_mode && id == core::model::demo_announcement_chat().id {
+            let mut announcement = core::model::demo_announcement_chat();
+            announcement.messages = core::model::demo_announcement_messages();
+            app.conversation.detached_chat = Some(announcement);
+        }
+        if app.chatlist.chats.iter().any(|c| c.id == id)
+            || app.conversation.detached_chat.as_ref().is_some_and(|c| c.id == id)
+        {
+            app.select_chat_now(id);
+        } else if app.session.live_mode {
+            // Live chats arrive via backend events; defer.
+            app.chatlist.pending_select_chat = Some(id);
+        }
+    }
+    if let Some(id) = args.community {
+        // QA hook: open the community home when it resolves,
+        // so screenshots can reach it without a click.
+        if app.communities().iter().any(|c| c.id == id) {
+            app.panels.open_community = Some(id);
+        } else if app.session.live_mode {
+            // Live communities derive from the chat list, which the deferred archive load fills after
+            // startup; the load's completion resolves this.
+            app.chatlist.pending_community = Some(id);
+        }
+    }
+    if let Some(kind) = args.confirm {
+        // QA hook: park a confirmation dialog over the
+        // selected chat (or the first chat when none is
+        // selected), so the rig can capture the shared
+        // confirmation chrome without clicking through.
+        let target = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.id == app.chatlist.selected_chat)
+            .or_else(|| app.chatlist.chats.first())
+            .map(|c| (c.id, c.title.clone()));
+        if let Some((chat_id, name)) = target {
+            app.shell.ui_confirm = Some(match kind {
+                "clear" => UiConfirm::ClearChat { chat_id, name },
+                "report" => UiConfirm::ReportSpam { chat_id, msg_id: 1, name },
+                _ => UiConfirm::DeleteChat { chat_id, name },
+            });
+        }
+    }
+}
+
+pub(crate) fn apply_dialog_args(app: &mut App, args: &Args) {
+    if args.delete_forms {
+        // QA hook: park the DeleteForms choice dialog over
+        // the selected chat's first own message, so the rig
+        // can capture the delete choice sheet (both forms,
+        // only the everyone form danger-styled) without
+        // clicking through the bubble menu.
+        let chat_id = app.chatlist.selected_chat;
+        if let Some(msg) =
+            app.conversation.conversation.iter().find(|m| m.sender.is_none()).map(|m| m.id)
+        {
+            app.conversation.menu_choice = Some(crate::state::MenuChoice::DeleteForms {
+                msg_id: msg,
+                chat_id,
+                everyone: true,
+                for_me: true,
+            });
+        }
+    }
+    if args.poll_builder || args.event_builder || args.location_dialog {
+        // QA hooks: open the composer builders over the
+        // selected chat with seeded drafts, so the rig can
+        // capture the dialog shells without clicking
+        // through the attach menu.
+        if args.poll_builder {
+            app.conversation.composer.poll_draft = Some(crate::state::PollDraft {
+                question: "Lunch?".to_owned(),
+                options: vec!["Yes".to_owned(), "No".to_owned()],
+                multiple: false,
+                quiz: false,
+                correct: None,
+            });
+        }
+        if args.event_builder {
+            app.conversation.composer.event_draft = Some(crate::state::EventDraft {
+                name: "Team sync".to_owned(),
+                description: String::new(),
+                date: "2026-12-12".to_owned(),
+                start_time: "10:00".to_owned(),
+                end_time: String::new(),
+                location: String::new(),
+                link: String::new(),
+                scheduled_call: false,
+                extra_guests: false,
+                error: None,
+            });
+        }
+        if args.location_dialog {
+            app.conversation.composer.location_draft = Some(crate::state::LocationDraft {
+                name: "Office".to_owned(),
+                latitude: "0".to_owned(),
+                longitude: "0".to_owned(),
+            });
+        }
+    }
+    if args.forward_picker || args.menu_choice {
+        // QA hooks: open the forward picker / the
+        // delete-forms sheet over the open conversation's
+        // first message.
+        if let Some(msg) = app.conversation.conversation.first() {
+            let msg_id = msg.id;
+            if args.forward_picker {
+                app.open_forward_picker(msg_id);
+            }
+            if args.menu_choice {
+                app.conversation.menu_choice = Some(crate::state::MenuChoice::DeleteForms {
+                    msg_id,
+                    chat_id: app.chatlist.selected_chat,
+                    everyone: true,
+                    for_me: true,
+                });
+            }
+        }
+    }
+    if args.join_group {
+        // QA hook: open the join-group-via-link dialog.
+        app.panels.groups.join_link_open = true;
+    }
+    if args.contact_picker {
+        // QA hook: open the contact-share picker.
+        app.panels.contact_picker_open = true;
+    }
+}
+
+pub(crate) fn apply_channel_args(app: &mut App, args: &Args) {
+    if args.channel_info || args.channel_poll {
+        // QA hooks: open the channel surfaces on the first
+        // channel chat in the list. The id is copied out
+        // first: opening the info surface borrows the app
+        // mutably, which the live chat borrow would forbid.
+        let channel_id = app
+            .chatlist
+            .chats
+            .iter()
+            .find(|c| c.kind == core::model::ChatKind::Channel)
+            .map(|c| c.id);
+        if let Some(chat_id) = channel_id {
+            if args.channel_info {
+                app.open_channel_info(chat_id);
+            }
+            if args.channel_poll {
+                app.panels.channel_poll_for = Some(chat_id);
+            }
+        }
+    }
+    if let Some(query) = &args.search {
+        // QA hook: seed the chat list's search field.
+        app.chatlist.search = query.clone();
+    }
+    if let Some(query) = &args.chat_search {
+        // QA hook: open the in-chat search panel with a query already typed. The session is bound to the
+        // selected chat here, or its reset clears the query.
+        app.open_chat_search();
+        app.conversation.chat_search.chat_id = app.chatlist.selected_chat;
+        app.conversation.chat_search.query = query.clone();
+    }
+    if args.reaction_picker {
+        // QA hook: open the reaction pill on the open
+        // conversation's last message. No bubble rect
+        // exists yet; the stream refreshes the anchor for
+        // the picker's message while it is open and the
+        // picker adopts it.
+        if let Some(msg) = app.conversation.conversation.last() {
+            app.conversation.reaction_picker_id = Some(msg.id);
+        }
+    }
+}
+
+pub(crate) fn apply_failed_args(app: &mut App, args: &Args) {
+    if args.failed_message {
+        // QA hook: mark the open conversation's last own
+        // message Failed, the state a real send failure
+        // lands in (delivery Failed, "Not sent" meta, and
+        // the error disc beside the bubble). The showcase
+        // data keeps its Sending clock; only this hook
+        // flips it, so no other scenario's baseline moves,
+        // and the chat-list preview is untouched (the
+        // flipped message is not the conversation's last).
+        if let Some(msg) =
+            app.conversation.conversation.iter_mut().rev().find(|m| m.sender.is_none())
+        {
+            msg.delivery = Some(core::model::Delivery::Failed);
+        }
+    }
+    if args.failed_menu {
+        // QA hook: stage the failed-send disc menu open on
+        // the open conversation's last failed own message
+        // (the rig cannot click the disc). Pairs with
+        // --failed-message: without a failed message there
+        // is no disc to hang the menu from.
+        if let Some(msg) = app
+            .conversation
+            .conversation
+            .iter()
+            .rev()
+            .find(|m| m.sender.is_none() && m.delivery == Some(core::model::Delivery::Failed))
+        {
+            app.conversation.failed_menu = Some(msg.id);
+        }
+    }
+    if args.message_menu {
+        // QA hook: stage the message context menu open
+        // on the open conversation's last message (the
+        // rig cannot right-click a bubble).
+        if let Some(msg) = app.conversation.conversation.last() {
+            app.conversation.bubble_menu = Some(msg.id);
+        }
+    }
+    if args.message_info {
+        // QA hook: open the message-info popup on the open
+        // conversation's last own message (the only kind
+        // the info surface is offered for).
+        if let Some(msg) = app.conversation.conversation.iter().rev().find(|m| m.sender.is_none()) {
+            let id = msg.id;
+            app.open_message_info(id);
+        }
+    }
+}
+
+pub(crate) fn apply_media_args(app: &mut App, args: &Args) {
+    if args.viewer_photo {
+        // QA hook: open the media viewer on the open
+        // conversation's first regular photo (the rig
+        // cannot click a bubble's media); a view-once
+        // photo is the fallback so the hook still opens
+        // the viewer in a chat that carries only one.
+        let photo = app
+            .conversation
+            .conversation
+            .iter()
+            .find(|m| matches!(&m.kind, core::model::MessageKind::Image { view_once: false, .. }))
+            .or_else(|| {
+                app.conversation
+                    .conversation
+                    .iter()
+                    .find(|m| matches!(&m.kind, core::model::MessageKind::Image { .. }))
+            });
+        if let Some(msg) = photo {
+            app.media.viewing_photo = Some(msg.id);
+        }
+    }
+    if args.catalog {
+        // QA hook: stage the business catalog open in the
+        // profile dock (performed on its first draw).
+        app.panels.business.catalog_qa_open = true;
+    }
+    if args.product_detail {
+        // QA hook: stage the first catalog product's
+        // detail open once the catalog lands (the
+        // catalog body performs the staging on draw).
+        app.panels.business.product_detail_qa_open = true;
+    }
+    if args.own_business_editor {
+        // QA hook: stage the own business profile editor
+        // open inside the Edit profile panel (performed
+        // once the own profile fetch lands).
+        app.panels.business.own_editor_qa_open = true;
+    }
+}
+
+pub(crate) fn apply_misc_args(app: &mut App, args: &Args, egui_ctx: &egui::Context) {
+    if let Some(section) = &args.gallery {
+        // QA hook: open the profile dock on a gallery section.
+        app.panels.gallery_section = Some(match section.as_str() {
+            "links" => GallerySection::Links,
+            "docs" => GallerySection::Docs,
+            _ => GallerySection::Media,
+        });
+        app.panels.profile_open = true;
+    }
+    if args.help_page {
+        // QA hook: open Settings on the Help and feedback
+        // page, the state the panel row's click produces.
+        app.settings.settings_tab = "Help";
+        app.shell.settings_dest_open = true;
+        app.shell.settings_page_open = true;
+    }
+    if args.update_stage > 0 {
+        // QA hook: stage one of the sidebar update states
+        // (badge, offer dialog, download progress, restart
+        // ready) on the demo release.
+        app.seed_qa_update(args.update_stage);
+    }
+    if args.disappearing {
+        // QA hook: open the profile dock on the
+        // disappearing-messages panel.
+        app.shell.disappearing_open = true;
+        app.panels.profile_open = true;
+    }
+    if let Some(path) = &args.stage {
+        // QA hook: stage a file in the selected chat's
+        // composer.
+        app.stage_files(egui_ctx, vec![std::path::PathBuf::from(path)]);
+    }
+    if args.editor {
+        // QA hook: open the photo editor on the first
+        // staged photo.
+        app.open_photo_editor(0);
+    }
+    if args.new_group_info {
+        // QA hook: the group-info step is screenshotted
+        // with a participant picked (the state the flow
+        // reaches it in), so seed the draft with the
+        // picker's first contact.
+        if let Some(contact) = app.new_chat_contacts().into_iter().next() {
+            app.panels.groups.create_participants = vec![contact];
+        }
+    }
+    // macOS delivers links as Apple Events outside any egui
+    // pass: the handler wakes the app through this repaint
+    // request, so the hidden-window pass drains a queued
+    // link instead of waiting for the window to be shown.
+}
