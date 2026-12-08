@@ -73,43 +73,9 @@ mod crash_ui;
 // unconditional and inert: tracing in release comes from
 // `--debug` log files alone, and demo mode paints the
 // default avatar where a fixture portrait would stand.
-#[cfg(any(debug_assertions, test))]
 mod debug_ui;
-#[cfg(not(any(debug_assertions, test)))]
-mod debug_ui {
-    impl crate::state::App {
-        pub(crate) fn trace_push(&mut self, _stage: &str, _summary: &str, _body: Option<String>) {}
-        pub(crate) fn trace_event(&mut self, _event: &backend::BackendEvent) {}
-        pub(crate) fn trace_fake_script(&mut self) {}
-        pub(crate) fn draw_debug_banner(&mut self, _root: &mut egui::Ui) {}
-        pub(crate) fn draw_debug_screen(&mut self, _root: &mut egui::Ui) {}
-        pub(crate) fn consume_pending_dev_actions(&mut self) {}
-        pub(crate) fn poll_dev_protocol(&mut self, _ctx: &egui::Context) {}
-        pub(crate) fn record_debug_frame(&mut self, _ctx: &egui::Context, _cpu: Option<f32>) {}
-        pub(crate) fn draw_debug_overlay(&mut self, _root: &mut egui::Ui) {}
-    }
-}
 mod deep_link;
-#[cfg(any(debug_assertions, test))]
 mod demo_avatars;
-#[cfg(not(any(debug_assertions, test)))]
-mod demo_avatars {
-    impl crate::state::App {
-        pub(crate) fn demo_avatar(
-            &mut self,
-            _ctx: &egui::Context,
-            _name: &str,
-        ) -> Option<egui::TextureId> {
-            None
-        }
-        pub(crate) fn demo_photos(
-            &mut self,
-            _ctx: &egui::Context,
-        ) -> std::collections::HashMap<u64, egui::TextureId> {
-            std::collections::HashMap::new()
-        }
-    }
-}
 #[cfg(any(target_os = "linux", test))]
 mod desktop_install;
 mod doc_preview;

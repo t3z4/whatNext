@@ -21,8 +21,10 @@
 //! profile photos are not fetched today; nothing paints in their
 //! place.
 
+#[cfg(any(debug_assertions, test))]
 use crate::state::App;
 
+#[cfg(any(debug_assertions, test))]
 /// The bundled portrait PNG for a demo persona, by full or first
 /// name. Only reached through [`App::demo_avatar`], which gates
 /// the lookup on the session mode; this table on its own knows
@@ -58,6 +60,7 @@ pub(crate) fn png_for(name: &str) -> Option<&'static [u8]> {
     Some(bytes)
 }
 
+#[cfg(any(debug_assertions, test))]
 impl App {
     /// The decoded texture for a demo persona's portrait, decoded
     /// and cached on first use. `None` for anyone who is not a
@@ -322,5 +325,24 @@ mod tests {
             "test mode data is scripted fixtures, labelled as such"
         );
         assert!(app.demo_avatar(&ctx, "Noah").is_some());
+    }
+}
+
+// Release stubs: demo portraits compile into debug and test
+// builds only; a release build paints the default avatar.
+#[cfg(not(any(debug_assertions, test)))]
+impl crate::state::App {
+    pub(crate) fn demo_avatar(
+        &mut self,
+        _ctx: &egui::Context,
+        _name: &str,
+    ) -> Option<egui::TextureId> {
+        None
+    }
+    pub(crate) fn demo_photos(
+        &mut self,
+        _ctx: &egui::Context,
+    ) -> std::collections::HashMap<u64, egui::TextureId> {
+        std::collections::HashMap::new()
     }
 }

@@ -560,6 +560,38 @@ struct BottomTab<'a> {
     dot: bool,
 }
 
+/// The tab's count badge or unviewed dot at the icon's top
+/// right, split from `bottom_tab`.
+fn paint_tab_badge(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    icon_center: Pos2,
+    badge_count: u32,
+    dot: bool,
+) {
+    if badge_count > 0 {
+        // The count badge at the icon's top right, painted by
+        // the shared badge component.
+        let text = core::filter::format_count(u64::from(badge_count));
+        let size = crate::widgets::badge_size(ui, &text, 1.0);
+        crate::widgets::paint_badge(
+            ui.painter(),
+            icon_center + Vec2::new(16.0, -11.0),
+            &text,
+            size,
+            t,
+            false,
+            1.0,
+        );
+    }
+    if dot {
+        // The unviewed dot at the icon's top right: a plain
+        // accent disc, the reference bar's marker for a tab
+        // with unseen content and no count to show.
+        ui.painter().circle_filled(icon_center + Vec2::new(13.0, -9.0), 4.5, rgb(t.accent));
+    }
+}
+
 /// One bottom navigation tab, painted inside its slot of the
 /// bottom bar: the icon on the native selected tint pill
 /// while selected (the chip_active fill, with the glyph in
@@ -649,27 +681,7 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
     } else {
         crate::icons::draw(ui.painter(), icon, icon_center, TAB_GLYPH_SIZE * pop, color, glyph_bg);
     }
-    if badge_count > 0 {
-        // The count badge at the icon's top right, painted by
-        // the shared badge component.
-        let text = core::filter::format_count(u64::from(badge_count));
-        let size = crate::widgets::badge_size(ui, &text, 1.0);
-        crate::widgets::paint_badge(
-            ui.painter(),
-            icon_center + Vec2::new(16.0, -11.0),
-            &text,
-            size,
-            t,
-            false,
-            1.0,
-        );
-    }
-    if dot {
-        // The unviewed dot at the icon's top right: a plain
-        // accent disc, the reference bar's marker for a tab
-        // with unseen content and no count to show.
-        ui.painter().circle_filled(icon_center + Vec2::new(13.0, -9.0), 4.5, rgb(t.accent));
-    }
+    paint_tab_badge(ui, t, icon_center, badge_count, dot);
     let (label_font, label_color) = if selected {
         (crate::theme::semibold(12.0), rgb(t.text_primary))
     } else {

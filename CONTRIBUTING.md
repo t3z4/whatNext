@@ -225,7 +225,11 @@ bundle.
 
 Lanes land one pull request at a time into `main`, gated by
 the CI matrix above; there is no batching step between a
-green pull request and `main`.
+green pull request and `main`. The heavy box gate can shard
+the same suite across worker boxes with
+`scripts/gate_orchestrate.py` and share compilation through
+the sccache setup in `scripts/gate-cache.sh`; partitioning
+changes wall time only, never gate scope or verdict.
 
 ### The change preflight
 

@@ -644,6 +644,11 @@ impl App {
                 }
             },
         );
+        self.apply_empty_action(action, root.ctx());
+    }
+    /// Applies the placeholder action row's choice, split
+    /// from `draw_conversation_placeholder`.
+    fn apply_empty_action(&mut self, action: Option<EmptyAction>, ctx: &egui::Context) {
         match action {
             Some(EmptyAction::NewChatPicker) => {
                 self.panels.new_chat.open = true;
@@ -654,7 +659,7 @@ impl App {
                 self.panels.new_chat.step = NewChatStep::ContactForm;
             }
             Some(EmptyAction::InviteFriends) => {
-                self.copy_invite_link(root.ctx());
+                self.copy_invite_link(ctx);
             }
             Some(EmptyAction::StartCall) => {
                 self.calls.picker_search.clear();

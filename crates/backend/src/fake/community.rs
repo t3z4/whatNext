@@ -171,6 +171,18 @@ pub(super) fn try_handle_community(
                 own_admin: true,
             });
         }
+        _ => return try_handle_community_deactivate(ctx, cmd),
+    }
+    Ok(ArmFlow::Done)
+}
+
+/// Community deactivation, split from try_handle_community.
+#[allow(clippy::result_large_err)]
+pub(super) fn try_handle_community_deactivate(
+    ctx: &mut FakeCtx<'_>,
+    cmd: BackendCommand,
+) -> Result<ArmFlow, BackendCommand> {
+    match cmd {
         BackendCommand::DeactivateCommunity { community_jid } => {
             if let Some(log) = &ctx.command_log {
                 log.lock()
