@@ -90,6 +90,11 @@ sha2 = "0.10"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 toml = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# Glyph rasterization for the photo editor's text tool
+# (RIF-196): placed text composites into the applied JPEG
+# with the bundled Roboto face, so the sent pixels carry
+# the text the stage showed.
+ab_glyph = "0.2"
 # Typeset math for Meta AI answers (see src/latex.rs): pure
 # Rust TeX box model, STIX Two Math embedded, PNG rasterizer.
 latex-rust = { version = "2.1", features = ["png"] }
