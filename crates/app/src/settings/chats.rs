@@ -316,6 +316,13 @@ impl App {
                                 egui::Stroke::new(2.0_f32, rgb(t.accent)),
                             );
                         }
+                        if response.has_focus() {
+                            ui.painter().circle_stroke(
+                                rect.center(),
+                                19.0,
+                                egui::Stroke::new(1.5_f32, rgb(t.text_primary)),
+                            );
+                        }
                         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
                             && self.settings.default_chat_theme != theme
                         {

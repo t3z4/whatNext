@@ -73,6 +73,13 @@ SLOTS = [
     ("MetaAi", "wds-ic-logo-meta-ai", "wds-ic-logo-meta-ai", 0xE006),
     ("Verified", "wds-ic-verified", "wds-ic-verified", 0xE007),
     ("CalendarSearch", "wds-ic-calendar-search", "wds-ic-calendar-search", 0xE008),
+    # The Lists intro popup's row icons (WAWebListsIntroPopup):
+    # ic-switch-account ships in WA Web on a 0 -960 960 960
+    # viewBox, so its stored file is the same path data scaled
+    # into the 24 x 24 box this pipeline compiles; ic-lock-person
+    # is stored verbatim. Both are single-variant in WA Web.
+    ("SwitchAccount", "wds-ic-switch-account", "wds-ic-switch-account", 0xE009),
+    ("LockPerson", "wds-ic-lock-person", "wds-ic-lock-person", 0xE00A),
 ]
 
 

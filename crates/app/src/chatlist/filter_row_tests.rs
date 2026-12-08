@@ -321,7 +321,7 @@ fn new_list_door_opens_the_intro_until_a_list_exists() {
     let out = settle(&mut app, &ctx, &mut frame, 2);
     let painted = texts(&out);
     let has = |needle: &str| painted.iter().any(|text| text.contains(needle));
-    assert!(has("Manage your chats with Lists"), "the intro heading paints: {painted:?}");
+    assert!(has("Organize your chats with Lists"), "the intro heading paints: {painted:?}");
     let cont = text_rect(&out, "Continue").expect("the Continue pill paints");
     click(&mut app, &ctx, &mut frame, cont.center());
     run(&mut app, &ctx, &mut frame, Vec::new());

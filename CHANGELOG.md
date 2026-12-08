@@ -31,6 +31,7 @@ versioning.
 
 ### Fixed
 
+- Main CI platform legs: date, call-disc, and stranded-file tests no longer assume UTC, a Windows video disc, or forward-slash paths; Linux-only desktop-install and passkey code no longer reddens Windows and macOS clippy; a stored language choice no longer flips the active locale mid-session
 - The emoji picker grid flows top-down beside the category rail instead of laying the categories out as columns past the panel edge
 - The new-group next button wears the native forward arrow instead of a chevron
 - The dialpad keypad stays fixed in place: its backspace key wears the native glyph, lookup states no longer shift the keys, and the step no longer scrolls
@@ -58,6 +59,9 @@ versioning.
   optically centred, button-like controls carry the
   pointer cursor, and loading buttons and the channel
   Follow pill show the shared spinner
+- The Lists intro popup carries the native contact-filters
+  illustration, title and row icons, and the create page
+  section reads Included like native
 
 ### Changed
 

@@ -808,9 +808,14 @@ impl crate::state::App {
         if !self.session.live_mode {
             return crate::media::VideoPlayRoute::DemoUnavailable;
         }
-        if self.media.video_files.contains_key(&msg_id)
-            || self.media.video_bytes.contains_key(&msg_id)
-        {
+        // A cached path whose file was evicted is not
+        // ready: the open falls through to a refetch.
+        let cached_file = self
+            .media
+            .video_files
+            .get(&msg_id)
+            .is_some_and(|path| std::path::Path::new(path).exists());
+        if cached_file || self.media.video_bytes.contains_key(&msg_id) {
             return crate::media::VideoPlayRoute::Ready;
         }
         match self.media.video_fetch.get(&msg_id) {
@@ -828,6 +833,17 @@ impl crate::state::App {
     /// Only live sessions fetch; demo mode's scripted videos
     /// have no bytes to fetch (see `video_play_route`).
     pub(crate) fn ensure_video_fetch(&mut self, msg_id: u64, view_once: bool) {
+        // Drop a stale cache entry whose file was evicted,
+        // so the fetch below can run again.
+        if self
+            .media
+            .video_files
+            .get(&msg_id)
+            .is_some_and(|path| !std::path::Path::new(path).exists())
+        {
+            self.media.video_files.remove(&msg_id);
+            self.media.video_fetch.remove(&msg_id);
+        }
         if !self.session.live_mode
             || self.media.video_files.contains_key(&msg_id)
             || self.media.video_bytes.contains_key(&msg_id)

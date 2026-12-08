@@ -414,6 +414,12 @@ pub(super) fn a_roster_snapshot_does_not_settle_an_unconfirmed_hand_flip() {
     let call = app.calls.active.as_ref().expect("the call stands");
     assert!(!call.hand_raised, "the rejected hand flip reverts");
 }
+/// Primary action discs the 1:1 row paints: mute,
+/// speaker, and end everywhere, plus the video toggle
+/// off Windows, where there is no camera capture to
+/// offer (see draw_call_active_discs).
+pub(super) const PRIMARY_DISCS: usize = if cfg!(target_os = "windows") { 3 } else { 4 };
+
 /// Paints one frame of the call overlay at the minimum
 /// window size and returns the action discs' centers
 /// (radius 28, sorted top to bottom then left to right),
@@ -503,10 +509,10 @@ pub(super) fn a_mute_failure_after_a_speaker_toggle_restores_mute_off() {
     drain_all(&mut app, &ctx);
     let mut time = 0.0;
     let discs = paint_call_discs(&mut app, &ctx, &mut time);
-    assert_eq!(discs.len(), 4, "control: the 1:1 action row paints four discs");
+    assert_eq!(discs.len(), PRIMARY_DISCS, "control: the 1:1 action row paints its discs");
     click_call_disc(&mut app, &ctx, egui::Pos2::new(discs[0].0, discs[0].1), &mut time);
     let discs = paint_call_discs(&mut app, &ctx, &mut time);
-    assert_eq!(discs.len(), 4, "control: the action row still paints four discs");
+    assert_eq!(discs.len(), PRIMARY_DISCS, "control: the action row still paints its discs");
     click_call_disc(&mut app, &ctx, egui::Pos2::new(discs[1].0, discs[1].1), &mut time);
     let call = app.calls.active.as_ref().expect("the call stands");
     assert!(call.muted, "control: the mute flip stands");
@@ -753,10 +759,10 @@ pub(super) fn an_audio_failure_does_not_roll_back_a_confirmed_mute() {
     drain_all(&mut app, &ctx);
     let mut time = 0.0;
     let discs = paint_call_discs(&mut app, &ctx, &mut time);
-    assert_eq!(discs.len(), 4, "control: the 1:1 action row paints four discs");
+    assert_eq!(discs.len(), PRIMARY_DISCS, "control: the 1:1 action row paints its discs");
     click_call_disc(&mut app, &ctx, egui::Pos2::new(discs[0].0, discs[0].1), &mut time);
     let discs = paint_call_discs(&mut app, &ctx, &mut time);
-    assert_eq!(discs.len(), 4, "control: the action row still paints four discs");
+    assert_eq!(discs.len(), PRIMARY_DISCS, "control: the action row still paints its discs");
     click_call_disc(&mut app, &ctx, egui::Pos2::new(discs[1].0, discs[1].1), &mut time);
     let call = app.calls.active.as_ref().expect("the call stands");
     assert!(call.muted, "control: the mute flip stands");
@@ -800,10 +806,10 @@ pub(super) fn a_mute_failure_after_a_speaker_confirmation_keeps_the_confirmed_sp
     drain_all(&mut app, &ctx);
     let mut time = 0.0;
     let discs = paint_call_discs(&mut app, &ctx, &mut time);
-    assert_eq!(discs.len(), 4, "control: the 1:1 action row paints four discs");
+    assert_eq!(discs.len(), PRIMARY_DISCS, "control: the 1:1 action row paints its discs");
     click_call_disc(&mut app, &ctx, egui::Pos2::new(discs[0].0, discs[0].1), &mut time);
     let discs = paint_call_discs(&mut app, &ctx, &mut time);
-    assert_eq!(discs.len(), 4, "control: the action row still paints four discs");
+    assert_eq!(discs.len(), PRIMARY_DISCS, "control: the action row still paints its discs");
     click_call_disc(&mut app, &ctx, egui::Pos2::new(discs[1].0, discs[1].1), &mut time);
     let call = app.calls.active.as_ref().expect("the call stands");
     assert!(call.muted, "control: the mute flip stands");
@@ -905,7 +911,7 @@ pub(super) fn a_mute_toggle_on_a_dead_channel_does_not_flip() {
     drop(cmd_rx);
     let mut time = 0.0;
     let discs = paint_call_discs(&mut app, &ctx, &mut time);
-    assert_eq!(discs.len(), 4, "control: the 1:1 action row paints four discs");
+    assert_eq!(discs.len(), PRIMARY_DISCS, "control: the 1:1 action row paints its discs");
     click_call_disc(&mut app, &ctx, egui::Pos2::new(discs[0].0, discs[0].1), &mut time);
     let call = app.calls.active.as_ref().expect("the call stands");
     assert!(!call.muted, "the mute flip waits for the dispatch");
@@ -920,7 +926,7 @@ pub(super) fn a_mute_toggle_on_a_dead_channel_does_not_flip() {
     drop(cmd_rx);
     let mut time = 0.0;
     let discs = paint_call_discs(&mut app, &ctx, &mut time);
-    assert_eq!(discs.len(), 4, "control: the 1:1 action row paints four discs");
+    assert_eq!(discs.len(), PRIMARY_DISCS, "control: the 1:1 action row paints its discs");
     click_call_disc(&mut app, &ctx, egui::Pos2::new(discs[1].0, discs[1].1), &mut time);
     let call = app.calls.active.as_ref().expect("the call stands");
     assert!(!call.speaker, "the speaker flip waits for the dispatch");
@@ -1019,7 +1025,7 @@ pub(super) fn double_mute_toggle_rejected_twice_keeps_the_call_unmuted() {
     drain_all(&mut app, &ctx);
     let mut time = 0.0;
     let discs = paint_call_discs(&mut app, &ctx, &mut time);
-    assert_eq!(discs.len(), 4, "control: the 1:1 action row paints four discs");
+    assert_eq!(discs.len(), PRIMARY_DISCS, "control: the 1:1 action row paints its discs");
     click_call_disc(&mut app, &ctx, egui::Pos2::new(discs[0].0, discs[0].1), &mut time);
     let call = app.calls.active.as_ref().expect("the call stands");
     assert!(call.muted, "control: the mute flip stands");
@@ -1045,7 +1051,7 @@ pub(super) fn double_mute_toggle_rejected_twice_keeps_the_call_unmuted() {
     drain_all(&mut app, &ctx);
     let mut time = 0.0;
     let discs = paint_call_discs(&mut app, &ctx, &mut time);
-    assert_eq!(discs.len(), 4, "control: the 1:1 action row paints four discs");
+    assert_eq!(discs.len(), PRIMARY_DISCS, "control: the 1:1 action row paints its discs");
     click_call_disc(&mut app, &ctx, egui::Pos2::new(discs[0].0, discs[0].1), &mut time);
     let call = app.calls.active.as_ref().expect("the call stands");
     assert!(call.muted, "control: the first mute flip stands");
@@ -1055,7 +1061,7 @@ pub(super) fn double_mute_toggle_rejected_twice_keeps_the_call_unmuted() {
         "control: the first backup holds the pre-first-toggle value"
     );
     let discs = paint_call_discs(&mut app, &ctx, &mut time);
-    assert_eq!(discs.len(), 4, "control: the action row still paints four discs");
+    assert_eq!(discs.len(), PRIMARY_DISCS, "control: the action row still paints its discs");
     click_call_disc(&mut app, &ctx, egui::Pos2::new(discs[0].0, discs[0].1), &mut time);
     let call = app.calls.active.as_ref().expect("the call stands");
     assert!(!call.muted, "control: the second mute flip stands");
