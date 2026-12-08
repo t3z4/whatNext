@@ -1861,7 +1861,15 @@ impl crate::state::App {
                 merged.archived = known.archived;
             }
         }
-        self.protect_unread_count(live, id, &mut merged);
+        // The protection works on the converted chat: the
+        // helper only ever reads and writes the unread count,
+        // and the conversion carries it verbatim, so the
+        // protected count propagates back onto the merged row
+        // (which is what reaches the archive and the mirror
+        // below).
+        let mut converted = to_chat(&merged);
+        self.protect_unread_count(live, id, &mut converted);
+        merged.unread = converted.unread;
         // Same protection for the preview: a stale upsert
         // (an older page, a replayed chunk) carries the
         // preview of its own moment. The archive's stamp
