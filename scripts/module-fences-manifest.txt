@@ -54,6 +54,7 @@ implapp crates/app/src/chatlist/mod.rs
 implapp crates/app/src/chatlist/rows.rs
 implapp crates/app/src/connect.rs
 implapp crates/app/src/conversation/composer.rs
+implapp crates/app/src/conversation/message_select.rs
 implapp crates/app/src/conversation/mod.rs
 implapp crates/app/src/conversation/search_panel.rs
 implapp crates/app/src/conversation/stream.rs

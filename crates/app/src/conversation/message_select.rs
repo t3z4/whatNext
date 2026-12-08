@@ -139,6 +139,21 @@ impl App {
             armed = false;
             self.end_message_selection();
         }
+        armed = self.apply_selection_bar_actions(ui, armed, copy, star, delete);
+        ui.ctx().data_mut(|d| d.insert_temp(armed_id, armed));
+    }
+
+    /// Applies the selection bar's bulk actions after the
+    /// bar draws. Returns the delete-arm state to carry to
+    /// the next frame.
+    fn apply_selection_bar_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        mut armed: bool,
+        copy: bool,
+        star: bool,
+        delete: bool,
+    ) -> bool {
         if copy {
             let text = selected_copy_text(
                 &self.conversation.conversation,
@@ -181,7 +196,7 @@ impl App {
             }
             self.end_message_selection();
         }
-        ui.ctx().data_mut(|d| d.insert_temp(armed_id, armed));
+        armed
     }
 
     /// The multi-select overlay on one painted bubble: a
