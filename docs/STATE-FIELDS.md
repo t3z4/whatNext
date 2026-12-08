@@ -220,10 +220,6 @@ the store, and the clock are not root fields: they live inside
 | `app.channel_edit_seeded_for` | `app.panels.channel_edit_seeded_for` |
 | `app.channel_admin_target` | `app.panels.channel_admin_target` |
 | `app.channel_create_error_reportable` | `app.panels.channel_create_error_reportable` |
-| `app.channel_poll_for` | `app.panels.channel_poll_for` |
-| `app.channel_poll_question` | `app.panels.channel_poll_question` |
-| `app.channel_poll_options` | `app.panels.channel_poll_options` |
-| `app.channel_poll_multiple` | `app.panels.channel_poll_multiple` |
 | `app.community_create_open` | `app.panels.community_create_open` |
 | `app.community_create_name` | `app.panels.community_create_name` |
 | `app.community_create_error` | `app.panels.community_create_error` |

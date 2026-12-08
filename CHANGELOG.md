@@ -6,6 +6,13 @@ versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- One poll builder for chat and channel polls instead of
+  two duplicate forms
+- One shared dialpad body for the new-chat and call-a-number
+  surfaces instead of two copies
+
 ### Removed
 
 - The orphaned app-state resync engine: its Settings surface was

@@ -1049,6 +1049,7 @@ fn a_poll_creation_whose_dispatch_fails_restores_the_draft() {
         multiple: false,
         quiz: false,
         correct: None,
+        channel: None,
     });
     drop(cmd_rx);
     app.send_poll_draft();
