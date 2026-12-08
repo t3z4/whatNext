@@ -237,40 +237,45 @@ impl eframe::App for App {
         if self.bottom_nav_visible() {
             self.draw_bottom_nav(ui);
         }
+        self.draw_shell_overlays(ui, &ctx);
+    }
+}
+
+impl App {
+    /// The overlays that ride above the finished screens, in
+    /// paint order. The house confirmation modal is last:
+    /// confirmations park from surfaces with no conversation
+    /// open (the chat-list row menu, the rail), so no
+    /// conversation popup pass can be its only door.
+    fn draw_shell_overlays(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         // The account surfaces paint the signed-in user's photo
         // from the same state the profile editor maintains; keep
         // its texture current even while the editor is closed.
         let profile_mode = self.my_profile_mode();
-        crate::profile::my_profile_sync_photo(&ctx, &mut self.panels.my_profile, profile_mode);
+        crate::profile::my_profile_sync_photo(ctx, &mut self.panels.my_profile, profile_mode);
         self.draw_account_menu(ui);
-        self.draw_label_picker(&ctx);
-        self.draw_settings_dialogs(&ctx);
-        self.draw_order_dialog(&ctx);
-        self.draw_status_composer(&ctx);
-        self.draw_status_viewer(&ctx);
+        self.draw_label_picker(ctx);
+        self.draw_settings_dialogs(ctx);
+        self.draw_order_dialog(ctx);
+        self.draw_status_composer(ctx);
+        self.draw_status_viewer(ctx);
         self.draw_photo_viewer(ui);
-        self.draw_photo_editor(&ctx);
-        self.draw_call_overlay(&ctx);
-        self.draw_invite_picker(&ctx);
-        self.draw_link_dialogs(&ctx);
+        self.draw_photo_editor(ctx);
+        self.draw_call_overlay(ctx);
+        self.draw_invite_picker(ctx);
+        self.draw_link_dialogs(ctx);
         let mut banners = self.banners_ui(ui);
         self.draw_banners(&mut banners);
         // The lock code prompt rides above every screen: the
         // folder gate is raised from the chat list, where no
         // conversation popup pass runs.
-        self.draw_code_prompt(&ctx);
+        self.draw_code_prompt(ctx);
         // The update dialog rides with it: the rail raises it
         // from any screen.
-        self.draw_update_dialog(&ctx);
-        // The house confirmation modal rides above every screen:
-        // confirmations park from surfaces with no conversation
-        // open (the chat-list row menu, the rail), so no
-        // conversation popup pass can be its only door.
-        self.draw_ui_confirm(&ctx);
+        self.draw_update_dialog(ctx);
+        self.draw_ui_confirm(ctx);
     }
-}
 
-impl App {
     /// The settings-family modal dialogs (the keyboard
     /// shortcuts dialog and the theme chooser), drawn over
     /// the finished screens like every other modal.
