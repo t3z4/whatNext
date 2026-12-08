@@ -182,11 +182,19 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
     text[..floor_grapheme_boundary(text, end)].to_owned()
 }
 
-/// The one empty state for list panels: a quiet secondary label
-/// set off from the panel header. Panels differ only in the text.
+/// The plain empty state: a quiet secondary label centered in
+/// its surface, set off from the header above it. Surfaces with
+/// a destination of their own use the composed form below; this
+/// one is for inline lists (pickers, subpages) where a glyph
+/// disc would outweigh the list it stands in for. Centered,
+/// never top-left: a bare label hugging the inset reads as
+/// stray text, not an empty state.
 pub fn empty_state(ui: &mut egui::Ui, t: Tokens, text: &str) {
     ui.add_space(SP_6);
-    ui.label(RichText::new(text).size(15.0).color(rgb(t.text_secondary)));
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(text).size(15.0).color(rgb(t.text_secondary)));
+    });
+    ui.add_space(SP_4);
 }
 
 /// The composed native empty state for a list panel: the glyph

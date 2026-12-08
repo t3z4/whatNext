@@ -8,6 +8,7 @@
 
 "updates.surface_title" = "Pembaruan"
 "updates.empty" = "Belum ada pembaruan status"
+"updates.empty_caption" = "Pembaruan status dari kontak Anda akan muncul di sini."
 "updates.add_prompt" = "Klik untuk membuat pembaruan status"
 "updates.search_hint" = "Cari..."
 "updates.search" = "Cari"
@@ -16,7 +17,8 @@
 "updates.age_yesterday" = "Kemarin Pukul {time}"
 "updates.share_text" = "Status teks"
 "updates.share_media" = "Foto dan video"
-"updates.privacy_no_contacts" = "Belum ada kontak untuk dipilih."
+"updates.privacy_no_contacts" = "Belum ada kontak"
+"updates.privacy_no_contacts_caption" = "Kontak yang bisa dipilih akan muncul di sini."
 "updates.menu_photos_videos" = "Foto & Video"
 "updates.menu_text" = "Teks"
 "updates.viewer_menu" = "Opsi lainnya"

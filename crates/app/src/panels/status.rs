@@ -706,8 +706,13 @@ impl App {
         // authors with anything unviewed; Viewed the rest.
         let rows = self.feed_rows();
         if rows.is_empty() {
-            section_label(ui, t, "updates.recent");
-            crate::widgets::empty_state(ui, t, &crate::i18n::t("updates.empty"));
+            crate::widgets::empty_state_composed(
+                ui,
+                t,
+                crate::icons::Icon::Status,
+                &crate::i18n::t("updates.empty"),
+                &crate::i18n::t("updates.empty_caption"),
+            );
             return;
         }
         let mut header_shown = false;
@@ -897,12 +902,7 @@ impl App {
                 });
             });
         if rows.is_empty() {
-            ui.add_space(SP_2);
-            ui.label(
-                RichText::new(crate::i18n::t("updates.empty"))
-                    .size(tokens::status::META_SIZE)
-                    .color(rgb(t.text_secondary)),
-            );
+            crate::widgets::empty_state(ui, t, &crate::i18n::t("updates.empty"));
         }
         self.open_status_create(create_media, create_text);
         if let Some(author) = mute_toggle {
@@ -1645,7 +1645,13 @@ impl App {
         ui.add_space(SP_3);
         let contacts = self.privacy_contact_options();
         if contacts.is_empty() {
-            crate::widgets::empty_state(ui, t, &crate::i18n::t("updates.privacy_no_contacts"));
+            crate::widgets::empty_state_composed(
+                ui,
+                t,
+                crate::icons::Icon::Person,
+                &crate::i18n::t("updates.privacy_no_contacts"),
+                &crate::i18n::t("updates.privacy_no_contacts_caption"),
+            );
             return;
         }
         for (jid, name) in &contacts {
