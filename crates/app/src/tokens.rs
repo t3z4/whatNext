@@ -69,6 +69,8 @@ pub mod viewer {
         Color32::from_rgba_unmultiplied_const(255, 255, 255, 14);
     /// Seek-bar track (white at 60 alpha).
     pub const SEEK_TRACK: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 60);
+    /// The video control bar backdrop inside the frame.
+    pub const CONTROL_BAR: Color32 = Color32::from_black_alpha(140);
 }
 
 /// Status viewer (`panels/status.rs`): the feed, the stage, the

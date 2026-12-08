@@ -3,6 +3,7 @@
 //! `composer`.
 
 pub(crate) mod anchor;
+mod chrome;
 mod composer;
 mod composer_mentions;
 mod dock_overlay;
@@ -537,6 +538,9 @@ impl App {
         let clearance = composer_clearance(self.conversation.composer.stack_h);
         let mut pending_actions: Vec<BubbleAction> = Vec::new();
         let chat = self.selected().clone();
+        // Files dropped from the OS stage through the attach
+        // flow, the WA Web drop surface (see chrome).
+        let drop_blocked = chrome::handle_drop(self, root.ctx(), &chat);
         // Chat switching cuts instantly, like native (RIF-152):
         // the 180 ms fade veil over the switch is removed.
         // Read-by-action engagement detected during this draw
@@ -862,46 +866,7 @@ impl App {
                 // open; it narrows the stream, never the dock.
                 self.draw_chat_search_strip(ui);
 
-                // A blocked direct chat says so under its header,
-                // with the way back right there. The conversation
-                // stays readable and the history stays put
-                // (WhatsApp keeps blocked chats in the list and
-                // openable); the strip just stops it presenting
-                // as a normal conversation.
-                if chat.kind == core::model::ChatKind::Dm
-                    && self.session.blocked_chats.contains(&chat.id)
-                {
-                    let mut unblock = false;
-                    egui::Frame::new()
-                        .fill(rgb(t.bg_panel_alt))
-                        .inner_margin(Margin::symmetric(12, 6))
-                        .show(ui, |ui| {
-                            ui.with_layout(
-                                Layout::left_to_right(Align::Center).with_main_align(Align::Center),
-                                |ui| {
-                                    ui.label(
-                                        RichText::new(crate::i18n::t("conversation.blocked_note"))
-                                            .size(12.0)
-                                            .color(rgb(t.text_secondary)),
-                                    );
-                                    ui.add_space(SP_2_5);
-                                    if crate::widgets::button(
-                                        ui,
-                                        t,
-                                        &crate::i18n::t("common.unblock"),
-                                        crate::widgets::Btn::Secondary,
-                                    )
-                                    .clicked()
-                                    {
-                                        unblock = true;
-                                    }
-                                },
-                            );
-                        });
-                    if unblock {
-                        self.toggle_block_contact(chat.id);
-                    }
-                }
+                chrome::draw_blocked_strip(self, ui, t, &chat);
 
                 let (scroll_out, full_rect) = self.draw_stream(
                     ui,
@@ -947,6 +912,14 @@ impl App {
         if dock_overlay && dock_w > 0.5 {
             dock_overlay::paint_overlay_dock(self, root, t, zone_rect, dock_w, dock_exiting);
         }
+        chrome::paint_drop_overlay_if_hovering(
+            root,
+            zone_rect,
+            dock_w,
+            dock_overlay,
+            drop_blocked,
+            t,
+        );
         self.draw_conversation_popups(root.ctx());
         self.draw_header_menu(root.ctx());
     }

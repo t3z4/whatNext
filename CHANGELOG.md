@@ -56,6 +56,10 @@ versioning.
 - Search and contact photos in the contact picker, with the
   number under each name
 
+- The video transport is one control bar inside the frame
+  (play/pause, seek, time) instead of a centre disc with
+  the seek bar and clock under the frame
+
 ## [0.7.0] - 2026-12-08
 
 ### Added
