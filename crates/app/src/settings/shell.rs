@@ -481,12 +481,7 @@ impl App {
                 if query.is_empty() {
                     self.settings_avatar_block(ui, t);
                     ui.add_space(SP_3);
-                    if self
-                        .session
-                        .live
-                        .as_ref()
-                        .is_some_and(|session| session.sync_paused)
-                    {
+                    if self.session.live.as_ref().is_some_and(|session| session.sync_paused) {
                         settings_sync_paused_row(ui, t);
                         ui.add_space(SP_2);
                     }
@@ -539,8 +534,6 @@ impl App {
             },
         );
     }
-
-
 
     /// The panel's centred identity block: the thought
     /// bubble over a large own avatar. The bubble carries

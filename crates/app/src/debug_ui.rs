@@ -347,7 +347,6 @@ impl App {
         }
     }
 
-
     /// Records one frame duration for the overlay and answers the
     /// F9 toggle. Only called in debug mode, so a normal session
     /// pays nothing for the overlay.
@@ -369,13 +368,7 @@ impl App {
             }
         }
         let cutoff = now - std::time::Duration::from_secs(5);
-        while self
-            .shell
-            .debug
-            .event_stamps
-            .front()
-            .is_some_and(|t| *t < cutoff)
-        {
+        while self.shell.debug.event_stamps.front().is_some_and(|t| *t < cutoff) {
             self.shell.debug.event_stamps.pop_front();
         }
         if self.shell.debug.overlay {
@@ -395,11 +388,7 @@ impl App {
         let frames: Vec<f32> = self.shell.debug.frame_ms.iter().copied().collect();
         let (fps, p95) = frame_stats(&frames);
         let rss = resident_bytes();
-        let store = self
-            .session
-            .archive_reopen
-            .as_ref()
-            .map(|(path, _)| file_family_bytes(path));
+        let store = self.session.archive_reopen.as_ref().map(|(path, _)| file_family_bytes(path));
         let event_rate = self.shell.debug.event_stamps.len() as f32 / 5.0;
         let queued = self.session.event_queue.len();
         egui::Window::new("Performance")
@@ -425,8 +414,7 @@ impl App {
                         .iter()
                         .enumerate()
                         .map(|(i, ms)| {
-                            let y = rect.bottom()
-                                - (ms.min(50.0) / 50.0) * rect.height();
+                            let y = rect.bottom() - (ms.min(50.0) / 50.0) * rect.height();
                             egui::pos2(rect.left() + step * i as f32, y)
                         })
                         .collect();
@@ -436,10 +424,8 @@ impl App {
                     ));
                 }
                 ui.label(
-                    RichText::new(format!(
-                        "frame p95 {p95:.1} ms · {fps:.0} fps · budget 16.7 ms"
-                    ))
-                    .size(11.0),
+                    RichText::new(format!("frame p95 {p95:.1} ms · {fps:.0} fps · budget 16.7 ms"))
+                        .size(11.0),
                 );
                 ui.label(
                     RichText::new(format!(
@@ -450,10 +436,8 @@ impl App {
                     .size(11.0),
                 );
                 ui.label(
-                    RichText::new(format!(
-                        "backend events {event_rate:.1}/s · queued {queued}"
-                    ))
-                    .size(11.0),
+                    RichText::new(format!("backend events {event_rate:.1}/s · queued {queued}"))
+                        .size(11.0),
                 );
             });
     }
@@ -506,7 +490,6 @@ impl App {
         });
     }
 
-
     /// Live log viewer: structured records captured from tracing
     /// (see the capture layer in main), filterable by minimum
     /// severity and a substring over module target + message.
@@ -536,11 +519,7 @@ impl App {
         let entries = core::debug::log_ring()
             .lock()
             .map(|ring| {
-                ring.filtered(
-                    self.shell.debug.log_max_rank,
-                    &self.shell.debug.log_filter,
-                    100,
-                )
+                ring.filtered(self.shell.debug.log_max_rank, &self.shell.debug.log_filter, 100)
             })
             .unwrap_or_default();
         if entries.is_empty() {

@@ -430,16 +430,8 @@ pub(crate) fn draw_chat_list_empty(app: &mut App, ui: &mut egui::Ui, t: Tokens, 
         crate::widgets::empty_state_composed(
             ui,
             t,
-            if searching {
-                crate::icons::Icon::Search
-            } else {
-                crate::icons::Icon::Chat
-            },
-            &crate::i18n::t(if roster_empty {
-                "chats.none_yet"
-            } else {
-                "chats.no_match"
-            }),
+            if searching { crate::icons::Icon::Search } else { crate::icons::Icon::Chat },
+            &crate::i18n::t(if roster_empty { "chats.none_yet" } else { "chats.no_match" }),
             &crate::i18n::t("chats.no_match_caption"),
         );
     } else {

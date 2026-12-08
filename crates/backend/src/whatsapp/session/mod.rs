@@ -32,8 +32,7 @@ use crate::{BackendCommand, BackendConfig, BackendEvent, EventSink};
 use super::calls::{handle_call_event, CallActive, CallIncoming, CallJoining};
 
 use super::translate::{
-    privacy_map, translate_event, translate_message, translate_special,
-    translate_status,
+    privacy_map, translate_event, translate_message, translate_special, translate_status,
 };
 
 use super::util::{
@@ -953,12 +952,7 @@ pub(super) async fn run_async(
                 let (unresolved, marks, learned_mappings) = {
                     let mut book =
                         identities.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                    translate_event(
-                        &event,
-                        &sink,
-                        &own_jids,
-                        &mut book,
-                    )
+                    translate_event(&event, &sink, &own_jids, &mut book)
                 };
                 // A restriction-shaped nack is the one send
                 // failure the library never reports as an error:

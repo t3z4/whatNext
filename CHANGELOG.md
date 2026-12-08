@@ -12,6 +12,7 @@ versioning.
 
 ### Fixed
 
+- Trunk formatting and clippy warnings that kept CI red
 - Panel empty states for search, Starred and Archived use
   the composed native anatomy
 

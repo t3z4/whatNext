@@ -252,7 +252,7 @@ pub(super) async fn try_handle_calls(
                 decline_ringing_call(&ctx.call_incoming, &ctx.events, move |event| async move {
                     match &*event {
                         Event::IncomingCall(ic) => {
-                            client.voip().reject(&ic).await.map_err(|e| error_words(&e).to_owned())
+                            client.voip().reject(ic).await.map_err(|e| error_words(&e).to_owned())
                         }
                         _ => Ok(()),
                     }

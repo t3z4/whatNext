@@ -1682,10 +1682,7 @@ impl App {
                 .frame(
                     egui::Frame::new()
                         .fill(rgb(t.bg_panel))
-                        .inner_margin(egui::Margin::symmetric(
-                            crate::theme::LIST_PANEL_INSET_X,
-                            8,
-                        )),
+                        .inner_margin(egui::Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
                 )
                 .show(root, |ui| {
                     community_create::draw_create_community_page(self, ui);

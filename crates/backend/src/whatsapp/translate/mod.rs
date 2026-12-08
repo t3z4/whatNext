@@ -227,9 +227,7 @@ pub(super) fn translate_event(
             // removes the chat and its archive whole, and the app
             // does not track downloaded media per chat, so there
             // is nothing for the media flag to delete.
-            sink.emit(BackendEvent::ChatDeleted {
-                chat_jid: update.jid.to_string(),
-            });
+            sink.emit(BackendEvent::ChatDeleted { chat_jid: update.jid.to_string() });
         }
         Event::ClearChatUpdate(update) => {
             // App-state sync reporting a chat cleared on

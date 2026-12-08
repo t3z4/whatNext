@@ -189,7 +189,7 @@ mod search_tests {
     }
 
     #[test]
-    
+
     /// RIF-251: the Favorites filter with no favorite chats
     /// paints the native empty state (the message naming the
     /// filter, plus the link back to All), not the legacy
@@ -315,8 +315,7 @@ mod search_tests {
             "an unsearched All list must not paint the archived chat, got {texts:?}"
         );
     }
-
-    }
+}
 
 #[cfg(test)]
 mod counts_tests {
@@ -515,8 +514,7 @@ mod fingerprint_tests {
             "flipping one chat's lock state moves the fingerprint"
         );
     }
-
-    }
+}
 
 #[cfg(test)]
 mod meta_ai_row_tests {

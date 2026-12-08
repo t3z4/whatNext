@@ -1740,7 +1740,6 @@ impl crate::state::App {
             }
         }
     }
-
 }
 
 /// A Channels row context-menu pick, applied after the
