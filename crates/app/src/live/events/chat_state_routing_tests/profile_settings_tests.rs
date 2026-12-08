@@ -310,7 +310,6 @@ pub(super) fn parallel_harness_app_pinning_does_not_retarget_a_clear() {
         chat_jid: CHAT_JID.to_owned(),
         delete_starred: true,
         last_message_timestamp: None,
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);

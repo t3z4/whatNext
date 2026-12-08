@@ -270,7 +270,6 @@ fn fake_call_app(
         times: std::collections::HashMap::new(),
         fake: true,
         logout_requested: false,
-        app_state_resyncing: false,
         flags: std::collections::HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         photo_refs: std::collections::HashMap::new(),
@@ -836,7 +835,7 @@ fn portrait_favorites_render_when_the_call_log_is_empty() {
     app.calls.entries = Vec::new();
     let shapes = drive_calls_panel_portrait(&mut app, &ctx);
     assert!(
-        frame_carries_text(&shapes, "Favorites"),
+        frame_carries_text(&shapes, "Favourites"),
         "the section header paints over an empty log"
     );
     // No See all assertion here: the pill paints whenever
@@ -863,7 +862,7 @@ fn portrait_favorites_render_when_search_matches_no_recent_row() {
     app.calls.search = "lake".to_owned();
     let shapes = drive_calls_panel_portrait(&mut app, &ctx);
     assert!(
-        frame_carries_text(&shapes, "Favorites"),
+        frame_carries_text(&shapes, "Favourites"),
         "the section header paints when search matches no log row"
     );
     // No See all assertion here: the pill paints whenever
@@ -884,7 +883,7 @@ fn portrait_missed_filter_still_hides_the_favorites_section() {
     app.calls.entries = Vec::new();
     app.calls.missed_only = true;
     let shapes = drive_calls_panel_portrait(&mut app, &ctx);
-    assert!(!frame_carries_text(&shapes, "Favorites"), "the Missed filter hides the section");
+    assert!(!frame_carries_text(&shapes, "Favourites"), "the Missed filter hides the section");
 }
 
 /// The desktop Calls panel carries no chip row and no Call

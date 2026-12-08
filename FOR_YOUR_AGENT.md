@@ -2,7 +2,10 @@
 
 How an AI agent drives and verifies the real whatNext app.
 Everything here is opt-in and local: no network listener is
-ever opened.
+ever opened. The debug inspector and the dev-agent flags
+(`--state-dump`, `--diagnostic-bundle`, `--dev-protocol`)
+compile into debug and test builds only; in a release build
+they are inert, and `--debug` writes structured logs alone.
 
 ## Run modes
 
