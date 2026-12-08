@@ -196,19 +196,17 @@ impl crate::state::App {
         self.conversation.pending_unread.clear();
         self.conversation.pending_event_edits.clear();
         self.conversation.pending_edits.clear();
-        // The fetched group member state belonged to the
-        // ended session, and its fetch-once mark would
-        // suppress the next session's refetch, leaving the
-        // stale roster and admin flag in place.
+        // Fetched group member state and any channel create
+        // in flight belonged to the ended session; both go.
+        self.panels.channel_create_pending = false;
+        self.panels.pending_channel_create_picture = None;
         self.panels.groups.live_members.clear();
         self.panels.groups.own_admin.clear();
         self.panels.groups.own_member_labels.clear();
         self.panels.groups.members_requested.clear();
         // A status post in flight belonged to the ended
-        // session: its answer can never arrive now, and the
-        // posting flag gates the whole composer, so it and
-        // its staged media go with the session. The composer
-        // open state is the user's own and stays.
+        // session; its flag and staged media go with it.
+        // The composer open state is the user's own and stays.
         self.panels.updates.posting = false;
         self.panels.updates.pending_media = None;
         // Media fetches in flight belonged to the ended

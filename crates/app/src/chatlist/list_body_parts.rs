@@ -20,7 +20,7 @@ pub(crate) fn draw_chat_list_header(app: &mut App, ui: &mut egui::Ui, t: Tokens,
     // (kebab, new chat), the reference client's
     // construction. The kebab carries the native
     // chat-list menu (New group, Starred messages,
-    // Select chats, App lock, Log out); Select chats
+    // Select chats, Log out); Select chats
     // is the one member not drawn, because this
     // client has no chat-list multi-select mode for
     // it to enter. No profile
