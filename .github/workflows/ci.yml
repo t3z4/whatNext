@@ -3,16 +3,14 @@ name: CI
 # Trunk flow: every pull request to main runs the full required
 # matrix below (fences, locales, docs, format, check, clippy,
 # tests, feature matrix, and the platform test jobs), and a pull
-# request merges only when every job is green. The staging entry
-# is transitional: it covers pull requests still targeting the
-# staging branch until staging is retired after the current ship
-# lands on main, then it is removed and main is the only target.
+# request merges only when every job is green, and main is the
+# only target.
 # workflow_dispatch stays for a manual control run of the same
 # matrix. Building the release app is not a CI job: that happens
 # only for a version tag in build.yml.
 on:
   pull_request:
-    branches: [main, staging]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:

@@ -4,9 +4,8 @@ are the same thing, mechanically.
 
 Checks, all derived from the files themselves:
 
-  1. Triggers. ci.yml runs on pull requests to main (plus the
-     transitional staging target, removed when staging retires
-     after the current ship) and on workflow_dispatch;
+  1. Triggers. ci.yml runs on pull requests to main and on
+     workflow_dispatch;
      build.yml triggers are exactly push of v* tags and
      workflow_dispatch with a required tag input, so the
      release app builds only from a version tag. There is no
@@ -130,14 +129,14 @@ def trigger_block(text):
 
 
 trig = trigger_block(ci)
-for needle in ("pull_request:", "branches: [main, staging]",
+for needle in ("pull_request:", "branches: [main]",
                "workflow_dispatch:"):
     if needle not in trig:
         fail(f"ci.yml: expected trigger content missing: {needle!r}")
-for bad in ("push:", "schedule:", "tags:"):
+for bad in ("push:", "schedule:", "tags:", "staging"):
     if bad in trig:
         fail(f"ci.yml: unexpected trigger content {bad!r} "
-             f"(must stay pull_request to main/staging plus "
+             f"(must stay pull_request to main plus "
              f"workflow_dispatch)")
 
 trig = trigger_block(build)

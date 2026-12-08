@@ -109,9 +109,7 @@ Measured against the tree this work branched from:
 ## Intentional gaps (recorded, not drift)
 
 - The triggers are the trunk flow and nothing else: CI runs
-  on pull requests to `main` (plus the transitional `staging`
-  target, removed when staging is retired after the current
-  ship lands on `main`) and on manual dispatch; the Build
+  on pull requests to `main` and on manual dispatch; the Build
   workflow runs only on version tags and on manual runs
   naming an existing tag, so the release app builds only
   from a version tag. There is no nightly workflow. No parity

@@ -476,11 +476,6 @@ is no rolling train and no automatic promotion.
 - That is the whole flow: branch off `main`, pull request to
   `main`, required CI green, merge, tag `main` to release. No
   other long-lived branch and no other build trigger exists.
-  The `staging` branch is retired once the current ship lands
-  on `main`: open pull requests still targeting it are
-  retargeted to `main`, the transitional staging entry in the
-  CI trigger is removed, and the branch is deleted. Until that
-  ship lands, `staging` receives no new work.
 - SemVer. Release notes live in `docs/releases/v<version>.md`:
   short, one `+ ...` line per change, no prose sections. The
   matching CHANGELOG.md section carries the same changes in
