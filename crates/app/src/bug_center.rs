@@ -430,13 +430,7 @@ pub(crate) fn draw_bug_center_panel(app: &mut App, root: &mut egui::Ui) {
 /// Returns whether the action was clicked.
 fn bug_center_empty(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
     ui.add_space((ui.available_height() * 0.22).max(0.0));
-    crate::widgets::empty_state_composed(
-        ui,
-        t,
-        crate::icons::Icon::BugReport,
-        &crate::i18n::t("bug_center.empty"),
-        &crate::i18n::t("bug_center.empty_caption"),
-    );
+    crate::empty_states::composed(ui, t, crate::icons::Icon::BugReport, "bug_center.empty", "bug_center.empty_caption");
     ui.add_space(SP_2);
     // The action centres on the same line as the title: a
     // plain link in a centred layout allocates the full

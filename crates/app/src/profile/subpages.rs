@@ -37,13 +37,7 @@ pub(super) fn starred_dock_body(
 ) {
     let entries: Vec<&core::model::Message> = core::filter::starred_in_messages(messages);
     if entries.is_empty() {
-        crate::widgets::empty_state_composed(
-            ui,
-            t,
-            crate::icons::Icon::Star,
-            &crate::i18n::t("profile.starred_empty"),
-            &crate::i18n::t("starred.empty_caption"),
-        );
+        crate::empty_states::composed(ui, t, crate::icons::Icon::Star, "profile.starred_empty", "starred.empty_caption");
         return;
     }
     ui.add_space(SP_2);

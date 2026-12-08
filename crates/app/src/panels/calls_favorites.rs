@@ -41,6 +41,13 @@ pub(super) fn favorite_chats<'a>(chats: &'a [Chat], query: &str) -> Vec<&'a Chat
         .collect()
 }
 
+/// The favorites as identity clones: row paint needs no
+/// message history, and cloning it every frame is what
+/// hung the panel on open.
+pub(super) fn favorite_identities(chats: &[Chat], query: &str) -> Vec<Chat> {
+    favorite_chats(chats, query).into_iter().map(Chat::identity_clone).collect()
+}
+
 /// What one pass over the favorites surfaces can ask the
 /// panel to do: open a chat, start a call (chat id, video
 /// flag), or switch between the collapsed section and the
@@ -235,3 +242,41 @@ pub(super) fn draw_favorites_section(
     }
     actions
 }
+
+/// The Recent list, virtualized: only the painted range
+/// is laid out, however long the call log grows. Returns
+/// the clicked row's chat and kind, and the content
+/// bottom the panel footer placement reads.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_recent_rows(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    salt: &str,
+    rows: &[super::CallRow],
+    chats: &[Chat],
+    photos: &std::collections::HashMap<u64, egui::TextureId>,
+    nav_inset: f32,
+) -> (Option<(u64, super::CallKind)>, f32) {
+    let mut open = None;
+    let out = crate::widgets::show_scroll_rows_at_panel_edge(
+        ui,
+        salt,
+        egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(egui::Margin {
+            bottom: nav_inset as i8,
+            ..Default::default()
+        }),
+        64.0,
+        rows.len(),
+        |ui, range| {
+            for row in &rows[range] {
+                let chat = chats.iter().find(|c| c.id == row.entry.chat_id);
+                let photo = chat.and_then(|c| photos.get(&c.id).copied());
+                if super::draw_call_row(ui, t, row.entry, row.count, chat, photo) {
+                    open = Some((row.entry.chat_id, row.entry.kind));
+                }
+            }
+        },
+    );
+    (open, out.inner_rect.top() + out.content_size.y)
+}
+

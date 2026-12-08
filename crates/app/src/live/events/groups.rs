@@ -5,25 +5,12 @@ use crate::state::App;
 
 pub(super) mod channel_admin;
 
-/// Applies the channel directory answers (the recommended
-/// feed and its failure) ahead of the family match, the
-/// channel_admin pre-pass shape: the listed answer
-/// replaces the session's directory wholesale and clears
-/// its request latch; the failure clears the latch too, so
-/// the next show of a discovery surface asks again. Both
-/// settle the Find page's skeleton wait, and the failure
-/// states its error in the one banner. Returns the event
-/// back when it is not a directory answer.
-/// How long a failed directory ask waits before the next
-/// one: a minute, doubling per consecutive failure, capped
-/// at fifteen minutes. A refusal or rate limit is the
-/// server saying wait; re-asking on every tab show only
-/// earns another refusal and another banner.
-pub(crate) fn directory_backoff(failures: u32) -> std::time::Duration {
-    let shift = failures.saturating_sub(1).min(4);
-    std::time::Duration::from_secs((60_u64 << shift).min(900))
-}
-
+/// Applies the channel directory answers ahead of the
+/// family match: a listed answer replaces the directory
+/// and clears the latch and backoff; a failure clears the
+/// latch, backs off, keeps the cache, and banners once.
+/// Both settle the Find skeleton. Non-directory events
+/// return to the caller.
 fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<BackendEvent> {
     match event {
         BackendEvent::ChannelDirectoryListed { channels } => {
@@ -39,23 +26,14 @@ fn try_apply_directory(app: &mut App, event: BackendEvent) -> Option<BackendEven
         BackendEvent::ChannelDirectoryFailed { message, detail } => {
             let message = core::crash::scrub_for_display(&message);
             let detail = core::crash::scrub_for_display(&detail);
-            // The banner names the surface, cause, and retry;
-            // the technical detail stays in the log, never in
-            // the banner (the error-report rig that carried it
-            // was dropped in RIF-99).
+            // Detail stays in the log, never the banner.
             tracing::warn!("channel directory failed: {message} ({detail})");
             app.panels.channel_find_loading = false;
             if let Some(session) = &mut app.session.live {
                 session.channel_directory_requested = false;
-                session.channel_directory_failures =
-                    session.channel_directory_failures.saturating_add(1);
-                session.channel_directory_retry_at = Some(
-                    std::time::Instant::now()
-                        + directory_backoff(session.channel_directory_failures),
-                );
-                // The cached directory stands: a refusal
-                // never replaces real recommendations with
-                // an empty or invented list.
+                session.channel_directory_failures += 1;
+                session.channel_directory_retry_at =
+                    Some(crate::live::identity::directory_retry_at(session.channel_directory_failures));
             }
             app.shell.notice = Some(Notice::error(directory_failure_notice(&message)));
             None

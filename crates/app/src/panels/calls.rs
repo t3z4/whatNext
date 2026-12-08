@@ -48,7 +48,7 @@ mod calls_link_join;
 #[path = "calls_link_send.rs"]
 mod calls_link_send;
 use calls_favorites::{
-    draw_favorites_section, favorite_chats, favorites_all_open, set_favorites_all_open,
+    draw_favorites_section, draw_recent_rows, favorite_identities, favorites_all_open, set_favorites_all_open,
 };
 #[cfg(test)]
 use calls_link_join::link_creator_name;
@@ -154,9 +154,9 @@ fn direction_icon(entry: &CallEntry) -> crate::icons::Icon {
 /// many entries the run holds. The reference writes the count
 /// after the name ("Name (2)"); the row's status line and date
 /// are the newest entry's, the same thing the reference shows.
-struct CallRow<'a> {
-    entry: &'a CallEntry,
-    count: usize,
+pub(super) struct CallRow<'a> {
+    pub(super) entry: &'a CallEntry,
+    pub(super) count: usize,
 }
 
 /// A connected row's second line, in the reference phone
@@ -232,7 +232,7 @@ fn picker_call_actions(_live_mode: bool) -> Vec<PickerAction> {
 /// perform the same call-back. There is deliberately no info
 /// action here: the chat the click opens carries the contact
 /// info affordance in its header.
-fn draw_call_row(
+pub(super) fn draw_call_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     entry: &CallEntry,
@@ -636,10 +636,7 @@ impl App {
         let favorites: Vec<Chat> = if self.calls.missed_only {
             Vec::new()
         } else {
-            favorite_chats(&self.chatlist.chats, &query)
-                .into_iter()
-                .map(Chat::identity_clone)
-                .collect()
+            favorite_identities(&self.chatlist.chats, &query)
         };
         let mut photo_ids: Vec<u64> =
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries)
@@ -713,13 +710,7 @@ impl App {
                             crate::empty_states::calls_empty_state(ui, t);
                             content_bottom = Some(ui.cursor().bottom());
                         } else if rows.is_empty() {
-                            crate::widgets::empty_state_composed(
-                                ui,
-                                t,
-                                crate::icons::Icon::Search,
-                                &crate::i18n::t("calls.no_match"),
-                                &crate::i18n::t("chats.no_match_caption"),
-                            );
+                            crate::empty_states::composed(ui, t, crate::icons::Icon::Search, "calls.no_match", "chats.no_match_caption");
                             content_bottom = Some(ui.cursor().bottom());
                         } else {
                             if !favorites.is_empty() {
@@ -733,40 +724,19 @@ impl App {
                                     .color(rgb(t.text_primary)),
                             );
                             ui.add_space(SP_1);
-                            let scroll_out = crate::widgets::show_scroll_rows_at_panel_edge(
+                            let (clicked, bottom) = draw_recent_rows(
                                 ui,
+                                t,
                                 "calls_recent_panel",
-                                egui::ScrollArea::vertical()
-                                    .auto_shrink([false, false])
-                                    .content_margin(egui::Margin {
-                                        bottom: nav_inset as i8,
-                                        ..Default::default()
-                                    }),
-                                64.0,
-                                rows.len(),
-                                |ui, range| {
-                                    for row in &rows[range] {
-                                        let entry = row.entry;
-                                        let chat: Option<&Chat> = self
-                                            .chatlist
-                                            .chats
-                                            .iter()
-                                            .find(|c| c.id == entry.chat_id);
-                                        if draw_call_row(
-                                            ui,
-                                            t,
-                                            entry,
-                                            row.count,
-                                            chat,
-                                            chat.and_then(|c| photos.get(&c.id).copied()),
-                                        ) {
-                                            open = Some((entry.chat_id, entry.kind));
-                                        }
-                                    }
-                                },
+                                &rows,
+                                &self.chatlist.chats,
+                                &photos,
+                                nav_inset,
                             );
-                            content_bottom =
-                                Some(scroll_out.inner_rect.top() + scroll_out.content_size.y);
+                            if clicked.is_some() {
+                                open = clicked;
+                            }
+                            content_bottom = Some(bottom);
                         }
                     },
                 );
@@ -823,10 +793,7 @@ impl App {
     fn draw_calls_favorites_page(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         let query = self.calls.search.trim().to_lowercase();
-        let favorites: Vec<Chat> = favorite_chats(&self.chatlist.chats, &query)
-            .into_iter()
-            .map(Chat::identity_clone)
-            .collect();
+        let favorites = favorite_identities(&self.chatlist.chats, &query);
         let ids: Vec<u64> = favorites.iter().map(|c| c.id).collect();
         let photos = self.call_photos(root.ctx(), &ids);
         let nav_inset = self.nav_scroll_inset();
@@ -928,10 +895,7 @@ impl App {
         let favorites: Vec<Chat> = if self.calls.missed_only {
             Vec::new()
         } else {
-            favorite_chats(&self.chatlist.chats, &query)
-                .into_iter()
-                .map(Chat::identity_clone)
-                .collect()
+            favorite_identities(&self.chatlist.chats, &query)
         };
         let mut photo_ids: Vec<u64> =
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries)
@@ -1021,13 +985,7 @@ impl App {
                 if source_empty {
                     crate::empty_states::calls_empty_state(ui, t);
                 } else if rows.is_empty() {
-                    crate::widgets::empty_state_composed(
-                        ui,
-                        t,
-                        crate::icons::Icon::Search,
-                        &crate::i18n::t("calls.no_match"),
-                        &crate::i18n::t("chats.no_match_caption"),
-                    );
+                    crate::empty_states::composed(ui, t, crate::icons::Icon::Search, "calls.no_match", "chats.no_match_caption");
                 } else {
                     // The section header, bold like the
                     // reference's "Terbaru".
@@ -1037,19 +995,18 @@ impl App {
                             .color(rgb(t.text_primary)),
                     );
                     ui.add_space(SP_1);
-                    crate::widgets::show_scroll_rows_at_panel_edge(
+                    let (clicked, _) = draw_recent_rows(
                         ui,
+                        t,
                         "calls_recent_page",
-                        egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(
-                            egui::Margin { bottom: nav_inset as i8, ..Default::default() },
-                        ),
-                        64.0,
-                        rows.len(),
-                        |ui, range| {
-                            for row in &rows[range] {
-                                let entry = row.entry;
-                                let chat: Option<&Chat> =
-                                    self.chatlist.chats.iter().find(|c| c.id == entry.chat_id);
+                        &rows,
+                        &self.chatlist.chats,
+                        &photos,
+                        nav_inset,
+                    );
+                    if clicked.is_some() {
+                        open = clicked;
+                    }
                                 if draw_call_row(
                                     ui,
                                     t,
