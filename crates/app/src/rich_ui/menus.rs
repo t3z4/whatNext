@@ -1508,20 +1508,15 @@ impl App {
                                 self.panels.contact_picker_open = true;
                             }
                             crate::icons::Icon::Poll => {
-                                if in_channel {
-                                    // A channel poll posts through
-                                    // the channel contract, with
-                                    // its own composer.
-                                    self.panels.channel_poll_for =
-                                        Some(self.chatlist.selected_chat);
-                                    self.panels.channel_poll_question.clear();
-                                    self.panels.channel_poll_options =
-                                        vec![String::new(), String::new()];
-                                    self.panels.channel_poll_multiple = false;
-                                } else {
-                                    self.conversation.composer.poll_draft =
-                                        Some(super::poll::new_poll_draft());
-                                }
+                                // One poll builder for chats and
+                                // channels alike; a channel draft
+                                // carries its target chat and
+                                // sends through the channel
+                                // contract.
+                                let channel =
+                                    in_channel.then_some(self.chatlist.selected_chat);
+                                self.conversation.composer.poll_draft =
+                                    Some(super::poll::new_poll_draft(channel));
                             }
                             crate::icons::Icon::CalendarMonth => {
                                 // Events live in DM and group chats;
