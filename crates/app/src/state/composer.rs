@@ -153,7 +153,7 @@ pub(crate) enum NoticeAction {
 /// How long a transient notice stays before it dismisses
 /// itself, the WA Web snackbar behaviour: an Info result
 /// stays 5 seconds, an Error stays 10 (longer, because the
-/// banner now carries the full message and its actions). A
+/// banner now carries the full message and its action). A
 /// Busy notice never expires: it is in flight and is replaced
 /// or cleared by the result that ends it.
 pub(crate) const NOTICE_INFO_TTL: std::time::Duration = std::time::Duration::from_secs(5);
@@ -173,20 +173,6 @@ pub(crate) struct Notice {
     /// The notice's one action, when the operation behind it
     /// supports one (see [`NoticeAction`]).
     pub action: Option<NoticeAction>,
-    /// For an Error notice: the underlying source detail, when
-    /// the caller has one, carried so the banner's auditable
-    /// error report can include it. Never displayed directly.
-    pub source: Option<String>,
-    /// For an Error notice: where it happened (a surface or
-    /// action name), for the same report. Never displayed.
-    pub context: Option<String>,
-    /// For an Error notice whose display text carries private
-    /// content (a user's file name, say): the report-safe form
-    /// of the message, built from allowlisted parts only. The
-    /// banner's error report uses it instead of the display
-    /// text when present, so Copy and Report never carry what
-    /// the display text names. Never displayed.
-    pub report_text: Option<String>,
 }
 
 impl Notice {
@@ -196,9 +182,6 @@ impl Notice {
             kind: NoticeKind::Info,
             created_at: std::time::Instant::now(),
             action: None,
-            source: None,
-            context: None,
-            report_text: None,
         }
     }
 
@@ -208,9 +191,6 @@ impl Notice {
             kind: NoticeKind::Busy,
             created_at: std::time::Instant::now(),
             action: None,
-            source: None,
-            context: None,
-            report_text: None,
         }
     }
 
@@ -220,17 +200,7 @@ impl Notice {
             kind: NoticeKind::Error,
             created_at: std::time::Instant::now(),
             action: None,
-            source: None,
-            context: None,
-            report_text: None,
         }
-    }
-
-    /// The message the banner's error report carries for
-    /// this notice: the report-safe form when one was set,
-    /// the display text otherwise.
-    pub(crate) fn report_message(&self) -> &str {
-        self.report_text.as_deref().unwrap_or(&self.text)
     }
 
     /// This notice with its one action attached (see
@@ -258,24 +228,6 @@ impl Notice {
         match self.ttl() {
             Some(ttl) => now.duration_since(self.created_at) >= ttl,
             None => false,
-        }
-    }
-
-    /// An Error notice with its source detail and context, for
-    /// callers that hold an underlying error worth reporting.
-    pub(crate) fn error_detailed(
-        text: impl Into<String>,
-        source: impl Into<String>,
-        context: impl Into<String>,
-    ) -> Self {
-        Self {
-            text: text.into(),
-            kind: NoticeKind::Error,
-            created_at: std::time::Instant::now(),
-            action: None,
-            source: Some(source.into()),
-            context: Some(context.into()),
-            report_text: None,
         }
     }
 }
@@ -361,8 +313,7 @@ mod notice_tests {
     }
 
     /// An Error notice outlives an Info one (its banner
-    /// carries the full message and its actions), then also
-    /// dismisses itself.
+    /// carries the full message), then also dismisses itself.
     #[test]
     fn an_error_notice_lives_longer_than_an_info_notice() {
         let notice = Notice::error("Export failed: disk full");

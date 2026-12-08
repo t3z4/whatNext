@@ -45,7 +45,8 @@ flags = [
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
-    "--status-privacy-page", "--status-privacy-picker", "--status-viewer", "--tab",
+    "--status-privacy-page", "--status-privacy-picker", "--status-viewer",
+    "--status-feed", "--status-composer", "--tab",
 ]
 
 # Treatment sweep flags: restamp the surface treatment for one run.
@@ -398,6 +399,13 @@ group = "panels"
 mode = "demo"
 args = ["--screen", "updates"]
 notes = "The Updates (status) screen."
+
+[[scenario]]
+name = "status-feed"
+group = "panels"
+mode = "demo"
+args = ["--screen", "updates", "--status-feed"]
+notes = "The Updates (status) screen with a seeded demo feed: segmented rings, time-only subtitles, Recent/Viewed split, and the empty-state ovals on the right."
 
 [[scenario]]
 name = "status-composer"
