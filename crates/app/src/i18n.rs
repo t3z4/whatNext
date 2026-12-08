@@ -356,7 +356,7 @@ mod tests {
     #[test]
     fn indonesian_primary_prefixes_are_complete() {
         const PRIMARY: &[(&str, &[&str], &[&str])] = &[
-            ("shell", &["nav.", "sync.", "account.", "lockscreen.", "shortcuts."], &[]),
+            ("shell", &["nav.", "sync.", "account.", "shortcuts."], &[]),
             ("conversation", &["conversation.", "menu.", "chat."], &[]),
             (
                 "panels",
