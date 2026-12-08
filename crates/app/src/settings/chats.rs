@@ -92,11 +92,7 @@ impl App {
     /// The Chat settings card: spell check (with the personal
     /// dictionary under it while it is on), replace text with
     /// emoji, enter to send, and autoplay animated images.
-    pub(crate) fn chats_chat_settings_card(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: core::theme::Tokens,
-    ) {
+    pub(crate) fn chats_chat_settings_card(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         settings_card(ui, t, |ui| {
             self.spell_section(ui, t);
             divider(ui, t);

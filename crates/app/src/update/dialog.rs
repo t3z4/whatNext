@@ -51,8 +51,7 @@ enum Outcome {
 pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
     let t = app.shell.tokens;
     let open = app.services.update.dialog_open;
-    let Some(p) = crate::anim::modal_phase(ctx, "update_dialog", open)
-    else {
+    let Some(p) = crate::anim::modal_phase(ctx, "update_dialog", open) else {
         return;
     };
     let snap_id = egui::Id::unique("update_dialog_state");
@@ -97,16 +96,7 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
                     .color(crate::theme::rgb(t.text_primary)),
             );
             ui.add_space(crate::theme::SP_2);
-            if body(
-                ui,
-                t,
-                &phase,
-                &release,
-                progress,
-                install_kind,
-                staged_installer,
-                &current,
-            ) {
+            if body(ui, t, &phase, &release, progress, install_kind, staged_installer, &current) {
                 open_release_page = true;
             }
             ui.add_space(crate::theme::SP_6);
@@ -170,10 +160,7 @@ fn card_rect(ctx: &egui::Context) -> egui::Rect {
 /// The title and primary action for a phase. Informational
 /// phases (checking, downloading, up to date) carry no primary
 /// action; the safe action alone closes them.
-fn title_for(
-    phase: &UpdatePhase,
-    staged_installer: bool,
-) -> (String, Option<(String, Action)>) {
+fn title_for(phase: &UpdatePhase, staged_installer: bool) -> (String, Option<(String, Action)>) {
     match phase {
         UpdatePhase::Checking => (crate::i18n::t("about_page.dialog_title_checking"), None),
         UpdatePhase::Available => (
@@ -277,7 +264,12 @@ fn offer_body(
     current: &str,
 ) -> bool {
     version_line(ui, t, &crate::i18n::t("about_page.dialog_current_version"), current);
-    version_line(ui, t, &crate::i18n::t("about_page.dialog_new_version"), &release.version.to_string());
+    version_line(
+        ui,
+        t,
+        &crate::i18n::t("about_page.dialog_new_version"),
+        &release.version.to_string(),
+    );
     if install_kind == InstallKind::SystemPackage {
         ui.add_space(crate::theme::SP_2);
         ui.label(

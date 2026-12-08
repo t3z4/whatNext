@@ -599,8 +599,7 @@ mod tests {
     fn logic_retries_the_parked_link() {
         let ctx = egui::Context::default();
         let (mut app, _data_dir_guard) = shell_app(&ctx);
-        app.services.pending_link =
-            Some("whatNext://chat/6281234567890@s.whatsapp.net".to_owned());
+        app.services.pending_link = Some("whatNext://chat/6281234567890@s.whatsapp.net".to_owned());
         let mut frame = eframe::Frame::_new_kittest();
         <App as eframe::App>::logic(&mut app, &ctx, &mut frame);
         assert!(app.services.pending_link.is_none(), "the logic pass took the parked link");

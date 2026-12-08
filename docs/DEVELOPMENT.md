@@ -115,11 +115,10 @@ xcode-select --install
 brew install cmake perl
 ```
 
-The stable Build workflow ships Linux and Windows artifacts;
-macOS artifacts exist only in the nightly prerelease, so macOS is
-a supported development platform and an experimental release one.
+The Build workflow ships Linux, Windows, and macOS artifacts
+from a version tag on `main`, and only from a version tag.
 Signing and notarization for macOS builds are covered by
-`packaging/RELEASE-SIGNING.md` and the nightly workflow, not here.
+`packaging/RELEASE-SIGNING.md`, not here.
 
 ### Runtime note (Linux)
 

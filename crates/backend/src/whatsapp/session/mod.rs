@@ -486,8 +486,7 @@ pub(super) async fn run_async(
         // DevicePropsOverride (library bot.rs, `with_device_props`). Applied
         // at pairing time only, which is the library's contract.
         .with_device_props(
-            whatsapp_rust::wacore::store::DevicePropsOverride::new()
-                .with_os("whatNext".to_owned()),
+            whatsapp_rust::wacore::store::DevicePropsOverride::new().with_os("whatNext".to_owned()),
         )
         // Arrival order matters here: the callbacks below upsert messages
         // and apply their receipts, and a receipt that overtakes its upsert

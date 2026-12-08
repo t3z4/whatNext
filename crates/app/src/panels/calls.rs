@@ -1451,30 +1451,30 @@ impl App {
         }
     }
 
-/// The Create call link dialog's title row: the dialog
-/// title step, shared icon close at the right edge.
-/// Returns true when the close button clicked.
-fn link_create_title_row(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
-    let mut close = false;
-    ui.horizontal(|ui| {
-        crate::widgets::dialog_title(ui, &crate::i18n::t("call.create_link"));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if crate::widgets::icon_button(
-                ui,
-                t,
-                crate::icons::Icon::X,
-                28.0,
-                &crate::i18n::t("common.close"),
-                None,
-            )
-            .clicked()
-            {
-                close = true;
-            }
+    /// The Create call link dialog's title row: the dialog
+    /// title step, shared icon close at the right edge.
+    /// Returns true when the close button clicked.
+    fn link_create_title_row(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
+        let mut close = false;
+        ui.horizontal(|ui| {
+            crate::widgets::dialog_title(ui, &crate::i18n::t("call.create_link"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if crate::widgets::icon_button(
+                    ui,
+                    t,
+                    crate::icons::Icon::X,
+                    28.0,
+                    &crate::i18n::t("common.close"),
+                    None,
+                )
+                .clicked()
+                {
+                    close = true;
+                }
+            });
         });
-    });
-    close
-}
+        close
+    }
 
     fn draw_link_create_dialog(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;

@@ -1428,9 +1428,7 @@ mod filter_row_tests {
                 continue;
             }
             match &clipped.shape {
-                egui::Shape::Rect(_)
-                    if (r.height() - 28.0).abs() < 0.51 && r.width() > 30.0 =>
-                {
+                egui::Shape::Rect(_) if (r.height() - 28.0).abs() < 0.51 && r.width() > 30.0 => {
                     chips.push(r)
                 }
                 egui::Shape::Circle(_) => disc = Some(r),
