@@ -354,7 +354,7 @@ mod tests {
     const URL: &str = "https://example.invalid/whatNext-test-link";
 
     fn demo_app(ctx: &egui::Context) -> App {
-        let mut app = App::new(Args::parse(), ctx);
+        let mut app = App::new(Args::from_env(), ctx);
         // App::new may have attempted a real live start against
         // this machine's data dir (and left its failure notice
         // behind when that start refused); the test owns the

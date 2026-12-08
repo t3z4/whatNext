@@ -27,7 +27,9 @@
 //! Flags: `--theme dark|light|auto`,
 //! `--screen chats|channels|groups|settings|connect`,
 //! `--collapsed`, `--live`, `--demo`,
-//! `--fake-backend`, `--fake-linked`.
+//! `--fake-backend`, `--fake-linked`. Dev-agent flags
+//! (`--surface`, `--state-dump`, `--diagnostic-bundle`,
+//! `--dev-protocol`) are documented in FOR_YOUR_AGENT.md.
 #![forbid(unsafe_code)]
 // Release builds on Windows are GUI-subsystem binaries:
 // no console window opens alongside the app. Debug builds
@@ -64,9 +66,50 @@ mod connect_shell;
 mod conversation;
 mod countries;
 mod crash_ui;
+// The debug inspector, the demo portrait fixtures and the
+// profiling harness are development surfaces: they compile
+// into debug and test builds only, never into the release
+// binary. The release stubs below keep the call sites
+// unconditional and inert: tracing in release comes from
+// `--debug` log files alone, and demo mode paints the
+// default avatar where a fixture portrait would stand.
+#[cfg(any(debug_assertions, test))]
 mod debug_ui;
+#[cfg(not(any(debug_assertions, test)))]
+mod debug_ui {
+    impl crate::state::App {
+        pub(crate) fn trace_push(&mut self, _stage: &str, _summary: &str, _body: Option<String>) {}
+        pub(crate) fn trace_event(&mut self, _event: &backend::BackendEvent) {}
+        pub(crate) fn trace_fake_script(&mut self) {}
+        pub(crate) fn draw_debug_banner(&mut self, _root: &mut egui::Ui) {}
+        pub(crate) fn draw_debug_screen(&mut self, _root: &mut egui::Ui) {}
+        pub(crate) fn consume_pending_dev_actions(&mut self) {}
+        pub(crate) fn poll_dev_protocol(&mut self, _ctx: &egui::Context) {}
+        pub(crate) fn record_debug_frame(&mut self, _ctx: &egui::Context, _cpu: Option<f32>) {}
+        pub(crate) fn draw_debug_overlay(&mut self, _root: &mut egui::Ui) {}
+    }
+}
 mod deep_link;
+#[cfg(any(debug_assertions, test))]
 mod demo_avatars;
+#[cfg(not(any(debug_assertions, test)))]
+mod demo_avatars {
+    impl crate::state::App {
+        pub(crate) fn demo_avatar(
+            &mut self,
+            _ctx: &egui::Context,
+            _name: &str,
+        ) -> Option<egui::TextureId> {
+            None
+        }
+        pub(crate) fn demo_photos(
+            &mut self,
+            _ctx: &egui::Context,
+        ) -> std::collections::HashMap<u64, egui::TextureId> {
+            std::collections::HashMap::new()
+        }
+    }
+}
 mod desktop_install;
 mod doc_preview;
 mod doodle;
@@ -87,7 +130,24 @@ mod passkey;
 mod player;
 mod portrait;
 mod profile;
+#[cfg(any(debug_assertions, test, feature = "profiling"))]
 mod profiling;
+#[cfg(not(any(debug_assertions, test, feature = "profiling")))]
+mod profiling {
+    pub fn mark(_name: &'static str) {}
+    pub fn start_puffin_server() {}
+    pub struct FrameGuard;
+    impl FrameGuard {
+        pub fn new() -> Self {
+            FrameGuard
+        }
+    }
+    impl Default for FrameGuard {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+}
 mod recorder;
 mod rich_ui;
 #[cfg(test)]
@@ -160,11 +220,54 @@ fn init_debug_tracing() {
     std::mem::forget(guard);
     let writer = scrub_log_writer(writer);
     let filter = std::env::var("WHATNEXT_LOG").unwrap_or_else(|_| "info".to_owned());
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(filter)
+    let env_filter = tracing_subscriber::EnvFilter::try_new(filter)
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let file_layer = tracing_subscriber::fmt::layer()
         .with_writer(move || writer.clone())
-        .with_ansi(false)
-        .try_init();
+        .with_ansi(false);
+    use tracing_subscriber::layer::SubscriberExt as _;
+    let subscriber = tracing_subscriber::registry()
+        .with(env_filter)
+        .with(file_layer)
+        .with(LogCaptureLayer);
+    let _ = tracing::subscriber::set_global_default(subscriber);
+}
+
+/// Tracing layer feeding the in-app log viewer: every event lands
+/// in `core::debug::log_ring` (redacted at push) beside the file
+/// layer, so a live session is diagnosable without a terminal.
+struct LogCaptureLayer;
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogCaptureLayer {
+    fn on_event(
+        &self,
+        event: &tracing::Event<'_>,
+        _ctx: tracing_subscriber::layer::Context<'_, S>,
+    ) {
+        struct MessageVisitor(String);
+        impl tracing::field::Visit for MessageVisitor {
+            fn record_debug(
+                &mut self,
+                field: &tracing::field::Field,
+                value: &dyn std::fmt::Debug,
+            ) {
+                if field.name() == "message" {
+                    self.0 = format!("{value:?}");
+                } else if !self.0.is_empty() {
+                    self.0.push_str(&format!(" {}={value:?}", field.name()));
+                }
+            }
+        }
+        let mut visitor = MessageVisitor(String::new());
+        event.record(&mut visitor);
+        if let Ok(mut ring) = core::debug::log_ring().lock() {
+            ring.push(
+                event.metadata().level().as_str(),
+                event.metadata().target(),
+                &visitor.0,
+            );
+        }
+    }
 }
 
 /// Tightens data-directory permissions on Unix:
@@ -274,7 +377,7 @@ fn main() -> eframe::Result {
     // parsing only reads argv (no side effects), and the Held
     // branch below needs the captured deep link, if any, so it
     // can forward it to the running instance before exiting.
-    let args = Args::parse();
+    let args = Args::from_env();
     // One instance per data directory: every instance
     // shares the archive, the session state, and the
     // linked account, so a second full instance would

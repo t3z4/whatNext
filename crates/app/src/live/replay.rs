@@ -73,7 +73,7 @@ fn replay_app(
 ) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<BackendCommand>();
     let (evt_tx, evt_rx) = std::sync::mpsc::channel::<BackendEvent>();
     app.session.live = Some(LiveSession {
@@ -113,7 +113,6 @@ fn replay_app(
         times: HashMap::new(),
         fake: true,
         logout_requested: false,
-        app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         photo_refs: HashMap::new(),

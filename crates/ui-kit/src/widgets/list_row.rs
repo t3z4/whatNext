@@ -54,8 +54,8 @@ pub const TEXT_X: f32 = 68.0;
 pub const TITLE_DY: f32 = 22.0;
 /// Snippet line centre y offset from the row's top edge.
 pub const SNIPPET_DY: f32 = 44.0;
-/// Height of a compact entry row (the chat list's Archived,
-/// Locked and Labels entries): one line, no snippet slot.
+/// Height of a compact entry row (the chat list's Archived
+/// entry): one line, no snippet slot.
 pub const ENTRY_ROW_H: f32 = 44.0;
 
 /// Paints one row's state wash: the uniform opaque step wash.
@@ -215,8 +215,8 @@ pub fn paint_row_snippet(
     }
 }
 
-/// One compact entry row of the chat list (Archived, Locked,
-/// Labels and their portrait sibling): a glyph in the avatar
+/// One compact entry row of the chat list (Archived and its
+/// portrait sibling): a glyph in the avatar
 /// slot, a one-line label in the text column, and a count at
 /// the right edge, on the shared wash. Returns the row response.
 pub fn entry_row(

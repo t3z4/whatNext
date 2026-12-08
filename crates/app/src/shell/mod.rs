@@ -1,7 +1,9 @@
 //! App shell: the root frame dispatch, the navigation rail, and the
 //! collapsed-sidebar strip.
 
-use crate::state::{effective_pixels_per_point, layout_mode_for_content, App, LayoutMode, Screen};
+use crate::state::{
+    effective_pixels_per_point, layout_mode_for_content, App, LayoutMode, Notice, Screen,
+};
 use crate::theme::{apply_visuals, rgb};
 use eframe::egui::{self};
 
@@ -22,6 +24,14 @@ pub(crate) use viewer_helpers::{video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 /// a wedged restore (no outcome event at all) can never trap
 /// the user behind the spinner.
 const RESTORE_GATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How many contained UI panics a session tolerates before the
+/// boundary stops catching and lets the crash surface honestly.
+const UI_PANIC_BUDGET: u32 = 3;
+
+fn ui_panic_budget_exhausted(count: u32) -> bool {
+    count >= UI_PANIC_BUDGET
+}
 
 impl eframe::App for App {
     /// The hidden-window entry point: while the window is
@@ -50,9 +60,42 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_tray_actions(ctx);
         crate::deep_link::poll_link_inbox(self, ctx);
+        // Dev-agent one-shots and the opt-in protocol channel
+        // run here too, so they answer while hidden in tray.
+        self.consume_pending_dev_actions();
+        self.poll_dev_protocol(ctx);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // Per-subsystem containment (RIF-266): a panic in one
+        // frame's painting degrades that frame and surfaces a
+        // notice instead of taking the process down. The budget
+        // is small: repeated panics mean the state itself is
+        // broken, and painting over it would lie to the user.
+        if ui_panic_budget_exhausted(self.shell.ui_panic_count) {
+            self.ui_frame(ui, frame);
+            return;
+        }
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.ui_frame(ui, frame);
+        }));
+        if result.is_err() {
+            self.shell.ui_panic_count += 1;
+            tracing::error!(
+                count = self.shell.ui_panic_count,
+                "ui frame panicked and was contained"
+            );
+            self.shell.notice = Some(Notice::error(
+                "A display error was contained. If it keeps happening, restart whatNext."
+                    .to_owned(),
+            ));
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+impl App {
+    fn ui_frame(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let _frame_guard = crate::profiling::FrameGuard::new();
         #[cfg(feature = "profiling")]
         puffin::profile_scope!("frame_ui");
@@ -152,7 +195,11 @@ impl eframe::App for App {
         self.tray_frame(&ctx);
 
         if self.shell.debug.mode {
+            self.record_debug_frame(&ctx, frame.info().cpu_usage);
             self.draw_debug_banner(ui);
+            if self.shell.debug.overlay {
+                self.draw_debug_overlay(ui);
+            }
         }
         if self.session.restore_gate.is_some() {
             // The restore gate holds the paint: the restoring
@@ -361,6 +408,14 @@ mod tests {
     /// A demo-mode app with popup motion off, at the default
     /// window size the real binary opens with (1180x760, so the
     /// shell is in its two-pane arrangement with the rail).
+    #[test]
+    fn ui_panic_budget_contains_three_frames_then_surfaces() {
+        assert!(!ui_panic_budget_exhausted(0));
+        assert!(!ui_panic_budget_exhausted(2));
+        assert!(ui_panic_budget_exhausted(3));
+        assert!(ui_panic_budget_exhausted(10));
+    }
+
     fn shell_app(ctx: &egui::Context) -> (App, backend::DataDirGuard) {
         crate::theme::install_fonts(ctx);
         // The fixture builds against a throwaway data home,

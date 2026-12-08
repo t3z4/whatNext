@@ -2819,7 +2819,6 @@ pub(super) fn try_handle_messages(
                 ctx.events.emit(BackendEvent::MessageDeletedForMe {
                     chat_jid,
                     message_id,
-                    from_snapshot_replay: false,
                 });
             }
         }
@@ -2857,7 +2856,6 @@ pub(super) fn try_handle_messages(
                     chat_jid,
                     delete_starred: !keep_starred,
                     last_message_timestamp: None,
-                    from_snapshot_replay: false,
                 });
             }
         }
@@ -2875,8 +2873,7 @@ pub(super) fn try_handle_messages(
             } else {
                 ctx.chat_state.remove(&chat_jid);
                 ctx.message_state.retain(|(chat, _), _| *chat != chat_jid);
-                ctx.events
-                    .emit(BackendEvent::ChatDeleted { chat_jid, from_snapshot_replay: false });
+                ctx.events.emit(BackendEvent::ChatDeleted { chat_jid });
             }
         }
         BackendCommand::MarkChatUnread { chat_jid } => {

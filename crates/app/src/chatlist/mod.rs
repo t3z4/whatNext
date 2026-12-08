@@ -122,8 +122,6 @@ impl App {
         draw_chat_list_label_chip(self, ui, t);
         draw_chat_list_archived_row(self, ui, t, &counts);
         draw_chat_list_archived_explainer(self, ui, t);
-        draw_chat_list_locked_row(self, ui, t, &counts);
-        draw_chat_list_labels_row(self, ui, t);
         let (mut photos, searching) = draw_chat_list_search_prep(self, ui);
         // The locked folder shows no rows until the code
         // passes: the prompt opens over the chat list
@@ -638,7 +636,7 @@ mod search_tests {
         app.chatlist.filter = ChatFilter::Favorites;
         let painted = drive_chat_list(&mut app, &ctx);
         assert!(
-            painted.iter().any(|text| text == "No chats in Favorites"),
+            painted.iter().any(|text| text == "No chats in Favourites"),
             "the empty state names the filter: {painted:?}"
         );
         assert!(
@@ -1057,7 +1055,7 @@ mod fingerprint_tests {
         // private outside state.rs, so the demo roster is
         // seeded directly: the fingerprint reads the roster
         // and the filter state, nothing else.
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.chatlist.chats = core::model::demo_chats();
@@ -1079,7 +1077,7 @@ mod fingerprint_tests {
     fn global_search_refresh_follows_in_place_changes() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.chatlist.chats = core::model::demo_chats();

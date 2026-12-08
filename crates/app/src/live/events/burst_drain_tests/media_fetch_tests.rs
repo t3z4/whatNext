@@ -1421,7 +1421,6 @@ pub(super) fn preview_falls_back_to_the_view_once_placeholder() {
     tx.send(BackendEvent::MessageDeletedForMe {
         chat_jid: CHAT_JID.to_owned(),
         message_id: "m2".to_owned(),
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);

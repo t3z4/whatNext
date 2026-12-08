@@ -107,6 +107,7 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
         } else {
             args.info_notice.then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
         },
+        ui_panic_count: 0,
         bug_log: crate::bug_center::BugLog::default(),
         error_copied_at: None,
         ui_confirm: None,
@@ -135,6 +136,15 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
             export_open: false,
             include_bodies: false,
             reveal_bodies: false,
+            dev_protocol: args.dev_protocol,
+            pending_state_dump: args.state_dump.clone().map(std::path::PathBuf::from),
+            pending_bundle: args.diagnostic_bundle,
+            last_dev_request: None,
+            overlay: args.debug_overlay,
+            frame_ms: std::collections::VecDeque::new(),
+            event_stamps: std::collections::VecDeque::new(),
+            log_max_rank: None,
+            log_filter: String::new(),
         },
     }
 }

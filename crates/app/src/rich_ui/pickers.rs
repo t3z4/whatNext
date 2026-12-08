@@ -1704,7 +1704,6 @@ mod tests {
             times: HashMap::new(),
             fake: false,
             logout_requested: false,
-            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: HashSet::new(),
             photo_refs: HashMap::new(),
@@ -1759,7 +1758,10 @@ mod tests {
     fn demo_sticker_files_as_a_sticker_bubble() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        // Args::parse defaults to live mode, where the send
+        // takes the backend path and files no demo bubble;
+        // the demo send under test needs the demo dataset.
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
         let before = app.conversation.conversation.len();
         app.send_sticker(&ctx, std::path::Path::new("star.png"), "Star");
         assert_eq!(app.conversation.conversation.len(), before + 1);

@@ -2862,13 +2862,6 @@ impl App {
                                 pick = true;
                             }
                         }
-                        if self.session.live.is_none() {
-                            ui.label(
-                                RichText::new(crate::i18n::t("updates.demo_note"))
-                                    .size(tokens::TEXT_MICRO)
-                                    .color(rgb(t.text_faint)),
-                            );
-                        }
                         if let Some(error) = &self.panels.updates.error {
                             ui.add_space(SP_1);
                             ui.label(
@@ -3821,7 +3814,7 @@ mod tests {
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here (the calls tests' pattern).
-        let mut app = App::new(Args::parse(), ctx);
+        let mut app = App::new(Args::from_env(), ctx);
         app.session.live = None;
         app.shell.screen = Screen::Updates;
         app
@@ -4499,10 +4492,17 @@ mod tests {
         app.apply_status_received(status("s1", SARAH, "Sarah", "morning", 1_000, false));
         app.apply_status_received(status("s2", SARAH, "Sarah", "later", 3_000, false));
         let texts = drive_desktop(&ctx, &mut app);
+        // The subtitle is the age label ("Today at HH:MM"),
+        // not the bare clock time. The label follows the
+        // process-wide locale, which a parallel test can
+        // flip to Indonesian mid-run, so both wordings
+        // count; either way it ends with the newest time.
+        let newest = crate::live::fmt_time(3_000);
         assert!(
-            texts
-                .iter()
-                .any(|x| x == &format!("Today at {}", crate::live::fmt_time(3_000))),
+            texts.iter().any(|x| {
+                (x.starts_with("Today at ") || x.starts_with("Hari Ini Pukul "))
+                    && x.ends_with(&newest)
+            }),
             "newest status age on the row: {texts:?}"
         );
         assert!(
