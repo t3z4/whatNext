@@ -2941,11 +2941,9 @@ impl App {
                 d.insert_temp(egui::Id::unique("status_viewer_snap"), viewer.clone());
             });
         }
-        let Some(p) = crate::anim::popup_phase(
-            ctx,
-            "status_viewer",
-            self.panels.updates.viewer.is_some(),
-        ) else {
+        let Some(p) =
+            crate::anim::popup_phase(ctx, "status_viewer", self.panels.updates.viewer.is_some())
+        else {
             return;
         };
         let exiting = self.panels.updates.viewer.is_none();

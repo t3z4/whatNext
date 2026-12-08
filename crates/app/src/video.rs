@@ -1692,9 +1692,8 @@ impl VideoPlayer {
                 }
             }
             AudioReport::Unsupported { codec } => {
-                self.audio_note = Some(format!(
-                    "This video uses {codec} audio, which whatNext cannot play yet."
-                ));
+                self.audio_note =
+                    Some(format!("This video uses {codec} audio, which whatNext cannot play yet."));
             }
             AudioReport::Failed(message) => self.audio_note = Some(message),
         }

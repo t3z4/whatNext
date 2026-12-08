@@ -2,8 +2,8 @@ use super::*;
 use backend::fake::{scripted_chats, scripted_messages};
 
 fn temp_db_path(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir()
-        .join(format!("whatNext-store-test-{tag}-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("whatNext-store-test-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir.join("archive.db")
 }
@@ -46,8 +46,7 @@ fn a_malformed_label_row_fails_only_the_labels_query() {
 #[test]
 fn page_cache_is_the_deliberate_bound() {
     let store = Store::open_in_memory().unwrap();
-    let cache_size: i64 =
-        store.conn.query_row("PRAGMA cache_size", [], |row| row.get(0)).unwrap();
+    let cache_size: i64 = store.conn.query_row("PRAGMA cache_size", [], |row| row.get(0)).unwrap();
     assert_eq!(cache_size, -65536, "the cache bound is the chosen 64 MiB");
 }
 
@@ -272,10 +271,8 @@ fn plaintext_archive_is_converted_on_first_open() {
     {
         // A legacy plaintext archive with a row of user data.
         let conn = Connection::open(&path).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE legacy (body TEXT); INSERT INTO legacy VALUES ('hello');",
-        )
-        .unwrap();
+        conn.execute_batch("CREATE TABLE legacy (body TEXT); INSERT INTO legacy VALUES ('hello');")
+            .unwrap();
     }
     let key = [3u8; 32];
     let store = Store::open(&path, &key).unwrap();
@@ -397,12 +394,8 @@ fn chat_and_message_round_trip() {
     let chats = store.chats().unwrap();
     assert_eq!(chats.len(), 8);
     assert_eq!(chats[0].jid, scripted_chats()[0].jid, "most recent first");
-    let msgs: Vec<LiveMessage> = store
-        .messages(backend::fake::FAKE_DM_JID)
-        .unwrap()
-        .into_iter()
-        .map(|(m, _)| m)
-        .collect();
+    let msgs: Vec<LiveMessage> =
+        store.messages(backend::fake::FAKE_DM_JID).unwrap().into_iter().map(|(m, _)| m).collect();
     assert_eq!(msgs, scripted_messages());
 }
 
@@ -414,8 +407,7 @@ fn forwarding_score_round_trips() {
     let store = Store::open_in_memory().unwrap();
     let chat = &scripted_chats()[0];
     store.upsert_chat(chat).unwrap();
-    let mut forwarded =
-        LiveMessage::text("f1", chat.jid.clone(), None, "passed along", 100, false);
+    let mut forwarded = LiveMessage::text("f1", chat.jid.clone(), None, "passed along", 100, false);
     forwarded.forwarded = true;
     forwarded.forwarding_score = 7;
     store.upsert_message(&forwarded, 0).unwrap();
@@ -436,8 +428,7 @@ fn comment_parent_linkage_round_trips() {
     let store = Store::open_in_memory().unwrap();
     let chat = &scripted_chats()[0];
     store.upsert_chat(chat).unwrap();
-    let mut comment =
-        LiveMessage::text("c1", chat.jid.clone(), None, "under the post", 100, false);
+    let mut comment = LiveMessage::text("c1", chat.jid.clone(), None, "under the post", 100, false);
     comment.comment_parent_id = Some("post-1".to_owned());
     store.upsert_message(&comment, 0).unwrap();
     let plain = LiveMessage::text("p1", chat.jid.clone(), None, "the post", 90, false);
@@ -460,8 +451,7 @@ fn rekey_message_migrates_the_pending_row_to_the_assigned_id() {
     let store = Store::open_in_memory().unwrap();
     let chat = &scripted_chats()[0];
     store.upsert_chat(chat).unwrap();
-    let mut pending =
-        LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
+    let mut pending = LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
     pending.delivery = Some(backend::DeliveryState::Sending);
     pending.comment_parent_id = Some("post-1".to_owned());
     store.upsert_message(&pending, 0).unwrap();
@@ -502,12 +492,10 @@ fn rekey_message_drops_the_minted_row_when_the_assigned_row_exists() {
     let store = Store::open_in_memory().unwrap();
     let chat = &scripted_chats()[0];
     store.upsert_chat(chat).unwrap();
-    let mut pending =
-        LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
+    let mut pending = LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
     pending.delivery = Some(backend::DeliveryState::Sending);
     store.upsert_message(&pending, 0).unwrap();
-    let confirmed =
-        LiveMessage::text("assigned-1", chat.jid.clone(), None, "a comment", 100, true);
+    let confirmed = LiveMessage::text("assigned-1", chat.jid.clone(), None, "a comment", 100, true);
     store.upsert_message(&confirmed, 0).unwrap();
     assert!(store.rekey_message(&chat.jid, "minted-1", "assigned-1").unwrap());
     let msgs: Vec<LiveMessage> =
@@ -527,12 +515,10 @@ fn rekey_message_carries_the_pending_rows_flags_to_the_confirmed_row() {
     let store = Store::open_in_memory().unwrap();
     let chat = &scripted_chats()[0];
     store.upsert_chat(chat).unwrap();
-    let mut pending =
-        LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
+    let mut pending = LiveMessage::text("minted-1", chat.jid.clone(), None, "a comment", 100, true);
     pending.delivery = Some(backend::DeliveryState::Sending);
     store.upsert_message(&pending, FLAG_STARRED | FLAG_PINNED_MESSAGE).unwrap();
-    let confirmed =
-        LiveMessage::text("assigned-1", chat.jid.clone(), None, "a comment", 100, true);
+    let confirmed = LiveMessage::text("assigned-1", chat.jid.clone(), None, "a comment", 100, true);
     store.upsert_message(&confirmed, 0).unwrap();
     assert!(store.rekey_message(&chat.jid, "minted-1", "assigned-1").unwrap());
     assert_eq!(
@@ -570,9 +556,7 @@ fn delivery_state_round_trips_and_never_downgrades() {
     store.upsert_message(&lesser, 0).unwrap();
     // The receipt path advances monotonically too.
     assert!(store.set_message_delivery(&chat.jid, "d2", backend::DeliveryState::Read).unwrap());
-    assert!(!store
-        .set_message_delivery(&chat.jid, "d2", backend::DeliveryState::Sent)
-        .unwrap());
+    assert!(!store.set_message_delivery(&chat.jid, "d2", backend::DeliveryState::Sent).unwrap());
     let loaded = store.messages(&chat.jid).unwrap();
     assert_eq!(loaded[0].0.delivery, Some(backend::DeliveryState::Read));
     assert_eq!(loaded[1].0.delivery, Some(backend::DeliveryState::Read));
@@ -592,19 +576,10 @@ fn newest_message_skips_a_corrupt_row_to_the_survivor() {
         false,
     );
     store.upsert_message(&survivor, 0).unwrap();
-    let newest = LiveMessage::text(
-        "newest",
-        chat.jid.clone(),
-        Some("A".into()),
-        "newest text",
-        200,
-        false,
-    );
+    let newest =
+        LiveMessage::text("newest", chat.jid.clone(), Some("A".into()), "newest text", 200, false);
     store.upsert_message(&newest, 0).unwrap();
-    store
-        .conn
-        .execute("UPDATE messages SET data = 'not-json' WHERE id = 'newest'", [])
-        .unwrap();
+    store.conn.execute("UPDATE messages SET data = 'not-json' WHERE id = 'newest'", []).unwrap();
     // The store's own convention (messages_reporting): the
     // corrupt row is skipped and the survivor remains.
     let (rows, skipped) = store.messages_reporting(&chat.jid).unwrap();
@@ -615,9 +590,7 @@ fn newest_message_skips_a_corrupt_row_to_the_survivor() {
     // convention instead of handing back the sentinel row.
     let newest_read = store.newest_message(&chat.jid).unwrap();
     assert!(
-        newest_read
-            .as_ref()
-            .is_some_and(|(m, _)| m.id == "survivor" && m.body == "survivor text"),
+        newest_read.as_ref().is_some_and(|(m, _)| m.id == "survivor" && m.body == "survivor text"),
         "newest_message should skip the corrupt row to the survivor, got: {:?}",
         newest_read.map(|(m, _)| (m.id, m.body, m.sender_jid))
     );
@@ -642,17 +615,13 @@ fn local_outbox_states_round_trip_and_transition_exactly() {
     assert!(store.set_local_delivery(&chat.jid, "p1", backend::DeliveryState::Failed).unwrap());
     let loaded = store.messages(&chat.jid).unwrap();
     assert_eq!(loaded[0].0.delivery, Some(backend::DeliveryState::Failed));
-    assert!(store
-        .set_local_delivery(&chat.jid, "p1", backend::DeliveryState::Sending)
-        .unwrap());
+    assert!(store.set_local_delivery(&chat.jid, "p1", backend::DeliveryState::Sending).unwrap());
     // Receipt evidence advances the pending row as usual.
     assert!(store
         .set_message_delivery(&chat.jid, "p1", backend::DeliveryState::Delivered)
         .unwrap());
     // And a late local transition cannot lower it again.
-    assert!(!store
-        .set_local_delivery(&chat.jid, "p1", backend::DeliveryState::Failed)
-        .unwrap());
+    assert!(!store.set_local_delivery(&chat.jid, "p1", backend::DeliveryState::Failed).unwrap());
     let loaded = store.messages(&chat.jid).unwrap();
     assert_eq!(loaded[0].0.delivery, Some(backend::DeliveryState::Delivered));
 }
@@ -897,8 +866,7 @@ fn sticker_refs_by_filehash_resolves_the_archived_references() {
 fn upsert_messages_writes_the_whole_batch() {
     let store = Store::open_in_memory().unwrap();
     let msgs = scripted_messages();
-    let batch: Vec<(LiveMessage, i64)> =
-        msgs.iter().cloned().map(|m| (m, FLAG_STARRED)).collect();
+    let batch: Vec<(LiveMessage, i64)> = msgs.iter().cloned().map(|m| (m, FLAG_STARRED)).collect();
     store.upsert_messages(&batch).unwrap();
     let loaded = store.messages(&msgs[0].chat_jid).unwrap();
     assert_eq!(loaded.len(), msgs.len(), "every batched row lands");
@@ -1045,11 +1013,7 @@ fn upsert_floors_the_flag_word_at_the_stored_word() {
     let rows = store.messages(&msg.chat_jid).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0.body, "rewritten", "the rewrite still lands");
-    assert_eq!(
-        rows[0].1,
-        FLAG_STARRED | FLAG_KEPT,
-        "the stored bits survive a wordless rewrite"
-    );
+    assert_eq!(rows[0].1, FLAG_STARRED | FLAG_KEPT, "the stored bits survive a wordless rewrite");
     store.upsert_message(&msg, FLAG_PINNED_MESSAGE).unwrap();
     let rows = store.messages(&msg.chat_jid).unwrap();
     assert_eq!(
@@ -1066,9 +1030,7 @@ fn upsert_floors_the_flag_word_at_the_stored_word() {
 #[test]
 fn avatars_round_trip_with_negatives_and_delete() {
     let store = Store::open_in_memory().unwrap();
-    store
-        .put_avatar("111@s.whatsapp.net", Some("pic-1"), Some(&[1, 2, 3]), 1_700_000_000)
-        .unwrap();
+    store.put_avatar("111@s.whatsapp.net", Some("pic-1"), Some(&[1, 2, 3]), 1_700_000_000).unwrap();
     store.put_avatar("222@s.whatsapp.net", None, None, 1_700_000_100).unwrap();
     let (picture_id, bytes, fetched_at) = store.avatar("111@s.whatsapp.net").unwrap().unwrap();
     assert_eq!(picture_id.as_deref(), Some("pic-1"));
@@ -1540,9 +1502,7 @@ fn played_flag_survives_a_round_trip() {
     let store = Store::open_in_memory().unwrap();
     let msg = scripted_messages()[0].clone();
     store.upsert_message(&msg, 0).unwrap();
-    assert!(store
-        .set_message_flags(&msg.chat_jid, &msg.id, FLAG_STARRED | FLAG_PLAYED)
-        .unwrap());
+    assert!(store.set_message_flags(&msg.chat_jid, &msg.id, FLAG_STARRED | FLAG_PLAYED).unwrap());
     let rows = store.messages(&msg.chat_jid).unwrap();
     let flags = rows[0].1;
     assert_ne!(flags & FLAG_PLAYED, 0, "the played bit is stored");
@@ -1570,8 +1530,7 @@ fn delete_chat_removes_the_chat_and_its_messages_only() {
         .find(|c| c.jid == scripted_messages()[0].chat_jid)
         .expect("the scripted DM chat exists")
         .clone();
-    let kept =
-        scripted_chats().iter().find(|c| c.jid != gone.jid).expect("a second chat").clone();
+    let kept = scripted_chats().iter().find(|c| c.jid != gone.jid).expect("a second chat").clone();
     let mut kept_msg = scripted_messages()[0].clone();
     kept_msg.chat_jid = kept.jid.clone();
     store.upsert_message(&kept_msg, 0).unwrap();
@@ -1634,9 +1593,8 @@ fn delete_chat_messages_keeps_the_chat_starred_and_newer_rows() {
 /// visible in the file.
 fn db_files_contain(path: &Path, needle: &str) -> bool {
     let needle = needle.as_bytes();
-    let hit = |p: &Path| {
-        std::fs::read(p).unwrap_or_default().windows(needle.len()).any(|w| w == needle)
-    };
+    let hit =
+        |p: &Path| std::fs::read(p).unwrap_or_default().windows(needle.len()).any(|w| w == needle);
     hit(path) || hit(Path::new(&format!("{}-wal", path.display())))
 }
 
@@ -1670,10 +1628,7 @@ fn deleted_message_bodies_do_not_survive_in_the_file() {
         .upsert_message(&LiveMessage::text("m-del", &chat_a.jid, None, marker, 100, false), 0)
         .unwrap();
     store
-        .upsert_message(
-            &LiveMessage::text("m-del-chat", &chat_b.jid, None, marker2, 100, false),
-            0,
-        )
+        .upsert_message(&LiveMessage::text("m-del-chat", &chat_b.jid, None, marker2, 100, false), 0)
         .unwrap();
     store
         .upsert_message(&LiveMessage::text("m-keep", &chat_a.jid, None, control, 101, false), 0)
@@ -1719,10 +1674,7 @@ fn one_time_purge_clears_prefixed_remnants_and_runs_once() {
         store.migrate().unwrap();
         store.upsert_chat(&chat).unwrap();
         store
-            .upsert_message(
-                &LiveMessage::text("old-1", &chat.jid, None, old_marker, 100, false),
-                0,
-            )
+            .upsert_message(&LiveMessage::text("old-1", &chat.jid, None, old_marker, 100, false), 0)
             .unwrap();
         drop(store);
         let conn = Connection::open(&path).unwrap();
@@ -1934,9 +1886,7 @@ fn delete_messages_removes_the_batch_and_reports_the_count() {
     let chat_a = scripted_chats()[0].clone();
     let chat_b = scripted_chats()[1].clone();
     for (chat, id) in [(&chat_a, "a1"), (&chat_a, "a2"), (&chat_b, "b1")] {
-        store
-            .upsert_message(&LiveMessage::text(id, &chat.jid, None, id, 100, false), 0)
-            .unwrap();
+        store.upsert_message(&LiveMessage::text(id, &chat.jid, None, id, 100, false), 0).unwrap();
     }
     // The expiry pass's shape: one batch spanning chats,
     // including a key that does not exist.
@@ -1958,8 +1908,7 @@ fn delete_messages_removes_the_batch_and_reports_the_count() {
 
 #[test]
 fn file_backed_store_survives_reopen() {
-    let dir =
-        std::env::temp_dir().join(format!("whatNext-store-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatNext-store-test-{}", std::process::id()));
     let path = dir.join("archive.db");
     {
         let store = Store::open(&path, &[1u8; 32]).unwrap();
@@ -1984,11 +1933,7 @@ fn poll_creation(chat_jid: &str, id: &str) -> LiveMessage {
     );
     msg.kind = backend::LiveMessageKind::Poll {
         question: "Lunch?".to_owned(),
-        options: vec![
-            ("Deli".to_owned(), 0),
-            ("Sushi".to_owned(), 0),
-            ("Delivery".to_owned(), 0),
-        ],
+        options: vec![("Deli".to_owned(), 0), ("Sushi".to_owned(), 0), ("Delivery".to_owned(), 0)],
         multiple: false,
         my_votes: Vec::new(),
         correct: None,
@@ -2253,10 +2198,7 @@ fn raw_identifiers_never_overwrite_resolved_names() {
     store.upsert_chat(&titled_chat(group, "Weekend Hikers")).unwrap();
     store.upsert_chat(&titled_chat(group, "120363430176830545")).unwrap();
     let chats = store.chats().unwrap();
-    assert_eq!(
-        chats[0].title, "Weekend Hikers",
-        "a live raw title cannot downgrade the subject"
-    );
+    assert_eq!(chats[0].title, "Weekend Hikers", "a live raw title cannot downgrade the subject");
 
     let dm = "128815045062660@lid";
     store.upsert_chat(&titled_chat(dm, "128815045062660")).unwrap();
@@ -2297,10 +2239,7 @@ fn renames_heal_only_raw_labels() {
     store.upsert_chat(&titled_chat(group, "120363430176830545")).unwrap();
     assert!(store.rename_chat(group, "Weekend Hikers").unwrap());
     assert!(!store.rename_chat(group, "Other Name").unwrap(), "a resolved title is final");
-    assert!(
-        !store.rename_chat(group, "120363430176830545").unwrap(),
-        "a raw rename is refused"
-    );
+    assert!(!store.rename_chat(group, "120363430176830545").unwrap(), "a raw rename is refused");
 
     // A chat healed to its formatted phone number is not
     // resolved yet: the contact's name still upgrades it
@@ -2467,14 +2406,8 @@ fn rename_fixture() -> Store {
     store.upsert_chat(&chat).unwrap();
     store.upsert_chat(&titled_chat(other_group, "Night Owls")).unwrap();
     let send = |store: &Store, id: &str, chat_jid: &str, sender: &str, sender_jid: &str| {
-        let mut msg = LiveMessage::text(
-            id,
-            chat_jid,
-            Some(sender.to_owned()),
-            "halo",
-            1_700_000_100,
-            false,
-        );
+        let mut msg =
+            LiveMessage::text(id, chat_jid, Some(sender.to_owned()), "halo", 1_700_000_100, false);
         msg.sender_jid = Some(sender_jid.to_owned());
         store.upsert_message(&msg, 0).unwrap();
     };
@@ -2774,11 +2707,7 @@ fn an_undecryptable_placeholder_round_trips_and_stays_out_of_search() {
     assert_eq!(row.0.kind, backend::LiveMessageKind::Unavailable);
     assert!(row.0.body.is_empty(), "the placeholder stores no body");
     assert!(
-        store
-            .search_messages("decrypted", 10)
-            .unwrap()
-            .iter()
-            .all(|h| h.message_id != "lost-1"),
+        store.search_messages("decrypted", 10).unwrap().iter().all(|h| h.message_id != "lost-1"),
         "search must not match the placeholder"
     );
     assert_eq!(
@@ -2801,10 +2730,7 @@ fn search_messages_matches_text_across_chats_newest_first() {
         .upsert_message(&search_text("b1", "222@s.whatsapp.net", "no match here", 300), 0)
         .unwrap();
     store
-        .upsert_message(
-            &search_text("b2", "222@s.whatsapp.net", "another report draft", 200),
-            0,
-        )
+        .upsert_message(&search_text("b2", "222@s.whatsapp.net", "another report draft", 200), 0)
         .unwrap();
     let hits = store.search_messages("report", 10).unwrap();
     assert_eq!(hits.len(), 2);

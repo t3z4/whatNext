@@ -170,11 +170,11 @@ pub fn poll_lazy_install(ctx: &egui::Context) {
         LazyEmoji::Done => {}
         LazyEmoji::NotStarted => {
             let (tx, rx) = std::sync::mpsc::channel();
-            let spawned = std::thread::Builder::new()
-                .name("whatNext-emoji-font".to_owned())
-                .spawn(move || {
+            let spawned = std::thread::Builder::new().name("whatNext-emoji-font".to_owned()).spawn(
+                move || {
                     let _ = tx.send(load_system_color_emoji());
-                });
+                },
+            );
             *state = match spawned {
                 Ok(_) => LazyEmoji::Loading(rx),
                 Err(_) => LazyEmoji::Done,

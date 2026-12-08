@@ -21,9 +21,7 @@ pub(crate) use chatlist::{ChatListState, RowMenuState};
 pub(crate) use conversation::ConversationState;
 pub(crate) use panels::PanelState;
 pub(crate) use panels::PendingCommunityCreate;
-pub(crate) use panels::{
-    dock_overlays, ChannelFindFilter, GallerySection, DOCK_WIDTH,
-};
+pub(crate) use panels::{dock_overlays, ChannelFindFilter, GallerySection, DOCK_WIDTH};
 pub(crate) use panels::{
     insert_decode_negative, upsert_status, StagedStatusMedia, StatusEntry, StatusViewer,
     UpdatesState,
@@ -81,8 +79,13 @@ pub(crate) use presence::{
     AnimState, ContactPresence, DebugState, PhotoFetchState, VoiceFetchState,
 };
 pub(crate) use prompts::{
+<<<<<<< HEAD
     CodeError, CodePrompt, ConfirmFocusGuard, MenuChoice, PairMode, UiConfirm,
     live_create_error, qa_code_entry, qa_code_prompt, qa_code_repeat, validate_new_code,
+=======
+    live_create_error, qa_code_entry, qa_code_prompt, qa_code_repeat, validate_new_code, CodeError,
+    CodePrompt, ConfirmFocusFrame, ConfirmFocusGuard, MenuChoice, PairMode, UiConfirm,
+>>>>>>> origin/style/toolchain-fmt-drift
 };
 pub(crate) use root::{now_unix, today_string, unread_divider_for, App, UnreadDivider};
 pub(crate) use search::{ChatSearch, CropAspect, GlobalHit, GlobalSearch, PhotoEditor, SearchHit};
