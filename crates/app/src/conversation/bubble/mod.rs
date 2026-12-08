@@ -956,7 +956,8 @@ pub(crate) fn message_bubble(
     let failed = msg.delivery == Some(Delivery::Failed);
     let meta_text = meta_display_text(failed, msg.edited, &msg.time);
     let derived = media::derived_labels(ui, msg, &media, &meta_text, small_font.clone());
-    let meta_w = derived.meta_text_w + tail::views_meta_w(ui, msg, small_font.clone())
+    let meta_w = derived.meta_text_w
+        + tail::views_meta_w(ui, msg, small_font.clone())
         + if msg.starred { 15.0 } else { 0.0 }
         + meta_glyph_reserve(sending, ticks);
 

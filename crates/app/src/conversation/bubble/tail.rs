@@ -24,7 +24,6 @@ pub(crate) fn views_meta_w(ui: &egui::Ui, msg: &Message, font: FontId) -> f32 {
     views_label(msg).map_or(0.0, |label| 12.0 + 3.0 + measure_text(ui, &label, font) + 8.0)
 }
 
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_tail(
     ui: &mut egui::Ui,
