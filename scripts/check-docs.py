@@ -12,7 +12,8 @@ allowlist inside this script:
      relative to the repo root, relative to a crate's src/
      directory (the MODULES.md table convention), or when a file
      with that basename exists in the tree. Tokens containing glob
-     characters must match at least one file. In MODULES.md only
+     characters must match at least one file. A gitignored
+     generated directory is not a source claim. In MODULES.md only
      table rows are scanned, plus the line-count claims below:
      the "Legacy debt" section is a dated historical record, not a
      present-tense claim.
@@ -166,8 +167,12 @@ def check_paths(doc, text):
             continue
         if tok.endswith("/"):
             base = tok.rstrip("/")
-            if "/" not in base and base in GITIGNORED:
-                continue  # a generated directory (target/, ...), not a source claim
+            if base in GITIGNORED or any(
+                base.startswith(entry + "/")
+                for entry in GITIGNORED
+                if entry and "*" not in entry and not entry.startswith("!")
+            ):
+                continue  # a generated directory (target/, screenshots/local/, ...), not a source claim
             if not any(f.startswith(base + "/") for f in FILES) and base not in FILES:
                 if Path(base).name not in DIRNAMES and not resolves(base):
                     fail(doc, f"named directory does not exist: {tok}")
