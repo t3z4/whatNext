@@ -14,7 +14,12 @@ const GROUP_JID: &str = "120363001234567890@g.us";
 const ALICE_JID: &str = "6281111111111@s.whatsapp.net";
 const BOB_JID: &str = "6281222222222@s.whatsapp.net";
 
-fn feed(app: &mut App, tx: &std::sync::mpsc::Sender<BackendEvent>, ctx: &egui::Context, msg: LiveMessage) {
+fn feed(
+    app: &mut App,
+    tx: &std::sync::mpsc::Sender<BackendEvent>,
+    ctx: &egui::Context,
+    msg: LiveMessage,
+) {
     tx.send(BackendEvent::MessageUpsert(msg)).unwrap();
     drain_all(app, ctx);
 }
@@ -22,25 +27,15 @@ fn feed(app: &mut App, tx: &std::sync::mpsc::Sender<BackendEvent>, ctx: &egui::C
 /// One incoming group message from Alice; `mentions` is the
 /// wire's mentioned-JID list the message carries.
 fn group_message(id: &str, ts: i64, mentions: &[&str]) -> LiveMessage {
-    let mut msg = LiveMessage::text(
-        id,
-        GROUP_JID,
-        Some("Alice".to_owned()),
-        "hello group",
-        ts,
-        false,
-    );
+    let mut msg =
+        LiveMessage::text(id, GROUP_JID, Some("Alice".to_owned()), "hello group", ts, false);
     msg.sender_jid = Some(ALICE_JID.to_owned());
     msg.mentions = mentions.iter().map(|s| (*s).to_owned()).collect();
     msg
 }
 
 fn badge(app: &App, chat_id: u64) -> (u32, u32) {
-    app.chatlist
-        .chats
-        .iter()
-        .find(|c| c.id == chat_id)
-        .map_or((0, 0), |c| (c.unread, c.mentions))
+    app.chatlist.chats.iter().find(|c| c.id == chat_id).map_or((0, 0), |c| (c.unread, c.mentions))
 }
 
 /// A message that mentions the account (the fake session's

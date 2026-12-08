@@ -750,9 +750,9 @@ impl crate::state::App {
             }
             None => None,
         };
-        let Some(command) = self.resend_command(
-            &msg, msg_id, &jid, &proto_id, comment_resend, ephemeral_secs,
-        ) else {
+        let Some(command) =
+            self.resend_command(&msg, msg_id, &jid, &proto_id, comment_resend, ephemeral_secs)
+        else {
             return false;
         };
         // Dispatch first: flipping the echo to

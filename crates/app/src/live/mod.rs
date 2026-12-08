@@ -33,7 +33,9 @@ pub(crate) use business::{
     format_money, label_color, quick_reply_fragment, quick_reply_matches, quick_reply_matches_for,
     recent_sticker_suppressed,
 };
-pub(crate) use mentions::{mention_fragment, mention_matches, mention_send_set, mention_span_for, mentions_include};
+pub(crate) use mentions::{
+    mention_fragment, mention_matches, mention_send_set, mention_span_for, mentions_include,
+};
 pub(crate) use restriction::{apply_account_restricted, send_failure_message};
 pub(crate) use session::note_window_visibility;
 pub(crate) use session::passkey_link::{
@@ -92,9 +94,9 @@ pub(crate) use labels::{
 };
 pub(crate) use live_session::{ArchiveLoad, LiveSession, PendingArchiveLoad};
 pub(crate) use live_session_ops::ConnectQr;
-pub(crate) use stranded::{key_decision, move_stranded_data_aside, stranded_files, KeyDecision};
+pub(crate) use stranded::{key_decision, move_stranded_data_aside, KeyDecision};
 pub(crate) use timefmt::{
-    civil_from_days, day_label_display, fmt_day, fmt_day_canonical, event_tile_parts,
+    civil_from_days, day_label_display, event_tile_parts, fmt_day, fmt_day_canonical,
     fmt_event_form_fields, fmt_event_when, fmt_time, last_seen_label, local_day,
     unix_from_local_wall, MONTH_NAMES,
 };

@@ -115,7 +115,8 @@ fn install_event_handlers(ctx: egui::Context) {
 /// setting was just turned off) are dropped: there is no
 /// tray to act from then.
 fn forward(action: TrayAction) {
-    if let Some(sink) = ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() {
+    if let Some(sink) = ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref()
+    {
         let _ = sink.send(action);
     }
 }
