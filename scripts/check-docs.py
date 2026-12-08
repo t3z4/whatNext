@@ -163,7 +163,7 @@ def check_paths(doc, text):
             continue
         if tok.endswith("/"):
             base = tok.rstrip("/")
-            if "/" not in base and base in GITIGNORED:
+            if base in GITIGNORED or any(base == g or base.startswith(g + "/") for g in GITIGNORED):
                 continue  # a generated directory (target/, ...), not a source claim
             if not any(f.startswith(base + "/") for f in FILES) and base not in FILES:
                 if Path(base).name not in DIRNAMES and not resolves(base):

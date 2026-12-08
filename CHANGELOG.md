@@ -4,6 +4,14 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [Unreleased]
+
+### Added
+
+- Bug center in the sidebar: error notices and the pending crash
+  report are collected in one list, with copy and GitHub report
+  actions, instead of vanishing with their banner
+
 ## [0.6.0] - 2026-12-08
 
 ### Added
