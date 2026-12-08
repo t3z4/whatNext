@@ -2,8 +2,16 @@
 //!
 //! When the app panics, the panic hook (installed in the app's
 //! `main`) builds a [`CrashReport`] and writes it as JSON into
-//! `<data dir>/crashes/`. On the next start the app offers to show
-//! and report it.
+//! `<data dir>/crashes/`. There is no crash banner or crash
+//! details modal, the native behaviour: the bug center is the
+//! sole crash surface, listing the pending report on the next
+//! start.
+//!
+//! The bug center is the live caller of this module's
+//! crash-entry API: [`unseen_report`] reads the pending
+//! report, [`mark_seen`] records its dismissal,
+//! [`crash_issue_url`] builds its Report action, and
+//! [`CrashReport::full_text`] backs its Copy action.
 //!
 //! **What a report contains:** app version, OS/arch, timestamp, the
 //! panic message, the panic location, and a backtrace.
@@ -30,7 +38,8 @@ use serde::{Deserialize, Serialize};
 /// future move or rename touches exactly one place.
 pub const GITHUB_REPO: &str = "t3z4/whatNext";
 
-/// Issue template used for crash reports (`.github/ISSUE_TEMPLATE/`).
+/// Issue template used for crash reports (`.github/ISSUE_TEMPLATE/`),
+/// named by [`crash_issue_url`] for the bug center's crash entry.
 pub const CRASH_TEMPLATE: &str = "crash-report.md";
 /// Issue template used for manual bug reports.
 pub const BUG_TEMPLATE: &str = "bug-report.md";
@@ -102,9 +111,10 @@ impl CrashReport {
         scrub_for_display(&raw)
     }
 
-    /// The full human-readable report text (View details / issue body
-    /// base). Fields are scrubbed again here so the invariant holds
-    /// even for a report that was constructed or loaded without
+    /// The full human-readable report text (issue body base),
+    /// the bug center crash entry's Copy payload. Fields are
+    /// scrubbed again here so the invariant holds even for a report that was
+    /// constructed or loaded without
     /// going through [`CrashReport::capture`] / `write_to`.
     #[must_use]
     pub fn full_text(&self) -> String {
@@ -271,8 +281,8 @@ pub(crate) fn scrub_secrets(text: &str) -> String {
 }
 
 /// Scrub for text that is about to be DISPLAYED or printed (the
-/// panic hook's stderr line, the crash banner, the details view,
-/// and the backend supervisor's `BackendEvent::Crashed` summary,
+/// panic hook's stderr line and the backend supervisor's
+/// `BackendEvent::Crashed` summary,
 /// which the app renders verbatim in the connection status):
 /// secret shapes and phone-like numbers are masked, plus the
 /// home prefix when the environment names one (`HOME`, or
@@ -532,7 +542,8 @@ pub(crate) fn latest_report(dir: &Path) -> Option<CrashReport> {
 
 /// The latest report the user has not yet dismissed, if any.
 /// Dismissal is recorded in a `seen` file holding the timestamp of
-/// the newest dismissed report.
+/// the newest dismissed report. The bug center reads it once
+/// per session to list the pending crash entry.
 #[must_use]
 pub fn unseen_report(dir: &Path) -> Option<CrashReport> {
     let report = latest_report(dir)?;
@@ -548,6 +559,8 @@ pub fn unseen_report(dir: &Path) -> Option<CrashReport> {
 }
 
 /// Records dismissal of every report up to `timestamp_unix`.
+/// The bug center calls it when its crash entry is dismissed
+/// or reported.
 ///
 /// # Errors
 /// Returns I/O errors.
@@ -556,7 +569,8 @@ pub fn mark_seen(dir: &Path, timestamp_unix: i64) -> std::io::Result<()> {
     std::fs::write(dir.join("seen"), timestamp_unix.to_string())
 }
 
-/// Builds the prefilled GitHub "new issue" URL for a crash report.
+/// Builds the prefilled GitHub "new issue" URL for a crash
+/// report, the bug center crash entry's Report action.
 ///
 /// The body carries version, OS, the redacted summary and backtrace,
 /// plus a redaction note. It contains nothing the report itself does

@@ -240,6 +240,18 @@ fn show_at_panel_edge<R>(
 /// inset from the surface edge itself and its rows would
 /// run one inset too wide. The widening is this area's
 /// alone.
+///
+/// The child's clip rect is grown with it: a child
+/// inherits its parent's clip, and a panel slide narrows
+/// that clip to the frame's content rect, one inset
+/// inside the surface edge, so egui clamps the floating
+/// bar back to the clip and the bar floats inside the
+/// edge (RIF-248: the Settings and chat-list bars sat
+/// one inset inside the panel). Growing the clip's right
+/// edge to the widened rect, never past it and never
+/// past the inherited clip plus the inset, puts the bar
+/// on the surface edge; content stays inside the area's
+/// own viewport, so nothing paints past the surface.
 fn show_at_right_edge<R>(
     ui: &mut egui::Ui,
     right_inset: f32,
@@ -249,6 +261,10 @@ fn show_at_right_edge<R>(
     let mut wide = avail;
     wide.max.x += right_inset;
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(wide).layout(*ui.layout()));
+    let clip = child.clip_rect();
+    let mut grown = clip;
+    grown.max.x = (clip.max.x + right_inset).min(wide.max.x);
+    child.set_clip_rect(grown);
     let out = show(&mut child);
     let mut placed = child.min_rect();
     placed.max.x = avail.max.x;
@@ -340,4 +356,103 @@ fn show_boosted<R>(
         ctx.request_repaint_after(std::time::Duration::from_secs_f64(remaining));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::show_scroll_area_at_panel_edge;
+
+    /// The panel-edge area's bar must hug the panel edge even
+    /// when the hosting ui's clip rect is narrowed to the
+    /// panel frame's content rect, the way a panel slide
+    /// scopes its body (RIF-248): egui clamps a floating bar
+    /// to the clip, so widening the area alone left the bar
+    /// one inset inside the edge.
+    #[test]
+    fn panel_edge_scroll_bar_docks_under_a_narrowed_clip() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        // The panel: rail 64 + list 440, so the panel edge
+        // sits at x=504; the frame insets its content by
+        // LIST_PANEL_INSET_X on both sides, so the slide
+        // scope clips at x=488.
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(1440.0, 900.0));
+        let panel_edge = 504.0;
+        let content_right = panel_edge - f32::from(crate::theme::LIST_PANEL_INSET_X);
+        let mut last_out = None;
+        for pass in 0..6 {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(1.0 + pass as f64 * 0.5),
+                ..Default::default()
+            };
+            let mut out = ctx.run_pass(input, |ctx| {
+                let mut root = egui::Ui::new(
+                    ctx.clone(),
+                    // A stable id, not `Id::unique`: the bar's
+                    // show factor animates against the area's
+                    // id, and a fresh id every pass would restart
+                    // the animation at zero on each pass.
+                    egui::Id::unique("rif248-root"),
+                    egui::UiBuilder::new()
+                        .max_rect(screen)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                // The slide scope: a child ui over the frame's
+                // content rect with the clip narrowed to it.
+                let frame = egui::Rect::from_min_max(
+                    egui::pos2(80.0, 0.0),
+                    egui::pos2(content_right, 900.0),
+                );
+                let mut slide = root.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(frame)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                slide.set_clip_rect(frame);
+                show_scroll_area_at_panel_edge(
+                    &mut slide,
+                    "rif248-panel-edge-bar",
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(400.0),
+                    |ui| {
+                        for i in 0..30 {
+                            ui.label(format!("row {i}"));
+                        }
+                    },
+                );
+            });
+            out.textures_delta.clear();
+            last_out = Some(out);
+        }
+        let out = last_out.expect("ran passes");
+        let handle = out.shapes.iter().find_map(|clipped| match &clipped.shape {
+            egui::Shape::Rect(rect) => {
+                let r = rect.rect;
+                // The bar handle: a narrow strip, at least the
+                // minimum handle length tall and shorter than
+                // the viewport, sitting in the panel band. The
+                // dormant floating width is 2 px in the default
+                // style (3 px in the app theme), so the band
+                // starts below that; the panel seam is a 1 px
+                // full-height strip and the rows are wider, so
+                // neither matches.
+                if (1.5..=6.5).contains(&r.width())
+                    && r.height() >= 32.0
+                    && r.height() < 400.0
+                    && (480.0..=504.0).contains(&r.right())
+                {
+                    Some(r)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        });
+        let handle = handle.expect("a scrollbar handle is painted");
+        assert!(
+            (handle.right() - panel_edge).abs() < 1.0,
+            "bar handle right edge {} should dock on the panel edge {panel_edge}",
+            handle.right()
+        );
+    }
 }

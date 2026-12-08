@@ -356,7 +356,7 @@ mod tests {
     #[test]
     fn indonesian_primary_prefixes_are_complete() {
         const PRIMARY: &[(&str, &[&str], &[&str])] = &[
-            ("shell", &["nav.", "sync.", "account.", "lockscreen.", "shortcuts."], &[]),
+            ("shell", &["nav.", "sync.", "account.", "shortcuts."], &[]),
             ("conversation", &["conversation.", "menu.", "chat."], &[]),
             (
                 "panels",
@@ -396,6 +396,7 @@ mod tests {
             "about_page.status_available_generic",
             "about_page.status_downloading",
             "about_page.status_ready",
+            "about_page.status_ready_installer",
             "about_page.version_check",
             "about_page.check_updates",
             "about_page.auto_check",
@@ -406,6 +407,7 @@ mod tests {
             "about_page.update_now",
             "about_page.finish",
             "about_page.restart_now",
+            "about_page.install_now",
             "about_page.app",
             "about_page.live_mode",
             "about_page.live_mode_test",
@@ -480,7 +482,8 @@ mod tests {
             about_page.failure_signature_mismatch \
             about_page.failure_checksum_missing_entry \
             about_page.failure_updates_folder about_page.failure_swap_failed \
-            about_page.failure_restart_failed";
+            about_page.failure_restart_failed \
+            about_page.failure_installer_launch_failed";
         // Keys that already existed but the Notifications page
         // never looked up (it passed the English text instead).
         const WIRED_KEYS: &[&str] = &[

@@ -41,7 +41,7 @@ sees `App`, session state, or the backend.
 | Module | Owns (surface) | State partition | Gate command |
 |---|---|---|---|
 | `shell/` | rail, titlebar, layout (fixed list width, mobile mode), destination router, effect execution | `ShellState` | `cargo test -p app shell::` |
-| `chatlist/` | list header, filter chips, rows, archived row | `ChatListState` | `cargo test -p app chat_list::` |
+| `chatlist/` | list header, filter chips, rows, archived row (the list body split into `list_body_parts.rs` and `list_body_rows.rs`) | `ChatListState` | `cargo test -p app chat_list::` |
 | `conversation/` | message stream, `bubble/` (text, media, poll, voice, system, measure, click, head, paint_media, paint_cards, paint_interactive, tail), composer | `ConversationState` | `cargo test -p app conversation::` |
 | `panels/status.rs` | Status panel (module `updates`) | `PanelState` | `cargo test -p app updates::` |
 | `panels/channels.rs` | Channels panel (module `channels`) | `PanelState` | `cargo test -p app channels::` |
@@ -50,12 +50,13 @@ sees `App`, session state, or the backend.
 | `panels/starred.rs` | Starred panel (module `starred`) | `PanelState` | `cargo test -p app starred::` |
 | `profile/gallery.rs` | Media gallery overlay | `PanelState`, `MediaState` | `cargo test -p app panels::` |
 | `settings/` | `mod.rs` is the registry, `shell.rs` the panel shell, one file per settings section | `SettingsState` | `cargo test -p app settings::` |
-| `profile/` | profile panel, contact dock, disappearing messages, business card | `PanelState` | `cargo test -p app profile::` |
+| `profile/` | profile panel, contact dock, disappearing messages, business card (the profile dock split into `panel/dock_parts.rs`, `panel/dock_group.rs` and `panel/dock_intents.rs`) | `PanelState` | `cargo test -p app profile::` |
 | `live/` | session lifecycle, event handlers per domain in `live/events/`, actions, message model | `SessionState` | `cargo test -p app live::` |
 | `rich_ui/` | rich-message surfaces and flows: `pickers.rs`, `menus.rs`, `poll.rs`, `interactive.rs`, the create and confirm dialogs | `ConversationState`, `PanelState` | `cargo test -p app rich_ui::` |
-| `call_ui.rs` | the call overlay: incoming-call prompt and in-call controls, driven by backend call events | `CallState` | `cargo test -p app call_ui::` |
+| `call_ui.rs` | the call overlay: incoming-call prompt and in-call controls, driven by backend call events (overlay sections in `call_ui/call_overlay_parts.rs`) | `CallState` | `cargo test -p app call_ui::` |
 | `video.rs` | received-video playback: the MP4 demuxer, the OpenH264 decode session, and the worker-thread player | `MediaState` | `cargo test -p app video::` |
 | `attach.rs` | the attach flow: portal file picking, staging above the composer, media sends; also the location form and the voice recorder wiring | `ConversationState` | `cargo test -p app attach::` |
+| `bug_center.rs` | the bug center panel: the session error log, area and cause classification, copy and GitHub report actions | `ShellState` | `cargo test -p app bug_center::` |
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray/`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
 | `passkey/`, `connect_passkey.rs` | the passkey link gate: the ceremony seam and platform engine in `passkey/`, the gate's connect-card panel in `connect_passkey.rs`; the pattern is `docs/PLATFORM-FEATURES.md` | `SessionState` (on `LiveSession`) | `cargo test -p app passkey::` |
 
@@ -98,6 +99,8 @@ into `mod.rs` or `root.rs`.
 | `mod.rs` | module root: declarations and `pub(crate)` re-exports only | n/a |
 | `root.rs` | `App`, `UnreadDivider`, `now_unix`, `today_string`, `unread_divider_for`, the voice-rate `impl App` block | the root struct |
 | `construct.rs` | `App::new` construction from `Args` and stored settings | n/a |
+| `construct/construct_parts.rs` | the domain sub-struct literal builders `App::new` assembles | n/a |
+| `construct/construct_args.rs` | the `Args` and QA-hook setup helpers `App::new` applies | n/a |
 | `session.rs` | `SessionState`, `InteractiveAnswer` | `app.session` |
 | `services.rs` | `Services` (egui context, tray runtime, updater, quit latch) | `app.services` |
 | `chatlist.rs` | `ChatListState` | `app.chatlist` |
@@ -179,6 +182,7 @@ each returns the event unclaimed when it is not theirs.
 | File | Owns | Entry point | Contract events consumed |
 |---|---|---|---|
 | `events/mod.rs` | the inbound drain and dispatch, chat upserts and renames, conversation re-sync | `poll_backend`, `apply_event`, `apply_chat_upsert`, `sync_conversation` | `ChatUpsert`, `ChatRenamed` and every variant routed to the families below |
+| `events/batch_steps.rs` | the `finish_event_batch` step helpers: budget, deferral, deferred-write arms | called from `events/mod.rs` | none directly |
 | `events/intake.rs` | per-frame intake: the capped channel top-up and the logged chat-row flush | `top_up_event_queue`, `upsert_chats_logged` | none directly (moves events and chat rows) |
 | `events/chat_merge.rs` | upsert merge protections: fields an upsert cannot know are preserved | `protect_mute` | none directly (called from the upsert path) |
 | `events/receipt_split.rs` | receipt ID chunking for the event drain | `split_receipt_ids` | none directly |
@@ -207,6 +211,7 @@ Actions, changed-state adoption and the message mirror:
 | `changed/deletion.rs` | deletion adoption: deleted and cleared chats, delete-for-me, and the restores | `apply_chat_deleted`, `apply_chat_cleared`, `apply_message_deleted_for_me`, `restore_chat_action` |
 | `messages/mod.rs` | message-level mirror work: module root | the `messages/` files below |
 | `messages/upsert.rs` | the message upsert: filing one incoming or echoed message into the mirror, archive and open conversation | `apply_message_upsert` |
+| `messages/upsert_parts.rs` | the `apply_message_upsert` step helpers: placement, preview, echo collapse | called from `messages/upsert.rs` |
 | `messages/mirror.rs` | mirror bookkeeping around upserts: chat sorting, reactions, receipt pruning, flags, view-once, revokes, typing | `sort_live_chats`, `apply_revoke`, `set_typing` |
 | `messages/polls_events.rs` | poll and event mirror work: votes, responses, edits, retractions, tally persistence | `apply_poll_vote`, `apply_event_response`, `apply_event_edit` |
 | `business.rs` | business surfaces' live wiring: the apply side of business, label and quick-reply events, the matching user actions, archive write-through | `submit_label_editor`, `set_chat_label`, `commit_own_business_field`, `quick_reply_matches` |
@@ -222,6 +227,7 @@ helpers live in `events/burst_drain_tests/mod.rs` and
 | File | Pins |
 |---|---|
 | `actions/channel_admin_tests.rs` | channel admin operations and channel creation |
+| `actions/channel_directory_tests.rs` | the channel directory ask latch and its failure banner detail |
 | `changed/star_pin_tests.rs` | the changed-state adoption family (star, pin, mute, lock, delete and their failures) |
 | `events/burst_drain_tests/mod.rs` | the burst-drain harness root and shared event builders |
 | `events/burst_drain_tests/burst_archive_tests.rs` | burst drain: archive, delete, edit, pin, revoke and star landings |
@@ -478,6 +484,20 @@ pre-push, against the change's own base (CI runs the plain fence
 pass, per "Where the fences run" above). Loosening any limit
 requires the repository owner's explicit approval.
 
+Trunk re-baseline (8 Dec 2026, owner-approved): merges had
+drifted main to 98 fence violations against the manifest
+(33 files and 38 functions over their ceilings, 6 new oversize
+files, 14 new oversize functions, 2 new `impl App` files, and
+5 new domain state fields), so the manifest ceilings were
+reset once to the measured sizes on trunk, in the same pass
+tightening what had shrunk (3 file and 35 function ceilings
+lowered; 17 stale `bigfn` and 8 stale `statefield` entries
+removed). No limit in `scripts/module-fences.conf` or
+`clippy.toml` changed. The manifest header records the
+re-baseline; from that baseline the ratchet rule above applies
+again in full, and `--ratchet` against pre-re-baseline refs
+reports the reset as loosening by design.
+
 Tightening schedule: each modularization split step lowered the
 clippy thresholds to the new measured maximum of the tree and
 removed or lowered the manifest entries for the files it split.
@@ -581,3 +601,18 @@ entry only shrinks from there.
   The `shell/viewer.rs` manifest file entry was removed:
   the file is back under the default ceiling, so the
   legacy entry went stale.
+- RIF-129 giant-function splits (successor swaps, no ceiling
+  raised): the six largest functions were split into helper
+  modules with identical behavior: `draw_profile_dock` into
+  `profile/panel/dock_parts.rs`, `panel/dock_group.rs` and
+  `panel/dock_intents.rs`; `draw_chat_list_body` into
+  `chatlist/list_body_parts.rs` and `chatlist/list_body_rows.rs`;
+  `finish_event_batch` into `live/events/batch_steps.rs`;
+  `draw_call_overlay` into `call_ui/call_overlay_parts.rs`;
+  `App::new` into `state/construct/construct_parts.rs` and
+  `state/construct/construct_args.rs`; `apply_message_upsert`
+  into `live/messages/upsert_parts.rs`. Every helper measures
+  at most 100 lines. The `state/construct.rs` and
+  `profile/panel.rs` manifest file entries were removed: both
+  files are back under the default ceiling, so the legacy
+  entries went stale.
