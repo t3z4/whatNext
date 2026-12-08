@@ -1,7 +1,7 @@
 # whatNext interface strings, Indonesian: shell domain.
-# Partial file: the rail, account menu, lock screen and
-# shortcuts page are translated; the connect flow and crash
-# banner keys fall back to English for now.
+# Partial file: the rail, account menu and
+# shortcuts page are translated; the connect flow keys
+# fall back to English for now.
 
 # ---- navigation ----
 "nav.chats" = "Obrolan"
@@ -14,6 +14,7 @@
 "nav.settings" = "Pengaturan"
 "nav.account" = "Akun"
 "nav.update" = "Pembaruan"
+"nav.bug_center" = "Pusat bug"
 "nav.calls" = "Panggilan"
 "nav.updates" = "Status"
 
@@ -30,9 +31,6 @@
 "account.manage_profiles" = "Kelola profil"
 "account.log_out_title" = "Logout?"
 "account.log_out_body" = "Anda ingin logout?"
-"lockscreen.body" = "Masukkan kode kunci Anda untuk membuka whatNext."
-"lockscreen.forgot" = "Lupa kode Anda? Logout akan membatalkan tautan perangkat ini dan menghapus kode. Chat Anda di telepon tidak terpengaruh."
-"lockscreen.logout_confirm" = "Logout dan batalkan tautan"
 "shortcuts.title" = "Pintasan keyboard"
 "shortcuts.ok" = "OKE"
 "shortcuts.calls" = "Panggilan"
@@ -50,7 +48,6 @@
 "shortcuts.search" = "Cari"
 "shortcuts.search_chat" = "Cari chat"
 "shortcuts.open_settings" = "Pengaturan"
-"shortcuts.lock_app" = "Kunci aplikasi"
 "shortcuts.profile_about" = "Profil dan Info"
 "shortcuts.chat_info" = "Buka info chat"
 "shortcuts.attach_options" = "Buka opsi lampiran"

@@ -68,16 +68,66 @@ pub(super) fn carousel_block_h(n: usize) -> f32 {
     }
 }
 
-pub(crate) fn photo_tile_h(aspect: Option<f32>, w: f32) -> f32 {
+/// The tallest a photo or video tile may stand: a tile
+/// taller than this narrows instead of growing, so a portrait
+/// photo keeps its own aspect instead of squashing into the
+/// cap (RIF-253).
+pub(super) const PHOTO_TILE_MAX_H: f32 = 340.0;
+
+/// A photo or video tile's size at width `max_w`: the photo's
+/// own aspect, fitted inside (`max_w`, `PHOTO_TILE_MAX_H`).
+/// A portrait tile narrows (its bubble narrows with it)
+/// instead of squashing into the height cap, and an ultra-wide
+/// tile is an honest short strip, never lifted by a height
+/// floor. With no known aspect the tile keeps the long-standing
+/// 300 by 200 card proportion until the bytes land.
+pub(crate) fn photo_tile_size(aspect: Option<f32>, max_w: f32) -> Vec2 {
     match aspect {
-        Some(a) if a > 0.05 && a < 20.0 => (w / a).clamp(90.0, 340.0),
-        _ => PHOTO_TILE_FALLBACK_H,
+        Some(a) if a > 0.05 && a < 20.0 => {
+            let mut w = max_w;
+            let mut h = w / a;
+            if h > PHOTO_TILE_MAX_H {
+                h = PHOTO_TILE_MAX_H;
+                w = h * a;
+            }
+            Vec2::new(w, h)
+        }
+        _ => Vec2::new(max_w, PHOTO_TILE_FALLBACK_H),
     }
 }
 
 /// Tile height when a photo's aspect is unknown: the
 /// long-standing 300 by 200 card proportion's height.
 pub(super) const PHOTO_TILE_FALLBACK_H: f32 = 200.0;
+
+/// The play disc and duration chip a video tile paints, sized
+/// to stay inside the tile. An ultra-wide frame is an honest
+/// short strip (300 by 20 at a 15:1 aspect, RIF-253): the
+/// full-size 44 px disc and the chip anchored 22 px above the
+/// tile's bottom both spilled over the caption below it. The
+/// controls shrink and clamp inside the strip instead; the
+/// tile itself keeps its source aspect, with no height floor
+/// restored. At ordinary heights the geometry is unchanged:
+/// a 22 px disc radius, the control-size glyph, and a 16 px
+/// chip 6 px above the tile's bottom.
+pub(super) struct VideoTileControls {
+    pub(super) disc_r: f32,
+    pub(super) glyph: f32,
+    pub(super) chip: Rect,
+}
+
+pub(super) fn video_tile_controls(tile: Rect, chip_w: f32) -> VideoTileControls {
+    let disc_r = 22.0_f32.min((tile.height() / 2.0 - 2.0).max(0.0));
+    let glyph = crate::icons::SIZE_CONTROL * disc_r / 22.0;
+    let chip_h = 16.0_f32.min((tile.height() - 4.0).max(0.0));
+    let max_offset = (tile.height() - 2.0 - chip_h).max(0.0);
+    let offset = (tile.height() - 22.0).clamp(2.0_f32.min(max_offset), max_offset);
+    let chip = Rect::from_min_size(
+        Pos2::new(tile.left() + 6.0, tile.top() + offset),
+        Vec2::new(chip_w.min((tile.width() - 12.0).max(0.0)), chip_h),
+    );
+    VideoTileControls { disc_r, glyph, chip }
+}
 
 /// The cover-crop UV window for painting a texture of size
 /// `tex_size` into a cell of size `cell`: the texture fills
@@ -229,12 +279,26 @@ pub(crate) struct MediaCtx {
     /// This location's decoded map snapshot, when the payload
     /// embedded one.
     pub(crate) location_thumb: Option<egui::TextureId>,
+    /// Aspect ratio (width over height) of `location_thumb`:
+    /// the map banner cover-crops from it (RIF-253). `None`
+    /// exactly when the thumb is.
+    pub(crate) location_thumb_aspect: Option<f32>,
     /// This document's decoded preview image, when the payload
     /// embedded one.
     pub(crate) document_thumb: Option<egui::TextureId>,
+    /// Aspect ratio (width over height) of `document_thumb`:
+    /// the preview banner cover-crops from it, so a preview
+    /// that is not the banner's shape is cropped, never
+    /// stretched (RIF-253). `None` exactly when the thumb is.
+    pub(crate) document_thumb_aspect: Option<f32>,
     /// This link preview's decoded picture, when the sender's
     /// client embedded one.
     pub(crate) preview_thumb: Option<egui::TextureId>,
+    /// Aspect ratio (width over height) of `preview_thumb`,
+    /// for the embed's image band and thumb (RIF-253). `None`
+    /// exactly when the thumb is; the demo-photo fallback
+    /// paints at `DEMO_PHOTO_ASPECT` instead.
+    pub(crate) preview_thumb_aspect: Option<f32>,
     /// This message is view-once, for the kinds whose kind
     /// carries no view-once flag of its own (voice notes,
     /// documents, stickers): the card says so and offers no
@@ -377,12 +441,22 @@ pub(super) fn paint_tile_badge(
     t: Tokens,
 ) {
     let g = layout_text(ui, label, FontId::proportional(10.0), rgb(t.text_primary), 80.0);
+    // Clamp the chip inside the tile it rides: on an
+    // ultra-wide video's short strip the fixed 20 px anchor
+    // put the badge's bottom past the tile (RIF-253).
+    let chip_h = 15.0_f32.min((tile.height() - 4.0).max(0.0));
+    let max_offset = (tile.height() - 2.0 - chip_h).max(0.0);
+    let offset = (tile.height() - 20.0).clamp(2.0_f32.min(max_offset), max_offset);
     let chip = Rect::from_min_size(
-        Pos2::new(tile.left() + 6.0, tile.bottom() - 20.0),
-        Vec2::new(g.size().x + 10.0, 15.0),
+        Pos2::new(tile.left() + 6.0, tile.top() + offset),
+        Vec2::new(g.size().x + 10.0, chip_h),
     );
     painter.rect_filled(chip, CornerRadius::same(4), rgb(t.bg_panel_alt));
-    painter.galley(Pos2::new(chip.left() + 5.0, chip.top() + 1.5), g, rgb(t.text_primary));
+    painter.galley(
+        Pos2::new(chip.left() + 5.0, chip.top() + (chip_h - g.size().y) / 2.0),
+        g,
+        rgb(t.text_primary),
+    );
 }
 
 /// Side of the view-once row's thumbnail square: the row is
@@ -398,7 +472,10 @@ pub(super) const VIEW_ONCE_THUMB: f32 = 52.0;
 /// the message's own wire thumbnail under a wash of the
 /// bubble's fill: egui has no blur pass, so the frosted wash
 /// is what keeps the media unreadable while still showing it
-/// is there. With no thumbnail texture at paint time the same
+/// is there. The thumbnail slot is square, so a thumbnail
+/// that is not square cover-crops into it from `tex_aspect`,
+/// never stretches (RIF-253); with no known aspect the full
+/// window stands, as before. With no thumbnail texture at paint time the same
 /// footprint paints as a plain inner-card block, so the row's
 /// geometry never depends on whether the texture has landed.
 /// The sealed live path never reaches this row: it paints
@@ -413,18 +490,17 @@ pub(super) fn paint_view_once_row(
     t: Tokens,
     mine: bool,
     tex: Option<egui::TextureId>,
+    tex_aspect: Option<f32>,
     label: &str,
     opened: bool,
 ) {
     let thumb = Rect::from_min_size(Pos2::new(x, y), Vec2::splat(VIEW_ONCE_THUMB));
     painter.rect_filled(thumb, CornerRadius::same(8), inner_card_fill(t, mine));
     if let Some(tex) = tex {
-        painter.image(
-            tex,
-            thumb,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            Color32::WHITE,
-        );
+        let uv = tex_aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
+            cover_uv(thumb.size(), Vec2::new(a, 1.0))
+        });
+        painter.image(tex, thumb, uv, Color32::WHITE);
         let bubble = if mine { t.bubble_out } else { t.bubble_in };
         painter.rect_filled(
             thumb,

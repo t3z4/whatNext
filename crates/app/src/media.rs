@@ -11,6 +11,11 @@ use eframe::egui::{self, ColorImage};
 const W: usize = 600;
 const H: usize = 400;
 
+/// The demo photo's aspect (width over height): the paint
+/// passes that fall back to the demo fixture need it to crop
+/// honestly (RIF-253), and the fixture's size is fixed.
+pub(crate) const DEMO_PHOTO_ASPECT: f32 = W as f32 / H as f32;
+
 fn in_circle(x: f32, y: f32, cx: f32, cy: f32, r: f32) -> bool {
     (x - cx).powi(2) + (y - cy).powi(2) <= r * r
 }
