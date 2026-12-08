@@ -839,8 +839,6 @@ impl App {
                     question: "Lunch?".to_owned(),
                     options: vec!["Yes".to_owned(), "No".to_owned()],
                     multiple: false,
-                    quiz: false,
-                    correct: None,
                 });
             }
             if args.event_builder {

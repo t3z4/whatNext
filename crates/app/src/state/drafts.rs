@@ -11,10 +11,6 @@ pub(crate) struct PollDraft {
     pub(crate) options: Vec<String>,
     /// Multiple-choice toggle.
     pub(crate) multiple: bool,
-    /// Quiz mode toggle: one option is the correct answer.
-    pub(crate) quiz: bool,
-    /// Index into `options` of the correct answer, in quiz mode.
-    pub(crate) correct: Option<usize>,
 }
 
 /// The event builder's draft: the create form's fields, and the

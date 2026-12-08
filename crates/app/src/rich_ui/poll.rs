@@ -188,38 +188,22 @@ impl App {
         let Some(draft) = self.conversation.composer.poll_draft.take() else {
             return;
         };
-        // Kept options with their draft indices: a quiz's
-        // correct mark refers to a draft row, and dropping
-        // blank rows must not shift it onto another answer.
-        let kept: Vec<(usize, String)> = draft
+        // Blank draft rows are dropped; the kept options
+        // keep their draft order.
+        let options: Vec<(String, u32)> = draft
             .options
             .iter()
-            .enumerate()
-            .map(|(i, o)| (i, o.trim().to_owned()))
-            .filter(|(_, o)| !o.is_empty())
+            .map(|o| o.trim().to_owned())
+            .filter(|o| !o.is_empty())
+            .map(|o| (o, 0))
             .collect();
-        let options: Vec<(String, u32)> = kept.iter().map(|(_, o)| (o.clone(), 0)).collect();
         if draft.question.trim().is_empty() || options.len() < 2 {
             self.shell.notice =
                 Some(Notice::info(crate::i18n::t("poll.error_needs_question_and_options")));
             self.conversation.composer.poll_draft = Some(draft);
             return;
         }
-        let correct = if draft.quiz {
-            match draft.correct.and_then(|c| kept.iter().position(|(orig, _)| *orig == c)) {
-                Some(pos) => Some(pos),
-                None => {
-                    self.shell.notice =
-                        Some(Notice::info(crate::i18n::t("poll.error_mark_correct")));
-                    self.conversation.composer.poll_draft = Some(draft);
-                    return;
-                }
-            }
-        } else {
-            None
-        };
-        // A quiz is single-select, whatever the toggle says.
-        let multiple = draft.multiple && !draft.quiz;
+        let multiple = draft.multiple;
         if self.session.live_mode {
             let chat_id = self.chatlist.selected_chat;
             if let Some(jid) =
@@ -230,7 +214,7 @@ impl App {
                     question: draft.question.trim().to_owned(),
                     options: options.iter().map(|(o, _)| o.clone()).collect(),
                     multiple,
-                    correct,
+                    correct: None,
                 });
                 if !sent {
                     // The dispatch itself failed: no
@@ -257,7 +241,7 @@ impl App {
                 options,
                 multiple,
                 my_votes: Vec::new(),
-                correct,
+                correct: None,
             },
             ..Message::mine(900 + self.conversation.sent_counter, String::new(), "19:36")
         };
@@ -345,11 +329,10 @@ impl App {
     }
 }
 
-/// The poll builder's form fields: the question, the option
-/// rows (in quiz mode each row's number doubles as the
-/// correct-answer marker), the add-option button and the
-/// quiz / multiple toggles. Split out of the builder popup
-/// so the popup itself stays a thin shell.
+/// The poll builder's form fields: the question, the numbered
+/// option rows, the add-option button and the multiple-answer
+/// toggle. The native builder has no quiz mode. Split out of
+/// the builder popup so the popup itself stays a thin shell.
 fn poll_builder_fields(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -364,27 +347,9 @@ fn poll_builder_fields(
         field_w,
     )
     .on_hover_text(crate::i18n::t("poll.question"));
-    let quiz = draft.quiz;
-    let correct_now = draft.correct;
-    let mut mark_correct: Option<usize> = None;
     for (i, opt) in draft.options.iter_mut().enumerate() {
         ui.horizontal(|ui| {
-            if quiz {
-                // The number doubles as the
-                // correct-answer marker: tapping
-                // it marks this option, and the
-                // marked one shows a check.
-                let marked = correct_now == Some(i);
-                if ui
-                    .small_button(if marked { "\u{2713}".to_owned() } else { format!("{}", i + 1) })
-                    .on_hover_text(crate::i18n::t("poll.mark_correct"))
-                    .clicked()
-                {
-                    mark_correct = Some(i);
-                }
-            } else {
-                ui.label(format!("{}.", i + 1));
-            }
+            ui.label(format!("{}.", i + 1));
             crate::widgets::text_field(
                 ui,
                 t,
@@ -393,9 +358,6 @@ fn poll_builder_fields(
                 (field_w - 24.0).max(80.0),
             );
         });
-    }
-    if let Some(i) = mark_correct {
-        draft.correct = Some(i);
     }
     if draft.options.len() < 12
         && crate::widgets::button(
@@ -408,12 +370,7 @@ fn poll_builder_fields(
     {
         draft.options.push(String::new());
     }
-    ui.checkbox(&mut draft.quiz, crate::i18n::t("poll.quiz"));
-    if draft.quiz {
-        ui.label(RichText::new(crate::i18n::t("poll.quiz_hint")).size(12.0));
-    } else {
-        ui.checkbox(&mut draft.multiple, crate::i18n::t("poll.allow_multiple"));
-    }
+    ui.checkbox(&mut draft.multiple, crate::i18n::t("poll.allow_multiple"));
 }
 
 /// A fresh poll draft for the composer builder: an empty
@@ -423,7 +380,5 @@ pub(crate) fn new_poll_draft() -> crate::state::PollDraft {
         question: String::new(),
         options: vec![String::new(), String::new()],
         multiple: false,
-        quiz: false,
-        correct: None,
     }
 }

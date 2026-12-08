@@ -256,7 +256,7 @@ helpers live in `events/burst_drain_tests/mod.rs` and
 | `events/settle_regression_tests.rs` | step-5a settle regressions (call mute restore, ZIP document wait) |
 | `events/profile/link_previews_tests.rs` | link preview change handling |
 | `messages/mirror_pruning_tests.rs` | mirror receipt pruning, polls and reactions |
-| `messages/poll_quiz_tests.rs` | quiz poll drafts from the live composer |
+| `messages/poll_draft_tests.rs` | poll drafts from the live composer |
 | `messages/reaction_tests.rs` | reaction mirror application |
 | `session/archive_apply_tests.rs` | the staged archive apply across polls |
 | `session/archive_slice_tests.rs` | archive apply slice boundary arithmetic |

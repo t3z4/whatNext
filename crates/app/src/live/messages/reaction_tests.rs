@@ -1048,8 +1048,6 @@ fn a_poll_creation_whose_dispatch_fails_restores_the_draft() {
         question: "Lunch?".to_owned(),
         options: vec!["Yes".to_owned(), "No".to_owned()],
         multiple: false,
-        quiz: false,
-        correct: None,
     });
     drop(cmd_rx);
     app.send_poll_draft();

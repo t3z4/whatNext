@@ -95,12 +95,8 @@
 "poll.send" = "Kirim polling"
 "poll.option" = "Opsi"
 "poll.add_option" = "+ Tambah opsi"
-"poll.mark_correct" = "Tandai sebagai jawaban yang benar"
-"poll.quiz" = "Kuis"
-"poll.quiz_hint" = "Satu jawaban yang benar. Orang lain melihatnya setelah mereka memilih."
 "poll.allow_multiple" = "Izinkan banyak jawaban"
 "poll.error_needs_question_and_options" = "Polling memerlukan pertanyaan dan setidaknya dua opsi."
-"poll.error_mark_correct" = "Tandai jawaban yang benar sebelum mengirim kuis."
 "poll.channel_loading" = "Memuat pembaruan saluran ini. Coba pilih lagi sebentar lagi."
 
 # ---- sticker pack view ----
