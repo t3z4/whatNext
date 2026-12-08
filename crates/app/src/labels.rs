@@ -184,7 +184,7 @@ impl App {
                             for label in &labels {
                                 let (rect, resp) = ui.allocate_exact_size(
                                     Vec2::new(ui.available_width(), 52.0),
-                                    Sense::click(),
+                                    Sense::hover(),
                                 );
                                 // The shared opaque step wash (this
                                 // row's color-dot geometry is its own;
@@ -223,47 +223,84 @@ impl App {
                                     FontId::proportional(12.0),
                                     rgb(t.text_faint),
                                 );
-                                // The row's kebab glyph: the menu
-                                // itself hangs on the row (the chat
-                                // list's pattern), carrying Edit and
-                                // Delete behind it (progressive
-                                // disclosure), Delete in danger color.
+                                // The row's kebab is a real button
+                                // carrying Edit and Delete (Delete in
+                                // danger color), the managed-group
+                                // row's construction: the filter click
+                                // takes the row body left of the kebab
+                                // rect, so opening the menu never
+                                // filters. A painted glyph with the
+                                // menu hidden on right-click was a
+                                // false affordance.
+                                let kebab_rect = egui::Rect::from_center_size(
+                                    Pos2::new(rect.right() - 20.0, rect.center().y),
+                                    Vec2::splat(36.0),
+                                );
+                                let kebab = ui
+                                    .interact(
+                                        kebab_rect,
+                                        egui::Id::unique(("label_row_kebab", label.id.as_str())),
+                                        Sense::click(),
+                                    )
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(crate::i18n::t("conversation.more_options"));
                                 crate::icons::draw(
                                     ui.painter(),
                                     crate::icons::Icon::MoreVert,
-                                    Pos2::new(rect.right() - 20.0, rect.center().y),
+                                    kebab_rect.center(),
                                     crate::icons::SIZE_ROW,
                                     rgb(t.text_secondary),
                                     rgb(t.bg_panel),
                                 );
                                 let id_for_menu = label.id.clone();
-                                resp.context_menu(|ui| {
-                                    ui.set_min_width(150.0);
-                                    if crate::widgets::menu_item_icon(
-                                        ui,
+                                egui::Popup::menu(&kebab)
+                                    .frame(crate::theme::glass_panel_frame(
                                         t,
-                                        Some(crate::icons::Icon::Edit),
-                                        &crate::i18n::t("labels.edit"),
-                                        None,
+                                        crate::theme::RADIUS_PANEL,
+                                    ))
+                                    .width(208.0)
+                                    .show(|ui| {
+                                        if crate::widgets::menu_item_icon(
+                                            ui,
+                                            t,
+                                            Some(crate::icons::Icon::Edit),
+                                            &crate::i18n::t("labels.edit"),
+                                            None,
+                                        )
+                                        .clicked()
+                                        {
+                                            edit = Some(id_for_menu.clone());
+                                            ui.close();
+                                        }
+                                        if crate::widgets::menu_item_danger(
+                                            ui,
+                                            t,
+                                            crate::icons::Icon::Delete,
+                                            &crate::i18n::t("common.delete"),
+                                        )
+                                        .clicked()
+                                        {
+                                            delete = Some(id_for_menu.clone());
+                                            ui.close();
+                                        }
+                                    });
+                                crate::anim::stock_popup_enter(
+                                    ui.ctx(),
+                                    egui::Popup::default_response_id(&kebab),
+                                    kebab.rect.center(),
+                                );
+                                let body_rect = egui::Rect::from_min_max(
+                                    rect.min,
+                                    Pos2::new(kebab_rect.left(), rect.bottom()),
+                                );
+                                if ui
+                                    .interact(
+                                        body_rect,
+                                        egui::Id::unique(("label_row_body", label.id.as_str())),
+                                        Sense::click(),
                                     )
                                     .clicked()
-                                    {
-                                        edit = Some(id_for_menu.clone());
-                                        ui.close();
-                                    }
-                                    if crate::widgets::menu_item_danger(
-                                        ui,
-                                        t,
-                                        crate::icons::Icon::Delete,
-                                        &crate::i18n::t("common.delete"),
-                                    )
-                                    .clicked()
-                                    {
-                                        delete = Some(id_for_menu.clone());
-                                        ui.close();
-                                    }
-                                });
-                                if resp.clicked() {
+                                {
                                     filter_by = Some(label.id.clone());
                                 }
                             }
