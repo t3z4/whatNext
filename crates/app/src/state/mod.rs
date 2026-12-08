@@ -85,7 +85,7 @@ pub(crate) use prompts::{
     live_create_error, qa_code_entry, qa_code_prompt, qa_code_repeat, validate_new_code,
 };
 pub(crate) use root::{now_unix, today_string, unread_divider_for, App, UnreadDivider};
-pub(crate) use search::{ChatSearch, CropAspect, GlobalHit, GlobalSearch, PhotoEditor, SearchHit};
+pub(crate) use search::{ChatSearch, CropAspect, GlobalHit, GlobalSearch, PhotoEditor};
 
 #[cfg(test)]
 mod tests;

@@ -6,6 +6,10 @@ versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- In-chat search is now the native top strip with a match count and up/down steppers, replacing the dock panel with its results list and calendar
+
 ### Added
 
 - Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs
