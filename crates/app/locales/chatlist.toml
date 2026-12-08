@@ -87,7 +87,6 @@
 "lists.includes" = "Includes"
 "lists.add_people" = "Add people or groups"
 "lists.create_action" = "Create list"
-"labels.clear_filter" = "Clear label filter"
 "labels.menu" = "Labels"
 "labels.on_chat" = "Labels on this chat"
 "labels.on_message" = "Labels on this message"
