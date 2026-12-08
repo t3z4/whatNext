@@ -9,8 +9,8 @@
 //! Channels a pictogram with Create and Explore circles, and
 //! Communities a pictogram with no actions.
 //! The Chats circles are Send document, Add contact and Invite
-//! friends; the native fourth circle (Ask Meta AI) is skipped
-//! by the owner's ruling. Invite friends copies the account's
+//! friends; the native fourth circle (Ask Meta AI) follows
+//! the Meta AI entry work. Invite friends copies the account's
 //! own click-to-chat link (`https://wa.me/<own number>`, built
 //! from the adopted own-profile JID) to the clipboard and says
 //! so in a notice: that is the invite artifact this app can
