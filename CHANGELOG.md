@@ -21,6 +21,7 @@ versioning.
 
 ### Fixed
 
+- The new-group next button wears the native forward arrow instead of a chevron
 - Panel empty states for search, Starred and Archived use
   the composed native anatomy
 
