@@ -162,11 +162,54 @@ fn init_debug_tracing() {
     std::mem::forget(guard);
     let writer = scrub_log_writer(writer);
     let filter = std::env::var("WHATNEXT_LOG").unwrap_or_else(|_| "info".to_owned());
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(filter)
+    let env_filter = tracing_subscriber::EnvFilter::try_new(filter)
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let file_layer = tracing_subscriber::fmt::layer()
         .with_writer(move || writer.clone())
-        .with_ansi(false)
-        .try_init();
+        .with_ansi(false);
+    use tracing_subscriber::layer::SubscriberExt as _;
+    let subscriber = tracing_subscriber::registry()
+        .with(env_filter)
+        .with(file_layer)
+        .with(LogCaptureLayer);
+    let _ = tracing::subscriber::set_global_default(subscriber);
+}
+
+/// Tracing layer feeding the in-app log viewer: every event lands
+/// in `core::debug::log_ring` (redacted at push) beside the file
+/// layer, so a live session is diagnosable without a terminal.
+struct LogCaptureLayer;
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogCaptureLayer {
+    fn on_event(
+        &self,
+        event: &tracing::Event<'_>,
+        _ctx: tracing_subscriber::layer::Context<'_, S>,
+    ) {
+        struct MessageVisitor(String);
+        impl tracing::field::Visit for MessageVisitor {
+            fn record_debug(
+                &mut self,
+                field: &tracing::field::Field,
+                value: &dyn std::fmt::Debug,
+            ) {
+                if field.name() == "message" {
+                    self.0 = format!("{value:?}");
+                } else if !self.0.is_empty() {
+                    self.0.push_str(&format!(" {}={value:?}", field.name()));
+                }
+            }
+        }
+        let mut visitor = MessageVisitor(String::new());
+        event.record(&mut visitor);
+        if let Ok(mut ring) = core::debug::log_ring().lock() {
+            ring.push(
+                event.metadata().level().as_str(),
+                event.metadata().target(),
+                &visitor.0,
+            );
+        }
+    }
 }
 
 /// Tightens data-directory permissions on Unix:

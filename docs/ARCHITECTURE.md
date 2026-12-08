@@ -296,7 +296,7 @@ their account again on first run.
 ## Debug mode
 
 `--debug` (off by default) adds the pinned DEBUG banner, the
-inspector screen, a live performance overlay (F9 or the banner
+inspector screen (with a live log viewer: structured tracing records, filterable by severity and module/text), a live performance overlay (F9 or the banner
 button: frame-time graph against the 16.7 ms budget, FPS, p95,
 resident memory, archive size, backend event rate, queued
 events; unmeasurable values read "n/a"), and `tracing` spans to

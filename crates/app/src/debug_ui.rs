@@ -500,9 +500,62 @@ impl App {
                     self.trace_section(ui, "Gate & tool calls", &["gate"]);
                     self.trace_section(ui, "Scheduler", &["scheduler"]);
                     self.trace_section(ui, "Memory retrieval", &["memory"]);
+                    self.draw_log_viewer(ui);
                 },
             );
         });
+    }
+
+
+    /// Live log viewer: structured records captured from tracing
+    /// (see the capture layer in main), filterable by minimum
+    /// severity and a substring over module target + message.
+    /// Newest first, capped, monospace; empty state says so.
+    fn draw_log_viewer(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(SP_2_5);
+        ui.label(RichText::new("Live logs").size(12.0).strong());
+        ui.horizontal(|ui| {
+            for (label, rank) in [
+                ("All", None),
+                ("Error", Some(0u8)),
+                ("Warn+", Some(1)),
+                ("Info+", Some(2)),
+                ("Debug+", Some(3)),
+            ] {
+                let selected = self.shell.debug.log_max_rank == rank;
+                if ui.selectable_label(selected, label).clicked() {
+                    self.shell.debug.log_max_rank = rank;
+                }
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut self.shell.debug.log_filter)
+                    .hint_text("filter module or text")
+                    .desired_width(180.0),
+            );
+        });
+        let entries = core::debug::log_ring()
+            .lock()
+            .map(|ring| {
+                ring.filtered(
+                    self.shell.debug.log_max_rank,
+                    &self.shell.debug.log_filter,
+                    100,
+                )
+            })
+            .unwrap_or_default();
+        if entries.is_empty() {
+            ui.label(RichText::new("(no log entries match)").size(10.0));
+        }
+        for entry in entries.iter().rev() {
+            ui.label(
+                RichText::new(format!(
+                    "#{} {:<5} {} {}",
+                    entry.seq, entry.level, entry.target, entry.message
+                ))
+                .size(10.0)
+                .monospace(),
+            );
+        }
     }
 
     fn trace_section(&self, ui: &mut egui::Ui, title: &str, stages: &[&str]) {
