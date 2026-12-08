@@ -15,7 +15,7 @@
 use crate::state::App;
 use crate::theme::{self, rgb, SP_1, SP_2};
 use core::theme::Tokens;
-use eframe::egui::{self, CornerRadius, FontId, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Align2, CornerRadius, FontId, RichText, Sense, Stroke, Vec2};
 
 impl App {
     /// Opens the in-chat search strip: the session arms its
