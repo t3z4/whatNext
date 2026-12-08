@@ -37,7 +37,7 @@ Lane
   [ ] One branch off main for this job alone
   [ ] Regression test first for a behavioral fix (red, then green)
   [ ] scripts/check-change.sh, then the full gate on a box
-      (scripts/box-gate.sh; docs/BOX-WORKFLOW.md)
+      (scripts/box-gate.sh)
   [ ] Evidence: gate bundle totals, inventory hash, exact HEAD
   [ ] Pull request to main (.github/pull_request_template.md)
   [ ] Merge to main by pull request, branch deleted after merge

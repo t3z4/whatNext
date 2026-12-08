@@ -160,7 +160,7 @@ pub(crate) fn draw_participants_page(
     ui.with_layout(egui::Layout::bottom_up(egui::Align::RIGHT), |ui| {
         if !app.panels.groups.create_participants.is_empty() {
             ui.add_space(SP_2);
-            if action_button(ui, t, crate::icons::Icon::ChevronRight) {
+            if action_button(ui, t, crate::icons::Icon::ArrowForward) {
                 *go_next = true;
             }
         }

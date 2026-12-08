@@ -1501,32 +1501,15 @@ pub fn demo_conversation() -> Vec<Message> {
             ..Message::theirs(125, "Mike", "", "18:08")
         },
         Message {
-            // A carousel from the booking site: a body line
-            // and cards whose buttons are static labels.
-            kind: MessageKind::Carousel {
-                body: "The booking site sent these for the same week".to_owned(),
-                cards: vec![
-                    CarouselCard {
-                        title: "Lake Cabin Deluxe".to_owned(),
-                        body: "Sleeps ten, fireplace and a private dock".to_owned(),
-                        image: Some("Cabin front at dusk".to_owned()),
-                        buttons: vec!["View".to_owned(), "Book".to_owned()],
-                    },
-                    CarouselCard {
-                        title: "Pinewood Lodge".to_owned(),
-                        body: "Sleeps eight, five minutes from the shore".to_owned(),
-                        image: Some("Lodge porch".to_owned()),
-                        buttons: vec!["View".to_owned()],
-                    },
-                    CarouselCard {
-                        title: "Shore Cottage".to_owned(),
-                        body: "Sleeps six, the quiet end of the lake".to_owned(),
-                        image: None,
-                        buttons: vec!["View".to_owned(), "Book".to_owned()],
-                    },
-                ],
+            // An everyday photo from a group member: Emma's
+            // dog has already claimed the cabin rug.
+            kind: MessageKind::Image {
+                caption: "Biscuit has already claimed the rug by the fireplace, \
+                          so the cabin is basically his now"
+                    .to_owned(),
+                view_once: false,
             },
-            ..Message::theirs(126, "Sarah", "", "18:08")
+            ..Message::theirs(126, "Emma", "", "18:08")
         },
         Message {
             // A reply quoting Ava's album photo: the quote
@@ -2369,7 +2352,10 @@ mod tests {
         assert!(msgs.iter().any(|m| matches!(m.kind, MessageKind::Contact { .. })));
         assert!(msgs.iter().any(|m| matches!(m.kind, MessageKind::Event { .. })));
         assert!(msgs.iter().any(|m| matches!(m.kind, MessageKind::Sticker)));
-        assert!(msgs.iter().any(|m| matches!(m.kind, MessageKind::Carousel { .. })));
+        // No carousel in the demo data: its card buttons render
+        // as static labels, which reads as a staged promo in
+        // screenshots instead of a real conversation.
+        assert!(!msgs.iter().any(|m| matches!(m.kind, MessageKind::Carousel { .. })));
         assert!(msgs.iter().any(super::Message::is_mine));
         assert!(msgs.iter().any(|m| !m.reactions.is_empty()));
         assert!(msgs.iter().any(|m| m.quoted_sender.is_some()));

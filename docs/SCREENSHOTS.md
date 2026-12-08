@@ -13,7 +13,7 @@ time, capture the screen to a PNG.
 Requirements on the capture machine: `cargo`, `Xvfb`, `xdotool`,
 `dbus-run-session`, one capture tool (`scrot`, ImageMagick `import`,
 or `ffmpeg`), and `python3`. Heavy captures belong on a worker box,
-not a laptop-class VM (see `docs/BOX-WORKFLOW.md`).
+not a laptop-class VM.
 
 ```sh
 scripts/shots.sh --list                 # the scenario catalog
@@ -91,7 +91,7 @@ Known limits, stated plainly:
 Args parser accepts (`crates/app/src/state/args.rs`), grouped as mode
 flags, surface flags, and treatment-sweep modifiers, and one
 `[[scenario]]` entry per named capture, grouped by surface: chatlist,
-parser accepts 103 flags and the catalog carries 143 scenarios.
+parser accepts 105 flags and the catalog carries 147 scenarios.
 
 The catalog cannot drift silently:
 

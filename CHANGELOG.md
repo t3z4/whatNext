@@ -8,12 +8,31 @@ versioning.
 
 ### Added
 
+- Screenshot scenarios for the group settings and invite link dock pages, through a --group-page QA hook
+- The event form has a calendar date picker with month navigation
 - Emoji category rail and skin-tone selector in the picker
 - Sticker search in the picker, filtering local packs by pack and sticker name
 - The video viewer's transport bar gains mute (when the video has sound) and fullscreen, like native
+- Chat list search highlights the matching text in chat names and previews
+
+- Hovering a chat row shows the down-arrow menu button at its right end, opening the same row menu as right-click
+
+- The account's reserved username is read back live, so the self row and profile wear the native @username form
 - Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left
 
+### Removed
+
+- Internal process documents (worker-box workflow, merge queue, CI parity audit) from the public repo, and stale claims in the remaining docs are corrected
+
 ### Fixed
+
+- The new-group next button wears the native forward arrow instead of a chevron
+- The dialpad keypad stays fixed in place: its backspace key wears the native glyph, lookup states no longer shift the keys, and the step no longer scrolls
+- The create-channel description box no longer carries an emoji button; only the name field does, as native
+- A list message opens its own bottom selection sheet instead of the generic centered choice dialog
+- Label colors now use WhatsApp's own label palette, the label
+  editor refuses duplicate names and caps names at 100
+  characters, and its color grid follows the native geometry
 
 - Panel empty states for search, Starred and Archived use
   the composed native anatomy
@@ -43,12 +62,18 @@ versioning.
   surfaces instead of two copies
 - New community creation is a full in-panel page like native,
   not a centered dialog
+- The photo editor is a full-window stage with a top toolbar,
+  not a centered modal card
 
 ### Removed
 
 - The switch-account icon and the BETA label from the rail,
   matching native; the profile avatar at the bottom left
   remains the account door
+- The carousel card from the demo conversation, replaced by an
+  everyday photo a group member sent
+- The Labels panel kebab menu, whose only row duplicated the
+  New label plus button beside it
 - The Starred panel's own search pill; the native Starred
   list is a plain chronological list with no search
 - The orphaned app-state resync engine: its Settings surface was

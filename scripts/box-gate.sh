@@ -1,6 +1,6 @@
 #!/bin/sh
 # Run the project gate on an Upstash Box worker and collect an evidence
-# bundle on this (maintainer) machine. See docs/BOX-WORKFLOW.md.
+# bundle on this (maintainer) machine.
 #
 # Usage:
 #   scripts/box-gate.sh --box <box-id> --branch <branch> [options]

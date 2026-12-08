@@ -38,6 +38,7 @@ pub(super) fn baseline_own_profile() -> OwnProfile {
         lid: FAKE_OWN_LID.to_owned(),
         about: "Available (test account)".to_owned(),
         photo: None,
+        username: Some("fake.user".to_owned()),
     }
 }
 

@@ -43,7 +43,7 @@ pub(crate) fn followers_text(count: u64) -> String {
     }
 }
 
-/// The emoji popup behind a create field's emoji button:
+/// The emoji popup behind the create name field's emoji button:
 /// the picker's own emoji table in a scrollable grid,
 /// grouped as the picker groups it. Returns the picked
 /// emoji; the popup closes on the pick.
@@ -1440,35 +1440,21 @@ impl App {
     }
 
     /// The create page's description field: a filled box
-    /// with its label inside at the top left and the emoji
-    /// button at the top right, over a borderless multiline
-    /// editor, the native construction. A pick from the
-    /// emoji popup appends to the description.
+    /// with its label inside at the top left, over a
+    /// borderless multiline editor. Only the name field
+    /// carries the native emoji button; the description
+    /// box carries none.
     fn draw_channel_create_desc_field(&mut self, ui: &mut egui::Ui, t: Tokens) {
-        let mut picked: Option<String> = None;
         egui::Frame::new()
             .fill(crate::widgets::field_fill(t))
             .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS_SMALL))
             .inner_margin(Margin::symmetric(12, 10))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(crate::i18n::t("channels.desc_label"))
-                            .size(tokens::TEXT_LABEL)
-                            .color(rgb(t.text_secondary)),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let smile = crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::Smile,
-                            24.0,
-                            &crate::i18n::t("emoji.tab"),
-                            None,
-                        );
-                        picked = channel_emoji_pick(t, &smile, ui.ctx());
-                    });
-                });
+                ui.label(
+                    RichText::new(crate::i18n::t("channels.desc_label"))
+                        .size(tokens::TEXT_LABEL)
+                        .color(rgb(t.text_secondary)),
+                );
                 ui.add_space(SP_1);
                 ui.add(
                     egui::TextEdit::multiline(&mut self.panels.channel_create_desc)
@@ -1479,9 +1465,6 @@ impl App {
                         .font(egui::FontId::proportional(tokens::TEXT_BODY2)),
                 );
             });
-        if let Some(emoji) = picked {
-            self.panels.channel_create_desc.push_str(&emoji);
-        }
     }
 
     /// The found channel's preview card: identity, follower

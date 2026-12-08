@@ -31,7 +31,7 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--de
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--failed-message", "--failed-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
+    "--header-menu", "--labels-menu", "--row-menu", "--hover-row", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--failed-message", "--failed-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--info-notice", "--frame-fallback", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--filter", "--calls-picker", "--calls-join-link",
@@ -40,7 +40,7 @@ flags = [
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
     "--attach-menu",
     "--channel-info", "--channel-poll",
-    "--verify", "--dock-starred", "--chat-lock", "--notifications", "--disappearing",
+    "--verify", "--dock-starred", "--chat-lock", "--notifications", "--disappearing", "--group-page",
     "--catalog", "--product-detail", "--gallery",
     "--picker", "--sticker-pack", "--stage", "--editor", "--send-staged",
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
@@ -79,6 +79,13 @@ args = ["--screen", "chats", "--row-menu"]
 notes = "The first demo chat's row context menu staged open by the --row-menu QA hook (the rig cannot right-click): the native S7 set in order, an icon on every row, Clear and Delete in red."
 
 [[scenario]]
+name = "chat-row-hover"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--hover-row"]
+notes = "The first demo chat row with its hover menu chevron staged by the --hover-row QA hook (the rig has no pointer): the down arrow at the snippet line's right end that opens the row menu."
+
+[[scenario]]
 name = "chats-list-menu"
 group = "chatlist"
 mode = "demo"
@@ -98,6 +105,13 @@ group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1"]
 notes = "The first demo chat open in the conversation pane."
+
+[[scenario]]
+name = "conversation-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--theme", "light"]
+notes = "The first demo chat open in the conversation pane, light scheme. The README showcase grid pairs this against the dark community and channels shots."
 
 [[scenario]]
 name = "conversation-top"
@@ -625,6 +639,20 @@ args = ["--screen", "chats", "--select-chat", "1", "--disappearing"]
 notes = "The profile dock on the disappearing-messages panel."
 
 [[scenario]]
+name = "group-settings"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--group-page", "settings"]
+notes = "The profile dock drilled into the group settings page of the demo group (chat 1): photo, name and description, add participant, share history, invite link row, approval and permission rows (RIF-148)."
+
+[[scenario]]
+name = "group-invite"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--group-page", "invite"]
+notes = "The profile dock drilled into the group invite link page of the demo group (chat 1). Demo mode has no fetched link, so the page shows its loading state and the show-link action (RIF-150)."
+
+[[scenario]]
 name = "gallery-media"
 group = "profile"
 mode = "demo"
@@ -731,6 +759,13 @@ group = "settings"
 mode = "demo"
 args = ["--screen", "settings"]
 notes = "The Settings panel."
+
+[[scenario]]
+name = "settings-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--theme", "light"]
+notes = "The Settings panel in the light scheme. The README showcase grid pairs this against the dark community and channels shots."
 
 [[scenario]]
 name = "settings-search"
@@ -1057,7 +1092,7 @@ name = "modal-poll-builder"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--poll-builder"]
-notes = "The poll builder dialog on the shared dialog shell (RIF-76)."
+notes = "The one poll builder in the native anatomy: auto-growing option rows with drag grips, the filled/12 counter, the allow-multiple switch and the round send disc, no quiz mode, no add button (RIF-205)."
 
 [[scenario]]
 name = "modal-event-builder"
@@ -1113,7 +1148,7 @@ name = "modal-channel-poll"
 group = "panels"
 mode = "demo"
 args = ["--screen", "channels", "--channel-poll"]
-notes = "The channel poll composer on the shared dialog shell (RIF-76)."
+notes = "The channel poll in the same one builder as chat polls, posting through the channel send contract (RIF-205)."
 
 [[scenario]]
 name = "modal-call-link-create"

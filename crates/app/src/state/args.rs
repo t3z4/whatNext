@@ -153,10 +153,18 @@ pub(crate) struct Args {
     /// QA hook (--notifications): open the profile dock on
     /// its notifications page (screenshots).
     pub(crate) notifications: bool,
+    /// QA hook (--group-page settings|invite|reported|requests):
+    /// open the profile dock on a drilled group management
+    /// page (screenshots).
+    pub(crate) group_page: Option<&'static str>,
     pub(crate) header_menu: bool,
     /// QA hook (--row-menu): open the first chat's row
     /// context menu over the chat list (screenshots).
     pub(crate) row_menu: bool,
+    /// QA hook (--hover-row): stage the first chat row's
+    /// hover menu chevron (screenshots; the rig has no
+    /// pointer to hover with).
+    pub(crate) hover_row: bool,
     /// QA hook (--list-menu): open the chat list's kebab
     /// menu over the chat list (screenshots).
     pub(crate) list_menu: bool,
@@ -414,8 +422,10 @@ impl Args {
             dock_starred: false,
             chat_lock: false,
             notifications: false,
+            group_page: None,
             header_menu: false,
             row_menu: false,
+            hover_row: false,
             list_menu: false,
             reaction_picker: false,
             message_info: false,
@@ -491,37 +501,9 @@ impl Args {
                         i += 1;
                     }
                 }
-                "--emboss" => {
+                "--emboss" | "--ladder" | "--warmth" => {
                     if let Some(v) = argv.get(i + 1) {
-                        args.treatment_override.emboss = match v.as_str() {
-                            "off" => Some(core::theme::EmbossStrength::Off),
-                            "subtle" => Some(core::theme::EmbossStrength::Subtle),
-                            "light" => Some(core::theme::EmbossStrength::Light),
-                            "medium" => Some(core::theme::EmbossStrength::Medium),
-                            _ => args.treatment_override.emboss,
-                        };
-                        i += 1;
-                    }
-                }
-                "--ladder" => {
-                    if let Some(v) = argv.get(i + 1) {
-                        args.treatment_override.ladder_x100 = match v.as_str() {
-                            "1" => Some(100),
-                            "1.5" => Some(150),
-                            "2" => Some(200),
-                            _ => args.treatment_override.ladder_x100,
-                        };
-                        i += 1;
-                    }
-                }
-                "--warmth" => {
-                    if let Some(v) = argv.get(i + 1) {
-                        args.treatment_override.warmth = match v.as_str() {
-                            "cool" => Some(core::theme::Warmth::Cool),
-                            "neutral" => Some(core::theme::Warmth::Neutral),
-                            "warm" => Some(core::theme::Warmth::Warm),
-                            _ => args.treatment_override.warmth,
-                        };
+                        args.parse_treatment(&argv[i], v);
                         i += 1;
                     }
                 }
@@ -739,6 +721,18 @@ impl Args {
                         i += 1;
                     }
                 }
+                // QA hook: drilled group page (screenshots).
+                "--group-page" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.group_page = Some(match v.as_str() {
+                            "invite" => "invite",
+                            "reported" => "reported",
+                            "requests" => "requests",
+                            _ => "settings",
+                        });
+                        i += 1;
+                    }
+                }
                 "--gallery" => {
                     // Open the profile dock on a gallery section
                     // (screenshots).
@@ -773,24 +767,16 @@ impl Args {
                 "--pair-form" => {
                     args.pair_form = true;
                 }
-                "--account-menu" => {
-                    args.account_menu = true;
-                }
-                "--labels-menu" => {
-                    args.labels_menu = true;
-                }
-                "--live" => {
-                    args.live = true;
-                }
+                "--account-menu" => args.account_menu = true,
+                "--labels-menu" => args.labels_menu = true,
+                "--live" => args.live = true,
                 "--fake-backend" => {
                     // Live mode against the deterministic fake backend
                     // (implies --live; --fake-linked completes pairing).
                     args.live = true;
                     args.fake_backend = true;
                 }
-                "--fake-linked" => {
-                    args.fake_linked = true;
-                }
+                "--fake-linked" => args.fake_linked = true,
                 "--select-chat" => {
                     if let Some(v) = argv.get(i + 1) {
                         args.select_chat = v.parse().ok();
@@ -813,9 +799,7 @@ impl Args {
                         i += 1;
                     }
                 }
-                "--profile" => {
-                    args.profile = true;
-                }
+                "--profile" => args.profile = true,
                 "--verify" => {
                     args.verify = true;
                     args.profile = true;
@@ -841,17 +825,14 @@ impl Args {
                     args.catalog = true;
                     args.profile = true;
                 }
-                "--own-business-editor" => {
-                    args.own_business_editor = true;
-                }
-                "--header-menu" | "--row-menu" | "--list-menu" => {
+                "--own-business-editor" => args.own_business_editor = true,
+                "--header-menu" | "--row-menu" | "--list-menu" | "--hover-row" => {
                     args.header_menu |= argv[i] == "--header-menu";
                     args.row_menu |= argv[i] == "--row-menu";
+                    args.hover_row |= argv[i] == "--hover-row";
                     args.list_menu |= argv[i] == "--list-menu";
                 }
-                "--reaction-picker" => {
-                    args.reaction_picker = true;
-                }
+                "--reaction-picker" => args.reaction_picker = true,
                 "--message-info" => {
                     args.message_info = true;
                 }
@@ -939,5 +920,36 @@ impl Args {
             i += 1;
         }
         args
+    }
+    /// The treatment sweep flags: each restamps one
+    /// calibration field for this run only.
+    fn parse_treatment(&mut self, flag: &str, v: &str) {
+        match flag {
+            "--emboss" => {
+                self.treatment_override.emboss = match v {
+                    "off" => Some(core::theme::EmbossStrength::Off),
+                    "subtle" => Some(core::theme::EmbossStrength::Subtle),
+                    "light" => Some(core::theme::EmbossStrength::Light),
+                    "medium" => Some(core::theme::EmbossStrength::Medium),
+                    _ => self.treatment_override.emboss,
+                };
+            }
+            "--ladder" => {
+                self.treatment_override.ladder_x100 = match v {
+                    "1" => Some(100),
+                    "1.5" => Some(150),
+                    "2" => Some(200),
+                    _ => self.treatment_override.ladder_x100,
+                };
+            }
+            _ => {
+                self.treatment_override.warmth = match v {
+                    "cool" => Some(core::theme::Warmth::Cool),
+                    "neutral" => Some(core::theme::Warmth::Neutral),
+                    "warm" => Some(core::theme::Warmth::Warm),
+                    _ => self.treatment_override.warmth,
+                };
+            }
+        }
     }
 }
