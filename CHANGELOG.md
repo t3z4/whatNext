@@ -17,6 +17,9 @@ versioning.
   builds only
 - Demo-mode disclaimers from the community and status
   creation flows
+- The Locked and Labels entry rows above the chat list, matching
+  native; only the Archived entry remains, and the favourites
+  wording and search hint follow the native strings
 
 ## [0.7.0] - 2026-12-08
 
