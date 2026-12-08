@@ -229,8 +229,8 @@ pub fn popup_phase(
 }
 
 /// The modal phase machine: the same run as [`popup_phase`]
-/// but on the canonical modal span (MODAL 260 ms in, EXIT
-/// 100 ms out), for the shared confirmation modal. Its state
+/// but on the canonical modal span (MODAL 300 ms in, EXIT
+/// 150 ms out), for the shared confirmation modal. Its state
 /// lives under its own id namespace, so a modal never shares
 /// a run with a popup that happens to use the same key.
 pub fn modal_phase(

@@ -18,14 +18,14 @@ impl App {
     }
 
     pub(crate) fn draw_picker(&mut self, ctx: &egui::Context) {
-        // Motion: the picker fades/rises in when it opens and
-        // plays the same run back, shorter, when it closes.
+        // Motion: fade in/out on WA Web's sourced FADE token;
+        // the invented 12 px rise had no WA source (RIF-200).
         let now = ctx.input(|i| i.time);
         // The click-away rule only fires on a click that lands
         // while the picker was already open (see below).
         let was_open = self.shell.anim.picker_was_open;
         if self.conversation.picker.open && !self.shell.anim.picker_was_open {
-            self.shell.anim.picker = Some(self.fresh_anim(crate::motion::dur::SLIDE, ctx));
+            self.shell.anim.picker = Some(self.fresh_anim(crate::motion::dur::FADE, ctx));
             self.shell.anim.picker_closing = false;
             // A fresh opening re-reads the archive's sticker
             // scan: stickers received since the last opening
@@ -65,7 +65,6 @@ impl App {
         // Visual openness: the entrance run drives it 0 to 1,
         // the exit run drives it 1 back to 0.
         let picker_p = if self.shell.anim.picker_closing { 1.0 - run_p } else { run_p };
-        let picker_slide = (1.0 - picker_p) * crate::motion::PICKER_RISE_PX;
         // The pack list is refreshed when the picker
         // opens and after a pack changes (see
         // `refresh_sticker_packs`), never per frame: the
@@ -83,10 +82,9 @@ impl App {
         // margins, and the underlay rect pads it a little on every
         // side. Painted on the background layer, it deepens the
         // frost under the near-opaque panel fill so stream text
-        // stops bleeding through in two layers; it slides with
-        // the panel so the two never separate mid-animation.
+        // stops bleeding through in two layers.
         let underlay = egui::Rect::from_min_size(
-            egui::Pos2::new(left - 10.0, screen.bottom() - 470.0 + picker_slide - 10.0),
+            egui::Pos2::new(left - 10.0, screen.bottom() - 470.0 - 10.0),
             Vec2::new(364.0 + 20.0, 360.0 + 20.0),
         );
         ctx.layer_painter(egui::LayerId::background()).rect_filled(
@@ -95,7 +93,7 @@ impl App {
             crate::theme::glass_underlay(t),
         );
         let panel_resp = egui::Area::new(egui::Id::unique("media_picker"))
-            .fixed_pos(egui::Pos2::new(left, screen.bottom() - 470.0 + picker_slide))
+            .fixed_pos(egui::Pos2::new(left, screen.bottom() - 470.0))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
