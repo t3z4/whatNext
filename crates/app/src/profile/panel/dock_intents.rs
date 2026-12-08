@@ -21,11 +21,7 @@ pub(crate) fn apply_profile_dock_actions(app: &mut App, dock: &mut ProfileDockCt
         app.shell.disappearing_open = false;
         app.panels.profile_open = false;
         app.shell.screen = crate::state::Screen::Settings;
-        app.open_setting(
-            "Privacy & Security",
-            "privacy.default_timer",
-            dock.egui_ctx.input(|i| i.time),
-        );
+        app.open_setting("Privacy & Security", "privacy.default_timer");
     }
     app.apply_gallery_actions(std::mem::take(&mut dock.gallery_actions));
     if dock.intents.toggle_block {

@@ -233,7 +233,7 @@ the store, and the clock are not root fields: they live inside
 | Old path | New path |
 |---|---|
 | `app.settings_search` | `app.settings.settings_search` |
-| `app.settings_highlight` | `app.settings.settings_highlight` |
+| `app.zoom_percent` | `app.settings.zoom_percent` |
 | `app.enter_sends` | `app.settings.enter_sends` |
 | `app.spell_check` | `app.settings.spell_check` |
 | `app.spell_personal` | `app.settings.spell_personal` |

@@ -298,8 +298,6 @@ pub(crate) fn apply_dialog_args(app: &mut App, args: &Args) {
                 question: "Lunch?".to_owned(),
                 options: vec!["Yes".to_owned(), "No".to_owned()],
                 multiple: false,
-                quiz: false,
-                correct: None,
                 channel: None,
             });
         }
@@ -381,8 +379,6 @@ pub(crate) fn apply_channel_args(app: &mut App, args: &Args) {
                     question: String::new(),
                     options: vec![String::new(), String::new()],
                     multiple: false,
-                    quiz: false,
-                    correct: None,
                     channel: Some(chat_id),
                 });
             }

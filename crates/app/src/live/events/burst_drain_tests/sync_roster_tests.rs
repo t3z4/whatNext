@@ -1,7 +1,7 @@
 // Burst-drain tests: sync lifecycle and roster naming under a full event burst.
 
 /// An interrupted drain is not a completion:
-/// the sync row stays up and synced_once stays unlatched
+/// the episode stays open and synced_once stays unlatched
 /// until a real completion arrives.
 #[test]
 pub(super) fn interrupted_sync_never_latches_synced_once() {
@@ -10,7 +10,7 @@ pub(super) fn interrupted_sync_never_latches_synced_once() {
     tx.send(BackendEvent::SyncInterrupted).unwrap();
     drain_all(&mut app, &ctx);
     let session = app.session.live.as_ref().unwrap();
-    assert!(session.syncing, "the row stays up after an interruption");
+    assert!(session.syncing, "the episode stays open after an interruption");
     assert!(!session.synced_once, "an interruption never latches synced_once");
     tx.send(BackendEvent::SyncCompleted).unwrap();
     drain_all(&mut app, &ctx);
@@ -90,11 +90,10 @@ pub(super) fn resolved_group_title_is_reported_by_neither_connect_nor_first_sync
 /// Connected event that nominally starts the episode
 /// (both were observed in the same millisecond on a
 /// fresh pairing). The trailing Connected must not
-/// re-arm the sync row or clear the completion hold:
-/// the row retires at the completion, not 180 s later
-/// at the quiet fallback.
+/// re-arm the sync episode: it ends at the completion,
+/// not 180 s later at the quiet fallback.
 #[test]
-pub(super) fn connected_after_sync_completed_does_not_rearm_the_sync_row() {
+pub(super) fn connected_after_sync_completed_does_not_rearm_the_sync_episode() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     tx.send(BackendEvent::SyncCompleted).unwrap();
     tx.send(BackendEvent::Connected { account: "Test account".to_owned() }).unwrap();
@@ -103,13 +102,8 @@ pub(super) fn connected_after_sync_completed_does_not_rearm_the_sync_row() {
     assert!(session.synced_once);
     assert!(
         !session.syncing,
-        "a trailing Connected re-armed a completed sync: the row would sit for 180 s"
+        "a trailing Connected re-armed a completed sync for 180 s"
     );
-    assert!(
-        session.sync_completed_at.is_some(),
-        "the completion hold survives the trailing Connected"
-    );
-    assert_eq!(session.sync_percent, Some(100));
 }
 
 /// An episode whose completion never
@@ -124,7 +118,7 @@ pub(super) fn missing_completion_episode_ends_at_the_quiet_bound() {
     tx.send(BackendEvent::SyncProgress { percent: Some(100) }).unwrap();
     drain_all(&mut app, &ctx);
     let session = app.session.live.as_ref().unwrap();
-    assert!(session.syncing && session.sync_finishing);
+    assert!(session.syncing);
     // The last sync-bearing activity falls outside the
     // quiet window, an unrelated event waits unapplied in
     // the queue, and a batch flush is still pending: none
@@ -141,8 +135,6 @@ pub(super) fn missing_completion_episode_ends_at_the_quiet_bound() {
     let session = app.session.live.as_ref().unwrap();
     assert!(!session.syncing, "the episode ends at the quiet bound");
     assert!(!session.synced_once, "a fallback clear never latches synced_once");
-    assert_eq!(session.sync_percent, None, "no invented completion percent survives");
-    assert!(!session.sync_finishing, "the finishing phase ends with the episode");
 }
 
 /// A name learned under one of a person's
@@ -195,135 +187,6 @@ pub(super) fn names_resolve_under_both_jid_forms() {
         "a name learned under the phone form resolves for a LID-form query"
     );
     assert_eq!(session.names.get(PERSON_LID).map(String::as_str), Some("Sarah"));
-}
-
-/// Only library-reported numbers are
-/// kept, max-clamped within the episode, and a mid-sync stamp
-/// never reads as 100: that value belongs to completion.
-#[test]
-pub(super) fn sync_percent_is_reported_max_clamped_and_never_100_mid_sync() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
-    tx.send(BackendEvent::SyncProgress { percent: None }).unwrap();
-    drain_all(&mut app, &ctx);
-    assert_eq!(app.session.live.as_ref().unwrap().sync_percent, None, "no report, no number");
-    tx.send(BackendEvent::SyncProgress { percent: Some(40) }).unwrap();
-    tx.send(BackendEvent::SyncProgress { percent: Some(25) }).unwrap();
-    drain_all(&mut app, &ctx);
-    let session = app.session.live.as_ref().unwrap();
-    assert_eq!(session.sync_percent, Some(40), "the strongest stamp of the episode wins");
-    assert!(session.syncing);
-    tx.send(BackendEvent::SyncProgress { percent: Some(100) }).unwrap();
-    drain_all(&mut app, &ctx);
-    let session = app.session.live.as_ref().unwrap();
-    assert_eq!(session.sync_percent, Some(99), "a mid-sync stamp never displays as finished");
-    assert!(session.syncing && !session.synced_once);
-}
-
-/// Completion is the only source of
-/// 100 and starts the brief hold; fresh progress cancels the
-/// hold and starts a clean episode.
-#[test]
-pub(super) fn sync_completion_holds_100_until_new_progress() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
-    tx.send(BackendEvent::SyncProgress { percent: Some(55) }).unwrap();
-    tx.send(BackendEvent::SyncCompleted).unwrap();
-    drain_all(&mut app, &ctx);
-    let session = app.session.live.as_ref().unwrap();
-    assert_eq!(session.sync_percent, Some(100));
-    assert!(session.sync_completed_at.is_some(), "the completed state holds briefly");
-    tx.send(BackendEvent::SyncProgress { percent: Some(10) }).unwrap();
-    drain_all(&mut app, &ctx);
-    let session = app.session.live.as_ref().unwrap();
-    assert!(session.sync_completed_at.is_none(), "new progress cancels the hold");
-    assert_eq!(session.sync_percent, Some(10), "a fresh episode starts from its own reports");
-    assert!(session.syncing);
-}
-
-/// An interruption that arrives
-/// after a completed episode starts a new episode, so the
-/// completed 100 never displays as mid-sync progress.
-#[test]
-pub(super) fn sync_interruption_after_completion_starts_a_clean_episode() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
-    tx.send(BackendEvent::SyncProgress { percent: Some(80) }).unwrap();
-    tx.send(BackendEvent::SyncCompleted).unwrap();
-    drain_all(&mut app, &ctx);
-    assert_eq!(app.session.live.as_ref().unwrap().sync_percent, Some(100));
-    tx.send(BackendEvent::SyncInterrupted).unwrap();
-    drain_all(&mut app, &ctx);
-    let session = app.session.live.as_ref().unwrap();
-    assert!(session.syncing, "the interrupted drain keeps the row up");
-    assert!(session.sync_paused, "the interruption arms the Settings warning row");
-    assert_eq!(session.sync_percent, None, "the completed 100 does not ride into the new episode");
-    assert!(session.sync_completed_at.is_none());
-    // Fresh progress means the drain resumed: the warning
-    // row stands down, and completion keeps it down.
-    tx.send(BackendEvent::SyncProgress { percent: Some(10) }).unwrap();
-    drain_all(&mut app, &ctx);
-    assert!(!app.session.live.as_ref().unwrap().sync_paused);
-    tx.send(BackendEvent::SyncInterrupted).unwrap();
-    tx.send(BackendEvent::SyncCompleted).unwrap();
-    drain_all(&mut app, &ctx);
-    assert!(!app.session.live.as_ref().unwrap().sync_paused);
-}
-
-/// The flag needs both halves, the
-/// episode stamp at its 99 ceiling AND sync work still
-/// being applied after it (an app-state patch, or any
-/// other event: the tail is receipts, messages and history
-/// chunks too); completion and interruption clear it.
-#[test]
-pub(super) fn sync_finishing_needs_the_ceiling_and_late_work() {
-    let (mut app, tx, ctx, _cmd_rx) = live_app();
-    tx.send(dm_upsert(CHAT_JID)).unwrap();
-    // A patch before any progress: no episode, no flag.
-    tx.send(BackendEvent::PinChanged { chat_jid: CHAT_JID.to_owned(), pinned: true }).unwrap();
-    drain_all(&mut app, &ctx);
-    assert!(!app.session.live.as_ref().unwrap().sync_finishing);
-    // Progress short of the ceiling, then a patch: still no.
-    tx.send(BackendEvent::SyncProgress { percent: Some(50) }).unwrap();
-    tx.send(BackendEvent::PinChanged { chat_jid: CHAT_JID.to_owned(), pinned: false }).unwrap();
-    drain_all(&mut app, &ctx);
-    assert!(
-        !app.session.live.as_ref().unwrap().sync_finishing,
-        "a patch at 50 is mid-sync work, not finishing"
-    );
-    // The ceiling (a reported 100 clamps to 99 mid-sync),
-    // then a patch: the finishing phase.
-    tx.send(BackendEvent::SyncProgress { percent: Some(100) }).unwrap();
-    tx.send(BackendEvent::MuteChanged {
-        chat_jid: CHAT_JID.to_owned(),
-        muted: true,
-        mute_until: 0,
-    })
-    .unwrap();
-    drain_all(&mut app, &ctx);
-    let session = app.session.live.as_ref().unwrap();
-    assert_eq!(session.sync_percent, Some(99));
-    assert!(session.sync_finishing, "a patch after the ceiling is the finishing phase");
-    // Completion clears it.
-    tx.send(BackendEvent::SyncCompleted).unwrap();
-    drain_all(&mut app, &ctx);
-    assert!(!app.session.live.as_ref().unwrap().sync_finishing, "completion clears the phase");
-    // A new episode can reach finishing again through work
-    // that is not an app-state patch at all: a roster
-    // upsert landing while the stamp sits at the ceiling
-    // is sync tail work, and the row must not sit at a bare
-    // 99 through it.
-    tx.send(BackendEvent::SyncProgress { percent: Some(100) }).unwrap();
-    tx.send(dm_upsert("628999888777@s.whatsapp.net")).unwrap();
-    drain_all(&mut app, &ctx);
-    assert!(
-        app.session.live.as_ref().unwrap().sync_finishing,
-        "non-patch work at the ceiling is the finishing phase too"
-    );
-    // An interruption clears it, and does not re-enter it
-    // through the drain's own per-event note.
-    tx.send(BackendEvent::SyncInterrupted).unwrap();
-    drain_all(&mut app, &ctx);
-    let session = app.session.live.as_ref().unwrap();
-    assert!(!session.sync_finishing, "an interruption clears the finishing phase");
-    assert!(session.syncing, "the interrupted drain keeps the row up");
 }
 
 /// Inserts, renames, verified

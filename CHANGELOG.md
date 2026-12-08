@@ -13,6 +13,8 @@ versioning.
 
 ### Changed
 
+- The window uses the native platform frame and titlebar, replacing the custom frameless titlebar and hand-drawn window controls
+- In-chat search is now the native top strip with a match count and up/down steppers, replacing the dock panel with its results list and calendar
 - One poll builder for chat and channel polls instead of
   two duplicate forms
 - One shared dialpad body for the new-chat and call-a-number
@@ -46,6 +48,14 @@ versioning.
 - The invented Messages section under chat-list search results;
   search matches chat titles only, like native
 
+- The view-once viewer stands alone, with no navigation into
+  the surrounding media
+
+### Added
+
+- Search and contact photos in the contact picker, with the
+  number under each name
+
 ## [0.7.0] - 2026-12-08
 
 ### Added
@@ -53,6 +63,7 @@ versioning.
 - Select messages in the conversation header menu: multi-select mode with bubble checkboxes and bulk copy, star and delete for me
 - Privacy exception lists (last seen, profile photo, About, groups) are edited on a dedicated contact picker page instead of an inline checklist under the audience radios
 - Group management drills inside the info dock: a group settings page with Everyone / Only admins permission choices, a dedicated invite link page with QR code, and reported messages and member requests on their own pages
+- Status privacy gains the Facebook and Instagram cross-post switches, writing the account record's share flags
 - The Settings home shows the native sync-paused warning row while a catch-up sync stands interrupted
 - Dev-agent tooling: `--surface` opens any screen or dialog by name, `--state-dump` writes a JSON state summary (counts and mode only), `--diagnostic-bundle` exports the one-click debug bundle with that summary inside, and `--dev-protocol` drives the running app over a local file channel (state, navigate, select chat, surfaces, bundle, screenshot); contract in FOR_YOUR_AGENT.md
 - Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs
@@ -68,12 +79,18 @@ versioning.
 
 ### Removed
 
+- The invented two-tier Settings search index under the panel rows; Settings search now filters the panel rows only, matching native
 - The local-code app lock (lock screen, Privacy form, Lock now actions, and its shortcut); the lock code still gates the locked-chats folder. Lock the desktop session to gate the window, and check the desktop notification policy for lock-screen visibility: turning previews off hides message text, not ordinary chat or sender names, while locked chats stay generic. Downgrading after this build saves settings requires re-enabling the old app lock in the older build
 - The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal, matching native; no banner or modal announces a previous crash on the next start, the bug center lists the report instead
 
 ### Fixed
 
 - The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
+- A panic in one subsystem no longer takes the app down:
+  media decode failures degrade to the failed-fetch state,
+  a panicking frame shows a notice and redraws, and three
+  panicking frames in a row stop on a fallback surface
+  with a manual retry instead of looping
 - Crash reports now name the panicking thread and the
   subsystem it belongs to, the panic hook installs once and
   cannot itself abort the process while capturing, and

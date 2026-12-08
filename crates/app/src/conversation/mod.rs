@@ -3,6 +3,7 @@
 //! `composer`.
 
 pub(crate) mod anchor;
+mod chrome;
 mod composer;
 mod message_select;
 mod composer_mentions;
@@ -544,15 +545,16 @@ impl App {
         let clearance = composer_clearance(self.conversation.composer.stack_h);
         let mut pending_actions: Vec<BubbleAction> = Vec::new();
         let chat = self.selected().clone();
+        // Files dropped from the OS stage through the attach
+        // flow, the WA Web drop surface (see chrome).
+        let drop_blocked = chrome::handle_drop(self, root.ctx(), &chat);
         // Chat switching cuts instantly, like native (RIF-152):
         // the 180 ms fade veil over the switch is removed.
         // Read-by-action engagement detected during this draw
         // (scroll to the newest messages, composer use, a sent
         // reply). Flushed after the panel; see live.rs.
         let mut engaged = false;
-        // The right dock slot: the chat info dock, or the
-        // in-chat search panel while a search session holds
-        // the slot (opening search takes it over). Its width
+        // The right dock slot: the chat info dock. Its width
         // glides on the house slide duration; while it closes,
         // the body still renders into the shrinking panel but
         // its intents are discarded. The scalar runs every frame
@@ -560,18 +562,13 @@ impl App {
         // narrow widths the dock overlays the conversation
         // instead of taking layout space (see dock_overlay).
         let zone_rect = root.available_rect_before_wrap();
-        let dock_open = self.panels.profile_open || self.conversation.chat_search.open;
+        let dock_open = self.panels.profile_open;
         let (dock_overlay, dock_target) =
             dock_overlay::dock_layout(zone_rect.width(), self.shell.single_pane, dock_open);
         self.panels.profile_dock_overlay = dock_overlay;
         let dock_secs = (crate::motion::dur::SLIDE / 1000.0) as f32;
         let dock_w = crate::anim::scalar(root, "profile_dock_w", dock_target, dock_secs);
         let dock_exiting = !dock_open;
-        if !self.conversation.chat_search.open && dock_w <= 0.5 {
-            // The slot has fully closed on the search panel:
-            // its content latch releases.
-            self.conversation.chat_search.in_dock = false;
-        }
         if dock_w > 0.5 && !dock_overlay {
             let panel = egui::Panel::right("profile_dock")
                 .exact_size(dock_w)
@@ -869,48 +866,10 @@ impl App {
                     header_frame.response.rect.bottom() - 0.5,
                     Stroke::new(1.0_f32, rgb(t.border)),
                 );
+                self.draw_chat_search_strip(ui);
 
                 self.draw_message_selection_bar(ui, t);
-                // A blocked direct chat says so under its header,
-                // with the way back right there. The conversation
-                // stays readable and the history stays put
-                // (WhatsApp keeps blocked chats in the list and
-                // openable); the strip just stops it presenting
-                // as a normal conversation.
-                if chat.kind == core::model::ChatKind::Dm
-                    && self.session.blocked_chats.contains(&chat.id)
-                {
-                    let mut unblock = false;
-                    egui::Frame::new()
-                        .fill(rgb(t.bg_panel_alt))
-                        .inner_margin(Margin::symmetric(12, 6))
-                        .show(ui, |ui| {
-                            ui.with_layout(
-                                Layout::left_to_right(Align::Center).with_main_align(Align::Center),
-                                |ui| {
-                                    ui.label(
-                                        RichText::new(crate::i18n::t("conversation.blocked_note"))
-                                            .size(12.0)
-                                            .color(rgb(t.text_secondary)),
-                                    );
-                                    ui.add_space(SP_2_5);
-                                    if crate::widgets::button(
-                                        ui,
-                                        t,
-                                        &crate::i18n::t("common.unblock"),
-                                        crate::widgets::Btn::Secondary,
-                                    )
-                                    .clicked()
-                                    {
-                                        unblock = true;
-                                    }
-                                },
-                            );
-                        });
-                    if unblock {
-                        self.toggle_block_contact(chat.id);
-                    }
-                }
+                chrome::draw_blocked_strip(self, ui, t, &chat);
 
                 let (scroll_out, full_rect) = self.draw_stream(
                     ui,
@@ -956,6 +915,14 @@ impl App {
         if dock_overlay && dock_w > 0.5 {
             dock_overlay::paint_overlay_dock(self, root, t, zone_rect, dock_w, dock_exiting);
         }
+        chrome::paint_drop_overlay_if_hovering(
+            root,
+            zone_rect,
+            dock_w,
+            dock_overlay,
+            drop_blocked,
+            t,
+        );
         self.draw_conversation_popups(root.ctx());
         self.draw_header_menu(root.ctx());
     }

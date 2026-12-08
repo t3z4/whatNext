@@ -220,6 +220,24 @@ not cover the WhatsApp connection.
   public repo) and the `open` crate with a clipboard fallback.
 - The workspace keeps `panic = "unwind"` (never `abort`) so
   all of the above can work.
+- Subsystem panic boundaries (`core::crash::guard_subsystem`)
+  contain a panic to the subsystem that raised it and hand
+  the caller a scrubbed summary to surface: the backend
+  supervisor (restart once, then a visible failure), the
+  feature guard (a notice, the feature stays available),
+  media decode (hostile or corrupt bytes degrade to the
+  failed-fetch state), and the renderer frame (a notice and
+  a fresh frame; three consecutive panicking frames stop
+  the retry and draw a fallback surface with a manual
+  retry, so a deterministic draw panic cannot spin).
+  Containment is not transactional: state mutated before a
+  panic stays mutated, so each boundary guards work whose
+  partial effects are safe to keep or drop. What no
+  boundary can contain, stated plainly: a panic in the
+  panic hook's own fallback line, an abort from a foreign
+  library, and memory exhaustion are process-fatal, and a
+  contained frame may still leave the surface that panicked
+  broken until the underlying bug is fixed.
 - Recoverable live-path failures are values, not panics. A
   workspace inventory of `unwrap` / `expect` / `panic!` /
   `unreachable!` outside tests classifies every remaining

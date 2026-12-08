@@ -1646,7 +1646,6 @@ mod channel_tests {
             retired_contact_forms: std::collections::HashMap::new(),
             saved_contacts_report_step: 0,
             orphaned_contact_forms: std::collections::HashSet::new(),
-            sync_finishing: false,
             chat_positions: std::collections::HashMap::new(),
             roster_generation: 0,
             archive_starred_generation: 0,
@@ -1666,8 +1665,6 @@ mod channel_tests {
             sync_paused: false,
             sync_last_activity: None,
             synced_once: false,
-            sync_percent: None,
-            sync_completed_at: None,
             seeded_unread: std::collections::HashSet::new(),
             msg_index: HashMap::new(),
             msg_index_complete: std::collections::HashSet::new(),
@@ -1827,8 +1824,8 @@ mod channel_tests {
             question: "Should the night market run every weekend?".to_owned(),
             options: vec![("Every weekend".to_owned(), 412), ("Once a month".to_owned(), 187)],
             multiple: false,
-            my_votes: Vec::new(),
             correct: None,
+            my_votes: Vec::new(),
         };
         msg
     }

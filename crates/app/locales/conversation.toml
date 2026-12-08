@@ -39,6 +39,7 @@
 # ---- composer hint bar ----
 # ---- attach menu and composer attachments ----
 "attach.menu" = "Attach: photos, documents, location, poll"
+"attach.drop_hint" = "Drop files to send"
 "attach.photo_video" = "Photo & video"
 "attach.document" = "Document"
 "attach.location" = "Location"
@@ -113,6 +114,7 @@
 "chat.report_confirm" = "Report"
 "attach.contact" = "Contact"
 "attach.contact_empty" = "No contacts with a phone number yet."
+"attach.contact_search" = "Search contacts"
 "editor.title" = "Edit photo"
 "editor.rotate" = "Rotate"
 "editor.apply" = "Apply"
@@ -160,12 +162,8 @@
 "poll.send" = "Send poll"
 "poll.option" = "Option"
 "poll.add_option" = "+ Add option"
-"poll.mark_correct" = "Mark as the correct answer"
-"poll.quiz" = "Quiz"
-"poll.quiz_hint" = "One correct answer. People see it once they vote."
 "poll.allow_multiple" = "Allow multiple answers"
 "poll.error_needs_question_and_options" = "A poll needs a question and at least two options."
-"poll.error_mark_correct" = "Mark the correct answer before sending a quiz."
 "poll.channel_loading" = "Loading this channel's updates. Try the vote again in a moment."
 "event.create_title" = "Create event"
 "event.edit_title" = "Edit event"
