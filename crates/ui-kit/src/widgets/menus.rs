@@ -572,9 +572,101 @@ pub fn menu_popup<R>(
     (out.inner, MenuPopup { rect: out.response.rect, dismissed })
 }
 
+/// The frame a stock menu popup wears. The two variants
+/// are the two frames the call sites already used, named
+/// once here so a surface cannot drift into a third
+/// dialect: row menus sit edge to edge in the glass
+/// panel frame, pickers keep the padded popup frame.
+#[derive(Clone, Copy, Debug)]
+pub enum StockMenuFrame {
+    /// Glass panel frame at the panel radius, no inner
+    /// margin: the menu rows carry their own padding and
+    /// run edge to edge (the kebab menu family).
+    Menu,
+    /// The shared popup frame, inner margin (12, 10):
+    /// content that is not menu rows (the emoji grids,
+    /// the channel find filter).
+    Padded,
+}
+
+/// The one stock menu popup shell: egui's `Popup::menu`
+/// anchored to a trigger response, wearing the shared
+/// frame at the caller's width, with the shared enter
+/// treatment applied after the show call. Every kebab,
+/// status, channel and label menu in the app opens
+/// through here, so frame, width handling and entrance
+/// cannot drift per surface. Dismissal and the open
+/// state stay egui's, exactly as the hand-rolled call
+/// sites had them; rows close the popup with
+/// `ui.close()` on a pick. Returns the content's value
+/// while the popup is shown, `None` while it is closed.
+pub fn stock_menu_popup<R>(
+    anchor: &egui::Response,
+    t: Tokens,
+    width: Option<f32>,
+    frame: StockMenuFrame,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
+    stock_menu_popup_open(anchor, t, width, frame, false, add)
+}
+
+/// [`stock_menu_popup`] with the popup held open while
+/// `force_open` stands: the screenshot rig's hook for
+/// the filter labels dropdown (--labels-menu), which
+/// stages the real surface without a click the rig
+/// cannot make.
+pub fn stock_menu_popup_forced<R>(
+    anchor: &egui::Response,
+    t: Tokens,
+    width: Option<f32>,
+    frame: StockMenuFrame,
+    force_open: bool,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
+    stock_menu_popup_open(anchor, t, width, frame, force_open, add)
+}
+
+/// The frame behind [`StockMenuFrame`]: both variants
+/// share the glass fill, panel radius and shadow; only
+/// the inner margin differs, which is the whole reason
+/// the variant exists.
+fn stock_menu_frame(t: Tokens, frame: StockMenuFrame) -> egui::Frame {
+    match frame {
+        StockMenuFrame::Menu => crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL),
+        StockMenuFrame::Padded => crate::theme::popup_frame(t),
+    }
+}
+
+fn stock_menu_popup_open<R>(
+    anchor: &egui::Response,
+    t: Tokens,
+    width: Option<f32>,
+    frame: StockMenuFrame,
+    force_open: bool,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
+    let mut popup = egui::Popup::menu(anchor).frame(stock_menu_frame(t, frame));
+    if let Some(width) = width {
+        popup = popup.width(width);
+    }
+    if force_open {
+        popup = popup.open(true);
+    }
+    let out = popup.show(add);
+    crate::anim::stock_popup_enter(
+        &anchor.ctx,
+        egui::Popup::default_response_id(anchor),
+        anchor.rect.center(),
+    );
+    out.map(|inner| inner.inner)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{resolve_menu_width, MENU_MAX_W, MENU_MIN_W, MENU_WIDE_MAX_W};
+    use super::{
+        resolve_menu_width, stock_menu_frame, StockMenuFrame, MENU_MAX_W, MENU_MIN_W,
+        MENU_WIDE_MAX_W,
+    };
 
     #[test]
     fn sizing_pass_claims_the_measured_content_width() {
@@ -614,5 +706,22 @@ mod tests {
     #[test]
     fn narrow_parents_are_never_overflowed() {
         assert_eq!(resolve_menu_width(140.0, 230.0, MENU_MAX_W, false), 140.0);
+    }
+
+    #[test]
+    fn stock_menu_frames_differ_only_in_inner_margin() {
+        // The migration contract (RIF-131): the shared
+        // shell must reproduce the two frames the call
+        // sites hand-rolled, so a migrated surface paints
+        // the same box. Same fill and radius, margin is
+        // the only difference.
+        for t in [core::theme::Tokens::dark(), core::theme::Tokens::light()] {
+            let menu = stock_menu_frame(t, StockMenuFrame::Menu);
+            let padded = stock_menu_frame(t, StockMenuFrame::Padded);
+            assert_eq!(menu.fill, padded.fill);
+            assert_eq!(menu.corner_radius, padded.corner_radius);
+            assert_eq!(menu.inner_margin, egui::Margin::ZERO);
+            assert_eq!(padded.inner_margin, egui::Margin::symmetric(12, 10));
+        }
     }
 }

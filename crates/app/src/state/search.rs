@@ -92,4 +92,23 @@ pub(crate) struct PhotoEditor {
     pub(crate) crop: [f32; 4],
     /// The active aspect preset.
     pub(crate) aspect: CropAspect,
+    /// Quarter turns applied to the working image so far,
+    /// modulo 4: undo and redo restore a snapshot by turning
+    /// the image the difference, never by re-decoding.
+    pub(crate) rotations: u8,
+    /// Snapshots taken before each edit (crop drag, aspect
+    /// change, rotate), oldest first: the undo stack.
+    pub(crate) undo: Vec<EditorSnapshot>,
+    /// Snapshots undone and not yet redone or invalidated by
+    /// a fresh edit: the redo stack.
+    pub(crate) redo: Vec<EditorSnapshot>,
+}
+
+/// One restorable editor state: the crop, the aspect preset
+/// and the working image's quarter turns when it was taken.
+#[derive(Clone, Copy)]
+pub(crate) struct EditorSnapshot {
+    pub(crate) crop: [f32; 4],
+    pub(crate) aspect: CropAspect,
+    pub(crate) rotations: u8,
 }
