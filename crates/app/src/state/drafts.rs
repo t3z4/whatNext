@@ -21,8 +21,8 @@ pub(crate) struct PollDraft {
 /// The event builder's draft: the create form's fields, and the
 /// edit form's (the same shape; an edit pre-fills it from the
 /// event). Date and times are strict text (`YYYY-MM-DD`,
-/// `HH:MM`, on the app's UTC display grid) because the app has
-/// no date-picker widget; they are parsed and validated whole
+/// `HH:MM`) beside the calendar picker and the steppers; they
+/// are parsed and validated whole
 /// at send, with the error kept in the form.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct EventDraft {
@@ -34,7 +34,10 @@ pub(crate) struct EventDraft {
     pub(crate) date: String,
     /// Start time, `HH:MM`.
     pub(crate) start_time: String,
-    /// End time, `HH:MM` (optional; same day as the start).
+    /// End date, `YYYY-MM-DD` (read only with an end time;
+    /// seeded with the start date, movable past it).
+    pub(crate) end_date: String,
+    /// End time, `HH:MM` (optional; empty means no end).
     pub(crate) end_time: String,
     /// Location label (optional).
     pub(crate) location: String,
