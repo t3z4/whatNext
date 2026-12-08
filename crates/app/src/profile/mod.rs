@@ -1,5 +1,5 @@
 //! Chat profile screens: the standard WhatsApp info layout for
-//! contacts, groups and channels, plus an AI profile in the style
+//! contacts, groups, channels and communities, plus an AI profile in the style
 //! of Meta AI's. Opened from the conversation header (avatar or
 //! title) or the header menu; the surface is a panel docked to
 //! the right of the conversation (Telegram-style), and
@@ -15,10 +15,11 @@
 //! (there is no video action, because video calling is not
 //! built).
 
-use core::model::{Chat, ChatKind};
+use core::model::{Chat, ChatKind, Community};
 
 pub(crate) mod business;
 mod channel_dock;
+mod community;
 mod contact;
 mod disappearing;
 pub(crate) mod dock;
@@ -50,16 +51,30 @@ pub(crate) enum ProfileKind {
     Group,
     /// A channel (newsletter).
     Channel,
+    /// A community: the announcement chat of a known community
+    /// gets the community info layout, not the group one
+    /// (RIF-153). The announcement chat IS the community's own
+    /// chat, so its info surface describes the community.
+    Community,
     /// An AI contact: Meta AI.
     Ai,
 }
 
 /// Classifies a chat for the profile screen. A chat flagged
 /// `meta_ai` gets the AI layout regardless of its stored kind.
+/// A group chat that is a known community's announcement chat
+/// gets the community layout: its info surface describes the
+/// community (name, description, announcement group, member
+/// groups), not the chat as an ordinary group. Any other group
+/// chat, including a community's member groups, stays Group.
 #[must_use]
-pub(crate) fn profile_kind(chat: &Chat) -> ProfileKind {
+pub(crate) fn profile_kind(chat: &Chat, communities: &[Community]) -> ProfileKind {
     if chat.meta_ai {
         ProfileKind::Ai
+    } else if chat.kind == ChatKind::Group
+        && communities.iter().any(|c| c.announcement_chat_id == chat.id)
+    {
+        ProfileKind::Community
     } else {
         match chat.kind {
             ChatKind::Dm => ProfileKind::User,
@@ -160,4 +175,46 @@ enum MemberAction {
     Op(String, backend::ParticipantOp),
     /// Remove the member at this address (parks a confirmation).
     Remove(String, String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::model::{demo_announcement_chat, demo_chats, demo_communities};
+
+    #[test]
+    fn profile_kind_community_for_the_announcement_chat() {
+        let communities = demo_communities();
+        assert_eq!(
+            profile_kind(&demo_announcement_chat(), &communities),
+            ProfileKind::Community,
+            "the announcement chat is the community's own chat"
+        );
+    }
+
+    #[test]
+    fn profile_kind_group_for_a_member_group() {
+        let communities = demo_communities();
+        let member = demo_chats().into_iter().find(|c| c.id == 1).expect("demo group 1");
+        assert_eq!(profile_kind(&member, &communities), ProfileKind::Group);
+    }
+
+    #[test]
+    fn profile_kind_group_when_no_community_is_known() {
+        assert_eq!(
+            profile_kind(&demo_announcement_chat(), &[]),
+            ProfileKind::Group,
+            "without a matching community the announcement chat is just a group"
+        );
+    }
+
+    #[test]
+    fn profile_kind_user_and_channel_are_unchanged() {
+        let communities = demo_communities();
+        let chats = demo_chats();
+        let dm = chats.iter().find(|c| c.id == 13).expect("demo DM 13");
+        let channel = chats.iter().find(|c| c.id == 5).expect("demo channel 5");
+        assert_eq!(profile_kind(dm, &communities), ProfileKind::User);
+        assert_eq!(profile_kind(channel, &communities), ProfileKind::Channel);
+    }
 }

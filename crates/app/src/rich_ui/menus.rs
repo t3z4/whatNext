@@ -555,7 +555,7 @@ impl App {
                     && crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.forward"))
                         .clicked()
                 {
-                    self.conversation.forward_from = Some(msg.id);
+                    self.open_forward_picker(msg.id);
                     close = true;
                 }
                 if !in_channel && msg.starred {
@@ -682,6 +682,104 @@ impl App {
         ctx.data_mut(|d| d.insert_temp(menu_rect_key, (msg.id, shown.rect)));
         if close || shown.dismissed {
             self.conversation.bubble_menu = None;
+        }
+    }
+
+    /// The failed-send disc menu (RIF-100): the two rows the
+    /// native error disc offers in place, Resend and Delete,
+    /// on the shared menu popup shell. It mirrors the context
+    /// menu's shape (snapshot, anchor, last-rect dismissal)
+    /// at a smaller size: two rows, no reaction strip, no
+    /// other rows. Resend re-dispatches the failed echo
+    /// through `resend_failed_message`; a refused resend (no
+    /// live session, no bound protocol id) keeps the failure
+    /// and its disc, the banner's rule applied here too.
+    /// Delete parks the for-me-only delete form: a failed
+    /// message never landed on the server, so Delete for
+    /// everyone is not offered.
+    pub(crate) fn draw_failed_menu(&mut self, ctx: &egui::Context) {
+        let t = self.shell.tokens;
+        // While the menu is open, snapshot its message into temp
+        // data: the exit animation keeps drawing the menu for a
+        // few frames after `failed_menu` clears, and by then the
+        // id alone no longer says what the menu was for.
+        if let Some(msg_id) = self.conversation.failed_menu {
+            if let Some(msg) =
+                self.conversation.conversation.iter().find(|m| m.id == msg_id).cloned()
+            {
+                ctx.data_mut(|d| d.insert_temp(egui::Id::unique("failed_menu_snap"), msg));
+            } else {
+                self.conversation.failed_menu = None;
+            }
+        }
+        let Some(menu_p) =
+            crate::anim::popup_phase(ctx, "failed_menu", self.conversation.failed_menu.is_some())
+        else {
+            return;
+        };
+        let exiting = self.conversation.failed_menu.is_none();
+        let Some(msg) = ctx.data(|d| d.get_temp::<Message>(egui::Id::unique("failed_menu_snap")))
+        else {
+            return;
+        };
+        // The menu hangs from its disc: the bubble records the
+        // disc rect in temp data, keyed by the message, every
+        // frame it paints. A menu whose message has not painted
+        // since it opened (a programmatic open) falls back to
+        // the bubble anchor, then to the screen centre.
+        let anchor_rect: Option<egui::Rect> = ctx
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new("failed_disc_anchor").with(msg.id)))
+            .or_else(|| {
+                ctx.data(|d| {
+                    d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor"))
+                })
+                .filter(|(id, _)| *id == msg.id)
+                .map(|(_, rect)| rect)
+            });
+        let menu_rect_key = egui::Id::unique("failed_menu_rect");
+        let last_rect: Option<egui::Rect> = ctx
+            .data(|d| d.get_temp::<(u64, egui::Rect)>(menu_rect_key))
+            .filter(|(id, _)| *id == msg.id)
+            .map(|(_, rect)| rect);
+        let mut close = false;
+        let content = ctx.content_rect();
+        // Two short rows: the placement estimate is the small
+        // two-row size, not the context menu's tall default.
+        let menu_size = last_rect.map_or(egui::vec2(200.0, 96.0), |r| r.size());
+        let (pivot, anchor_pt) = match anchor_rect {
+            Some(anchor) => menu_placement(anchor, content, menu_size),
+            None => (Align2::CENTER_CENTER, content.center()),
+        };
+        let dismiss = last_rect
+            .map_or(crate::widgets::MenuDismiss::None, crate::widgets::MenuDismiss::OutsideRect);
+        let ((), shown) = crate::widgets::menu_popup(
+            ctx,
+            t,
+            "failed_menu",
+            menu_p,
+            exiting,
+            crate::widgets::MenuAnchor::Pivot(pivot, anchor_pt),
+            anchor_pt,
+            dismiss,
+            |ui| {
+                if crate::widgets::menu_item_text(ui, t, &crate::i18n::t("menu.resend")).clicked() {
+                    self.resend_failed_message(msg.id);
+                    close = true;
+                }
+                if crate::widgets::menu_item_text_danger(ui, t, &crate::i18n::t("common.delete"))
+                    .clicked()
+                {
+                    self.open_delete_forms(msg.id, false, true);
+                    close = true;
+                }
+                // No trailing Close row: the menu dismisses on
+                // Escape or a click away, the native way (both
+                // handled by the shell).
+            },
+        );
+        ctx.data_mut(|d| d.insert_temp(menu_rect_key, (msg.id, shown.rect)));
+        if close || shown.dismissed {
+            self.conversation.failed_menu = None;
         }
     }
 
@@ -862,7 +960,7 @@ impl App {
                         }
                         MenuChoice::PinDuration { .. } => pin_sheet(ui, t, &mut pin_pick),
                         MenuChoice::MuteDuration { .. } => mute_sheet(ui, t, &mut mute_pick),
-MenuChoice::ListPick { .. } => {
+                        MenuChoice::ListPick { .. } => {
                             // The selection sheet of a list
                             // message: its title, then each
                             // section's rows under the
@@ -1270,9 +1368,7 @@ MenuChoice::ListPick { .. } => {
                             "message_info_scroll",
                             egui::ScrollArea::vertical().max_height(300.0),
                             |ui| {
-                                let mut any_section = false;
-                                let any_section =
-                                    message_info_receipt_sections(ui, t, &sections);
+                                let any_section = message_info_receipt_sections(ui, t, &sections);
                                 if !any_section {
                                     message_info_delivery_fallback(ui, t, &msg);
                                 }
@@ -3008,6 +3104,92 @@ mod tests {
         assert!(
             app.conversation.conversation.iter().all(|m| m.id != 4244),
             "delete for me removed the message"
+        );
+    }
+
+    /// Runs the failed-send disc menu for a frame, the
+    /// `run_menu` twin for `draw_failed_menu`.
+    fn run_failed_menu(
+        app: &mut App,
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        time: f64,
+    ) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| app.draw_failed_menu(ctx));
+        out.textures_delta.clear();
+        out
+    }
+
+    /// A failed own message, staged for the disc menu tests.
+    fn failed_own_message() -> Message {
+        let mut msg = Message::mine(4246, "this never went out", "09:45");
+        msg.delivery = Some(core::model::Delivery::Failed);
+        msg
+    }
+
+    /// The failed-send disc menu (RIF-100) is exactly two
+    /// rows, Resend then Delete: the native error disc's
+    /// in-place remedy, nothing else. Clicking Resend closes
+    /// the menu; with no live session behind the test app
+    /// the resend is refused and the message stays Failed.
+    #[test]
+    fn failed_disc_menu_offers_resend_then_delete() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation.conversation = vec![failed_own_message()];
+        app.conversation.failed_menu = Some(4246);
+
+        let _ = run_failed_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_failed_menu(&mut app, &ctx, Vec::new(), 0.05);
+        assert_eq!(rows_in_order(&painted), ["Resend", "Delete"]);
+
+        let at = label_centre(&painted, "Resend").expect("the Resend row painted");
+        click(&mut app, &ctx, run_failed_menu, at, 0.10);
+        assert_eq!(app.conversation.failed_menu, None, "the pick closed the menu");
+        assert_eq!(app.conversation.menu_choice, None, "resend parks no dialog");
+        assert!(
+            app.conversation
+                .conversation
+                .iter()
+                .any(|m| m.id == 4246 && m.delivery == Some(core::model::Delivery::Failed)),
+            "a refused resend keeps the failure and its disc"
+        );
+    }
+
+    /// The disc menu's Delete parks the for-me-only delete
+    /// form: a failed message never landed on the server, so
+    /// Delete for everyone is not offered.
+    #[test]
+    fn failed_disc_menu_delete_parks_for_me_only_forms() {
+        let ctx = egui::Context::default();
+        let mut app = menu_app(&ctx);
+        app.conversation.conversation = vec![failed_own_message()];
+        app.conversation.failed_menu = Some(4246);
+
+        let _ = run_failed_menu(&mut app, &ctx, Vec::new(), 0.0);
+        let painted = run_failed_menu(&mut app, &ctx, Vec::new(), 0.05);
+        let chat_id = app.chatlist.selected_chat;
+        let at = label_centre(&painted, "Delete").expect("the Delete row painted");
+        click(&mut app, &ctx, run_failed_menu, at, 0.10);
+        assert_eq!(app.conversation.failed_menu, None, "the menu closed");
+        assert_eq!(
+            app.conversation.menu_choice,
+            Some(crate::state::MenuChoice::DeleteForms {
+                msg_id: 4246,
+                chat_id,
+                everyone: false,
+                for_me: true
+            }),
+            "only the for-me form is offered for a message that never sent"
         );
     }
 
