@@ -12,8 +12,7 @@ pub(crate) enum PairMode {
 /// What a code prompt unlocks when the entered code
 /// verifies. The prompt is the app's modal code entry: the
 /// locked-chats folder gate, and the create-code flow that
-/// runs before a first lock when no code exists yet (the
-/// folder and the app lock share one code; see
+/// runs before a first lock when no code exists yet (see
 /// core::lockcode for what the code does and does not
 /// protect).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +37,9 @@ pub(crate) enum CodeError {
     Mismatch,
     /// The new code is shorter than the minimum length.
     TooShort,
+    /// The code could not be created (the OS randomness
+    /// source failed); no code was stored.
+    CreateFailed,
 }
 
 /// Validates a create-form pair exactly as the prompt's
@@ -45,6 +47,13 @@ pub(crate) enum CodeError {
 /// counted in characters and compared against
 /// [`core::lockcode::MIN_CODE_LEN`]; an empty code is a
 /// short code.
+/// Creates the stored lock code for a validated entry, or
+/// the inline error to show when the OS randomness source
+/// fails (no code is stored then).
+pub(crate) fn create_lock_code(code: &str) -> Result<core::lockcode::LockCode, CodeError> {
+    core::lockcode::LockCode::try_new(code).ok_or(CodeError::CreateFailed)
+}
+
 pub(crate) fn validate_new_code(code: &str, repeat: &str) -> Result<(), CodeError> {
     if code.chars().count() < core::lockcode::MIN_CODE_LEN {
         return Err(CodeError::TooShort);
@@ -87,13 +96,21 @@ pub(crate) fn qa_code_prompt(args: &Args) -> Option<CodePrompt> {
 /// The first field's QA seed: the mismatch rig state types
 /// a valid-length code so only the mismatch can fire.
 pub(crate) fn qa_code_entry(args: &Args) -> String {
-    if args.lock_create_mismatch { "2468".to_owned() } else { String::new() }
+    if args.lock_create_mismatch {
+        "2468".to_owned()
+    } else {
+        String::new()
+    }
 }
 
 /// The repeat field's QA seed: one digit off the first
 /// field's seed, so the pair mismatches.
 pub(crate) fn qa_code_repeat(args: &Args) -> String {
-    if args.lock_create_mismatch { "2469".to_owned() } else { String::new() }
+    if args.lock_create_mismatch {
+        "2469".to_owned()
+    } else {
+        String::new()
+    }
 }
 
 #[cfg(test)]
@@ -285,6 +302,7 @@ pub(crate) enum UiConfirm {
     /// group is named in the modal. Confirming sends the
     /// report; the outcome arrives as MessageReportedToAdmins
     /// or ReportToAdminsFailed.
+    #[allow(dead_code)]
     ReportToAdmins { chat_id: u64, msg_id: u64, name: String },
     /// Delete a local sticker pack (design standard
     /// section 24): the pack's folder is removed from disk,

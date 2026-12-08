@@ -21,7 +21,7 @@
 /// easing cubic-bezier(.1,.82,.25,1) runs its transform and
 /// opacity transitions at .3s, the small-surface duration token
 /// is .2s, and the exit span is the .15s duration class. Spans
-/// with no WA source yet (theme blend, viewer, badge pop) keep
+/// with no WA source yet (theme blend, badge pop) keep
 /// their earlier values and are marked as such where defined.
 /// Exits run shorter than entrances so closing feels decisive
 /// instead of lagging behind the pointer.
@@ -39,7 +39,10 @@ pub mod dur {
     /// Left-panel page drills: WA Web's panel family transitions
     /// transform at .3s on the signature easing.
     pub const PANEL: f64 = 300.0;
-    /// The media picker rising into place.
+    /// The right dock's width glide. (The media picker's
+    /// entrance no longer spends this span: its invented
+    /// 12 px rise over 180 ms had no WA source, RIF-200, so
+    /// the picker fades on the sourced FADE token instead.)
     pub const SLIDE: f64 = 180.0;
     /// Panel drills and the switch thumb slide. (The chat-switch
     /// fade that also spent this span is removed, RIF-152:
@@ -54,16 +57,6 @@ pub mod dur {
     pub const PRESS: f64 = 120.0;
     /// The scroll-to-bottom button fading in or out.
     pub const REVEAL: f64 = 180.0;
-    /// How long a scroll area's bars stay boosted after its
-    /// last scroll movement: long enough for
-    /// the eye to find the bar after a flick, short enough
-    /// that resting surfaces return to their dormant sliver.
-    pub const SCROLL_BOOST_LINGER: f64 = 1200.0;
-    /// The photo viewer's reveal: a brief loading phase, then
-    /// the photo crossfades in. At this length the loading
-    /// phase still reads, and the crossfade lands without
-    /// feeling like lag.
-    pub const VIEWER: f64 = 260.0;
 }
 
 /// Scale and distance tokens. Durations live in `dur` above;
@@ -72,9 +65,6 @@ pub mod dur {
 /// Press dip for the shared button: WA Web's WDS press scale
 /// for medium elements is 0.96 (pressTransformScaleMedium).
 pub const PRESS_SCALE: f32 = 0.96;
-/// Photo-viewer entrance scale: 0.96 to 1. (Modal panels use
-/// the rise treatment instead, MODAL_RISE_PX below.)
-pub const MODAL_SCALE: f32 = 0.96;
 /// Menu entrance: WA Web's menu keyframe (xk3v6an-B in the
 /// vendored stylesheet) fades in while rising 8 px and scaling
 /// from 0.96 to 1.
@@ -88,9 +78,6 @@ pub const POPUP_SCALE: f32 = 0.95;
 /// Modal panel entrance rise: WA Web's modal keyframes
 /// (x1k870oc-B, x1n29qb0-B) fade in while rising 20 px to rest.
 pub const MODAL_RISE_PX: f32 = 20.0;
-/// Media picker entrance rise: 12 px, its own (larger) rise,
-/// not the menu slide.
-pub const PICKER_RISE_PX: f32 = 12.0;
 
 /// Pulse rates for the continuous sine pulses: the multiplier on
 /// the egui clock (seconds) inside `sin`, so a larger value

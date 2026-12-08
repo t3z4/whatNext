@@ -18,10 +18,9 @@
 //! Meta's pages, for the WhatsApp service and the reader's
 //! WhatsApp account, not this app's support). Two owners
 //! stay apart: no sub-page mixes them. The About page
-//! still exists behind settings search (its update rows
-//! live there); the About sub-page's version, license and
-//! creator rows are the same rows, painted with the same
-//! registry ids.
+//! still exists behind the launch screen argument (its
+//! update rows live there); the About sub-page's version,
+//! license and creator rows are the same rows.
 
 use super::*;
 
@@ -181,7 +180,6 @@ impl App {
         settings_card(ui, t, |ui| {
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "help.about",
                 t,
                 &crate::i18n::t("help_page.about_row"),
@@ -190,25 +188,11 @@ impl App {
                 open = Some("about");
             }
             divider(ui, t);
-            if nav_row(
-                ui,
-                &mut self.settings.settings_highlight,
-                "help.github",
-                t,
-                &crate::i18n::t("help_page.group_project"),
-                "",
-            ) {
+            if nav_row(ui, "help.github", t, &crate::i18n::t("help_page.group_project"), "") {
                 open = Some("github");
             }
             divider(ui, t);
-            if nav_row(
-                ui,
-                &mut self.settings.settings_highlight,
-                "help.whatsapp",
-                t,
-                &crate::i18n::t("help_page.group_whatsapp"),
-                "",
-            ) {
+            if nav_row(ui, "help.whatsapp", t, &crate::i18n::t("help_page.group_whatsapp"), "") {
                 open = Some("whatsapp");
             }
         });
@@ -227,44 +211,20 @@ impl App {
     }
 
     /// The About sub-page: the app facts, the same rows
-    /// (and registry ids) the About page paints.
+    /// the About page paints.
     fn help_about_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         settings_card(ui, t, |ui| {
-            row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "about.version",
-                t,
-                &crate::i18n::t("about_page.version"),
-                "",
-                |ui| {
-                    ui.label(RichText::new(version_label()).color(rgb(t.text_secondary)));
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("about_page.version"), "", |ui| {
+                ui.label(RichText::new(version_label()).color(rgb(t.text_secondary)));
+            });
             divider(ui, t);
-            row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "about.license",
-                t,
-                &crate::i18n::t("about_page.license"),
-                "",
-                |ui| {
-                    ui.label(RichText::new("MIT").color(rgb(t.text_secondary)));
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("about_page.license"), "", |ui| {
+                ui.label(RichText::new("MIT").color(rgb(t.text_secondary)));
+            });
             divider(ui, t);
-            row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "about.created_by",
-                t,
-                &crate::i18n::t("about_page.created_by"),
-                "",
-                |ui| {
-                    ui.label(RichText::new("t3z4").color(rgb(t.text_secondary)));
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("about_page.created_by"), "", |ui| {
+                ui.label(RichText::new("t3z4").color(rgb(t.text_secondary)));
+            });
             divider(ui, t);
             row_with(
                 ui,
@@ -296,22 +256,12 @@ impl App {
             divider(ui, t);
             self.releases_row(ui, t);
             divider(ui, t);
-            row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "help.contact_us",
-                t,
-                &crate::i18n::t("help_page.contact_us"),
-                "",
-                |ui| {
-                    let label = crate::i18n::t("about_page.report_bug");
-                    if crate::widgets::button(ui, t, &label, crate::widgets::Btn::Secondary)
-                        .clicked()
-                    {
-                        report_bug = true;
-                    }
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("help_page.contact_us"), "", |ui| {
+                let label = crate::i18n::t("about_page.report_bug");
+                if crate::widgets::button(ui, t, &label, crate::widgets::Btn::Secondary).clicked() {
+                    report_bug = true;
+                }
+            });
         });
         if report_bug {
             let url = core::crash::bug_issue_url();
@@ -331,29 +281,13 @@ impl App {
         );
         ui.add_space(SP_2);
         settings_card(ui, t, |ui| {
-            row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "help.help_center",
-                t,
-                &crate::i18n::t("help_page.help_center"),
-                "",
-                |ui| {
-                    ui.hyperlink_to("faq.whatsapp.com", HELP_CENTER_URL);
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("help_page.help_center"), "", |ui| {
+                ui.hyperlink_to("faq.whatsapp.com", HELP_CENTER_URL);
+            });
             divider(ui, t);
-            row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "help.privacy_policy",
-                t,
-                &crate::i18n::t("help_page.privacy_policy"),
-                "",
-                |ui| {
-                    ui.hyperlink_to("whatsapp.com/legal/privacy-policy", PRIVACY_POLICY_URL);
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("help_page.privacy_policy"), "", |ui| {
+                ui.hyperlink_to("whatsapp.com/legal/privacy-policy", PRIVACY_POLICY_URL);
+            });
         });
     }
 
@@ -377,25 +311,9 @@ impl App {
             ui.hyperlink_to(link_text.clone(), &repo_url);
         };
         if super::single_control_row_stacks(ui.available_width(), title_w, control_w) {
-            super::row_hl_stacked(
-                ui,
-                &mut self.settings.settings_highlight,
-                "help.github",
-                t,
-                "GitHub",
-                "",
-                control,
-            );
+            super::row_stacked(ui, t, "GitHub", "", control);
         } else {
-            row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "help.github",
-                t,
-                "GitHub",
-                "",
-                control,
-            );
+            row_with(ui, t, "GitHub", "", control);
         }
     }
 
@@ -412,25 +330,9 @@ impl App {
             ui.hyperlink_to(link_text.clone(), &releases_url);
         };
         if super::single_control_row_stacks(ui.available_width(), title_w, link_w) {
-            super::row_hl_stacked(
-                ui,
-                &mut self.settings.settings_highlight,
-                "help.releases",
-                t,
-                &title,
-                "",
-                control,
-            );
+            super::row_stacked(ui, t, &title, "", control);
         } else {
-            row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "help.releases",
-                t,
-                &title,
-                "",
-                control,
-            );
+            row_with(ui, t, &title, "", control);
         }
     }
 }
@@ -456,7 +358,7 @@ mod tests {
     /// state): no live session, the state owned by the test.
     fn demo_app(ctx: &egui::Context) -> App {
         crate::theme::install_fonts(ctx);
-        let mut app = App::new(Args::parse(), ctx);
+        let mut app = App::new(Args::from_env(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app
@@ -469,17 +371,17 @@ mod tests {
         // The WhatsApp pair paints inside the WhatsApp help
         // sub-page, so the jump has to open it, or the
         // highlight fires on a surface not on screen.
-        app.open_setting("Help", "help.help_center", 1.0);
+        app.open_setting("Help", "help.help_center");
         assert_eq!(app.settings.settings_tab, "Help");
         assert_eq!(app.panels.help_subpage, Some("whatsapp"));
-        app.open_setting("Help", "help.privacy_policy", 2.0);
+        app.open_setting("Help", "help.privacy_policy");
         assert_eq!(app.panels.help_subpage, Some("whatsapp"));
         // Contact us paints inside the project sub-page.
-        app.open_setting("Help", "help.contact_us", 3.0);
+        app.open_setting("Help", "help.contact_us");
         assert_eq!(app.panels.help_subpage, Some("github"));
         // A jump anywhere else clears a stale Help sub-page,
         // so its rows are never hidden behind one.
-        app.open_setting("Chats", "chats.theme", 4.0);
+        app.open_setting("Chats", "chats.theme");
         assert_eq!(app.panels.help_subpage, None);
     }
 

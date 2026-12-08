@@ -5,7 +5,7 @@
 //! docs/STATE-FIELDS.md for the partition map.
 
 use super::CHAT_MIN_WIDTH;
-use super::{BusinessState, GlobalSearch, GroupsState, NewChatState};
+use super::{BusinessState, GroupsState, NewChatState};
 
 /// What a dispatched community creation still owes the new
 /// community once its CommunityCreated event lands: the
@@ -83,9 +83,6 @@ impl ChannelFindFilter {
 /// Panel state, partitioned out of the root `App` struct at
 /// modularization step 3b.
 pub(crate) struct PanelState {
-    /// The Starred panel's own search text (the chat list's
-    /// `search` keeps belonging to the chat list alone).
-    pub(crate) starred_search: String,
     /// Updates state: my posted status for the session and the status composer modal's form state.
     pub(crate) updates: UpdatesState,
     /// QA hook (--community-scroll <px>): the community home's
@@ -104,8 +101,8 @@ pub(crate) struct PanelState {
     /// Whether the settings panel shows the blocked-contacts
     /// page instead of the selected tab's page.
     pub(crate) settings_blocked_open: bool,
-    /// The Privacy page's open sub-page (a radio picker or
-    /// the app-lock surface), named by its page key; the
+    /// The Privacy page's open sub-page (a radio picker),
+    /// named by its page key; the
     /// Privacy page renders it instead of its row list.
     pub(crate) privacy_subpage: Option<&'static str>,
     /// The Help page's open sub-page ("about", "github" or
@@ -154,6 +151,10 @@ pub(crate) struct PanelState {
     /// of the info body (opened from the info body's Chat lock
     /// row).
     pub(crate) profile_chat_lock: bool,
+    /// The profile dock is showing the notifications page
+    /// instead of the info body (opened from the group info
+    /// body's Notification settings row).
+    pub(crate) profile_notifications: bool,
     /// "My profile" editor state: the signed-in user's own name,
     /// about line and photo, seeded from settings.json at startup
     /// (extras.rs) and written back on the panel's save intent.
@@ -175,9 +176,6 @@ pub(crate) struct PanelState {
     /// community row): its back affordance returns to the
     /// overview instead of just closing the home.
     pub(crate) community_home_from_overview: bool,
-    /// The chat list's global message search (section 25):
-    /// cached results for the list search's current query.
-    pub(crate) global_search: GlobalSearch,
     /// The profile dock's gallery section, when the dock is
     /// showing the gallery instead of the profile (section 25).
     pub(crate) gallery_section: Option<GallerySection>,
@@ -282,16 +280,6 @@ pub(crate) struct PanelState {
     /// backend (true) rather than local validation (false);
     /// only backend failures offer the error report actions.
     pub(crate) channel_create_error_reportable: bool,
-    /// The channel poll composer's target chat id, while the
-    /// composer is open (admins post polls from the channel
-    /// conversation's attach menu).
-    pub(crate) channel_poll_for: Option<u64>,
-    /// The channel poll composer's question field.
-    pub(crate) channel_poll_question: String,
-    /// The channel poll composer's option fields.
-    pub(crate) channel_poll_options: Vec<String>,
-    /// The channel poll composer's multiple-answers toggle.
-    pub(crate) channel_poll_multiple: bool,
     /// The "New community" form is open (the Communities overview
     /// panel's lead row opens it).
     pub(crate) community_create_open: bool,
@@ -436,6 +424,12 @@ pub(crate) struct UpdatesState {
     /// carry: the exceptions for `except`, the share list for
     /// `share_with`, the included people for `close_friends`.
     pub(crate) status_privacy_list: Vec<String>,
+    /// Cross-post my status to Facebook / Instagram: the
+    /// synced record's share flags, adopted with the audience
+    /// and edited on the Status privacy page. Both default
+    /// off, the record's unset state.
+    pub(crate) status_share_fb: bool,
+    pub(crate) status_share_ig: bool,
     /// The Status privacy page is open inside the Status
     /// panel (from the header kebab's Status privacy item):
     /// it replaces the feed until backed out of, the panel's

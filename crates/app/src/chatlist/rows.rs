@@ -9,13 +9,9 @@ use eframe::egui::{self, FontId, Pos2, Sense};
 /// Whether the window is currently visible for rendering:
 /// not minimized and not fully occluded, per the viewport
 /// signals egui reports. An unknown answer (platforms that do
-/// not report occlusion) counts as visible: the sync row's
-/// periodic repaint wakes exist to keep timed state honest,
-/// and only a positive not-visible report may stop them. When
-/// the window comes back, the next frame (raised by the OS
-/// focus/expose path or any backend event) resumes the ticks
-/// where they left off; nothing about the row's state depends
-/// on the ticks having run while hidden.
+/// not report occlusion) counts as visible: periodic repaint
+/// wakes exist to keep timed state honest, and only a positive
+/// not-visible report may stop them.
 pub(crate) fn window_visible(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.viewport().visible()) != Some(false)
 }
@@ -428,7 +424,7 @@ pub(crate) fn chat_row(
     let row =
         crate::widgets::list_row(ui, t, ("chat_row", chat.id), row_h, selected, Sense::click());
     let rect = row.rect;
-    let response = &row.response;
+    let _response = &row.response;
     let painter = ui.painter();
     let center = row.avatar_center();
     // The avatar is static on hover, like native (RIF-180 /
@@ -475,21 +471,9 @@ pub(crate) fn chat_row(
             row.surface,
         );
     } else if own_account {
-        crate::widgets::paint_chat_avatar_photo_own(
-            painter,
-            center,
-            AVATAR_R,
-            chat,
-            photo,
-        );
+        crate::widgets::paint_chat_avatar_photo_own(painter, center, AVATAR_R, chat, photo);
     } else {
-        crate::widgets::paint_chat_avatar_photo(
-            painter,
-            center,
-            AVATAR_R,
-            chat,
-            photo,
-        );
+        crate::widgets::paint_chat_avatar_photo(painter, center, AVATAR_R, chat, photo);
     }
     // Title line: the timestamp is measured first and the title
     // is handed exactly the width that remains (minus the badges

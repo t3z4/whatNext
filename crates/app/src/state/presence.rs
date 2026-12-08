@@ -1,7 +1,5 @@
 //! Debug, animation and presence fetch state.
 
-use super::*;
-
 /// Debug mode state (see debug_ui.rs): the trace ring, its clock and the inspector toggles.
 pub(crate) struct DebugState {
     /// Debug mode (--debug): banner, inspector, tracing.
@@ -16,6 +14,25 @@ pub(crate) struct DebugState {
     pub(crate) include_bodies: bool,
     /// Inspector toggle: reveal message bodies locally.
     pub(crate) reveal_bodies: bool,
+    /// Dev-agent protocol channel on (--dev-protocol).
+    pub(crate) dev_protocol: bool,
+    /// Pending --state-dump path, consumed on the first frame.
+    pub(crate) pending_state_dump: Option<std::path::PathBuf>,
+    /// Pending one-click bundle export (--diagnostic-bundle
+    /// or the protocol's export_bundle action).
+    pub(crate) pending_bundle: bool,
+    /// Last dev-protocol request id handled (dedupe).
+    pub(crate) last_dev_request: Option<String>,
+    /// Live performance overlay visible (F9 in debug mode).
+    pub(crate) overlay: bool,
+    /// Recent frame durations in ms, oldest first, capped.
+    pub(crate) frame_ms: std::collections::VecDeque<f32>,
+    /// Backend event arrival instants inside the rate window.
+    pub(crate) event_stamps: std::collections::VecDeque<std::time::Instant>,
+    /// Log viewer minimum severity rank (None = all levels).
+    pub(crate) log_max_rank: Option<u8>,
+    /// Log viewer substring filter over target + message.
+    pub(crate) log_filter: String,
 }
 
 /// Runtime animation state: in-flight runs and their edge-detection flags.
@@ -27,13 +44,10 @@ pub(crate) struct AnimState {
     /// The picker tab shown last frame (tab-edge detect).
     pub(crate) picker_tab_was: String,
     /// The picker is playing its exit run: still drawn, fading
-    /// and sinking, until the run completes.
+    /// out, until the run completes.
     pub(crate) picker_closing: bool,
     /// How many animations were started this session (debug).
     pub(crate) started: u32,
-    /// The photo viewer's reveal run: spinner while loading, then
-    /// the photo crossfades in. Restarted on every open.
-    pub(crate) viewer_reveal: Option<crate::motion::Anim>,
     /// Running settings-page switch fade (a tab change or the
     /// blocked page opening or closing), on the motion system's
     /// SWITCH duration.

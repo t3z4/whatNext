@@ -7,13 +7,14 @@ use super::*;
 /// The picker's username lookup block: a search typed as
 /// a username offers the lookup in place, and the
 /// checking, not-found, failed, and key-required states
-/// paint under the search pill.
+/// paint under the search pill. The key-required state is
+/// a plain inline line: the native flow resolves username
+/// lookups inline and carries no key form or retry block.
 pub(super) fn username_lookup_block(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     new_chat: &mut crate::state::NewChatState,
     lookup_username: &mut bool,
-    retry_username_key: &mut bool,
 ) {
     // A search typed as a username offers the username
     // lookup in place: the row names the handle as typed
@@ -55,33 +56,12 @@ pub(super) fn username_lookup_block(
         ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
     }
     if let Some(username) = &new_chat.username_key_required {
-        let username = username.clone();
         ui.add_space(SP_1);
         ui.label(
-            RichText::new(crate::i18n::tf("chats.username_key_required", "username", &username))
+            RichText::new(crate::i18n::tf("chats.username_key_required", "username", username))
                 .size(12.0)
                 .color(rgb(t.text_secondary)),
         );
-        ui.add_space(SP_1);
-        ui.horizontal(|ui| {
-            crate::widgets::text_field(
-                ui,
-                t,
-                &mut new_chat.username_key,
-                &crate::i18n::t("chats.username_key_hint"),
-                ui.available_width() - 90.0,
-            );
-            if crate::widgets::button(
-                ui,
-                t,
-                &crate::i18n::t("chats.username_key_try"),
-                crate::widgets::Btn::Secondary,
-            )
-            .clicked()
-            {
-                *retry_username_key = true;
-            }
-        });
     }
 }
 
@@ -92,7 +72,6 @@ pub(super) fn username_lookup_block(
 pub(super) fn apply_new_chat_outcomes(
     app: &mut App,
     lookup_username: bool,
-    retry_username_key: bool,
     save: bool,
     dial_start: bool,
     back: bool,
@@ -100,12 +79,7 @@ pub(super) fn apply_new_chat_outcomes(
 ) {
     if lookup_username {
         let username = app.panels.new_chat.search.clone();
-        app.start_username_lookup(username, false);
-    }
-    if retry_username_key {
-        if let Some(username) = app.panels.new_chat.username_key_required.clone() {
-            app.start_username_lookup(username, true);
-        }
+        app.start_username_lookup(username);
     }
     if save {
         app.do_new_contact_save();

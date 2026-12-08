@@ -21,6 +21,7 @@ use super::*;
 /// know is not marked at all: there is no patch to send,
 /// and a local-only mark would silently diverge from
 /// the account's other devices.
+#[allow(dead_code)]
 pub(crate) fn mark_chat_read(app: &mut crate::state::App, chat_id: u64) {
     // Dispatch first, the mark_chat_unread order: the
     // badge change below persists through the archive,
@@ -62,7 +63,7 @@ mod readmark_tests {
     ) {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         // App::new starts a real live session against this
         // machine's data dir (Args defaults to live), and that
         // start kicks off the deferred archive load on a worker
@@ -94,7 +95,6 @@ mod readmark_tests {
             retired_contact_forms: std::collections::HashMap::new(),
             saved_contacts_report_step: 0,
             orphaned_contact_forms: std::collections::HashSet::new(),
-            sync_finishing: false,
             chat_positions: std::collections::HashMap::new(),
             roster_generation: 0,
             archive_starred_generation: 0,
@@ -111,10 +111,9 @@ mod readmark_tests {
             meta_ai_jid: None,
             connected_at: None,
             syncing: false,
+            sync_paused: false,
             sync_last_activity: None,
             synced_once: false,
-            sync_percent: None,
-            sync_completed_at: None,
             seeded_unread: std::collections::HashSet::new(),
             msg_index: HashMap::new(),
             msg_index_complete: std::collections::HashSet::new(),
@@ -125,7 +124,6 @@ mod readmark_tests {
             times: HashMap::new(),
             fake: true,
             logout_requested: false,
-            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: std::collections::HashSet::new(),
             poll_ballots: HashMap::new(),

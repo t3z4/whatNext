@@ -1,7 +1,7 @@
 # Stress scenario catalog
 
 Six rig-runnable stress scenarios for the whatNext performance
-tooling. Each scenario names its
+tooling (RIF-82, WAVE-0.7.0 Pillar 4). Each scenario names its
 scale tier, what it measures, and the pass threshold it is judged
 against. Every number reported from a scenario run is a measured
 number from the run itself: frame time p95, memory ceiling,
@@ -11,7 +11,7 @@ invented values.
 ## How to run
 
 Store-level scenarios (S1 store part, S3, S4) run in one command
-in one command:
+on a worker box:
 
 ```bash
 tools/perf/run_stress.sh --tier 10k --seed 7 --workdir /tmp/stress-10k
@@ -26,12 +26,14 @@ under Xvfb) against a dataset-loaded app; that wiring is a later
 hardening lane's job, and the catalog says so per scenario
 instead of pretending it exists.
 
-Machine class and dataset seed are part of every result: a
-number without them is not comparable to another run. Same
-machine class, same seed, same scenario, before and after: that
-is the only comparison that counts.
+Box class and dataset seed are part of every result: a number
+without them is not comparable to another run. The box class for
+all proof runs so far is the Upstash large box (8 vCPU, 16 GiB,
+aarch64). Same box class, same seed, same scenario, before and
+after: that is the only comparison the expectation format
+accepts.
 
-## Thresholds (headline targets)
+## Thresholds (WAVE-0.7.0 Pillar 4, headline targets)
 
 - Frame time p95 within the 16.7 ms frame budget (60 fps) for
   chat-list scroll and in-chat scroll at the top tier (1M
@@ -43,9 +45,35 @@ is the only comparison that counts.
 - Memory ceiling stated and held at the top tier; the number is
   set by the baseline run and then treated as a regression fence.
 
-These are proposals until the first baseline measurement lands:
-the baseline may revise them, with the measured evidence
-recorded. Once set, they are the fence.
+The first baseline measurement landed on 8 Dec 2026 (RIF-260,
+seed 7, Upstash large aarch64, store-level scenarios S1 reopen,
+S3, S4 plus the S5 drain): `tools/perf/baseline-0.6.0.json`.
+Measured verdicts against the proposals above: store reopen
+3.9 ms at 1m, heaviest-chat paging 0.2 ms median at every tier,
+drain ingest roughly 28k to 49k rows/s. Search misses the
+300 ms proposal by a wide margin: 383.1 ms common at 100k,
+8782.4 ms common and 5425.7 ms rare at 1m, because search is a
+full scan whose cost tracks archive size, not hit count. The
+300 ms line stays the target; the baseline numbers are the
+fence a search fix must beat, and frame-level scenarios (S2,
+S5 frame part, S6) remain not measured until the rig can drive
+a dataset-loaded archive.
+
+The search fix landed on 8 Dec 2026: schema v19 adds an
+external-content FTS5 trigram index over `search_text`, kept
+in step by triggers, and needles of three or more characters
+match through it as a quoted phrase with `instr` verifying
+each candidate (shorter needles keep the scan). Same box
+class, same seed 7, same 1m scenario, before and after on one
+Upstash large aarch64 box: common term 3668.4 ms before,
+60.5 ms after (12,937 hits returned both times, the loader
+returns every hit, so this is stricter than first result);
+rare term 3637.7 ms before, 0.3 ms after (3 hits). The
+300 ms search target is met at the 1m tier. The index is not
+free: bulk ingest of the 1m dataset went from 38.4 s to
+108.4 s on that box and the store file from 1,781,129,216 to
+1,994,424,320 bytes (+12%). Frame-level scenarios (S2, S5
+frame part, S6) remain not measured.
 
 ## S1: cold start with a giant archive
 
@@ -145,7 +173,7 @@ recorded. Once set, they are the fence.
   `media_gallery.thumbnails_decoded`.
 - Note: this scenario is written against per-chat galleries,
   not the global Media Hub. The global hub is being removed
-  (composite surface, against the primitives-only
+  under RIF-86 (composite surface, against the primitives-only
   rule), so no scenario in this catalog may depend on it.
 
 ## Output shape
@@ -159,7 +187,7 @@ the drain bench) and the driver merges them into
 {
   "tier": "10k",
   "seed": 7,
-  "box_class": "large-aarch64",
+  "box_class": "upstash-large-aarch64",
   "manifest": { "messages": 10000, "chats": 500 },
   "measurements": { "search": { "common_ms": 12.3 } }
 }

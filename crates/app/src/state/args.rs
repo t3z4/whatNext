@@ -118,6 +118,22 @@ pub(crate) struct Args {
     /// treatment for this run only; nothing persists.
     pub(crate) treatment_override: TreatmentOverride,
     pub(crate) debug: bool,
+    /// Dev-agent protocol (--dev-protocol): poll the local
+    /// file channel in the data dir for JSON requests
+    /// (state, navigate, select_chat, surfaces,
+    /// export_bundle, screenshot). Opt-in only; see
+    /// FOR_YOUR_AGENT.md.
+    pub(crate) dev_protocol: bool,
+    /// QA/dev hook (--state-dump <path>): write the JSON
+    /// state dump to this path on the first frame.
+    pub(crate) state_dump: Option<String>,
+    /// One-click diagnostic bundle (--diagnostic-bundle):
+    /// export the bundle (logs + state summary + build info,
+    /// bodies excluded) on the first frame, no dialog.
+    pub(crate) diagnostic_bundle: bool,
+    /// QA hook (--debug-overlay): debug mode with the live
+    /// performance overlay already open (screenshots).
+    pub(crate) debug_overlay: bool,
     pub(crate) select_chat: Option<u64>,
     pub(crate) scroll_to: Option<usize>,
     pub(crate) picker: Option<String>,
@@ -134,6 +150,9 @@ pub(crate) struct Args {
     /// QA hook (--chat-lock): open the profile dock on its
     /// chat lock page (screenshots).
     pub(crate) chat_lock: bool,
+    /// QA hook (--notifications): open the profile dock on
+    /// its notifications page (screenshots).
+    pub(crate) notifications: bool,
     pub(crate) header_menu: bool,
     /// QA hook (--row-menu): open the first chat's row
     /// context menu over the chat list (screenshots).
@@ -295,6 +314,10 @@ pub(crate) struct Args {
     /// QA hook (--error-notice): seed a standing Error notice
     /// (screenshots of the error banner and its actions).
     pub(crate) error_notice: bool,
+    /// QA hook (--frame-fallback): seed the renderer panic
+    /// counter at its limit so the fallback surface draws
+    /// (screenshots of the contained-frame surface).
+    pub(crate) frame_fallback: bool,
     /// QA hook (--info-notice): seed a fresh Info toast
     /// (screenshots of the unified toast in the banner column).
     pub(crate) info_notice: bool,
@@ -336,13 +359,16 @@ impl Args {
     /// `live = false` directly.
     #[cfg(test)]
     pub(crate) fn for_test() -> Self {
-        let mut args = Self::parse();
+        let mut args = Self::from_env();
         args.live = false;
         args
     }
 
-    pub(crate) fn parse() -> Self {
-        let argv: Vec<String> = std::env::args().collect();
+    pub(crate) fn from_env() -> Self {
+        Self::parse(std::env::args().collect())
+    }
+
+    pub(crate) fn parse(argv: Vec<String>) -> Self {
         let mut args = Self {
             theme: ThemeId::Dark,
             screen: Screen::Chats,
@@ -375,6 +401,10 @@ impl Args {
             fake_backend: false,
             fake_linked: false,
             debug: false,
+            dev_protocol: false,
+            state_dump: None,
+            diagnostic_bundle: false,
+            debug_overlay: false,
             select_chat: None,
             scroll_to: None,
             picker: None,
@@ -383,6 +413,7 @@ impl Args {
             verify: false,
             dock_starred: false,
             chat_lock: false,
+            notifications: false,
             header_menu: false,
             row_menu: false,
             list_menu: false,
@@ -429,6 +460,7 @@ impl Args {
             new_group: false,
             new_group_info: false,
             error_notice: false,
+            frame_fallback: false,
             info_notice: false,
             delete_forms: false,
             confirm: None,
@@ -573,7 +605,6 @@ impl Args {
                             "calls" => Some("calls"),
                             "status" => Some("status"),
                             "timer" => Some("timer"),
-                            "app_lock" => Some("app_lock"),
                             _ => None,
                         };
                     }
@@ -629,6 +660,9 @@ impl Args {
                 }
                 "--error-notice" => {
                     args.error_notice = true;
+                }
+                "--frame-fallback" => {
+                    args.frame_fallback = true;
                 }
                 "--info-notice" => {
                     args.info_notice = true;
@@ -794,6 +828,10 @@ impl Args {
                     args.chat_lock = true;
                     args.profile = true;
                 }
+                "--notifications" => {
+                    args.notifications = true;
+                    args.profile = true;
+                }
                 "--catalog" => {
                     args.catalog = true;
                     args.profile = true;
@@ -845,8 +883,38 @@ impl Args {
                 }
                 "--debug" => {
                     // Opt-in debug mode: banner + inspector +
+                    // structured tracing (FOR_YOUR_AGENT.md).
+                    args.debug = true;
+                }
+                "--dev-protocol" => {
+                    // Opt-in local dev-agent channel; implies
+                    // debug so the trace ring feeds state dumps.
+                    args.dev_protocol = true;
+                    args.debug = true;
+                }
+                "--state-dump" => {
+                    if let Some(v) = argv.get(i + 1) {
+                        args.state_dump = Some(v.clone());
+                        i += 1;
+                    }
+                }
+                "--diagnostic-bundle" => {
+                    args.diagnostic_bundle = true;
+                }
+                "--surface" => {
+                    // One flag per surface (RIF-271): the
+                    // catalog in QA_SURFACES maps each name to
+                    // the screen or QA hook that opens it.
+                    if let Some(v) = argv.get(i + 1) {
+                        args.apply_surface(v);
+                        i += 1;
+                    }
                     // structured tracing.
                     args.debug = true;
+                }
+                "--debug-overlay" => {
+                    args.debug = true;
+                    args.debug_overlay = true;
                 }
                 "--saturation" => {
                     if let Some(v) = argv.get(i + 1) {

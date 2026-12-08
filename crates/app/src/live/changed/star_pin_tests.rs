@@ -17,7 +17,7 @@ pub(super) fn live_app() -> (
 ) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     // App::new starts a real live session against this
     // machine's data dir (Args defaults to live), and that
     // start kicks off the deferred archive load on a worker
@@ -49,7 +49,6 @@ pub(super) fn live_app() -> (
         retired_contact_forms: std::collections::HashMap::new(),
         saved_contacts_report_step: 0,
         orphaned_contact_forms: std::collections::HashSet::new(),
-        sync_finishing: false,
         chat_positions: std::collections::HashMap::new(),
         roster_generation: 0,
         archive_starred_generation: 0,
@@ -66,10 +65,9 @@ pub(super) fn live_app() -> (
         meta_ai_jid: None,
         connected_at: None,
         syncing: false,
+        sync_paused: false,
         sync_last_activity: None,
         synced_once: false,
-        sync_percent: None,
-        sync_completed_at: None,
         seeded_unread: std::collections::HashSet::new(),
         msg_index: HashMap::new(),
         msg_index_complete: std::collections::HashSet::new(),
@@ -80,7 +78,6 @@ pub(super) fn live_app() -> (
         times: HashMap::new(),
         fake: true,
         logout_requested: false,
-        app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         poll_ballots: HashMap::new(),
@@ -679,7 +676,6 @@ pub(super) fn clear_chat_keeps_starred_when_asked() {
         chat_jid: GROUP_JID.to_owned(),
         delete_starred: false,
         last_message_timestamp: None,
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -728,11 +724,7 @@ pub(super) fn delete_chat_removes_and_sends() {
         app.chatlist.chats.iter().any(|c| c.id == chat_id),
         "the chat stays until the server confirms"
     );
-    tx.send(BackendEvent::ChatDeleted {
-        chat_jid: GROUP_JID.to_owned(),
-        from_snapshot_replay: false,
-    })
-    .unwrap();
+    tx.send(BackendEvent::ChatDeleted { chat_jid: GROUP_JID.to_owned() }).unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
     assert!(app.conversation.pending_chat_deletes.is_empty(), "the wait is settled");
@@ -796,7 +788,6 @@ pub(super) fn confirming_the_parked_clear_chat_sends_the_command() {
         chat_jid: GROUP_JID.to_owned(),
         delete_starred: false,
         last_message_timestamp: None,
-        from_snapshot_replay: false,
     })
     .unwrap();
     drain_all(&mut app, &ctx);
@@ -830,11 +821,7 @@ pub(super) fn confirming_the_parked_delete_chat_sends_the_command() {
         app.chatlist.chats.iter().any(|c| c.id == chat_id),
         "the chat stays until the server confirms"
     );
-    tx.send(BackendEvent::ChatDeleted {
-        chat_jid: GROUP_JID.to_owned(),
-        from_snapshot_replay: false,
-    })
-    .unwrap();
+    tx.send(BackendEvent::ChatDeleted { chat_jid: GROUP_JID.to_owned() }).unwrap();
     drain_all(&mut app, &ctx);
     assert!(app.chatlist.chats.iter().all(|c| c.id != chat_id), "the chat leaves the list");
 }
@@ -1131,8 +1118,8 @@ pub(super) fn failed_poll_vote_restores_my_selection() {
         question: "Lunch?".to_owned(),
         options: vec![("Deli".to_owned(), 1), ("Sushi".to_owned(), 0)],
         multiple: false,
-        my_votes: vec![0],
         correct: None,
+        my_votes: vec![0],
     };
     let mid = open_message(&mut app, &tx, &ctx, poll);
     let my_votes =
@@ -1221,8 +1208,8 @@ pub(super) fn a_poll_vote_on_a_dead_channel_applies_nothing() {
         question: "Lunch?".to_owned(),
         options: vec![("Deli".to_owned(), 1), ("Sushi".to_owned(), 0)],
         multiple: false,
-        my_votes: vec![0],
         correct: None,
+        my_votes: vec![0],
     };
     let mid = open_message(&mut app, &tx, &ctx, poll);
     drop(cmd_rx);

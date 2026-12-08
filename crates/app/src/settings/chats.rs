@@ -2,12 +2,7 @@
 //! panel. Display holds the theme row (a chevron whose
 //! value label names the current choice; the click opens
 //! the native theme chooser dialog, the popup the native
-//! client shows for this choice, not a page), the default
-//! chat theme row (a bare chevron onto that same chooser:
-//! this app has no per-chat theme picker, and the app
-//! theme is the only theme a chat can wear, so the row
-//! points at the real theme row's destination instead of
-//! substituting the doodle switch for it), and the chat
+//! client shows for this choice, not a page) and the chat
 //! doodle switch (the conversation background the app
 //! actually has, kept with the theme row family it
 //! belongs to). Chat settings holds the toggles: spell
@@ -29,19 +24,25 @@
 //! its back header, the explainer and the rows only.
 //! The explainer names the switch's real home: Settings
 //! > Chats on the phone. On this client the setting has
-//! no switch; the persisted key and the behavior it
-//! drives are unchanged.
+//! > no switch; the persisted key and the behavior it
+//! > drives are unchanged.
 //!
-//! UNVERIFIED / deferred: the native panel also carries
-//! three media rows, "Media upload quality",
-//! "Auto-download quality" and "Auto-download media".
-//! All three are omitted here on purpose, not forgotten:
-//! no backing behavior exists for any of them in this
-//! app (no upload-quality setting and no auto-download
-//! setting anywhere in the tree), and the standing rule
-//! is that a row with no behavior behind it does not
-//! ship. They stay omitted until a real behavior lands;
-//! the same record lives in docs/FEATURE-MATRIX.md.
+//! Deferred, with the backing each row needs named
+//! (RIF-198): the native panel also carries three media
+//! rows, "Media upload quality", "Auto-download quality"
+//! and "Auto-download media", and a "Default chat theme"
+//! row. All four are omitted here on purpose, not
+//! forgotten, and none is substituted by a row that
+//! opens something else: upload quality needs a
+//! send-path recompression setting (photos upload at
+//! their original bytes today), the auto-download rows
+//! need a download-policy gate in the media fetch path
+//! (media fetches on view today), and a default chat
+//! theme needs a per-chat theme picker (only the app
+//! theme exists). The standing rule is that a row with
+//! no behavior behind it does not ship; each row lands
+//! with its backing, and the same record lives in
+//! docs/FEATURE-MATRIX.md.
 
 use super::*;
 
@@ -92,19 +93,13 @@ impl App {
     /// The Chat settings card: spell check (with the personal
     /// dictionary under it while it is on), replace text with
     /// emoji, enter to send, and autoplay animated images.
-    pub(crate) fn chats_chat_settings_card(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: core::theme::Tokens,
-    ) {
+    pub(crate) fn chats_chat_settings_card(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         settings_card(ui, t, |ui| {
             self.spell_section(ui, t);
             divider(ui, t);
             let mut v = self.settings.replace_emoticons;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "chats.replace_emoticons",
                 t,
                 &crate::i18n::t("chats_page.replace_emoticons"),
                 &crate::i18n::t("chats_page.replace_emoticons_caption"),
@@ -116,10 +111,8 @@ impl App {
             }
             divider(ui, t);
             let mut v = self.settings.enter_sends;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "chats.enter_sends",
                 t,
                 &crate::i18n::t("chats_page.enter_sends"),
                 &crate::i18n::t("chats_page.enter_sends_caption"),
@@ -131,10 +124,8 @@ impl App {
             }
             divider(ui, t);
             let mut v = self.settings.animated_autoplay;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "chats.animated_autoplay",
                 t,
                 &crate::i18n::t("chats_page.animated_autoplay"),
                 &crate::i18n::t("chats_page.animated_autoplay_caption"),
@@ -159,34 +150,9 @@ impl App {
                 ThemeId::Auto => crate::i18n::t("chats_page.theme_system_default"),
                 choice => choice.label().to_owned(),
             };
-            if nav_row(
-                ui,
-                &mut self.settings.settings_highlight,
-                "chats.theme",
-                t,
-                &crate::i18n::t("chats.theme"),
-                &theme_value,
-            ) {
+            if nav_row(ui, "chats.theme", t, &crate::i18n::t("chats.theme"), &theme_value) {
                 // The native client answers this row with
                 // its theme chooser dialog, not a page jump.
-                open_theme = true;
-            }
-            divider(ui, t);
-            if nav_row(
-                ui,
-                &mut self.settings.settings_highlight,
-                "chats.chat_background",
-                t,
-                &crate::i18n::t("chats_page.chat_background"),
-                // The native row is a bare title plus
-                // chevron, with no second line. It points
-                // at the real theme row's destination (the
-                // theme chooser above): the app theme is
-                // the only theme a chat can wear in this
-                // app, so the chooser is the honest
-                // destination, not the doodle switch.
-                "",
-            ) {
                 open_theme = true;
             }
             divider(ui, t);
@@ -196,10 +162,8 @@ impl App {
             // Display group is its native home now that the
             // Appearance page is gone.
             let mut doodle = self.settings.chat_doodle;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "chats.doodle",
                 t,
                 &crate::i18n::t("appearance.doodle"),
                 &crate::i18n::t("appearance.doodle_caption"),
@@ -227,10 +191,8 @@ impl App {
     /// it belongs to is on.
     fn spell_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let mut v = self.settings.spell_check;
-        switch_row_hl(
+        switch_row_with(
             ui,
-            &mut self.settings.settings_highlight,
-            "chats.spell_check",
             t,
             &crate::i18n::t("chats_page.spell_check"),
             &crate::i18n::t("chats_page.spell_check_caption"),
@@ -299,7 +261,7 @@ mod tests {
     /// builds, the same install the blocked page's tests
     /// use.
     fn demo_app(ctx: &egui::Context) -> crate::state::App {
-        let mut app = crate::state::App::new(crate::state::Args::parse(), ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.shell.notice = None;

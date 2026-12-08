@@ -12,14 +12,20 @@ allowlist inside this script:
      relative to the repo root, relative to a crate's src/
      directory (the MODULES.md table convention), or when a file
      with that basename exists in the tree. Tokens containing glob
-     characters must match at least one file. In MODULES.md only
-     table rows are scanned, plus the line-count claims below.
+     characters must match at least one file. A gitignored
+     generated directory is not a source claim. In MODULES.md only
+     table rows are scanned, plus the line-count claims below:
+     the "Legacy debt" section is a dated historical record, not a
+     present-tense claim.
   2. Version strings: every X.Y.Z literal in the product docs
      (README, CONTRIBUTING, MODULES, ARCHITECTURE, I18N, examples,
      RELEASE-SIGNING, the PR template) equals the workspace version
      declared in the root Cargo.toml. The feature matrix and the
-     testing docs are excluded by design: they cite pinned
+     testing/box docs are excluded by design: they cite pinned
      library and protocol versions, which are not the app version.
+     A future or historical app version is reworded without a
+     literal instead of allowlisted, so a stale literal can never
+     hide behind an exemption.
   3. Workspace members: every crate named in the root Cargo.toml
      member list is named in CONTRIBUTING.md and in
      docs/ARCHITECTURE.md.
@@ -161,7 +167,9 @@ def check_paths(doc, text):
         if tok.endswith("/"):
             base = tok.rstrip("/")
             if base in GITIGNORED or any(
-                base == g or base.startswith(g + "/") for g in GITIGNORED
+                base.startswith(entry + "/")
+                for entry in GITIGNORED
+                if entry and "*" not in entry and not entry.startswith("!")
             ):
                 continue  # a generated directory (target/, screenshots/local/, ...), not a source claim
             if not any(f.startswith(base + "/") for f in FILES) and base not in FILES:
@@ -195,7 +203,7 @@ def main():
     )] + [MODULES]
     for doc in version_docs:
         text = (ROOT / doc).read_text(errors="ignore")
-        for m in sorted(set(re.findall(r"(?<![\d.])\d+\.\d+\.\d+(?![\d.])", text))):
+        for m in sorted(set(re.findall(r"(?<![\d.])\d+\.\d+\.\d+(?!\d)(?!\.\d)", text))):
             if m != version:
                 fail(doc, f"version literal {m} does not match workspace version {version}")
 

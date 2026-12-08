@@ -21,22 +21,12 @@ impl App {
         group_label(ui, t, &crate::i18n::t("notifications.alerts"));
         settings_card(ui, t, |ui| {
             let mut v = self.settings.notify_messages;
-            switch_row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "notifications.messages",
-                t,
-                &crate::i18n::t("notifications.messages"),
-                "",
-                &mut v,
-            );
+            switch_row_with(ui, t, &crate::i18n::t("notifications.messages"), "", &mut v);
             self.settings.notify_messages = v;
             divider(ui, t);
             let mut v = self.settings.notify_groups;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "notifications.groups",
                 t,
                 &crate::i18n::t("notifications.groups"),
                 &crate::i18n::t("notifications.groups_caption"),
@@ -47,22 +37,12 @@ impl App {
         group_label(ui, t, &crate::i18n::t("notifications.sound_preview"));
         settings_card(ui, t, |ui| {
             let mut v = self.settings.notify_sound;
-            switch_row_hl(
-                ui,
-                &mut self.settings.settings_highlight,
-                "notifications.sound",
-                t,
-                &crate::i18n::t("notifications.sound"),
-                "",
-                &mut v,
-            );
+            switch_row_with(ui, t, &crate::i18n::t("notifications.sound"), "", &mut v);
             self.settings.notify_sound = v;
             divider(ui, t);
             let mut v = self.settings.notify_preview;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "notifications.preview",
                 t,
                 &crate::i18n::t("notifications.preview"),
                 &crate::i18n::t("notifications.preview_caption"),
@@ -143,7 +123,6 @@ impl App {
         }
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -299,7 +278,14 @@ mod tests {
         for _ in 0..10 {
             backend::set_data_dir_override(Some(temp_home.clone()));
             std::fs::create_dir_all(&autostart_dir).expect("autostart dir");
-            std::fs::write(&entry, "stale entry").expect("seed a stale entry");
+            // Seed the exact entry the flip would write, so the
+            // flip itself is a compare-first no-op in the
+            // read-only directory and only the rollback removal
+            // needs the directory write that fails.
+            let seeded = crate::autostart::linux_autostart_entry(
+                &std::env::current_exe().expect("current exe"),
+            );
+            std::fs::write(&entry, seeded).expect("seed the current entry");
             std::fs::set_permissions(&autostart_dir, std::fs::Permissions::from_mode(0o555))
                 .expect("make the autostart dir read-only");
             app.services.autostart = false;

@@ -170,13 +170,7 @@ pub(crate) fn primary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let cur = core::theme::mix(core::theme::mix(BUTTON_GREEN, hovered, hov), active, press);
     let radius = CornerRadius::same((rect.height() / 2.0).round() as u8);
     ui.painter().rect_filled(rect, radius, rgb(cur));
-    ui.painter().text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        label,
-        font,
-        Color32::WHITE,
-    );
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font, Color32::WHITE);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -218,8 +212,7 @@ pub(crate) fn steps(ui: &mut egui::Ui, items: &[String], complete: bool) {
             ui.ctx().fonts_mut(|f| f.layout(text.clone(), font.clone(), rgb(INK), width - text_x))
         })
         .collect();
-    let heights: Vec<f32> =
-        galleys.iter().map(|g| (g.size().y + 22.0).max(54.0)).collect();
+    let heights: Vec<f32> = galleys.iter().map(|g| (g.size().y + 22.0).max(54.0)).collect();
     let total: f32 = heights.iter().sum();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, total), Sense::hover());
     let painter = ui.painter();
@@ -238,14 +231,7 @@ pub(crate) fn steps(ui: &mut egui::Ui, items: &[String], complete: bool) {
     for (i, (center, galley)) in centers.iter().zip(galleys.iter()).enumerate() {
         if marks[i] == StepMark::Check {
             painter.circle_filled(*center, 14.0, rgb(BUTTON_GREEN));
-            draw_icon(
-                painter,
-                Icon::Check,
-                *center,
-                15.0,
-                Color32::WHITE,
-                rgb(BUTTON_GREEN),
-            );
+            draw_icon(painter, Icon::Check, *center, 15.0, Color32::WHITE, rgb(BUTTON_GREEN));
         } else {
             painter.circle_filled(*center, 14.0, Color32::WHITE);
             painter.circle_stroke(*center, 14.0, Stroke::new(1.0_f32, rgb(HAIRLINE)));
@@ -299,14 +285,7 @@ pub(crate) fn footer(ui: &mut egui::Ui) {
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     let (icon_rect, _) = line2.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-    draw_icon(
-        line2.painter(),
-        Icon::Lock,
-        icon_rect.center(),
-        15.0,
-        rgb(INK_SECONDARY),
-        rgb(WASH),
-    );
+    draw_icon(line2.painter(), Icon::Lock, icon_rect.center(), 15.0, rgb(INK_SECONDARY), rgb(WASH));
     line2.add_space(6.0);
     line2.label(RichText::new(encrypted).size(tokens::TEXT_BODY2).color(rgb(INK_SECONDARY)));
     ui.add_space(12.0);
@@ -327,7 +306,9 @@ pub(crate) fn footer(ui: &mut egui::Ui) {
 /// proportional size, for the footer's centred rows.
 fn text_width(ui: &egui::Ui, text: &str, size: f32) -> f32 {
     ui.ctx()
-        .fonts_mut(|f| f.layout_no_wrap(text.to_owned(), FontId::proportional(size), Color32::WHITE))
+        .fonts_mut(|f| {
+            f.layout_no_wrap(text.to_owned(), FontId::proportional(size), Color32::WHITE)
+        })
         .size()
         .x
 }
@@ -356,6 +337,28 @@ pub(crate) fn paint_qr_center(painter: &egui::Painter, rect: Rect) {
             Color32::WHITE,
         );
     }
+}
+
+/// Where the account popup sits: anchored to the rail
+/// avatar, opening right and up from the avatar's bottom
+/// edge, and clamped inside the screen with an 8-point
+/// margin. Without an anchor (portrait has no rail) it
+/// falls back to the centred placement the modal used:
+/// horizontally centred, 96 points below the top.
+pub(crate) fn account_popup_rect(
+    anchor: Option<Pos2>,
+    size: Vec2,
+    screen: egui::Rect,
+) -> egui::Rect {
+    let min = match anchor {
+        Some(anchor) => Pos2::new(anchor.x + 36.0, anchor.y + 20.0 - size.y),
+        None => Pos2::new(screen.center().x - size.x / 2.0, screen.top() + 96.0),
+    };
+    let max_x = (screen.max.x - 8.0 - size.x).max(screen.min.x + 8.0);
+    let max_y = (screen.max.y - 8.0 - size.y).max(screen.min.y + 8.0);
+    let min =
+        Pos2::new(min.x.clamp(screen.min.x + 8.0, max_x), min.y.clamp(screen.min.y + 8.0, max_y));
+    egui::Rect::from_min_size(min, size)
 }
 
 #[cfg(test)]
@@ -423,26 +426,4 @@ mod tests {
         assert!(!two_column(879.0));
         assert!(!two_column(342.0));
     }
-}
-
-/// Where the account popup sits: anchored to the rail
-/// avatar, opening right and up from the avatar's bottom
-/// edge, and clamped inside the screen with an 8-point
-/// margin. Without an anchor (portrait has no rail) it
-/// falls back to the centred placement the modal used:
-/// horizontally centred, 96 points below the top.
-pub(crate) fn account_popup_rect(
-    anchor: Option<Pos2>,
-    size: Vec2,
-    screen: egui::Rect,
-) -> egui::Rect {
-    let min = match anchor {
-        Some(anchor) => Pos2::new(anchor.x + 36.0, anchor.y + 20.0 - size.y),
-        None => Pos2::new(screen.center().x - size.x / 2.0, screen.top() + 96.0),
-    };
-    let max_x = (screen.max.x - 8.0 - size.x).max(screen.min.x + 8.0);
-    let max_y = (screen.max.y - 8.0 - size.y).max(screen.min.y + 8.0);
-    let min =
-        Pos2::new(min.x.clamp(screen.min.x + 8.0, max_x), min.y.clamp(screen.min.y + 8.0, max_y));
-    egui::Rect::from_min_size(min, size)
 }

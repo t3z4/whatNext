@@ -196,28 +196,18 @@ pub enum BackendCommand {
         mode: String,
         /// The exception list for `except`, the share list for `share_with`; ignored for `contacts`.
         jids: Vec<String>,
+        /// Cross-post to Facebook: `Some` writes the record's
+        /// share-to-Facebook flag, `None` preserves the synced
+        /// value (an audience edit never resets cross-posting).
+        share_to_fb: Option<bool>,
+        /// Cross-post to Instagram, like `share_to_fb`.
+        share_to_ig: Option<bool>,
     },
     /// Fetch the account's status privacy as last synced from the phone (the library's stored status-privacy action).
     /// Answered with a [`BackendEvent::PrivacyState`] whose map carries the `statusprivacy` and `statusprivacy_list`
     /// keys alongside the privacy categories; when no audience
     /// has been observed yet the keys are absent, which is not an all-contacts answer.
     FetchStatusPrivacy,
-    /// Resync the account's app state from the server: the
-    /// user-triggered repair for synced state that has drifted
-    /// (favorites, labels, privacy, chat actions like archive,
-    /// pin and mute). The backend rebuilds every app-state
-    /// collection from the server's snapshot
-    /// (`AppStateResyncMode::Snapshot`): the incremental mode
-    /// asks from the library client's own persisted version, so
-    /// it cannot repair drift in this app's mirror, which is
-    /// the drift this command exists for. Answered with
-    /// [`BackendEvent::AppStateResynced`] when every collection
-    /// synced, or [`BackendEvent::AppStateResyncFailed`] when
-    /// the run never reached the server or left collections
-    /// unsynced. A second command while one is already running
-    /// is answered with `AppStateResyncFailed` at once, never
-    /// queued behind the first.
-    ResyncAppState,
     /// Delete (revoke) one of my own status updates. The revoke is itself a status fan-out, so the caller
     /// supplies the audience the post was encrypted for: the app passes the recipient list it used for a post made
     /// this session, or its current saved contacts for a status posted from another device (the best audience it

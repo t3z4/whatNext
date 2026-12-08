@@ -33,11 +33,15 @@ cat <<EOF
 Feature checklist for domain: $domain
 Full playbook: docs/FEATURE-DEV.md (MODULES.md wins on conflict)
 
-Path
-  [ ] One branch off staging for this job alone, named <type>/<slug>
+Lane
+  [ ] One branch off main for this job alone
   [ ] Regression test first for a behavioral fix (red, then green)
-  [ ] scripts/check-change.sh, then the full gate (CONTRIBUTING.md section 4)
-  [ ] Pull request to staging (.github/pull_request_template.md)
+  [ ] scripts/check-change.sh, then the full gate on a box
+      (scripts/box-gate.sh)
+  [ ] Evidence: gate bundle totals, inventory hash, exact HEAD
+  [ ] Pull request to main (.github/pull_request_template.md)
+  [ ] Merge to main by pull request, branch deleted after merge
+  [ ] Required CI matrix green on the pull request
 
 1. Contract (crates/backend/src/contract/)
   [ ] Command variant in commands.rs, answering event in

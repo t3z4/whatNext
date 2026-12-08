@@ -50,6 +50,10 @@ use openh264::decoder::{Decoder, DecoderConfig};
 use openh264::formats::YUVSource;
 use openh264::OpenH264API;
 
+mod audio_pull;
+
+use audio_pull::{audio_pull, lock_audio, AudioPlayState};
+
 // Demuxer
 
 /// Presentation facts about a demuxed video.
@@ -1182,65 +1186,6 @@ pub(crate) enum AudioSink {
     Null,
 }
 
-/// Sound playback state shared between the player and the
-/// output thread. `pos` is in source frames and is advanced
-/// only by [`audio_pull`], at the sink's consumption rate: a
-/// paused, stalled or absent output cannot produce a moving
-/// playhead over silence.
-struct AudioPlayState {
-    pcm: Arc<[i16]>,
-    channels: usize,
-    pos: f64,
-    playing: bool,
-    ended: bool,
-}
-
-fn lock_audio(state: &Mutex<AudioPlayState>) -> std::sync::MutexGuard<'_, AudioPlayState> {
-    state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// The interpolated source sample of one channel at a
-/// fractional frame position.
-fn audio_sample_at(pcm: &[i16], channels: usize, pos: f64, channel: usize) -> f32 {
-    let frames = pcm.len() / channels.max(1);
-    if frames == 0 {
-        return 0.0;
-    }
-    let last = frames - 1;
-    let base = (pos.floor() as usize).min(last);
-    let next = (base + 1).min(last);
-    let frac = (pos - base as f64) as f32;
-    let a = f32::from(pcm[base * channels + channel]) / 32768.0;
-    let b = f32::from(pcm[next * channels + channel]) / 32768.0;
-    a + (b - a) * frac.clamp(0.0, 1.0)
-}
-
-/// Fills `out` (interleaved over `out_channels`) with the next
-/// frames of the sound track, advancing the position by what
-/// was actually consumed. An output channel beyond the source's
-/// count reuses the last source channel, so mono plays on every
-/// channel of a stereo device. Paused or ended streams emit
-/// silence and consume nothing.
-fn audio_pull(state: &mut AudioPlayState, out: &mut [f32], out_channels: usize, step: f64) {
-    let frames = (state.pcm.len() / state.channels.max(1)) as f64;
-    for frame in out.chunks_exact_mut(out_channels) {
-        if state.playing && !state.ended {
-            for (out_channel, slot) in frame.iter_mut().enumerate() {
-                let src_channel = out_channel.min(state.channels.saturating_sub(1));
-                *slot = audio_sample_at(&state.pcm, state.channels, state.pos, src_channel);
-            }
-            state.pos += step;
-            if state.pos >= frames {
-                state.pos = frames;
-                state.playing = false;
-                state.ended = true;
-            }
-        } else {
-            frame.fill(0.0);
-        }
-    }
-}
-
 /// A video's sound track loaded in the output engine. Dropping
 /// it stops the output thread and the sound with it.
 pub(crate) struct VideoAudioPlayer {
@@ -1270,6 +1215,7 @@ impl VideoAudioPlayer {
             pos,
             playing,
             ended: pos >= frames as f64 && frames > 0,
+            muted: false,
         }));
         let stop = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
@@ -1325,6 +1271,10 @@ impl VideoAudioPlayer {
 
     pub(crate) fn pause(&self) {
         lock_audio(&self.state).playing = false;
+    }
+
+    pub(crate) fn set_muted(&self, muted: bool) {
+        lock_audio(&self.state).muted = muted;
     }
 
     /// Moves the playhead to `secs`, keeping the playing or
@@ -1539,6 +1489,9 @@ pub(crate) struct VideoPlayer {
     /// a video with no sound track never gets one.
     pub audio_note: Option<String>,
     audio_sink: AudioSink,
+    /// Transport mute, remembered before the sound track
+    /// arrives so toggling early still lands on it.
+    muted: bool,
     worker: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -1580,6 +1533,7 @@ impl VideoPlayer {
             audio_delay: 0.0,
             audio_note: None,
             audio_sink,
+            muted: false,
             worker: Some(worker),
         }
     }
@@ -1603,6 +1557,24 @@ impl VideoPlayer {
 
     pub(crate) fn is_playing(&self) -> bool {
         self.playing
+    }
+
+    /// Whether a sound track is actually playing through the
+    /// output engine: the transport only offers mute then,
+    /// never as a dead button over a silent or absent track.
+    pub(crate) fn has_audio(&self) -> bool {
+        self.audio.is_some()
+    }
+
+    pub(crate) fn is_muted(&self) -> bool {
+        self.muted
+    }
+
+    pub(crate) fn toggle_mute(&mut self) {
+        self.muted = !self.muted;
+        if let Some(audio) = &self.audio {
+            audio.set_muted(self.muted);
+        }
     }
 
     /// Advances the player: drains worker messages and presents
@@ -1687,14 +1659,16 @@ impl VideoPlayer {
                 self.audio_delay = decoded.start_delay_secs;
                 let at = (self.position() - self.audio_delay).max(0.0);
                 match VideoAudioPlayer::start(&decoded, at, self.playing, self.audio_sink) {
-                    Ok(player) => self.audio = Some(player),
+                    Ok(player) => {
+                        player.set_muted(self.muted);
+                        self.audio = Some(player);
+                    }
                     Err(reason) => self.audio_note = Some(reason),
                 }
             }
             AudioReport::Unsupported { codec } => {
-                self.audio_note = Some(format!(
-                    "This video uses {codec} audio, which whatNext cannot play yet."
-                ));
+                self.audio_note =
+                    Some(format!("This video uses {codec} audio, which whatNext cannot play yet."));
             }
             AudioReport::Failed(message) => self.audio_note = Some(message),
         }
@@ -2327,7 +2301,14 @@ mod tests {
     }
 
     fn audio_state(pcm: Vec<i16>, channels: usize) -> AudioPlayState {
-        AudioPlayState { pcm: Arc::from(pcm), channels, pos: 0.0, playing: true, ended: false }
+        AudioPlayState {
+            pcm: Arc::from(pcm),
+            channels,
+            pos: 0.0,
+            playing: true,
+            ended: false,
+            muted: false,
+        }
     }
 
     /// `audio_pull` is the only place the sound position
@@ -2363,6 +2344,21 @@ mod tests {
         audio_pull(&mut state, &mut out, 2, 1.0);
         assert_eq!(state.pos, 100.0);
         assert!(out.iter().all(|s| *s > 0.2), "every output channel carries the mono tone");
+    }
+
+    /// A muted stream is silent but keeps consuming, so
+    /// unmuting lands back in sync with the video clock.
+    #[test]
+    fn audio_pull_muted_is_silent_but_keeps_consuming() {
+        let mut state = audio_state(vec![8_000; 1_000], 1);
+        state.muted = true;
+        let mut out = [1.0f32; 200];
+        audio_pull(&mut state, &mut out, 1, 1.0);
+        assert_eq!(state.pos, 200.0);
+        assert!(out.iter().all(|s| *s == 0.0), "muted samples are silent");
+        state.muted = false;
+        audio_pull(&mut state, &mut out, 1, 1.0);
+        assert!(out.iter().all(|s| *s > 0.2), "unmuting restores the tone in sync");
     }
 
     /// Waits until `cond` holds or the deadline passes; the

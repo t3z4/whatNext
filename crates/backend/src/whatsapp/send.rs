@@ -376,8 +376,7 @@ pub(super) fn outgoing_text_message(
     let mut has_context = false;
     if let Some(q) = quoted {
         context.stanza_id = Some(q.message_id.clone());
-        context.participant =
-            Some(q.sender_jid.clone().unwrap_or_else(|| chat_jid.to_string()));
+        context.participant = Some(q.sender_jid.clone().unwrap_or_else(|| chat_jid.to_string()));
         // A cross-chat quote (a status reply: the quoted
         // post lives in `status@broadcast`, the reply in the
         // author's direct chat) carries the quoted message's
@@ -1053,6 +1052,7 @@ pub(super) fn sticker_message(
 /// names the button's index), a native-flow answer is an
 /// interactive response naming the quick reply and its id,
 /// and a buttons-message answer is a buttons response.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn outgoing_interactive_response(
     chat_jid: &Jid,
     message_id: &str,
@@ -1284,7 +1284,8 @@ mod link_preview_tests {
         // else's.
         let outgoing = sample_preview();
         let live = super::live_link_preview(&outgoing);
-        let msg = attach_link_preview(wa::Message::text("look https://example.com/page"), &outgoing);
+        let msg =
+            attach_link_preview(wa::Message::text("look https://example.com/page"), &outgoing);
         let read_back = super::super::translate::embedded_link_preview(&msg)
             .expect("the receive side reads the attached preview");
         assert_eq!(live, read_back);
@@ -1315,16 +1316,10 @@ mod link_preview_tests {
     #[test]
     fn mentions_stamp_the_extended_text_context_and_round_trip() {
         let jid: Jid = "12025550199@g.us".parse().expect("jid");
-        let mentions = vec![
-            "12025550112@s.whatsapp.net".to_owned(),
-            "12025550113@s.whatsapp.net".to_owned(),
-        ];
-        let msg = super::outgoing_text_message(
-            "hi @12025550112 and @12025550113",
-            None,
-            &jid,
-            &mentions,
-        );
+        let mentions =
+            vec!["12025550112@s.whatsapp.net".to_owned(), "12025550113@s.whatsapp.net".to_owned()];
+        let msg =
+            super::outgoing_text_message("hi @12025550112 and @12025550113", None, &jid, &mentions);
         let extended = msg.extended_text_message.as_option().expect("extended text");
         let ctx = extended.context_info.as_option().expect("mention context");
         assert_eq!(ctx.mentioned_jid, mentions);
@@ -1342,10 +1337,8 @@ mod link_preview_tests {
             excerpt: "earlier".to_owned(),
             remote_jid: None,
         };
-        let mentions = vec![
-            "12025550112@s.whatsapp.net".to_owned(),
-            "12025550112@s.whatsapp.net".to_owned(),
-        ];
+        let mentions =
+            vec!["12025550112@s.whatsapp.net".to_owned(), "12025550112@s.whatsapp.net".to_owned()];
         let msg =
             super::outgoing_text_message("reply @12025550112", Some(&quoted), &jid, &mentions);
         let extended = msg.extended_text_message.as_option().expect("extended text");

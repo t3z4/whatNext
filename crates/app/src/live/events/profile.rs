@@ -264,6 +264,8 @@ pub(super) fn try_apply(
                     app.send_backend(BackendCommand::SetStatusPrivacy {
                         mode: app.panels.updates.status_privacy_mode.clone(),
                         jids: list,
+                        share_to_fb: None,
+                        share_to_ig: None,
                     });
                 }
             }

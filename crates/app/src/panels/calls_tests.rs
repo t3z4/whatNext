@@ -84,7 +84,7 @@ fn call_log_source_never_mixes_live_and_demo() {
 fn missed_filter_runs_over_live_entries() {
     let ctx = eframe::egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     // App::new may have attempted a real live start against
     // this machine's data dir; the test owns the state from
     // here.
@@ -228,7 +228,7 @@ fn fake_call_app(
     ctx: &eframe::egui::Context,
 ) -> (App, std::sync::mpsc::Receiver<backend::BackendCommand>) {
     crate::theme::install_fonts(ctx);
-    let mut app = App::new(Args::parse(), ctx);
+    let mut app = App::new(Args::from_env(), ctx);
     let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<backend::BackendCommand>();
     let (_evt_tx, evt_rx) = std::sync::mpsc::channel::<backend::BackendEvent>();
     let mut jids = std::collections::HashMap::new();
@@ -239,7 +239,6 @@ fn fake_call_app(
         retired_contact_forms: std::collections::HashMap::new(),
         saved_contacts_report_step: 0,
         orphaned_contact_forms: std::collections::HashSet::new(),
-        sync_finishing: false,
         chat_positions: std::collections::HashMap::new(),
         roster_generation: 0,
         archive_starred_generation: 0,
@@ -256,10 +255,9 @@ fn fake_call_app(
         meta_ai_jid: None,
         connected_at: None,
         syncing: false,
+        sync_paused: false,
         sync_last_activity: None,
         synced_once: false,
-        sync_percent: None,
-        sync_completed_at: None,
         seeded_unread: std::collections::HashSet::new(),
         msg_index: std::collections::HashMap::new(),
         msg_index_complete: std::collections::HashSet::new(),
@@ -270,7 +268,6 @@ fn fake_call_app(
         times: std::collections::HashMap::new(),
         fake: true,
         logout_requested: false,
-        app_state_resyncing: false,
         flags: std::collections::HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         photo_refs: std::collections::HashMap::new(),
@@ -361,7 +358,7 @@ fn call_back_starts_the_entry_kind_through_the_fake_session() {
 fn call_back_in_demo_opens_the_chat_without_a_call() {
     let ctx = eframe::egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     app.session.live = None;
     app.session.live_mode = false;
     app.chatlist.chats = core::model::demo_chats();
@@ -473,7 +470,7 @@ fn calls_panel_paints_the_callers_live_photo() {
 fn calls_panel_demo_frame_keeps_the_bundled_portraits() {
     let ctx = eframe::egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     app.session.live = None;
     app.session.live_mode = false;
     app.shell.portrait = false;
@@ -524,7 +521,7 @@ fn call_photos_resolves_only_chats_with_a_picture() {
 fn call_photos_in_demo_mode_matches_the_demo_map() {
     let ctx = eframe::egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     app.session.live = None;
     app.session.live_mode = false;
     app.chatlist.chats = core::model::demo_chats();
@@ -585,7 +582,7 @@ fn missed_date_label_uses_the_native_day_month_year_form() {
 fn see_all_pill_opens_the_full_favorites_list() {
     let ctx = eframe::egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     app.session.live = None;
     app.session.live_mode = false;
     app.shell.portrait = false;
@@ -673,7 +670,7 @@ fn see_all_pill_opens_the_full_favorites_list() {
 fn see_all_pill_offered_whenever_the_favorites_section_renders() {
     let ctx = eframe::egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     app.session.live = None;
     app.session.live_mode = false;
     app.shell.portrait = false;
@@ -726,7 +723,7 @@ fn see_all_pill_offered_whenever_the_favorites_section_renders() {
 fn missed_row_date_sits_in_the_subtitle_line() {
     let ctx = eframe::egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     app.session.live = None;
     app.session.live_mode = false;
     app.shell.portrait = false;
@@ -828,7 +825,7 @@ fn frame_carries_text_prefix(shapes: &[eframe::egui::epaint::ClippedShape], pref
 fn portrait_favorites_render_when_the_call_log_is_empty() {
     let ctx = eframe::egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     app.session.live = None;
     app.session.live_mode = false;
     app.shell.portrait = true;
@@ -836,7 +833,7 @@ fn portrait_favorites_render_when_the_call_log_is_empty() {
     app.calls.entries = Vec::new();
     let shapes = drive_calls_panel_portrait(&mut app, &ctx);
     assert!(
-        frame_carries_text(&shapes, "Favorites"),
+        frame_carries_text(&shapes, "Favourites"),
         "the section header paints over an empty log"
     );
     // No See all assertion here: the pill paints whenever
@@ -854,7 +851,7 @@ fn portrait_favorites_render_when_the_call_log_is_empty() {
 fn portrait_favorites_render_when_search_matches_no_recent_row() {
     let ctx = eframe::egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     app.session.live = None;
     app.session.live_mode = false;
     app.shell.portrait = true;
@@ -863,7 +860,7 @@ fn portrait_favorites_render_when_search_matches_no_recent_row() {
     app.calls.search = "lake".to_owned();
     let shapes = drive_calls_panel_portrait(&mut app, &ctx);
     assert!(
-        frame_carries_text(&shapes, "Favorites"),
+        frame_carries_text(&shapes, "Favourites"),
         "the section header paints when search matches no log row"
     );
     // No See all assertion here: the pill paints whenever
@@ -876,7 +873,7 @@ fn portrait_favorites_render_when_search_matches_no_recent_row() {
 fn portrait_missed_filter_still_hides_the_favorites_section() {
     let ctx = eframe::egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     app.session.live = None;
     app.session.live_mode = false;
     app.shell.portrait = true;
@@ -884,7 +881,7 @@ fn portrait_missed_filter_still_hides_the_favorites_section() {
     app.calls.entries = Vec::new();
     app.calls.missed_only = true;
     let shapes = drive_calls_panel_portrait(&mut app, &ctx);
-    assert!(!frame_carries_text(&shapes, "Favorites"), "the Missed filter hides the section");
+    assert!(!frame_carries_text(&shapes, "Favourites"), "the Missed filter hides the section");
 }
 
 /// The desktop Calls panel carries no chip row and no Call
@@ -917,7 +914,7 @@ fn calls_panel_has_no_chip_row_or_call_links_block() {
 fn portrait_calls_panel_keeps_the_filter_chips() {
     let ctx = eframe::egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     app.session.live = None;
     app.session.live_mode = false;
     app.shell.portrait = true;

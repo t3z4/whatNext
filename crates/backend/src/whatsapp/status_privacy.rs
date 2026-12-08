@@ -40,6 +40,8 @@ pub(super) fn status_privacy_write(
     current: Option<&wa::sync_action_value::StatusPrivacyAction>,
     mode: &str,
     jids: &[String],
+    share_to_fb: Option<bool>,
+    share_to_ig: Option<bool>,
 ) -> Option<wa::sync_action_value::StatusPrivacyAction> {
     use wa::sync_action_value::status_privacy_action::StatusDistributionMode as Mode;
     let distribution = match mode {
@@ -51,6 +53,12 @@ pub(super) fn status_privacy_write(
     };
     let mut action = current.cloned().unwrap_or_default();
     action.mode = Some(distribution.into());
+    if let Some(on) = share_to_fb {
+        action.share_to_fb = Some(on);
+    }
+    if let Some(on) = share_to_ig {
+        action.share_to_ig = Some(on);
+    }
     if mode != "contacts" {
         action.user_jid = jids.to_vec();
     }
@@ -63,7 +71,7 @@ pub(super) async fn try_handle_status_privacy(
     cmd: BackendCommand,
 ) -> Result<(), BackendCommand> {
     match cmd {
-        BackendCommand::SetStatusPrivacy { mode, jids } => {
+        BackendCommand::SetStatusPrivacy { mode, jids, share_to_fb, share_to_ig } => {
             // The record stores the list in the
             // saved set's canonical JID forms, so
             // a pick the editor offered under a
@@ -83,8 +91,13 @@ pub(super) async fn try_handle_status_privacy(
             // changed only in the mode and the list
             // (see status_privacy_write): the fields
             // this command does not edit survive it.
-            let written =
-                status_privacy_write(ctx.client.status().audience().as_deref(), &mode, &jids);
+            let written = status_privacy_write(
+                ctx.client.status().audience().as_deref(),
+                &mode,
+                &jids,
+                share_to_fb,
+                share_to_ig,
+            );
             match written {
                 Some(action) => {
                     let mut value = wa::SyncActionValue::default();
@@ -188,6 +201,8 @@ mod tests {
             Some(&current),
             "except",
             &["6282222222222@s.whatsapp.net".to_owned()],
+            None,
+            None,
         )
         .expect("except is a known mode");
         assert_eq!(written.mode.map(|m| m.to_i32()), Some(1), "DENY_LIST");
@@ -206,16 +221,22 @@ mod tests {
     #[test]
     fn status_privacy_write_contacts_keeps_the_list() {
         let current = synced_status_privacy();
-        let written = status_privacy_write(Some(&current), "contacts", &[])
+        let written = status_privacy_write(Some(&current), "contacts", &[], None, None)
             .expect("contacts is a known mode");
         assert_eq!(written.mode.map(|m| m.to_i32()), Some(2), "CONTACTS");
         assert_eq!(written.user_jid, current.user_jid);
-        let fresh = status_privacy_write(None, "share_with", &["6282@s.whatsapp.net".to_owned()])
-            .expect("share_with is a known mode");
+        let fresh = status_privacy_write(
+            None,
+            "share_with",
+            &["6282@s.whatsapp.net".to_owned()],
+            None,
+            None,
+        )
+        .expect("share_with is a known mode");
         assert_eq!(fresh.mode.map(|m| m.to_i32()), Some(0), "ALLOW_LIST");
         assert_eq!(fresh.user_jid, vec!["6282@s.whatsapp.net".to_owned()]);
         assert!(fresh.custom_lists.is_empty());
-        assert!(status_privacy_write(Some(&current), "everyone", &[]).is_none());
+        assert!(status_privacy_write(Some(&current), "everyone", &[], None, None).is_none());
     }
 
     /// Close friends is a list mode like the allow list:
@@ -229,6 +250,8 @@ mod tests {
             Some(&current),
             "close_friends",
             &["6282222222222@s.whatsapp.net".to_owned()],
+            None,
+            None,
         )
         .expect("close_friends is a known mode");
         assert_eq!(written.mode.map(|m| m.to_i32()), Some(3), "CLOSE_FRIENDS");
@@ -308,11 +331,15 @@ mod tests {
             Some(action),
             "share_with",
             &["6284444444444@s.whatsapp.net".to_owned()],
+            Some(false),
+            None,
         )
         .expect("share_with is a known mode");
         assert_eq!(written.mode.map(|m| m.to_i32()), Some(0), "ALLOW_LIST");
         assert_eq!(written.user_jid, vec!["6284444444444@s.whatsapp.net".to_owned()]);
         assert_eq!(written.custom_lists.len(), 1, "the custom list survives the edit");
+        assert_eq!(written.share_to_fb, Some(false), "the cross-post edit writes its flag");
+        assert_eq!(written.share_to_ig, Some(true), "the untouched flag is preserved");
         let bytes = whatsapp_rust::waproto::codec::status_privacy_action_to_vec(&written);
         let back = whatsapp_rust::waproto::codec::status_privacy_action_decode(&bytes)
             .expect("the written action decodes");

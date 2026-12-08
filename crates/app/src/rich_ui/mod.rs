@@ -16,6 +16,7 @@ mod interactive;
 mod menus;
 mod pickers;
 mod poll;
+mod sticker_manage;
 mod sticker_pack;
 
 use backend::BackendCommand;
@@ -545,8 +546,8 @@ impl App {
     /// Keeps (or stops keeping) a disappearing message in the
     /// chat (design standard section 24), following the star
     /// toggle's shape: optimistic apply, a pending snapshot a
-    /// KeepFailed restores, and the flag write-through that
-    /// persists the state. Demo mode mirrors locally.
+    /// KeepFailed restores, flag write-through, demo mirror.
+    #[allow(dead_code)]
     pub(crate) fn toggle_keep_message(&mut self, msg_id: u64) {
         let Some(pos) = self.conversation.conversation.iter().position(|m| m.id == msg_id) else {
             return;
@@ -750,7 +751,6 @@ impl App {
     /// pair of pages inside the new-chat panel, so it renders
     /// with no conversation open too.)
     pub(crate) fn draw_conversation_popups(&mut self, ctx: &egui::Context) {
-        self.draw_channel_poll_composer(ctx);
         self.draw_join_group_dialog(ctx);
         self.draw_context_menu(ctx);
         self.draw_failed_menu(ctx);
@@ -774,8 +774,7 @@ impl App {
     /// centered dialog.
     fn draw_location_dialog(&mut self, ctx: &egui::Context) {
         let open = self.conversation.composer.location_draft.is_some();
-        let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open)
-        else {
+        let Some(p) = crate::anim::popup_phase(ctx, "location_dialog", open) else {
             return;
         };
         let t = self.shell.tokens;
@@ -898,8 +897,7 @@ impl App {
                     // the error when it sent one).
                     if capture.error.is_none() {
                         capture.ready = false;
-                        capture.error =
-                            Some(crate::i18n::t("attach.camera_failed"));
+                        capture.error = Some(crate::i18n::t("attach.camera_failed"));
                     }
                     break;
                 }
@@ -1006,11 +1004,9 @@ impl App {
     /// to put on a card and is not listed, and an empty roster
     /// says so instead of showing a dead list.
     fn draw_contact_picker(&mut self, ctx: &egui::Context) {
-        let Some(p) = crate::anim::popup_phase(
-            ctx,
-            "contact_picker",
-            self.panels.contact_picker_open,
-        ) else {
+        let Some(p) =
+            crate::anim::popup_phase(ctx, "contact_picker", self.panels.contact_picker_open)
+        else {
             return;
         };
         let exiting = !self.panels.contact_picker_open;
@@ -1018,7 +1014,7 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.panels.contact_picker_open = false;
         }
-        let contacts: Vec<(String, String)> = self
+        let contacts: Vec<(u64, String, String)> = self
             .chatlist
             .chats
             .iter()
@@ -1029,7 +1025,7 @@ impl App {
                 if user.chars().all(|ch| ch.is_ascii_digit())
                     && !crate::live::is_unresolved_identifier(&c.title)
                 {
-                    Some((c.title.clone(), user.to_owned()))
+                    Some((c.id, c.title.clone(), user.to_owned()))
                 } else {
                     None
                 }
@@ -1052,23 +1048,93 @@ impl App {
                     ui.add_enabled_ui(!exiting, |ui| {
                         crate::widgets::dialog_title(ui, &crate::i18n::t("attach.contact"));
                         ui.add_space(SP_2);
-                        if contacts.is_empty() {
+                        // Native picker search (RIF-221): the
+                        // query lives in egui temp data, keyed
+                        // to this picker, and filters by name
+                        // or number as it is typed.
+                        let query_id = egui::Id::unique("contact_picker_query");
+                        let mut query: String =
+                            ui.ctx().data(|d| d.get_temp(query_id)).unwrap_or_default();
+                        crate::widgets::search_pill(
+                            ui,
+                            t,
+                            egui::Id::unique("contact_picker_search"),
+                            &crate::i18n::t("attach.contact_search"),
+                            &mut query,
+                        );
+                        ui.ctx().data_mut(|d| d.insert_temp(query_id, query.clone()));
+                        ui.add_space(SP_2);
+                        let needle = query.trim().to_lowercase();
+                        let shown: Vec<&(u64, String, String)> = contacts
+                            .iter()
+                            .filter(|(_, name, phone)| {
+                                needle.is_empty()
+                                    || name.to_lowercase().contains(&needle)
+                                    || phone.contains(&needle)
+                            })
+                            .collect();
+                        if shown.is_empty() {
                             ui.label(
-                                RichText::new(crate::i18n::t("attach.contact_empty"))
-                                    .size(12.0)
-                                    .color(rgb(t.text_secondary)),
+                                RichText::new(crate::i18n::t(if contacts.is_empty() {
+                                    "attach.contact_empty"
+                                } else {
+                                    "search.no_results"
+                                }))
+                                .size(12.0)
+                                .color(rgb(t.text_secondary)),
                             );
                         }
-                        for (name, phone) in &contacts {
-                            if crate::widgets::menu_item_icon(
+                        for (chat_id, name, phone) in shown {
+                            // The native row: the contact's
+                            // photo (or initials avatar), the
+                            // name, and the number under it.
+                            let row = crate::widgets::list_row_std(
                                 ui,
                                 t,
-                                Some(crate::icons::Icon::Person),
+                                ("contact_picker_row", *chat_id),
+                                false,
+                                egui::Sense::click(),
+                            );
+                            let photo = self.chat_avatar_photo_for(
+                                ui.ctx(),
+                                *chat_id,
+                                core::model::ChatKind::Dm,
                                 name,
-                                Some(&format!("+{phone}")),
-                            )
-                            .clicked()
-                            {
+                            );
+                            if let Some(tex) = photo {
+                                crate::widgets::paint_photo_avatar(
+                                    ui.painter(),
+                                    row.avatar_center(),
+                                    25.0,
+                                    tex,
+                                );
+                            } else {
+                                crate::widgets::paint_avatar(
+                                    ui.painter(),
+                                    row.avatar_center(),
+                                    25.0,
+                                    name,
+                                    false,
+                                    menus::new_chat_seed(name, phone),
+                                );
+                            }
+                            crate::widgets::paint_row_title(
+                                ui,
+                                &row,
+                                name,
+                                crate::theme::medium(17.0),
+                                rgb(t.text_primary),
+                                row.rect.width() - 86.0,
+                            );
+                            crate::widgets::paint_row_snippet(
+                                ui,
+                                &row,
+                                &format!("+{phone}"),
+                                egui::FontId::proportional(14.0),
+                                rgb(t.text_secondary),
+                                row.rect.right() - 14.0,
+                            );
+                            if row.response.clicked() {
                                 picked = Some((name.clone(), phone.clone()));
                             }
                         }
@@ -1118,11 +1184,8 @@ impl App {
             ))
             .observe(self.shell.ui_confirm.as_ref())
         });
-        let Some(p) = crate::anim::modal_phase(
-            ctx,
-            "ui_confirm",
-            self.shell.ui_confirm.is_some(),
-        ) else {
+        let Some(p) = crate::anim::modal_phase(ctx, "ui_confirm", self.shell.ui_confirm.is_some())
+        else {
             return;
         };
         let exiting = self.shell.ui_confirm.is_none();
@@ -1210,7 +1273,7 @@ impl App {
                 String::new(),
                 crate::i18n::t("event.cancel_confirm"),
             ),
-            _ => channel_confirm::pre_confirm_text(&confirm).unwrap(),
+            _ => channel_confirm::pre_confirm_text(&confirm).unwrap_or_default(),
         };
         // Initial-focus bookkeeping, decided by the guard
         // observed before the phase return above: the safe
@@ -1223,10 +1286,7 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             decision = Some(false);
         }
-        if !exiting
-            && focus_frame.enter_allowed
-            && ctx.input(|i| i.key_pressed(egui::Key::Enter))
-        {
+        if !exiting && focus_frame.enter_allowed && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
             decision = Some(true);
         }
         egui::Area::new(egui::Id::unique("ui_confirm_dim"))
@@ -1423,12 +1483,11 @@ impl App {
                     }
                 }
             }
+            // Channel confirmations already ran; confirming again is a no-op.
             Some(UiConfirm::UnfollowChannel { .. })
             | Some(UiConfirm::TransferChannelOwnership { .. })
             | Some(UiConfirm::DemoteChannelAdmin { .. })
-            | Some(UiConfirm::RemoveChannelPicture { .. }) => {
-                unreachable!("channel confirmations are executed before the match")
-            }
+            | Some(UiConfirm::RemoveChannelPicture { .. }) => {}
             None => {}
         }
     }
@@ -1446,7 +1505,6 @@ impl App {
         crate::widgets::dialog_frame(self.shell.tokens)
     }
 }
-
 
 impl App {
     /// Forwards one message into another chat. Live mode relays
@@ -1694,9 +1752,7 @@ impl App {
             return false;
         }
         self.panels.groups.create_error = None;
-        // The participants come from the picker page, never
-        // from typed text (see group_create for the address
-        // each picked contact sends).
+        // Participants come from the picker page, never typed text.
         let participants =
             group_create::participant_addresses(&self.panels.groups.create_participants);
         if self.session.live.is_some() {
@@ -1705,17 +1761,18 @@ impl App {
                 participants,
             });
             if !dispatched {
-                // The form keeps its contents, no pending
-                // flag is armed and the dispatch error
-                // stands: an unanswered Busy would strand,
-                // and the next unrelated group upsert would
+                // The form keeps its contents and no pending
+                // flag is armed: an unanswered Busy would
+                // strand, and the next group upsert would
                 // falsely claim this creation.
-                // False keeps the page open, as a
-                // validation failure does.
                 return false;
             }
             self.panels.groups.create_name.clear();
             self.panels.groups.create_participants.clear();
+            // The pick waits for the answering upsert
+            // (creation carries no picture).
+            self.panels.groups.pending_create_picture =
+                self.panels.groups.create_picture.take().map(|(bytes, _)| bytes);
             // Busy while the command is in flight; the
             // answering group upsert replaces it with the Info
             // outcome, so the banner never reads "Creating…"
@@ -1726,7 +1783,8 @@ impl App {
         }
         self.panels.groups.create_name.clear();
         self.panels.groups.create_participants.clear();
-        // Demo: a local group entry at the top of the list.
+        // Demo: a local group entry; the pick drops (no photo store).
+        self.panels.groups.create_picture = None;
         let new_id = self.chatlist.chats.iter().map(|c| c.id).max().unwrap_or(0) + 1;
         let subtitle = if participants.is_empty() {
             "Group created in demo mode".to_owned()

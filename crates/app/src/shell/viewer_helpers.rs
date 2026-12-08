@@ -7,7 +7,6 @@ use eframe::egui::{self};
 /// of `viewer.rs` so the viewer file stays under the module
 /// fence's 1000-line ceiling; nothing here holds state, so
 /// the move is behaviour-identical.
-
 ///
 /// The palette itself lives in `crate::tokens::viewer` and is
 /// re-exported here so existing import paths keep working.
@@ -79,4 +78,138 @@ pub(crate) fn video_size(bytes: u64) -> String {
     } else {
         format!("{bytes} B")
     }
+}
+
+/// What one click on the video transport asked for. The
+/// viewer owns the player and the window, so the bar only
+/// reports; it never touches either itself.
+pub(crate) enum TransportAction {
+    TogglePlay,
+    Seek(f64),
+    ToggleMute,
+    ToggleFullscreen,
+}
+
+/// The native video transport: one control bar inside the
+/// frame's bottom edge (play/pause, seek, time, mute,
+/// fullscreen), not a centre disc with the seek bar and
+/// clock stacked under the frame. `muted` is `None` when
+/// the video has no playing sound track, and then no mute
+/// button is drawn rather than a dead one.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn video_transport(
+    ui: &mut egui::Ui,
+    control: egui::Rect,
+    accent: egui::Color32,
+    playing: bool,
+    position: f64,
+    duration: f64,
+    muted: Option<bool>,
+    fullscreen: bool,
+) -> Option<TransportAction> {
+    let painter = ui.painter().clone();
+    painter.rect_filled(control, egui::CornerRadius::ZERO, tokens::viewer::CONTROL_BAR);
+    let mut action = None;
+    let play_center = egui::Pos2::new(control.left() + 24.0, control.center().y);
+    let play_rect = egui::Rect::from_center_size(play_center, egui::Vec2::splat(36.0));
+    if ui.interact(play_rect, egui::Id::unique("video_toggle"), egui::Sense::click()).clicked() {
+        action = Some(TransportAction::TogglePlay);
+    }
+    crate::icons::draw(
+        &painter,
+        if playing { crate::icons::Icon::Pause } else { crate::icons::Icon::Play },
+        play_center,
+        crate::icons::SIZE_TAB,
+        egui::Color32::WHITE,
+        egui::Color32::TRANSPARENT,
+    );
+    // Right-hand buttons, laid out from the bar's right
+    // edge: fullscreen, then mute when there is sound.
+    let mut bx = control.right();
+    let mut slot = || {
+        bx -= 36.0;
+        egui::Rect::from_center_size(
+            egui::Pos2::new(bx + 18.0, control.center().y),
+            egui::Vec2::splat(36.0),
+        )
+    };
+    let fs_rect = slot();
+    let fs_label =
+        crate::i18n::t(if fullscreen { "viewer.exit_fullscreen" } else { "viewer.fullscreen" });
+    if ui
+        .interact(fs_rect, egui::Id::unique("video_fullscreen"), egui::Sense::click())
+        .on_hover_text(fs_label)
+        .clicked()
+    {
+        action = Some(TransportAction::ToggleFullscreen);
+    }
+    crate::icons::draw(
+        &painter,
+        if fullscreen {
+            crate::icons::Icon::FullscreenExit
+        } else {
+            crate::icons::Icon::Fullscreen
+        },
+        fs_rect.center(),
+        crate::icons::SIZE_TAB,
+        egui::Color32::WHITE,
+        egui::Color32::TRANSPARENT,
+    );
+    if let Some(muted) = muted {
+        let mute_rect = slot();
+        let mute_label = crate::i18n::t(if muted { "common.unmute" } else { "common.mute" });
+        if ui
+            .interact(mute_rect, egui::Id::unique("video_mute"), egui::Sense::click())
+            .on_hover_text(mute_label)
+            .clicked()
+        {
+            action = Some(TransportAction::ToggleMute);
+        }
+        crate::icons::draw(
+            &painter,
+            if muted { crate::icons::Icon::VolumeOff } else { crate::icons::Icon::VolumeUp },
+            mute_rect.center(),
+            crate::icons::SIZE_TAB,
+            egui::Color32::WHITE,
+            egui::Color32::TRANSPARENT,
+        );
+    }
+    // Seek bar between the toggle and the clock: the filled
+    // part is the presented position over the real duration;
+    // clicking or dragging seeks there.
+    let clock = format!("{} / {}", video_clock(position), video_clock(duration));
+    let clock_w = 92.0;
+    let bar = egui::Rect::from_min_size(
+        egui::Pos2::new(control.left() + 48.0, control.center().y - 2.0),
+        egui::Vec2::new((bx - control.left() - 48.0 - clock_w).max(40.0), 4.0),
+    );
+    painter.rect_filled(
+        bar,
+        egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
+        tokens::viewer::SEEK_TRACK,
+    );
+    if duration > 0.0 {
+        let frac = (position / duration).clamp(0.0, 1.0) as f32;
+        let filled = egui::Rect::from_min_size(bar.min, egui::Vec2::new(bar.width() * frac, 4.0));
+        painter.rect_filled(filled, egui::CornerRadius::same(tokens::RADIUS_HAIRLINE), accent);
+    }
+    let bar_resp = ui.interact(
+        bar.expand2(egui::Vec2::new(0.0, 10.0)),
+        egui::Id::unique("video_seek"),
+        egui::Sense::click_and_drag(),
+    );
+    if bar_resp.clicked() || bar_resp.dragged() {
+        if let Some(pos) = bar_resp.interact_pointer_pos() {
+            let frac = ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0);
+            action = Some(TransportAction::Seek(f64::from(frac) * duration));
+        }
+    }
+    painter.text(
+        egui::Pos2::new(bx - 10.0, control.center().y),
+        egui::Align2::RIGHT_CENTER,
+        clock,
+        egui::FontId::proportional(tokens::TEXT_LABEL),
+        egui::Color32::WHITE,
+    );
+    action
 }

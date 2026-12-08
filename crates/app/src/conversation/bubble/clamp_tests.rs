@@ -195,7 +195,7 @@ fn a_click_on_the_link_embed_card_opens_its_url() {
         out.textures_delta.clear();
         (out, action)
     };
-    let (out, _) = draw(Vec::new());
+    let _ = draw(Vec::new());
     let (out, _) = draw(Vec::new());
     let card = painted_text_rect(&out, "Docs").expect("the embed title paints");
     let body = painted_text_rect(&out, "read the docs").expect("the body text paints");

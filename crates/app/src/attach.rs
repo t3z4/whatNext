@@ -1555,10 +1555,10 @@ mod tests {
         // U/V, so a 2x2 frame is two 4-byte rows.
         let black = yuyv_to_rgba(&[16, 128, 16, 128, 16, 128, 16, 128], 2, 2)
             .expect("a 2x2 frame converts");
-        assert_eq!(black, vec![0, 0, 0, 255].repeat(4));
+        assert_eq!(black, [0, 0, 0, 255].repeat(4));
         let white = yuyv_to_rgba(&[235, 128, 235, 128, 235, 128, 235, 128], 2, 2)
             .expect("a 2x2 frame converts");
-        assert_eq!(white, vec![255, 255, 255, 255].repeat(4));
+        assert_eq!(white, [255, 255, 255, 255].repeat(4));
         let red =
             yuyv_to_rgba(&[81, 90, 81, 240, 81, 90, 81, 240], 2, 2).expect("a 2x2 frame converts");
         assert!(red[0] > 200 && red[1] < 10 && red[2] < 10, "red pixel: {:?}", &red[0..4]);
@@ -1856,7 +1856,7 @@ mod tests {
     fn an_empty_location_draft_is_refused_not_sent() {
         let ctx = eframe::egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.conversation.composer.location_draft = Some(crate::state::LocationDraft {

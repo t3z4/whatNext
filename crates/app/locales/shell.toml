@@ -1,5 +1,5 @@
 # whatNext interface strings, English (source locale): shell domain.
-# Shell strings: navigation, connect flow, notice banner, lock screen, shortcuts, account menu.
+# Shell strings: navigation, connect flow, notice banner, shortcuts, account menu.
 # Keys are dotted paths; values may contain named placeholders
 # like {name} or {count}. See docs/I18N.md.
 
@@ -14,10 +14,10 @@
 "nav.settings" = "Settings"
 "nav.account" = "Account"
 "nav.update" = "Update"
+"nav.bug_center" = "Bug center"
 "nav.calls" = "Calls"
 "nav.meta_ai" = "Meta AI"
 "nav.updates" = "Updates"
-"sync.finishing" = "Finishing sync"
 
 # ---- connect ----
 "connect.title" = "Scan to log in"
@@ -44,24 +44,18 @@
 
 "connect.start_fresh" = "Start fresh"
 "connect.start_fresh_title" = "Start fresh?"
-"connect.start_fresh_body" = "The key that unlocks your saved chats cannot be read, so the chats and the linked account on this computer cannot be opened. Starting fresh sets them aside in a backup folder inside whatNext's data folder and starts over like a first run. You will need to link your phone again."
+"connect.start_fresh_body" = "Your saved chats cannot be opened. Starting fresh sets them aside in a backup folder and starts over. You will need to link your phone again."
 "connect.link_with_number" = "Log in with phone number"
 "connect.link_with_qr" = "Log in with QR code"
-"connect.could_not_connect_dot" = "Could not connect."
-"connect.demo_no_code" = "Demo mode. There is no code to scan here."
-"connect.waiting_code_entry" = "Waiting for the code to be entered on your phone…"
-"connect.enter_number_for_code" = "Enter your phone number to get a pairing code."
 "connect.demo_title" = "Demo mode"
 "connect.demo_body" = "Pairing is not real in the demo, and there is no code to scan. Run whatNext in live mode to link an account."
 "connect.try_again" = "Try again"
 "connect.disclaimer" = "Unofficial client. Using it may be against WhatsApp's terms of service."
 "connect.get_pairing_code" = "Next"
 "connect.enter_number_first" = "Enter your phone number first."
-"connect.live_code_expires" = "Live code. It expires in {time}."
 "connect.search_country" = "Search country"
 "connect.enter_code_on_phone" = "Enter this code on your phone"
 "connect.enter_phone_number" = "Enter your phone number"
-"connect.test_mode_prefix" = "Test mode (not WhatsApp): {status}"
 "connect.test_mode_line" = "Test mode, {status}"
 "connect.status_connecting" = "Connecting…"
 "connect.status_waiting_scan" = "Waiting for scan, point your phone at the code."
@@ -94,9 +88,6 @@
 "connect.passkey_verifying" = "Passkey accepted. Finishing the link…"
 "connect.passkey_confirm_body" = "Check this code matches the one shown for this link, then confirm."
 "connect.passkey_confirm_button" = "Confirm"
-"lockscreen.body" = "Enter your lock code to unlock whatNext."
-"lockscreen.forgot" = "Forgot your code? Logging out unlinks this device and removes the code. Your chats on your phone are not affected."
-"lockscreen.logout_confirm" = "Log out and unlink"
 "shortcuts.title" = "Keyboard shortcuts"
 "shortcuts.ok" = "OK"
 "shortcuts.calls" = "Calls"
@@ -114,7 +105,6 @@
 "shortcuts.search" = "Search"
 "shortcuts.search_chat" = "Search chat"
 "shortcuts.open_settings" = "Settings"
-"shortcuts.lock_app" = "Lock app"
 "shortcuts.profile_about" = "Profile and About"
 "shortcuts.chat_info" = "Open chat info"
 "shortcuts.attach_options" = "Open attachment options"
@@ -128,7 +118,12 @@
 "shortcuts.call_mute" = "Toggle mute"
 "shortcuts.call_hand" = "Raise hand"
 "shortcuts.call_end" = "End call"
-"connect.demo_code" = "Demo code. The real one comes from WhatsApp when you link."
 
 # ---- labels (P10) ----
 "nav.labels" = "Labels"
+
+# ---- renderer panic boundary ----
+"shell.frame_failed" = "Something went wrong drawing the window. The rest of whatNext is unaffected."
+"shell.frame_failed_title" = "The window could not be drawn"
+"shell.frame_failed_body" = "whatNext is still running and your chats are safe. Try drawing the window again, or restart whatNext if this keeps happening."
+"shell.frame_retry" = "Try again"

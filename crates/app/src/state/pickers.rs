@@ -1,7 +1,5 @@
 //! Update and media picker state.
 
-use super::*;
-
 /// Self-update state (see update.rs): the phase, the release on offer, worker results and check bookkeeping.
 pub(crate) struct UpdateState {
     /// Self-update: what the updater is doing (see update.rs).
@@ -41,6 +39,16 @@ pub(crate) struct PickerState {
     pub(crate) tab: String,
     /// The emoji picker's search text.
     pub(crate) emoji_search: String,
+    /// The sticker picker's search text: filters local packs
+    /// by pack name and sticker file name.
+    pub(crate) sticker_search: String,
+    /// Selected emoji skin tone: 0 for the default
+    /// presentation, 1 to 5 for the Fitzpatrick modifiers.
+    pub(crate) emoji_skin_tone: u8,
+    /// Category the emoji grid should scroll to on its next
+    /// draw, set by the category rail and consumed by the
+    /// grid.
+    pub(crate) emoji_category_jump: Option<usize>,
     /// Recently used emoji, newest first, persisted; drives the
     /// picker's Recent strip.
     pub(crate) emoji_recents: Vec<String>,

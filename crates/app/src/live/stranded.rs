@@ -1,7 +1,5 @@
 //! Store key decisions and stranded data recovery: classifying a key load outcome and moving stranded databases aside. Split out of `live/mod.rs` under the module fences successor-swap pattern (see MODULES.md).
 
-use super::*;
-
 /// What a live start may do about its database key.
 pub(crate) enum KeyDecision {
     /// Start under this key.
@@ -90,9 +88,12 @@ pub(crate) fn move_stranded_data_aside(
     }
     std::fs::create_dir_all(&backup)?;
     for file in stranded_files(data_dir) {
-        let rel = file
-            .strip_prefix(data_dir)
-            .expect("stranded files are collected from under the data dir");
+        // Collected from under the data dir by construction;
+        // a path that does not strip is skipped rather than
+        // panicking a recovery flow mid-move.
+        let Ok(rel) = file.strip_prefix(data_dir) else {
+            continue;
+        };
         let dest = backup.join(rel);
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)?;

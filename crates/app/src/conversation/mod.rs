@@ -3,9 +3,11 @@
 //! `composer`.
 
 pub(crate) mod anchor;
+mod chrome;
 mod composer;
 mod composer_mentions;
 mod dock_overlay;
+mod message_select;
 mod quote_jump;
 mod search_panel;
 pub(crate) mod selection;
@@ -77,7 +79,7 @@ pub(crate) fn chat_search_fold(conversation: &[core::model::Message]) -> u64 {
 
 use crate::bubble::{message_bubble, BubbleAction, MediaCtx};
 use crate::state::App;
-use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_HALF};
+use crate::theme::{rgb, SP_1, SP_2, SP_HALF};
 use core::model::{Delivery, Message};
 use core::theme::Tokens;
 use eframe::egui::{
@@ -131,20 +133,18 @@ impl App {
     pub(crate) fn draw_header_menu(&mut self, ctx: &egui::Context) {
         // Visibility runs through the popup phase machine: the
         // menu keeps drawing while its exit runs, then stops.
-        let Some(menu_p) = crate::anim::popup_phase(
-            ctx,
-            "header_menu",
-            self.chatlist.header_menu_open,
-        ) else {
+        let Some(menu_p) =
+            crate::anim::popup_phase(ctx, "header_menu", self.chatlist.header_menu_open)
+        else {
             return;
         };
         let exiting = !self.chatlist.header_menu_open;
         let t = self.tokens();
         let chat = self.selected().clone();
-        // A channel's header menu swaps the chat-only rows
-        // (timed mutes, clear, delete) for the channel's own:
-        // a single mute toggle through the channel contract,
-        // and unfollow as the destructive action.
+        // A channel's header menu swaps the chat-only rows for
+        // its own, in order: Channel info, mute toggle, unfollow
+        // (RIF-216). Post view counts are not drawn; no such
+        // field reaches the app (see docs/FEATURE-MATRIX.md).
         let is_channel = chat.kind == core::model::ChatKind::Channel;
         let channel_meta = if is_channel { self.channel_meta_for(chat.id) } else { None };
         let mut action: Option<&'static str> = None;
@@ -195,10 +195,6 @@ impl App {
                 // Add to favorites, Report, Block, Clear
                 // chat, Delete chat. The native rows this
                 // menu does NOT carry, and why:
-                // - Select messages: no message
-                // multi-select mode exists yet (RIF-169
-                // follows separately), so the row is
-                // omitted instead of shown dead.
                 // - Search: the header's own icon opens
                 // the same search panel, so no second
                 // row duplicates it.
@@ -227,7 +223,7 @@ impl App {
                     row(
                         ui,
                         crate::icons::Icon::Info,
-                        &crate::i18n::t("conversation.contact_info"),
+                        &crate::i18n::t("profile.channel_info"),
                         "profile",
                     );
                     let muted = channel_meta.as_ref().is_some_and(|m| m.muted);
@@ -321,6 +317,10 @@ impl App {
                 self.shell.disappearing_open = true;
                 close = true;
             }
+            Some("select") => {
+                message_select::start_message_selection(ctx, chat.id);
+                close = true;
+            }
             Some("favorite") => {
                 self.apply_favorite(chat.id, !chat.favorite);
                 close = true;
@@ -369,7 +369,6 @@ impl App {
         }
     }
 
-
     /// The header menu's rows for a DM or group chat, in
     /// native order: Add to contacts (an unsaved DM only),
     /// Contact info (Group info for a group), Mute,
@@ -381,17 +380,12 @@ impl App {
     fn header_menu_chat_rows(
         &self,
         ui: &mut egui::Ui,
-        t: Tokens,
+        _t: Tokens,
         chat: &core::model::Chat,
         row: &mut dyn FnMut(&mut egui::Ui, crate::icons::Icon, &str, &'static str),
     ) {
         if chat.kind == core::model::ChatKind::Dm && !self.dm_peer_is_saved(chat.id) {
-            row(
-                ui,
-                crate::icons::Icon::PersonAdd,
-                &crate::i18n::t("contact.add"),
-                "addcontact",
-            );
+            row(ui, crate::icons::Icon::PersonAdd, &crate::i18n::t("contact.add"), "addcontact");
         }
         row(
             ui,
@@ -418,18 +412,19 @@ impl App {
                 "mute",
             );
         }
-        row(
-            ui,
-            crate::icons::Icon::Timer,
-            &crate::i18n::t("profile.disappearing"),
-            "disappearing",
-        );
+        row(ui, crate::icons::Icon::Timer, &crate::i18n::t("profile.disappearing"), "disappearing");
         let fav_label = if chat.favorite {
             crate::i18n::t("conversation.remove_from_favorites")
         } else {
             crate::i18n::t("conversation.add_to_favorites")
         };
         row(ui, crate::icons::Icon::Heart, &fav_label, "favorite");
+        row(
+            ui,
+            crate::icons::Icon::CheckCircle,
+            &crate::i18n::t("conversation.select_messages"),
+            "select",
+        );
     }
 
     /// The header menu's closing rows for a DM or group
@@ -448,22 +443,15 @@ impl App {
             // the native menu breaks before Report, Block,
             // Clear and Delete (REPORT 2.13).
             ui.add_space(SP_HALF);
-            let (r, _) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), 1.0),
-                Sense::hover(),
-            );
+            let (r, _) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
             ui.painter().hline(
                 r.x_range(),
                 r.center().y,
                 egui::Stroke::new(1.0_f32, rgb(t.border)),
             );
             ui.add_space(SP_HALF);
-            row(
-                ui,
-                crate::icons::Icon::Shield,
-                &crate::i18n::t("menu.report"),
-                "report",
-            );
+            row(ui, crate::icons::Icon::Shield, &crate::i18n::t("menu.report"), "report");
             let block_label = if self.session.blocked_chats.contains(&chat.id) {
                 crate::i18n::t("common.unblock")
             } else {
@@ -477,12 +465,7 @@ impl App {
             &crate::i18n::t("chat.clear_menu"),
             "clear",
         );
-        row(
-            ui,
-            crate::icons::Icon::Delete,
-            &crate::i18n::t("chat.delete_menu"),
-            "delete",
-        );
+        row(ui, crate::icons::Icon::Delete, &crate::i18n::t("chat.delete_menu"), "delete");
     }
 
     /// Whether this DM's peer is already a saved contact:
@@ -515,10 +498,8 @@ impl App {
     /// is keyed on those markers, and its late outcome
     /// would otherwise act on this form.
     fn open_add_contact(&mut self, chat: &core::model::Chat) {
-        let number = self
-            .live_jid(chat.id)
-            .map(|jid| self.contact_phone_form(&jid))
-            .unwrap_or_default();
+        let number =
+            self.live_jid(chat.id).map(|jid| self.contact_phone_form(&jid)).unwrap_or_default();
         self.panels.new_chat.first_name = chat.title.clone();
         self.panels.new_chat.last_name = String::new();
         self.panels.new_chat.phone = number;
@@ -564,15 +545,16 @@ impl App {
         let clearance = composer_clearance(self.conversation.composer.stack_h);
         let mut pending_actions: Vec<BubbleAction> = Vec::new();
         let chat = self.selected().clone();
+        // Files dropped from the OS stage through the attach
+        // flow, the WA Web drop surface (see chrome).
+        let drop_blocked = chrome::handle_drop(self, root.ctx(), &chat);
         // Chat switching cuts instantly, like native (RIF-152):
         // the 180 ms fade veil over the switch is removed.
         // Read-by-action engagement detected during this draw
         // (scroll to the newest messages, composer use, a sent
         // reply). Flushed after the panel; see live.rs.
         let mut engaged = false;
-        // The right dock slot: the chat info dock, or the
-        // in-chat search panel while a search session holds
-        // the slot (opening search takes it over). Its width
+        // The right dock slot: the chat info dock. Its width
         // glides on the house slide duration; while it closes,
         // the body still renders into the shrinking panel but
         // its intents are discarded. The scalar runs every frame
@@ -580,18 +562,13 @@ impl App {
         // narrow widths the dock overlays the conversation
         // instead of taking layout space (see dock_overlay).
         let zone_rect = root.available_rect_before_wrap();
-        let dock_open = self.panels.profile_open || self.conversation.chat_search.open;
+        let dock_open = self.panels.profile_open;
         let (dock_overlay, dock_target) =
             dock_overlay::dock_layout(zone_rect.width(), self.shell.single_pane, dock_open);
         self.panels.profile_dock_overlay = dock_overlay;
         let dock_secs = (crate::motion::dur::SLIDE / 1000.0) as f32;
         let dock_w = crate::anim::scalar(root, "profile_dock_w", dock_target, dock_secs);
         let dock_exiting = !dock_open;
-        if !self.conversation.chat_search.open && dock_w <= 0.5 {
-            // The slot has fully closed on the search panel:
-            // its content latch releases.
-            self.conversation.chat_search.in_dock = false;
-        }
         if dock_w > 0.5 && !dock_overlay {
             let panel = egui::Panel::right("profile_dock")
                 .exact_size(dock_w)
@@ -620,7 +597,7 @@ impl App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_chat))).show(
             root,
             |ui| {
-                let panel_rect = ui.available_rect_before_wrap();
+                let _panel_rect = ui.available_rect_before_wrap();
                 // The header bar is flat and solid: the panel
                 // color with a 1 px hairline along its bottom,
                 // no glass tint and no top highlight. It is the
@@ -889,47 +866,10 @@ impl App {
                     header_frame.response.rect.bottom() - 0.5,
                     Stroke::new(1.0_f32, rgb(t.border)),
                 );
+                self.draw_chat_search_strip(ui);
 
-                // A blocked direct chat says so under its header,
-                // with the way back right there. The conversation
-                // stays readable and the history stays put
-                // (WhatsApp keeps blocked chats in the list and
-                // openable); the strip just stops it presenting
-                // as a normal conversation.
-                if chat.kind == core::model::ChatKind::Dm
-                    && self.session.blocked_chats.contains(&chat.id)
-                {
-                    let mut unblock = false;
-                    egui::Frame::new()
-                        .fill(rgb(t.bg_panel_alt))
-                        .inner_margin(Margin::symmetric(12, 6))
-                        .show(ui, |ui| {
-                            ui.with_layout(
-                                Layout::left_to_right(Align::Center).with_main_align(Align::Center),
-                                |ui| {
-                                    ui.label(
-                                        RichText::new(crate::i18n::t("conversation.blocked_note"))
-                                            .size(12.0)
-                                            .color(rgb(t.text_secondary)),
-                                    );
-                                    ui.add_space(SP_2_5);
-                                    if crate::widgets::button(
-                                        ui,
-                                        t,
-                                        &crate::i18n::t("common.unblock"),
-                                        crate::widgets::Btn::Secondary,
-                                    )
-                                    .clicked()
-                                    {
-                                        unblock = true;
-                                    }
-                                },
-                            );
-                        });
-                    if unblock {
-                        self.toggle_block_contact(chat.id);
-                    }
-                }
+                message_select::draw_message_selection_bar(self, ui, t);
+                chrome::draw_blocked_strip(self, ui, t, &chat);
 
                 let (scroll_out, full_rect) = self.draw_stream(
                     ui,
@@ -975,6 +915,14 @@ impl App {
         if dock_overlay && dock_w > 0.5 {
             dock_overlay::paint_overlay_dock(self, root, t, zone_rect, dock_w, dock_exiting);
         }
+        chrome::paint_drop_overlay_if_hovering(
+            root,
+            zone_rect,
+            dock_w,
+            dock_overlay,
+            drop_blocked,
+            t,
+        );
         self.draw_conversation_popups(root.ctx());
         self.draw_header_menu(root.ctx());
     }

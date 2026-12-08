@@ -12,8 +12,7 @@ static COUNTER: AtomicU32 = AtomicU32::new(0);
 
 fn temp_db(name: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-    let dir =
-        std::env::temp_dir().join(format!("whatNext-store-test-{}-{n}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatNext-store-test-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir.join(name)
 }
@@ -108,6 +107,12 @@ fn v1_database_upgrades_with_data_intact() {
     let msgs = store.messages("123@s.whatsapp.net").unwrap();
     assert_eq!(msgs.len(), 1);
     assert_eq!(msgs[0].0.body, "hello from v1");
+    // The v19 trigram index is built over the rows the
+    // upgrade carried forward, so pre-index archives are
+    // searchable without waiting for a re-sync.
+    let hits = store.search_messages("hello from", 10).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].message_id, "m1");
     // The retired agent tables are never (re)created on the way up.
     // (Raw file inspection happens after the store is dropped: a
     // second connection cannot open the encrypted WAL database

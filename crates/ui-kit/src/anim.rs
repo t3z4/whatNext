@@ -118,11 +118,7 @@ pub fn switch_factor(ui: &egui::Ui, key: impl std::hash::Hash + std::fmt::Debug,
 /// takes the popup FADE duration. Unlike the entrance helpers
 /// this needs no seeding: a toggle's first frame is its resting
 /// state by definition.
-pub fn swap_factor(
-    ui: &egui::Ui,
-    key: impl std::hash::Hash + std::fmt::Debug,
-    on: bool,
-) -> f32 {
+pub fn swap_factor(ui: &egui::Ui, key: impl std::hash::Hash + std::fmt::Debug, on: bool) -> f32 {
     let secs = (crate::motion::dur::FADE / 1000.0) as f32;
     ui.ctx().animate_bool_with_time_and_easing(Id::unique(("anim_swap", key)), on, secs, ease_out)
 }
@@ -166,11 +162,7 @@ pub fn message_entrance(
 /// Scale for a count badge: always exactly 1.0. The badge pop
 /// was removed in wave 0.6.0 (RIF-164); a count change swaps
 /// the digits directly, like native.
-pub fn pop_scale(
-    _ui: &egui::Ui,
-    _key: impl std::hash::Hash + std::fmt::Debug,
-    _value: u32,
-) -> f32 {
+pub fn pop_scale(_ui: &egui::Ui, _key: impl std::hash::Hash + std::fmt::Debug, _value: u32) -> f32 {
     1.0
 }
 
@@ -237,8 +229,8 @@ pub fn popup_phase(
 }
 
 /// The modal phase machine: the same run as [`popup_phase`]
-/// but on the canonical modal span (MODAL 260 ms in, EXIT
-/// 100 ms out), for the shared confirmation modal. Its state
+/// but on the canonical modal span (MODAL 300 ms in, EXIT
+/// 150 ms out), for the shared confirmation modal. Its state
 /// lives under its own id namespace, so a modal never shares
 /// a run with a popup that happens to use the same key.
 pub fn modal_phase(

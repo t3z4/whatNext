@@ -69,6 +69,8 @@ pub mod viewer {
         Color32::from_rgba_unmultiplied_const(255, 255, 255, 14);
     /// Seek-bar track (white at 60 alpha).
     pub const SEEK_TRACK: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 60);
+    /// The video control bar backdrop inside the frame.
+    pub const CONTROL_BAR: Color32 = Color32::from_black_alpha(140);
 }
 
 /// Status viewer (`panels/status.rs`): the feed, the stage, the
@@ -85,6 +87,7 @@ pub mod status {
     /// Close-friends heart glyph: the WDS purple (#C15ADD).
     pub const CLOSE_FRIENDS_PURPLE: Color32 = Color32::from_rgb(0xC1, 0x5A, 0xDD);
     /// Privacy pill radius (14 pt; the pill is 28 pt tall).
+    #[allow(dead_code)]
     pub const PRIVACY_PILL_RADIUS: u8 = 14;
     /// Card scrim alpha (black at 110 over a photo cover).
     pub const SCRIM_ALPHA: u8 = 110;
@@ -104,6 +107,7 @@ pub mod status {
     /// Share-oval label size (12.5 pt, shipped; off-ladder).
     pub const SHARE_OVAL_LABEL_SIZE: f32 = 12.5;
     /// Composer sheet title (15 pt, shipped; off-ladder).
+    #[allow(dead_code)]
     pub const COMPOSER_TITLE_SIZE: f32 = 15.0;
     /// Viewers sheet fill (26,26,26).
     pub const VIEWERS_SHEET_FILL: Color32 = Color32::from_rgb(26, 26, 26);
@@ -232,7 +236,13 @@ pub mod chatlist {
 
     /// Row titles (17 pt, shipped; off-ladder).
     pub const TITLE_SIZE: f32 = 17.0;
+    /// Header kebab menu width (220 pt): the shared panel
+    /// menu width every panel kebab in the app uses, named
+    /// here rather than claimed as a measured native value
+    /// (RIF-197).
+    pub const KEBAB_MENU_WIDTH: f32 = 220.0;
     /// Lock-gate heading (19 pt, shipped; off-ladder).
+    #[allow(dead_code)]
     pub const HEADING_SIZE: f32 = 19.0;
     /// List row titles in pickers (15 pt, shipped; off-ladder).
     pub const ROW_SIZE: f32 = 15.0;
@@ -320,6 +330,7 @@ mod tests {
         assert_eq!(channels::NAME_SIZE, 15.5);
         assert_eq!(community::BODY_SIZE, 14.5);
         assert_eq!(chatlist::TITLE_SIZE, 17.0);
+        assert_eq!(chatlist::KEBAB_MENU_WIDTH, 220.0);
         assert_eq!(attach::DOCUMENT_DISC, Rgb(0x7F, 0x66, 0xFF));
         assert_eq!(attach::PHOTOS_DISC, Rgb(0xB7, 0x58, 0xE6));
         assert_eq!(attach::CAMERA_DISC, Rgb(0xE8, 0x2B, 0x6D));

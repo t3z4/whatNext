@@ -420,7 +420,7 @@ mod tests {
         let error = MexError::GraphQl {
             code: 500,
             message: "Fatal server error".to_owned(),
-            source: Box::new(std::io::Error::new(std::io::ErrorKind::Other, "boom")),
+            source: Box::new(std::io::Error::other("boom")),
         };
         let (reason, detail) = super::directory_failure(&error);
         assert_eq!(reason, "WhatsApp refused the directory request");
@@ -434,7 +434,7 @@ mod tests {
         let error = MexError::GraphQl {
             code: 404,
             message: "no username".to_owned(),
-            source: Box::new(std::io::Error::new(std::io::ErrorKind::Other, "boom")),
+            source: Box::new(std::io::Error::other("boom")),
         };
         let (reason, detail) = super::directory_failure(&error);
         assert_eq!(reason, "WhatsApp has no recommended channels for this account");

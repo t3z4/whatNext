@@ -161,11 +161,12 @@ impl App {
         // chat is selected. With the Help destination open,
         // the Help and feedback page takes that area instead.
         if help_open {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(rgb(t.bg_app)))
-                .show(root, |ui| {
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
+                root,
+                |ui| {
                     self.draw_help_page(ui, t);
-                });
+                },
+            );
         } else {
             self.draw_conversation_placeholder(root);
         }
@@ -480,6 +481,10 @@ impl App {
                 if query.is_empty() {
                     self.settings_avatar_block(ui, t);
                     ui.add_space(SP_3);
+                    if self.session.live.as_ref().is_some_and(|session| session.sync_paused) {
+                        settings_sync_paused_row(ui, t);
+                        ui.add_space(SP_2);
+                    }
                 }
                 let rows = panel_rows_for_query(&query);
                 for row in rows {
@@ -518,8 +523,12 @@ impl App {
                         }
                     }
                 }
-                if !query.is_empty() {
-                    self.settings_search_result_list(ui, t, &query);
+                if !query.is_empty() && panel_rows_for_query(&query).is_empty() {
+                    ui.label(
+                        RichText::new(crate::i18n::t("settings.no_match"))
+                            .size(12.0)
+                            .color(rgb(t.text_secondary)),
+                    );
                 }
             },
         );
@@ -605,82 +614,6 @@ impl App {
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             self.shell.account_menu_open = true;
             self.shell.account_menu_open_frame = Some(ui.ctx().cumulative_frame_nr());
-        }
-    }
-
-    /// The registry results under the panel's filtered rows
-    /// while a query is typed, grouped under the native
-    /// panel's rows (see `panel_row_for_tab`): the old
-    /// full-screen category taxonomy no longer groups
-    /// anything. Results are an index only: activating one
-    /// switches the page and highlights the row there; no
-    /// control is ever duplicated here.
-    fn settings_search_result_list(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: core::theme::Tokens,
-        query: &str,
-    ) {
-        let results = settings_search_results(query);
-        let mut activate: Option<(&'static str, &'static str)> = None;
-        let mut any = false;
-        for row in SETTINGS_PANEL_ROWS {
-            let matches: Vec<&(&'static str, &'static str, String)> = results
-                .iter()
-                .filter(|c| panel_row_for_tab(c.0).is_some_and(|r| r.id == row.id))
-                .collect();
-            if matches.is_empty() {
-                continue;
-            }
-            any = true;
-            ui.add_space(SP_2);
-            group_label(ui, t, &crate::i18n::t(row.title_key));
-            for (matches_tab, id, title) in &matches {
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
-                let hov =
-                    crate::anim::hover_factor(ui, ("settings_search_row", *id), response.hovered());
-                if hov > 0.001 {
-                    ui.painter().rect_filled(
-                        rect,
-                        CornerRadius::same(crate::theme::RADIUS_MICRO),
-                        crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
-                    );
-                }
-                let press = crate::anim::press_factor(
-                    ui,
-                    ("settings_search_row", *id),
-                    response.is_pointer_button_down_on(),
-                );
-                if press > 0.001 {
-                    ui.painter().rect_filled(
-                        rect,
-                        CornerRadius::same(crate::theme::RADIUS_MICRO),
-                        crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
-                    );
-                }
-                ui.painter().text(
-                    Pos2::new(rect.left() + 12.0, rect.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    title,
-                    FontId::proportional(12.0),
-                    rgb(t.text_secondary),
-                );
-                if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    activate = Some((matches_tab, id));
-                }
-            }
-            ui.add_space(SP_2);
-        }
-        if !any && panel_rows_for_query(query).is_empty() {
-            ui.label(
-                RichText::new(crate::i18n::t("settings.no_match"))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
-            );
-        }
-        if let Some((tab, id)) = activate {
-            self.open_setting(tab, id, ui.ctx().input(|i| i.time));
         }
     }
 
@@ -791,40 +724,34 @@ impl App {
         }
     }
 
-    /// Jumps to one settings row, the search field's
-    /// activation: switch to the row's page, open it (in
-    /// single-pane mode the page replaces the category list),
-    /// arm the row highlight, and clear the search field.
-    /// A shortcut entry has no page: the jump raises the
-    /// shortcuts dialog, the surface that paints the entry's
-    /// highlight, and leaves the current page alone.
-    pub(crate) fn open_setting(&mut self, tab: &'static str, id: &'static str, now: f64) {
+    /// Jumps to one settings row: switch to the row's page,
+    /// open it (in single-pane mode the page replaces the
+    /// category list), and clear the search field. A shortcut
+    /// entry has no page: the jump raises the shortcuts
+    /// dialog and leaves the current page alone.
+    pub(crate) fn open_setting(&mut self, tab: &'static str, id: &'static str) {
         if tab == "Shortcuts" {
             self.panels.settings_blocked_open = false;
             self.panels.privacy_subpage = None;
             self.shell.settings_dest_open = true;
             self.shell.settings_page_open = true;
             self.shell.shortcuts_open = true;
-            self.settings.settings_highlight =
-                Some(SettingHighlight { id, started: now, scroll: true });
             self.settings.settings_search.clear();
             return;
         }
         self.settings.settings_tab = tab;
         self.panels.settings_blocked_open = false;
         // The jump lands on the surface that paints the row:
-        // every registered row anchors on its page's top level
-        // except the lock code, which lives inside the app
-        // lock subpage. Open that subpage for it, and clear
-        // any stale subpage for the rest, or the highlight
-        // would fire on a surface that is not on screen.
+        // the lock code lives inside the app lock subpage.
+        // Open that subpage for it, and clear any stale
+        // subpage for the rest.
         self.panels.privacy_subpage =
             if id == "privacy.lock_code" { Some("app_lock") } else { None };
         // The Help rows live one drill down: the WhatsApp
         // pair inside the WhatsApp help sub-page, Contact us
         // inside the project sub-page. Open the sub-page
         // that paints the row, and clear any stale one for
-        // the rest, the same rule as the lock code above.
+        // the rest.
         self.panels.help_subpage = match id {
             "help.help_center" | "help.privacy_policy" => Some("whatsapp"),
             "help.contact_us" => Some("github"),
@@ -832,10 +759,64 @@ impl App {
         };
         self.shell.settings_dest_open = true;
         self.shell.settings_page_open = true;
-        self.settings.settings_highlight =
-            Some(SettingHighlight { id, started: now, scroll: true });
         self.settings.settings_search.clear();
     }
+}
+
+/// The conditional sync-paused warning row of the native
+/// Settings home: a yellow triangle with two lines beside
+/// it, shown only while the catch-up drain stands
+/// interrupted (the session's `sync_paused`). It is a
+/// status row, not a destination: no click target.
+fn settings_sync_paused_row(ui: &mut egui::Ui, t: core::theme::Tokens) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 56.0), Sense::hover());
+    let center = Pos2::new(rect.left() + 22.0, rect.center().y);
+    let half = 11.0;
+    ui.painter().add(egui::Shape::convex_polygon(
+        vec![
+            Pos2::new(center.x, center.y - half),
+            Pos2::new(center.x + half, center.y + half * 0.8),
+            Pos2::new(center.x - half, center.y + half * 0.8),
+        ],
+        rgb(t.warning),
+        egui::Stroke::NONE,
+    ));
+    ui.painter().text(
+        Pos2::new(center.x, center.y + 3.0),
+        egui::Align2::CENTER_CENTER,
+        "!",
+        crate::theme::semibold(13.0),
+        rgb(t.bg_panel),
+    );
+    let text_x = rect.left() + 52.0;
+    let wrap = (rect.right() - text_x).max(80.0);
+    let title = crate::widgets::ellipsize(
+        ui,
+        &crate::i18n::t("settings.sync_paused"),
+        crate::theme::medium(16.0),
+        wrap,
+    );
+    ui.painter().text(
+        Pos2::new(text_x, rect.top() + 8.0),
+        egui::Align2::LEFT_TOP,
+        title,
+        crate::theme::medium(16.0),
+        rgb(t.text_primary),
+    );
+    let sub = crate::widgets::ellipsize(
+        ui,
+        &crate::i18n::t("settings.sync_paused_sub"),
+        FontId::proportional(14.0),
+        wrap,
+    );
+    ui.painter().text(
+        Pos2::new(text_x, rect.top() + 30.0),
+        egui::Align2::LEFT_TOP,
+        sub,
+        FontId::proportional(14.0),
+        rgb(t.text_secondary),
+    );
 }
 
 #[cfg(test)]
@@ -852,7 +833,7 @@ mod tests {
         // this fails there. Log out itself stays reachable
         // from the account menu.
         let ctx = egui::Context::default();
-        let mut args = Args::parse();
+        let mut args = Args::from_env();
         args.live = false;
         let mut app = App::new(args, &ctx);
         let t = app.tokens();
@@ -876,5 +857,34 @@ mod tests {
         };
         assert!(paints("Profile"), "the settings panel renders");
         assert!(!paints("Log out"), "the pinned Log out row is gone");
+    }
+
+    #[test]
+    fn sync_paused_row_paints_the_warning_lines() {
+        // The native conditional row: yellow triangle plus
+        // the two lines. On the old code no such row existed
+        // and a paused sync was invisible on this surface.
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut args = Args::for_test();
+        args.live = false;
+        let app = App::new(args, &ctx);
+        let t = app.tokens();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(440.0, 200.0));
+        let mut out =
+            ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    settings_sync_paused_row(ui, t);
+                });
+            });
+        out.textures_delta.clear();
+        let paints = |needle: &str| {
+            out.shapes.iter().any(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) => text.galley.job.text.contains(needle),
+                _ => false,
+            })
+        };
+        assert!(paints("Sync paused"), "the warning title paints");
+        assert!(paints("not finished syncing"), "the warning line paints");
     }
 }

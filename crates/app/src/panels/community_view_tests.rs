@@ -5,6 +5,7 @@
 //! the module is wired in there.
 
 #[cfg(test)]
+#[allow(clippy::module_inception)]
 mod community_view_tests {
     use crate::live::{LinkStatus, LiveSession};
     use crate::state::{App, Args};
@@ -260,11 +261,9 @@ mod community_view_tests {
             meta_ai_jid: None,
             connected_at: None,
             syncing: false,
+            sync_paused: false,
             sync_last_activity: None,
             synced_once: false,
-            sync_percent: None,
-            sync_completed_at: None,
-            sync_finishing: false,
             roster_generation: 0,
             archive_starred_generation: 0,
             seeded_unread: HashSet::new(),
@@ -277,7 +276,6 @@ mod community_view_tests {
             times: HashMap::new(),
             fake: true,
             logout_requested: false,
-            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: HashSet::new(),
             photo_refs: HashMap::new(),

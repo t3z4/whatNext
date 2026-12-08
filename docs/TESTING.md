@@ -81,12 +81,12 @@ exits nonzero.
 
 ## The recorded baseline
 
-Two app tests fail identically on the unmodified base tree. They
-are pre-existing failures, recorded here so a gate run can tell
-them apart from new breakage:
-
-- `live::events::chat_state_routing_tests::found_channel_card_truncates_a_long_name_before_the_verified_badge`
-- `rich_ui::pickers::tests::demo_sticker_files_as_a_sticker_bubble`
+The baseline is empty. Its last two entries, the found-channel
+card truncation test and the demo sticker bubble test, were
+stale fixtures (the card test never carried the answered query
+the card paints for, and the sticker test built the app in live
+mode, where no demo bubble is filed); both were fixed rather
+than recorded away, so no failure is excused as baseline.
 
 The baseline list lives in two places that must agree:
 this section, and `BASELINE_FAILURES` in `scripts/test_app.py`.

@@ -30,8 +30,7 @@ impl App {
         // over the fill and under the messages, fixed while they
         // scroll, in the resolved scheme's variant.
         if self.settings.chat_doodle {
-            let dark =
-                self.shell.theme_choice.resolve(true) == core::theme::ThemeId::Dark;
+            let dark = self.shell.theme_choice.resolve(true) == core::theme::ThemeId::Dark;
             crate::doodle::paint(ui.painter(), full_rect, dark);
         }
         let col_margin = side_margin(full_rect.width());
@@ -81,13 +80,33 @@ impl App {
         // the heights and the anchor (they re-measure within
         // the first windowful of the new chat).
         if self.conversation.stream_anchor_chat != chat.id {
+            // Remember where the chat being left stood, and
+            // restore where this chat was left: a chat left
+            // mid-history reopens at that position, a chat
+            // left at its bottom (or never opened) reopens
+            // stuck to the bottom.
+            if self.conversation.stream_anchor_chat != 0 {
+                self.conversation.stream_scroll_memory.insert(
+                    self.conversation.stream_anchor_chat,
+                    (self.conversation.stream_last_offset, self.conversation.stream_was_bottom),
+                );
+            }
             self.conversation.stream_anchor_chat = chat.id;
             self.conversation.stream_heights.clear();
             self.conversation.stream_anchor = None;
             self.conversation.stream_anchor_offset = 0.0;
-            self.conversation.stream_last_offset = 0.0;
-            self.conversation.stream_last_viewport = 0.0;
-            self.conversation.stream_was_bottom = true;
+            match self.conversation.stream_scroll_memory.get(&chat.id) {
+                Some(&(offset, false)) => {
+                    self.conversation.stream_last_offset = offset;
+                    self.conversation.stream_was_bottom = false;
+                    self.conversation.stream_restore_offset = Some(offset);
+                }
+                _ => {
+                    self.conversation.stream_last_offset = 0.0;
+                    self.conversation.stream_was_bottom = true;
+                    self.conversation.stream_restore_offset = None;
+                }
+            }
         }
         // QA hook (--scroll-to N): locate the Nth message of
         // the conversation once, through the same one-shot
@@ -178,9 +197,18 @@ impl App {
         let scroll_out = crate::widgets::show_scroll_area_at_right_edge(
             &mut child,
             "conversation_stream",
-            egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(
-                !self.chatlist.qa_scroll_top && self.conversation.scroll_to_message.is_none(),
-            ),
+            {
+                let area =
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(
+                        !self.chatlist.qa_scroll_top
+                            && self.conversation.scroll_to_message.is_none()
+                            && self.conversation.stream_restore_offset.is_none(),
+                    );
+                match self.conversation.stream_restore_offset.take() {
+                    Some(offset) => area.vertical_scroll_offset(offset),
+                    None => area,
+                }
+            },
             col_margin,
             |ui| {
                 // The content's top edge in frame coordinates:
@@ -315,9 +343,8 @@ impl App {
                 // not borrow self across the loop's &mut calls.
                 let convo_ids: Vec<u64> =
                     self.conversation.conversation.iter().map(|m| m.id).collect();
-                let divider_before = |i: usize| {
-                    divider.is_some_and(|d| d.first_unread_id == convo_ids[i])
-                };
+                let divider_before =
+                    |i: usize| divider.is_some_and(|d| d.first_unread_id == convo_ids[i]);
                 // Sender grouping (WhatsApp's rhythm):
                 // consecutive messages from the same sender
                 // pack tight (3 px) and share one sender
@@ -585,9 +612,8 @@ impl App {
                                 }
                             }
                             if player.is_playing() {
-                                ui.ctx().request_repaint_after(
-                                    std::time::Duration::from_millis(33),
-                                );
+                                ui.ctx()
+                                    .request_repaint_after(std::time::Duration::from_millis(33));
                             }
                         }
                         gif_frame = self.media.video_frame.as_ref().map(|h| h.id());
@@ -1329,13 +1355,8 @@ impl App {
                     // No entrance: a new arrival paints at
                     // rest on the frame it lands (RIF-154);
                     // message_entrance is the resting stub.
-                    let (alpha, rise) = crate::anim::message_entrance(
-                        ui,
-                        chat.id,
-                        msg.id,
-                        idx + 3 >= total,
-                        true,
-                    );
+                    let (alpha, rise) =
+                        crate::anim::message_entrance(ui, chat.id, msg.id, idx + 3 >= total, true);
                     iter_rise = rise;
                     if rise > 0.01 {
                         ui.add_space(rise);
@@ -1378,13 +1399,9 @@ impl App {
                     });
                     let action = bubble_scope.inner;
                     let bubble_rect = bubble_scope.response.rect;
-                    // The context menu hangs from its message:
-                    // remember the rect of the bubble that asked
-                    // for the menu, and keep refreshing it while
-                    // that message's menu is open, so the anchor
-                    // follows the stream when it scrolls. The
-                    // menu reads it from temp data beside its
-                    // message snapshot.
+                    // The context menu hangs from its message: remember
+                    // the asking bubble's rect, refreshed while its menu
+                    // is open so the anchor follows the scroll.
                     if matches!(action, Some(BubbleAction::ContextMenu(_)))
                         || self.conversation.bubble_menu == Some(msg.id)
                         || self.conversation.reaction_picker_id == Some(msg.id)
@@ -1397,12 +1414,17 @@ impl App {
                             );
                         });
                     }
-                    if let Some(action) = action {
+                    if super::message_select::message_selection_active(ui.ctx(), chat.id) {
+                        super::message_select::message_selection_overlay(
+                            ui,
+                            t,
+                            msg.id,
+                            bubble_rect,
+                        );
+                    } else if let Some(action) = action {
                         actions.push(action);
                     }
-                    // Starred locate: scroll the target message to
-                    // the centre of the stream, with the same
-                    // animation the scroll-to-bottom path uses.
+                    // Starred locate: scroll the target to the centre.
                     if self.conversation.scroll_to_message == Some(msg.id) {
                         ui.scroll_to_rect_animation(
                             bubble_rect,
@@ -1413,9 +1435,8 @@ impl App {
                             ),
                         );
                     }
-                    // Starred locate highlight: an accent wash over
-                    // the bubble that fades out over 1.8 s (long
-                    // enough to survive the scroll travel).
+                    // Starred locate highlight: accent wash fading over
+                    // 1.8 s, long enough to survive the scroll travel.
                     if self.conversation.highlight_message == Some(msg.id) {
                         let now_t = ui.ctx().input(|i| i.time);
                         if self.conversation.highlight_started.is_none() {
@@ -2556,7 +2577,7 @@ fn iter_estimate(conversation: &[Message], first: usize, len: usize) -> f32 {
         core::model::MessageKind::Event { .. } => 220.0,
         core::model::MessageKind::Document { .. } => 92.0,
         core::model::MessageKind::Sticker => 190.0,
-        core::model::MessageKind::Location { .. } => 130.0,
+        core::model::MessageKind::Location { .. } => 196.0,
         core::model::MessageKind::Contact { .. } => 66.0,
         core::model::MessageKind::Carousel { .. } => 210.0,
         core::model::MessageKind::Order { .. } => 92.0,
@@ -2740,9 +2761,7 @@ fn stream_velocity_id() -> egui::Id {
 }
 
 /// The velocity above which the stream still counts as
-/// moving under the user's hand, in points per second: the
-/// same threshold the scrollbar boost treats as activity, so
-/// the two never disagree about whether a scroll is live.
+/// moving under the user's hand, in points per second.
 pub(crate) const SCROLL_GESTURE_VELOCITY_EPS: f32 = 1.0;
 
 /// Whether a scroll gesture is active over the stream this

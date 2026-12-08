@@ -73,7 +73,7 @@ fn replay_app(
 ) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<BackendCommand>();
     let (evt_tx, evt_rx) = std::sync::mpsc::channel::<BackendEvent>();
     app.session.live = Some(LiveSession {
@@ -82,7 +82,6 @@ fn replay_app(
         retired_contact_forms: std::collections::HashMap::new(),
         saved_contacts_report_step: 0,
         orphaned_contact_forms: std::collections::HashSet::new(),
-        sync_finishing: false,
         chat_positions: std::collections::HashMap::new(),
         roster_generation: 0,
         archive_starred_generation: 0,
@@ -98,10 +97,9 @@ fn replay_app(
         meta_ai_jid: None,
         connected_at: None,
         syncing: false,
+        sync_paused: false,
         sync_last_activity: None,
         synced_once: false,
-        sync_percent: None,
-        sync_completed_at: None,
         seeded_unread: std::collections::HashSet::new(),
         msg_index: HashMap::new(),
         msg_index_complete: std::collections::HashSet::new(),
@@ -113,7 +111,6 @@ fn replay_app(
         times: HashMap::new(),
         fake: true,
         logout_requested: false,
-        app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         photo_refs: HashMap::new(),
@@ -409,8 +406,7 @@ fn sync_replay_owner_scale() {
 #[test]
 #[ignore = "benchmark harness; run explicitly with --ignored --nocapture"]
 fn archive_load_replay() {
-    let dir =
-        std::env::temp_dir().join(format!("whatNext-archive-replay-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatNext-archive-replay-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let archive_path = dir.join("archive.db");

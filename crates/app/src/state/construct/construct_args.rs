@@ -69,6 +69,19 @@ pub(crate) fn apply_fake_backend(app: &mut App, args: &Args) {
             app.session.live_start_error = Some(message.clone());
             app.shell.notice = Some(crate::state::Notice::error(message));
         }
+        if std::env::var_os("WHATNEXT_FAKE_START_FRESH_DIALOG").is_some()
+            && app.session.live_start_error.is_some()
+        {
+            // The dialog the failed-start prompt's Start
+            // fresh button parks (rig scenario
+            // `connect-start-fresh-dialog`): exactly the
+            // parked confirm the real button click leaves
+            // behind, so the capture shows the dialog over
+            // the retry prompt. Inert unless the toggle is
+            // set, and only on top of a seeded start
+            // failure, never on a clean start.
+            app.shell.ui_confirm = Some(crate::state::UiConfirm::StartFresh);
+        }
         if std::env::var_os("WHATNEXT_FAKE_LOGGED_OUT").is_some() {
             // The state the logout path leaves behind: no
             // session, the logged-out flag set. The connect
@@ -285,8 +298,7 @@ pub(crate) fn apply_dialog_args(app: &mut App, args: &Args) {
                 question: "Lunch?".to_owned(),
                 options: vec!["Yes".to_owned(), "No".to_owned()],
                 multiple: false,
-                quiz: false,
-                correct: None,
+                channel: None,
             });
         }
         if args.event_builder {
@@ -362,7 +374,13 @@ pub(crate) fn apply_channel_args(app: &mut App, args: &Args) {
                 app.open_channel_info(chat_id);
             }
             if args.channel_poll {
-                app.panels.channel_poll_for = Some(chat_id);
+                app.chatlist.selected_chat = chat_id;
+                app.conversation.composer.poll_draft = Some(crate::state::PollDraft {
+                    question: String::new(),
+                    options: vec![String::new(), String::new()],
+                    multiple: false,
+                    channel: Some(chat_id),
+                });
             }
         }
     }

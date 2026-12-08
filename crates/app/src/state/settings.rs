@@ -9,17 +9,15 @@ use super::TreatmentOverride;
 /// Settings state, partitioned out of the root `App` struct
 /// at modularization step 3c.
 pub(crate) struct SettingsState {
-    /// The Settings search text (the registry and results live
-    /// in settings.rs).
+    /// The Settings panel search text; it filters the panel
+    /// rows only (settings.rs).
     pub(crate) settings_search: String,
-    /// The settings row a search activation just jumped to: it
-    /// highlights briefly and the highlight fades (settings.rs).
-    pub(crate) settings_highlight: Option<crate::settings::SettingHighlight>,
     /// The user's font-size preference (Settings, Appearance):
     /// a percent of the designed UI size, persisted in
     /// settings.json. The shell applies it as the render
     /// zoom, the only scale on the designed size (see
     /// [`effective_pixels_per_point`]).
+    #[allow(dead_code)]
     pub(crate) zoom_percent: u32,
     pub(crate) enter_sends: bool,
     /// Composer spell checking: underline

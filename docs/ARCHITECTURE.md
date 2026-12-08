@@ -81,9 +81,17 @@ phone ⇄ whatsapp-rust ⇄ WhatsappBackend ──events──► app ──► 
 `spawn_backend(factory, config, wake)` runs the backend on its
 own thread (Tokio runtime inside WhatsappBackend). The
 supervisor contains worker panics: a panic becomes
-`Event::Crashed`, the worker is restarted **once**; a second
-failure surfaces a persistent error state. The app never dies
-because the backend did.
+`Event::Crashed` and the worker is restarted from saved state
+under a bounded budget (three restarts, backoff 100 ms / 400 ms /
+1.6 s; a run that stayed up for a minute resets the budget).
+Exhausting the budget surfaces a persistent error state instead
+of a zombie UI. The app never dies because the backend did.
+The UI frame has its own `catch_unwind` boundary: a painting
+panic degrades that frame with a notice, up to a budget of
+three contained panics per session, after which the crash
+surfaces honestly instead of painting over broken state.
+State files are replaced atomically (sibling temp file, fsync,
+rename), so a crash mid-save never leaves a torn file behind.
 
 Session state is the library's `SqliteStore` under
 `<data dir>/accounts/<account>/`, protocol state only. The
@@ -189,18 +197,65 @@ not cover the WhatsApp connection.
 
 ## Crash safety
 
-- A global panic hook (installed first in `main`) writes a
-  structured, redacted crash report (JSON) to
+- A global panic hook (installed first in `main`, once)
+  writes a structured, redacted crash report (JSON) to
   `<data dir>/crashes/`, never message bodies, credentials, or
   phone numbers; home paths are reduced to `~`. The report
-  stays on disk for diagnosis: nothing about a previous crash
-  is shown on the next start, the native behaviour (there is
-  no crash banner or crash details modal). The report flow
-  for a manual bug report uses one repo constant
+  carries the panicking thread's name and a subsystem
+  attribution (`ui`, `backend`, `store`, `core`, `media`, or
+  `unknown`) derived from the thread name and panic
+  location, so a report names the subsystem that died
+  before anyone reads the backtrace; reports written before
+  those fields existed still parse. The hook body itself
+  runs contained, so a failure while capturing cannot abort
+  the process or lose the original panic, and the default
+  hook is not chained because it would print the raw,
+  unredacted payload to stderr. There is no crash banner or
+  crash details modal, the native behaviour: the bug center
+  (below) is the sole crash surface, listing the pending
+  report on the next start, and dismissing or reporting it
+  there records the dismissal so it does not return. The
+  issue flow uses one repo constant
   (`core::crash::GITHUB_REPO` = `t3z4/whatNext`, the official
   public repo) and the `open` crate with a clipboard fallback.
 - The workspace keeps `panic = "unwind"` (never `abort`) so
   all of the above can work.
+- Subsystem panic boundaries (`core::crash::guard_subsystem`)
+  contain a panic to the subsystem that raised it and hand
+  the caller a scrubbed summary to surface: the backend
+  supervisor (restart once, then a visible failure), the
+  feature guard (a notice, the feature stays available),
+  media decode (hostile or corrupt bytes degrade to the
+  failed-fetch state), and the renderer frame (a notice and
+  a fresh frame; three consecutive panicking frames stop
+  the retry and draw a fallback surface with a manual
+  retry, so a deterministic draw panic cannot spin).
+  Containment is not transactional: state mutated before a
+  panic stays mutated, so each boundary guards work whose
+  partial effects are safe to keep or drop. What no
+  boundary can contain, stated plainly: a panic in the
+  panic hook's own fallback line, an abort from a foreign
+  library, and memory exhaustion are process-fatal, and a
+  contained frame may still leave the surface that panicked
+  broken until the underlying bug is fixed.
+- Recoverable live-path failures are values, not panics. A
+  workspace inventory of `unwrap` / `expect` / `panic!` /
+  `unreachable!` outside tests classifies every remaining
+  site as one of: build-time only (`crates/app/build.rs`),
+  test, fake-backend, replay, or example code, an invariant
+  checked immediately above the call (a memo just stored, a
+  queue just checked non-empty, a bundled table entry), or
+  an in-memory encode that cannot fail. The sites that
+  could fail on user input, files, the network, or a
+  poisoned lock degrade instead: poisoned locale, tray, and
+  credential locks recover their (still valid) value, a
+  backend command that reaches dispatch unclaimed or
+  misrouted becomes a visible `BackendEvent::Error` for
+  that one action, a lock code whose OS randomness fails
+  is an inline create error with no code stored, and a
+  backend worker thread the OS refuses to spawn reports
+  through the event channel. New live-path code follows
+  the same rule (CONTRIBUTING.md section 6).
 
 ## Self-update integrity
 
@@ -244,6 +299,27 @@ into a banner). Free-form strings remain only where they cross
 the backend event boundary, whose ~70-variant protocol event
 surface is the next typing target.
 
+The bug center (`app::bug_center`, `Screen::BugCenter`) is where
+user-facing errors are collected instead of vanishing with their
+banner: the banner pass records every Error notice once, keyed by
+its creation instant, into a session log capped at 50 entries, and
+the rail's bug entry opens the list in the left panel. Once a
+notice is logged, opening the center dismisses its toast, so the
+floating banner does not hide the panel's own rows. Each entry
+shows the message, the local time, the area and the likely cause,
+both classified from the message text, and offers Copy details and
+Report on GitHub through the shared auditable report
+(`core::error_report`), which opens a prefilled issue URL and sends
+nothing by itself. The pending crash report from a previous run is
+listed there too, read once off disk through
+`core::crash::unseen_report`; with no crash banner or details
+modal, the center is the sole crash surface. Dismissing or
+reporting the crash entry records the dismissal on disk
+(`core::crash::mark_seen`) so it does not return; its Copy
+action uses the report's full text and its Report action the
+prefilled crash issue URL. Clearing the whole list is not a
+crash dismissal: the crash entry returns next start.
+
 ## Local persistence
 
 JSON state files (settings, feature settings, credentials)
@@ -269,9 +345,18 @@ their account again on first run.
 
 ## Debug mode
 
-`--debug` (off by default) adds the pinned DEBUG banner, the
-inspector screen, and `tracing` spans to rotating logs under
-`<data dir>/debug/`. Redaction (`core::debug`) runs at the
+`--debug` (off by default) adds `tracing` spans to rotating
+logs under `<data dir>/debug/` in every build. The pinned
+DEBUG banner, the inspector screen (with a live log viewer:
+structured tracing records, filterable by severity and
+module/text) and the live performance overlay (F9 or the
+banner button: frame-time graph against the 16.7 ms budget,
+FPS, p95, resident memory, archive size, backend event
+rate, queued events; unmeasurable values read "n/a")
+compile into debug and test builds only, like the demo
+portrait fixtures and the profiling harness: the release
+binary carries none of that development surface. Redaction
+(`core::debug`) runs at the
 trace choke point and again at bundle export; gate decisions
 are provably identical with debug on or off.
 

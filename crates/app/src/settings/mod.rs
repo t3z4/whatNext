@@ -3,9 +3,10 @@
 //! replaces the chat list while Settings is open: the
 //! account name as its title, a search field under it, the
 //! own avatar large and centred with its thought bubble,
-//! and the native menu rows (Profile, Privacy, Chats,
-//! Notifications, Keyboard shortcuts, Help and feedback)
-//! over a red Log out row at the bottom. Every row carries
+//! the conditional sync-paused warning row while a
+//! catch-up drain stands interrupted, and the native menu
+//! rows (Profile, Privacy, Chats, Notifications, Keyboard
+//! shortcuts, Help and feedback). Every row carries
 //! an action: a row either shows its destination page in
 //! the content area on the right or opens its surface
 //! directly (Profile opens the profile editor, Keyboard
@@ -20,12 +21,9 @@
 //! picked page replaces it, with the header chevron
 //! stepping back to the panel.
 //!
-//! The panel search filters the panel rows, and below the
-//! filtered rows it offers the registry index below: the
-//! registry is defined next to the form definitions it
-//! points at, activating a result switches to the result's
-//! category and briefly highlights the row. The search
-//! never renders a second copy of a control.
+//! The panel search filters the panel rows only, the native
+//! behaviour: there is no second-level index of the rows
+//! inside each page.
 //!
 //! Everything here is built into the app; there is no plugin
 //! system. The page modules are appearance (the
@@ -48,531 +46,15 @@ use crate::widgets::radio_row;
 use core::theme::ThemeId;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
-/// A settings row a search activation just jumped to: the
-/// shell has switched to its category, and the row highlights
-/// (accent left border plus a faint wash) for about 1.2 s of
-/// motion time, scrolling itself into view once.
-pub(crate) struct SettingHighlight {
-    pub(crate) id: &'static str,
-    pub(crate) started: f64,
-    pub(crate) scroll: bool,
-}
-
-/// One searchable settings row: its category, the row's
-/// title, and extra search keywords. The registry is the
-/// single source of truth for search; entries exist only
-/// for rows the pages actually render.
-pub(crate) struct SettingEntry {
-    pub(crate) id: &'static str,
-    pub(crate) tab: &'static str,
-    pub(crate) title_en: &'static str,
-    pub(crate) keywords: &'static str,
-}
-
-const SETTINGS_REGISTRY: &[SettingEntry] = &[
-    SettingEntry {
-        id: "chats.theme",
-        tab: "Chats",
-        title_en: "Theme",
-        keywords: "dark light system default appearance",
-    },
-    SettingEntry {
-        id: "chats.chat_background",
-        tab: "Chats",
-        title_en: "Default chat theme",
-        keywords: "theme chat default",
-    },
-    SettingEntry {
-        id: "chats.doodle",
-        tab: "Chats",
-        title_en: "Chat doodle background",
-        keywords: "wallpaper pattern background chat doodle",
-    },
-    SettingEntry {
-        id: "chats.spell_check",
-        tab: "Chats",
-        title_en: "Spell check",
-        keywords: "spelling dictionary underline misspelled ejaan kamus garis bawah salah eja",
-    },
-    SettingEntry {
-        id: "chats.replace_emoticons",
-        tab: "Chats",
-        title_en: "Replace text with emoji",
-        keywords: "emoticon smiley convert typing",
-    },
-    SettingEntry {
-        id: "chats.enter_sends",
-        tab: "Chats",
-        title_en: "Enter to send",
-        keywords: "ctrl enter keyboard",
-    },
-    SettingEntry {
-        id: "chats.animated_autoplay",
-        tab: "Chats",
-        title_en: "Autoplay animated images",
-        keywords: "gif animation move automatically emoji",
-    },
-    SettingEntry {
-        id: "notifications.messages",
-        tab: "Notifications",
-        title_en: "Message notifications",
-        keywords: "desktop alerts",
-    },
-    SettingEntry {
-        id: "notifications.groups",
-        tab: "Notifications",
-        title_en: "Group notifications",
-        keywords: "mentions replies",
-    },
-    SettingEntry {
-        id: "notifications.sound",
-        tab: "Notifications",
-        title_en: "Sound",
-        keywords: "play sound incoming",
-    },
-    SettingEntry {
-        id: "notifications.preview",
-        tab: "Notifications",
-        title_en: "Show preview",
-        keywords: "message text inside notification",
-    },
-    SettingEntry {
-        id: "privacy.read_receipts",
-        tab: "Privacy & Security",
-        title_en: "Read receipts",
-        keywords: "blue ticks",
-    },
-    SettingEntry {
-        id: "privacy.link_previews",
-        tab: "Privacy & Security",
-        title_en: "Link previews",
-        keywords: "link preview url fetch open graph",
-    },
-    SettingEntry {
-        id: "privacy.default_timer",
-        tab: "Privacy & Security",
-        title_en: "Default message timer",
-        keywords: "disappearing ephemeral timer",
-    },
-    SettingEntry {
-        id: "privacy.last_seen",
-        tab: "Privacy & Security",
-        title_en: "Last seen and online",
-        keywords: "last seen online presence who can see",
-    },
-    SettingEntry {
-        id: "privacy.profile_photo",
-        tab: "Privacy & Security",
-        title_en: "Profile photo",
-        keywords: "profile photo picture who can see",
-    },
-    SettingEntry {
-        id: "privacy.about_row",
-        tab: "Privacy & Security",
-        title_en: "About",
-        keywords: "about info who can see",
-    },
-    SettingEntry {
-        id: "privacy.groups",
-        tab: "Privacy & Security",
-        title_en: "Groups",
-        keywords: "groups group adds who can add me",
-    },
-    SettingEntry {
-        id: "privacy.call_adds",
-        tab: "Privacy & Security",
-        title_en: "Calls",
-        keywords: "calls call adds known contacts who can add me",
-    },
-    SettingEntry {
-        id: "privacy.status_privacy",
-        tab: "Privacy & Security",
-        title_en: "Status",
-        keywords: "status privacy audience except share with story",
-    },
-    // The row (and its search hit) exists only where a tray
-    SettingEntry {
-        id: "privacy.blocked",
-        tab: "Privacy & Security",
-        title_en: "Blocked contacts",
-        keywords: "block blocked unblock",
-    },
-    SettingEntry {
-        id: "privacy.lock_code",
-        tab: "Privacy & Security",
-        title_en: "Lock code",
-        keywords: "lock code pin password folder locked chats",
-    },
-    SettingEntry {
-        id: "privacy.app_lock",
-        tab: "Privacy & Security",
-        title_en: "App lock",
-        keywords: "lock screen start",
-    },
-    SettingEntry {
-        id: "shortcut_mark_unread",
-        tab: "Shortcuts",
-        title_en: "Mark as unread",
-        keywords: "keyboard shortcut ctrl alt shift u unread",
-    },
-    SettingEntry {
-        id: "shortcut_mute",
-        tab: "Shortcuts",
-        title_en: "Mute",
-        keywords: "keyboard shortcut ctrl alt shift m mute",
-    },
-    SettingEntry {
-        id: "shortcut_archive",
-        tab: "Shortcuts",
-        title_en: "Archive chat",
-        keywords: "keyboard shortcut ctrl alt shift e archive",
-    },
-    SettingEntry {
-        id: "shortcut_pin",
-        tab: "Shortcuts",
-        title_en: "Pin chat",
-        keywords: "keyboard shortcut ctrl alt shift p pin",
-    },
-    SettingEntry {
-        id: "shortcut_search",
-        tab: "Shortcuts",
-        title_en: "Search",
-        keywords: "keyboard shortcut ctrl alt slash search",
-    },
-    SettingEntry {
-        id: "shortcut_search_chat",
-        tab: "Shortcuts",
-        title_en: "Search chat",
-        keywords: "keyboard shortcut ctrl shift f search chat",
-    },
-    SettingEntry {
-        id: "shortcut_new_chat",
-        tab: "Shortcuts",
-        title_en: "New chat",
-        keywords: "keyboard shortcut ctrl alt n",
-    },
-    SettingEntry {
-        id: "shortcut_next_chat",
-        tab: "Shortcuts",
-        title_en: "Next chat",
-        keywords: "keyboard shortcut ctrl alt shift bracket",
-    },
-    SettingEntry {
-        id: "shortcut_prev_chat",
-        tab: "Shortcuts",
-        title_en: "Previous chat",
-        keywords: "keyboard shortcut ctrl alt shift bracket",
-    },
-    SettingEntry {
-        id: "shortcut_close_chat",
-        tab: "Shortcuts",
-        title_en: "Close chat",
-        keywords: "keyboard shortcut escape close",
-    },
-    SettingEntry {
-        id: "shortcut_new_group",
-        tab: "Shortcuts",
-        title_en: "New group",
-        keywords: "keyboard shortcut ctrl alt shift n group",
-    },
-    SettingEntry {
-        id: "shortcut_profile_about",
-        tab: "Shortcuts",
-        title_en: "Profile and About",
-        keywords: "keyboard shortcut ctrl alt p profile about",
-    },
-    SettingEntry {
-        id: "shortcut_voice_speed_up",
-        tab: "Shortcuts",
-        title_en: "Increase voice speed",
-        keywords: "keyboard shortcut shift period voice speed",
-    },
-    SettingEntry {
-        id: "shortcut_voice_speed_down",
-        tab: "Shortcuts",
-        title_en: "Decrease voice speed",
-        keywords: "keyboard shortcut shift comma voice speed",
-    },
-    SettingEntry {
-        id: "shortcut_open_settings",
-        tab: "Shortcuts",
-        title_en: "Settings",
-        keywords: "keyboard shortcut ctrl alt comma settings",
-    },
-    SettingEntry {
-        id: "shortcut_emoji_panel",
-        tab: "Shortcuts",
-        title_en: "Emoji panel",
-        keywords: "keyboard shortcut ctrl alt e emoji",
-    },
-    SettingEntry {
-        id: "shortcut_sticker_panel",
-        tab: "Shortcuts",
-        title_en: "Sticker panel",
-        keywords: "keyboard shortcut ctrl alt s sticker",
-    },
-    SettingEntry {
-        id: "shortcut_lock_app",
-        tab: "Shortcuts",
-        title_en: "Lock app",
-        keywords: "keyboard shortcut ctrl alt l lock",
-    },
-    SettingEntry {
-        id: "shortcut_chat_info",
-        tab: "Shortcuts",
-        title_en: "Open chat info",
-        keywords: "keyboard shortcut alt i info",
-    },
-    SettingEntry {
-        id: "shortcut_block",
-        tab: "Shortcuts",
-        title_en: "Block chat",
-        keywords: "keyboard shortcut ctrl shift b block",
-    },
-    SettingEntry {
-        id: "shortcut_attach_options",
-        tab: "Shortcuts",
-        title_en: "Open attachment options",
-        keywords: "keyboard shortcut alt a attachment",
-    },
-    SettingEntry {
-        id: "shortcut_send_ptt",
-        tab: "Shortcuts",
-        title_en: "Send PTT",
-        keywords: "keyboard shortcut ctrl enter ptt voice",
-    },
-    SettingEntry {
-        id: "shortcut_edit_last",
-        tab: "Shortcuts",
-        title_en: "Edit last message",
-        keywords: "keyboard shortcut ctrl arrowup edit",
-    },
-    SettingEntry {
-        id: "shortcut_call_camera",
-        tab: "Shortcuts",
-        title_en: "Toggle camera",
-        keywords: "keyboard shortcut ctrl alt v call camera",
-    },
-    SettingEntry {
-        id: "shortcut_call_mute",
-        tab: "Shortcuts",
-        title_en: "Toggle mute",
-        keywords: "keyboard shortcut ctrl alt m call mute",
-    },
-    SettingEntry {
-        id: "shortcut_call_hand",
-        tab: "Shortcuts",
-        title_en: "Raise hand",
-        keywords: "keyboard shortcut ctrl alt h call hand",
-    },
-    SettingEntry {
-        id: "shortcut_call_end",
-        tab: "Shortcuts",
-        title_en: "End call",
-        keywords: "keyboard shortcut ctrl alt w call end",
-    },
-    SettingEntry {
-        id: "help.help_center",
-        tab: "Help",
-        title_en: "Help Center",
-        keywords: "help center faq support",
-    },
-    SettingEntry {
-        id: "help.contact_us",
-        tab: "Help",
-        title_en: "Contact us",
-        keywords: "contact us report a bug feedback",
-    },
-    SettingEntry {
-        id: "help.privacy_policy",
-        tab: "Help",
-        title_en: "Privacy Policy",
-        keywords: "privacy policy legal",
-    },
-    SettingEntry {
-        id: "about.version",
-        tab: "About",
-        title_en: "Version",
-        keywords: "build version",
-    },
-    SettingEntry { id: "about.license", tab: "About", title_en: "License", keywords: "mit" },
-    SettingEntry {
-        id: "about.repository",
-        tab: "About",
-        title_en: "Repository",
-        keywords: "github source code",
-    },
-    SettingEntry {
-        id: "about.autostart",
-        tab: "About",
-        title_en: "Start at login",
-        keywords: "start at login autostart launch sign in",
-    },
-    SettingEntry {
-        id: "about.tray",
-        tab: "About",
-        title_en: "Keep whatNext in the system tray",
-        keywords: "system tray close hide quit residence",
-    },
-    SettingEntry {
-        id: "about.status",
-        tab: "About",
-        title_en: "Status",
-        keywords: "updates check",
-    },
-    SettingEntry {
-        id: "about.check_updates",
-        tab: "About",
-        title_en: "Version check",
-        keywords: "check for updates",
-    },
-    SettingEntry {
-        id: "about.auto_check",
-        tab: "About",
-        title_en: "Automatic checks",
-        keywords: "automatic daily update check",
-    },
-    SettingEntry {
-        id: "about.created_by",
-        tab: "About",
-        title_en: "Created by",
-        keywords: "author t3z4",
-    },
-    SettingEntry {
-        id: "about.report_bug",
-        tab: "About",
-        title_en: "Report a bug",
-        keywords: "github issue",
-    },
-];
-
-/// Every searchable row as (tab, id, title, lowercase
-/// haystack): the static registry, in panel order. The
-/// haystack carries the English title, the keywords, and
-/// the row's localized title in every shipped locale (a
-/// registry id doubles as the locale key for the rows the
-/// pages paint through the locale system), so search finds
-/// a row by the name its page actually paints, the way
-/// `panel_rows_for_query` matches the panel rows' localized
-/// titles. The returned title is the active locale's title
-/// when the id resolves as a locale key, else the English
-/// title.
-fn search_candidates() -> Vec<(&'static str, &'static str, String, String)> {
-    let out: Vec<(&'static str, &'static str, String, String)> = SETTINGS_REGISTRY
-        .iter()
-        .map(|e| {
-            let mut haystack = format!("{} {}", e.title_en.to_lowercase(), e.keywords);
-            for locale in [crate::i18n::Locale::En, crate::i18n::Locale::Id] {
-                let localized = crate::i18n::t_in(locale, e.id);
-                if localized != e.id {
-                    haystack.push(' ');
-                    haystack.push_str(&localized.to_lowercase());
-                }
-            }
-            let active_title = crate::i18n::t(e.id);
-            let title = if active_title != e.id { active_title } else { e.title_en.to_owned() };
-            (e.tab, e.id, title, haystack)
-        })
-        .collect();
-    out
-}
-
-/// The settings rows a search query matches, as (tab, id,
-/// title), in registry order. A row matches when every
-/// whitespace-separated token of the query appears in its
-/// haystack: the title plus keywords for registry rows,
-/// name plus description for the feature switchboard rows.
-fn settings_search_results(query: &str) -> Vec<(&'static str, &'static str, String)> {
-    let query = query.trim().to_lowercase();
-    if query.is_empty() {
-        return Vec::new();
-    }
-    let tokens: Vec<&str> = query.split_whitespace().collect();
-    search_candidates()
-        .into_iter()
-        .filter(|c| tokens.iter().all(|tok| c.3.contains(tok)))
-        .map(|(tab, id, title, _)| (tab, id, title))
-        .collect()
-}
-
-/// Paints the search-jump highlight over `rect` while the
-/// active highlight targets `id`: a faint accent wash plus a
-/// 3 px accent bar on the row's left edge, fading out over the
-/// 1.2 s. The first paint for the row also
-/// scrolls it into view.
-pub(super) fn paint_highlight(
-    ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
-    id: &str,
-    rect: egui::Rect,
-    t: core::theme::Tokens,
-) {
-    let Some(h) = hl.as_ref() else { return };
-    if h.id != id {
-        return;
-    }
-    let total = (1200.0 / 1000.0) as f32;
-    let now = ui.ctx().input(|i| i.time);
-    let elapsed = (now - h.started) as f32;
-    if total <= 0.0 || elapsed >= total {
-        *hl = None;
-        return;
-    }
-    let fade = 1.0 - (elapsed / total).clamp(0.0, 1.0);
-    let accent = rgb(t.accent);
-    let wash = egui::Color32::from_rgba_unmultiplied(
-        accent.r(),
-        accent.g(),
-        accent.b(),
-        (52.0 * fade) as u8,
-    );
-    let expanded = rect.expand2(Vec2::new(SP_2, SP_1));
-    ui.painter().rect_filled(expanded, CornerRadius::same(8), wash);
-    ui.painter().rect_filled(
-        egui::Rect::from_min_size(expanded.min, Vec2::new(3.0, expanded.height())),
-        CornerRadius::same(2),
-        egui::Color32::from_rgba_unmultiplied(
-            accent.r(),
-            accent.g(),
-            accent.b(),
-            (220.0 * fade) as u8,
-        ),
-    );
-    if h.scroll {
-        ui.scroll_to_rect(expanded, Some(egui::Align::Center));
-        if let Some(h2) = hl.as_mut() {
-            h2.scroll = false;
-        }
-    }
-    ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
-}
-
-/// `row_with` plus the search-jump highlight for the row with
-/// registry id `id`.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn row_hl(
-    ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
-    id: &str,
-    t: core::theme::Tokens,
-    title: &str,
-    desc: &str,
-    control: impl FnOnce(&mut egui::Ui),
-) {
-    let rect = row_with(ui, t, title, desc, control);
-    paint_highlight(ui, hl, id, rect, t);
-}
-
 /// One native chevron row: the title and its current
 /// value stacked on the left, the chevron on the shared
 /// right edge. The whole row is the click target (the
-/// switch rows' grammar: hover and press washes, the
-/// search-jump highlight) and the click is reported to
-/// the caller, which owns the destination.
+/// switch rows' grammar: hover and press washes) and the
+/// click is reported to the caller, which owns the
+/// destination. `id` keys the hover and press animation.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn nav_row(
     ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
     id: &str,
     t: core::theme::Tokens,
     title: &str,
@@ -606,25 +88,21 @@ pub(super) fn nav_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
-    paint_highlight(ui, hl, id, rect, t);
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
-/// `row_hl` with the control stacked under the label, for
+/// `row_with` with the control stacked under the label, for
 /// rows whose control cannot sit beside the title at the
 /// row's width (see `single_control_row_stacks`).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn row_hl_stacked(
+pub(super) fn row_stacked(
     ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
-    id: &str,
     t: core::theme::Tokens,
     title: &str,
     desc: &str,
     control: impl FnOnce(&mut egui::Ui),
 ) {
-    let rect = row_with_stacked(ui, t, title, desc, control);
-    paint_highlight(ui, hl, id, rect, t);
+    row_with_stacked(ui, t, title, desc, control);
 }
 
 /// One row of the native settings panel: its icon, its
@@ -700,22 +178,8 @@ pub(crate) const SETTINGS_PANEL_ROWS: &[SettingsPanelRow] = &[
 /// row matches when every whitespace-separated token of the
 /// query appears in its title or subtitle (the localized
 /// strings the panel paints). An empty query keeps them all.
-/// The panel row a settings page belongs to in the search
-/// grouping: a page the panel opens maps to its own row,
-/// and a page with no panel row of its own (About, which
-/// the panel never opens) groups under nothing, so its
-/// rows do not surface in search results. The shortcut
-/// entries are the one exception: their tab names no page
-/// (the panel row opens the shortcuts dialog directly), so
-/// they group under the Keyboard shortcuts row, the surface
-/// a jump to them lands on.
-fn panel_row_for_tab(tab: &str) -> Option<&'static SettingsPanelRow> {
-    if tab == "Shortcuts" {
-        return SETTINGS_PANEL_ROWS.iter().find(|r| r.id == "shortcuts");
-    }
-    SETTINGS_PANEL_ROWS.iter().find(|r| r.tab == Some(tab))
-}
-
+/// This is the whole of settings search: the native panel
+/// filters its menu rows and offers no index into the pages.
 fn panel_rows_for_query(query: &str) -> Vec<&'static SettingsPanelRow> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
@@ -940,7 +404,7 @@ fn row_height(ui: &egui::Ui, title: &str, desc: &str, label_w: f32) -> f32 {
 
 /// A settings row: title + description on the left, control on
 /// the right. Returns the row's rect (the search highlight
-/// paints over it; see row_hl).
+/// paints over it).
 ///
 /// The label column must be width-capped before it renders:
 /// uncapped, it claims the full row width, so a long
@@ -1049,7 +513,7 @@ fn wrapped_text_height(ui: &egui::Ui, text: &str, size: f32, width: f32) -> f32 
 /// `row_with`'s right-to-left scope instead claims its
 /// single-line width and paints across the title and past
 /// the row's edge.
-fn row_with_wrapped_text(
+pub(super) fn row_with_wrapped_text(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
     title: &str,
@@ -1094,24 +558,6 @@ fn row_with_wrapped_text(
         },
     );
     resp.response.rect
-}
-
-/// `row_with_wrapped_text` plus the search-jump highlight
-/// for the row with registry id `id`.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn row_hl_wrapped_text(
-    ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
-    id: &str,
-    t: core::theme::Tokens,
-    title: &str,
-    desc: &str,
-    text: &str,
-    size: f32,
-    color: core::theme::Rgb,
-) {
-    let rect = row_with_wrapped_text(ui, t, title, desc, text, size, color);
-    paint_highlight(ui, hl, id, rect, t);
 }
 
 /// `row_with` for rows whose control is running text (the About
@@ -1229,11 +675,10 @@ fn switch_label_rect(rect: egui::Rect, label_w: f32) -> egui::Rect {
 /// hover and press with the radio row's wash language, the
 /// switch sits on the shared right edge and runs on the row's
 /// own interaction state, and a click anywhere on the row
-/// toggles. Plus the search-jump highlight, like row_hl.
+/// toggles.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn switch_row_hl(
+pub(super) fn switch_row(
     ui: &mut egui::Ui,
-    hl: &mut Option<SettingHighlight>,
     id: &str,
     t: core::theme::Tokens,
     title: &str,
@@ -1279,7 +724,18 @@ pub(super) fn switch_row_hl(
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         *on = !*on;
     }
-    paint_highlight(ui, hl, id, rect, t);
+}
+
+/// A switch row whose animation id is its title, for the
+/// pages that paint each toggle once.
+pub(super) fn switch_row_with(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    title: &str,
+    desc: &str,
+    on: &mut bool,
+) {
+    switch_row(ui, title, t, title, desc, on);
 }
 
 pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
@@ -1287,10 +743,9 @@ pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
         // Every page the settings shell can render: the
         // panel rows' destinations, plus About, which
         // stays reachable through the shell's own dispatch
-        // (it has no panel row and no search grouping). The
-        // shortcut entries are not a page: their tab names
-        // the dialog a search jump opens, so it is not
-        // listed here.
+        // (it has no panel row). The shortcut entries are
+        // not a page: their tab names the dialog, so it is
+        // not listed here.
         "Settings" => {
             vec!["Chats", "Notifications", "Privacy & Security", "Help", "About"]
         }
@@ -1314,7 +769,7 @@ mod tests {
         // so the next row starts exactly one row height and
         // one divider below: no overlap, no compressed pitch.
         // The same shape (allocate, then a scope shorter
-        // than the row) lived in switch_row_hl too, so both
+        // than the row) lived in switch_row too, so both
         // are pinned here. choice_row had the same shape
         // but is gone: RIF-132 deleted it as dead code
         // (zero callers) before this merge, so no pin for it.
@@ -1329,22 +784,21 @@ mod tests {
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
                         let gap = ui.spacing().item_spacing.y;
-                        let mut hl = None;
                         let y0 = ui.cursor().min.y;
                         let h_about = row_height(ui, "About", "0.4.3", 512.0);
-                        nav_row(ui, &mut hl, "help.about", t, "About", "0.4.3");
+                        nav_row(ui, "help.about", t, "About", "0.4.3");
                         steps.push(ui.cursor().min.y - y0 - h_about - gap);
                         divider(ui, t);
                         let y1 = ui.cursor().min.y;
                         let h_wa = row_height(ui, "WhatsApp help", "", 512.0);
-                        nav_row(ui, &mut hl, "help.whatsapp", t, "WhatsApp help", "");
+                        nav_row(ui, "help.whatsapp", t, "WhatsApp help", "");
                         steps.push(ui.cursor().min.y - y1 - h_wa - gap);
                         steps.push(y1 - (y0 + h_about + gap + SP_2));
                         divider(ui, t);
                         let y2 = ui.cursor().min.y;
-                        let h_sw = row_height(ui, "App lock", "Off", 512.0);
+                        let h_sw = row_height(ui, "Automatic checks", "", 512.0);
                         let mut on = false;
-                        switch_row_hl(ui, &mut hl, "privacy.lock", t, "App lock", "Off", &mut on);
+                        switch_row(ui, "about.auto_check", t, "Automatic checks", "", &mut on);
                         steps.push(ui.cursor().min.y - y2 - h_sw - gap);
                     },
                 );
@@ -1391,284 +845,20 @@ mod tests {
         assert!(!wrapped_text_stacks(592.0));
     }
 
-    fn result_ids(query: &str) -> Vec<(&'static str, &'static str)> {
-        settings_search_results(query).into_iter().map(|(tab, id, _)| (tab, id)).collect()
-    }
-
     #[test]
-    fn search_finds_the_theme_row_by_its_indonesian_name() {
-        // The Chats page paints this row through the locale
-        // system (`chats.theme` = "Tema" in the Indonesian
-        // catalog), so on an Indonesian system searching
-        // that painted name must find the row, the way the
-        // panel-row search already matches localized titles.
-        assert!(result_ids("tema").contains(&("Chats", "chats.theme")));
-    }
-
-    #[test]
-    fn removed_appearance_page_and_resync_row_are_not_searchable() {
-        // The Appearance page is gone (the theme choice is
-        // the Chats page's row now) and the Chats page's
-        // Sync / Resync group went with its invented
-        // anatomy: no result names the removed page, and
-        // the resync queries surface nothing.
-        for query in ["font size", "motion", "sinkronkan", "resync app state"] {
-            assert!(
-                settings_search_results(query).iter().all(|(tab, _, _)| *tab != "Appearance"),
-                "the removed page surfaces for {query:?}"
-            );
-        }
-        assert!(settings_search_results("sinkronkan").is_empty());
-        assert!(settings_search_results("resync app state").is_empty());
-    }
-
-    #[test]
-    fn desktop_rows_live_on_the_about_page_not_notifications() {
-        // Keep in system tray and Start at login are desktop
-        // behaviour, not WhatsApp notifications: their rows
-        // left the Notifications page, so no result carries
-        // the old Notifications ids. Their home now is the
-        // About page's App group, and search finds them
-        // there under the About ids the page paints.
-        for query in ["system tray", "start at login", "autostart"] {
-            assert!(
-                !result_ids(query)
-                    .iter()
-                    .any(|(_, id)| *id == "notifications.tray" || *id == "notifications.autostart"),
-                "a removed desktop row surfaces for {query:?}"
-            );
-        }
-        assert!(result_ids("system tray").contains(&("About", "about.tray")));
-        assert!(result_ids("start at login").contains(&("About", "about.autostart")));
-        assert!(result_ids("autostart").contains(&("About", "about.autostart")));
-    }
-
-    #[test]
-    fn search_matches_by_title_and_by_haystack_only_keywords() {
-        assert!(result_ids("theme").contains(&("Chats", "chats.theme")));
-        // "wallpaper" is in no title; it only exists in the
-        // doodle row's keyword haystack.
-        assert!(result_ids("wallpaper").contains(&("Chats", "chats.doodle")));
-        // Matching trims the query and ignores case.
-        assert!(result_ids("  WaLlPaPeR ").contains(&("Chats", "chats.doodle")));
-    }
-
-    #[test]
-    fn search_finds_the_new_privacy_rows() {
-        assert!(result_ids("call adds").contains(&("Privacy & Security", "privacy.call_adds")));
-        assert!(result_ids("last seen").contains(&("Privacy & Security", "privacy.last_seen")));
-        assert!(
-            result_ids("profile photo").contains(&("Privacy & Security", "privacy.profile_photo"))
-        );
-        assert!(result_ids("status privacy")
-            .contains(&("Privacy & Security", "privacy.status_privacy")));
-        assert!(result_ids("audience").contains(&("Privacy & Security", "privacy.status_privacy")));
-        // The Messages and Defense mode rows left the page
-        // with the native-anatomy rebuild (the native
-        // Privacy page carries neither), so their registry
-        // entries went with them: the queries that used to
-        // find them must not surface a dead result.
-        for query in ["defense", "anti brigading"] {
-            assert!(
-                !result_ids(query)
-                    .iter()
-                    .any(|(_, id)| *id == "privacy.defense_mode" || *id == "privacy.messages_row"),
-                "the removed rows must not surface for {query:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn removed_contributors_row_is_not_searchable() {
-        // The About page dropped its Contributors row (it
-        // repeated the Repository link), but the registry
-        // entry stayed behind: search offered a result whose
-        // activation switched the page and armed a highlight
-        // for a row that does not exist. The entry is gone;
-        // the queries that used to find it, in both
-        // languages, must not surface it.
-        for query in ["contributors", "kontributor", "solo project"] {
-            assert!(
-                !result_ids(query).iter().any(|(_, id)| *id == "about.contributors"),
-                "the removed row must not surface for {query:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn removed_account_page_is_not_searchable() {
-        // The Account page was a dead end: a read-only name,
-        // phone and About read-back (all three live on the
-        // profile editor, where the name and About are
-        // editable) plus rows whose whole content was a
-        // "managed on your phone" note with no control behind
-        // them (security notifications, two-step verification,
-        // and the change number / request info / delete
-        // account rows the native-anatomy pass added in the
-        // same note form). The page, its panel row and its
-        // registry entries are gone; the queries that used
-        // to find them must not surface a dead result, and
-        // no result may name the removed tab.
-        for query in [
-            "security notifications",
-            "two-step verification",
-            "phone number",
-            "change number",
-            "request account info",
-            "delete account",
-        ] {
-            assert!(
-                settings_search_results(query).iter().all(|(tab, _, _)| *tab != "Account"),
-                "the removed page surfaces for {query:?}"
-            );
-        }
-        for id in [
-            "account.name",
-            "account.phone",
-            "account.about",
-            "account.security_notifications",
-            "account.two_step",
-            "account.change_number",
-            "account.request_info",
-            "account.delete_account",
-        ] {
-            assert!(
-                !SETTINGS_REGISTRY.iter().any(|e| e.id == id),
-                "the removed entry {id} is still registered"
-            );
-        }
-        assert!(!panel_items("Settings").contains(&"Account"));
-        assert!(!SETTINGS_PANEL_ROWS.iter().any(|r| r.id == "account"));
-    }
-
-    #[test]
-    fn open_setting_for_a_shortcut_opens_the_dialog() {
+    fn open_setting_switches_the_page_and_clears_the_search() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
-        app.session.live = None;
-        app.session.live_mode = false;
-        app.settings.settings_tab = "Chats";
-        // A shortcut has no page: the jump raises the
-        // shortcuts dialog (the surface that paints the
-        // row's highlight) and leaves the current page
-        // alone, instead of switching to a Shortcuts page
-        // that no longer exists.
-        app.open_setting("Shortcuts", "shortcut_mute", 3.0);
-        assert!(app.shell.shortcuts_open, "the jump opens the shortcuts dialog");
-        assert_eq!(app.settings.settings_tab, "Chats", "no page switch happens");
-        let hl = app.settings.settings_highlight.expect("the jump arms a highlight");
-        assert_eq!(hl.id, "shortcut_mute");
-        assert_eq!(hl.started, 3.0);
-        assert!(app.settings.settings_search.is_empty(), "the search field clears after a jump");
-    }
-
-    #[test]
-    fn every_registry_entry_is_painted_by_a_page() {
-        // The registry's contract (see SettingEntry): entries
-        // exist only for rows the pages actually render, and
-        // a search activation highlights the row through the
-        // id the page paints. An entry no page paints is a
-        // dead result: the jump switches the page and arms a
-        // highlight nothing ever shows or consumes. The
-        // painted ids live in the page sources (the shortcuts
-        // dialog paints the ids from the SHORTCUTS table, so
-        // that file is part of the corpus).
-        let corpus = concat!(
-            include_str!("about.rs"),
-            include_str!("appearance.rs"),
-            include_str!("blocked.rs"),
-            include_str!("chats.rs"),
-            include_str!("help.rs"),
-            include_str!("notifications.rs"),
-            include_str!("privacy.rs"),
-            include_str!("shortcuts.rs"),
-            include_str!("../shortcuts.rs"),
-        );
-        for entry in SETTINGS_REGISTRY {
-            let quoted = format!("\"{}\"", entry.id);
-            assert!(
-                corpus.contains(&quoted),
-                "registry entry {} is painted by no settings page",
-                entry.id
-            );
-        }
-    }
-
-    #[test]
-    fn removed_feature_switches_are_not_searchable() {
-        // The Features switch rows are gone (the features
-        // are built in), so their registry entries went
-        // with them; the queries that used to find the
-        // switches must not surface them. The GIF search
-        // rows went with the feature itself, so its switch
-        // query must not surface anything either.
-        for (query, id) in [("stickers", "stickers"), ("gif search", "giphy")] {
-            assert!(
-                !result_ids(query).iter().any(|(_, found)| *found == id),
-                "the removed switch must not surface for {query:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn removed_dynamic_color_is_not_searchable() {
-        // The Dynamic color card is gone (appearance is
-        // theme-based, with no user seed), and its registry
-        // entry and locale keys went with it.
-        for query in ["dynamic color", "warna dinamis"] {
-            assert!(
-                !result_ids(query).iter().any(|(_, id)| *id == "appearance.dynamic_color"),
-                "the removed setting must not surface for {query:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn search_requires_every_token_to_match() {
-        assert!(result_ids("dark light").contains(&("Chats", "chats.theme")));
-        assert!(result_ids("dark zzznomatch").is_empty());
-        assert!(result_ids("zzznomatch").is_empty());
-        assert!(result_ids("").is_empty());
-        assert!(result_ids("   ").is_empty());
-    }
-
-    #[test]
-    fn removed_title_bar_setting_is_not_searchable() {
-        // The Custom title bar toggle was a dead control: its
-        // field was read nowhere, it never reached the settings
-        // document, and the window always used the system
-        // decorations. The row and this registry entry were
-        // removed together; these are the queries that used to
-        // find it.
-        for query in ["custom title bar", "titlebar", "bilah judul kustom", "window controls"] {
-            assert!(
-                !result_ids(query).iter().any(|(_, id)| *id == "appearance.title_bar"),
-                "the removed setting must not surface for {query:?}"
-            );
-        }
-        assert!(result_ids("titlebar").is_empty());
-        assert!(result_ids("bilah judul kustom").is_empty());
-    }
-
-    #[test]
-    fn open_setting_switches_the_page_and_arms_the_highlight() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here and wants the plain demo shell.
         app.session.live = None;
         app.session.live_mode = false;
         app.settings.settings_search = "gelap".to_owned();
-        app.open_setting("Chats", "chats.theme", 2.5);
+        app.open_setting("Chats", "chats.theme");
         assert_eq!(app.settings.settings_tab, "Chats");
         assert!(app.shell.settings_page_open);
-        let hl = app.settings.settings_highlight.expect("the jump arms a highlight");
-        assert_eq!(hl.id, "chats.theme");
-        assert_eq!(hl.started, 2.5);
-        assert!(hl.scroll);
         assert!(app.settings.settings_search.is_empty(), "the search field clears after a jump");
     }
 
@@ -1676,18 +866,15 @@ mod tests {
     fn open_setting_for_the_lock_code_opens_the_app_lock_subpage() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         app.session.live = None;
         app.session.live_mode = false;
-        // The lock code's highlight paints inside the app lock
-        // subpage, so the jump has to open it: without the
-        // subpage the pick landed on the top-level page and
-        // the highlight fired on a surface not on screen.
-        app.open_setting("Privacy & Security", "privacy.lock_code", 1.0);
+        // The lock code lives inside the app lock subpage,
+        // so the jump has to open it.
+        app.open_setting("Privacy & Security", "privacy.lock_code");
         assert_eq!(app.panels.privacy_subpage, Some("app_lock"));
-        // A jump to a top-level row clears a stale subpage, so
-        // its highlight is not hidden behind the subpage.
-        app.open_setting("Privacy & Security", "privacy.last_seen", 2.0);
+        // A jump to a top-level row clears a stale subpage.
+        app.open_setting("Privacy & Security", "privacy.last_seen");
         assert_eq!(app.panels.privacy_subpage, None);
     }
 
@@ -1700,7 +887,7 @@ mod tests {
         // Privacy & Security page, then Chats, Notifications
         // and Help and feedback on their pages. There is no
         // Account row: the page it opened was a read-only
-        // dead end (see removed_account_page_is_not_searchable).
+        // dead end.
         // No two rows share a tab, so a selected state names
         // exactly one row.
         let ids: Vec<&str> = SETTINGS_PANEL_ROWS.iter().map(|r| r.id).collect();
@@ -1751,45 +938,13 @@ mod tests {
         // Every token must match, and matching ignores case.
         assert_eq!(ids("Help Center"), ["help"]);
         assert!(ids("profile zzznomatch").is_empty());
-    }
-
-    #[test]
-    fn search_groups_pages_under_the_native_panel_rows() {
-        // The search grouping is the panel taxonomy itself:
-        // a page groups under its own panel row and nowhere
-        // else. Pages with no panel row (About) group under
-        // nothing instead of being folded under an invented
-        // mapping, and there is no Appearance page at all.
-        for row in SETTINGS_PANEL_ROWS {
-            if let Some(tab) = row.tab {
-                assert_eq!(panel_row_for_tab(tab).map(|r| r.id), Some(row.id));
-            }
-        }
-        assert_eq!(panel_row_for_tab("Shortcuts").map(|r| r.id), Some("shortcuts"));
-        assert!(panel_row_for_tab("Account").is_none(), "the removed page groups nowhere");
-        assert_eq!(panel_row_for_tab("Privacy & Security").map(|r| r.id), Some("privacy"));
-        assert_eq!(panel_row_for_tab("Help").map(|r| r.id), Some("help"));
-        assert!(panel_row_for_tab("About").is_none(), "About folds under no panel row");
-        assert!(panel_row_for_tab("Appearance").is_none(), "the removed page groups nowhere");
-        assert!(!panel_items("Settings").contains(&"Appearance"));
-    }
-
-    #[test]
-    fn removed_business_and_storage_pages_are_not_searchable() {
-        // The Business and Data & Storage pages are gone
-        // (they were reachable only through search, under
-        // categories the native panel does not have), so
-        // their registry entries went with them and no
-        // result names their tabs.
-        for query in ["storage size", "archive database", "linked account data"] {
-            assert!(
-                settings_search_results(query).iter().all(|(tab, _, _)| *tab != "Data & Storage"),
-                "a removed page surfaces for {query:?}"
-            );
-        }
-        assert!(settings_search_results("storage size").is_empty());
-        assert!(!panel_items("Settings").contains(&"Business"));
-        assert!(!panel_items("Settings").contains(&"Data & Storage"));
+        // No second level: a row inside a page (the theme
+        // row, the spell-check row) surfaces no result of
+        // its own; only panel rows can match, through their
+        // own title or subtitle.
+        assert_eq!(ids("theme"), ["chats"], "only the Chats panel row matches its subtitle");
+        assert!(ids("spell check").is_empty(), "page rows are not indexed");
+        assert!(ids("wallpaper").is_empty());
     }
 
     #[test]
@@ -1798,20 +953,5 @@ mod tests {
         // the label is exactly the workspace version the
         // updater compares against.
         assert_eq!(version_label(), env!("CARGO_PKG_VERSION"));
-    }
-
-    #[test]
-    fn removed_build_row_is_not_searchable() {
-        // The permanent Build row (commit, build kind, target
-        // triple) was removed from the About page; build detail
-        // lives in the debug bundle export and the report
-        // flows. Its registry entry went with it, so the
-        // queries that used to find it find nothing.
-        for query in ["build", "git commit", "channel platform"] {
-            assert!(
-                !result_ids(query).iter().any(|(_, id)| *id == "about.build"),
-                "the removed row must not surface for {query:?}"
-            );
-        }
     }
 }

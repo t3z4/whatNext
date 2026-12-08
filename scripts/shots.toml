@@ -23,7 +23,7 @@ output_dir = "screenshots/local"
 # Mode and run-shaping flags. These select how the app runs, not what
 # surface it opens; the rig itself supplies the mode flags per scenario.
 [flags.mode]
-flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--seed"]
+flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--debug-overlay", "--seed", "--dev-protocol", "--state-dump", "--diagnostic-bundle", "--surface"]
 
 # Surface flags: each one opens or seeds a surface. Every flag here is
 # exercised by at least one scenario below.
@@ -33,14 +33,14 @@ flags = [
     "--search", "--chat-search", "--settings-search", "--account-menu",
     "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--failed-message", "--failed-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
-    "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
+    "--locked-open", "--error-notice", "--info-notice", "--frame-fallback", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
     "--call-link-create", "--poll-builder", "--event-builder", "--location-dialog",
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
     "--attach-menu",
     "--channel-info", "--channel-poll",
-    "--verify", "--dock-starred", "--chat-lock", "--disappearing",
+    "--verify", "--dock-starred", "--chat-lock", "--notifications", "--disappearing",
     "--catalog", "--product-detail", "--gallery",
     "--picker", "--sticker-pack", "--stage", "--editor", "--send-staged",
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
@@ -281,6 +281,26 @@ args = ["--screen", "chats", "--new-chat", "--new-chat-scroll", "300"]
 notes = "The new-chat picker with its list scrolled 300 px: the action rows and the self-chat entry are the list's first rows and scroll away with the contacts (RIF-141)."
 
 [[scenario]]
+name = "new-chat-unsaved"
+group = "chatlist"
+mode = "fake"
+env = { WHATNEXT_FAKE_UNSAVED = "1" }
+args = ["--screen", "chats", "--new-chat"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The new-chat picker on the fake backend with the unsaved-numbers fixture (RIF-257): three 1:1 chats titled by raw numbers (+5521998833643, +62 858-2242-1144, +6281348217768) with no saved entry. Candidate-only check: the fixed picker lists saved contacts only. A base/candidate pair of this scenario is identical by construction, because the fixture exists only on the fixed side; the before/after proof is the new-chat-business pair plus the picker_lists_saved_people_only_in_a_live_session unit test."
+
+[[scenario]]
+name = "new-chat-business"
+group = "chatlist"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "chats", "--new-chat"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The new-chat picker on the fake backend with the business fixture (RIF-257): the Bumi Roast Coffee DM is a chat with someone the address book does not know, so the base picker lists it and the fixed picker hides it. This is the before/after pair for the saved-only picker rule, using a fixture that exists on both sides."
+
+[[scenario]]
 name = "new-contact"
 group = "chatlist"
 mode = "demo"
@@ -342,6 +362,20 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--error-notice"]
 notes = "A standing Error notice banner spanning the full window width, its own message shown in the banner."
+
+[[scenario]]
+name = "frame-fallback"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--frame-fallback"]
+notes = "The renderer panic boundary fallback surface: title, body, and the manual retry, drawn instead of the full frame after consecutive panicking frames."
+
+[[scenario]]
+name = "bug-center"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "bug-center", "--error-notice"]
+notes = "The bug center panel: the seeded Error notice logged with its time, area and likely cause, plus Copy and Report actions. A seeded crash file adds the crash entry."
 
 [[scenario]]
 name = "info-notice"
@@ -570,6 +604,13 @@ args = ["--screen", "chats", "--select-chat", "1", "--chat-lock"]
 notes = "The profile dock on its chat lock page."
 
 [[scenario]]
+name = "profile-notifications"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--notifications"]
+notes = "The profile dock on its notifications page."
+
+[[scenario]]
 name = "profile-disappearing"
 group = "profile"
 mode = "demo"
@@ -692,6 +733,16 @@ args = ["--screen", "settings", "--settings-search", "privacy"]
 notes = "Settings with the search field seeded."
 
 [[scenario]]
+name = "settings-sync-paused"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_SYNC_PAUSED = "1" }
+args = ["--screen", "settings"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The Settings home with the sync-paused fixture: the conditional warning row (yellow triangle, two lines) over the menu rows. Candidate-only check: the fixture exists only on the fixed side, so a base pair captures the plain panel; the row paint is also pinned by the settings shell unit test."
+
+[[scenario]]
 name = "settings-blocked"
 group = "settings"
 mode = "demo"
@@ -755,6 +806,13 @@ args = ["--screen", "chats", "--update-ready"]
 notes = "The update dialog with the staged demo update installed: Restart now and Later."
 
 [[scenario]]
+name = "privacy"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "privacy"]
+notes = "Settings > Privacy main page. The app-lock row and form are gone (RIF-102); the lock code gates only the locked-chats folder."
+
+[[scenario]]
 name = "privacy-last-seen"
 group = "settings"
 mode = "demo"
@@ -804,13 +862,6 @@ args = ["--screen", "settings", "--privacy-page", "timer"]
 notes = "Settings > Privacy on the default message timer sub-page."
 
 [[scenario]]
-name = "privacy-app-lock"
-group = "settings"
-mode = "demo"
-args = ["--screen", "settings", "--privacy-page", "app_lock"]
-notes = "Settings > Privacy on the app lock sub-page."
-
-[[scenario]]
 name = "connect"
 group = "connect"
 mode = "demo"
@@ -847,6 +898,15 @@ mode = "fake"
 env = { WHATNEXT_FAKE_START_ERROR = "1" }
 args = ["--screen", "connect"]
 notes = "The connect screen after a failed live start: the seed drops the session and parks the key-read failure, so the card shows the inline retry prompt (the reason, Try again, Start fresh) in the QR slot with the steps beside it. No error-report rig: WA Web's failure is a retry prompt, not a bug-report form."
+
+[[scenario]]
+name = "connect-start-fresh-dialog"
+group = "connect"
+mode = "fake"
+env = { WHATNEXT_FAKE_START_ERROR = "1", WHATNEXT_FAKE_START_FRESH_DIALOG = "1" }
+args = ["--screen", "connect"]
+settle_seconds = 3.0
+notes = "The Start fresh confirmation dialog over the failed-start retry prompt: the seed parks the UiConfirm::StartFresh the prompt's Start fresh button parks on a real click, so the capture shows the dialog (title, body, Cancel / Start fresh) over the connect card. The dialog is the local-key recovery confirm; the retry prompt itself is unchanged. A pair run against a base binary without the seed shows only the retry prompt on the before leg, so it does not compare the dialog body."
 
 [[scenario]]
 name = "connect-logged-out"
@@ -1054,3 +1114,10 @@ group = "calls"
 mode = "demo"
 args = ["--screen", "calls", "--call-link-create"]
 notes = "The Create call link dialog on the shared dialog shell (RIF-76)."
+
+[[scenario]]
+name = "debug-overlay"
+group = "debug"
+mode = "demo"
+args = ["--screen", "chats", "--debug-overlay"]
+notes = "Live performance overlay over the chat list (RIF-268)."

@@ -1,4 +1,5 @@
 #[cfg(test)]
+#[allow(clippy::module_inception)]
 mod tests {
     use super::super::{
         avatar_initial, avatar_pair, avatar_pair_light, avatar_pair_themed, center_crop_uv_for,
@@ -214,7 +215,8 @@ mod tests {
         ctx.set_visuals(egui::Visuals::dark());
         let mut out = ctx.run_ui(egui::RawInput::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                let rect = egui::Rect::from_min_size(Pos2::new(20.0, 20.0), egui::Vec2::splat(48.0));
+                let rect =
+                    egui::Rect::from_min_size(Pos2::new(20.0, 20.0), egui::Vec2::splat(48.0));
                 paint_community_tile(ui, rect, seed, None);
             });
         });

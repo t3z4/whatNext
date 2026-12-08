@@ -1048,7 +1048,10 @@ fn chat_action_commands_update_the_chat_row() {
 fn create_community_answers_with_the_created_event() {
     let (ch, log) = linked_backend();
     ch.commands
-        .send(BackendCommand::CreateCommunity { name: "Harbor Community".to_owned(), description: Some("Boats and tides.".to_owned()) })
+        .send(BackendCommand::CreateCommunity {
+            name: "Harbor Community".to_owned(),
+            description: Some("Boats and tides.".to_owned()),
+        })
         .unwrap();
     let events = collect_until(
         &ch.events,
@@ -2217,8 +2220,11 @@ fn group_invite_preview_names_the_group_through_the_fake() {
     assert!(
         events.iter().any(|e| matches!(
             e,
-            BackendEvent::GroupInviteInfo { title, member_count, .. }
-                if title == "Joined via link" && *member_count == 3
+            BackendEvent::GroupInviteInfo { title, member_count, description, creator_jid, .. }
+                if title == "Joined via link"
+                    && *member_count == 3
+                    && description.as_deref() == Some("A group reached by its invite link.")
+                    && creator_jid.is_some()
         )),
         "the preview names the group and its size: {events:?}"
     );
@@ -2461,44 +2467,5 @@ fn send_comment_to_a_non_group_chat_is_refused_by_name() {
         }
         other => panic!("expected MessageSendFailed, got {other:?}"),
     }
-    ch.commands.send(BackendCommand::Shutdown).unwrap();
-}
-
-#[test]
-fn resync_app_state_command_is_answered_with_the_completion_event() {
-    let (ch, log) = linked_backend();
-    ch.commands.send(BackendCommand::ResyncAppState).unwrap();
-    let events = collect_until(&ch.events, 5, |e| {
-        matches!(e, BackendEvent::AppStateResynced | BackendEvent::AppStateResyncFailed { .. })
-    });
-    assert!(
-        events.iter().any(|e| matches!(e, BackendEvent::AppStateResynced)),
-        "the resync completes: {events:?}"
-    );
-    let lines = log.lock().unwrap().join("\n");
-    assert!(lines.contains("resync_app_state"), "log: {lines}");
-    ch.commands.send(BackendCommand::Shutdown).unwrap();
-}
-
-#[test]
-fn resync_app_state_failure_is_answered_with_the_failure_event() {
-    let mut fake = FakeBackend::auto();
-    fake.fail_next = vec!["ResyncAppState"];
-    let ch = spawn(fake);
-    ch.commands.send(BackendCommand::ConnectQr).unwrap();
-    let _ = collect_until(&ch.events, 5, |e| matches!(e, BackendEvent::Connected { .. }));
-    ch.commands.send(BackendCommand::ResyncAppState).unwrap();
-    let events = collect_until(&ch.events, 5, |e| {
-        matches!(e, BackendEvent::AppStateResynced | BackendEvent::AppStateResyncFailed { .. })
-    });
-    let message = events.iter().find_map(|e| match e {
-        BackendEvent::AppStateResyncFailed { message } => Some(message.clone()),
-        _ => None,
-    });
-    assert_eq!(
-        message.as_deref(),
-        Some("Resyncing account data failed: connection lost"),
-        "the failure event answers the trigger: {events:?}"
-    );
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }

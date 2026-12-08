@@ -118,45 +118,37 @@ fn receipt_state_row(
     });
 }
 
-/// The message-info receipt sections (Read by / Played by /
-/// Delivered to, then the message-level status rows) for the
-/// centred message-info popup. Returns whether anything was
-/// painted, so the caller knows whether the delivery fallback
-/// is still owed.
+// The message-info receipt sections (Read by / Played by /
+// Delivered to, then the message-level status rows) for the
+// centred message-info popup. Returns whether anything was
+// painted, so the caller knows whether the delivery fallback
+// is still owed.
 
 /// The message-info popup header: the title row with its
 /// close button, then the message itself as a mini bubble,
 /// the way the native popup heads the info with the message
 /// it describes. Sets `close` when the button is clicked.
-fn message_info_header(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    msg: &Message,
-    close: &mut bool,
-) {
+fn message_info_header(ui: &mut egui::Ui, t: core::theme::Tokens, msg: &Message, close: &mut bool) {
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(crate::i18n::t("menu.message_info"))
                 .font(crate::theme::semibold(15.0))
                 .color(rgb(t.text_primary)),
         );
-        ui.with_layout(
-            egui::Layout::right_to_left(egui::Align::Center),
-            |ui| {
-                if crate::widgets::icon_button(
-                    ui,
-                    t,
-                    crate::icons::Icon::X,
-                    24.0,
-                    &crate::i18n::t("common.close"),
-                    None,
-                )
-                .clicked()
-                {
-                    *close = true;
-                }
-            },
-        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if crate::widgets::icon_button(
+                ui,
+                t,
+                crate::icons::Icon::X,
+                24.0,
+                &crate::i18n::t("common.close"),
+                None,
+            )
+            .clicked()
+            {
+                *close = true;
+            }
+        });
     });
     ui.add_space(SP_2);
     // The message preview: the message
@@ -168,17 +160,9 @@ fn message_info_header(
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
-            ui.label(
-                RichText::new(msg.preview_text())
-                    .size(13.0)
-                    .color(rgb(t.text_primary)),
-            );
+            ui.label(RichText::new(msg.preview_text()).size(13.0).color(rgb(t.text_primary)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                ui.label(
-                    RichText::new(msg.time.clone())
-                        .size(11.0)
-                        .color(rgb(t.text_faint)),
-                );
+                ui.label(RichText::new(msg.time.clone()).size(11.0).color(rgb(t.text_faint)));
             });
         });
     ui.add_space(SP_2);
@@ -190,91 +174,96 @@ fn message_info_receipt_sections(
     sections: &MessageInfoSections,
 ) -> bool {
     let mut any_section = false;
-        for (key, rows, icon, color) in [
-            ("menu.read_by", &sections.read_by, crate::icons::Icon::DoneAll, t.tick_read),
-            ("menu.played_by", &sections.played_by, crate::icons::Icon::Play, t.text_faint),
-            ("menu.delivered_to", &sections.delivered_to, crate::icons::Icon::DoneAll, t.text_faint),
-        ] {
-            if rows.is_empty() {
-                continue;
-            }
-            any_section = true;
-            ui.label(
-                RichText::new(crate::i18n::t(key))
-                    .size(12.0)
-                    .strong()
-                    .color(rgb(t.text_secondary)),
-            );
-            ui.add_space(SP_1);
-            for row in rows {
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(row.label.clone()).size(13.0).color(rgb(t.text_primary)));
-                        ui.label(RichText::new(row.at.clone()).size(11.0).color(rgb(t.text_faint)));
-                    });
-                    let _ = (icon, color);
+    for (key, rows, icon, color) in [
+        ("menu.read_by", &sections.read_by, crate::icons::Icon::DoneAll, t.tick_read),
+        ("menu.played_by", &sections.played_by, crate::icons::Icon::Play, t.text_faint),
+        ("menu.delivered_to", &sections.delivered_to, crate::icons::Icon::DoneAll, t.text_faint),
+    ] {
+        if rows.is_empty() {
+            continue;
+        }
+        any_section = true;
+        ui.label(
+            RichText::new(crate::i18n::t(key)).size(12.0).strong().color(rgb(t.text_secondary)),
+        );
+        ui.add_space(SP_1);
+        for row in rows {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(row.label.clone()).size(13.0).color(rgb(t.text_primary)),
+                    );
+                    ui.label(RichText::new(row.at.clone()).size(11.0).color(rgb(t.text_faint)));
                 });
-                ui.add_space(SP_1);
-            }
-            ui.add_space(SP_2);
-        }
-        if !sections.status.is_empty() {
-            any_section = true;
-            for (kind, at) in &sections.status {
-                let (icon, color, word) = match kind {
-                    backend::ReceiptKind::Sent => (crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")),
-                    backend::ReceiptKind::Delivered => (crate::icons::Icon::DoneAll, t.text_faint, crate::i18n::t("menu.status_delivered")),
-                    backend::ReceiptKind::Read | backend::ReceiptKind::ReadSelf => {
-                        (crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read"))
-                    }
-                    backend::ReceiptKind::Played | backend::ReceiptKind::PlayedSelf => {
-                        (crate::icons::Icon::Play, t.text_faint, crate::i18n::t("menu.status_played"))
-                    }
-                };
-                receipt_state_row(ui, t, icon, color, &format!("{word} \u{b7} {at}"));
-            }
+                let _ = (icon, color);
+            });
             ui.add_space(SP_1);
         }
+        ui.add_space(SP_2);
+    }
+    if !sections.status.is_empty() {
+        any_section = true;
+        for (kind, at) in &sections.status {
+            let (icon, color, word) = match kind {
+                backend::ReceiptKind::Sent => {
+                    (crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent"))
+                }
+                backend::ReceiptKind::Delivered => (
+                    crate::icons::Icon::DoneAll,
+                    t.text_faint,
+                    crate::i18n::t("menu.status_delivered"),
+                ),
+                backend::ReceiptKind::Read | backend::ReceiptKind::ReadSelf => {
+                    (crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read"))
+                }
+                backend::ReceiptKind::Played | backend::ReceiptKind::PlayedSelf => {
+                    (crate::icons::Icon::Play, t.text_faint, crate::i18n::t("menu.status_played"))
+                }
+            };
+            receipt_state_row(ui, t, icon, color, &format!("{word} \u{b7} {at}"));
+        }
+        ui.add_space(SP_1);
+    }
     any_section
 }
 
 /// The message-info fallback: when no receipt sections exist,
 /// the delivery state of the message itself as a single row
 /// (or the live-only note when even that is unknown).
-fn message_info_delivery_fallback(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    msg: &Message,
-) {
-            let state = match msg.delivery {
-                Some(core::model::Delivery::Failed) => {
-                    Some((crate::icons::Icon::X, t.danger, crate::i18n::t("menu.status_failed")))
-                }
-                Some(core::model::Delivery::Sending) => {
-                    Some((crate::icons::Icon::Schedule, t.text_faint, crate::i18n::t("menu.status_sending")))
-                }
-                Some(core::model::Delivery::Sent) => {
-                    Some((crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")))
-                }
-                Some(core::model::Delivery::Delivered) => {
-                    Some((crate::icons::Icon::DoneAll, t.text_faint, crate::i18n::t("menu.status_delivered")))
-                }
-                Some(core::model::Delivery::Read) => {
-                    Some((crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read")))
-                }
-                None => None,
-            };
-            match state {
-                Some((icon, color, word)) => receipt_state_row(ui, t, icon, color, &word),
-                None => {
-                    ui.label(RichText::new("-").size(12.0).color(rgb(t.text_secondary)));
-                }
-            }
-            ui.label(
-                RichText::new(crate::i18n::t("menu.message_info_live_only"))
-                    .size(12.0)
-                    .color(rgb(t.text_faint)),
-            );
+fn message_info_delivery_fallback(ui: &mut egui::Ui, t: core::theme::Tokens, msg: &Message) {
+    let state = match msg.delivery {
+        Some(core::model::Delivery::Failed) => {
+            Some((crate::icons::Icon::X, t.danger, crate::i18n::t("menu.status_failed")))
+        }
+        Some(core::model::Delivery::Sending) => Some((
+            crate::icons::Icon::Schedule,
+            t.text_faint,
+            crate::i18n::t("menu.status_sending"),
+        )),
+        Some(core::model::Delivery::Sent) => {
+            Some((crate::icons::Icon::Done, t.text_faint, crate::i18n::t("menu.status_sent")))
+        }
+        Some(core::model::Delivery::Delivered) => Some((
+            crate::icons::Icon::DoneAll,
+            t.text_faint,
+            crate::i18n::t("menu.status_delivered"),
+        )),
+        Some(core::model::Delivery::Read) => {
+            Some((crate::icons::Icon::DoneAll, t.tick_read, crate::i18n::t("menu.status_read")))
+        }
+        None => None,
+    };
+    match state {
+        Some((icon, color, word)) => receipt_state_row(ui, t, icon, color, &word),
+        None => {
+            ui.label(RichText::new("-").size(12.0).color(rgb(t.text_secondary)));
+        }
+    }
+    ui.label(
+        RichText::new(crate::i18n::t("menu.message_info_live_only"))
+            .size(12.0)
+            .color(rgb(t.text_faint)),
+    );
 }
 
 /// One per-person row of a message-info section: who, and
@@ -344,12 +333,8 @@ pub(crate) fn derive_info_sections(
             (kind, _) => out.status.push((kind, entry.at.clone())),
         }
     }
-    let settled: Vec<String> = out
-        .read_by
-        .iter()
-        .chain(out.played_by.iter())
-        .map(|r| r.label.clone())
-        .collect();
+    let settled: Vec<String> =
+        out.read_by.iter().chain(out.played_by.iter()).map(|r| r.label.clone()).collect();
     out.delivered_to.retain(|r| !settled.contains(&r.label));
     out
 }
@@ -370,11 +355,9 @@ impl App {
                 self.conversation.bubble_menu = None;
             }
         }
-        let Some(menu_p) = crate::anim::popup_phase(
-            ctx,
-            "bubble_menu",
-            self.conversation.bubble_menu.is_some(),
-        ) else {
+        let Some(menu_p) =
+            crate::anim::popup_phase(ctx, "bubble_menu", self.conversation.bubble_menu.is_some())
+        else {
             return;
         };
         let exiting = self.conversation.bubble_menu.is_none();
@@ -745,7 +728,7 @@ impl App {
         // since it opened (a programmatic open) falls back to
         // the bubble anchor, then to the screen centre.
         let anchor_rect: Option<egui::Rect> = ctx
-            .data(|d| d.get_temp::<egui::Rect>(egui::Id::new("failed_disc_anchor").with(msg.id)))
+            .data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("failed_disc_anchor").with(msg.id)))
             .or_else(|| {
                 ctx.data(|d| {
                     d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor"))
@@ -879,11 +862,9 @@ impl App {
                 }
             }
         }
-        let Some(p) = crate::anim::popup_phase(
-            ctx,
-            "menu_choice",
-            self.conversation.menu_choice.is_some(),
-        ) else {
+        let Some(p) =
+            crate::anim::popup_phase(ctx, "menu_choice", self.conversation.menu_choice.is_some())
+        else {
             return;
         };
         let exiting = self.conversation.menu_choice.is_none();
@@ -932,10 +913,7 @@ impl App {
                     });
                     ui.add_enabled_ui(!exiting, |ui| match choice {
                         crate::state::MenuChoice::DeleteForms { everyone, for_me, .. } => {
-                            crate::widgets::dialog_title(
-                                ui,
-                                &crate::i18n::t("menu.delete_title"),
-                            );
+                            crate::widgets::dialog_title(ui, &crate::i18n::t("menu.delete_title"));
                             ui.add_space(SP_2);
                             // The native delete alert is one
                             // dialog whose choices stack as
@@ -1149,21 +1127,21 @@ impl App {
         else {
             return;
         };
-        let anchor_rect: Option<egui::Rect> =
-            ctx.data(|d| d.get_temp::<Option<egui::Rect>>(egui::Id::unique("reaction_anchor_snap")))
-                .flatten()
-                .or_else(|| {
-                    // No rect was captured at open time (a
-                    // programmatic open, e.g. the QA hook): the
-                    // stream refreshes the same temp anchor for
-                    // the picker's message while it is open, so
-                    // adopt the live one.
-                    ctx.data(|d| {
-                        d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor"))
-                    })
-                    .filter(|(id, _)| *id == msg_id)
-                    .map(|(_, rect)| rect)
-                });
+        let anchor_rect: Option<egui::Rect> = ctx
+            .data(|d| d.get_temp::<Option<egui::Rect>>(egui::Id::unique("reaction_anchor_snap")))
+            .flatten()
+            .or_else(|| {
+                // No rect was captured at open time (a
+                // programmatic open, e.g. the QA hook): the
+                // stream refreshes the same temp anchor for
+                // the picker's message while it is open, so
+                // adopt the live one.
+                ctx.data(|d| {
+                    d.get_temp::<(u64, egui::Rect)>(egui::Id::unique("bubble_menu_anchor"))
+                })
+                .filter(|(id, _)| *id == msg_id)
+                .map(|(_, rect)| rect)
+            });
         let expanded = ctx
             .data(|d| d.get_temp::<bool>(egui::Id::unique("reaction_expanded_snap")))
             .unwrap_or(false);
@@ -1191,11 +1169,7 @@ impl App {
             }
         }
         let content = ctx.content_rect();
-        let est_size = if expanded {
-            egui::vec2(336.0, 380.0)
-        } else {
-            egui::vec2(292.0, 52.0)
-        };
+        let est_size = if expanded { egui::vec2(336.0, 380.0) } else { egui::vec2(292.0, 52.0) };
         let pill_size = last_rect.map_or(est_size, |r| r.size());
         let (pivot, anchor_pt, transform_origin) = match anchor_rect {
             Some(anchor) => {
@@ -1411,12 +1385,7 @@ impl App {
             "attach.document",
             true,
         ),
-        (
-            crate::icons::Icon::Image,
-            crate::tokens::attach::PHOTOS_DISC,
-            "attach.photo_video",
-            true,
-        ),
+        (crate::icons::Icon::Image, crate::tokens::attach::PHOTOS_DISC, "attach.photo_video", true),
         (
             crate::icons::Icon::PhotoCamera,
             crate::tokens::attach::CAMERA_DISC,
@@ -1457,11 +1426,9 @@ impl App {
 
     pub(crate) fn draw_rich_menu(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
-        let Some(menu_p) = crate::anim::popup_phase(
-            ctx,
-            "rich_menu",
-            self.conversation.composer.rich_menu_open,
-        ) else {
+        let Some(menu_p) =
+            crate::anim::popup_phase(ctx, "rich_menu", self.conversation.composer.rich_menu_open)
+        else {
             return;
         };
         let exiting = !self.conversation.composer.rich_menu_open;
@@ -1541,20 +1508,14 @@ impl App {
                                 self.panels.contact_picker_open = true;
                             }
                             crate::icons::Icon::Poll => {
-                                if in_channel {
-                                    // A channel poll posts through
-                                    // the channel contract, with
-                                    // its own composer.
-                                    self.panels.channel_poll_for =
-                                        Some(self.chatlist.selected_chat);
-                                    self.panels.channel_poll_question.clear();
-                                    self.panels.channel_poll_options =
-                                        vec![String::new(), String::new()];
-                                    self.panels.channel_poll_multiple = false;
-                                } else {
-                                    self.conversation.composer.poll_draft =
-                                        Some(super::poll::new_poll_draft());
-                                }
+                                // One poll builder for chats and
+                                // channels alike; a channel draft
+                                // carries its target chat and
+                                // sends through the channel
+                                // contract.
+                                let channel = in_channel.then_some(self.chatlist.selected_chat);
+                                self.conversation.composer.poll_draft =
+                                    Some(super::poll::new_poll_draft(channel));
                             }
                             crate::icons::Icon::CalendarMonth => {
                                 // Events live in DM and group chats;
@@ -1614,11 +1575,9 @@ impl App {
     /// needs a live session, so demo mode shows the honest note
     /// instead of a Join button.
     pub(crate) fn draw_join_group_dialog(&mut self, ctx: &egui::Context) {
-        let Some(grp_p) = crate::anim::popup_phase(
-            ctx,
-            "join_group",
-            self.panels.groups.join_link_open,
-        ) else {
+        let Some(grp_p) =
+            crate::anim::popup_phase(ctx, "join_group", self.panels.groups.join_link_open)
+        else {
             return;
         };
         let exiting = !self.panels.groups.join_link_open;
@@ -1679,18 +1638,27 @@ impl App {
                                 close = true;
                             }
                             if self.session.live_mode {
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if crate::widgets::button(
-                                        ui,
-                                        t,
-                                        &crate::i18n::t("groups.join"),
-                                        crate::widgets::Btn::Primary,
-                                    )
-                                    .clicked()
-                                    {
-                                        join = true;
-                                    }
-                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if crate::widgets::button(
+                                            ui,
+                                            t,
+                                            &crate::i18n::t(
+                                                if super::group_join::join_preview_showing(self) {
+                                                    "groups.join"
+                                                } else {
+                                                    "groups.join_preview_action"
+                                                },
+                                            ),
+                                            crate::widgets::Btn::Primary,
+                                        )
+                                        .clicked()
+                                        {
+                                            join = true;
+                                        }
+                                    },
+                                );
                             }
                         });
                     });
@@ -1741,7 +1709,6 @@ impl App {
         let mut country_picked = false;
         let mut dial_start = false;
         let mut lookup_username = false;
-        let mut retry_username_key = false;
         let mut group_next = false;
         let mut group_create = false;
         if root.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1821,11 +1788,7 @@ impl App {
                                 crate::i18n::t("chats.select_country")
                             }
                         };
-                        ui.label(
-                            RichText::new(title)
-                                .font(crate::theme::medium(15.0))
-                                .color(rgb(t.text_primary)),
-                        );
+                        crate::widgets::panel_title(ui, t, &title);
                         if step == crate::state::NewChatStep::Picker {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -1888,7 +1851,6 @@ impl App {
                             &mut open_self,
                             &mut picked,
                             &mut lookup_username,
-                            &mut retry_username_key,
                         ),
                         crate::state::NewChatStep::ContactForm => {
                             let width = ui.available_width() + 20.0;
@@ -1978,15 +1940,7 @@ impl App {
             super::group_create::apply_panel_actions(self, step, back, group_next, group_create);
             back = false;
         }
-        new_chat::apply_new_chat_outcomes(
-            self,
-            lookup_username,
-            retry_username_key,
-            save,
-            dial_start,
-            back,
-            close,
-        );
+        new_chat::apply_new_chat_outcomes(self, lookup_username, save, dial_start, back, close);
     }
 
     /// The profile photo for one picker contact row,
@@ -2031,7 +1985,6 @@ impl App {
         open_self: &mut bool,
         picked: &mut Option<crate::state::NewChatContact>,
         lookup_username: &mut bool,
-        retry_username_key: &mut bool,
     ) {
         crate::widgets::search_pill(
             ui,
@@ -2041,13 +1994,7 @@ impl App {
             &mut self.panels.new_chat.search,
         );
         ui.add_space(SP_1_5);
-        new_chat::username_lookup_block(
-            ui,
-            t,
-            &mut self.panels.new_chat,
-            lookup_username,
-            retry_username_key,
-        );
+        new_chat::username_lookup_block(ui, t, &mut self.panels.new_chat, lookup_username);
         let contacts = crate::live::filter_new_chat_contacts(
             &self.new_chat_contacts(),
             &self.panels.new_chat.search,
@@ -2058,10 +2005,8 @@ impl App {
         // mutably (its ensure pass starts fetches and
         // decodes into the shared texture caches), which
         // the paint closure cannot give it.
-        let photos: Vec<Option<egui::TextureId>> = contacts
-            .iter()
-            .map(|contact| self.new_chat_contact_photo(ui.ctx(), contact))
-            .collect();
+        let photos: Vec<Option<egui::TextureId>> =
+            contacts.iter().map(|contact| self.new_chat_contact_photo(ui.ctx(), contact)).collect();
         // The number-lookup states the list flow paints
         // between the action rows and the self entry,
         // snapshotted before the area: the paint closure
@@ -2218,9 +2163,7 @@ impl App {
                         section = Some(key);
                         ui.add_space(SP_2);
                         ui.label(
-                            RichText::new(key.to_string())
-                                .size(13.0)
-                                .color(rgb(t.text_secondary)),
+                            RichText::new(key.to_string()).size(13.0).color(rgb(t.text_secondary)),
                         );
                         ui.add_space(SP_1);
                     }
@@ -2232,190 +2175,45 @@ impl App {
         });
     }
 
-    /// The new-chat panel's dialpad step: a number input with
-    /// the accent outline, the start-a-chat subtitle, and the
-    /// full on-screen keypad (digits with their letter groups,
-    /// '+', 0, backspace). Keys append to the input; Enter in
-    /// the input (its confirm affordance) starts the chat
-    /// through the same number lookup the contact form's
-    /// Message action runs, reported through `start`.
+    /// The new-chat panel's dialpad step: the shared dialpad
+    /// body (ui-kit) over the panel's number and lookup state.
+    /// Enter starts the chat through the same number lookup
+    /// the contact form's Message action runs, reported
+    /// through `start`; keypad keys append to the number.
     fn new_chat_dialpad_body(
         &mut self,
         ui: &mut egui::Ui,
         t: core::theme::Tokens,
         start: &mut bool,
     ) {
-        // The whole step scrolls: input, subtitle, and the
-        // four keypad rows together are taller than the
-        // minimum window height, so without a scroll area the
-        // last row is painted past the panel and no pointer
-        // can reach it.
-        egui::ScrollArea::vertical().id_salt("new_chat_dialpad").show(ui, |ui| {
-            self.new_chat_dialpad_content(ui, t, start);
-        });
-    }
-
-    fn new_chat_dialpad_content(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: core::theme::Tokens,
-        start: &mut bool,
-    ) {
-        // The number input: a rounded field with the green
-        // outline, the native dialpad construction.
-        let width = ui.available_width();
-        let frame = egui::Frame::new()
-            .stroke(egui::Stroke::new(1.5, rgb(t.accent)))
-            .corner_radius(egui::CornerRadius::same(10))
-            .inner_margin(egui::Margin::symmetric(12, 10));
-        frame.show(ui, |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.panels.new_chat.phone)
-                    .id(egui::Id::unique("new_chat_dialpad_input"))
-                    .hint_text(crate::i18n::t("chats.phone_number"))
-                    .font(egui::FontId::proportional(15.0))
-                    .frame(egui::Frame::NONE)
-                    .desired_width(width - 24.0),
-            )
-        });
-        // Enter confirms, on its own: the dialpad step has no
-        // other Enter consumer, so the key press submits a
-        // valid number directly. (The old rule also demanded
-        // the input lose focus on that same frame, which made
-        // the one confirm path depend on a focus race.)
-        if ui.ctx().input(|i| i.key_pressed(egui::Key::Enter))
-            && crate::live::dialpad_can_submit(&self.panels.new_chat.phone)
-        {
-            *start = true;
-        }
-        ui.add_space(SP_2);
-        ui.vertical_centered(|ui| {
-            ui.label(
-                RichText::new(crate::i18n::t("chats.enter_phone_start"))
-                    .size(13.0)
-                    .color(rgb(t.text_secondary)),
-            );
-        });
-        if self.panels.new_chat.checking.is_some() {
-            ui.add_space(SP_1);
-            crate::widgets::loading_row(
-                ui,
-                &crate::i18n::t("chats.checking_number"),
-                14.0,
-                t.text_secondary,
-            );
-        }
-        if let Some(phone) = &self.panels.new_chat.not_found {
-            ui.add_space(SP_1);
-            ui.label(
-                RichText::new(crate::i18n::tf("chats.not_on_whatsapp", "phone", phone))
-                    .size(12.0)
-                    .color(rgb(t.text_secondary)),
-            );
-        }
-        if let Some(error) = &self.panels.new_chat.error {
-            ui.add_space(SP_1);
-            ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
-        }
-        ui.add_space(SP_2);
-        // The keypad: three columns, digits carrying their
-        // letter groups, then '+', 0 and backspace.
-        const KEYS: [(&str, &str); 12] = [
-            ("1", ""),
-            ("2", "ABC"),
-            ("3", "DEF"),
-            ("4", "GHI"),
-            ("5", "JKL"),
-            ("6", "MNO"),
-            ("7", "PQRS"),
-            ("8", "TUV"),
-            ("9", "WXYZ"),
-            ("+", ""),
-            ("0", ""),
-            ("<", ""),
-        ];
-        let mut pressed: Option<&str> = None;
-        for row in KEYS.chunks(3) {
-            ui.columns(3, |cols| {
-                for (col, (main, sub)) in cols.iter_mut().zip(row.iter()) {
-                    let (rect, resp) = col.allocate_exact_size(
-                        Vec2::new(col.available_width(), 64.0),
-                        egui::Sense::click(),
-                    );
-                    let hov =
-                        crate::anim::hover_factor(col, ("dialpad_key", *main), resp.hovered());
-                    if hov > 0.001 {
-                        col.painter().rect_filled(
-                            rect,
-                            egui::CornerRadius::same(8),
-                            crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
-                        );
-                    }
-                    let center = rect.center();
-                    if *main == "<" {
-                        // Backspace: a tag outline with an X,
-                        // painted (no glyph in the icon subset).
-                        let outline = egui::Rect::from_center_size(center, Vec2::new(26.0, 18.0));
-                        let stroke = egui::Stroke::new(1.5, rgb(t.text_primary));
-                        let tip = egui::pos2(outline.left() - 6.0, center.y);
-                        col.painter()
-                            .line_segment([egui::pos2(outline.left(), outline.top()), tip], stroke);
-                        col.painter().line_segment(
-                            [tip, egui::pos2(outline.left(), outline.bottom())],
-                            stroke,
-                        );
-                        col.painter().rect_stroke(
-                            egui::Rect::from_min_max(
-                                egui::pos2(outline.left(), outline.top()),
-                                outline.max,
-                            ),
-                            egui::CornerRadius::same(3),
-                            stroke,
-                            egui::StrokeKind::Outside,
-                        );
-                        let x = 4.5;
-                        col.painter().line_segment(
-                            [
-                                egui::pos2(center.x - x + 3.0, center.y - x),
-                                egui::pos2(center.x + x + 3.0, center.y + x),
-                            ],
-                            stroke,
-                        );
-                        col.painter().line_segment(
-                            [
-                                egui::pos2(center.x - x + 3.0, center.y + x),
-                                egui::pos2(center.x + x + 3.0, center.y - x),
-                            ],
-                            stroke,
-                        );
-                    } else {
-                        col.painter().text(
-                            egui::pos2(center.x, center.y - 6.0),
-                            Align2::CENTER_CENTER,
-                            main,
-                            egui::FontId::proportional(24.0),
-                            rgb(t.text_primary),
-                        );
-                        if !sub.is_empty() {
-                            col.painter().text(
-                                egui::pos2(center.x, center.y + 14.0),
-                                Align2::CENTER_CENTER,
-                                sub,
-                                egui::FontId::proportional(11.0),
-                                rgb(t.text_secondary),
-                            );
-                        }
-                    }
-                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                        pressed = Some(main);
-                    }
-                }
-            });
-        }
-        if let Some(key) = pressed {
+        let not_found = self
+            .panels
+            .new_chat
+            .not_found
+            .as_ref()
+            .map(|phone| crate::i18n::tf("chats.not_on_whatsapp", "phone", phone));
+        let action = crate::widgets::dialpad_body(
+            ui,
+            t,
+            "new_chat_dialpad",
+            &mut self.panels.new_chat.phone,
+            self.panels.new_chat.checking.is_some(),
+            &crate::widgets::DialpadLabels {
+                hint: &crate::i18n::t("chats.phone_number"),
+                subtitle: &crate::i18n::t("chats.enter_phone_start"),
+                checking: &crate::i18n::t("chats.checking_number"),
+                not_found: not_found.as_deref(),
+                error: self.panels.new_chat.error.as_deref(),
+            },
+        );
+        if let Some(key) = action.pressed {
             crate::live::dialpad_press(&mut self.panels.new_chat.phone, key);
         }
+        if action.enter && crate::live::dialpad_can_submit(&self.panels.new_chat.phone) {
+            *start = true;
+        }
     }
+
     /// The new-chat popup's new-contact form step, the native
     /// construction: no intro paragraph; the labeled fields
     /// in WhatsApp's order (First name, Last name, the Country
@@ -2759,7 +2557,7 @@ mod tests {
     /// first frame.
     fn menu_app(ctx: &egui::Context) -> App {
         crate::theme::install_fonts(ctx);
-        let mut app = App::new(Args::parse(), ctx);
+        let mut app = App::new(Args::from_env(), ctx);
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here and wants the plain demo shell.
@@ -3475,7 +3273,11 @@ mod tests {
             size,
         );
         assert_eq!(pivot, egui::Align2::CENTER_BOTTOM);
-        assert_eq!(pt, egui::pos2(680.0, 194.0), "the pill hangs 6 px above the bubble, centred on it");
+        assert_eq!(
+            pt,
+            egui::pos2(680.0, 194.0),
+            "the pill hangs 6 px above the bubble, centred on it"
+        );
 
         let (pivot, pt) = reaction_pill_placement(
             egui::Rect::from_min_max(egui::pos2(600.0, 20.0), egui::pos2(760.0, 80.0)),
@@ -3543,15 +3345,16 @@ mod tests {
             d.insert_temp(egui::Id::unique("bubble_menu_anchor"), (4242u64, anchor));
         });
         app.open_reaction_picker(&ctx, 4242);
-        assert_eq!(app.conversation.reaction_picker_anchor, Some(anchor), "the open captured the bubble rect");
+        assert_eq!(
+            app.conversation.reaction_picker_anchor,
+            Some(anchor),
+            "the open captured the bubble rect"
+        );
 
         let _ = run_picker(&mut app, &ctx, Vec::new(), 0.0);
         let painted = run_picker(&mut app, &ctx, Vec::new(), 0.05);
         let at = label_centre(&painted, "\u{1f44d}").expect("the quick reactions painted");
-        assert!(
-            at.x > 560.0 && at.y < 300.0,
-            "the pill sits above the anchor bubble, got {at:?}"
-        );
+        assert!(at.x > 560.0 && at.y < 300.0, "the pill sits above the anchor bubble, got {at:?}");
         assert!(label_centre(&painted, "Close").is_none(), "the pill carries no close row");
 
         click(&mut app, &ctx, run_picker, at, 0.10);
@@ -3593,10 +3396,7 @@ mod tests {
             "the stored anchor follows the live bubble rect while the picker is open"
         );
         let at = label_centre(&painted, "\u{1f44d}").expect("the quick reactions painted");
-        assert!(
-            at.y < 140.0,
-            "the pill hangs above the moved bubble, got {at:?}"
-        );
+        assert!(at.y < 140.0, "the pill hangs above the moved bubble, got {at:?}");
     }
 
     /// Opening search or the profile dock while the
@@ -3657,7 +3457,8 @@ mod tests {
             entry(backend::ReceiptKind::Read, "09:05", Some("111@s.whatsapp.net")),
             entry(backend::ReceiptKind::Read, "09:06", None),
         ];
-        let sections = derive_info_sections(&entries, core::model::ChatKind::Group, Some("Group"), resolve);
+        let sections =
+            derive_info_sections(&entries, core::model::ChatKind::Group, Some("Group"), resolve);
         assert_eq!(sections.read_by.len(), 1, "only the named reader is a person row");
         assert_eq!(sections.read_by[0].label, "Alice");
         assert_eq!(sections.read_by[0].at, "09:05");
@@ -3671,16 +3472,16 @@ mod tests {
     /// a voice message lands in Played by.
     #[test]
     fn info_sections_use_the_peer_for_actorless_dm_receipts() {
-        let entry = |kind, at: &str| crate::state::ReceiptEntry {
-            kind,
-            at: at.to_owned(),
-            actor: None,
-        };
+        let entry =
+            |kind, at: &str| crate::state::ReceiptEntry { kind, at: at.to_owned(), actor: None };
         let entries = vec![
             entry(backend::ReceiptKind::Delivered, "09:01"),
             entry(backend::ReceiptKind::Played, "09:03"),
         ];
-        let sections = derive_info_sections(&entries, core::model::ChatKind::Dm, Some("Alice"), |a| a.to_owned());
+        let sections =
+            derive_info_sections(&entries, core::model::ChatKind::Dm, Some("Alice"), |a| {
+                a.to_owned()
+            });
         assert_eq!(sections.played_by.len(), 1);
         assert_eq!(sections.played_by[0].label, "Alice");
         assert!(sections.delivered_to.is_empty(), "the player is not also delivered-to");
@@ -3693,11 +3494,8 @@ mod tests {
     /// stay aggregate status lines.
     #[test]
     fn info_sections_never_label_channel_receipts_with_the_channel_title() {
-        let entry = |kind, at: &str| crate::state::ReceiptEntry {
-            kind,
-            at: at.to_owned(),
-            actor: None,
-        };
+        let entry =
+            |kind, at: &str| crate::state::ReceiptEntry { kind, at: at.to_owned(), actor: None };
         let entries = vec![
             entry(backend::ReceiptKind::Delivered, "09:01"),
             entry(backend::ReceiptKind::Read, "09:03"),
@@ -3765,11 +3563,11 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         );
+        assert!(label_centre(&out, "+6281234567890").is_some(), "the actor's row painted under it");
         assert!(
-            label_centre(&out, "+6281234567890").is_some(),
-            "the actor's row painted under it"
+            label_centre(&out, "see you at nine").is_some(),
+            "the message preview heads the popup"
         );
-        assert!(label_centre(&out, "see you at nine").is_some(), "the message preview heads the popup");
     }
 
     /// Copy text is a text-message action: a media message's
@@ -3974,8 +3772,7 @@ mod tests {
         let extra = photo_less_chat(&app);
         app.chatlist.chats.push(extra);
         app.panels.new_chat.open = true;
-        let liam_tex =
-            app.demo_avatar(&ctx, "Liam Walker").expect("Liam has a demo portrait");
+        let liam_tex = app.demo_avatar(&ctx, "Liam Walker").expect("Liam has a demo portrait");
         // The first frames size the popup area and lay the
         // scroll area out; the third paints the settled rows.
         let _ = run_new_chat(&mut app, &ctx, 0.0);
@@ -4005,6 +3802,25 @@ mod tests {
         let painted = run_new_chat(&mut app, &ctx, 0.10);
         assert!(frame_has_text(&painted, "@t3z4 (You)"), "the self row shows the @username form");
         assert!(frame_has_text(&painted, "Message yourself"), "the self row's subtitle paints");
+    }
+
+    /// The panel header title wears the large panel-title
+    /// step (22 pt semibold, the other panels' header),
+    /// not the 15 pt medium row step.
+    #[test]
+    fn new_chat_title_wears_the_panel_title_step() {
+        let ctx = egui::Context::default();
+        let mut app = picker_app(&ctx);
+        app.panels.new_chat.open = true;
+        let _ = run_new_chat(&mut app, &ctx, 0.0);
+        let painted = run_new_chat(&mut app, &ctx, 0.05);
+        let size = painted.shapes.iter().find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == "New chat" => {
+                shape.galley.job.sections.first().map(|section| section.format.font_id.size)
+            }
+            _ => None,
+        });
+        assert_eq!(size, Some(22.0), "the header title is the panel-title step");
     }
 
     /// The regression this flow fix exists for: with NO

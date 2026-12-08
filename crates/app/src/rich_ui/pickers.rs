@@ -18,14 +18,14 @@ impl App {
     }
 
     pub(crate) fn draw_picker(&mut self, ctx: &egui::Context) {
-        // Motion: the picker fades/rises in when it opens and
-        // plays the same run back, shorter, when it closes.
+        // Motion: fade in/out on WA Web's sourced FADE token;
+        // the invented 12 px rise had no WA source (RIF-200).
         let now = ctx.input(|i| i.time);
         // The click-away rule only fires on a click that lands
         // while the picker was already open (see below).
         let was_open = self.shell.anim.picker_was_open;
         if self.conversation.picker.open && !self.shell.anim.picker_was_open {
-            self.shell.anim.picker = Some(self.fresh_anim(crate::motion::dur::SLIDE, ctx));
+            self.shell.anim.picker = Some(self.fresh_anim(crate::motion::dur::FADE, ctx));
             self.shell.anim.picker_closing = false;
             // A fresh opening re-reads the archive's sticker
             // scan: stickers received since the last opening
@@ -65,7 +65,6 @@ impl App {
         // Visual openness: the entrance run drives it 0 to 1,
         // the exit run drives it 1 back to 0.
         let picker_p = if self.shell.anim.picker_closing { 1.0 - run_p } else { run_p };
-        let picker_slide = (1.0 - picker_p) * crate::motion::PICKER_RISE_PX;
         // The pack list is refreshed when the picker
         // opens and after a pack changes (see
         // `refresh_sticker_packs`), never per frame: the
@@ -83,10 +82,9 @@ impl App {
         // margins, and the underlay rect pads it a little on every
         // side. Painted on the background layer, it deepens the
         // frost under the near-opaque panel fill so stream text
-        // stops bleeding through in two layers; it slides with
-        // the panel so the two never separate mid-animation.
+        // stops bleeding through in two layers.
         let underlay = egui::Rect::from_min_size(
-            egui::Pos2::new(left - 10.0, screen.bottom() - 470.0 + picker_slide - 10.0),
+            egui::Pos2::new(left - 10.0, screen.bottom() - 470.0 - 10.0),
             Vec2::new(364.0 + 20.0, 360.0 + 20.0),
         );
         ctx.layer_painter(egui::LayerId::background()).rect_filled(
@@ -95,7 +93,7 @@ impl App {
             crate::theme::glass_underlay(t),
         );
         let panel_resp = egui::Area::new(egui::Id::unique("media_picker"))
-            .fixed_pos(egui::Pos2::new(left, screen.bottom() - 470.0 + picker_slide))
+            .fixed_pos(egui::Pos2::new(left, screen.bottom() - 470.0))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 show_popup(self.popup_frame(), self.shell.tokens, ui, |ui| {
@@ -104,21 +102,20 @@ impl App {
                     }
                     ui.set_width(340.0);
                     ui.set_height(340.0);
+                    // Native anatomy: the icon tab row sits
+                    // on top of the pane, not as text chips
+                    // along the bottom (RIF-199).
+                    let active = self.conversation.picker.tab.clone();
+                    self.picker_tab_row(ui, t, &active);
+                    crate::widgets::soft_separator(ui, t);
                     match self.conversation.picker.tab.as_str() {
                         "stickers" => self.picker_stickers_tab(ui),
                         _ => self.picker_emoji_tab(ui, t),
                     }
-                    // One tab row for every tab, along the
-                    // bottom, so the panel's chrome stays put
-                    // as the user switches tabs.
-                    crate::widgets::soft_separator(ui, t);
-                    let active = self.conversation.picker.tab.clone();
-                    self.picker_tab_row(ui, t, &active);
                 });
             });
         self.dismiss_picker_on_click_away(ctx, was_open, panel_resp.response.rect);
     }
-
     /// Dismissal without a close button (RIF-195): Escape
     /// closes, and a primary click outside the panel closes
     /// it (the panel rect is the Area's own record from this
@@ -208,10 +205,56 @@ impl App {
         });
     }
 
-    /// The emoji tab: the shared search pill on top, the Recent
-    /// strip, then the categorized grid. The tab row lives
-    /// outside the panes now (draw_picker paints it along the
-    /// bottom for both tabs).
+    /// Skin-tone selector: the raised hand in the default
+    /// presentation and each Fitzpatrick tone; the pick
+    /// applies to hands and people as they insert.
+    fn picker_skin_tone_row(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            for tone in 0..=5u8 {
+                let hand = crate::rich_ui::emoji::apply_skin_tone("✋", tone);
+                let selected = self.conversation.picker.emoji_skin_tone == tone;
+                let resp = ui
+                    .add(
+                        egui::Button::new(RichText::new(hand).size(16.0))
+                            .frame(selected)
+                            .min_size(Vec2::splat(28.0)),
+                    )
+                    .on_hover_text(crate::i18n::t("emoji.skin_tone"));
+                if resp.clicked() {
+                    self.conversation.picker.emoji_skin_tone = tone;
+                }
+            }
+        });
+    }
+
+    /// The category rail: one representative emoji per
+    /// group, native's left rail; a click scrolls the
+    /// grid to that group.
+    fn picker_category_rail(&mut self, ui: &mut egui::Ui) {
+        ui.vertical(|ui| {
+            ui.set_width(36.0);
+            for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
+                if let Some((rep, _)) = group.emoji.first() {
+                    let resp = ui
+                        .add(
+                            egui::Button::new(RichText::new(*rep).size(17.0))
+                                .frame(false)
+                                .min_size(Vec2::splat(32.0)),
+                        )
+                        .on_hover_text(crate::i18n::t(group.label_key));
+                    if resp.clicked() {
+                        self.conversation.picker.emoji_category_jump = Some(idx);
+                    }
+                }
+            }
+        });
+    }
+
+    /// The emoji tab: the shared search pill, the skin-tone
+    /// selector, then the category rail beside the Recent
+    /// strip and the categorized grid. The tab row lives
+    /// outside the panes (draw_picker paints it on top for
+    /// both tabs).
     fn picker_emoji_tab(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         // The picker is the color-emoji font's first-need
         // surface: opening it drives the lazy install, so the
@@ -232,45 +275,73 @@ impl App {
             self.conversation.picker.emoji_search =
                 self.conversation.picker.emoji_search.to_lowercase();
         }
+        self.picker_skin_tone_row(ui);
         ui.add_space(SP_1);
         let query = self.conversation.picker.emoji_search.trim().to_owned();
         let recents = self.conversation.picker.emoji_recents.clone();
-        crate::widgets::show_scroll_area(ui, "emoji_grid", egui::ScrollArea::vertical(), |ui| {
-            let mut used: Option<String> = None;
-            if query.is_empty() && !recents.is_empty() {
-                section_label(ui, t, &crate::i18n::t("emoji.recent"));
-                ui.horizontal_wrapped(|ui| {
-                    for emoji in recents.iter().take(crate::rich_ui::emoji::RECENT_CAP) {
-                        if emoji_button(ui, emoji) {
-                            used = Some(emoji.clone());
-                        }
+        let tone = self.conversation.picker.emoji_skin_tone;
+        let jump = self.conversation.picker.emoji_category_jump;
+        let mut jumped = false;
+        ui.horizontal_top(|ui| {
+            if query.is_empty() {
+                self.picker_category_rail(ui);
+            }
+            crate::widgets::show_scroll_area(
+                ui,
+                "emoji_grid",
+                egui::ScrollArea::vertical(),
+                |ui| {
+                    ui.set_width(if query.is_empty() { 292.0 } else { 340.0 });
+                    let mut used: Option<String> = None;
+                    if query.is_empty() && !recents.is_empty() {
+                        section_label(ui, t, &crate::i18n::t("emoji.recent"));
+                        ui.horizontal_wrapped(|ui| {
+                            for emoji in recents.iter().take(crate::rich_ui::emoji::RECENT_CAP) {
+                                if emoji_button(ui, emoji) {
+                                    used = Some(emoji.clone());
+                                }
+                            }
+                        });
+                        ui.add_space(SP_1_5);
                     }
-                });
-                ui.add_space(SP_1_5);
-            }
-            for group in crate::rich_ui::emoji::GROUPS {
-                let hits: Vec<&(&str, &str)> =
-                    group.emoji.iter().filter(|e| emoji::matches(e, &query)).collect();
-                if hits.is_empty() {
-                    continue;
-                }
-                if query.is_empty() {
-                    section_label(ui, t, &crate::i18n::t(group.label_key));
-                }
-                ui.horizontal_wrapped(|ui| {
-                    for emoji in hits {
-                        if emoji_button(ui, emoji.0) {
-                            used = Some((*emoji.0).to_owned());
+                    for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
+                        let hits: Vec<&(&str, &str)> =
+                            group.emoji.iter().filter(|e| emoji::matches(e, &query)).collect();
+                        if hits.is_empty() {
+                            continue;
                         }
+                        if query.is_empty() {
+                            let label = ui.label(
+                                RichText::new(crate::i18n::t(group.label_key))
+                                    .font(egui::FontId::proportional(crate::tokens::TEXT_BODY2))
+                                    .color(rgb(t.text_secondary)),
+                            );
+                            ui.add_space(SP_1);
+                            if jump == Some(idx) {
+                                label.scroll_to_me(Some(egui::Align::TOP));
+                                jumped = true;
+                            }
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            for emoji in hits {
+                                let shown = crate::rich_ui::emoji::apply_skin_tone(emoji.0, tone);
+                                if emoji_button(ui, &shown) {
+                                    used = Some(shown);
+                                }
+                            }
+                        });
+                        ui.add_space(SP_1_5);
                     }
-                });
-                ui.add_space(SP_1_5);
-            }
-            if let Some(emoji) = used {
-                emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
-                self.conversation.composer.draft.push_str(&emoji);
-            }
+                    if let Some(emoji) = used {
+                        emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
+                        self.conversation.composer.draft.push_str(&emoji);
+                    }
+                },
+            );
         });
+        if jumped {
+            self.conversation.picker.emoji_category_jump = None;
+        }
     }
 
     /// The stickers tab's synced sections: the account's
@@ -475,7 +546,38 @@ impl App {
     fn picker_stickers_tab(&mut self, ui: &mut egui::Ui) {
         let t = self.shell.tokens;
         let root = crate::extras::feature_state_dir().join("stickers");
-        let packs = self.conversation.picker.sticker_packs.clone();
+        // Native sticker search, over the names this client
+        // actually holds: local pack names and sticker file
+        // names. A pack whose name matches keeps all its
+        // stickers; otherwise only matching stickers stay.
+        // The synced favorites/recents carry no names, so
+        // they stand aside while searching rather than
+        // pretending to be searched.
+        crate::widgets::search_pill(
+            ui,
+            t,
+            egui::Id::unique("sticker_search"),
+            &crate::i18n::t("pickers.search_hint"),
+            &mut self.conversation.picker.sticker_search,
+        );
+        ui.add_space(SP_1);
+        let query = self.conversation.picker.sticker_search.trim().to_owned();
+        let mut packs = self.conversation.picker.sticker_packs.clone();
+        if !query.is_empty() {
+            packs.retain_mut(|pack| {
+                if crate::rich_ui::emoji::sticker_name_matches(&pack.name, &query) {
+                    return true;
+                }
+                pack.stickers.retain(|sticker| {
+                    let name = sticker
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    crate::rich_ui::emoji::sticker_name_matches(&name, &query)
+                });
+                !pack.stickers.is_empty()
+            });
+        }
         // The synced sections sit above the local packs,
         // separate from them: favorites and recents are the
         // account's stickers, the packs below are this
@@ -490,11 +592,15 @@ impl App {
             "stickers_grid",
             egui::ScrollArea::vertical(),
             |ui| {
-                if self.session.live_mode {
+                if self.session.live_mode && query.is_empty() {
                     self.synced_sticker_sections(ui);
                 }
                 if packs.is_empty() {
-                    ui.label(crate::i18n::t("pickers.no_packs_yet"));
+                    ui.label(crate::i18n::t(if query.is_empty() {
+                        "pickers.no_packs_yet"
+                    } else {
+                        "search.no_results"
+                    }));
                 }
                 // Stickers with no texture yet, queued for the preview
                 // worker after the draw. The draw path only binds
@@ -610,129 +716,8 @@ impl App {
                     });
                 }
                 ui.add_space(SP_2_5);
-                // Pack management lives behind one toggle at
-                // the end of the tab, not interleaved with the
-                // grids: the native picker this panel mirrors
-                // is browse-and-send only (its packs are
-                // browsed, never managed inline), while local
-                // packs are this app's own extra, so their
-                // delete buttons and create forms keep a home
-                // here without sitting in the picker's primary
-                // surface. The toggle's state rides in the
-                // context's temp data, the same place the
-                // forward picker keeps its snapshot.
-                let manage_id = egui::Id::new("sticker_manage_packs_open");
-                let manage_open = ui.ctx().data(|d| d.get_temp::<bool>(manage_id).unwrap_or(false));
-                if crate::widgets::button(
-                    ui,
-                    t,
-                    &crate::i18n::t("pickers.manage_packs"),
-                    crate::widgets::Btn::Secondary,
-                )
-                .clicked()
-                {
-                    ui.ctx().data_mut(|d| d.insert_temp(manage_id, !manage_open));
-                }
-                if manage_open {
-                    ui.add_space(SP_2);
-                    for pack in &packs {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(&pack.name).size(12.0).strong());
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                "Delete pack",
-                                crate::widgets::Btn::Danger,
-                            )
-                            .clicked()
-                            {
-                                // Deleting a pack removes files with no
-                                // undo: it confirms through the shared modal
-                                // (section 24), which also speaks the result.
-                                self.shell.ui_confirm =
-                                    Some(crate::state::UiConfirm::DeleteStickerPack {
-                                        dir: pack.dir.clone(),
-                                        name: pack.name.clone(),
-                                    });
-                            }
-                        });
-                    }
-                    ui.add_space(SP_2);
-                    ui.label(
-                        RichText::new(crate::i18n::t("pickers.new_pack_name"))
-                            .size(12.0)
-                            .color(rgb(t.text_secondary)),
-                    );
-                    ui.horizontal(|ui| {
-                        crate::widgets::text_field(
-                            ui,
-                            t,
-                            &mut self.conversation.picker.sticker_new_pack,
-                            "",
-                            220.0,
-                        );
-                        if crate::widgets::button(ui, t, "New pack", crate::widgets::Btn::Secondary)
-                            .clicked()
-                            && !self.conversation.picker.sticker_new_pack.trim().is_empty()
-                        {
-                            let name = self.conversation.picker.sticker_new_pack.clone();
-                            match stickers::create_pack(&root, &name) {
-                                Ok(_) => {
-                                    self.conversation.picker.sticker_new_pack.clear();
-                                    self.refresh_sticker_packs();
-                                }
-                                Err(e) => {
-                                    self.shell.notice = Some(Notice::error(e));
-                                    // A create that failed partway can
-                                    // leave the pack directory behind;
-                                    // the cache re-reads so the row
-                                    // exists and can be deleted.
-                                    self.refresh_sticker_packs();
-                                }
-                            }
-                        }
-                    });
-                    ui.label(
-                        RichText::new(crate::i18n::t("pickers.new_sticker_text"))
-                            .size(12.0)
-                            .color(rgb(t.text_secondary)),
-                    );
-                    ui.horizontal(|ui| {
-                        crate::widgets::text_field(
-                            ui,
-                            t,
-                            &mut self.conversation.picker.sticker_new_text,
-                            "",
-                            220.0,
-                        );
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            "Add text sticker",
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            if let Some(first) = packs.first() {
-                                let text = self.conversation.picker.sticker_new_text.clone();
-                                match stickers::add_text_sticker(&first.dir, &text) {
-                                    Ok(_) => {
-                                        self.conversation.picker.sticker_new_text.clear();
-                                        self.refresh_sticker_packs();
-                                    }
-                                    Err(e) => self.shell.notice = Some(Notice::error(e)),
-                                }
-                            } else {
-                                self.shell.notice =
-                                    Some(Notice::info("Create a pack first.".to_owned()));
-                            }
-                        }
-                    });
-                    ui.label(
-                        RichText::new(crate::i18n::t("pickers.text_stickers_first_pack"))
-                            .size(10.0)
-                            .color(rgb(self.shell.tokens.text_faint)),
-                    );
+                if query.is_empty() {
+                    super::sticker_manage::sticker_manage_section(self, ui, t, &packs, &root);
                 }
                 missing
             },
@@ -1349,6 +1334,7 @@ fn forward_send_button(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
 /// accent check disc on a picked row and nothing at all on
 /// an unpicked one. Returns true when clicked (a click
 /// toggles the pick; nothing forwards here).
+#[allow(clippy::too_many_arguments)]
 fn forward_target_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -1687,11 +1673,9 @@ mod tests {
             meta_ai_jid: None,
             connected_at: None,
             syncing: false,
+            sync_paused: false,
             sync_last_activity: None,
             synced_once: false,
-            sync_percent: None,
-            sync_completed_at: None,
-            sync_finishing: false,
             roster_generation: 0,
             archive_starred_generation: 0,
             seeded_unread: HashSet::new(),
@@ -1704,7 +1688,6 @@ mod tests {
             times: HashMap::new(),
             fake: false,
             logout_requested: false,
-            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: HashSet::new(),
             photo_refs: HashMap::new(),
@@ -1759,7 +1742,10 @@ mod tests {
     fn demo_sticker_files_as_a_sticker_bubble() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = crate::state::App::new(crate::state::Args::parse(), &ctx);
+        // Args::parse defaults to live mode, where the send
+        // takes the backend path and files no demo bubble;
+        // the demo send under test needs the demo dataset.
+        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
         let before = app.conversation.conversation.len();
         app.send_sticker(&ctx, std::path::Path::new("star.png"), "Star");
         assert_eq!(app.conversation.conversation.len(), before + 1);
@@ -2090,7 +2076,7 @@ mod tests {
                 }
                 _ => None,
             })
-            .last()
+            .next_back()
     }
 
     /// Presses and releases the primary button at `at`,

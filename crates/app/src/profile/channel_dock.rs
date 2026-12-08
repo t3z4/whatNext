@@ -209,6 +209,7 @@ pub(crate) fn channel_dock_followers(
 /// cannot carry (no protocol id), so a Report row could
 /// only refuse or misreport. The group dock documents
 /// the same absence for groups.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn channel_dock_actions(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -278,6 +279,7 @@ pub(crate) fn channel_dock_actions(
 /// (the real metadata and info payload, the edit form seed)
 /// plus the body rows below, gathered into the outcome
 /// `apply_channel_dock_out` applies after the draw.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_channel_dock_body(
     app: &mut App,
     ui: &mut egui::Ui,

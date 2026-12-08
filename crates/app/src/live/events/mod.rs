@@ -276,46 +276,38 @@ impl crate::state::App {
         // progress into the connect panel's slot, a produced
         // assertion submitted, a failure settled.
         crate::live::poll_passkey_ceremony(self);
-        // The sync row's quiet-window fallback: the library's
-        // completion event covers the offline drain, and a
-        // catch-up can end without one (a reconnect with an
-        // empty backlog produces no end marker), which used to
-        // latch the row forever. After a long quiet the row
-        // retires, but the session does not count as synced:
-        // only a real completion latches that.
-        let mut retire_sync_row = false;
+        // The sync episode's quiet-window fallback: the
+        // library's completion event covers the offline drain,
+        // and a catch-up can end without one (a reconnect with
+        // an empty backlog produces no end marker). After a
+        // long quiet the episode ends, but the session does
+        // not count as synced: only a real completion latches
+        // that.
+        let mut sync_episode_ended = false;
         if let Some(session) = &mut self.session.live {
             if session.syncing {
-                // Sync honesty: the quiet fallback
-                // may only retire the visual row after a long
-                // quiet (real inter-chunk gaps run minutes on a
-                // populated roster). It never latches
-                // synced_once: only a real completion event may
-                // do that. The bound is unconditional:
+                // The quiet fallback may only end the episode
+                // after a long quiet (real inter-chunk gaps run
+                // minutes on a populated roster). It never
+                // latches synced_once: only a real completion
+                // event may do that. The bound is unconditional:
                 // activity is stamped only by sync-bearing
                 // events, so 180 s past the last one the episode
                 // is over by definition, and letting an unrelated
                 // event backlog or a pending batch flush hold
-                // the row made the bound defeatable by the very
-                // traffic a sync generates.
+                // the episode made the bound defeatable by the
+                // very traffic a sync generates.
                 let quiet = session
                     .sync_last_activity
                     .is_some_and(|last| last.elapsed() > std::time::Duration::from_secs(180));
                 if quiet {
                     session.syncing = false;
                     session.sync_last_activity = None;
-                    // The fallback is not a completion: no 100
-                    // and no completion hold may survive it, and
-                    // a stale stamp must not clamp the next
-                    // episode's reports.
-                    session.sync_percent = None;
-                    session.sync_completed_at = None;
-                    session.sync_finishing = false;
-                    retire_sync_row = true;
+                    sync_episode_ended = true;
                 }
             }
         }
-        if retire_sync_row {
+        if sync_episode_ended {
             // The sync sort cadence may have skipped the chat
             // list's sort during the episode: with the
             // episode over, the list settles into the same final
@@ -364,25 +356,7 @@ impl crate::state::App {
                 self.session.event_batch.active = true;
                 while let Some(event) = self.session.event_queue.pop_front() {
                     self.trace_event(&event);
-                    // An interruption ends the finishing phase
-                    // with the episode it belonged to, so the
-                    // interruption event itself must not re-enter
-                    // it through the note below.
-                    let interruption = matches!(event, BackendEvent::SyncInterrupted);
                     self.apply_event(ctx, event);
-                    // Every event applied while the reported
-                    // progress sits at its ceiling is finishing
-                    // work (see `note_sync_work_applied`): the
-                    // sync tail is receipts, messages and
-                    // history chunks, not only the app-state
-                    // patches that used to be the sole trigger,
-                    // so the note belongs here at the drain, the
-                    // one point every applied event passes.
-                    if !interruption {
-                        if let Some(session) = &mut self.session.live {
-                            session.note_sync_work_applied();
-                        }
-                    }
                     applied += 1;
                     // At least one event always applies, so a single
                     // slow event can never starve the queue.
@@ -477,17 +451,6 @@ impl crate::state::App {
                     ));
                 }
             }
-        }
-    }
-
-    /// Notes one app-state patch event (an archive, pin, mute,
-    /// star or read-state change) landing, for the sync row's
-    /// finishing phase (see [`LiveSession::sync_finishing`]):
-    /// the session method holds the rule; this is the patch
-    /// arms' one shared call.
-    fn note_sync_finishing_patch(&mut self) {
-        if let Some(session) = &mut self.session.live {
-            session.note_app_state_patch();
         }
     }
 
@@ -625,7 +588,7 @@ impl crate::state::App {
             return;
         };
         if let Some(event) = calls::try_apply(self, ctx, event) {
-            assert!(false, "unhandled backend event in the dispatch: {event:?}");
+            panic!("unhandled backend event in the dispatch: {event:?}");
         }
     }
 
@@ -932,13 +895,8 @@ impl crate::state::App {
     }
 
     pub(crate) fn apply_chat_upsert(&mut self, live: &LiveChat) {
-        if self.panels.groups.create_pending && live.kind == LiveChatKind::Group {
-            // The answering upsert for the in-flight CreateGroup
-            // (P2-31): the group exists now, so the Busy banner
-            // becomes the Info outcome.
-            self.panels.groups.create_pending = false;
-            self.shell.notice = Some(Notice::info(crate::i18n::t("notice.group_created")));
-        }
+        let group_create_claimed =
+            crate::rich_ui::group_create::claim_group_create(self, live.kind);
         if live.jid == "status@broadcast" {
             // The status broadcast address is not a chat (see
             // apply_message_upsert's guard): no source may
@@ -1228,6 +1186,9 @@ impl crate::state::App {
             }
         }
         self.sort_live_chats();
+        if group_create_claimed {
+            crate::rich_ui::group_create::settle_group_create_picture(self, id);
+        }
         // A session that started on an empty archive has no
         // selection: the session-start pick found no chat and
         // left the sentinel, and every conversation sync keys

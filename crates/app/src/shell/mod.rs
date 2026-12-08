@@ -1,19 +1,17 @@
 //! App shell: the root frame dispatch, the navigation rail, and the
 //! collapsed-sidebar strip.
 
-use crate::state::{effective_pixels_per_point, layout_mode_for_content, App, LayoutMode, Screen};
+use crate::state::{layout_mode_for_content, App, LayoutMode, Screen};
 use crate::theme::{apply_visuals, rgb};
 use eframe::egui::{self};
 
 mod layout;
 mod rail;
 mod router;
-mod titlebar;
 mod viewer;
 mod viewer_helpers;
 
 pub(crate) use layout::panel_key_str;
-use titlebar::TITLEBAR_H;
 pub(crate) use viewer_helpers::{video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 
 /// How long the session-restore gate may hold the first paint
@@ -22,6 +20,14 @@ pub(crate) use viewer_helpers::{video_size, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 /// a wedged restore (no outcome event at all) can never trap
 /// the user behind the spinner.
 const RESTORE_GATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How many contained UI panics a session tolerates before the
+/// boundary stops catching and lets the crash surface honestly.
+const UI_PANIC_BUDGET: u32 = 3;
+
+fn ui_panic_budget_exhausted(count: u32) -> bool {
+    count >= UI_PANIC_BUDGET
+}
 
 impl eframe::App for App {
     /// The hidden-window entry point: while the window is
@@ -50,21 +56,80 @@ impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_tray_actions(ctx);
         crate::deep_link::poll_link_inbox(self, ctx);
+        // Dev-agent one-shots and the opt-in protocol channel
+        // run here too, so they answer while hidden in tray.
+        self.consume_pending_dev_actions();
+        self.poll_dev_protocol(ctx);
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    /// The renderer boundary: one frame's draw runs behind
+    /// `catch_unwind`, so a panic in a panel, a bubble, or
+    /// any other draw path degrades to a notice and a fresh
+    /// frame instead of killing the app. Containment is
+    /// not transactional (state mutated before the panic
+    /// stays mutated, and the partial frame's shapes are
+    /// discarded by egui), which is why the boundary also
+    /// counts consecutive panicking frames: at the budget
+    /// the full frame stops being retried and the fallback
+    /// surface offers a manual retry, so a deterministic
+    /// draw panic cannot spin the CPU panic-looping.
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if ui_panic_budget_exhausted(self.shell.ui_panic_count) {
+            self.draw_frame_fallback(ui);
+            return;
+        }
+        let app = &mut *self;
+        let ui_ref = &mut *ui;
+        match core::crash::guard_subsystem("ui", move || app.ui_frame(ui_ref, frame)) {
+            Ok(()) => {
+                self.shell.ui_panic_count = 0;
+            }
+            Err(_summary) => {
+                self.shell.ui_panic_count += 1;
+                tracing::error!(
+                    count = self.shell.ui_panic_count,
+                    "ui frame panicked and was contained"
+                );
+                self.shell.notice =
+                    Some(crate::state::Notice::error(crate::i18n::t("shell.frame_failed")));
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+}
+
+impl App {
+    fn draw_frame_fallback(&mut self, ui: &mut egui::Ui) {
+        apply_visuals(ui.ctx(), self.shell.tokens);
+        // The platform frame stays up even here, so the
+        // window can still be dragged and closed while the
+        // fallback shows.
+        ui.vertical_centered(|ui| {
+            ui.add_space(120.0);
+            ui.label(
+                egui::RichText::new(crate::i18n::t("shell.frame_failed_title"))
+                    .size(20.0)
+                    .color(rgb(self.shell.tokens.text_primary)),
+            );
+            ui.add_space(8.0);
+            ui.label(
+                egui::RichText::new(crate::i18n::t("shell.frame_failed_body"))
+                    .size(14.0)
+                    .color(rgb(self.shell.tokens.text_secondary)),
+            );
+            ui.add_space(16.0);
+            if ui.button(crate::i18n::t("shell.frame_retry")).clicked() {
+                self.shell.ui_panic_count = 0;
+                ui.ctx().request_repaint();
+            }
+        });
+    }
+
+    fn ui_frame(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let _frame_guard = crate::profiling::FrameGuard::new();
         #[cfg(feature = "profiling")]
         puffin::profile_scope!("frame_ui");
         let ctx = ui.ctx().clone();
-        // The titlebar and the resize borders come first, so
-        // they exist in every shell state below, including
-        // the early returns (lock screen, restore gate,
-        // connect screen): a frameless window that cannot be
-        // dragged or closed by mouse on exactly those screens
-        // would trap the user.
-        self.draw_titlebar(ui);
-        self.paint_resize_borders(&ctx);
         self.step_restore_gate();
         apply_visuals(&ctx, self.shell.tokens);
         // The shared wash helpers read the Motion setting from
@@ -96,16 +161,16 @@ impl eframe::App for App {
         let mode = layout_mode_for_content(ctx.content_rect().size(), density_now);
         self.shell.single_pane = mode != LayoutMode::TwoPane;
         self.shell.portrait = mode == LayoutMode::Portrait;
-        // The render scale: the user's font-size preference
-        // composed with the mode's density factor (1.0 in
+        // The render scale: the mode's density factor (1.0 in
         // every mode, so text size never depends on the mode;
         // see state.rs), applied as egui's zoom factor so it
         // composes OVER the platform's native pixels-per-point
         // instead of replacing it (setting the absolute
         // pixels-per-point discarded the display's own scaling,
         // so a fractionally scaled desktop rendered at 1.0 and
-        // everything read too small).
-        ctx.set_zoom_factor(effective_pixels_per_point(self.settings.zoom_percent, mode));
+        // everything read too small). The app has no zoom of
+        // its own; zoom belongs to the OS.
+        ctx.set_zoom_factor(mode.density_factor());
         self.poll_backend(&ctx);
         self.poll_workers(&ctx);
         // Deep links are drained by logic, which ran before
@@ -148,19 +213,15 @@ impl eframe::App for App {
                 self.shell.conversation_open = false;
             }
         }
-        // The app lock: the polls above keep the session live,
-        // but the window shows only the lock screen until the
-        // code passes. No shortcut acts, no tray close
-        // intercepts, and nothing of the account paints.
-        if self.session.app_locked_now {
-            self.draw_lock_screen(ui);
-            return;
-        }
         self.handle_shortcuts(&ctx);
         self.tray_frame(&ctx);
 
         if self.shell.debug.mode {
+            self.record_debug_frame(&ctx, frame.info().cpu_usage);
             self.draw_debug_banner(ui);
+            if self.shell.debug.overlay {
+                self.draw_debug_overlay(ui);
+            }
         }
         if self.session.restore_gate.is_some() {
             // The restore gate holds the paint: the restoring
@@ -284,16 +345,11 @@ impl App {
         self.draw_theme_dialog(ctx);
     }
 
-    /// The Ui the banner pass draws into: the
-    /// notice strip positions itself from the Ui's top edge,
-    /// and with the custom titlebar that edge must be the
-    /// titlebar's bottom, not the window's, so the strip
-    /// stacks below the bar instead of painting over it.
+    /// The Ui the banner pass draws into: the notice strip
+    /// positions itself from the Ui's top edge, which is
+    /// the shell's top edge under the platform frame.
     fn banners_ui(&self, ui: &mut egui::Ui) -> egui::Ui {
-        let rect = ui.max_rect();
-        let offset =
-            egui::Rect::from_min_max(egui::pos2(rect.left(), rect.top() + TITLEBAR_H), rect.max);
-        ui.new_child(egui::UiBuilder::new().max_rect(offset))
+        ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()))
     }
 }
 
@@ -369,6 +425,14 @@ mod tests {
     /// A demo-mode app with popup motion off, at the default
     /// window size the real binary opens with (1180x760, so the
     /// shell is in its two-pane arrangement with the rail).
+    #[test]
+    fn ui_panic_budget_contains_three_frames_then_surfaces() {
+        assert!(!ui_panic_budget_exhausted(0));
+        assert!(!ui_panic_budget_exhausted(2));
+        assert!(ui_panic_budget_exhausted(3));
+        assert!(ui_panic_budget_exhausted(10));
+    }
+
     fn shell_app(ctx: &egui::Context) -> (App, backend::DataDirGuard) {
         crate::theme::install_fonts(ctx);
         // The fixture builds against a throwaway data home,
@@ -603,8 +667,7 @@ mod tests {
     fn logic_retries_the_parked_link() {
         let ctx = egui::Context::default();
         let (mut app, _data_dir_guard) = shell_app(&ctx);
-        app.services.pending_link =
-            Some("whatNext://chat/6281234567890@s.whatsapp.net".to_owned());
+        app.services.pending_link = Some("whatNext://chat/6281234567890@s.whatsapp.net".to_owned());
         let mut frame = eframe::Frame::_new_kittest();
         <App as eframe::App>::logic(&mut app, &ctx, &mut frame);
         assert!(app.services.pending_link.is_none(), "the logic pass took the parked link");

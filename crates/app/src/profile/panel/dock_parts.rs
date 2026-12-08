@@ -116,6 +116,8 @@ pub(crate) fn profile_dock_reset_form(app: &mut App, chat: &Chat) {
             app.shell.disappearing_open = false;
             app.panels.profile_starred = false;
             app.panels.profile_chat_lock = false;
+            app.panels.groups.profile_group_page = None;
+            app.panels.profile_notifications = false;
         }
         app.panels.profile_form_for = Some(chat.id);
         app.panels.group_subject_edit = chat.title.clone();
@@ -321,7 +323,7 @@ pub(crate) fn profile_dock_common_groups(
             .into_iter()
             .filter_map(|(id, _, _, members_line)| {
                 let group = app.chatlist.chats.iter().find(|c| c.id == id).cloned()?;
-                let photo = app.chat_avatar_photo(&ctx, &group);
+                let photo = app.chat_avatar_photo(ctx, &group);
                 Some(super::super::contact::CommonGroup {
                     caption: group.community.clone(),
                     chat: group,
@@ -528,8 +530,12 @@ pub(crate) fn draw_profile_dock_header_row(
                     app.panels.profile_verify = false;
                 } else if starred_page {
                     app.panels.profile_starred = false;
+                } else if app.panels.profile_notifications {
+                    app.panels.profile_notifications = false;
                 } else if lock_page {
                     app.panels.profile_chat_lock = false;
+                } else if app.panels.groups.profile_group_page.is_some() {
+                    app.panels.groups.profile_group_page = None;
                 } else {
                     dock.close = true;
                 }
@@ -548,11 +554,24 @@ pub(crate) fn draw_profile_dock_header_row(
                             .color(rgb(dock.t.text_secondary)),
                     );
                 });
-            } else if starred_page || lock_page {
+            } else if starred_page
+                || lock_page
+                || app.panels.groups.profile_group_page.is_some()
+                || app.panels.profile_notifications
+            {
                 let page_title = crate::i18n::t(if starred_page {
                     "profile.starred_messages"
-                } else {
+                } else if lock_page {
                     "profile.chat_lock"
+                } else if app.panels.profile_notifications {
+                    "profile.notification_settings"
+                } else {
+                    match app.panels.groups.profile_group_page {
+                        Some("invite") => "profile.invite_link",
+                        Some("reported") => "profile.reported_messages",
+                        Some("requests") => "profile.member_requests",
+                        _ => "profile.group_settings",
+                    }
                 });
                 ui.label(
                     RichText::new(page_title)
@@ -617,7 +636,11 @@ pub(crate) fn draw_profile_dock_header(
     let verify = app.panels.profile_verify;
     let starred_page = app.panels.profile_starred;
     let lock_page = app.panels.profile_chat_lock;
-    let subpage = verify || starred_page || lock_page;
+    let subpage = verify
+        || starred_page
+        || lock_page
+        || app.panels.groups.profile_group_page.is_some()
+        || app.panels.profile_notifications;
     draw_profile_dock_header_row(app, ui, dock, verify, starred_page, lock_page, subpage);
     ui.add_space(crate::theme::SP_2);
 }
@@ -640,8 +663,12 @@ pub(crate) fn profile_dock_escape(app: &mut App, dock: &mut ProfileDockCtx) {
             app.panels.gallery_section = None;
         } else if app.panels.profile_starred {
             app.panels.profile_starred = false;
+        } else if app.panels.profile_notifications {
+            app.panels.profile_notifications = false;
         } else if app.panels.profile_chat_lock {
             app.panels.profile_chat_lock = false;
+        } else if app.panels.groups.profile_group_page.is_some() {
+            app.panels.groups.profile_group_page = None;
         } else if app.panels.profile_verify {
             app.panels.profile_verify = false;
         } else {
@@ -695,11 +722,27 @@ pub(crate) fn draw_profile_dock_takeovers(
         super::super::subpages::starred_dock_body(ui, dock.t, source, &mut dock.subpage_actions);
         return true;
     }
+    if app.panels.profile_notifications {
+        // The notifications page takes the dock body
+        // over from the Notification settings row:
+        // the explanation and the mute switch.
+        super::super::subpages::notifications_body(ui, dock.t, dock.chat.muted, &mut dock.intents);
+        return true;
+    }
     if app.panels.profile_chat_lock {
         // The dock.chat lock page takes the dock body
         // over from the Chat lock row: the
         // explanation and the switch.
         super::super::subpages::chat_lock_body(ui, dock.t, dock.chat.locked, &mut dock.intents);
+        return true;
+    }
+    if let Some(page) = app.panels.groups.profile_group_page {
+        // The group management pages take the dock body
+        // over from their rows in the group info body: the
+        // settings form, the invite link page, reported
+        // messages and member requests each drill inside
+        // the dock instead of stacking in its body.
+        super::dock_group::draw_profile_group_page(app, ui, dock, page);
         return true;
     }
     if app.panels.profile_verify {

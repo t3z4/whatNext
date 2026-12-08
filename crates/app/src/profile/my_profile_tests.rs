@@ -1,5 +1,8 @@
 use super::*;
 
+type ProfileDraw<'a> =
+    dyn FnMut(&mut MyProfileState, Vec<egui::Event>) -> (egui::FullOutput, MyProfileIntents) + 'a;
+
 fn account() -> AccountProfile {
     AccountProfile {
         name: "Account Name".to_owned(),
@@ -157,7 +160,8 @@ fn my_profile_name_and_about_fields_fit_the_minimum_window_panel() {
                     t,
                     &mut state,
                     MyProfileMode::Demo,
-                    MyProfileRows::default(), None,
+                    MyProfileRows::default(),
+                    None,
                 );
             });
         });
@@ -215,7 +219,8 @@ fn row_click_opens_the_inline_editor() {
                 t,
                 state,
                 MyProfileMode::Demo,
-                MyProfileRows::default(), None,
+                MyProfileRows::default(),
+                None,
             );
         });
         out.textures_delta.clear();
@@ -280,7 +285,8 @@ fn username_row_paints_only_when_a_username_is_supplied() {
                         t,
                         &mut state,
                         MyProfileMode::Demo,
-                        MyProfileRows { username, ..Default::default() }, None,
+                        MyProfileRows { username, ..Default::default() },
+                        None,
                     );
                 });
             });
@@ -339,7 +345,8 @@ fn profile_page_paints_the_native_anatomy_without_a_save_button() {
                     t,
                     &mut state,
                     MyProfileMode::Demo,
-                    MyProfileRows { username: Some("t3z4"), phone: Some("+10000000000") }, None,
+                    MyProfileRows { username: Some("t3z4"), phone: Some("+10000000000") },
+                    None,
                 );
             });
         });
@@ -399,7 +406,8 @@ fn editor_escape_cancels_and_enter_commits() {
                 t,
                 state,
                 MyProfileMode::Demo,
-                MyProfileRows::default(), None,
+                MyProfileRows::default(),
+                None,
             );
         });
         out.textures_delta.clear();
@@ -412,11 +420,7 @@ fn editor_escape_cancels_and_enter_commits() {
             .filter(|clipped| matches!(&clipped.shape, egui::Shape::Rect(r) if r.fill == fill))
             .count()
     };
-    let click_about_row = |state: &mut MyProfileState,
-                           draw: &mut dyn FnMut(
-        &mut MyProfileState,
-        Vec<egui::Event>,
-    ) -> (egui::FullOutput, MyProfileIntents)| {
+    let click_about_row = |state: &mut MyProfileState, draw: &mut ProfileDraw<'_>| {
         let (settled, _) = draw(state, Vec::new());
         let value_rect = settled
             .shapes

@@ -653,30 +653,6 @@ impl LiveSession {
         Some(self.resolve_stored_jid(jid))
     }
 
-    /// Records one unit of sync work being applied: any event
-    /// the drain applies while the episode's reported progress
-    /// sits at its ceiling. The work still landing then (a
-    /// tail of receipts, messages and history chunks, not just
-    /// app-state patches) is the finishing phase: the flag the
-    /// status row reads for its "finishing" label. Work applied
-    /// before the ceiling, or outside an episode, changes
-    /// nothing. The flag is a phase label only: no progress
-    /// value is extrapolated or invented here.
-    pub(crate) fn note_sync_work_applied(&mut self) {
-        if self.syncing && self.sync_percent == Some(99) {
-            self.sync_finishing = true;
-        }
-    }
-
-    /// Records one app-state patch event (an archive, pin, mute,
-    /// star or read-state change) being applied: the patch arms'
-    /// share of [`Self::note_sync_work_applied`], kept as its
-    /// own entry point because a patch can also be applied
-    /// outside the drain's per-event note.
-    pub(crate) fn note_app_state_patch(&mut self) {
-        self.note_sync_work_applied();
-    }
-
     /// The position of one chat in the app's chat list, through
     /// the validated position map (see [`Self::chat_positions`]):
     /// a cached position counts only when the row there still

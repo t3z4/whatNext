@@ -20,7 +20,18 @@
 //! Placeholders use `{name}` form and are filled by [`tf`].
 
 use std::collections::HashMap;
-use std::sync::{OnceLock, RwLock};
+use std::sync::{OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+/// Locale locks hold a plain `Option<Locale>`: a poisoned lock
+/// (a panic while another thread held it) still holds a valid
+/// value, so recovery beats a second panic in every lookup.
+fn read_lock(lock: &RwLock<Option<Locale>>) -> RwLockReadGuard<'_, Option<Locale>> {
+    lock.read().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn write_lock(lock: &RwLock<Option<Locale>>) -> RwLockWriteGuard<'_, Option<Locale>> {
+    lock.write().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// The per-domain English locale files, merged at startup.
 /// One file per module domain (MODULES.md rule 5); a key lives
@@ -110,17 +121,17 @@ static ACTIVE: RwLock<Option<Locale>> = RwLock::new(None);
 /// `settings_json` writes back, so a stored choice survives
 /// saves instead of being scrubbed.
 pub(crate) fn set_language_override(locale: Option<Locale>) {
-    *LANGUAGE_OVERRIDE.write().expect("language override lock") = locale;
+    *write_lock(&LANGUAGE_OVERRIDE) = locale;
     // A load happens before activation in production, but a
     // late override still re-resolves an active session.
-    if ACTIVE.read().expect("active locale lock").is_some() {
-        *ACTIVE.write().expect("active locale lock") = Some(resolve(locale, Locale::system()));
+    if read_lock(&ACTIVE).is_some() {
+        *write_lock(&ACTIVE) = Some(resolve(locale, Locale::system()));
     }
 }
 
 /// The stored manual choice, if any.
 pub(crate) fn language_override() -> Option<Locale> {
-    *LANGUAGE_OVERRIDE.read().expect("language override lock")
+    *read_lock(&LANGUAGE_OVERRIDE)
 }
 
 /// Records a settings document's `language` value as the
@@ -139,7 +150,7 @@ pub(crate) fn note_settings_language(value: &serde_json::Value) {
 /// change applies on the next launch, like the reference
 /// client).
 pub(crate) fn activate() {
-    let mut active = ACTIVE.write().expect("active locale lock");
+    let mut active = write_lock(&ACTIVE);
     if active.is_none() {
         *active = Some(resolve(language_override(), Locale::system()));
     }
@@ -151,7 +162,7 @@ fn resolve(override_locale: Option<Locale>, system: Option<Locale>) -> Locale {
 
 /// The locale lookups resolve in: English until activation.
 fn active_locale() -> Locale {
-    ACTIVE.read().expect("active locale lock").unwrap_or(Locale::En)
+    read_lock(&ACTIVE).unwrap_or(Locale::En)
 }
 
 fn parse(source: &str) -> HashMap<String, String> {
@@ -356,7 +367,7 @@ mod tests {
     #[test]
     fn indonesian_primary_prefixes_are_complete() {
         const PRIMARY: &[(&str, &[&str], &[&str])] = &[
-            ("shell", &["nav.", "sync.", "account.", "lockscreen.", "shortcuts."], &[]),
+            ("shell", &["nav.", "sync.", "account.", "shortcuts."], &[]),
             ("conversation", &["conversation.", "menu.", "chat."], &[]),
             (
                 "panels",
@@ -396,6 +407,7 @@ mod tests {
             "about_page.status_available_generic",
             "about_page.status_downloading",
             "about_page.status_ready",
+            "about_page.status_ready_installer",
             "about_page.version_check",
             "about_page.check_updates",
             "about_page.auto_check",
@@ -406,6 +418,7 @@ mod tests {
             "about_page.update_now",
             "about_page.finish",
             "about_page.restart_now",
+            "about_page.install_now",
             "about_page.app",
             "about_page.live_mode",
             "about_page.live_mode_test",
@@ -480,7 +493,8 @@ mod tests {
             about_page.failure_signature_mismatch \
             about_page.failure_checksum_missing_entry \
             about_page.failure_updates_folder about_page.failure_swap_failed \
-            about_page.failure_restart_failed";
+            about_page.failure_restart_failed \
+            about_page.failure_installer_launch_failed";
         // Keys that already existed but the Notifications page
         // never looked up (it passed the English text instead).
         const WIRED_KEYS: &[&str] = &[
@@ -568,9 +582,8 @@ mod tests {
     #[test]
     fn poll_builder_strings_resolve_in_both_locales() {
         // The poll builder's strings: its title, the field
-        // placeholders, the buttons, the toggles, the hover text,
-        // the quiz caption and the notices on its send and vote
-        // paths. Every one must exist in English and carry an
+        // placeholders, the buttons, the toggle and the notices
+        // on its send and vote paths. Every one must exist in English and carry an
         // Indonesian entry, so the form never renders half in
         // English on an Indonesian system.
         const POLL_BUILDER_KEYS: &[&str] = &[
@@ -579,12 +592,8 @@ mod tests {
             "poll.send",
             "poll.option",
             "poll.add_option",
-            "poll.mark_correct",
-            "poll.quiz",
-            "poll.quiz_hint",
             "poll.allow_multiple",
             "poll.error_needs_question_and_options",
-            "poll.error_mark_correct",
             "poll.channel_loading",
             "common.cancel",
         ];

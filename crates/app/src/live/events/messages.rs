@@ -930,7 +930,6 @@ pub(super) fn try_apply(
             let chat_id = jid_id(&chat_jid);
             app.conversation.pending_chat_actions.remove(&(chat_id, "mute"));
             app.apply_mute_changed(chat_id, muted, mute_until);
-            app.note_sync_finishing_patch();
         }
         BackendEvent::StatusMuteChanged { author_jid, muted } => {
             // The account's status mute state for one
@@ -943,13 +942,11 @@ pub(super) fn try_apply(
             let chat_id = jid_id(&chat_jid);
             app.conversation.pending_chat_actions.remove(&(chat_id, "pin"));
             app.apply_pin_changed(chat_id, pinned);
-            app.note_sync_finishing_patch();
         }
         BackendEvent::ArchiveChanged { chat_jid, archived } => {
             let chat_id = jid_id(&chat_jid);
             app.conversation.pending_chat_actions.remove(&(chat_id, "archive"));
             app.apply_archive_changed(chat_id, archived);
-            app.note_sync_finishing_patch();
         }
         BackendEvent::LockChanged { chat_jid, locked } => {
             // The account's lock state for this chat, from
@@ -966,21 +963,12 @@ pub(super) fn try_apply(
             let chat_id = jid_id(&chat_jid);
             let mid = message_id(&chat_jid, &pid);
             app.apply_star_changed(chat_id, mid, &pid, starred);
-            app.note_sync_finishing_patch();
         }
         BackendEvent::ChatReadChanged { chat_jid, read, unread_count } => {
             app.stamp_sync_activity();
             let chat_id = jid_id(&chat_jid);
             app.conversation.pending_unread.remove(&chat_id);
             app.apply_chat_read_changed(chat_id, read, unread_count);
-            app.note_sync_finishing_patch();
-        }
-        BackendEvent::ChatDeleted { from_snapshot_replay: true, .. } => {
-            // A deletion replayed by a snapshot resync is a record of what the server once
-            // held, not a fresh instruction: applying it would wipe this chat's local archive
-            // rows, and a repair action must never destroy the archive it is repairing around.
-            // The replay's non-destructive state arrives as its own events and applies as
-            // usual; only the local deletion is suppressed, here at the application layer.
         }
         BackendEvent::ChatDeleted { chat_jid, .. } => {
             let chat_id = jid_id(&chat_jid);
@@ -1004,20 +992,12 @@ pub(super) fn try_apply(
                 }
             }
         }
-        BackendEvent::ChatCleared { from_snapshot_replay: true, .. } => {
-            // A replayed clear is suppressed like a replayed deletion (see the ChatDeleted
-            // arm above): the local archive rows survive a resync repair.
-        }
         BackendEvent::ChatCleared { chat_jid, delete_starred, last_message_timestamp, .. } => {
             let chat_id = jid_id(&chat_jid);
             if app.conversation.pending_clears.remove(&chat_id).is_some() {
                 app.clear_busy_notice();
             }
             app.apply_chat_cleared(chat_id, &chat_jid, delete_starred, last_message_timestamp);
-        }
-        BackendEvent::MessageDeletedForMe { from_snapshot_replay: true, .. } => {
-            // A replayed delete-for-me is suppressed like a replayed deletion (see the ChatDeleted
-            // arm above): the local archive row survives a resync repair.
         }
         BackendEvent::MessageDeletedForMe { chat_jid, message_id: pid, .. } => {
             let chat_id = jid_id(&chat_jid);

@@ -11,16 +11,19 @@
 //! [`crate::state::Notice::ttl`]); an Error notice shows its
 //! actual message in the banner itself, with a Retry action when
 //! the failed operation carries one. There is no crash banner
-//! and no crash details modal: a crash is recorded to disk by
-//! the panic hook (`core::crash`) and nothing about it is shown
-//! on the next start, the native behaviour (RIF-99).
+//! and no crash details modal, the native behaviour (RIF-99):
+//! a crash is recorded to disk by the panic hook
+//! (`core::crash`), and the bug center (`crate::bug_center`)
+//! is the sole surface that lists the pending report on the
+//! next start. The banner pass below is its hook: it records
+//! every Error notice once and reads the pending crash report
+//! off disk once into the center's log.
 //!
 //! Form-inline error surfaces (label editor, channel create,
 //! update check, order details) still offer the shared
 //! Copy details / Report actions through
 //! [`App::draw_error_actions`]; those surfaces are outside
-//! RIF-99's banner scope and their reporting is RIF-246's audit
-//! input.
+//! the banner scope.
 
 use crate::state::{App, Notice, NoticeKind};
 use crate::theme::{rgb, SP_2_5, SP_HALF};
@@ -192,6 +195,19 @@ impl App {
                 root.ctx().request_repaint_after(remaining);
             }
         }
+        // The bug center's log: every standing Error notice
+        // is recorded once (deduped by its creation instant),
+        // and the pending crash report from a previous run is
+        // read off disk once, so both survive the banner's own
+        // TTL instead of vanishing with it. Only the notice's
+        // text, kind and creation instant are read here.
+        let standing = self.shell.notice.clone();
+        if let Some(notice) = &standing {
+            if notice.kind == NoticeKind::Error {
+                self.shell.bug_log.log_error(notice);
+            }
+        }
+        self.shell.bug_log.load_crash_once();
         // One geometry for the whole notice system: a
         // popup-frame card spanning the banner column (the full
         // window on the main screens) with the usual 12.0
@@ -229,8 +245,7 @@ impl App {
         y: f32,
     ) -> Option<f32> {
         let t = self.tokens();
-        let banner_p =
-            crate::anim::popup_phase(root.ctx(), "notice_banner", true)?;
+        let banner_p = crate::anim::popup_phase(root.ctx(), "notice_banner", true)?;
         let slide = (1.0 - banner_p) * 10.0;
         let mut flags = (false, false);
         let mut strip_h = 0.0;
@@ -281,11 +296,7 @@ impl App {
     /// close button; an Info notice carries none, it dismisses
     /// itself when its TTL elapses, like the native snackbar.
     /// Returns `(dismiss, retry)` for the caller to apply.
-    fn notice_strip_content(
-        &self,
-        ui: &mut egui::Ui,
-        notice: &Notice,
-    ) -> (bool, bool) {
+    fn notice_strip_content(&self, ui: &mut egui::Ui, notice: &Notice) -> (bool, bool) {
         let t = self.tokens();
         let mut dismiss = false;
         let mut retry = false;
@@ -343,7 +354,7 @@ mod tests {
     const URL: &str = "https://example.invalid/whatNext-test-link";
 
     fn demo_app(ctx: &egui::Context) -> App {
-        let mut app = App::new(Args::parse(), ctx);
+        let mut app = App::new(Args::from_env(), ctx);
         // App::new may have attempted a real live start against
         // this machine's data dir (and left its failure notice
         // behind when that start refused); the test owns the
@@ -463,8 +474,8 @@ mod tests {
             texts.iter().any(|t| t.contains("Could not save the pasted image")),
             "the message is shown in the banner itself: {texts:?}"
         );
-        assert!(!texts.iter().any(|t| *t == "Copy error details"), "{texts:?}");
-        assert!(!texts.iter().any(|t| *t == "Report"), "{texts:?}");
+        assert!(!texts.contains(&"Copy error details"), "{texts:?}");
+        assert!(!texts.contains(&"Report"), "{texts:?}");
     }
 
     /// A transient Info notice whose TTL has elapsed is gone

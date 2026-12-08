@@ -137,6 +137,9 @@ WANTED = [
     ("CallMissed", ["call_missed"]),
     ("CallEnd", ["call_end"]),
     ("VolumeUp", ["volume_up"]),
+    ("VolumeOff", ["volume_off"]),
+    ("Fullscreen", ["fullscreen"]),
+    ("FullscreenExit", ["fullscreen_exit"]),
     ("Headphones", ["headphones"]),
     ("LogOut", ["logout"]),
     ("Send", ["send"]),
@@ -166,6 +169,8 @@ WANTED = [
     ("AtSign", ["alternate_email"]),
     ("AddPhoto", ["add_a_photo"]),
     ("Update", ["update"]),
+    ("SwapHoriz", ["swap_horiz"]),
+    ("BugReport", ["bug_report"]),
 ]
 
 # Variable font axes pinned for the Rounded route; the two

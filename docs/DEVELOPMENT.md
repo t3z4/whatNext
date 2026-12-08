@@ -55,7 +55,7 @@ runner images preinstall but a bare machine does not have:
 pkg-config, libudev-dev (the hidapi build script links libudev),
 and libssl-dev (SQLCipher's amalgamation includes
 `openssl/crypto.h`; without it `cargo check -p app` dies inside
-the libsqlite3-sys build script, measured on a bare Debian install).
+the libsqlite3-sys build script, measured on a bare Debian box).
 
 ### Debian/Ubuntu
 
@@ -115,15 +115,16 @@ xcode-select --install
 brew install cmake perl
 ```
 
-The Build workflow ships Linux, Windows, and macOS (Apple
-Silicon) artifacts. Signing and notarization for macOS builds
-are covered by `packaging/RELEASE-SIGNING.md`, not here.
+The Build workflow ships Linux, Windows, and macOS artifacts
+from a version tag on `main`, and only from a version tag.
+Signing and notarization for macOS builds are covered by
+`packaging/RELEASE-SIGNING.md`, not here.
 
 ### Runtime note (Linux)
 
 Running the app (not building it) also wants `libxkbcommon-x11-0`
 present (it arrives with libxkbcommon-x11-dev above) and, for the
-system tray, a D-Bus session; headless machines have neither a display
+system tray, a D-Bus session; headless boxes have neither a display
 nor a session bus, which is what demo screenshots work around, not
 a build problem.
 
@@ -142,7 +143,10 @@ a build problem.
   clippy results and fence maxima. When that happens, re-measure
   before assuming the tree regressed: run the gate on the previous
   stable (rustup toolchain install <version>) and on the new one,
-  and diff the failure sets.
+  and diff the failure sets. The DX-02 measurement run is an
+  example: on stable 1.100.1 the base tree shows 127 pre-existing
+  rustfmt diffs and 2 pre-existing clippy errors in `core` that
+  1.93.1-era tooling did not produce.
 - MSRV floors, named per crate: the workspace floor is 1.85
   (workspace `Cargo.toml`), and `crates/app` raises its floor to
   1.89 (`File::try_lock`). The effective floor today is higher:
@@ -155,7 +159,7 @@ a build problem.
 The fast loop is for iteration. It builds into `target-fast/` (a
 separate, gitignored target dir) with the dev profile, so it never
 touches the target dir the gate and release builds use, and its
-results are never a substitute for the gate.
+results are never gate or release evidence.
 
 ```bash
 scripts/dev.sh check [crate]          # cargo check -p <crate> --all-targets (default: app)
@@ -179,9 +183,22 @@ Rules of thumb:
   section 4 in the default target dir. The fast loop being green
   is not the gate being green.
 
+## Driving the app as an agent
+
+`--surface <name>` opens any screen or dialog surface at
+startup, `--state-dump <path>` writes a machine-readable JSON
+state summary (counts and mode only), `--diagnostic-bundle`
+exports the one-click debug bundle, and `--dev-protocol`
+opens a local file channel (state, navigate, select_chat,
+surfaces, export_bundle, screenshot) for driving the running
+app. These dev-agent surfaces compile into debug and test
+builds only and are inert in release builds. The full
+contract is in `FOR_YOUR_AGENT.md` at the repo root; keep
+it in lockstep with the code.
+
 ### Why there is no [profile.dev] override
 
-Measured on the reference machine (below), a `[profile.dev]`
+Measured on the reference box (below), a `[profile.dev]`
 `debug = 1` override bought nothing for the loop's main verb:
 cold `cargo check -p backend` took 70 s at the default `debug = 2`
 and 70 s at `debug = 1`, and a warm re-check after touching
@@ -192,16 +209,32 @@ different verb (a full `cargo build` of the app, say) shows a real
 win, add the override with the numbers in the commit, the same
 standard the release profile's comments follow.
 
-## Measured times (reference machine)
+## Measured times (reference venue)
 
-Venue: a large aarch64 Linux machine (8 vCPU, 16 GiB), Debian 13,
-floating stable at measurement time. Your laptop will differ;
+Venue: an Upstash Box, large (8 vCPU, 16 GiB), aarch64, Debian 13,
+rustc 1.100.1 (floating stable at measurement time), pids.max 512,
+30 GB disk. Measured 2026-12-06 for DX-02. Your laptop will differ;
 the shape (what dominates what) is the point.
 
 | Command | Cold | Warm |
 |---|---|---|
-| `scripts/setup.sh` on a bare install (16 apt packages, components, doctor) | 52 s | n/a |
+| `scripts/setup.sh` on the bare box (16 apt packages, components, doctor) | 52 s | n/a |
 | `scripts/dev.sh check core` (fresh target-fast) | 6 s | n/a |
 | `cargo check -p backend` (fresh target dir) | 70 s | 1 s after touching `crates/backend/src/lib.rs` |
 | `cargo check -p store` (standalone resolve) | 47 s | n/a |
 | `scripts/dev.sh test-one bidi::tests::latin_text_is_byte_identical core` | n/a | 9 s |
+| `cargo check -p app` | blocked | blocked |
+
+`cargo check -p app` is blocked on this tree by a backend defect
+that predates this package: with the `calls` feature unified in
+through the app, `cargo check -p backend --features calls` fails
+with 3 errors (E0364, E0603, E0308 around
+`decline_ringing_call`), and the app check reaches the same failure
+after 82 s of dependency builds. The backend without `calls`
+checks clean (70 s above). When that fix lands, this row gets a
+real number in the same commit that verifies it.
+
+No full-gate time is published here on purpose: while base legs
+are red (the calls defect above, plus the fences and fmt/clippy
+drift recorded in the DX-02 evidence), a single gate number would
+be fiction of the same kind this package exists to remove.

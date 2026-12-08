@@ -14,12 +14,12 @@ Checksums alone only prove a download was not corrupted in
 transit; the signature is what proves the release came from the
 maintainer.
 
-There are two signing flows, one per release channel. They are
-not interchangeable.
+There is one signing flow, for the one release channel: a
+version tag on `main`.
 
-## Stable releases: signed inside the Build workflow
+## Releases: signed inside the Build workflow
 
-A stable release (a `v*` tag, or a manual Build run naming an
+A release (a `v*` tag, or a manual Build run naming an
 existing tag) is signed by the release job of
 `.github/workflows/build.yml` itself. The job stages the release
 assets, generates `SHA256SUMS`, and signs it with the
@@ -32,7 +32,7 @@ signature and enforces the signature shape the updater expects:
 exactly 64 raw bytes. The job then publishes the release; it
 refuses to overwrite an existing one.
 
-So for a stable release there is nothing to sign by hand and no
+So for a release there is nothing to sign by hand and no
 offline step after publication. The trust path is: the secret
 lives only in the repository's secret store, the workflow checks
 it against the pinned pubkey before it signs, and the app checks
@@ -40,7 +40,7 @@ every downloaded release against the same pinned pubkey.
 
 ## Before tagging: the release rehearsal
 
-The stable flow above is rehearsable end to end, locally,
+The flow above is rehearsable end to end, locally,
 with a throwaway key and no tag, no release, and no dispatch:
 
 ```sh
@@ -65,7 +65,7 @@ fails. The script proves the throwaway public key is not
 the pinned release pubkey before it signs anything. The
 platform scope is stated by the script's own report.
 
-Pre-tag checklist. Do not tag a stable release until every
+Pre-tag checklist. Do not tag a release until every
 box is ticked:
 
 - [ ] `scripts/release-rehearsal.sh` finished green on a
@@ -78,20 +78,11 @@ box is ticked:
 - [ ] The tag is a well-formed version tag matching the
   workspace version.
 
-## Nightly prereleases: unsigned, then signed by hand
-
-The Nightly workflow (`.github/workflows/nightly.yml`) has no
-access to the signing key. It publishes the rolling nightly
-prerelease with `SHA256SUMS` but no `SHA256SUMS.sig`, and its
-"Signing reminder" step warns in the run summary that the
-updater will refuse the release until it is signed. Signing a
-nightly is the manual offline step below.
-
 ## The key
 
-The private key is an Ed25519 key. The same key backs both
-flows: as the `RELEASE_SIGNING_KEY` secret for stable releases,
-and as the maintainer's offline key for nightly signing. It is
+The private key is an Ed25519 key. It backs the release flow
+as the `RELEASE_SIGNING_KEY` secret, and the maintainer keeps
+the offline copy for key rotation. It is
 never committed and never uploaded anywhere else. Losing it
 means updates can no longer be signed (a new key requires a new
 app release carrying the new public key); leaking it means
@@ -106,29 +97,3 @@ openssl pkey -in whatNext-release-ed25519.pem -pubout -out whatNext-release-ed25
 # Raw 32-byte public key for RELEASE_SIGNING_PUBKEY:
 openssl pkey -in whatNext-release-ed25519.pem -pubout -outform DER | tail -c 32
 ```
-
-## Signing a nightly release by hand
-
-After the Nightly workflow has published the prerelease and its
-binaries and `SHA256SUMS` are final:
-
-```sh
-openssl pkeyutl -sign -inkey whatNext-release-ed25519.pem -rawin \
-  -in SHA256SUMS -out SHA256SUMS.sig.bin
-base64 -w0 SHA256SUMS.sig.bin > SHA256SUMS.sig
-```
-
-Upload `SHA256SUMS.sig` to the nightly release alongside
-`SHA256SUMS`. Until then the release is visible on the releases
-page but every installed copy will refuse to update to it.
-
-Nightly checklist. Do not announce a nightly as updatable until
-every box is ticked:
-
-- [ ] The Nightly workflow run finished and the prerelease is
-  published with `SHA256SUMS` among its assets.
-- [ ] `SHA256SUMS` was downloaded from the published release (not
-  a local copy) and signed with the commands above.
-- [ ] `SHA256SUMS.sig` was uploaded to the release.
-- [ ] The release page lists `SHA256SUMS.sig` next to
-  `SHA256SUMS`.

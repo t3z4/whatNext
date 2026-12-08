@@ -3,7 +3,8 @@
 Before/after screenshot pairs are a one-command, reproducible artifact
 of this repo, produced by `scripts/shots.sh` (driver:
 `scripts/shots.py`, scenario catalog: `scripts/shots.toml`). The rig
-builds the app, run it headless under Xvfb with a scripted
+productizes the capture method the slicing and business programs ran
+by hand: build the app, run it headless under Xvfb with a scripted
 backend and a fresh data home, size the window, wait a fixed settle
 time, capture the screen to a PNG.
 
@@ -11,7 +12,8 @@ time, capture the screen to a PNG.
 
 Requirements on the capture machine: `cargo`, `Xvfb`, `xdotool`,
 `dbus-run-session`, one capture tool (`scrot`, ImageMagick `import`,
-or `ffmpeg`), and `python3`.
+or `ffmpeg`), and `python3`. Heavy captures belong on a worker box,
+not a laptop-class VM.
 
 ```sh
 scripts/shots.sh --list                 # the scenario catalog
@@ -28,7 +30,7 @@ PNG, its pixel dimensions, and its SHA-256.
 Before/after pair for a change, at byte-stable framing:
 
 ```sh
-scripts/shots.sh --pair --base staging --candidate HEAD chats
+scripts/shots.sh --pair --base main --candidate HEAD chats
 # writes chats-before.png and chats-after.png in the output directory
 ```
 
@@ -89,8 +91,7 @@ Known limits, stated plainly:
 Args parser accepts (`crates/app/src/state/args.rs`), grouped as mode
 flags, surface flags, and treatment-sweep modifiers, and one
 `[[scenario]]` entry per named capture, grouped by surface: chatlist,
-conversation, panels, profile, calls, settings, connect. The
-parser accepts 96 flags and the catalog carries 134 scenarios.
+parser accepts 103 flags and the catalog carries 142 scenarios.
 
 The catalog cannot drift silently:
 
@@ -107,7 +108,8 @@ it adds no QA hooks to the app.
 
 ## Scenario notes
 
-- `own-business-editor`: fake backend, fake business
+- `own-business-editor` is the capture the business profile work ran
+  by hand before this rig existed: fake backend, fake business
   fixture (`WHATNEXT_FAKE_BUSINESS=1`), `--screen settings
   --own-business-editor`.
 - `connect-passkey-gate` is the passkey gate's capture: fake
@@ -125,6 +127,16 @@ it adds no QA hooks to the app.
   login page the screen relinks to on its own. Neither state
   is reachable from a clean fake start, which is why the seeds
   exist.
+- `connect-start-fresh-dialog` is the Start fresh confirmation
+  dialog over the failed-start retry prompt: the fake backend
+  with `WHATNEXT_FAKE_START_ERROR=1` plus
+  `WHATNEXT_FAKE_START_FRESH_DIALOG=1` parks the
+  `UiConfirm::StartFresh` the prompt's Start fresh button parks
+  on a real click, so the shot records the dialog (title, body,
+  Cancel / Start fresh) over the connect card. A pair run
+  against a base binary without the seed shows only the retry
+  prompt on the before leg, so it does not compare the dialog
+  body.
 - Fake scenarios carry `dismiss_call = true`: the fake script rings
   a voice call a few seconds after linking, and the rig declines it
   (a click on the Decline button's fixed spot in the fixed viewport)
@@ -140,9 +152,16 @@ it adds no QA hooks to the app.
 - `business-catalog` depends on the fake roster's chat order for
   `--select-chat`; if the selected chat is not the business chat the
   shot records the catalog surface as it opens for that chat.
+- `new-chat-unsaved` and `new-chat-business` are the saved-only
+  New chat picker captures (RIF-257): fake backend with the
+  unsaved-numbers fixture (`WHATNEXT_FAKE_UNSAVED=1`) or the business
+  fixture (`WHATNEXT_FAKE_BUSINESS=1`), `--screen chats --new-chat`.
+  The business pair is the before/after proof, since that fixture
+  exists on both sides; the unsaved fixture exists only on the fixed
+  side, so its capture is a candidate-only check.
 - `treatment-sweep` exercises the candidate-capture treatment hooks
   (`--emboss`, `--ladder`, `--warmth`, `--saturation`, `--contrast`)
-  in one run. The shipped treatment is
+  in one run. Since wave 0.6.0 (RIF-227) the shipped treatment is
   flat, so the first three hooks parse but resolve to the flat
   treatment; `--saturation` and `--contrast` still restamp the
   calibration for that run only. Nothing persists.

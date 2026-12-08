@@ -188,50 +188,48 @@ impl App {
         let Some(draft) = self.conversation.composer.poll_draft.take() else {
             return;
         };
-        // Kept options with their draft indices: a quiz's
-        // correct mark refers to a draft row, and dropping
-        // blank rows must not shift it onto another answer.
-        let kept: Vec<(usize, String)> = draft
+        // Blank draft rows are dropped; the kept options
+        // keep their draft order.
+        let options: Vec<(String, u32)> = draft
             .options
             .iter()
-            .enumerate()
-            .map(|(i, o)| (i, o.trim().to_owned()))
-            .filter(|(_, o)| !o.is_empty())
+            .map(|o| o.trim().to_owned())
+            .filter(|o| !o.is_empty())
+            .map(|o| (o, 0))
             .collect();
-        let options: Vec<(String, u32)> = kept.iter().map(|(_, o)| (o.clone(), 0)).collect();
         if draft.question.trim().is_empty() || options.len() < 2 {
             self.shell.notice =
                 Some(Notice::info(crate::i18n::t("poll.error_needs_question_and_options")));
             self.conversation.composer.poll_draft = Some(draft);
             return;
         }
-        let correct = if draft.quiz {
-            match draft.correct.and_then(|c| kept.iter().position(|(orig, _)| *orig == c)) {
-                Some(pos) => Some(pos),
-                None => {
-                    self.shell.notice =
-                        Some(Notice::info(crate::i18n::t("poll.error_mark_correct")));
-                    self.conversation.composer.poll_draft = Some(draft);
-                    return;
-                }
-            }
-        } else {
-            None
-        };
-        // A quiz is single-select, whatever the toggle says.
-        let multiple = draft.multiple && !draft.quiz;
+        let multiple = draft.multiple;
         if self.session.live_mode {
-            let chat_id = self.chatlist.selected_chat;
+            // One builder, two send contracts: a channel draft
+            // posts through CreateChannelPoll (the poll lands
+            // from the backend's history, its failure a
+            // banner); a chat draft through CreatePoll.
+            let chat_id = draft.channel.unwrap_or(self.chatlist.selected_chat);
             if let Some(jid) =
                 self.session.live.as_ref().and_then(|s| s.jids.get(&chat_id).cloned())
             {
-                let sent = self.send_backend_outcome(BackendCommand::CreatePoll {
-                    chat_jid: jid,
-                    question: draft.question.trim().to_owned(),
-                    options: options.iter().map(|(o, _)| o.clone()).collect(),
-                    multiple,
-                    correct,
-                });
+                let command = if draft.channel.is_some() {
+                    BackendCommand::CreateChannelPoll {
+                        jid,
+                        question: draft.question.trim().to_owned(),
+                        options: options.iter().map(|(o, _)| o.clone()).collect(),
+                        multiple,
+                    }
+                } else {
+                    BackendCommand::CreatePoll {
+                        chat_jid: jid,
+                        question: draft.question.trim().to_owned(),
+                        options: options.iter().map(|(o, _)| o.clone()).collect(),
+                        multiple,
+                        correct: None,
+                    }
+                };
+                let sent = self.send_backend_outcome(command);
                 if !sent {
                     // The dispatch itself failed: no
                     // upsert or failure event can ever arrive,
@@ -256,13 +254,15 @@ impl App {
                 question: draft.question.trim().to_owned(),
                 options,
                 multiple,
+                correct: None,
                 my_votes: Vec::new(),
-                correct,
             },
             ..Message::mine(900 + self.conversation.sent_counter, String::new(), "19:36")
         };
-        self.conversation.conversation.push(msg.clone());
-        let chat_id = self.chatlist.selected_chat;
+        let chat_id = draft.channel.unwrap_or(self.chatlist.selected_chat);
+        if chat_id == self.chatlist.selected_chat {
+            self.conversation.conversation.push(msg.clone());
+        }
         if let Some(chat) = self.chatlist.chats.iter_mut().find(|c| c.id == chat_id) {
             chat.messages.push(msg);
         }
@@ -345,11 +345,10 @@ impl App {
     }
 }
 
-/// The poll builder's form fields: the question, the option
-/// rows (in quiz mode each row's number doubles as the
-/// correct-answer marker), the add-option button and the
-/// quiz / multiple toggles. Split out of the builder popup
-/// so the popup itself stays a thin shell.
+/// The poll builder's form fields: the question, the numbered
+/// option rows, the add-option button and the multiple-answer
+/// toggle. The native builder has no quiz mode. Split out of
+/// the builder popup so the popup itself stays a thin shell.
 fn poll_builder_fields(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -364,39 +363,28 @@ fn poll_builder_fields(
         field_w,
     )
     .on_hover_text(crate::i18n::t("poll.question"));
-    let quiz = draft.quiz;
-    let correct_now = draft.correct;
-    let mut mark_correct: Option<usize> = None;
-    for (i, opt) in draft.options.iter_mut().enumerate() {
-        ui.horizontal(|ui| {
-            if quiz {
-                // The number doubles as the
-                // correct-answer marker: tapping
-                // it marks this option, and the
-                // marked one shows a check.
-                let marked = correct_now == Some(i);
-                if ui
-                    .small_button(if marked { "\u{2713}".to_owned() } else { format!("{}", i + 1) })
-                    .on_hover_text(crate::i18n::t("poll.mark_correct"))
-                    .clicked()
-                {
-                    mark_correct = Some(i);
-                }
-            } else {
+    // The options list scrolls between the pinned question
+    // field above and the pinned toggles and action row
+    // below: at 12 options the unscrolled content totals
+    // about 620 px centred on the 480 minimum height, which
+    // pushed the action row below the bottom edge. The cap
+    // follows the same derivation: the screen height minus
+    // the dialog chrome (about 350 px at the minimum).
+    let options_max = (ui.ctx().content_rect().height() - 272.0).max(120.0);
+    egui::ScrollArea::vertical().max_height(options_max).show(ui, |ui| {
+        for (i, opt) in draft.options.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
                 ui.label(format!("{}.", i + 1));
-            }
-            crate::widgets::text_field(
-                ui,
-                t,
-                opt,
-                &crate::i18n::t("poll.option"),
-                (field_w - 24.0).max(80.0),
-            );
-        });
-    }
-    if let Some(i) = mark_correct {
-        draft.correct = Some(i);
-    }
+                crate::widgets::text_field(
+                    ui,
+                    t,
+                    opt,
+                    &crate::i18n::t("poll.option"),
+                    (field_w - 24.0).max(80.0),
+                );
+            });
+        }
+    });
     if draft.options.len() < 12
         && crate::widgets::button(
             ui,
@@ -408,22 +396,19 @@ fn poll_builder_fields(
     {
         draft.options.push(String::new());
     }
-    ui.checkbox(&mut draft.quiz, crate::i18n::t("poll.quiz"));
-    if draft.quiz {
-        ui.label(RichText::new(crate::i18n::t("poll.quiz_hint")).size(12.0));
-    } else {
-        ui.checkbox(&mut draft.multiple, crate::i18n::t("poll.allow_multiple"));
-    }
+    ui.checkbox(&mut draft.multiple, crate::i18n::t("poll.allow_multiple"));
 }
 
 /// A fresh poll draft for the composer builder: an empty
-/// question, two blank options, no toggles set.
-pub(crate) fn new_poll_draft() -> crate::state::PollDraft {
+/// question, two blank options, no toggles set. `channel`
+/// targets the draft at a channel chat (the same builder,
+/// the channel send contract); `None` targets the selected
+/// chat.
+pub(crate) fn new_poll_draft(channel: Option<u64>) -> crate::state::PollDraft {
     crate::state::PollDraft {
         question: String::new(),
         options: vec![String::new(), String::new()],
         multiple: false,
-        quiz: false,
-        correct: None,
+        channel,
     }
 }

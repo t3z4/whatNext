@@ -92,7 +92,7 @@ fn tile(ctx: &egui::Context, dark: bool) -> Option<(egui::TextureId, Vec2)> {
                 build(DOODLE_LIGHT_PNG, LIGHT_INK, LIGHT_PEAK_ALPHA, "chat-doodle-light"),
             ));
         }
-        let (dark_tile, light_tile) = slot.as_ref().unwrap();
+        let (dark_tile, light_tile) = slot.as_ref()?;
         let tile = if dark { dark_tile } else { light_tile };
         tile.as_ref().map(|t| (t.handle.id(), t.size))
     })
@@ -120,10 +120,7 @@ mod tests {
         assert!((peak as i32 - 26).abs() <= 1, "peak alpha {peak}");
         // Color32 stores premultiplied ink: white ink reads
         // back as r == g == b == a on every pixel.
-        assert!(image
-            .pixels
-            .iter()
-            .all(|p| p.r() == p.a() && p.g() == p.a() && p.b() == p.a()));
+        assert!(image.pixels.iter().all(|p| p.r() == p.a() && p.g() == p.a() && p.b() == p.a()));
     }
 
     #[test]

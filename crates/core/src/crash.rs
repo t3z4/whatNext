@@ -2,16 +2,16 @@
 //!
 //! When the app panics, the panic hook (installed in the app's
 //! `main`) builds a [`CrashReport`] and writes it as JSON into
-//! `<data dir>/crashes/`. The report stays on disk for
-//! diagnosis; nothing about a previous crash is shown on the
-//! next start (there is no crash banner or crash details
-//! modal, the native behaviour).
+//! `<data dir>/crashes/`. There is no crash banner or crash
+//! details modal, the native behaviour: the bug center is the
+//! sole crash surface, listing the pending report on the next
+//! start.
 //!
-//! [`unseen_report`], [`mark_seen`], [`crash_issue_url`],
-//! [`CRASH_TEMPLATE`], and [`CrashReport::full_text`] are retained
-//! as the crash-entry API for the RIF-246 bug center, which calls
-//! them when it rebases onto this lane. At this head they have no
-//! in-app banner caller; only tests exercise them.
+//! The bug center is the live caller of this module's
+//! crash-entry API: [`unseen_report`] reads the pending
+//! report, [`mark_seen`] records its dismissal,
+//! [`crash_issue_url`] builds its Report action, and
+//! [`CrashReport::full_text`] backs its Copy action.
 //!
 //! **What a report contains:** app version, OS/arch, timestamp, the
 //! panic message, the panic location, and a backtrace.
@@ -38,9 +38,8 @@ use serde::{Deserialize, Serialize};
 /// future move or rename touches exactly one place.
 pub const GITHUB_REPO: &str = "t3z4/whatNext";
 
-/// Issue template used for crash reports (`.github/ISSUE_TEMPLATE/`).
-/// Retained for the RIF-246 bug center crash entry; no in-app
-/// banner caller at this head.
+/// Issue template used for crash reports (`.github/ISSUE_TEMPLATE/`),
+/// named by [`crash_issue_url`] for the bug center's crash entry.
 pub const CRASH_TEMPLATE: &str = "crash-report.md";
 /// Issue template used for manual bug reports.
 pub const BUG_TEMPLATE: &str = "bug-report.md";
@@ -62,6 +61,57 @@ pub struct CrashReport {
     pub location: Option<String>,
     /// Captured backtrace (redacted; may be a note when unavailable).
     pub backtrace: String,
+    /// Name of the thread that panicked, when it had one
+    /// (redacted). Thread names are the subsystem labels the
+    /// app spawns workers under (`whatNext-backend`, the UI
+    /// thread, media workers), so this is the first triage
+    /// signal in a report. Absent in reports written before
+    /// this field existed; those still parse.
+    #[serde(default)]
+    pub thread: Option<String>,
+    /// The subsystem the panic is attributed to, derived at
+    /// capture from the thread name and the panic location
+    /// (see [`subsystem_for`]): `ui`, `backend`, `store`,
+    /// `core`, `media`, or `unknown`. Absent in older
+    /// reports; those still parse.
+    #[serde(default)]
+    pub subsystem: Option<String>,
+}
+
+/// Attributes a panic to a subsystem from the panicking
+/// thread's name first (the app names its workers for their
+/// subsystem) and the panic location second (the crate path
+/// in `file:line:column`). Pure and total: anything
+/// unrecognised is `unknown`, never a guess dressed as fact.
+#[must_use]
+pub fn subsystem_for(thread: Option<&str>, location: Option<&str>) -> &'static str {
+    if let Some(thread) = thread {
+        let thread = thread.to_ascii_lowercase();
+        if thread.contains("backend") {
+            return "backend";
+        }
+        if thread.contains("media") || thread.contains("video") || thread.contains("audio") {
+            return "media";
+        }
+        if thread == "main" || thread.contains("ui") {
+            return "ui";
+        }
+    }
+    if let Some(location) = location {
+        let location = location.replace('\\', "/");
+        for (needle, subsystem) in [
+            ("crates/backend/", "backend"),
+            ("crates/store/", "store"),
+            ("crates/core/", "core"),
+            ("crates/app/", "ui"),
+            ("crates/ui-kit/", "ui"),
+        ] {
+            if location.contains(needle) {
+                return subsystem;
+            }
+        }
+    }
+    "unknown"
 }
 
 impl CrashReport {
@@ -85,6 +135,21 @@ impl CrashReport {
         location: Option<String>,
         backtrace: String,
     ) -> Self {
+        Self::capture_on_thread(app_version, panic_message, location, backtrace, None)
+    }
+
+    /// [`CrashReport::capture`] with the panicking thread's
+    /// name: the panic hook passes it, and the subsystem
+    /// attribution is derived from it and the location.
+    #[must_use]
+    pub fn capture_on_thread(
+        app_version: &str,
+        panic_message: String,
+        location: Option<String>,
+        backtrace: String,
+        thread: Option<String>,
+    ) -> Self {
+        let subsystem = subsystem_for(thread.as_deref(), location.as_deref()).to_owned();
         Self {
             app_version: app_version.to_owned(),
             os: std::env::consts::OS.to_owned(),
@@ -93,6 +158,8 @@ impl CrashReport {
             panic_message: scrub_secrets(&panic_message),
             location: location.as_deref().map(scrub_secrets),
             backtrace: scrub_secrets(&backtrace),
+            thread: thread.as_deref().map(scrub_secrets),
+            subsystem: Some(subsystem),
         }
     }
 
@@ -112,22 +179,23 @@ impl CrashReport {
         scrub_for_display(&raw)
     }
 
-    /// The full human-readable report text (issue body base).
-    /// Retained for the RIF-246 bug center crash entry; no in-app
-    /// banner caller at this head. Fields are scrubbed again here
-    /// so the invariant holds even for a report that was
+    /// The full human-readable report text (issue body base),
+    /// the bug center crash entry's Copy payload. Fields are
+    /// scrubbed again here so the invariant holds even for a report that was
     /// constructed or loaded without
     /// going through [`CrashReport::capture`] / `write_to`.
     #[must_use]
     pub fn full_text(&self) -> String {
         scrub_for_display(&format!(
-            "whatNext {version} crash report\nOS: {os} ({arch})\nTime (unix): {ts}\nPanic: {msg}\nLocation: {loc}\n\nBacktrace:\n{bt}",
+            "whatNext {version} crash report\nOS: {os} ({arch})\nTime (unix): {ts}\nSubsystem: {subsystem}\nThread: {thread}\nPanic: {msg}\nLocation: {loc}\n\nBacktrace:\n{bt}",
             version = self.app_version,
             os = self.os,
             arch = self.arch,
             ts = self.timestamp_unix,
             msg = self.panic_message,
             loc = self.location.as_deref().unwrap_or("unknown"),
+            subsystem = self.subsystem.as_deref().unwrap_or("unknown"),
+            thread = self.thread.as_deref().unwrap_or("unknown"),
             bt = self.backtrace,
         ))
     }
@@ -137,6 +205,7 @@ impl CrashReport {
         self.panic_message = scrub(&self.panic_message, home);
         self.location = self.location.as_deref().map(|l| scrub(l, home));
         self.backtrace = scrub(&self.backtrace, home);
+        self.thread = self.thread.as_deref().map(|t| scrub(t, home));
     }
 
     /// Writes the report as `crash-<timestamp>-<pid>-<counter>.json`
@@ -157,6 +226,7 @@ impl CrashReport {
             self.panic_message = scrub_secrets(&self.panic_message);
             self.location = self.location.as_deref().map(scrub_secrets);
             self.backtrace = scrub_secrets(&self.backtrace);
+            self.thread = self.thread.as_deref().map(scrub_secrets);
         }
         std::fs::create_dir_all(dir)?;
         let path = unique_report_path(dir, self.timestamp_unix);
@@ -205,6 +275,7 @@ impl CrashReport {
         report.panic_message = scrub_secrets(&report.panic_message);
         report.location = report.location.as_deref().map(scrub_secrets);
         report.backtrace = scrub_secrets(&report.backtrace);
+        report.thread = report.thread.as_deref().map(scrub_secrets);
         Ok(report)
     }
 }
@@ -544,8 +615,8 @@ pub(crate) fn latest_report(dir: &Path) -> Option<CrashReport> {
 
 /// The latest report the user has not yet dismissed, if any.
 /// Dismissal is recorded in a `seen` file holding the timestamp of
-/// the newest dismissed report. Retained for the RIF-246 bug
-/// center crash entry; no in-app banner caller at this head.
+/// the newest dismissed report. The bug center reads it once
+/// per session to list the pending crash entry.
 #[must_use]
 pub fn unseen_report(dir: &Path) -> Option<CrashReport> {
     let report = latest_report(dir)?;
@@ -561,19 +632,22 @@ pub fn unseen_report(dir: &Path) -> Option<CrashReport> {
 }
 
 /// Records dismissal of every report up to `timestamp_unix`.
-/// Retained for the RIF-246 bug center crash entry; no in-app
-/// banner caller at this head.
+/// The bug center calls it when its crash entry is dismissed
+/// or reported.
 ///
 /// # Errors
 /// Returns I/O errors.
 pub fn mark_seen(dir: &Path, timestamp_unix: i64) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    std::fs::write(dir.join("seen"), timestamp_unix.to_string())
+    // Atomic replacement (sibling temp + rename): a crash mid-write
+    // must not leave a torn marker that resurrects every report.
+    let tmp = dir.join("seen.tmp");
+    std::fs::write(&tmp, timestamp_unix.to_string())?;
+    std::fs::rename(&tmp, dir.join("seen"))
 }
 
-/// Builds the prefilled GitHub "new issue" URL for a crash report.
-/// Retained for the RIF-246 bug center crash entry; no in-app
-/// banner caller at this head.
+/// Builds the prefilled GitHub "new issue" URL for a crash
+/// report, the bug center crash entry's Report action.
 ///
 /// The body carries version, OS, the redacted summary and backtrace,
 /// plus a redaction note. It contains nothing the report itself does
@@ -636,6 +710,37 @@ pub(crate) fn percent_encode(s: &str) -> String {
     out
 }
 
+/// Runs one subsystem's work behind a `catch_unwind`
+/// boundary: a panic inside `f` becomes `Err` carrying a
+/// scrubbed one-line summary naming the subsystem, and the
+/// caller degrades that subsystem (a notice, an empty
+/// result, a fallback surface) instead of the process
+/// dying. The panic hook still records the crash report
+/// before the unwind reaches here.
+///
+/// Containment is not a transaction: state `f` mutated
+/// before panicking stays mutated, so callers guard work
+/// whose partial effects are safe to keep or drop, and say
+/// so at the call site. This is the shared boundary the
+/// backend supervisor pattern generalises from; it never
+/// swallows the panic silently, the summary is the
+/// caller's to surface.
+pub fn guard_subsystem<T>(subsystem: &str, f: impl FnOnce() -> T) -> Result<T, String> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(value) => Ok(value),
+        Err(payload) => {
+            let message = if let Some(s) = payload.downcast_ref::<&str>() {
+                (*s).to_owned()
+            } else if let Some(s) = payload.downcast_ref::<String>() {
+                s.clone()
+            } else {
+                "unknown panic".to_owned()
+            };
+            Err(scrub_for_display(&format!("{subsystem}: {message}")))
+        }
+    }
+}
+
 fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -653,8 +758,8 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir()
-            .join(format!("whatNext-crash-test-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("whatNext-crash-test-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -820,6 +925,8 @@ mod tests {
             panic_message: "boom".to_owned(),
             location: None,
             backtrace: "bt".to_owned(),
+            thread: None,
+            subsystem: None,
         }
     }
 
@@ -857,5 +964,61 @@ mod tests {
             "oldest pruned: {names:?}"
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn subsystem_attribution_prefers_thread_then_location() {
+        assert_eq!(subsystem_for(Some("whatNext-backend"), None), "backend");
+        assert_eq!(subsystem_for(Some("main"), Some("crates/backend/src/lib.rs:1:1")), "ui");
+        assert_eq!(subsystem_for(None, Some("crates/store/src/lib.rs:9:3")), "store");
+        assert_eq!(subsystem_for(None, Some("crates\\app\\src\\main.rs:9:3")), "ui");
+        assert_eq!(subsystem_for(Some("tokio-runtime-worker"), None), "unknown");
+        assert_eq!(subsystem_for(None, None), "unknown");
+    }
+
+    #[test]
+    fn capture_on_thread_records_thread_and_subsystem() {
+        let report = CrashReport::capture_on_thread(
+            "9.9.9-pin",
+            "boom".to_owned(),
+            Some("crates/backend/src/lib.rs:1:1".to_owned()),
+            "bt".to_owned(),
+            Some("whatNext-backend".to_owned()),
+        );
+        assert_eq!(report.thread.as_deref(), Some("whatNext-backend"));
+        assert_eq!(report.subsystem.as_deref(), Some("backend"));
+        assert!(report.full_text().contains("Subsystem: backend"), "{}", report.full_text());
+        assert!(report.full_text().contains("Thread: whatNext-backend"));
+    }
+
+    #[test]
+    fn a_report_written_before_thread_context_still_parses() {
+        let dir = temp_dir("legacy-report");
+        let path = dir.join("crash-1.json");
+        let raw = serde_json::json!({
+            "app_version": "0.0.0",
+            "os": "linux",
+            "arch": "x86_64",
+            "timestamp_unix": 1,
+            "panic_message": "boom",
+            "location": null,
+            "backtrace": "bt",
+        });
+        std::fs::write(&path, raw.to_string()).unwrap();
+        let loaded = CrashReport::read_from(&path).unwrap();
+        assert_eq!(loaded.thread, None);
+        assert_eq!(loaded.subsystem, None);
+        assert!(loaded.full_text().contains("Subsystem: unknown"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn guard_subsystem_passes_values_and_contains_panics() {
+        assert_eq!(guard_subsystem("media", || 41 + 1), Ok(42));
+        let err = guard_subsystem("media", || panic!("decoder blew up")).unwrap_err();
+        assert!(err.contains("media"), "{err}");
+        assert!(err.contains("decoder blew up"), "{err}");
+        let err = guard_subsystem("ui", || std::panic::panic_any(7_u32)).unwrap_err();
+        assert!(err.contains("unknown panic"), "{err}");
     }
 }

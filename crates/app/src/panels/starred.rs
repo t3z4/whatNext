@@ -7,12 +7,23 @@
 //! (the open chat's working copy replaces its stored messages),
 //! draws the panel, and opens a chat when a row is clicked,
 //! asking the stream to scroll to and highlight that message.
+//!
+//! Anatomy (RIF-215, RIF-122): back chevron and title only
+//! in the header, no kebab (its only row duplicated the
+//! chevron) and no search pill (the native Starred list is
+//! a plain chronological list with no search or filter);
+//! rows on the chat list's own
+//! geometry, title at the chat row's title size, a plain
+//! second line (kind word and time for media, the snippet
+//! otherwise, never a custom chip pill), and the star
+//! marker at the right inset where a chat row keeps its
+//! badges.
 
 use crate::state::{App, Screen};
 use crate::theme::{rgb, SP_2};
 use core::filter::ChatFilter;
 use core::model::{Chat, Message, MessageKind, PreviewMedia};
-use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, Sense, Vec2};
+use eframe::egui::{self, FontId, Margin, Pos2, Sense};
 
 /// The text in a starred row's second line for messages that do
 /// not get a kind chip: the body text (an image caption counts
@@ -44,10 +55,11 @@ pub(crate) fn snippet(msg: &Message) -> String {
     }
 }
 
-/// The kind chip's label for a starred row, or `None` when the
-/// row shows the text snippet instead. Media kinds get a chip
-/// carrying the shared `PreviewMedia` wording; the voice label
-/// drops its duration so the chip stays compact ("Photo 6:03
+/// The kind word for a starred row's second line, or `None`
+/// when the row shows the text snippet instead. Media kinds
+/// carry the shared `PreviewMedia` wording as plain text;
+/// the voice label drops its duration so the line stays
+/// compact ("Photo 6:03
 /// PM", not "Voice message · 0:42 6:03 PM").
 fn chip_label(msg: &Message) -> Option<&'static str> {
     match PreviewMedia::of(&msg.kind) {
@@ -119,8 +131,8 @@ pub(crate) fn compact_date(msg: &Message) -> String {
 }
 
 /// The Starred panel's memo key: the mode,
-/// the open chat (whose working copy feeds the view), the
-/// search query, and a fold of everything the built view
+/// the open chat (whose working copy feeds the view), and
+/// a fold of everything the built view
 /// reads: the session's roster generation, its archive
 /// starred generation (the counter the apply paths
 /// bump when the archive's starred set changes for a message
@@ -134,13 +146,12 @@ pub(crate) fn compact_date(msg: &Message) -> String {
 pub(crate) struct StarredKey {
     live_mode: bool,
     selected_chat: u64,
-    query: String,
     fold: u64,
 }
 
 /// The Starred panel's memoized view: the
 /// starred-only chat view, the flat entries as owned data,
-/// the query-filtered row indices into them, and an
+/// the row indices into them, and an
 /// id-to-view-position map that replaces a per-row scan of
 /// the whole roster.
 #[derive(Clone, Default)]
@@ -225,7 +236,6 @@ impl App {
         StarredKey {
             live_mode: self.session.live_mode,
             selected_chat: self.chatlist.selected_chat,
-            query: self.panels.starred_search.clone(),
             fold,
         }
     }
@@ -247,9 +257,8 @@ impl App {
     }
 
     /// Builds the starred view once: the archive query in
-    /// live mode, the per-chat conversions, the flat ordering
-    /// and the search filter with its lowercase folds all run
-    /// here, never per frame.
+    /// live mode, the per-chat conversions and the flat
+    /// ordering all run here, never per frame.
     fn build_starred_memo(&self, key: StarredKey) -> StarredMemo {
         // Starred-only view of the chats: each chat contributes
         // a clone carrying just its starred messages (the open
@@ -339,17 +348,7 @@ impl App {
             .into_iter()
             .map(|(id, title, msg)| (id, title.to_owned(), msg.clone()))
             .collect();
-        let query = key.query.trim().to_lowercase();
-        let visible: Vec<usize> = entries
-            .iter()
-            .enumerate()
-            .filter(|(_, (_, title, msg))| {
-                query.is_empty()
-                    || title.to_lowercase().contains(&query)
-                    || snippet(msg).to_lowercase().contains(&query)
-            })
-            .map(|(index, _)| index)
-            .collect();
+        let visible: Vec<usize> = (0..entries.len()).collect();
         let chats_by_id: std::collections::HashMap<u64, usize> =
             view.iter().enumerate().map(|(index, chat)| (chat.id, index)).collect();
         let none_starred = entries.is_empty();
@@ -404,14 +403,6 @@ impl App {
         let photos = self.starred_photos(root.ctx());
         let memo = self.starred_view();
         let none_starred = memo.none_starred;
-        // The search pill edits a local copy, written back
-        // after the panel: the memoized view above stays
-        // borrowed for the whole paint, so the panel closure
-        // cannot also hold the app mutably (the same
-        // clone-and-drop discipline the chat list's filter
-        // memo uses). A query edit lands in the key, and so
-        // in the rebuilt view, on the next frame.
-        let mut search_local = self.panels.starred_search.clone();
         let mut open: Option<(u64, u64)> = None;
         let mut unstar: Option<(u64, u64)> = None;
         let mut back = false;
@@ -423,15 +414,12 @@ impl App {
                     .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
             )
             .show(root, |ui| {
-                // Header: the shared panel treatment, the
-                // destination title at semibold 22 and the
-                // panel kebab. The back chevron stays: Starred
-                // is a sub-page off the chat list (in portrait
-                // it is a full-screen page with no bottom bar),
-                // so its return door is real, and the kebab
-                // carries that same door, the duplication the
-                // other panels' kebabs use for their primary
-                // action.
+                // Header: back chevron and the destination
+                // title only. Starred is a sub-page off the
+                // chat list (in portrait it is a full-screen
+                // page with no bottom bar), so its return
+                // door is the chevron; a kebab whose only
+                // row repeats that door is not drawn.
                 ui.horizontal(|ui| {
                     if crate::widgets::icon_button(
                         ui,
@@ -446,52 +434,16 @@ impl App {
                         back = true;
                     }
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.starred"));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let kebab = crate::widgets::panel_kebab(
-                            ui,
-                            t,
-                            &crate::i18n::t("conversation.more_options"),
-                        );
-                        egui::Popup::menu(&kebab)
-                            .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-                            .width(220.0)
-                            .show(|ui| {
-                                if crate::widgets::menu_item_icon(
-                                    ui,
-                                    t,
-                                    Some(crate::icons::Icon::ChevronLeft),
-                                    &crate::i18n::t("common.back"),
-                                    None,
-                                )
-                                .clicked()
-                                {
-                                    back = true;
-                                    ui.close();
-                                }
-                            });
-                        crate::anim::stock_popup_enter(
-                            ui.ctx(),
-                            egui::Popup::default_response_id(&kebab),
-                            kebab.rect.center(),
-                        );
-                    });
                 });
                 ui.add_space(SP_2);
-                // Search pill, the shared list-panel component.
-                crate::widgets::search_pill(
-                    ui,
-                    t,
-                    egui::Id::unique("starred_search"),
-                    &crate::i18n::t("chats.search_hint"),
-                    &mut search_local,
-                );
-                ui.add_space(SP_2);
                 if none_starred {
-                    crate::widgets::empty_state(ui, t, &crate::i18n::t("starred.empty"));
-                    return;
-                }
-                if memo.visible.is_empty() {
-                    crate::widgets::empty_state(ui, t, &crate::i18n::t("chats.no_match"));
+                    crate::widgets::empty_state_composed(
+                        ui,
+                        t,
+                        crate::icons::Icon::Star,
+                        &crate::i18n::t("starred.empty"),
+                        &crate::i18n::t("starred.empty_caption"),
+                    );
                     return;
                 }
                 // Virtualized rows: only the
@@ -563,64 +515,39 @@ impl App {
                             let title_text = core::bidi::display(&crate::widgets::ellipsize(
                                 ui,
                                 title,
-                                crate::theme::medium(15.0),
+                                crate::theme::medium(crate::tokens::chatlist::TITLE_SIZE),
                                 title_budget,
                             ));
                             painter.text(
                                 Pos2::new(text_left, rect.top() + crate::chat_list::TITLE_DY),
                                 egui::Align2::LEFT_CENTER,
                                 title_text,
-                                crate::theme::medium(15.0),
+                                crate::theme::medium(crate::tokens::chatlist::TITLE_SIZE),
                                 rgb(t.text_primary),
                             );
-                            // Second line: a kind chip for media, the
-                            // text snippet for plain text, and the star
+                            // Second line: the kind word and time for
+                            // media, the text snippet otherwise, and the star
                             // marker at the right inset.
                             let line2_y = rect.top() + crate::chat_list::SNIPPET_DY;
                             let budget = (rect.right() - 28.0 - text_left).max(0.0);
-                            if let Some(kind) = chip_label(msg) {
-                                let chip_text = format!("{kind} {}", twelve_hour(&msg.time));
-                                let chip_font = FontId::proportional(12.0);
-                                let chip_w = ui.ctx().fonts_mut(|f| {
-                                    f.layout_no_wrap(
-                                        chip_text.clone(),
-                                        chip_font.clone(),
-                                        rgb(t.text_secondary),
-                                    )
-                                    .size()
-                                    .x
-                                }) + 16.0;
-                                let chip_rect = egui::Rect::from_min_size(
-                                    Pos2::new(text_left, line2_y - 9.0),
-                                    Vec2::new(chip_w.min(budget), 19.0),
-                                );
-                                painter.rect_filled(
-                                    chip_rect,
-                                    CornerRadius::same((chip_rect.height() / 2.0).round() as u8),
-                                    rgb(t.bg_panel_alt),
-                                );
-                                painter.text(
-                                    chip_rect.center(),
-                                    egui::Align2::CENTER_CENTER,
-                                    chip_text,
-                                    chip_font,
-                                    rgb(t.text_secondary),
-                                );
+                            let line = if let Some(kind) = chip_label(msg) {
+                                format!("{kind} {}", twelve_hour(&msg.time))
                             } else {
-                                let line = core::bidi::display(&crate::widgets::ellipsize(
-                                    ui,
-                                    &snippet(msg),
-                                    FontId::proportional(12.0),
-                                    budget,
-                                ));
-                                painter.text(
-                                    Pos2::new(text_left, line2_y),
-                                    egui::Align2::LEFT_CENTER,
-                                    line,
-                                    FontId::proportional(12.0),
-                                    rgb(t.text_secondary),
-                                );
-                            }
+                                snippet(msg)
+                            };
+                            let line = core::bidi::display(&crate::widgets::ellipsize(
+                                ui,
+                                &line,
+                                FontId::proportional(12.0),
+                                budget,
+                            ));
+                            painter.text(
+                                Pos2::new(text_left, line2_y),
+                                egui::Align2::LEFT_CENTER,
+                                line,
+                                FontId::proportional(12.0),
+                                rgb(t.text_secondary),
+                            );
                             crate::icons::draw(
                                 painter,
                                 crate::icons::Icon::Star,
@@ -665,9 +592,6 @@ impl App {
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         drop(memo);
-        if search_local != self.panels.starred_search {
-            self.panels.starred_search = search_local;
-        }
         if back {
             self.shell.screen = Screen::Chats;
             self.chatlist.filter = ChatFilter::All;
@@ -717,7 +641,7 @@ mod tests {
     /// live and discards the dataset, so the test installs it
     /// the same way the demo branch of `App::new` does.
     fn demo_app(ctx: &egui::Context) -> crate::state::App {
-        let mut app = crate::state::App::new(crate::state::Args::parse(), ctx);
+        let mut app = crate::state::App::new(crate::state::Args::from_env(), ctx);
         app.session.live = None;
         app.session.live_mode = false;
         app.shell.notice = None;
@@ -920,8 +844,8 @@ mod tests {
         }
         let row = painted_rect(&out, "Sarah Miller").expect("Sarah's starred row paints");
         press(&mut app, &ctx, &mut frame, row.center(), egui::PointerButton::Secondary);
-        let mut out = run_panel(&mut app, &ctx, &mut frame, Vec::new());
-        out = run_panel(&mut app, &ctx, &mut frame, Vec::new());
+        let _ = run_panel(&mut app, &ctx, &mut frame, Vec::new());
+        let out = run_panel(&mut app, &ctx, &mut frame, Vec::new());
         let unstar = painted_rect(&out, "Unstar").expect("the row menu offers Unstar");
         press(&mut app, &ctx, &mut frame, unstar.center(), egui::PointerButton::Primary);
         run_panel(&mut app, &ctx, &mut frame, Vec::new());

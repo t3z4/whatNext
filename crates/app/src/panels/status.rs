@@ -34,7 +34,7 @@
 
 use crate::state::upsert_status;
 use crate::state::{App, Notice, PhotoFetchState, StagedStatusMedia, StatusEntry, StatusViewer};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3, SP_4};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3};
 use crate::tokens;
 use eframe::egui::{self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
@@ -291,10 +291,10 @@ pub(crate) fn status_audience_row(
     if selected {
         painter.circle_filled(radio_center, 4.5, rgb(t.accent));
     }
-    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-        if matches!(action, AudienceRowAction::None) {
-            action = AudienceRowAction::Select;
-        }
+    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+        && matches!(action, AudienceRowAction::None)
+    {
+        action = AudienceRowAction::Select;
     }
     action
 }
@@ -304,17 +304,13 @@ pub(crate) fn status_audience_row(
 /// audience with its value, label key, glyph, check badge,
 /// glyph tint and subline. The excluded count and the
 /// share-with audience label come from the caller's live state.
+pub(crate) type StatusAudienceRow =
+    (&'static str, &'static str, crate::icons::Icon, bool, Option<egui::Color32>, Option<String>);
+
 pub(crate) fn status_audience_rows(
     excluded: usize,
     audience_label: String,
-) -> Vec<(
-    &'static str,
-    &'static str,
-    crate::icons::Icon,
-    bool,
-    Option<egui::Color32>,
-    Option<String>,
-)> {
+) -> Vec<StatusAudienceRow> {
     vec![
         ("contacts", "privacy.status_contacts", crate::icons::Icon::Person, false, None, None),
         (
@@ -342,6 +338,57 @@ pub(crate) fn status_audience_rows(
             Some(crate::i18n::t("privacy.status_close_friends_include")),
         ),
     ]
+}
+
+/// The cross-post section under the audience list, shared
+/// by the panel's Status privacy page and the Settings
+/// status section: a caption and the Facebook / Instagram
+/// switch rows writing the record's share flags. Returns
+/// the one flag a tap changed, as the command's pair.
+pub(crate) fn status_cross_post_rows(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    share_fb: bool,
+    share_ig: bool,
+) -> Option<(Option<bool>, Option<bool>)> {
+    ui.label(
+        RichText::new(crate::i18n::t("privacy.status_cross_post_caption"))
+            .size(tokens::TEXT_BODY2)
+            .color(rgb(t.text_secondary)),
+    );
+    let mut changed = None;
+    for (key, on, is_fb) in [
+        ("privacy.status_share_facebook", share_fb, true),
+        ("privacy.status_share_instagram", share_ig, false),
+    ] {
+        let (rect, resp) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), Sense::click());
+        ui.painter().text(
+            Pos2::new(rect.left() + 56.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            crate::i18n::t(key),
+            FontId::proportional(tokens::TEXT_BODY),
+            rgb(t.text_primary),
+        );
+        let switch_rect = egui::Rect::from_center_size(
+            Pos2::new(rect.right() - 32.0, rect.center().y),
+            Vec2::new(44.0, 26.0),
+        );
+        crate::widgets::switch_hosted(
+            ui,
+            switch_rect,
+            t,
+            on,
+            resp.id,
+            resp.hovered(),
+            resp.is_pointer_button_down_on(),
+            resp.has_focus(),
+        );
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            changed = Some(if is_fb { (Some(!on), None) } else { (None, Some(!on)) });
+        }
+    }
+    changed
 }
 
 impl App {
@@ -975,7 +1022,7 @@ impl App {
         let dark_cover = match self.my_status_cover_cached() {
             Some(tex) => {
                 paint_cover_image(ui, &tex, rect);
-                paint_card_scrim(&ui.painter(), rect);
+                paint_card_scrim(ui.painter(), rect);
                 true
             }
             None => {
@@ -1087,7 +1134,7 @@ impl App {
         if let Some(tex) = self.status_cover_texture(ui, entry) {
             let painter = ui.painter();
             paint_cover_image(ui, &tex, rect);
-            paint_card_scrim(&painter, rect);
+            paint_card_scrim(painter, rect);
             return true;
         }
         if status.kind == backend::LiveMessageKind::Text {
@@ -1445,11 +1492,11 @@ impl App {
     /// like the Settings page's editor (the same mirror and
     /// command); the selected list audience shows its live
     /// size with an Edit action opening the contact picker.
-    /// What the record cannot carry is not offered: the
-    /// protocol's status-privacy record has no reshare
-    /// switch, so this page has no Allow sharing row, and
-    /// cross-posting stays with the account's Meta settings,
-    /// as on the reference screen.
+    /// Below the audience, the cross-post switches write
+    /// the record's share-to-Facebook / share-to-Instagram
+    /// flags. What the record cannot carry is not offered:
+    /// it has no reshare switch, so this page has no Allow
+    /// sharing row.
     fn status_privacy_page(&mut self, ui: &mut egui::Ui) {
         let t = self.tokens();
         let mut back = false;
@@ -1517,6 +1564,15 @@ impl App {
             self.panels.updates.privacy_picker_draft =
                 self.panels.updates.status_privacy_list.clone();
             self.panels.updates.privacy_picker = Some(mode);
+        }
+        ui.add_space(SP_2);
+        if let Some((fb, ig)) = status_cross_post_rows(
+            ui,
+            t,
+            self.panels.updates.status_share_fb,
+            self.panels.updates.status_share_ig,
+        ) {
+            self.set_status_cross_post(fb, ig);
         }
         ui.add_space(SP_2);
         ui.label(
@@ -2862,13 +2918,6 @@ impl App {
                                 pick = true;
                             }
                         }
-                        if self.session.live.is_none() {
-                            ui.label(
-                                RichText::new(crate::i18n::t("updates.demo_note"))
-                                    .size(tokens::TEXT_MICRO)
-                                    .color(rgb(t.text_faint)),
-                            );
-                        }
                         if let Some(error) = &self.panels.updates.error {
                             ui.add_space(SP_1);
                             ui.label(
@@ -2941,11 +2990,9 @@ impl App {
                 d.insert_temp(egui::Id::unique("status_viewer_snap"), viewer.clone());
             });
         }
-        let Some(p) = crate::anim::popup_phase(
-            ctx,
-            "status_viewer",
-            self.panels.updates.viewer.is_some(),
-        ) else {
+        let Some(p) =
+            crate::anim::popup_phase(ctx, "status_viewer", self.panels.updates.viewer.is_some())
+        else {
             return;
         };
         let exiting = self.panels.updates.viewer.is_none();
@@ -3823,7 +3870,7 @@ mod tests {
         // App::new may have attempted a real live start against
         // this machine's data dir; the test owns the state from
         // here (the calls tests' pattern).
-        let mut app = App::new(Args::parse(), ctx);
+        let mut app = App::new(Args::from_env(), ctx);
         app.session.live = None;
         app.shell.screen = Screen::Updates;
         app
@@ -4501,8 +4548,17 @@ mod tests {
         app.apply_status_received(status("s1", SARAH, "Sarah", "morning", 1_000, false));
         app.apply_status_received(status("s2", SARAH, "Sarah", "later", 3_000, false));
         let texts = drive_desktop(&ctx, &mut app);
+        // The subtitle is the age label ("Today at HH:MM"),
+        // not the bare clock time. The label follows the
+        // process-wide locale, which a parallel test can
+        // flip to Indonesian mid-run, so both wordings
+        // count; either way it ends with the newest time.
+        let newest = crate::live::fmt_time(3_000);
         assert!(
-            texts.iter().any(|x| x == &crate::live::fmt_time(3_000)),
+            texts.iter().any(|x| {
+                (x.starts_with("Today at ") || x.starts_with("Hari Ini Pukul "))
+                    && x.ends_with(&newest)
+            }),
             "newest status age on the row: {texts:?}"
         );
         assert!(

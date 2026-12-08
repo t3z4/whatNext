@@ -78,6 +78,17 @@ pub(super) fn business_fixture_enabled() -> bool {
     std::env::var_os("WHATNEXT_FAKE_BUSINESS").is_some()
 }
 
+/// Whether the unsaved-numbers fixture is scripted: three
+/// direct chats with raw-number titles and no saved entry,
+/// the owner report's shape (RIF-257: a +55 number and +62
+/// numbers flooding New chat with photos and About lines).
+/// Gated like the other fixture families so the standard
+/// fixtures (and every screenshot pair built on them) are
+/// unchanged unless a capture asks for it.
+pub(super) fn unsaved_fixture_enabled() -> bool {
+    std::env::var_os("WHATNEXT_FAKE_UNSAVED").is_some()
+}
+
 /// Whether the demo's pairing is gated behind a passkey
 /// check (SHORTCAKE_PASSKEY): the demo fake arms its
 /// `passkey_required` fixture, so the connect flow stops at
@@ -104,6 +115,16 @@ pub(super) fn call_fixture() -> Option<&'static str> {
         Some("group-video") => Some("group-video"),
         _ => None,
     }
+}
+
+/// Whether the sync-paused fixture is scripted: the linked
+/// script reports its catch-up drain interrupted instead of
+/// completed, so the Settings home's conditional sync-paused
+/// warning row stands. From `WHATNEXT_FAKE_SYNC_PAUSED`,
+/// gated like the other fixture families so the standard
+/// fixtures are unchanged unless a capture asks for it.
+pub(super) fn sync_paused_fixture_enabled() -> bool {
+    std::env::var_os("WHATNEXT_FAKE_SYNC_PAUSED").is_some()
 }
 
 /// Whether the waiting-room fixture is scripted: during any
@@ -142,6 +163,31 @@ pub(super) fn env_failures() -> Vec<&'static str> {
         .collect()
 }
 
+/// The demo's scripted account restriction, from
+/// `WHATNEXT_FAKE_RESTRICTION`: "timelock" reports an active
+/// reachout timelock and "cap" a used-up new-chat cap, both
+/// ending three days out. Anything else (including unset) is
+/// an unrestricted account, so standard captures are unchanged.
+pub(super) fn env_restriction() -> Option<crate::AccountRestriction> {
+    let ends_at = Some(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64)
+            + 3 * 24 * 60 * 60,
+    );
+    match std::env::var("WHATNEXT_FAKE_RESTRICTION").as_deref() {
+        Ok("timelock") => Some(crate::AccountRestriction {
+            kind: crate::AccountRestrictionKind::ReachoutTimelock,
+            ends_at,
+        }),
+        Ok("cap") => Some(crate::AccountRestriction {
+            kind: crate::AccountRestrictionKind::NewChatCap,
+            ends_at,
+        }),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     /// The lock serializing the test that flips the
@@ -169,30 +215,5 @@ mod tests {
         assert!(super::super::FakeBackend::demo().passkey_required);
         std::env::remove_var("WHATNEXT_FAKE_PASSKEY");
         assert!(!super::super::FakeBackend::demo().passkey_required);
-    }
-}
-
-/// The demo's scripted account restriction, from
-/// `WHATNEXT_FAKE_RESTRICTION`: "timelock" reports an active
-/// reachout timelock and "cap" a used-up new-chat cap, both
-/// ending three days out. Anything else (including unset) is
-/// an unrestricted account, so standard captures are unchanged.
-pub(super) fn env_restriction() -> Option<crate::AccountRestriction> {
-    let ends_at = Some(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64)
-            + 3 * 24 * 60 * 60,
-    );
-    match std::env::var("WHATNEXT_FAKE_RESTRICTION").as_deref() {
-        Ok("timelock") => Some(crate::AccountRestriction {
-            kind: crate::AccountRestrictionKind::ReachoutTimelock,
-            ends_at,
-        }),
-        Ok("cap") => Some(crate::AccountRestriction {
-            kind: crate::AccountRestrictionKind::NewChatCap,
-            ends_at,
-        }),
-        _ => None,
     }
 }

@@ -43,7 +43,7 @@ fn unread_divider_sits_above_the_first_unread_incoming() {
 #[test]
 fn voice_rates_are_stored_per_message_and_cycle() {
     let ctx = egui::Context::default();
-    let mut args = Args::parse();
+    let mut args = Args::from_env();
     args.live = false;
     let mut app = App::new(args, &ctx);
     // Unset messages run at 1x; cycling walks the pill steps
@@ -59,7 +59,7 @@ fn voice_rates_are_stored_per_message_and_cycle() {
 #[test]
 fn joining_a_community_group_lists_it_once() {
     let ctx = egui::Context::default();
-    let mut args = Args::parse();
+    let mut args = Args::from_env();
     args.live = false;
     let mut app = App::new(args, &ctx);
     assert!(!app.chatlist.chats.iter().any(|c| c.id == 15));
@@ -86,7 +86,7 @@ fn joining_a_community_group_lists_it_once() {
 #[test]
 fn demo_seeds_archive_and_star() {
     let ctx = egui::Context::default();
-    let mut args = Args::parse();
+    let mut args = Args::from_env();
     args.live = false;
     let app = App::new(args, &ctx);
     for id in [4_u64, 11, 12] {
@@ -119,7 +119,7 @@ fn meta_ai_detection_is_the_exact_title_only() {
 #[test]
 fn panicking_feature_callback_is_contained_not_fatal() {
     let ctx = egui::Context::default();
-    let mut args = Args::parse();
+    let mut args = Args::from_env();
     // Tests run offline against the demo dataset; a plain
     // launch defaults to live mode (see Args::parse).
     args.live = false;
@@ -137,7 +137,7 @@ fn panicking_feature_callback_is_contained_not_fatal() {
 #[test]
 fn clear_busy_notice_only_clears_busy() {
     let ctx = egui::Context::default();
-    let mut args = Args::parse();
+    let mut args = Args::from_env();
     args.live = false;
     let mut app = App::new(args, &ctx);
     app.shell.notice = Some(Notice::busy("Sending…"));
@@ -226,7 +226,7 @@ fn conversation_snapshot(app: &App) -> ConversationSnapshot {
 fn community_home_detour_preserves_the_open_conversation() {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut args = Args::parse();
+    let mut args = Args::from_env();
     args.live = false;
     let mut app = App::new(args, &ctx);
     app.select_chat_now(1);
@@ -299,7 +299,7 @@ fn selection_membership_follows_the_filtered_screen() {
 fn demo_app() -> App {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut args = Args::parse();
+    let mut args = Args::from_env();
     args.live = false;
     App::new(args, &ctx)
 }
@@ -324,7 +324,7 @@ fn reload_from_document(doc: &serde_json::Value) -> App {
 fn theme_choice_round_trips_through_the_settings_document() {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut args = Args::parse();
+    let mut args = Args::from_env();
     args.live = false;
     let mut app = App::new(args, &ctx);
     // The statements the Appearance radio row runs.
@@ -863,7 +863,7 @@ fn default_args_are_the_plain_live_user_run() {
     // The test process passes no mode flags, which is the
     // installed user's launch: live flow, real backend, no
     // demo data. Demo exists only behind --demo.
-    let args = Args::parse();
+    let args = Args::from_env();
     assert!(args.live, "a plain launch must default to the live flow");
     assert!(!args.fake_backend, "a plain launch must not use the fake backend");
     assert!(!args.fake_linked, "a plain launch must not auto-link a fake session");
@@ -1028,8 +1028,7 @@ fn composer_state_parks_and_restores_per_chat() {
         question: "Lunch?".to_owned(),
         options: vec!["Yes".to_owned(), "No".to_owned()],
         multiple: false,
-        quiz: false,
-        correct: None,
+        channel: None,
     });
     app.conversation.composer.location_draft = Some(LocationDraft {
         name: "Office".to_owned(),
@@ -1384,7 +1383,8 @@ fn a_recording_finished_in_its_own_chat_still_sends() {
 /// window, and any milder rectangle, is not portrait.
 #[test]
 fn layout_mode_switches_at_the_breakpoint() {
-    use super::{layout_mode_for_size, LayoutMode, PORTRAIT_MIN_ASPECT, SINGLE_PANE_BREAKPOINT};
+    use super::layout::{PORTRAIT_MIN_ASPECT, SINGLE_PANE_BREAKPOINT};
+    use super::{layout_mode_for_size, LayoutMode};
     // The breakpoint is the width budget's narrow
     // floor: rail + list at its narrow floor +
     // conversation at its narrow floor. (The desktop
@@ -1411,7 +1411,8 @@ fn layout_mode_switches_at_the_breakpoint() {
     // keeps the rail together with the square, the 4:3
     // landscape, the milder landscape rectangle and the
     // mild portrait rectangle (4:3 stood up, 1.33).
-    for (w, h) in [(720.0, 1280.0)] {
+    {
+        let (w, h) = (720.0, 1280.0);
         assert_eq!(layout_mode_for_size(w, h), LayoutMode::Portrait, "{w}x{h}");
     }
     for (w, h) in [(480.0, 800.0), (800.0, 800.0), (1024.0, 768.0), (900.0, 700.0), (768.0, 1024.0)]
@@ -1457,9 +1458,10 @@ fn layout_mode_switches_at_the_breakpoint() {
 /// from there.
 #[test]
 fn conversation_pane_renders_at_the_threshold_width() {
+    use super::layout::{CHAT_FLOOR_WIDTH, SINGLE_PANE_BREAKPOINT};
     use super::{
-        layout_mode_for_size, list_panel_width, LayoutMode, CHAT_FLOOR_WIDTH, CHAT_MIN_WIDTH,
-        LIST_PANEL_MIN_WIDTH, LIST_PANEL_WIDTH, RAIL_WIDTH, SINGLE_PANE_BREAKPOINT,
+        layout_mode_for_size, list_panel_width, LayoutMode, CHAT_MIN_WIDTH, LIST_PANEL_MIN_WIDTH,
+        LIST_PANEL_WIDTH, RAIL_WIDTH,
     };
     assert_eq!(
         SINGLE_PANE_BREAKPOINT,
@@ -1593,22 +1595,17 @@ fn layout_mode_decides_on_budget_points() {
     assert_eq!(layout_mode_for_content(Vec2::new(800.0, 390.0), 1.0), LayoutMode::SinglePane);
 }
 
-/// Text size never depends on the layout mode: the
-/// render scale is the user's font-size percent alone,
-/// identical in two-pane, single-pane and portrait, so
-/// the chat-list title and chat rows render at the same
-/// size in every mode and a smaller window shows less
-/// content instead of smaller text. The mode's density
-/// factor is the only multiplier that could break this,
-/// so it is pinned at 1.0 alongside the composed zoom.
+/// Text size never depends on the layout mode: the mode's
+/// density factor is pinned at 1.0 in two-pane, single-pane
+/// and portrait, so the chat-list title and chat rows render
+/// at the same size in every mode and a smaller window shows
+/// less content instead of smaller text. The app carries no
+/// render zoom of its own either; zoom belongs to the OS.
 #[test]
-fn effective_scale_is_the_user_preference_in_every_mode() {
-    use super::{effective_pixels_per_point, LayoutMode};
+fn density_factor_is_one_in_every_mode() {
+    use super::LayoutMode;
     for mode in [LayoutMode::TwoPane, LayoutMode::SinglePane, LayoutMode::Portrait] {
         assert_eq!(mode.density_factor(), 1.0);
-        assert_eq!(effective_pixels_per_point(100, mode), 1.0);
-        assert!((effective_pixels_per_point(85, mode) - 0.85).abs() < 1e-6);
-        assert!((effective_pixels_per_point(115, mode) - 1.15).abs() < 1e-6);
     }
 }
 
@@ -1700,17 +1697,7 @@ fn starred_memo_rebuilds_only_when_its_key_moves() {
     }
     let key = app.starred_key();
     assert_eq!(key, app.starred_key(), "an unchanged input set keeps the key");
-    // A query that matches nothing empties the visible
-    // rows without touching the entries.
-    app.panels.starred_search = "no-such-text".to_owned();
-    assert_ne!(key, app.starred_key(), "the query rides in the key");
-    {
-        let memo = app.starred_view();
-        assert_eq!(memo.entries.len(), 1);
-        assert!(memo.visible.is_empty());
-    }
     // Unstarring moves the key and empties the view.
-    app.panels.starred_search = String::new();
     app.chatlist.chats[index].messages[0].starred = false;
     assert!(app.starred_view().entries.is_empty());
 }

@@ -41,7 +41,6 @@ pub(crate) fn initial_chats(args: &Args) -> (Vec<core::model::Chat>, Vec<core::m
 pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> SettingsState {
     SettingsState {
         settings_search: args.settings_search.clone().unwrap_or_default(),
-        settings_highlight: None,
         zoom_percent: 100,
         enter_sends: true,
         spell_check: true,
@@ -107,6 +106,8 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
         } else {
             args.info_notice.then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
         },
+        ui_panic_count: if args.frame_fallback { 3 } else { 0 },
+        bug_log: crate::bug_center::BugLog::default(),
         error_copied_at: None,
         ui_confirm: None,
         clear_keep_starred: false,
@@ -116,7 +117,6 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
             picker_tab_was: String::new(),
             picker_closing: false,
             started: 0,
-            viewer_reveal: None,
             settings_fade: None,
             settings_key: None,
             panel_slide: None,
@@ -134,6 +134,15 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
             export_open: false,
             include_bodies: false,
             reveal_bodies: false,
+            dev_protocol: args.dev_protocol,
+            pending_state_dump: args.state_dump.clone().map(std::path::PathBuf::from),
+            pending_bundle: args.diagnostic_bundle,
+            last_dev_request: None,
+            overlay: args.debug_overlay,
+            frame_ms: std::collections::VecDeque::new(),
+            event_stamps: std::collections::VecDeque::new(),
+            log_max_rank: None,
+            log_filter: String::new(),
         },
     }
 }
@@ -220,6 +229,9 @@ pub(crate) fn initial_picker(args: &Args) -> PickerState {
         open: args.picker.is_some(),
         tab: args.picker.clone().unwrap_or_else(|| "emoji".to_owned()),
         emoji_search: String::new(),
+        sticker_search: String::new(),
+        emoji_skin_tone: 0,
+        emoji_category_jump: None,
         emoji_recents: crate::rich_ui::emoji::load_recents(),
         sticker_packs: Vec::new(),
         sticker_new_pack: String::new(),
@@ -296,6 +308,8 @@ pub(crate) fn initial_conversation(
         stream_last_offset: 0.0,
         stream_last_viewport: 0.0,
         stream_was_bottom: true,
+        stream_scroll_memory: std::collections::HashMap::new(),
+        stream_restore_offset: None,
         highlight_message: None,
         highlight_started: None,
         chat_search: ChatSearch::default(),
@@ -331,6 +345,8 @@ pub(crate) fn initial_updates(args: &Args) -> UpdatesState {
             .unwrap_or("contacts")
             .to_owned(),
         status_privacy_list: Vec::new(),
+        status_share_fb: false,
+        status_share_ig: false,
         privacy_open: args.status_privacy_page.is_some() || args.status_privacy_picker.is_some(),
         privacy_picker: args.status_privacy_picker.map(str::to_owned),
         privacy_picker_draft: Vec::new(),
@@ -354,6 +370,7 @@ pub(crate) fn initial_updates(args: &Args) -> UpdatesState {
 
 pub(crate) fn initial_groups() -> GroupsState {
     GroupsState {
+        profile_group_page: None,
         live_members: std::collections::HashMap::new(),
         own_admin: std::collections::HashMap::new(),
         members_requested: std::collections::HashSet::new(),
@@ -385,12 +402,13 @@ pub(crate) fn initial_groups() -> GroupsState {
         create_name: String::new(),
         create_participants: Vec::new(),
         create_search: String::new(),
+        create_picture: None,
+        pending_create_picture: None,
     }
 }
 
 pub(crate) fn initial_panels(args: &Args) -> PanelState {
     PanelState {
-        starred_search: String::new(),
         updates: initial_updates(args),
         qa_community_scroll: args.community_scroll,
         qa_new_chat_scroll: args.new_chat_scroll,
@@ -412,6 +430,7 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         profile_dock_overlay: false,
         profile_verify: args.verify,
         profile_starred: args.dock_starred,
+        profile_notifications: args.notifications,
         profile_chat_lock: args.chat_lock,
         my_profile: crate::profile::MyProfileState::default(),
         my_profile_open: args.own_business_editor,
@@ -419,7 +438,6 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         community_desc_expanded: None,
         open_community: None,
         community_home_from_overview: false,
-        global_search: GlobalSearch::default(),
         gallery_section: None,
         community_origin: None,
         channel_find_page_open: false,
@@ -446,10 +464,6 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         channel_edit_seed_name: String::new(),
         channel_edit_seed_desc: String::new(),
         channel_admin_target: String::new(),
-        channel_poll_for: None,
-        channel_poll_question: String::new(),
-        channel_poll_options: vec![String::new(), String::new()],
-        channel_poll_multiple: false,
         community_create_open: args.create_community,
         community_create_name: String::new(),
         community_create_description: String::new(),
@@ -554,17 +568,11 @@ pub(crate) fn initial_session(args: &Args) -> SessionState {
         typing_names: std::collections::HashMap::new(),
         blocked_chats: std::collections::HashSet::new(),
         lock_code: None,
-        app_lock_enabled: false,
-        app_locked_now: false,
-        lock_logout_armed: false,
         folder_unlocked: args.locked_open,
         code_prompt: crate::state::qa_code_prompt(args),
         code_entry: crate::state::qa_code_entry(args),
         code_entry_repeat: crate::state::qa_code_repeat(args),
         code_error: None,
-        lock_current_entry: String::new(),
-        lock_new_entry: String::new(),
-        lock_form_error: None,
         synced_sticker_favorites: std::collections::HashSet::new(),
         synced_recent_sticker_removals: std::collections::HashMap::new(),
         session_communities: Vec::new(),

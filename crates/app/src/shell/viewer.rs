@@ -1,6 +1,6 @@
 use super::viewer_helpers::{
-    video_clock, video_size, viewer_backdrop, viewer_icon_button, VIEWER_TEXT,
-    VIEWER_TEXT_SECONDARY,
+    video_clock, video_size, video_transport, viewer_backdrop, viewer_icon_button, TransportAction,
+    VIEWER_TEXT, VIEWER_TEXT_SECONDARY,
 };
 use crate::state::App;
 use crate::theme::rgb;
@@ -34,9 +34,8 @@ impl App {
             return;
         };
         let t = self.tokens();
-        // The reveal run restarts on every open: a short loading
-        // phase, then the photo crossfades in. Closing stays manual
-        // (Close button or Escape); nothing here auto-closes.
+        // Closing stays manual (Close button or Escape);
+        // nothing here auto-closes.
         let open_now = !exiting;
         let was_open: bool =
             root.ctx().data(|d| d.get_temp(egui::Id::unique("viewer_was_open"))).unwrap_or(false);
@@ -48,63 +47,43 @@ impl App {
         let last_id: Option<u64> =
             root.ctx().data(|d| d.get_temp(egui::Id::unique("viewer_last_id")));
         let id_changed = open_now && was_open && last_id != Some(id);
-        if open_now && (!was_open || id_changed) {
-            self.shell.anim.viewer_reveal =
-                Some(self.fresh_anim(crate::motion::dur::VIEWER, root.ctx()));
-        }
         root.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("viewer_was_open"), open_now));
         root.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("viewer_last_id"), id));
-        let now = root.ctx().input(|i| i.time);
-        let reveal_p =
-            crate::motion::Anim::drive(&mut self.shell.anim.viewer_reveal, root.ctx(), now);
-        let (caption, view_once, is_photo, video_secs, sender_name, day_label, time_label, starred) = self
-            .conversation
-            .conversation
-            .iter()
-            .find(|m| m.id == id)
-            .map(|m| {
-                let (caption, view_once, is_photo, video_secs) = match &m.kind {
-                    core::model::MessageKind::Image { caption, view_once } => {
-                        (caption.clone(), *view_once, true, 0)
-                    }
-                    core::model::MessageKind::Video { caption, view_once, secs } => {
-                        (caption.clone(), *view_once, false, *secs)
-                    }
-                    _ => (String::new(), false, false, 0),
-                };
-                // The metadata row's sender: the message's own
-                // sender, or the account itself for outgoing media
-                // (Message::sender is None for "me" by contract).
-                let sender_name = m.sender.clone().unwrap_or_else(|| crate::i18n::t("viewer.you"));
-                (
-                    caption,
-                    view_once,
-                    is_photo,
-                    video_secs,
-                    sender_name,
-                    m.day.clone(),
-                    m.time.clone(),
-                    m.starred,
-                )
-            })
-            .unwrap_or_default();
+        let (caption, view_once, is_photo, video_secs, sender_name, day_label, time_label, starred) =
+            self.conversation
+                .conversation
+                .iter()
+                .find(|m| m.id == id)
+                .map(|m| {
+                    let (caption, view_once, is_photo, video_secs) = match &m.kind {
+                        core::model::MessageKind::Image { caption, view_once } => {
+                            (caption.clone(), *view_once, true, 0)
+                        }
+                        core::model::MessageKind::Video { caption, view_once, secs } => {
+                            (caption.clone(), *view_once, false, *secs)
+                        }
+                        _ => (String::new(), false, false, 0),
+                    };
+                    // The metadata row's sender: the message's own
+                    // sender, or the account itself for outgoing media
+                    // (Message::sender is None for "me" by contract).
+                    let sender_name =
+                        m.sender.clone().unwrap_or_else(|| crate::i18n::t("viewer.you"));
+                    (
+                        caption,
+                        view_once,
+                        is_photo,
+                        video_secs,
+                        sender_name,
+                        m.day.clone(),
+                        m.time.clone(),
+                        m.starred,
+                    )
+                })
+                .unwrap_or_default();
         // The conversation's media items in stream order: the
-        // viewer's navigation set. No view-once item but the
-        // current one is part of it: an opened one has collapsed
-        // to its receipt, and an unopened one's thumbnail must
-        // not be shown here (the bubble withholds it too).
-        let media_ids: Vec<u64> = self
-            .conversation
-            .conversation
-            .iter()
-            .filter(|m| {
-                matches!(
-                    m.kind,
-                    core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
-                ) && !(m.is_view_once() && m.id != id)
-            })
-            .map(|m| m.id)
-            .collect();
+        // viewer's navigation set (see `viewer_media_ids`).
+        let media_ids = viewer_media_ids(&self.conversation.conversation, id, view_once);
         let media_index = media_ids.iter().position(|&mid| mid == id);
         let prev_id = media_index.and_then(|i| i.checked_sub(1)).map(|i| media_ids[i]);
         let next_id = media_index.and_then(|i| media_ids.get(i + 1)).copied();
@@ -143,20 +122,15 @@ impl App {
         let tile = self.photo_tile(id);
         let paintable =
             matches!(tile, crate::media::PhotoTile::Real | crate::media::PhotoTile::Demo);
-        // 0.0-0.55: loading only. 0.55-1.0: the photo crossfades in
-        // with a slight scale-up. The reveal completes only when
-        // there is something true to reveal: while a live photo is
-        // still being fetched the loading phase holds, and a
-        // failed fetch never reveals a substitute image.
-        let photo_a =
-            if paintable || exiting { ((reveal_p - 0.55) / 0.45).clamp(0.0, 1.0) } else { 0.0 };
-        let spinner_a = if exiting || tile == crate::media::PhotoTile::Failed {
-            0.0
-        } else if paintable {
-            (1.0 - photo_a * 1.6).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
+        // The photo paints as soon as its real pixels are
+        // paintable; until then the loading spinner speaks for
+        // it, and a failed fetch never reveals a substitute
+        // image. The staged 260 ms crossfade with a 0.96 scale
+        // had no WA source and is removed (RIF-200); the
+        // viewer's own popup fade (popup_phase) still runs.
+        let photo_a = if paintable { 1.0 } else { 0.0 };
+        let spinner_a =
+            if exiting || paintable || tile == crate::media::PhotoTile::Failed { 0.0 } else { 1.0 };
         if tile == crate::media::PhotoTile::Demo && self.media.photo_texture.is_none() {
             self.media.photo_texture = Some(crate::media::demo_photo(root.ctx()));
         }
@@ -174,8 +148,7 @@ impl App {
         // The overflow menu's open state rides the frame's temp
         // data, like the viewer's other cross-frame state.
         let overflow_id = egui::Id::unique("viewer_overflow_open");
-        let mut overflow_open: bool =
-            root.ctx().data(|d| d.get_temp(overflow_id)).unwrap_or(false);
+        let mut overflow_open: bool = root.ctx().data(|d| d.get_temp(overflow_id)).unwrap_or(false);
         if open_now {
             if root.ctx().input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
                 nav_to = prev_id.or(nav_to);
@@ -195,13 +168,13 @@ impl App {
                 ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, viewer_backdrop());
                 // Videos paint through their own body (the real
                 // thumbnail, real decoded frames, honest states);
-                // photos keep the reveal sequence below.
+                // photos paint below once paintable.
                 let mut video_a = 0.0;
                 if !is_photo {
                     video_a = self.draw_video_body(ui, rect, id, view_once, video_secs, exiting);
                 }
                 // The loading phase: a small spinner where the
-                // photo will sit, fading out as the photo reveals.
+                // photo will sit, until its pixels are paintable.
                 if is_photo && spinner_a > 0.001 {
                     ui.set_opacity(spinner_a * view_p);
                     let spinner_rect = egui::Rect::from_center_size(
@@ -239,8 +212,6 @@ impl App {
                             self.media.view_once_shown = Some(id);
                         }
                         let max_w = (rect.width() - 48.0).max(80.0);
-                        let scale = crate::motion::MODAL_SCALE
-                            + (1.0 - crate::motion::MODAL_SCALE) * photo_a;
                         // Fit the texture's real aspect inside
                         // the stage, letterboxed: a portrait or
                         // square photo must never be stretched
@@ -256,7 +227,6 @@ impl App {
                         if size.y > max_h {
                             size = egui::Vec2::new(max_h * aspect, max_h);
                         }
-                        size *= scale;
                         let img_rect = egui::Rect::from_center_size(
                             egui::Pos2::new(rect.center().x, rect.center().y + 16.0),
                             size,
@@ -321,10 +291,8 @@ impl App {
                 // and closing is the bar's close icon (or Escape),
                 // never a Close pill.
                 if !exiting {
-                    let bar = egui::Rect::from_min_size(
-                        rect.min,
-                        egui::Vec2::new(rect.width(), 64.0),
-                    );
+                    let bar =
+                        egui::Rect::from_min_size(rect.min, egui::Vec2::new(rect.width(), 64.0));
                     let when = if day_label.is_empty() {
                         time_label.clone()
                     } else {
@@ -440,7 +408,10 @@ impl App {
                         let rows: [(&str, u8); 2] = [(&info_label, 0), (&delete_label, 1)];
                         for (label, which) in rows {
                             let row = egui::Rect::from_min_size(
-                                egui::Pos2::new(menu_rect.left(), menu_rect.top() + f32::from(which) * 42.0),
+                                egui::Pos2::new(
+                                    menu_rect.left(),
+                                    menu_rect.top() + f32::from(which) * 42.0,
+                                ),
                                 egui::Vec2::new(menu_w, 42.0),
                             );
                             let resp = ui.interact(
@@ -645,6 +616,7 @@ impl App {
         let mut player_failed: Option<String> = None;
         let mut audio_note: Option<String> = None;
         let mut has_player = false;
+        let mut muted = None;
         if let Some(player) = self.media.video_player.as_mut().filter(|p| p.key == id) {
             has_player = true;
             player.pump();
@@ -673,6 +645,7 @@ impl App {
                 }
             }
             playing = player.is_playing();
+            muted = player.has_audio().then(|| player.is_muted());
             position = player.position();
             duration = player.info.duration_secs;
             player_failed = player.failed.clone();
@@ -807,75 +780,64 @@ impl App {
                 note_color,
             );
         } else if has_player {
-            // Transport: a play/pause disc over the frame, and a
-            // seek bar with real positions under it.
-            let disc = egui::Rect::from_center_size(frame_rect.center(), egui::Vec2::splat(56.0));
-            let resp = ui
-                .interact(disc, egui::Id::unique("video_toggle"), egui::Sense::click());
-            painter.circle_filled(frame_rect.center(), 28.0, rgb(t.accent));
-            crate::icons::draw(
-                &painter,
-                if playing { crate::icons::Icon::Pause } else { crate::icons::Icon::Play },
-                frame_rect.center(),
-                crate::icons::SIZE_TAB,
-                egui::Color32::WHITE,
+            let bar_h = 40.0;
+            let control = egui::Rect::from_min_size(
+                egui::Pos2::new(frame_rect.left(), frame_rect.bottom() - bar_h),
+                egui::Vec2::new(frame_rect.width(), bar_h),
+            );
+            let fullscreen = ui.ctx().input(|i| i.viewport().fullscreen.unwrap_or(false));
+            if exiting && fullscreen {
+                // Leaving the viewer leaves fullscreen too:
+                // the window must not stay full-screen over
+                // the conversation the viewer closed onto.
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            }
+            let action = video_transport(
+                ui,
+                control,
                 rgb(t.accent),
+                playing,
+                position,
+                duration,
+                muted,
+                fullscreen,
             );
-            if resp.clicked() && !exiting {
-                if let Some(player) = self.media.video_player.as_mut().filter(|p| p.key == id) {
-                    player.toggle();
-                }
-            }
-            // Seek bar: the filled part is the presented
-            // position over the real duration; clicking or
-            // dragging seeks there.
-            let bar = egui::Rect::from_min_size(
-                egui::Pos2::new(frame_rect.left(), frame_rect.bottom() + 14.0),
-                egui::Vec2::new(frame_rect.width(), 4.0),
-            );
-            painter.rect_filled(
-                bar,
-                egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
-                tokens::viewer::SEEK_TRACK,
-            );
-            if duration > 0.0 {
-                let frac = (position / duration).clamp(0.0, 1.0) as f32;
-                let filled =
-                    egui::Rect::from_min_size(bar.min, egui::Vec2::new(bar.width() * frac, 4.0));
-                painter.rect_filled(
-                    filled,
-                    egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
-                    rgb(t.accent),
-                );
-            }
-            let bar_resp = ui
-                .interact(
-                    bar.expand2(egui::Vec2::new(0.0, 6.0)),
-                    egui::Id::unique("video_seek"),
-                    egui::Sense::click_and_drag(),
-                );
-            if !exiting && (bar_resp.clicked() || bar_resp.dragged()) {
-                if let Some(pos) = bar_resp.interact_pointer_pos() {
-                    let frac = ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0);
-                    if let Some(player) = self.media.video_player.as_mut().filter(|p| p.key == id) {
-                        player.seek(f64::from(frac) * duration);
+            if !exiting {
+                match action {
+                    Some(TransportAction::TogglePlay) => {
+                        if let Some(player) =
+                            self.media.video_player.as_mut().filter(|p| p.key == id)
+                        {
+                            player.toggle();
+                        }
                     }
+                    Some(TransportAction::Seek(target)) => {
+                        if let Some(player) =
+                            self.media.video_player.as_mut().filter(|p| p.key == id)
+                        {
+                            player.seek(target);
+                        }
+                    }
+                    Some(TransportAction::ToggleMute) => {
+                        if let Some(player) =
+                            self.media.video_player.as_mut().filter(|p| p.key == id)
+                        {
+                            player.toggle_mute();
+                        }
+                    }
+                    Some(TransportAction::ToggleFullscreen) => {
+                        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
+                    }
+                    None => {}
                 }
             }
-            painter.text(
-                egui::Pos2::new(bar.left(), bar.bottom() + 8.0),
-                egui::Align2::LEFT_TOP,
-                format!("{} / {}", video_clock(position), video_clock(duration)),
-                egui::FontId::proportional(tokens::TEXT_LABEL),
-                note_color,
-            );
             if let Some(note) = &audio_note {
-                // The sound situation, stated plainly under the
-                // transport: a sound track that exists but is
-                // not playing is never left as unexplained
-                // silence.
+                // The sound situation, stated plainly under
+                // the frame: a sound track that exists but
+                // is not playing is never left as
+                // unexplained silence.
                 painter.text(
-                    egui::Pos2::new(bar.left(), bar.bottom() + 26.0),
+                    egui::Pos2::new(frame_rect.left(), frame_rect.bottom() + 8.0),
                     egui::Align2::LEFT_TOP,
                     note,
                     egui::FontId::proportional(tokens::TEXT_LABEL),
@@ -902,8 +864,11 @@ impl App {
                         note_color,
                     );
                     // Clicking the tile retries the fetch.
-                    let resp = ui
-                        .interact(frame_rect, egui::Id::unique("video_retry"), egui::Sense::click());
+                    let resp = ui.interact(
+                        frame_rect,
+                        egui::Id::unique("video_retry"),
+                        egui::Sense::click(),
+                    );
                     if resp.clicked() && !exiting {
                         retry_clicked = true;
                     }
@@ -949,5 +914,53 @@ impl App {
             );
         }
         (content_a, retry_clicked)
+    }
+}
+
+/// The viewer's navigation set for the item `id`. A view-once
+/// item stands alone: native gives its viewer no lateral
+/// prev/next, so from a view-once photo there is no stepping
+/// to a regular one (RIF-217). From a regular item the set is
+/// the conversation's regular media in stream order; no
+/// view-once item joins it, because an opened one has
+/// collapsed to its receipt and an unopened one's thumbnail
+/// must not be shown here (the bubble withholds it too).
+fn viewer_media_ids(messages: &[core::model::Message], id: u64, view_once: bool) -> Vec<u64> {
+    if view_once {
+        return vec![id];
+    }
+    messages
+        .iter()
+        .filter(|m| {
+            matches!(
+                m.kind,
+                core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
+            ) && !m.is_view_once()
+        })
+        .map(|m| m.id)
+        .collect()
+}
+
+#[cfg(test)]
+mod viewer_media_ids_tests {
+    use super::viewer_media_ids;
+    use core::model::{Message, MessageKind};
+
+    fn media(id: u64, view_once: bool) -> Message {
+        let mut m = Message::theirs(id, "Sarah", "", "10:00");
+        m.kind = MessageKind::Image { caption: String::new(), view_once };
+        m
+    }
+
+    #[test]
+    fn view_once_viewer_has_no_lateral_navigation() {
+        let messages = vec![media(1, false), media(2, true), media(3, false)];
+        assert_eq!(viewer_media_ids(&messages, 2, true), vec![2]);
+    }
+
+    #[test]
+    fn regular_viewer_steps_over_view_once_items() {
+        let messages = vec![media(1, false), media(2, true), media(3, false)];
+        assert_eq!(viewer_media_ids(&messages, 1, false), vec![1, 3]);
     }
 }

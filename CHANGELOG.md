@@ -8,16 +8,144 @@ versioning.
 
 ### Added
 
-- Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs
+- Emoji category rail and skin-tone selector in the picker
+- Sticker search in the picker, filtering local packs by pack and sticker name
+- The video viewer's transport bar gains mute (when the video has sound) and fullscreen, like native
+- Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left
 
 ### Removed
 
-- Internal process documents (worker-box workflow, merge queue, CI parity audit) from the public repo; contributor docs now describe the staging pull-request flow, and stale claims in the remaining docs are corrected
-
-- The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal; a crash report stays on disk for diagnosis and nothing about it is shown on the next start, matching native
+- Internal process documents (worker-box workflow, merge queue, CI parity audit) from the public repo, and stale claims in the remaining docs are corrected
 
 ### Fixed
 
+- Panel empty states for search, Starred and Archived use
+  the composed native anatomy
+
+### Changed
+
+- Global message search runs on a trigram full-text index over the archive instead of scanning every message, so its cost tracks the number of matches rather than the size of the archive
+- The window uses the native platform frame and titlebar, replacing the custom frameless titlebar and hand-drawn window controls
+- In-chat search is now the native top strip with a match count and up/down steppers, replacing the dock panel with its results list and calendar
+- One poll builder for chat and channel polls instead of
+  two duplicate forms
+- One shared dialpad body for the new-chat and call-a-number
+  surfaces instead of two copies
+- New community creation is a full in-panel page like native,
+  not a centered dialog
+
+### Removed
+
+- The Starred panel's own search pill; the native Starred
+  list is a plain chronological list with no search
+- The orphaned app-state resync engine: its Settings surface was
+  removed earlier, so the command, the result events, the replay
+  tagging and the backend run go with it
+- Consumer-less facade re-exports in the live and state modules
+- The debug inspector, demo portrait fixtures and profiling
+  harness from release builds; they compile into debug and test
+  builds only
+- Demo-mode disclaimers from the community and status
+  creation flows
+- The Locked and Labels entry rows above the chat list, matching
+  native; only the Archived entry remains, and the favourites
+  wording and search hint follow the native strings
+
+- The scroll-activity scrollbar boost; scroll bars keep their
+  resting width while scrolling, like native
+
+- Voice recording ends from the composer send button, with no
+  separate stop disc in the recording bar
+
+### Removed
+
+- The invented Messages section under chat-list search results;
+  search matches chat titles only, like native
+
+- The view-once viewer stands alone, with no navigation into
+  the surrounding media
+
+### Added
+
+- Search and contact photos in the contact picker, with the
+  number under each name
+
+- The video transport is one control bar inside the frame
+  (play/pause, seek, time) instead of a centre disc with
+  the seek bar and clock under the frame
+
+### Fixed
+
+- The emoji and sticker picker tabs sit on top of the pane
+  as native icon tabs instead of text chips along the bottom
+
+### Fixed
+
+- Gallery documents download on click, and every gallery
+  item carries a Download / Show in chat context menu
+
+### Fixed
+
+- The event form steps date and time with picker buttons
+  and uses native switches instead of stock checkboxes
+
+### Fixed
+
+- The Channels empty state carries the native Create and
+  Explore action circles, and the Calls empty state drops
+  its invented disc
+
+## [0.7.0] - 2026-12-08
+
+### Added
+
+- Select messages in the conversation header menu: multi-select mode with bubble checkboxes and bulk copy, star and delete for me
+- Privacy exception lists (last seen, profile photo, About, groups) are edited on a dedicated contact picker page instead of an inline checklist under the audience radios
+- Group management drills inside the info dock: a group settings page with Everyone / Only admins permission choices, a dedicated invite link page with QR code, and reported messages and member requests on their own pages
+- Status privacy gains the Facebook and Instagram cross-post switches, writing the account record's share flags
+- The Settings home shows the native sync-paused warning row while a catch-up sync stands interrupted
+- Dev-agent tooling: `--surface` opens any screen or dialog by name, `--state-dump` writes a JSON state summary (counts and mode only), `--diagnostic-bundle` exports the one-click debug bundle with that summary inside, and `--dev-protocol` drives the running app over a local file channel (state, navigate, select chat, surfaces, bundle, screenshot); contract in FOR_YOUR_AGENT.md
+- Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs
+- Bug center in the sidebar: error notices and the pending crash
+  report are collected in one list, with copy and GitHub report
+  actions, instead of vanishing with their banner. The center is
+  the sole crash surface; dismissing or reporting the crash
+  entry records the dismissal so it does not return
+
+### Changed
+
+- The rail carries a BETA label and a swap icon, drops the Channels dot, and always shows Meta AI
+
+### Removed
+
+- The invented two-tier Settings search index under the panel rows; Settings search now filters the panel rows only, matching native
+- The local-code app lock (lock screen, Privacy form, Lock now actions, and its shortcut); the lock code still gates the locked-chats folder. Lock the desktop session to gate the window, and check the desktop notification policy for lock-screen visibility: turning previews off hides message text, not ordinary chat or sender names, while locked chats stay generic. Downgrading after this build saves settings requires re-enabling the old app lock in the older build
+- The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal, matching native; no banner or modal announces a previous crash on the next start, the bug center lists the report instead
+
+### Fixed
+
+- A channel's header menu names its first row Channel info instead of Contact info, and carries no chat-generic rows
+- The chat-list kebab menu width is the named shared panel-menu token instead of an unexplained fixed value, and its row list record no longer names the removed App lock row
+- The Starred panel drops its one-item kebab (it only repeated the back chevron), rows take the chat list title size, and media rows read as plain text instead of a custom chip pill
+- A location card always shows its map banner: the payload snapshot when the sender carried one, a centered pin otherwise, with no tile server contacted
+- Settings > Chats drops the Default chat theme row, which only reopened the app theme chooser; it returns with a real per-chat theme picker
+- The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
+- A panic in one subsystem no longer takes the app down:
+  media decode failures degrade to the failed-fetch state,
+  a panicking frame shows a notice and redraws, and three
+  panicking frames in a row stop on a fallback surface
+  with a manual retry instead of looping
+- Crash reports now name the panicking thread and the
+  subsystem it belongs to, the panic hook installs once and
+  cannot itself abort the process while capturing, and
+  older crash reports still load
+- Recoverable live-path failures no longer panic: poisoned
+  locale, tray, and credential locks recover, an unclaimed
+  or misrouted backend command shows an error for that one
+  action instead of dropping the session, a lock code that
+  cannot get OS randomness fails inline with no code stored,
+  and a backend worker that cannot spawn reports in the
+  connection status
 - The Channels panel gains its search pill, drops the discovery
   block under the followed rows (the search still offers the
   invite lookup for a link or code the directory does not

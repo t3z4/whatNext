@@ -6,7 +6,7 @@
 //! bodies exist only in the local ring and leave the machine
 //! solely inside an explicitly opted-in bundle.
 
-use crate::state::{App, Notice, Screen};
+use crate::state::{App, Notice, Screen, QA_SURFACES};
 use crate::theme::{SP_1_5, SP_2, SP_2_5};
 use backend::BackendEvent;
 use core::debug;
@@ -51,6 +51,7 @@ impl App {
         if !self.shell.debug.mode {
             return;
         }
+        self.shell.debug.event_stamps.push_back(std::time::Instant::now());
         let (stage, summary, body): (&str, String, Option<String>) = match event {
             BackendEvent::QrCode { .. } => {
                 ("backend", "QrCode received (payload redacted)".to_owned(), None)
@@ -292,6 +293,7 @@ impl App {
         let t = self.shell.tokens;
         let mut open_inspector = false;
         let mut open_export = false;
+        let mut toggle_overlay = false;
         egui::Panel::top("debug_banner")
             .exact_size(30.0)
             .show(root, |ui| {
@@ -325,9 +327,15 @@ impl App {
                         if crate::widgets::button(ui, t, "Inspector", crate::widgets::Btn::Secondary).clicked() {
                             open_inspector = true;
                         }
+                        if crate::widgets::button(ui, t, "Overlay (F9)", crate::widgets::Btn::Secondary).clicked() {
+                            toggle_overlay = true;
+                        }
                     });
                 });
             });
+        if toggle_overlay {
+            self.shell.debug.overlay = !self.shell.debug.overlay;
+        }
         if open_inspector {
             self.shell.screen = Screen::Debug;
         }
@@ -337,6 +345,101 @@ impl App {
         if self.shell.debug.export_open {
             self.draw_debug_export(root);
         }
+    }
+
+    /// Records one frame duration for the overlay and answers the
+    /// F9 toggle. Only called in debug mode, so a normal session
+    /// pays nothing for the overlay.
+    pub(crate) fn record_debug_frame(&mut self, ctx: &egui::Context, cpu_usage: Option<f32>) {
+        if ctx.input(|i| i.key_pressed(egui::Key::F9)) {
+            self.shell.debug.overlay = !self.shell.debug.overlay;
+        }
+        let now = std::time::Instant::now();
+        // CPU time of the previous frame (eframe), not the wall
+        // interval between frames: an idle app repainting at the
+        // overlay cadence would otherwise read as a 100 ms frame.
+        if let Some(cpu) = cpu_usage {
+            let ms = cpu * 1000.0;
+            if ms < 1000.0 {
+                self.shell.debug.frame_ms.push_back(ms);
+                while self.shell.debug.frame_ms.len() > 180 {
+                    self.shell.debug.frame_ms.pop_front();
+                }
+            }
+        }
+        let cutoff = now - std::time::Duration::from_secs(5);
+        while self.shell.debug.event_stamps.front().is_some_and(|t| *t < cutoff) {
+            self.shell.debug.event_stamps.pop_front();
+        }
+        if self.shell.debug.overlay {
+            // The overlay is a live readout; keep frames coming
+            // while it is up, at a bounded cadence.
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
+    /// The live performance overlay: frame-time graph with the
+    /// 16.7 ms budget line, FPS and p95 from the same ring,
+    /// resident memory, archive size, backend event rate and the
+    /// pending event queue depth. Every number is measured;
+    /// a value the platform cannot give reads "n/a", never a
+    /// placeholder.
+    pub(crate) fn draw_debug_overlay(&mut self, root: &mut egui::Ui) {
+        let frames: Vec<f32> = self.shell.debug.frame_ms.iter().copied().collect();
+        let (fps, p95) = frame_stats(&frames);
+        let rss = resident_bytes();
+        let store = self.session.archive_reopen.as_ref().map(|(path, _)| file_family_bytes(path));
+        let event_rate = self.shell.debug.event_stamps.len() as f32 / 5.0;
+        let queued = self.session.event_queue.len();
+        egui::Window::new("Performance")
+            .id(egui::Id::unique("debug_overlay"))
+            .collapsible(false)
+            .resizable(false)
+            .title_bar(false)
+            .anchor(egui::Align2::RIGHT_TOP, egui::Vec2::new(-12.0, 42.0))
+            .show(root.ctx(), |ui| {
+                ui.set_width(240.0);
+                ui.label(RichText::new("Performance (F9)").size(12.0).strong());
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::Vec2::new(240.0, 56.0), egui::Sense::hover());
+                let painter = ui.painter_at(rect);
+                let budget_y = rect.bottom() - (16.7 / 50.0) * rect.height();
+                painter.line_segment(
+                    [egui::pos2(rect.left(), budget_y), egui::pos2(rect.right(), budget_y)],
+                    egui::Stroke::new(1.0, egui::Color32::from_rgb(0xE0, 0x6C, 0x50)),
+                );
+                if frames.len() > 1 {
+                    let step = rect.width() / (frames.len() - 1) as f32;
+                    let points: Vec<egui::Pos2> = frames
+                        .iter()
+                        .enumerate()
+                        .map(|(i, ms)| {
+                            let y = rect.bottom() - (ms.min(50.0) / 50.0) * rect.height();
+                            egui::pos2(rect.left() + step * i as f32, y)
+                        })
+                        .collect();
+                    painter.add(egui::Shape::line(
+                        points,
+                        egui::Stroke::new(1.5, egui::Color32::from_rgb(0x2E, 0xA6, 0x6E)),
+                    ));
+                }
+                ui.label(
+                    RichText::new(format!("frame p95 {p95:.1} ms · {fps:.0} fps · budget 16.7 ms"))
+                        .size(11.0),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "memory {} · archive {}",
+                        rss.map_or_else(|| "n/a".to_owned(), format_bytes),
+                        store.map_or_else(|| "n/a".to_owned(), format_bytes),
+                    ))
+                    .size(11.0),
+                );
+                ui.label(
+                    RichText::new(format!("backend events {event_rate:.1}/s · queued {queued}"))
+                        .size(11.0),
+                );
+            });
     }
 
     /// The inspector screen: connection, event stream, message
@@ -381,9 +484,57 @@ impl App {
                     self.trace_section(ui, "Gate & tool calls", &["gate"]);
                     self.trace_section(ui, "Scheduler", &["scheduler"]);
                     self.trace_section(ui, "Memory retrieval", &["memory"]);
+                    self.draw_log_viewer(ui);
                 },
             );
         });
+    }
+
+    /// Live log viewer: structured records captured from tracing
+    /// (see the capture layer in main), filterable by minimum
+    /// severity and a substring over module target + message.
+    /// Newest first, capped, monospace; empty state says so.
+    fn draw_log_viewer(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(SP_2_5);
+        ui.label(RichText::new("Live logs").size(12.0).strong());
+        ui.horizontal(|ui| {
+            for (label, rank) in [
+                ("All", None),
+                ("Error", Some(0u8)),
+                ("Warn+", Some(1)),
+                ("Info+", Some(2)),
+                ("Debug+", Some(3)),
+            ] {
+                let selected = self.shell.debug.log_max_rank == rank;
+                if ui.selectable_label(selected, label).clicked() {
+                    self.shell.debug.log_max_rank = rank;
+                }
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut self.shell.debug.log_filter)
+                    .hint_text("filter module or text")
+                    .desired_width(180.0),
+            );
+        });
+        let entries = core::debug::log_ring()
+            .lock()
+            .map(|ring| {
+                ring.filtered(self.shell.debug.log_max_rank, &self.shell.debug.log_filter, 100)
+            })
+            .unwrap_or_default();
+        if entries.is_empty() {
+            ui.label(RichText::new("(no log entries match)").size(10.0));
+        }
+        for entry in entries.iter().rev() {
+            ui.label(
+                RichText::new(format!(
+                    "#{} {:<5} {} {}",
+                    entry.seq, entry.level, entry.target, entry.message
+                ))
+                .size(10.0)
+                .monospace(),
+            );
+        }
     }
 
     fn trace_section(&self, ui: &mut egui::Ui, title: &str, stages: &[&str]) {
@@ -431,7 +582,8 @@ impl App {
                 ui.set_width(430.0);
                 ui.label(
                     "The bundle contains: the redacted debug logs, the event \
-                     timeline (JSON), app/build info, and the latest crash \
+                     timeline (JSON), a state summary (counts and mode only, \
+                     no names or bodies), app/build info, and the latest crash \
                      report if one exists. It is written to the app data \
                      dir under debug/, nothing is uploaded anywhere; attach \
                      it to a GitHub issue yourself if you want to share it.",
@@ -474,6 +626,171 @@ impl App {
         }
     }
 
+    /// The machine-readable state dump (RIF-272): mode,
+    /// screen, link status and counts only. Never names,
+    /// titles, JIDs, phone numbers or message bodies, so the
+    /// dump is safe to attach to a bug report or feed an
+    /// agent. Schema versioned; see FOR_YOUR_AGENT.md.
+    pub(crate) fn state_dump_json(&self) -> String {
+        let link = match &self.session.live {
+            Some(session) => format!("{:?}", session.status),
+            None if self.session.live_mode => "starting".to_owned(),
+            None => "demo".to_owned(),
+        };
+        let fake = self.session.live.as_ref().is_some_and(|s| s.fake);
+        let unread: u64 = self.chatlist.chats.iter().map(|c| u64::from(c.unread)).sum();
+        let dump = serde_json::json!({
+            "schema": 1,
+            "app": "whatNext",
+            "version": env!("CARGO_PKG_VERSION"),
+            "git": env!("WHATNEXT_GIT_HASH"),
+            "target": env!("WHATNEXT_TARGET"),
+            "screen": self.shell.screen.name(),
+            "theme": format!("{:?}", self.shell.theme_choice),
+            "single_pane": self.shell.single_pane,
+            "portrait": self.shell.portrait,
+            "conversation_open": self.shell.conversation_open,
+            "live_mode": self.session.live_mode,
+            "fake_backend": fake,
+            "link_status": link,
+            "logged_out": self.session.logged_out,
+            "debug_mode": self.shell.debug.mode,
+            "dev_protocol": self.shell.debug.dev_protocol,
+            "chats": self.chatlist.chats.len(),
+            "unread_total": unread,
+            "selected_chat": self.chatlist.selected_chat,
+            "conversation_messages_loaded": self.conversation.conversation.len(),
+            "notice_present": self.shell.notice.is_some(),
+            "trace_entries": self.shell.debug.trace.entries().len(),
+            "surfaces": QA_SURFACES,
+        });
+        serde_json::to_string_pretty(&dump).unwrap_or_else(|_| "{}".to_owned())
+    }
+
+    /// First-frame consumers for the one-shot dev flags
+    /// (--state-dump, --diagnostic-bundle), called from the
+    /// shell logic pass so they also run while hidden.
+    pub(crate) fn consume_pending_dev_actions(&mut self) {
+        if let Some(path) = self.shell.debug.pending_state_dump.take() {
+            let dump = self.state_dump_json();
+            match write_private(&path, dump.as_bytes()) {
+                Ok(()) => self.trace_push("ui", "state dump written", None),
+                Err(e) => {
+                    self.shell.notice = Some(Notice::error(format!("State dump failed: {e}")));
+                }
+            }
+        }
+        if std::mem::take(&mut self.shell.debug.pending_bundle) {
+            // One-click means no dialog and no bodies, ever.
+            self.shell.debug.include_bodies = false;
+            self.export_debug_bundle();
+        }
+    }
+
+    /// The dev-agent protocol (RIF-273): a local file channel
+    /// under `<data dir>/dev-protocol/`, active only with
+    /// --dev-protocol. The agent writes `request.json`
+    /// (`{"id": "...", "action": "...", ...}`); the app
+    /// answers in `response.json` and consumes the request.
+    /// Actions: state, surfaces, navigate (screen),
+    /// select_chat (chat_id), export_bundle, screenshot.
+    /// See FOR_YOUR_AGENT.md for the full contract.
+    pub(crate) fn poll_dev_protocol(&mut self, ctx: &egui::Context) {
+        if !self.shell.debug.dev_protocol {
+            return;
+        }
+        // Keep polling while the window would otherwise idle.
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        let dir = dev_protocol_dir();
+        let request_path = dir.join("request.json");
+        let Ok(text) = std::fs::read_to_string(&request_path) else {
+            return;
+        };
+        let parsed: Result<serde_json::Value, _> = serde_json::from_str(&text);
+        let (id, response) = match parsed {
+            Ok(req) => {
+                let id = req["id"].as_str().unwrap_or("").to_owned();
+                if !id.is_empty() && self.shell.debug.last_dev_request.as_deref() == Some(&id) {
+                    return;
+                }
+                self.shell.debug.last_dev_request = Some(id.clone());
+                let action = req["action"].as_str().unwrap_or("");
+                let result = self.dev_action(ctx, action, &req);
+                let response = match result {
+                    Ok(value) => serde_json::json!({"id": id, "ok": true, "result": value}),
+                    Err(message) => {
+                        serde_json::json!({"id": id, "ok": false, "error": message})
+                    }
+                };
+                (id, response)
+            }
+            Err(e) => (
+                String::new(),
+                serde_json::json!({"id": "", "ok": false, "error": format!("bad request json: {e}")}),
+            ),
+        };
+        let _ = id;
+        let _ = std::fs::create_dir_all(&dir);
+        let tmp = dir.join("response.json.tmp");
+        if write_private(&tmp, response.to_string().as_bytes()).is_ok() {
+            let _ = std::fs::rename(&tmp, dir.join("response.json"));
+        }
+        let _ = std::fs::remove_file(&request_path);
+    }
+
+    fn dev_action(
+        &mut self,
+        ctx: &egui::Context,
+        action: &str,
+        req: &serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        match action {
+            "state" => serde_json::from_str(&self.state_dump_json())
+                .map_err(|e| format!("state dump did not round-trip: {e}")),
+            "surfaces" => Ok(serde_json::json!({"surfaces": QA_SURFACES})),
+            "navigate" => {
+                let name = req["screen"].as_str().ok_or("navigate needs a screen name")?;
+                let screen = Screen::parse(name)
+                    .ok_or_else(|| format!("unknown screen {name}; see surfaces"))?;
+                self.shell.screen = screen;
+                Ok(serde_json::json!({"screen": screen.name()}))
+            }
+            "select_chat" => {
+                let chat_id = req["chat_id"].as_u64().ok_or("select_chat needs a chat_id")?;
+                if !self.chatlist.chats.iter().any(|c| c.id == chat_id) {
+                    return Err(format!("no chat with id {chat_id} in the list"));
+                }
+                self.chatlist.selected_chat = chat_id;
+                self.shell.conversation_open = true;
+                Ok(serde_json::json!({"selected_chat": chat_id}))
+            }
+            "export_bundle" => {
+                self.shell.debug.include_bodies = false;
+                self.export_debug_bundle();
+                Ok(serde_json::json!({
+                    "bundle": backend::data_dir().join("debug").join("whatNext-debug-bundle.zip").display().to_string()
+                }))
+            }
+            "screenshot" => {
+                let path = dev_protocol_dir().join("screenshot.png");
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
+                    egui::ScreenshotCallback::new(move |image| {
+                        if let Some(png) = encode_png(&image) {
+                            let _ = write_private(&path, &png);
+                        }
+                    }),
+                ));
+                Ok(serde_json::json!({
+                    "screenshot": dev_protocol_dir().join("screenshot.png").display().to_string(),
+                    "note": "written on the next frame"
+                }))
+            }
+            other => Err(format!(
+                "unknown action {other}; actions: state, surfaces, navigate, select_chat, export_bundle, screenshot"
+            )),
+        }
+    }
+
     fn export_debug_bundle(&mut self) {
         let dir = backend::data_dir().join("debug");
         let _ = std::fs::create_dir_all(&dir);
@@ -510,17 +827,17 @@ impl App {
             logs,
             build_info,
             crash_report: crash,
+            state_summary_json: self.state_dump_json(),
         };
         let bytes = match debug::build_bundle(&inputs) {
             Ok(bytes) => bytes,
             Err(e) => {
-                self.shell.notice =
-                    Some(Notice::error(format!("Bundle export failed: {e}")));
+                self.shell.notice = Some(Notice::error(format!("Bundle export failed: {e}")));
                 return;
             }
         };
         let path = dir.join("whatNext-debug-bundle.zip");
-        match std::fs::write(&path, bytes) {
+        match crate::extras::write_file_atomic(&path, &bytes) {
             Ok(()) => {
                 // The bundle can hold redacted message bodies
                 // (only with the user's opt-in above) and sits at
@@ -543,6 +860,116 @@ impl App {
     }
 }
 
+/// The dev-protocol channel directory in the app data dir.
+fn dev_protocol_dir() -> std::path::PathBuf {
+    backend::data_dir().join("dev-protocol")
+}
+
+/// Writes a file owner-only on Unix (state dumps and protocol
+/// responses carry session shape; screenshots carry pixels).
+fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, bytes)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+/// Encodes an egui screenshot as PNG bytes.
+fn encode_png(image: &egui::ColorImage) -> Option<Vec<u8>> {
+    let [width, height] = image.size;
+    let mut rgba = Vec::with_capacity(width * height * 4);
+    for pixel in &image.pixels {
+        rgba.extend_from_slice(&pixel.to_array());
+    }
+    let mut png = Vec::new();
+    let encoder = image::codecs::png::PngEncoder::new(&mut png);
+    image::ImageEncoder::write_image(
+        encoder,
+        &rgba,
+        width as u32,
+        height as u32,
+        image::ExtendedColorType::Rgba8,
+    )
+    .ok()?;
+    Some(png)
+}
+
+/// FPS (from the mean) and p95 frame time in ms over the ring.
+/// Empty ring reads (0, 0): no frames measured yet.
+fn frame_stats(frames: &[f32]) -> (f32, f32) {
+    if frames.is_empty() {
+        return (0.0, 0.0);
+    }
+    let mean = frames.iter().sum::<f32>() / frames.len() as f32;
+    let fps = if mean > 0.0 { 1000.0 / mean } else { 0.0 };
+    let mut sorted = frames.to_vec();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let idx = ((sorted.len() as f32 * 0.95).ceil() as usize).saturating_sub(1);
+    (fps, sorted[idx.min(sorted.len() - 1)])
+}
+
+/// Human bytes for the overlay: B, KiB, MiB, GiB at one decimal.
+fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+/// Size of a database file plus its `-wal`/`-shm` sidecars.
+fn file_family_bytes(path: &std::path::Path) -> u64 {
+    let mut total = std::fs::metadata(path).map_or(0, |m| m.len());
+    for suffix in ["-wal", "-shm"] {
+        let side = path.with_file_name(format!(
+            "{}{suffix}",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        ));
+        total += std::fs::metadata(side).map_or(0, |m| m.len());
+    }
+    total
+}
+
+/// Resident set size of this process. Linux reads VmRSS from
+/// /proc; other platforms report `None` and the overlay shows
+/// "n/a" instead of inventing a number.
+fn resident_bytes() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        parse_vmrss(&status)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// Parses the VmRSS line (kB) out of /proc/self/status text.
+#[cfg(any(target_os = "linux", test))]
+fn parse_vmrss(status: &str) -> Option<u64> {
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmRSS:") {
+            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+            return Some(kb * 1024);
+        }
+    }
+    None
+}
+
 /// Trace summary for a sync progress report.
 fn sync_progress_summary(percent: &Option<u32>) -> String {
     match percent {
@@ -560,7 +987,7 @@ mod tests {
     fn debug_app() -> App {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         app.shell.debug.mode = true;
         app
     }
@@ -570,6 +997,21 @@ mod tests {
     /// carry contact names or group titles. Chats and senders
     /// are identified by JID only, whose phone digits the ring's
     /// redaction masks.
+    #[test]
+    fn frame_stats_and_byte_formatting_are_measured_not_invented() {
+        assert_eq!(frame_stats(&[]), (0.0, 0.0));
+        let (fps, p95) = frame_stats(&[10.0; 20]);
+        assert!((fps - 100.0).abs() < 0.01, "{fps}");
+        assert_eq!(p95, 10.0);
+        let (_, p95) = frame_stats(&(1..=100).map(|n| n as f32).collect::<Vec<_>>());
+        assert_eq!(p95, 95.0);
+        assert_eq!(format_bytes(512), "512 B");
+        assert_eq!(format_bytes(1536), "1.5 KiB");
+        assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 MiB");
+        assert_eq!(parse_vmrss("Name:\tx\nVmRSS:\t  2048 kB\n"), Some(2048 * 1024));
+        assert_eq!(parse_vmrss("Name:\tx\n"), None);
+    }
+
     #[test]
     fn trace_summaries_carry_no_names() {
         let mut app = debug_app();
@@ -619,5 +1061,44 @@ mod tests {
         }
         assert!(entries[0].summary.starts_with("ChatUpsert "), "{}", entries[0].summary);
         assert!(entries[1].summary.contains("from ***90@s.whatsapp.net"), "{}", entries[1].summary);
+    }
+
+    /// The state dump is counts and mode only: no chat title
+    /// from the demo dataset may appear in it, and it must
+    /// parse as JSON with the documented schema fields.
+    #[test]
+    fn state_dump_carries_counts_not_content() {
+        let app = debug_app();
+        let dump = app.state_dump_json();
+        let value: serde_json::Value = serde_json::from_str(&dump).expect("dump is JSON");
+        assert_eq!(value["schema"], 1);
+        assert_eq!(value["screen"], app.shell.screen.name());
+        assert!(value["chats"].as_u64().is_some());
+        assert!(value["surfaces"].as_array().is_some_and(|s| !s.is_empty()));
+        for chat in &app.chatlist.chats {
+            if chat.title.len() > 3 {
+                assert!(!dump.contains(&chat.title), "chat title leaked: {}", chat.title);
+            }
+        }
+    }
+
+    /// Protocol actions navigate and reject unknown input
+    /// with a named error instead of panicking.
+    #[test]
+    fn dev_actions_navigate_and_reject_unknown() {
+        let mut app = debug_app();
+        let ctx = egui::Context::default();
+        let ok = app
+            .dev_action(&ctx, "navigate", &serde_json::json!({"screen": "settings"}))
+            .expect("navigate works");
+        assert_eq!(ok["screen"], "settings");
+        assert_eq!(app.shell.screen, Screen::Settings);
+        assert!(app.dev_action(&ctx, "navigate", &serde_json::json!({"screen": "nope"})).is_err());
+        assert!(app.dev_action(&ctx, "bogus", &serde_json::json!({})).is_err());
+        assert!(app
+            .dev_action(&ctx, "select_chat", &serde_json::json!({"chat_id": 999_999}))
+            .is_err());
+        let state = app.dev_action(&ctx, "state", &serde_json::json!({})).expect("state works");
+        assert_eq!(state["screen"], "settings");
     }
 }

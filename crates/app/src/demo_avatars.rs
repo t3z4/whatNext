@@ -132,7 +132,7 @@ mod tests {
     fn app() -> (App, egui::Context) {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
-        let mut app = App::new(Args::parse(), &ctx);
+        let mut app = App::new(Args::from_env(), &ctx);
         // App::new may have attempted a real live start against
         // this machine's data dir; the gate tests own the state
         // from here.
@@ -164,11 +164,9 @@ mod tests {
             meta_ai_jid: None,
             connected_at: None,
             syncing: false,
+            sync_paused: false,
             sync_last_activity: None,
             synced_once: false,
-            sync_percent: None,
-            sync_completed_at: None,
-            sync_finishing: false,
             roster_generation: 0,
             archive_starred_generation: 0,
             seeded_unread: std::collections::HashSet::new(),
@@ -181,7 +179,6 @@ mod tests {
             times: HashMap::new(),
             fake,
             logout_requested: false,
-            app_state_resyncing: false,
             flags: HashMap::new(),
             engaged_chats: std::collections::HashSet::new(),
             photo_refs: HashMap::new(),

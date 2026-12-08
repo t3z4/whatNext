@@ -157,7 +157,7 @@ while IFS= read -r name; do
     case "$name" in
         whatNext-linux-x86_64)
             # The Linux binary slot in the canonical order:
-            # on an arm64 host the nightly-style arm64 asset
+            # on an arm64 host the arm64 asset name
             # takes this slot (the stable set has no Linux
             # arm64 asset; see the report note).
             if [ "$host_asset" = "whatNext-linux-arm64" ]; then
@@ -263,7 +263,7 @@ echo "negative controls pass: tampered sums and a wrong-key signature are both r
     echo "- Nothing was tagged, published, or dispatched by this rehearsal."
     if [ "$host_asset" = "whatNext-linux-arm64" ]; then
         echo "- Note: the stable release set has no Linux arm64 asset;"
-        echo "  this host leg rehearses the nightly-style Linux arm64"
+        echo "  this host leg rehearses the Linux arm64"
         echo "  asset name, and the canonical stable order is still"
         echo "  the order SHA256SUMS was generated in."
     fi

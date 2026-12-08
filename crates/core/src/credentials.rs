@@ -275,11 +275,11 @@ impl std::fmt::Debug for MemoryBackend {
 
 impl CredentialBackend for MemoryBackend {
     fn load_all(&self) -> Result<BTreeMap<String, Vec<String>>, CredentialError> {
-        Ok(self.slots.lock().expect("memory backend mutex").clone())
+        Ok(self.slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone())
     }
 
     fn save_all(&self, slots: &BTreeMap<String, Vec<String>>) -> Result<(), CredentialError> {
-        *self.slots.lock().expect("memory backend mutex") = slots.clone();
+        *self.slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = slots.clone();
         Ok(())
     }
 
@@ -638,8 +638,7 @@ impl CredentialStore {
     #[must_use]
     pub fn keys_for(&self, slot: &str) -> Vec<String> {
         let name = env_var_name(slot);
-        let from_env =
-            std::env::var(&name).ok().or_else(|| self.overrides.get(&name).cloned());
+        let from_env = std::env::var(&name).ok().or_else(|| self.overrides.get(&name).cloned());
         if let Some(raw) = from_env {
             let keys: Vec<String> =
                 raw.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
@@ -920,8 +919,7 @@ mod tests {
     fn file_backend_rewrite_is_atomic_and_leaves_no_temp() {
         // A second save replaces the file (rename, not
         // truncate-in-place) and leaves no temp file behind.
-        let dir =
-            std::env::temp_dir().join(format!("whatNext-cred-atomic-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("whatNext-cred-atomic-{}", std::process::id()));
         let path = dir.join("secrets.json");
         let backend = FileBackend::new(path.clone());
         backend

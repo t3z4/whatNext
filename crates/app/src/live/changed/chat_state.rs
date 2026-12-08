@@ -2,6 +2,8 @@
 
 use super::*;
 
+type KnownMessages = (Vec<(String, i64, bool)>, std::collections::HashMap<String, u64>);
+
 impl crate::state::App {
     /// Applies a disappearing-timer change for one chat, from the local dock action or from a backend DisappearingChanged
     /// event (a change made on another device, or by the other participant). State and archive update either way; the
@@ -381,7 +383,7 @@ impl crate::state::App {
     /// unread, so a zero badge would hide the state the server
     /// just asserted.
     /// App-state arrivals are sync activity too (QC1614-A0-5
-    /// W3): while a catch-up is running they hold the sync row,
+    /// W3): while a catch-up is running they hold the episode open,
     /// exactly as a history chunk does.
     pub(crate) fn stamp_sync_activity(&mut self) {
         if let Some(session) = &mut self.session.live {
@@ -420,11 +422,7 @@ impl crate::state::App {
                 continue;
             }
             tail += 1;
-            if session
-                .message_mentions
-                .get(&m.id)
-                .is_some_and(|ms| mentions_include(ms, &own))
-            {
+            if session.message_mentions.get(&m.id).is_some_and(|ms| mentions_include(ms, &own)) {
                 count += 1;
             }
         }
@@ -490,10 +488,7 @@ impl crate::state::App {
     /// the protocol-ID-to-numeric-ID map: the mention
     /// adoption below reads the session's filed mention
     /// lists, which are keyed by numeric ID.
-    fn resolve_known_messages(
-        &self,
-        chat_id: u64,
-    ) -> (Vec<(String, i64, bool)>, std::collections::HashMap<String, u64>) {
+    fn resolve_known_messages(&self, chat_id: u64) -> KnownMessages {
         let mut known: Vec<(String, i64, bool)> = Vec::new();
         let mut pid_numeric: std::collections::HashMap<String, u64> =
             std::collections::HashMap::new();
@@ -515,8 +510,7 @@ impl crate::state::App {
                         known = rows
                             .into_iter()
                             .map(|(m, _flags)| {
-                                pid_numeric
-                                    .insert(m.id.clone(), message_id(&m.chat_jid, &m.id));
+                                pid_numeric.insert(m.id.clone(), message_id(&m.chat_jid, &m.id));
                                 (m.id, m.timestamp, m.from_me)
                             })
                             .collect();

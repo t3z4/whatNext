@@ -21,11 +21,7 @@ pub(crate) fn apply_profile_dock_actions(app: &mut App, dock: &mut ProfileDockCt
         app.shell.disappearing_open = false;
         app.panels.profile_open = false;
         app.shell.screen = crate::state::Screen::Settings;
-        app.open_setting(
-            "Privacy & Security",
-            "privacy.default_timer",
-            dock.egui_ctx.input(|i| i.time),
-        );
+        app.open_setting("Privacy & Security", "privacy.default_timer");
     }
     app.apply_gallery_actions(std::mem::take(&mut dock.gallery_actions));
     if dock.intents.toggle_block {
@@ -42,6 +38,20 @@ pub(crate) fn apply_profile_dock_actions(app: &mut App, dock: &mut ProfileDockCt
     }
     if dock.intents.open_chat_lock {
         app.panels.profile_chat_lock = true;
+    }
+    if let Some(page) = dock.intents.open_group_page {
+        app.panels.groups.profile_group_page = Some(page);
+        if page == "invite" {
+            if let Some(jid) = app.live_jid(dock.chat.id) {
+                app.send_backend(backend::BackendCommand::FetchGroupInviteLink {
+                    chat_jid: jid,
+                    reset: false,
+                });
+            }
+        }
+    }
+    if dock.intents.open_notifications {
+        app.panels.profile_notifications = true;
     }
     if let Some(msg_id) = dock.subpage_actions.open_message {
         // A starred entry click locates the message in the
@@ -212,6 +222,7 @@ pub(crate) fn apply_profile_dock_close(app: &mut App, dock: &mut ProfileDockCtx)
         app.shell.disappearing_open = false;
         app.panels.profile_starred = false;
         app.panels.profile_chat_lock = false;
+        app.panels.profile_notifications = false;
         app.panels.profile_form_for = None;
         app.panels.groups.members_requested.remove(&dock.chat.id);
         if let Some(jid) = app.live_jid(dock.chat.id) {

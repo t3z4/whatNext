@@ -15,7 +15,7 @@ use crate::state::{App, Args};
 pub(super) fn app() -> (App, egui::Context) {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
-    let mut app = App::new(Args::parse(), &ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
     // App::new may have attempted a real live start against
     // this machine's data dir; the gate tests own the state
     // from here.
@@ -34,7 +34,6 @@ pub(super) fn session(status: LinkStatus, with_payload: bool) -> LiveSession {
         retired_contact_forms: std::collections::HashMap::new(),
         saved_contacts_report_step: 0,
         orphaned_contact_forms: std::collections::HashSet::new(),
-        sync_finishing: false,
         chat_positions: std::collections::HashMap::new(),
         roster_generation: 0,
         archive_starred_generation: 0,
@@ -50,10 +49,9 @@ pub(super) fn session(status: LinkStatus, with_payload: bool) -> LiveSession {
         meta_ai_jid: None,
         connected_at: None,
         syncing: false,
+        sync_paused: false,
         sync_last_activity: None,
         synced_once: false,
-        sync_percent: None,
-        sync_completed_at: None,
         seeded_unread: std::collections::HashSet::new(),
         msg_index: HashMap::new(),
         msg_index_complete: std::collections::HashSet::new(),
@@ -65,7 +63,6 @@ pub(super) fn session(status: LinkStatus, with_payload: bool) -> LiveSession {
         times: HashMap::new(),
         fake: false,
         logout_requested: false,
-        app_state_resyncing: false,
         flags: HashMap::new(),
         engaged_chats: std::collections::HashSet::new(),
         photo_refs: HashMap::new(),

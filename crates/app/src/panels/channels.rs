@@ -1,7 +1,6 @@
 //! Channels surface: the dedicated left panel
 //! behind the rail's Channels entry, the channel
-//! conversation's follower bar, the channel info dock, and
-//! the channel poll composer.
+//! conversation's follower bar, and the channel info dock.
 //!
 //! The panel follows the owner's left-panel rule: channels
 //! are a list surface, and the conversation stays on the
@@ -31,7 +30,7 @@ use crate::tokens;
 use backend::BackendCommand;
 use core::model::{Chat, ChatKind};
 use core::theme::Tokens;
-use eframe::egui::{self, Align2, Margin, Pos2, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Margin, Pos2, RichText, Sense, Stroke, Vec2};
 
 /// The follower count in words: the locale's singular form
 /// for exactly one, the counted form otherwise, with the
@@ -202,7 +201,7 @@ impl App {
             self.draw_channel_find_page(root);
             return;
         }
-        let live = self.session.live_mode;
+        let _live = self.session.live_mode;
         let panel = self
             .list_panel(root)
             .frame(
@@ -452,8 +451,9 @@ impl App {
     }
 }
 
-/// A followed channel row's context menu (Open, Channel
-/// info, and in live mode the mute toggle and unfollow),
+/// A followed channel row's context menu (Channel info,
+/// and in live mode the mute toggle and unfollow; no
+/// Open row, the row click itself opens the channel),
 /// shared by the panel and the portrait section through
 /// `App::channels_row_list`. Returns the pick, if any.
 fn channel_row_menu(
@@ -464,18 +464,6 @@ fn channel_row_menu(
 ) -> Option<ChannelPick> {
     ui.set_min_width(200.0);
     let mut pick = None;
-    if crate::widgets::menu_item_icon(
-        ui,
-        t,
-        Some(crate::icons::Icon::Chat),
-        &crate::i18n::t("channels.open"),
-        None,
-    )
-    .clicked()
-    {
-        pick = Some(ChannelPick::Open);
-        ui.close();
-    }
     if crate::widgets::menu_item_icon(
         ui,
         t,
@@ -505,15 +493,18 @@ fn channel_row_menu(
             ui.close();
         }
         // The owner cannot unfollow their own channel;
-        // everyone else confirms first (section 24).
+        // everyone else confirms first (section 24), and
+        // the confirmation carries the danger treatment,
+        // so this row stays a plain menu row.
         let role = meta.map(|m| m.role);
         if role != Some(backend::LiveChannelRole::Owner)
             && role.is_some()
-            && crate::widgets::menu_item_danger(
+            && crate::widgets::menu_item_icon(
                 ui,
                 t,
-                crate::icons::Icon::Delete,
+                Some(crate::icons::Icon::Delete),
                 &crate::i18n::t("channels.unfollow"),
+                None,
             )
             .clicked()
         {
@@ -539,10 +530,6 @@ impl App {
             self.leave_updates_for_the_open_conversation();
         }
         match row_pick {
-            Some((id, ChannelPick::Open)) => {
-                self.select_chat_now(id);
-                self.leave_updates_for_the_open_conversation();
-            }
             Some((id, ChannelPick::Info)) => self.open_channel_info(id),
             Some((id, ChannelPick::Mute(muted))) => {
                 if let Some(jid) = self.live_jid(id) {
@@ -703,7 +690,7 @@ impl App {
     /// the answer lands (the timeout fallback covers a
     /// backend that never answers); in demo mode there is
     /// nothing to load.
-    fn open_channel_find_page(&mut self) {
+    pub(crate) fn open_channel_find_page(&mut self) {
         self.panels.channel_find_page_open = true;
         self.panels.channel_find_opened_at = Some(std::time::Instant::now());
         if self.session.live_mode {
@@ -944,7 +931,7 @@ impl App {
                         t,
                         crate::icons::Icon::ArrowBack,
                         32.0,
-                        &crate::i18n::t("channels.find_title"),
+                        &crate::i18n::t("common.back"),
                         None,
                     )
                     .clicked()
@@ -1198,7 +1185,7 @@ impl App {
                         t,
                         crate::icons::Icon::ArrowBack,
                         32.0,
-                        &crate::i18n::t("channels.create"),
+                        &crate::i18n::t("common.back"),
                         None,
                     )
                     .clicked()
@@ -1741,134 +1728,12 @@ impl crate::state::App {
             }
         }
     }
-
-    /// The channel poll composer: question, options, the
-    /// multiple-answers toggle, and the post action. Posting
-    /// goes through CreateChannelPoll; the poll itself lands
-    /// in the stream from the backend's history, and its
-    /// failure is a banner.
-    pub(crate) fn draw_channel_poll_composer(&mut self, ctx: &egui::Context) {
-        let Some(chat_id) = self.panels.channel_poll_for else {
-            return;
-        };
-        let t = self.tokens();
-        let mut send = false;
-        let mut cancel = false;
-        cancel |= crate::widgets::dialog_dismissed(ctx, "channel_poll", t);
-        egui::Window::new(crate::i18n::t("channels.poll_title"))
-            .title_bar(false)
-            .collapsible(false)
-            .resizable(false)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .frame(crate::widgets::dialog_frame(t))
-            .show(ctx, |ui| {
-                ui.set_width(crate::widgets::dialog_content_width(ctx));
-                crate::widgets::dialog_title(ui, &crate::i18n::t("channels.poll_title"));
-                ui.add_space(SP_2);
-                let field_w = ui.available_width().max(120.0);
-                crate::widgets::text_field(
-                    ui,
-                    t,
-                    &mut self.panels.channel_poll_question,
-                    &crate::i18n::t("channels.poll_question"),
-                    field_w,
-                );
-                // The options list scrolls between the pinned
-                // question field above and the pinned toggle
-                // and Cancel / Send row below: at 12 options
-                // the unscrolled content totals about 620 px
-                // centred on the 480 height, which pushed the
-                // action row below the bottom edge.
-                // The cap follows the same derivation: the
-                // screen height minus the dialog frame, the
-                // title row, the question field, the add row,
-                // the toggle and the action row (about 350 px
-                // of chrome at the 480 minimum height, the
-                // dialog shell's taller frame and title
-                // included).
-                let options_max = (ui.ctx().content_rect().height() - 272.0).max(120.0);
-                egui::ScrollArea::vertical().max_height(options_max).show(ui, |ui| {
-                    for (i, opt) in self.panels.channel_poll_options.iter_mut().enumerate() {
-                        ui.horizontal(|ui| {
-                            ui.label(format!("{}.", i + 1));
-                            crate::widgets::text_field(
-                                ui,
-                                t,
-                                opt,
-                                &crate::i18n::tf("channels.poll_option", "n", &(i + 1).to_string()),
-                                ui.available_width().max(80.0),
-                            );
-                        });
-                    }
-                });
-                let mut add_option = false;
-                if self.panels.channel_poll_options.len() < 12
-                    && crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("channels.poll_add_option"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                {
-                    add_option = true;
-                }
-                if add_option {
-                    self.panels.channel_poll_options.push(String::new());
-                }
-                ui.checkbox(
-                    &mut self.panels.channel_poll_multiple,
-                    crate::i18n::t("channels.poll_multiple"),
-                );
-                let (c, s) = crate::widgets::dialog_actions(
-                    ui,
-                    t,
-                    &crate::i18n::t("common.cancel"),
-                    &crate::i18n::t("channels.poll_send"),
-                    crate::widgets::Btn::Primary,
-                );
-                cancel |= c;
-                send |= s;
-            });
-        if cancel {
-            self.panels.channel_poll_for = None;
-        }
-        if send {
-            let options: Vec<String> = self
-                .panels
-                .channel_poll_options
-                .iter()
-                .map(|o| o.trim().to_owned())
-                .filter(|o| !o.is_empty())
-                .collect();
-            if self.panels.channel_poll_question.trim().is_empty() || options.len() < 2 {
-                self.shell.notice = Some(Notice::info(crate::i18n::t("channels.poll_needs")));
-            } else if let Some(jid) = self.live_jid(chat_id) {
-                let dispatched = self.send_backend_outcome(BackendCommand::CreateChannelPoll {
-                    jid,
-                    question: self.panels.channel_poll_question.trim().to_owned(),
-                    options,
-                    multiple: self.panels.channel_poll_multiple,
-                });
-                if dispatched {
-                    // The form is consumed only once the
-                    // command has left; on a dispatch
-                    // failure the draft stays for a retry.
-                    self.panels.channel_poll_for = None;
-                    self.panels.channel_poll_question.clear();
-                    self.panels.channel_poll_options = vec![String::new(), String::new()];
-                    self.panels.channel_poll_multiple = false;
-                }
-            }
-        }
-    }
 }
 
 /// A Channels row context-menu pick, applied after the
 /// panel renders (the menu borrows the panel's state).
 #[derive(Debug, Clone, Copy)]
 enum ChannelPick {
-    Open,
     Info,
     Mute(bool),
     Unfollow,
@@ -1876,7 +1741,7 @@ enum ChannelPick {
 
 #[cfg(test)]
 mod tests {
-    use super::{channel_admin_jid, guest_notice_stacks};
+    use super::{channel_admin_jid, channel_row_menu, guest_notice_stacks};
 
     #[test]
     fn admin_targets_resolve_from_numbers_and_addresses() {
@@ -1889,6 +1754,47 @@ mod tests {
         assert_eq!(channel_admin_jid("123"), None);
         assert_eq!(channel_admin_jid("@s.whatsapp.net"), None);
         assert_eq!(channel_admin_jid(""), None);
+    }
+
+    /// The row context menu carries no Open row (the row
+    /// click itself opens the channel) and keeps Channel
+    /// info, the mute toggle and Unfollow in live mode.
+    #[test]
+    fn row_menu_has_no_duplicate_open_row() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
+        let meta = backend::LiveChannel {
+            jid: "123456789@newsletter".to_owned(),
+            name: "Weekend Builds".to_owned(),
+            description: String::new(),
+            followers: 0,
+            verified: false,
+            role: backend::LiveChannelRole::Follower,
+            muted: false,
+            follower_muted: false,
+            invite_code: None,
+            created_at: 0,
+        };
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("channel_row_menu_test_root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            let _ = channel_row_menu(&mut root, app.tokens(), true, Some(&meta));
+        });
+        out.textures_delta.clear();
+        let painted = painted_texts(&out);
+        assert!(painted.iter().all(|text| text != "Open"), "no duplicate Open row: {painted:?}");
+        for row in ["Channel info", "Mute notifications", "Unfollow"] {
+            assert!(
+                painted.iter().any(|text| text.contains(row)),
+                "the {row} row paints: {painted:?}"
+            );
+        }
     }
 
     /// One headless frame of the channel create page at a

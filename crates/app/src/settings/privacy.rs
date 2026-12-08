@@ -56,7 +56,6 @@ impl App {
             );
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.last_seen",
                 t,
                 &crate::i18n::t("privacy.last_seen"),
@@ -67,7 +66,6 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.profile_photo",
                 t,
                 &crate::i18n::t("privacy.profile_photo"),
@@ -78,7 +76,6 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.about_row",
                 t,
                 &crate::i18n::t("privacy.about_row"),
@@ -89,7 +86,6 @@ impl App {
             divider(ui, t);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.status_privacy",
                 t,
                 &crate::i18n::t("privacy.status_row"),
@@ -99,10 +95,8 @@ impl App {
             }
             divider(ui, t);
             let mut v = self.settings.read_receipts;
-            switch_row_hl(
+            switch_row_with(
                 ui,
-                &mut self.settings.settings_highlight,
-                "privacy.read_receipts",
                 t,
                 &crate::i18n::t("privacy.read_receipts"),
                 &crate::i18n::t("privacy.read_receipts_caption"),
@@ -118,7 +112,6 @@ impl App {
                 crate::extras::ephemeral_duration_label(self.settings.default_ephemeral_secs);
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.default_timer",
                 t,
                 &crate::i18n::t("privacy.default_timer"),
@@ -131,7 +124,6 @@ impl App {
         settings_card(ui, t, |ui| {
             if nav_row(
                 ui,
-                &mut self.settings.settings_highlight,
                 "privacy.groups",
                 t,
                 &crate::i18n::t("privacy.groups_row"),
@@ -140,14 +132,7 @@ impl App {
                 open = Some("groups");
             }
             divider(ui, t);
-            if nav_row(
-                ui,
-                &mut self.settings.settings_highlight,
-                "privacy.call_adds",
-                t,
-                &crate::i18n::t("privacy.calls_row"),
-                "",
-            ) {
+            if nav_row(ui, "privacy.call_adds", t, &crate::i18n::t("privacy.calls_row"), "") {
                 open = Some("calls");
             }
             divider(ui, t);
@@ -157,26 +142,9 @@ impl App {
             } else {
                 crate::i18n::tf("privacy.blocked_count", "count", &count.to_string())
             };
-            if nav_row(
-                ui,
-                &mut self.settings.settings_highlight,
-                "privacy.blocked",
-                t,
-                &crate::i18n::t("privacy.blocked"),
-                &blocked_value,
-            ) {
+            if nav_row(ui, "privacy.blocked", t, &crate::i18n::t("privacy.blocked"), &blocked_value)
+            {
                 open_blocked = true;
-            }
-            divider(ui, t);
-            if nav_row(
-                ui,
-                &mut self.settings.settings_highlight,
-                "privacy.app_lock",
-                t,
-                &crate::i18n::t("privacy.app_lock"),
-                &crate::i18n::t("privacy.app_lock_row_desc"),
-            ) {
-                open = Some("app_lock");
             }
         });
         group_label(ui, t, &crate::i18n::t("privacy.advanced_group"));
@@ -299,17 +267,10 @@ impl App {
             self.settings.link_previews = !self.settings.link_previews;
             let _ = self.persist_settings();
         }
-        paint_highlight(
-            ui,
-            &mut self.settings.settings_highlight,
-            id,
-            rect,
-            t,
-        );
     }
 
     /// One Privacy sub-page in place of the row list: the
-    /// radio pickers and the app-lock surface, each with
+    /// radio pickers, each with
     /// its own back header, the blocked page's pattern.
     fn privacy_subpage(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, sub: &'static str) {
         match sub {
@@ -320,7 +281,6 @@ impl App {
             "calls" => self.privacy_calls_page(ui, t),
             "status" => self.privacy_status_page(ui, t),
             "timer" => self.privacy_timer_page(ui, t),
-            "app_lock" => self.privacy_app_lock_page(ui, t),
             _ => self.panels.privacy_subpage = None,
         }
     }
@@ -352,6 +312,9 @@ impl App {
             ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_HEADING)));
         });
         ui.add_space(SP_4);
+        if back {
+            self.session.privacy_exceptions_open = None;
+        }
         back
     }
 
@@ -360,6 +323,10 @@ impl App {
     /// online audience group, and the native footnote.
     fn privacy_last_seen_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let title = crate::i18n::t("privacy.last_seen");
+        if self.session.privacy_exceptions_open.as_deref() == Some("last") {
+            self.privacy_exceptions_picker(ui, t, "last", &title);
+            return;
+        }
         if self.privacy_subpage_header(ui, t, &title) {
             self.panels.privacy_subpage = None;
             return;
@@ -390,6 +357,10 @@ impl App {
         title_key: &'static str,
     ) {
         let title = crate::i18n::t(title_key);
+        if self.session.privacy_exceptions_open.as_deref() == Some(category) {
+            self.privacy_exceptions_picker(ui, t, category, &title);
+            return;
+        }
         if self.privacy_subpage_header(ui, t, &title) {
             self.panels.privacy_subpage = None;
             return;
@@ -446,15 +417,12 @@ impl App {
     /// The four-audience radio group of one listable
     /// category (last, profile, status, groupadd): the
     /// three plain audiences plus "My contacts except…",
-    /// which reveals the exception-list editor under the
-    /// radios. Opening the editor is UI state only: nothing
-    /// is recorded and nothing is sent, so merely looking
-    /// at the editor cannot flip the category to its
-    /// exception-list value on the account. A contact
-    /// toggle re-sends the whole list as it now stands
-    /// through [`App::set_privacy_exceptions`], the dispatch
-    /// that sets the category to `contact_blacklist` with
-    /// exactly that list.
+    /// which drills to the exception contact picker page
+    /// (see [`App::privacy_exceptions_picker`]). Opening
+    /// the picker is UI state only: nothing is recorded
+    /// and nothing is sent, so merely looking at it cannot
+    /// flip the category to its exception-list value on
+    /// the account.
     fn privacy_audience_radios(
         &mut self,
         ui: &mut egui::Ui,
@@ -463,36 +431,71 @@ impl App {
         confirm_label: &str,
     ) {
         let current = self.session.privacy_state.get(category).cloned().unwrap_or_default();
-        let editor_open = current == "contact_blacklist"
-            || self.session.privacy_exceptions_open.as_deref() == Some(category);
         let mut pick: Option<&'static str> = None;
-        let mut open_editor = false;
-        let mut close_editor = false;
+        let mut open_picker = false;
         for value in ["all", "contacts", "contact_blacklist", "none"] {
             let label = crate::live::privacy_value_label(value);
-            let selected =
-                if value == "contact_blacklist" { editor_open } else { current == value };
-            if radio_row(ui, t, selected, None, &label, "") {
+            if radio_row(ui, t, current == value, None, &label, "") {
                 if value == "contact_blacklist" {
-                    open_editor = true;
+                    open_picker = true;
                 } else {
                     pick = Some(value);
-                    close_editor = true;
                 }
             }
         }
-        let mut exception_edits: Vec<Vec<String>> = Vec::new();
-        if editor_open {
-            ui.add_space(SP_2);
+        if current == "contact_blacklist" {
+            let count =
+                self.session.privacy_exception_lists.get(category).map_or(0, Vec::len).to_string();
+            ui.add_space(SP_1);
             ui.label(
-                RichText::new(crate::i18n::t("privacy.exceptions_caption"))
+                RichText::new(crate::i18n::tf("privacy.status_excluded_count", "count", &count))
                     .size(14.0)
                     .color(rgb(t.text_secondary)),
             );
-            ui.add_space(SP_1);
-            let contacts = self.privacy_contact_options();
-            let chosen =
-                self.session.privacy_exception_lists.get(category).cloned().unwrap_or_default();
+        }
+        if let Some(value) = pick {
+            if value != current {
+                self.request_set_privacy(category, value, confirm_label);
+            }
+        }
+        if open_picker {
+            self.session.privacy_exceptions_open = Some(category.to_owned());
+        }
+    }
+
+    /// The exception contact picker: its own page under
+    /// the audience page it was opened from, with a back
+    /// header, never an inline checklist under the radios.
+    /// Opening it is UI state only; a contact toggle
+    /// re-sends the whole list as it now stands through
+    /// [`App::set_privacy_exceptions`], the dispatch that
+    /// sets the category to `contact_blacklist` with
+    /// exactly that list.
+    fn privacy_exceptions_picker(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        category: &'static str,
+        title: &str,
+    ) {
+        if self.privacy_subpage_header(ui, t, title) {
+            return;
+        }
+        ui.label(
+            RichText::new(crate::i18n::t("privacy.exceptions_caption"))
+                .size(14.0)
+                .color(rgb(t.text_secondary)),
+        );
+        ui.add_space(SP_2);
+        let contacts = self.privacy_contact_options();
+        if contacts.is_empty() {
+            crate::widgets::empty_state(ui, t, &crate::i18n::t("updates.privacy_no_contacts"));
+            return;
+        }
+        let chosen =
+            self.session.privacy_exception_lists.get(category).cloned().unwrap_or_default();
+        let mut exception_edits: Vec<Vec<String>> = Vec::new();
+        settings_card(ui, t, |ui| {
             for (jid, name) in &contacts {
                 // The mirror names people in the forms their
                 // picks were recorded in, the rows carry
@@ -508,18 +511,7 @@ impl App {
                     exception_edits.push(self.privacy_exception_toggled(&chosen, jid, checked));
                 }
             }
-        }
-        if let Some(value) = pick {
-            if value != current {
-                self.request_set_privacy(category, value, confirm_label);
-            }
-        }
-        if open_editor {
-            self.session.privacy_exceptions_open = Some(category.to_owned());
-        } else if close_editor && self.session.privacy_exceptions_open.as_deref() == Some(category)
-        {
-            self.session.privacy_exceptions_open = None;
-        }
+        });
         for next in exception_edits {
             self.set_privacy_exceptions(category, next);
         }
@@ -584,30 +576,6 @@ impl App {
         self.status_privacy_section(ui, t);
     }
 
-    /// The App lock page: the lock code surface (see
-    /// [`App::lock_code_section`]) under its own back
-    /// header. The lock section is a search target
-    /// (privacy.lock_code): the jump's highlight paints
-    /// over the section's scope, like the status
-    /// section's.
-    fn privacy_app_lock_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        let title = crate::i18n::t("privacy.app_lock");
-        if self.privacy_subpage_header(ui, t, &title) {
-            self.panels.privacy_subpage = None;
-            return;
-        }
-        let scoped = ui.scope(|ui| {
-            self.lock_code_section(ui, t);
-        });
-        paint_highlight(
-            ui,
-            &mut self.settings.settings_highlight,
-            "privacy.lock_code",
-            scoped.response.rect,
-            t,
-        );
-    }
-
     /// The status privacy editor of the Status picker page:
     /// who may see my status updates. The four audiences
     /// are the protocol's own (my contacts, my contacts
@@ -627,7 +595,8 @@ impl App {
         let list = self.panels.updates.status_privacy_list.clone();
         let mut change: Option<(String, Vec<String>)> = None;
         let mut open_picker: Option<String> = None;
-        let scoped = ui.scope(|ui| {
+        let mut cross_post: Option<(Option<bool>, Option<bool>)> = None;
+        let _scoped = ui.scope(|ui| {
             settings_card(ui, t, |ui| {
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.status_privacy_caption"))
@@ -665,6 +634,13 @@ impl App {
                     }
                 }
                 ui.add_space(SP_1);
+                cross_post = crate::updates::status_cross_post_rows(
+                    ui,
+                    t,
+                    self.panels.updates.status_share_fb,
+                    self.panels.updates.status_share_ig,
+                );
+                ui.add_space(SP_1);
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.status_privacy_footnote"))
                         .size(13.0)
@@ -672,181 +648,16 @@ impl App {
                 );
             });
         });
-        paint_highlight(
-            ui,
-            &mut self.settings.settings_highlight,
-            "privacy.status_privacy",
-            scoped.response.rect,
-            t,
-        );
         if let Some((mode, jids)) = change {
             self.set_status_privacy(&mode, jids);
+        }
+        if let Some((fb, ig)) = cross_post {
+            self.set_status_cross_post(fb, ig);
         }
         if let Some(mode) = open_picker {
             self.panels.updates.privacy_picker_draft =
                 self.panels.updates.status_privacy_list.clone();
             self.panels.updates.privacy_picker = Some(mode);
-        }
-    }
-
-    /// The lock code surface of the App lock page: create,
-    /// change or remove the local lock code, the app-lock
-    /// switch it enables, and Lock now. Changing or removing
-    /// asks for the current code inline; the outcome is
-    /// stated inline on failure and as a notice on success.
-    /// The caption states the code's bounds (see
-    /// core::lockcode): a window gate, not encryption.
-    fn lock_code_section(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        let has_code = self.session.lock_code.is_some();
-        let mut action: Option<&'static str> = None;
-        settings_card(ui, t, |ui| {
-            ui.label(
-                RichText::new(crate::i18n::t("privacy.lock_caption"))
-                    .size(14.0)
-                    .color(rgb(t.text_secondary)),
-            );
-            ui.add_space(SP_2);
-            if has_code {
-                crate::widgets::text_field_password(
-                    ui,
-                    t,
-                    &mut self.session.lock_current_entry,
-                    &crate::i18n::t("locked.current_hint"),
-                    240.0,
-                );
-                ui.add_space(SP_1);
-            }
-            crate::widgets::text_field_password(
-                ui,
-                t,
-                &mut self.session.lock_new_entry,
-                &crate::i18n::t("locked.new_code_hint"),
-                240.0,
-            );
-            if let Some(key) = self.session.lock_form_error {
-                ui.add_space(SP_1);
-                ui.label(RichText::new(crate::i18n::t(key)).size(14.0).color(rgb(t.danger)));
-            }
-            ui.add_space(SP_2);
-            ui.horizontal(|ui| {
-                if has_code {
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("privacy.change_code"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        action = Some("change");
-                    }
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("privacy.remove_code"),
-                        crate::widgets::Btn::Danger,
-                    )
-                    .clicked()
-                    {
-                        action = Some("remove");
-                    }
-                } else if crate::widgets::button(
-                    ui,
-                    t,
-                    &crate::i18n::t("locked.create_code"),
-                    crate::widgets::Btn::Primary,
-                )
-                .clicked()
-                {
-                    action = Some("create");
-                }
-            });
-            if has_code {
-                divider(ui, t);
-                let mut v = self.session.app_lock_enabled;
-                switch_row_hl(
-                    ui,
-                    &mut self.settings.settings_highlight,
-                    "privacy.app_lock",
-                    t,
-                    &crate::i18n::t("privacy.app_lock"),
-                    &crate::i18n::t("privacy.app_lock_caption"),
-                    &mut v,
-                );
-                if v != self.session.app_lock_enabled {
-                    self.session.app_lock_enabled = v;
-                    let _ = self.persist_settings();
-                }
-                divider(ui, t);
-                row_with(ui, t, &crate::i18n::t("privacy.lock_now"), "", |ui| {
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("privacy.lock_now"),
-                        crate::widgets::Btn::Secondary,
-                    )
-                    .clicked()
-                    {
-                        action = Some("lock_now");
-                    }
-                });
-            }
-        });
-        match action {
-            Some("create") => {
-                if self.session.lock_new_entry.chars().count() < core::lockcode::MIN_CODE_LEN {
-                    self.session.lock_form_error = Some("locked.too_short");
-                } else {
-                    self.session.lock_code =
-                        Some(core::lockcode::LockCode::new(&self.session.lock_new_entry.clone()));
-                    let _ = self.persist_settings();
-                    self.session.lock_new_entry.clear();
-                    self.session.lock_form_error = None;
-                }
-            }
-            Some("change") => {
-                if !self
-                    .session
-                    .lock_code
-                    .as_ref()
-                    .is_some_and(|c| c.verify(&self.session.lock_current_entry))
-                {
-                    self.session.lock_form_error = Some("locked.wrong_code");
-                } else if self.session.lock_new_entry.chars().count() < core::lockcode::MIN_CODE_LEN
-                {
-                    self.session.lock_form_error = Some("locked.too_short");
-                } else {
-                    self.session.lock_code =
-                        Some(core::lockcode::LockCode::new(&self.session.lock_new_entry.clone()));
-                    let _ = self.persist_settings();
-                    self.session.lock_current_entry.clear();
-                    self.session.lock_new_entry.clear();
-                    self.session.lock_form_error = None;
-                }
-            }
-            Some("remove") => {
-                if !self
-                    .session
-                    .lock_code
-                    .as_ref()
-                    .is_some_and(|c| c.verify(&self.session.lock_current_entry))
-                {
-                    self.session.lock_form_error = Some("locked.wrong_code");
-                } else {
-                    self.session.lock_code = None;
-                    self.session.app_lock_enabled = false;
-                    let _ = self.persist_settings();
-                    self.session.lock_current_entry.clear();
-                    self.session.lock_new_entry.clear();
-                    self.session.lock_form_error = None;
-                }
-            }
-            Some("lock_now") => {
-                self.session.app_locked_now = true;
-                self.session.code_entry.clear();
-                self.session.code_error = None;
-            }
-            _ => {}
         }
     }
 }

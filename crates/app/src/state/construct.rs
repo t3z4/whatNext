@@ -344,13 +344,14 @@ impl App {
     /// app state to compute a value; after a caught panic no value
     /// crosses the boundary, so no inconsistent state is observed
     /// afterwards.
+    #[allow(dead_code)]
     pub(crate) fn guard_feature<T>(
         &mut self,
         feature_id: &str,
         f: impl FnOnce(&Self) -> T,
     ) -> Option<T> {
         let this: &Self = self;
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(this)));
+        let result = core::crash::guard_subsystem(feature_id, || f(this));
         if let Ok(value) = result {
             Some(value)
         } else {

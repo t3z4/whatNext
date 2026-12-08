@@ -12,6 +12,6 @@ mod upsert_parts;
 #[cfg(test)]
 mod mirror_pruning_tests;
 #[cfg(test)]
-mod poll_quiz_tests;
+mod poll_draft_tests;
 #[cfg(test)]
 mod reaction_tests;
