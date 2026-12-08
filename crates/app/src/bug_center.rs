@@ -437,10 +437,27 @@ fn bug_center_empty(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
         &crate::i18n::t("bug_center.empty"),
         &crate::i18n::t("bug_center.empty_caption"),
     );
+    ui.add_space(SP_2);
+    // The action centres on the same line as the title: a
+    // plain link in a centred layout allocates the full
+    // width and paints at its left, off the centre line.
+    let label = crate::i18n::t("bug_center.report_bug");
+    let font = egui::FontId::proportional(14.0);
+    let text_w = ui
+        .ctx()
+        .fonts_mut(|f| f.layout_no_wrap(label.clone(), font.clone(), rgb(t.accent)).size().x);
     let mut clicked = false;
     ui.vertical_centered(|ui| {
-        ui.add_space(SP_2);
-        if ui.link(crate::i18n::t("bug_center.report_bug")).clicked() {
+        let (rect, resp) =
+            ui.allocate_exact_size(egui::Vec2::new(text_w, 20.0), egui::Sense::click());
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            &label,
+            font.clone(),
+            rgb(t.accent),
+        );
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             clicked = true;
         }
     });
