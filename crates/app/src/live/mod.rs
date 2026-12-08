@@ -77,13 +77,13 @@ pub(crate) use budget::{
     ByteBudget, MediaThumbKey, AVATAR_BUDGET_BYTES, MEDIA_THUMB_BUDGET_BYTES, MIRROR_PAGE,
     MIRROR_RETENTION_BACKGROUND,
 };
+#[cfg(test)]
+pub(crate) use convert::voice_waveform_bars;
 pub(crate) use convert::{
     backend_delivery, chat_to_live, event_secret_registration, glanceable_text,
     poll_secret_registration, rsvp_to_backend, to_call_entry, to_chat, to_kind,
     to_message_with_flags, to_rsvp,
 };
-#[cfg(test)]
-pub(crate) use convert::voice_waveform_bars;
 pub(crate) use identity::{
     directory_failure_notice, human_error, is_bot_chat, is_formatted_phone,
     is_plausible_phone_user, is_server_masked_phone, is_unresolved_identifier, jid_id, message_id,

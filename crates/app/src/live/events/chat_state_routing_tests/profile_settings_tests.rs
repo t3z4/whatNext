@@ -262,7 +262,7 @@ pub(super) fn settings_json_never_carries_the_blocked_set() {
 pub(super) fn each_harness_app_gets_its_own_data_home() {
     let (mut app, _tx, _ctx, _cmd_rx, first_guard) = live_app();
     app.settings.read_receipts = false;
-    app.persist_settings();
+    app.persist_settings().expect("settings persist to the harness home");
     let (app2, _tx, _ctx, _cmd_rx, second_guard) = live_app();
     assert_ne!(
         first_guard.pinned_home(),

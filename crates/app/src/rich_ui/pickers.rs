@@ -2091,7 +2091,7 @@ mod tests {
                 }
                 _ => None,
             })
-            .last()
+            .next_back()
     }
 
     /// Presses and releases the primary button at `at`,

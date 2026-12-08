@@ -474,8 +474,8 @@ mod tests {
             texts.iter().any(|t| t.contains("Could not save the pasted image")),
             "the message is shown in the banner itself: {texts:?}"
         );
-        assert!(!texts.iter().any(|t| *t == "Copy error details"), "{texts:?}");
-        assert!(!texts.iter().any(|t| *t == "Report"), "{texts:?}");
+        assert!(!texts.contains(&"Copy error details"), "{texts:?}");
+        assert!(!texts.contains(&"Report"), "{texts:?}");
     }
 
     /// A transient Info notice whose TTL has elapsed is gone
