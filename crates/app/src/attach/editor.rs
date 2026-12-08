@@ -192,7 +192,7 @@ fn editor_aspect_row(app: &mut App, ui: &mut egui::Ui, t: Tokens) {
             ("16:9".to_owned(), state::CropAspect::SixteenNine),
             ("9:16".to_owned(), state::CropAspect::NineSixteen),
         ];
-        let current = self.conversation.photo_editor.as_ref().map(|e| e.aspect).unwrap_or_default();
+        let current = app.conversation.photo_editor.as_ref().map(|e| e.aspect).unwrap_or_default();
         for (label, aspect) in aspects {
             if crate::widgets::chip(ui, &label, current == aspect, t).clicked() && current != aspect
             {

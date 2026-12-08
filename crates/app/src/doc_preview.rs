@@ -104,7 +104,7 @@ fn stage_texture(
         }
     } else {
         thumb
-    };
+    }
 }
 
 impl App {
@@ -186,7 +186,7 @@ impl App {
         let focus_key = egui::Id::unique("doc_preview_caption_focused");
         if edit {
             let index = self.conversation.composer.doc_preview.unwrap_or(0);
-            crate::photo_editor::open_photo_editor(self, index);
+            self.open_photo_editor(index);
         }
         match add_more {
             Some(StagedKind::Document) => self.pick_document(&ctx),
