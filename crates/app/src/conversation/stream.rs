@@ -1394,7 +1394,9 @@ impl App {
                             );
                         });
                     }
-                    if let Some(action) = action {
+                    if self.conversation.selecting_messages {
+                        self.message_selection_overlay(ui, t, msg.id, bubble_rect);
+                    } else if let Some(action) = action {
                         actions.push(action);
                     }
                     // Starred locate: scroll the target message to

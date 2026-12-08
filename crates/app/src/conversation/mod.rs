@@ -4,6 +4,7 @@
 
 pub(crate) mod anchor;
 mod composer;
+mod message_select;
 mod composer_mentions;
 mod dock_overlay;
 mod quote_jump;
@@ -195,10 +196,6 @@ impl App {
                 // Add to favorites, Report, Block, Clear
                 // chat, Delete chat. The native rows this
                 // menu does NOT carry, and why:
-                // - Select messages: no message
-                // multi-select mode exists yet (RIF-169
-                // follows separately), so the row is
-                // omitted instead of shown dead.
                 // - Search: the header's own icon opens
                 // the same search panel, so no second
                 // row duplicates it.
@@ -321,6 +318,10 @@ impl App {
                 self.shell.disappearing_open = true;
                 close = true;
             }
+            Some("select") => {
+                self.start_message_selection(chat.id);
+                close = true;
+            }
             Some("favorite") => {
                 self.apply_favorite(chat.id, !chat.favorite);
                 close = true;
@@ -430,6 +431,12 @@ impl App {
             crate::i18n::t("conversation.add_to_favorites")
         };
         row(ui, crate::icons::Icon::Heart, &fav_label, "favorite");
+        row(
+            ui,
+            crate::icons::Icon::CheckCircle,
+            &crate::i18n::t("conversation.select_messages"),
+            "select",
+        );
     }
 
     /// The header menu's closing rows for a DM or group
@@ -890,6 +897,7 @@ impl App {
                     Stroke::new(1.0_f32, rgb(t.border)),
                 );
 
+                self.draw_message_selection_bar(ui, t);
                 // A blocked direct chat says so under its header,
                 // with the way back right there. The conversation
                 // stays readable and the history stays put

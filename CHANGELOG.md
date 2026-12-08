@@ -8,6 +8,7 @@ versioning.
 
 ### Added
 
+- Select messages in the conversation header menu: multi-select mode with bubble checkboxes and bulk copy, star and delete for me
 - Privacy exception lists (last seen, profile photo, About, groups) are edited on a dedicated contact picker page instead of an inline checklist under the audience radios
 - Group management drills inside the info dock: a group settings page with Everyone / Only admins permission choices, a dedicated invite link page with QR code, and reported messages and member requests on their own pages
 - Attach menu in native order with coloured disc icons, a camera capture dialog, and an audio file pick; the emoji and sticker picker now uses icon tabs

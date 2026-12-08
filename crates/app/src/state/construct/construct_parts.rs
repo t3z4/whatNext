@@ -248,6 +248,9 @@ pub(crate) fn initial_conversation(
 ) -> ConversationState {
     ConversationState {
         conversation,
+        selecting_messages: false,
+        selected_messages: std::collections::HashSet::new(),
+        selection_chat_id: 0,
         composer: initial_composer(args),
         unread_divider: initial_divider,
         scroll_bottom_requested: false,
