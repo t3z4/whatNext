@@ -153,6 +153,10 @@ pub(crate) struct Args {
     /// QA hook (--notifications): open the profile dock on
     /// its notifications page (screenshots).
     pub(crate) notifications: bool,
+    /// QA hook (--group-page settings|invite|reported|requests):
+    /// open the profile dock on a drilled group management
+    /// page (screenshots).
+    pub(crate) group_page: Option<&'static str>,
     pub(crate) header_menu: bool,
     /// QA hook (--row-menu): open the first chat's row
     /// context menu over the chat list (screenshots).
@@ -418,6 +422,7 @@ impl Args {
             dock_starred: false,
             chat_lock: false,
             notifications: false,
+            group_page: None,
             header_menu: false,
             row_menu: false,
             hover_row: false,
@@ -741,6 +746,19 @@ impl Args {
                     // (screenshots).
                     if let Some(v) = argv.get(i + 1) {
                         args.chat_search = Some(v.clone());
+                        i += 1;
+                    }
+                }
+                "--group-page" => {
+                    // Open the profile dock on a drilled group
+                    // management page (screenshots).
+                    if let Some(v) = argv.get(i + 1) {
+                        args.group_page = match v.as_str() {
+                            "invite" => Some("invite"),
+                            "reported" => Some("reported"),
+                            "requests" => Some("requests"),
+                            _ => Some("settings"),
+                        };
                         i += 1;
                     }
                 }

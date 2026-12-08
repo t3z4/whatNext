@@ -522,6 +522,13 @@ pub(crate) fn apply_misc_args(app: &mut App, args: &Args, egui_ctx: &egui::Conte
         // ready) on the demo release.
         app.seed_qa_update(args.update_stage);
     }
+    if let Some(page) = args.group_page {
+        // QA hook: open the profile dock on a drilled group
+        // management page, the state its dock row's click
+        // produces.
+        app.panels.groups.profile_group_page = Some(page);
+        app.panels.profile_open = true;
+    }
     if args.disappearing {
         // QA hook: open the profile dock on the
         // disappearing-messages panel.
