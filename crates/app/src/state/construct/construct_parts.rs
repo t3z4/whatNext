@@ -117,7 +117,6 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
             picker_tab_was: String::new(),
             picker_closing: false,
             started: 0,
-            viewer_reveal: None,
             settings_fade: None,
             settings_key: None,
             panel_slide: None,

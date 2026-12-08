@@ -34,9 +34,8 @@ impl App {
             return;
         };
         let t = self.tokens();
-        // The reveal run restarts on every open: a short loading
-        // phase, then the photo crossfades in. Closing stays manual
-        // (Close button or Escape); nothing here auto-closes.
+        // Closing stays manual (Close button or Escape);
+        // nothing here auto-closes.
         let open_now = !exiting;
         let was_open: bool =
             root.ctx().data(|d| d.get_temp(egui::Id::unique("viewer_was_open"))).unwrap_or(false);
@@ -48,15 +47,8 @@ impl App {
         let last_id: Option<u64> =
             root.ctx().data(|d| d.get_temp(egui::Id::unique("viewer_last_id")));
         let id_changed = open_now && was_open && last_id != Some(id);
-        if open_now && (!was_open || id_changed) {
-            self.shell.anim.viewer_reveal =
-                Some(self.fresh_anim(crate::motion::dur::VIEWER, root.ctx()));
-        }
         root.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("viewer_was_open"), open_now));
         root.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("viewer_last_id"), id));
-        let now = root.ctx().input(|i| i.time);
-        let reveal_p =
-            crate::motion::Anim::drive(&mut self.shell.anim.viewer_reveal, root.ctx(), now);
         let (caption, view_once, is_photo, video_secs, sender_name, day_label, time_label, starred) =
             self.conversation
                 .conversation
@@ -130,20 +122,15 @@ impl App {
         let tile = self.photo_tile(id);
         let paintable =
             matches!(tile, crate::media::PhotoTile::Real | crate::media::PhotoTile::Demo);
-        // 0.0-0.55: loading only. 0.55-1.0: the photo crossfades in
-        // with a slight scale-up. The reveal completes only when
-        // there is something true to reveal: while a live photo is
-        // still being fetched the loading phase holds, and a
-        // failed fetch never reveals a substitute image.
-        let photo_a =
-            if paintable || exiting { ((reveal_p - 0.55) / 0.45).clamp(0.0, 1.0) } else { 0.0 };
-        let spinner_a = if exiting || tile == crate::media::PhotoTile::Failed {
-            0.0
-        } else if paintable {
-            (1.0 - photo_a * 1.6).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
+        // The photo paints as soon as its real pixels are
+        // paintable; until then the loading spinner speaks for
+        // it, and a failed fetch never reveals a substitute
+        // image. The staged 260 ms crossfade with a 0.96 scale
+        // had no WA source and is removed (RIF-200); the
+        // viewer's own popup fade (popup_phase) still runs.
+        let photo_a = if paintable { 1.0 } else { 0.0 };
+        let spinner_a =
+            if exiting || paintable || tile == crate::media::PhotoTile::Failed { 0.0 } else { 1.0 };
         if tile == crate::media::PhotoTile::Demo && self.media.photo_texture.is_none() {
             self.media.photo_texture = Some(crate::media::demo_photo(root.ctx()));
         }
@@ -181,13 +168,13 @@ impl App {
                 ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, viewer_backdrop());
                 // Videos paint through their own body (the real
                 // thumbnail, real decoded frames, honest states);
-                // photos keep the reveal sequence below.
+                // photos paint below once paintable.
                 let mut video_a = 0.0;
                 if !is_photo {
                     video_a = self.draw_video_body(ui, rect, id, view_once, video_secs, exiting);
                 }
                 // The loading phase: a small spinner where the
-                // photo will sit, fading out as the photo reveals.
+                // photo will sit, until its pixels are paintable.
                 if is_photo && spinner_a > 0.001 {
                     ui.set_opacity(spinner_a * view_p);
                     let spinner_rect = egui::Rect::from_center_size(
@@ -225,8 +212,6 @@ impl App {
                             self.media.view_once_shown = Some(id);
                         }
                         let max_w = (rect.width() - 48.0).max(80.0);
-                        let scale = crate::motion::MODAL_SCALE
-                            + (1.0 - crate::motion::MODAL_SCALE) * photo_a;
                         // Fit the texture's real aspect inside
                         // the stage, letterboxed: a portrait or
                         // square photo must never be stretched
@@ -242,7 +227,6 @@ impl App {
                         if size.y > max_h {
                             size = egui::Vec2::new(max_h * aspect, max_h);
                         }
-                        size *= scale;
                         let img_rect = egui::Rect::from_center_size(
                             egui::Pos2::new(rect.center().x, rect.center().y + 16.0),
                             size,
