@@ -16,14 +16,18 @@ use core::update::{InstallKind, ReleaseInfo};
 
 use crate::state::App;
 
-use super::{current_version, install_location, progress_fraction, release_page_url, UpdatePhase};
+use super::{
+    current_version, install_location, progress_fraction, release_page_url, target_is_installer,
+    UpdatePhase,
+};
 
 /// The dialog's standing state, snapshotted into egui temp data
 /// each open frame so the exit animation still draws the last
 /// state after the open flag drops (the confirm shell's
 /// pattern): the phase, the release on offer, the download
-/// progress counters, and how this copy is installed.
-type Snapshot = (UpdatePhase, Option<ReleaseInfo>, Option<(u64, u64)>, InstallKind);
+/// progress counters, how this copy is installed, and whether
+/// the staged target is the Windows installer.
+type Snapshot = (UpdatePhase, Option<ReleaseInfo>, Option<(u64, u64)>, InstallKind, bool);
 
 /// The action the dialog's primary button performs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,10 +62,11 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
             app.services.update.release.clone(),
             app.services.update.progress.as_ref().map(|progress| progress.snapshot()),
             install_location().1,
+            target_is_installer(app.services.update.target.as_deref()),
         );
         ctx.data_mut(|d| d.insert_temp(snap_id, snap));
     }
-    let Some((phase, release, progress, install_kind)) =
+    let Some((phase, release, progress, install_kind, staged_installer)) =
         ctx.data(|d| d.get_temp::<Snapshot>(snap_id))
     else {
         return;
@@ -84,7 +89,7 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
         ui.set_opacity(p);
         crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t)).show(ui, |ui| {
             ui.set_width(352.0);
-            let (title, primary) = title_for(&phase);
+            let (title, primary) = title_for(&phase, staged_installer);
             ui.label(
                 egui::RichText::new(title)
                     .size(20.0)
@@ -92,7 +97,16 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
                     .color(crate::theme::rgb(t.text_primary)),
             );
             ui.add_space(crate::theme::SP_2);
-            if body(ui, t, &phase, &release, progress, install_kind, &current) {
+            if body(
+                ui,
+                t,
+                &phase,
+                &release,
+                progress,
+                install_kind,
+                staged_installer,
+                &current,
+            ) {
                 open_release_page = true;
             }
             ui.add_space(crate::theme::SP_6);
@@ -156,7 +170,10 @@ fn card_rect(ctx: &egui::Context) -> egui::Rect {
 /// The title and primary action for a phase. Informational
 /// phases (checking, downloading, up to date) carry no primary
 /// action; the safe action alone closes them.
-fn title_for(phase: &UpdatePhase) -> (String, Option<(String, Action)>) {
+fn title_for(
+    phase: &UpdatePhase,
+    staged_installer: bool,
+) -> (String, Option<(String, Action)>) {
     match phase {
         UpdatePhase::Checking => (crate::i18n::t("about_page.dialog_title_checking"), None),
         UpdatePhase::Available => (
@@ -166,7 +183,14 @@ fn title_for(phase: &UpdatePhase) -> (String, Option<(String, Action)>) {
         UpdatePhase::Downloading => (crate::i18n::t("about_page.dialog_title_downloading"), None),
         UpdatePhase::Ready => (
             crate::i18n::t("about_page.dialog_title_ready"),
-            Some((crate::i18n::t("about_page.restart_now"), Action::Restart)),
+            Some((
+                crate::i18n::t(if staged_installer {
+                    "about_page.install_now"
+                } else {
+                    "about_page.restart_now"
+                }),
+                Action::Restart,
+            )),
         ),
         UpdatePhase::Failed(_) => (
             crate::i18n::t("about_page.dialog_title_failed"),
@@ -187,6 +211,7 @@ fn body(
     release: &Option<ReleaseInfo>,
     progress: Option<(u64, u64)>,
     install_kind: InstallKind,
+    staged_installer: bool,
     current: &str,
 ) -> bool {
     match phase {
@@ -217,7 +242,11 @@ fn body(
             if let Some(release) = release {
                 ui.label(
                     egui::RichText::new(crate::i18n::tf(
-                        "about_page.dialog_ready_body",
+                        if staged_installer {
+                            "about_page.dialog_ready_body_installer"
+                        } else {
+                            "about_page.dialog_ready_body"
+                        },
                         "version",
                         &release.version.to_string(),
                     ))
@@ -369,4 +398,26 @@ fn version_line(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, version:
                 .color(crate::theme::rgb(t.text_primary)),
         );
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ready_dialog_says_install_now_for_a_staged_installer() {
+        // Nothing is installed yet on the Windows path, so
+        // the primary action offers to install, not to
+        // restart into an update that has not run.
+        let (_, primary) = title_for(&UpdatePhase::Ready, true);
+        let (label, action) = primary.expect("the ready dialog has a primary action");
+        assert_eq!(label, "Install now");
+        assert_eq!(action, Action::Restart);
+        // A swapped-in binary is installed, so the same
+        // dialog offers the restart instead.
+        let (_, primary) = title_for(&UpdatePhase::Ready, false);
+        let (label, action) = primary.expect("the ready dialog has a primary action");
+        assert_eq!(label, "Restart now");
+        assert_eq!(action, Action::Restart);
+    }
 }
