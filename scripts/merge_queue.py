@@ -22,7 +22,8 @@ Fail-closed contract (binding, from the gate protocol judges):
 
 The gate itself is not reimplemented here. The caller passes a gate
 command template; for whatNext that is scripts/merge_queue_gate.py,
-which runs the verified sharded gate driver (orchestrate.py) as-is
+which runs the verified sharded gate driver
+(scripts/gate_orchestrate.py) as-is
 and exits 0 only when its baseline adjudication of the evidence is
 green. Placeholders: {tip} {base} {evidence_dir} {batch_id}
 {worktree}. Every gate run gets its own throwaway worktree checked
@@ -80,6 +81,21 @@ FAIL_LINE = re.compile(r"(?i)\b(FAIL(?:ED)?|ERROR)\b[: ]+([A-Za-z0-9_:\-./]+)")
 # git worktree add/remove on one repository is not safe to race;
 # gate execution itself runs in parallel, bookkeeping is serial.
 WORKTREE_LOCK = threading.Lock()
+
+
+def _load_precheck():
+    # scripts/check-merge-tree.py is the standalone precheck; the
+    # driver reuses its exact logic instead of a second copy.
+    import importlib.util
+    path = Path(__file__).resolve().parent / "check-merge-tree.py"
+    spec = importlib.util.spec_from_file_location("check_merge_tree",
+                                                  path)
+    if spec is None or spec.loader is None:
+        raise Halt(f"merge-tree precheck missing at {path}; halting "
+                   "fail-closed")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.precheck
 
 
 class Halt(Exception):
@@ -392,10 +408,17 @@ def bisect(repo, base_sha, lanes, gate_template, evidence_dir, batch_id,
                     "included": [l["lane_id"] for l in included],
                     "staging_ejects": [e["lane_id"] for e in ejects],
                     "tip": tip, "green": res["green"],
+                    "wall_s": res.get("wall_s"),
                     "failing": res["failing"]}
                    for (half, included, ejects, tip), res
                    in zip(staged, results)]
         manifest.setdefault("bisect", []).extend(records)
+        # Bisect gates are gate wall time this batch paid for too.
+        for res in results:
+            if res.get("wall_s") is not None:
+                manifest.setdefault("gate_runs", []).append(
+                    {"label": "bisect", "tip": res.get("tip"),
+                     "green": res["green"], "wall_s": res["wall_s"]})
         write_manifest(manifest_path, manifest)
         guilty = []
         for (half, included, ejects, _tip), res in zip(staged, results):
@@ -461,6 +484,17 @@ def append_metrics(path, manifest):
         # are the observable suspects, recorded honestly as such.
         "suspected_masking": len(manifest.get("interactions", [])),
         "queue_depth": manifest.get("queue_depth"),
+        # Wall time per batch: every gate run this batch paid for
+        # (batch gate, flake rerun, bisect halves, remainder gate),
+        # so gate-speed work is judged by recorded numbers.
+        "gate_runs": len(manifest.get("gate_runs", [])),
+        "gate_wall_s": round(sum(
+            run.get("wall_s") or 0
+            for run in manifest.get("gate_runs", [])), 1),
+        "last_gate_wall_s": (manifest.get("gate_runs") or [{}])[-1]
+            .get("wall_s"),
+        "precheck_wall_s": manifest.get("precheck_wall_s"),
+        "precheck_ejects": len(manifest.get("precheck_ejects", [])),
     }
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a") as fh:
@@ -476,6 +510,8 @@ def metrics_summary(path):
     ejects = sum(r["ejects"] for r in rows)
     masking = sum(r["suspected_masking"] for r in rows)
     depths = [r["queue_depth"] for r in rows[-10:] if r.get("queue_depth") is not None]
+    walls = sorted(r["gate_wall_s"] for r in rows
+                   if r.get("gate_wall_s") is not None)
     summary = {
         "batches": len(rows), "lanes_landed": landed,
         "red_batches": reds,
@@ -483,6 +519,9 @@ def metrics_summary(path):
         "ejects": ejects, "suspected_masking": masking,
         "review_due": landed >= REVIEW_AFTER_LANES,
         "avg_queue_depth_last10": round(sum(depths) / len(depths), 2) if depths else None,
+        "avg_gate_wall_s": round(sum(walls) / len(walls), 1) if walls else None,
+        "median_gate_wall_s": walls[len(walls) // 2] if walls else None,
+        "total_gate_wall_s": round(sum(walls), 1) if walls else None,
     }
     # Fallback and retirement clauses, decided by the recorded numbers.
     if summary["review_due"] and rows and (summary["red_rate"] > 0.4
@@ -732,14 +771,6 @@ def cmd_run(args):
         if head != lane["head_sha"]:
             raise Halt(f"{lane['lane_id']} head {lane['head_sha']} not in "
                        "repo; halting fail-closed")
-        # Mergeable against current main, checked mechanically, not
-        # only trusted from the ticket.
-        mt = git(repo, "merge-tree", "--write-tree", base,
-                 lane["head_sha"], check=False)
-        if mt.returncode != 0:
-            raise Halt(f"{lane['lane_id']} does not merge cleanly against "
-                       f"current main {base[:12]}; ticket is stale, "
-                       "return to worker, halting this batch")
     manifest = {
         "schema": SCHEMA, "batch_id": batch_id, "created_at": now_iso(),
         "state": "staging", "base_main_sha": base,
@@ -749,7 +780,50 @@ def cmd_run(args):
         "queue_depth": len(queue.get("lanes", [])) - len(rejected),
         "included": [], "ejects": [], "gate_runs": [], "red": False,
     }
+    # Merge-tree precheck before staging or any gate: lanes are
+    # checked in order against the cumulative merge of the lanes
+    # before them (scripts/check-merge-tree.py). A conflicting lane
+    # is ejected whole, branch intact, before the gate is paid for;
+    # the rest of the batch proceeds. A precheck error halts
+    # fail-closed: an unchecked lane is never treated as clean.
+    precheck_started = time.time()
+    precheck, precheck_code = _load_precheck()(
+        repo, base, [(lane["lane_id"], lane["head_sha"])
+                     for lane in batch])
+    manifest["precheck_wall_s"] = round(
+        time.time() - precheck_started, 3)
+    manifest["precheck"] = precheck
+    if precheck_code == 2:
+        write_manifest(manifest_path, manifest)
+        raise Halt(f"merge-tree precheck failed: "
+                   f"{precheck.get('error')}; halting fail-closed")
+    verdicts = {v["lane_id"]: v for v in precheck["lanes"]}
+    manifest["precheck_ejects"] = precheck["ejected"]
+    for lane in batch:
+        verdict = verdicts[lane["lane_id"]]
+        if verdict["verdict"] == "clean":
+            continue
+        if verdict["verdict"] == "already-ancestor":
+            reason = ("already ancestor of staging tip "
+                      "(merge-tree precheck)")
+        else:
+            reason = ("conflict against staging tip "
+                      "(merge-tree precheck, ejected before gate); "
+                      "returned to worker to merge current main "
+                      "and requeue")
+        manifest["ejects"].append({
+            "lane_id": lane["lane_id"], "branch": lane["branch"],
+            "head_sha": lane["head_sha"], "reason": reason,
+            "conflicted_files": verdict["conflicted_files"]})
+    batch = [lane for lane in batch
+             if verdicts[lane["lane_id"]]["verdict"] == "clean"]
     write_manifest(manifest_path, manifest)
+    if not batch:
+        manifest["state"] = "halted"
+        write_manifest(manifest_path, manifest)
+        append_metrics(args.metrics, manifest)
+        raise Halt("merge-tree precheck ejected every lane; "
+                   "nothing to gate or promote")
     evidence = Path(args.evidence_dir or f"merge-queue-evidence/{batch_id}")
     worktree_parent = Path(tempfile.mkdtemp(prefix="mq-worktrees-"))
     lanes = list(batch)

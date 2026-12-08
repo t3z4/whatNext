@@ -108,6 +108,11 @@ else
 fi
 git checkout -B "$branch" "origin/$branch"
 export CARGO_TARGET_DIR="\$DIR/target"
+# Shared compile cache: same sccache setup as the sharded gate
+# (scripts/gate-cache.sh). A configured-but-broken remote cache
+# aborts the runner instead of silently gating uncached.
+. "\$DIR/scripts/gate-cache.sh"
+gate_cache_enable "\$OUT" || { echo 2 > "\$OUT/exit-code"; echo done > "\$OUT/status"; exit 2; }
 {
     echo "branch: $branch"
     echo "base: $base"
@@ -146,6 +151,7 @@ run_step fences scripts/check-modules.sh
 run_step fences-ratchet scripts/check-modules.sh --ratchet "origin/$base"
 run_step token-fence scripts/check-tokens.sh
 run_step no-evidence scripts/check-no-evidence.sh
+gate_cache_report "\$OUT"
 cargo test --workspace -- --list 2>/dev/null | grep ': test\$' | sed 's/: test\$//' | sort > "\$OUT/inventory.txt" || true
 sha256sum "\$OUT/inventory.txt" > "\$OUT/inventory.sha256" || true
 echo "\$overall" > "\$OUT/exit-code"
@@ -191,6 +197,8 @@ fetch_file '$HOME/box-gate-out/gate.log' "$evidence_dir/gate.log"
 fetch_file '$HOME/box-gate-out/summary.txt' "$evidence_dir/summary.txt"
 fetch_file '$HOME/box-gate-out/inventory.txt' "$evidence_dir/inventory.txt"
 fetch_file '$HOME/box-gate-out/inventory.sha256' "$evidence_dir/inventory.sha256"
+fetch_file '$HOME/box-gate-out/cache-mode.txt' "$evidence_dir/cache-mode.txt" || true
+fetch_file '$HOME/box-gate-out/cache-stats.txt' "$evidence_dir/cache-stats.txt" || true
 
 gate_code=$(box_exec 'cat $HOME/box-gate-out/exit-code' | tr -d ' ')
 echo "gate exit code: ${gate_code:-unknown}"

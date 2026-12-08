@@ -10,19 +10,21 @@ Usage (the exact --gate-cmd the coordinator passes the driver):
 This wrapper does not reimplement or modify the gate. It runs the
 verified sharded gate driver exactly as it is used for single lanes:
 
-  python3 <orchestrate.py> new <tip> <gate-base> <evidence_dir>
+  python3 scripts/gate_orchestrate.py new <tip> <gate-base> <evidence_dir>
 
-(orchestrate.py lives with the coordinator's gate-optimization work
-dir; point --orchestrate or $MQ_ORCHESTRATE at it. It resumes the
-three dedicated gate boxes, runs phase 0 fail-fast plus the parallel
-test/backend/static shards, assembles summary.txt, and pauses the
-boxes. The staging tip is a local commit until promotion and the
+(The driver lives in this repo; --orchestrate or $MQ_ORCHESTRATE can
+point elsewhere. It resumes the gate boxes named by
+GATE_TEST_BOXES / GATE_BACKEND_BOX / GATE_STATIC_BOX, runs phase 0
+fail-fast plus the parallel test-partition/backend/static shards
+through the shared compile cache, assembles summary.txt and
+metrics.json, and pauses the boxes. The staging tip is a local commit until promotion and the
 boxes fetch from origin, so before running the gate the wrapper
 pushes the tip to a temporary mq/gate-<tip> ref on origin and
 deletes it afterwards (--no-push-tip when the tip is already
 fetchable). The wrapper refuses a tip that is not a full SHA.)
 
-Why adjudication lives here: orchestrate.py always exits 0, and its
+Why adjudication lives here: the driver exits 0 when evidence
+was assembled even if steps failed, and its
 exit-code file counts every nonzero step, including the known
 baseline failures (fmt drift, pre-existing clippy errors, fence
 findings, docs drift). A green gate is therefore not "exit 0", it is
@@ -49,15 +51,15 @@ Modes:
                        against a recorded bundle); run no gate.
 """
 import argparse
+import json
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-DEFAULT_ORCHESTRATE = (
-    "~/workspace/zaprust-scratch/whatnext-program/work/"
-    "gate-optimization/orchestrate.py")
+DEFAULT_ORCHESTRATE = str(
+    Path(__file__).resolve().parent / "gate_orchestrate.py")
 
 # Known baseline step exits, verified verdict-for-verdict against the
 # old single-box gate on main (gate-optimization STATE, new-gate run
@@ -140,6 +142,19 @@ def write_verdict(evidence_dir, green, reasons):
     ev = Path(evidence_dir)
     ev.mkdir(parents=True, exist_ok=True)
     lines = [f"verdict: {'GREEN' if green else 'RED'}"]
+    # Wall-time metrics ride along with the verdict so a batch
+    # report can quote gate cost without opening metrics.json.
+    metrics_path = ev / "metrics.json"
+    if metrics_path.exists():
+        try:
+            metrics = json.loads(metrics_path.read_text())
+        except ValueError:
+            metrics = {}
+        if metrics.get("wall_s") is not None:
+            lines.append(f"gate_wall_s: {metrics['wall_s']}")
+        if metrics.get("test_partitions") is not None:
+            lines.append(
+                f"test_partitions: {metrics['test_partitions']}")
     lines += [f"reason: {r}" for r in reasons]
     (ev / "adjudication.txt").write_text("\n".join(lines) + "\n")
     # Overwrite the raw nonzero-count exit-code with the adjudicated
@@ -153,18 +168,24 @@ def main(argv=None):
     p.add_argument("base", help="batch base main SHA from the driver")
     p.add_argument("evidence_dir")
     p.add_argument("--gate-base", default=os.environ.get("MQ_GATE_BASE"),
-                   help="ratchet/docs base for orchestrate.py, the "
+                   help="ratchet/docs base for the driver, the "
                         "previous release tag (e.g. v0.6.0); default "
                         "$MQ_GATE_BASE, else the batch base")
     p.add_argument("--orchestrate",
                    default=os.environ.get("MQ_ORCHESTRATE",
                                           DEFAULT_ORCHESTRATE),
-                   help="path to the verified orchestrate.py")
+                   help="path to the gate driver")
     p.add_argument("--baseline-evidence", default=None,
                    help="previous main gate evidence dir whose "
                         "summary.txt step exits are the baseline")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--adjudicate-only", action="store_true")
+    p.add_argument("--test-boxes", default=None,
+                   help="comma-separated test partition box ids, "
+                        "passed to the driver (default: its "
+                        "$GATE_TEST_BOXES)")
+    p.add_argument("--backend-box", default=None)
+    p.add_argument("--static-box", default=None)
     p.add_argument("--no-push-tip", action="store_true",
                    help="tip is already fetchable by the gate boxes; "
                         "skip the temporary mq/gate-<tip> ref")
@@ -177,8 +198,13 @@ def main(argv=None):
     orchestrate = Path(args.orchestrate).expanduser()
     cmd = [sys.executable, str(orchestrate), "new", args.tip,
            gate_base, args.evidence_dir]
+    for flag, value in (("--test-boxes", args.test_boxes),
+                        ("--backend-box", args.backend_box),
+                        ("--static-box", args.static_box)):
+        if value:
+            cmd += [flag, value]
     if args.dry_run:
-        print("dry-run: would run the verified sharded gate as-is:")
+        print("dry-run: would run the sharded gate driver:")
         print("  " + " ".join(cmd))
         print("then adjudicate evidence in " + args.evidence_dir +
               ": phase0 PASS, every step exit 0 or baseline, "
@@ -190,7 +216,7 @@ def main(argv=None):
             print(f"FAIL gate_orchestrate_missing: {orchestrate} not "
                   "found; refusing to call an ungated tree green")
             write_verdict(args.evidence_dir, False,
-                          [f"orchestrate.py missing at {orchestrate}"])
+                          [f"gate driver missing at {orchestrate}"])
             return 1
         Path(args.evidence_dir).mkdir(parents=True, exist_ok=True)
         tip_ref = f"mq/gate-{args.tip[:12]}"
@@ -217,10 +243,10 @@ def main(argv=None):
         (Path(args.evidence_dir) / "orchestrate.log").write_text(output)
         print(output, end="")
         if r.returncode != 0:
-            print(f"FAIL gate_orchestrate_exit: orchestrate.py exited "
+            print(f"FAIL gate_orchestrate_exit: gate driver exited "
                   f"{r.returncode}")
             write_verdict(args.evidence_dir, False,
-                          [f"orchestrate.py exited {r.returncode}"])
+                          [f"gate driver exited {r.returncode}"])
             return 1
     green, reasons = adjudicate(args.evidence_dir, args.tip,
                                 args.baseline_evidence)
