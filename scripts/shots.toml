@@ -107,6 +107,13 @@ args = ["--screen", "chats", "--select-chat", "1"]
 notes = "The first demo chat open in the conversation pane."
 
 [[scenario]]
+name = "conversation-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--theme", "light"]
+notes = "The first demo chat open in the conversation pane, light scheme. The README showcase grid pairs this against the dark community and channels shots."
+
+[[scenario]]
 name = "conversation-top"
 group = "conversation"
 mode = "demo"
@@ -731,6 +738,13 @@ group = "settings"
 mode = "demo"
 args = ["--screen", "settings"]
 notes = "The Settings panel."
+
+[[scenario]]
+name = "settings-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--theme", "light"]
+notes = "The Settings panel in the light scheme. The README showcase grid pairs this against the dark community and channels shots."
 
 [[scenario]]
 name = "settings-search"

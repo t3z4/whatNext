@@ -48,6 +48,8 @@ versioning.
 
 ### Removed
 
+- The carousel card from the demo conversation, replaced by an
+  everyday photo a group member sent
 - The Labels panel kebab menu, whose only row duplicated the
   New label plus button beside it
 - The Starred panel's own search pill; the native Starred
