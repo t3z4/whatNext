@@ -1973,6 +1973,37 @@ mod tests {
         assert_eq!(rows[0].0.body, msg.body);
     }
 
+    /// A video's poster reference and wire dimensions round-trip
+    /// with the message, a fetched poster lands in the thumbnail
+    /// slot, and the view-once spend drops the poster reference
+    /// with the rest of the video's fetchable material.
+    #[test]
+    fn poster_ref_dimensions_and_fetched_poster_round_trip() {
+        let store = Store::open_in_memory().unwrap();
+        let mut msg = scripted_messages()[0].clone();
+        msg.video_ref = Some(video_reference());
+        msg.poster_ref = Some(poster_reference());
+        msg.video_width = Some(1280);
+        msg.video_height = Some(720);
+        store.upsert_message(&msg, 0).unwrap();
+        let rows = store.messages(&msg.chat_jid).unwrap();
+        assert_eq!(rows[0].0.poster_ref, Some(poster_reference()));
+        assert_eq!(rows[0].0.video_width, Some(1280));
+        assert_eq!(rows[0].0.video_height, Some(720));
+        assert_eq!(rows[0].0.video_thumbnail, None);
+        // A fetched poster becomes the archived thumbnail.
+        store.set_video_thumbnail(&msg.chat_jid, &msg.id, &video_thumbnail()).unwrap();
+        let rows = store.messages(&msg.chat_jid).unwrap();
+        assert_eq!(rows[0].0.video_thumbnail, Some(video_thumbnail()));
+        // Storing a thumbnail for a missing row is a quiet no-op.
+        store.set_video_thumbnail(&msg.chat_jid, "no-such-id", &video_thumbnail()).unwrap();
+        // The spend drops the poster reference too.
+        store.clear_video_ref(&msg.chat_jid, &msg.id).unwrap();
+        let rows = store.messages(&msg.chat_jid).unwrap();
+        assert_eq!(rows[0].0.poster_ref, None);
+        assert_eq!(rows[0].0.video_thumbnail, None);
+    }
+
     /// A message row whose rich payload no longer decodes:
     /// the bulk read skips exactly that row and reports it,
     /// and a targeted rewrite fails loudly instead of
@@ -2021,37 +2052,6 @@ mod tests {
             file_sha256: vec![11u8; 32],
             file_enc_sha256: vec![12u8; 32],
         }
-    }
-
-    /// A video's poster reference and wire dimensions round-trip
-    /// with the message, a fetched poster lands in the thumbnail
-    /// slot, and the view-once spend drops the poster reference
-    /// with the rest of the video's fetchable material.
-    #[test]
-    fn poster_ref_dimensions_and_fetched_poster_round_trip() {
-        let store = Store::open_in_memory().unwrap();
-        let mut msg = scripted_messages()[0].clone();
-        msg.video_ref = Some(video_reference());
-        msg.poster_ref = Some(poster_reference());
-        msg.video_width = Some(1280);
-        msg.video_height = Some(720);
-        store.upsert_message(&msg, 0).unwrap();
-        let rows = store.messages(&msg.chat_jid).unwrap();
-        assert_eq!(rows[0].0.poster_ref, Some(poster_reference()));
-        assert_eq!(rows[0].0.video_width, Some(1280));
-        assert_eq!(rows[0].0.video_height, Some(720));
-        assert_eq!(rows[0].0.video_thumbnail, None);
-        // A fetched poster becomes the archived thumbnail.
-        store.set_video_thumbnail(&msg.chat_jid, &msg.id, &video_thumbnail()).unwrap();
-        let rows = store.messages(&msg.chat_jid).unwrap();
-        assert_eq!(rows[0].0.video_thumbnail, Some(video_thumbnail()));
-        // Storing a thumbnail for a missing row is a quiet no-op.
-        store.set_video_thumbnail(&msg.chat_jid, "no-such-id", &video_thumbnail()).unwrap();
-        // The spend drops the poster reference too.
-        store.clear_video_ref(&msg.chat_jid, &msg.id).unwrap();
-        let rows = store.messages(&msg.chat_jid).unwrap();
-        assert_eq!(rows[0].0.poster_ref, None);
-        assert_eq!(rows[0].0.video_thumbnail, None);
     }
 
     /// Clearing a photo reference (the view-once spend) removes
