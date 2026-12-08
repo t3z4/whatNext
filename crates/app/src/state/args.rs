@@ -157,6 +157,10 @@ pub(crate) struct Args {
     /// QA hook (--row-menu): open the first chat's row
     /// context menu over the chat list (screenshots).
     pub(crate) row_menu: bool,
+    /// QA hook (--hover-row): stage the first chat row's
+    /// hover menu chevron (screenshots; the rig has no
+    /// pointer to hover with).
+    pub(crate) hover_row: bool,
     /// QA hook (--list-menu): open the chat list's kebab
     /// menu over the chat list (screenshots).
     pub(crate) list_menu: bool,
@@ -416,6 +420,7 @@ impl Args {
             notifications: false,
             header_menu: false,
             row_menu: false,
+            hover_row: false,
             list_menu: false,
             reaction_picker: false,
             message_info: false,
@@ -773,24 +778,16 @@ impl Args {
                 "--pair-form" => {
                     args.pair_form = true;
                 }
-                "--account-menu" => {
-                    args.account_menu = true;
-                }
-                "--labels-menu" => {
-                    args.labels_menu = true;
-                }
-                "--live" => {
-                    args.live = true;
-                }
+                "--account-menu" => args.account_menu = true,
+                "--labels-menu" => args.labels_menu = true,
+                "--live" => args.live = true,
                 "--fake-backend" => {
                     // Live mode against the deterministic fake backend
                     // (implies --live; --fake-linked completes pairing).
                     args.live = true;
                     args.fake_backend = true;
                 }
-                "--fake-linked" => {
-                    args.fake_linked = true;
-                }
+                "--fake-linked" => args.fake_linked = true,
                 "--select-chat" => {
                     if let Some(v) = argv.get(i + 1) {
                         args.select_chat = v.parse().ok();
@@ -813,9 +810,7 @@ impl Args {
                         i += 1;
                     }
                 }
-                "--profile" => {
-                    args.profile = true;
-                }
+                "--profile" => args.profile = true,
                 "--verify" => {
                     args.verify = true;
                     args.profile = true;
@@ -841,17 +836,14 @@ impl Args {
                     args.catalog = true;
                     args.profile = true;
                 }
-                "--own-business-editor" => {
-                    args.own_business_editor = true;
-                }
-                "--header-menu" | "--row-menu" | "--list-menu" => {
+                "--own-business-editor" => args.own_business_editor = true,
+                "--header-menu" | "--row-menu" | "--list-menu" | "--hover-row" => {
                     args.header_menu |= argv[i] == "--header-menu";
                     args.row_menu |= argv[i] == "--row-menu";
+                    args.hover_row |= argv[i] == "--hover-row";
                     args.list_menu |= argv[i] == "--list-menu";
                 }
-                "--reaction-picker" => {
-                    args.reaction_picker = true;
-                }
+                "--reaction-picker" => args.reaction_picker = true,
                 "--message-info" => {
                     args.message_info = true;
                 }

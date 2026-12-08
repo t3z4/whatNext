@@ -31,7 +31,7 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--de
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--failed-message", "--failed-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
+    "--header-menu", "--labels-menu", "--row-menu", "--hover-row", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--failed-message", "--failed-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--info-notice", "--frame-fallback", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--filter", "--calls-picker", "--calls-join-link",
@@ -77,6 +77,13 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--row-menu"]
 notes = "The first demo chat's row context menu staged open by the --row-menu QA hook (the rig cannot right-click): the native S7 set in order, an icon on every row, Clear and Delete in red."
+
+[[scenario]]
+name = "chat-row-hover"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--hover-row"]
+notes = "The first demo chat row with its hover menu chevron staged by the --hover-row QA hook (the rig has no pointer): the down arrow at the snippet line's right end that opens the row menu."
 
 [[scenario]]
 name = "chats-list-menu"
@@ -1064,7 +1071,7 @@ name = "modal-poll-builder"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--poll-builder"]
-notes = "The poll builder dialog on the shared dialog shell (RIF-76)."
+notes = "The one poll builder in the native anatomy: auto-growing option rows with drag grips, the filled/12 counter, the allow-multiple switch and the round send disc, no quiz mode, no add button (RIF-205)."
 
 [[scenario]]
 name = "modal-event-builder"
@@ -1120,7 +1127,7 @@ name = "modal-channel-poll"
 group = "panels"
 mode = "demo"
 args = ["--screen", "channels", "--channel-poll"]
-notes = "The channel poll composer on the shared dialog shell (RIF-76)."
+notes = "The channel poll in the same one builder as chat polls, posting through the channel send contract (RIF-205)."
 
 [[scenario]]
 name = "modal-call-link-create"

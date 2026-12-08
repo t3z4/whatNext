@@ -95,7 +95,6 @@
 "poll.question" = "Pertanyaan"
 "poll.send" = "Kirim polling"
 "poll.option" = "Opsi"
-"poll.add_option" = "+ Tambah opsi"
 "poll.allow_multiple" = "Izinkan banyak jawaban"
 "poll.error_needs_question_and_options" = "Polling memerlukan pertanyaan dan setidaknya dua opsi."
 "poll.channel_loading" = "Memuat pembaruan saluran ini. Coba pilih lagi sebentar lagi."
