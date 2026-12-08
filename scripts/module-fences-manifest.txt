@@ -300,6 +300,7 @@ statefield ConversationState pending_timers
 statefield ConversationState pending_unread
 statefield ConversationState photo_editor
 statefield ConversationState picker
+statefield ConversationState poll_votes_open
 statefield ConversationState reaction_actors
 statefield ConversationState reaction_picker_id
 statefield ConversationState recording_sent_for
@@ -497,6 +498,7 @@ statefield MediaState opened_view_once
 statefield MediaState photo_fetch
 statefield MediaState photo_texture
 statefield MediaState photo_thumb_textures
+statefield MediaState played_voice
 statefield MediaState poster_fetch
 statefield MediaState recorder
 statefield MediaState sticker_fetch
