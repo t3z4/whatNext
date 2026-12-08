@@ -29,6 +29,7 @@ versioning.
 
 ### Fixed
 
+- The emoji picker grid flows top-down beside the category rail instead of laying the categories out as columns past the panel edge
 - The new-group next button wears the native forward arrow instead of a chevron
 - The dialpad keypad stays fixed in place: its backspace key wears the native glyph, lookup states no longer shift the keys, and the step no longer scrolls
 - The create-channel description box no longer carries an emoji button; only the name field does, as native
