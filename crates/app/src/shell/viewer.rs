@@ -90,22 +90,8 @@ impl App {
                 })
                 .unwrap_or_default();
         // The conversation's media items in stream order: the
-        // viewer's navigation set. No view-once item but the
-        // current one is part of it: an opened one has collapsed
-        // to its receipt, and an unopened one's thumbnail must
-        // not be shown here (the bubble withholds it too).
-        let media_ids: Vec<u64> = self
-            .conversation
-            .conversation
-            .iter()
-            .filter(|m| {
-                matches!(
-                    m.kind,
-                    core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
-                ) && !(m.is_view_once() && m.id != id)
-            })
-            .map(|m| m.id)
-            .collect();
+        // viewer's navigation set (see `viewer_media_ids`).
+        let media_ids = viewer_media_ids(&self.conversation.conversation, id, view_once);
         let media_index = media_ids.iter().position(|&mid| mid == id);
         let prev_id = media_index.and_then(|i| i.checked_sub(1)).map(|i| media_ids[i]);
         let next_id = media_index.and_then(|i| media_ids.get(i + 1)).copied();
@@ -951,5 +937,53 @@ impl App {
             );
         }
         (content_a, retry_clicked)
+    }
+}
+
+/// The viewer's navigation set for the item `id`. A view-once
+/// item stands alone: native gives its viewer no lateral
+/// prev/next, so from a view-once photo there is no stepping
+/// to a regular one (RIF-217). From a regular item the set is
+/// the conversation's regular media in stream order; no
+/// view-once item joins it, because an opened one has
+/// collapsed to its receipt and an unopened one's thumbnail
+/// must not be shown here (the bubble withholds it too).
+fn viewer_media_ids(messages: &[core::model::Message], id: u64, view_once: bool) -> Vec<u64> {
+    if view_once {
+        return vec![id];
+    }
+    messages
+        .iter()
+        .filter(|m| {
+            matches!(
+                m.kind,
+                core::model::MessageKind::Image { .. } | core::model::MessageKind::Video { .. }
+            ) && !m.is_view_once()
+        })
+        .map(|m| m.id)
+        .collect()
+}
+
+#[cfg(test)]
+mod viewer_media_ids_tests {
+    use super::viewer_media_ids;
+    use core::model::{Message, MessageKind};
+
+    fn media(id: u64, view_once: bool) -> Message {
+        let mut m = Message::theirs(id, "Sarah", "", "10:00");
+        m.kind = MessageKind::Image { caption: String::new(), view_once };
+        m
+    }
+
+    #[test]
+    fn view_once_viewer_has_no_lateral_navigation() {
+        let messages = vec![media(1, false), media(2, true), media(3, false)];
+        assert_eq!(viewer_media_ids(&messages, 2, true), vec![2]);
+    }
+
+    #[test]
+    fn regular_viewer_steps_over_view_once_items() {
+        let messages = vec![media(1, false), media(2, true), media(3, false)];
+        assert_eq!(viewer_media_ids(&messages, 1, false), vec![1, 3]);
     }
 }

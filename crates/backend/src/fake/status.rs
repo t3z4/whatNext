@@ -273,7 +273,7 @@ pub(super) fn try_handle_status(
                     .push(format!("status_mute:{author_jid}:{muted}"));
             }
         }
-        BackendCommand::SetStatusPrivacy { mode, jids } => {
+        BackendCommand::SetStatusPrivacy { mode, jids, share_to_fb, share_to_ig } => {
             if let Some(log) = &ctx.command_log {
                 log.lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -285,6 +285,12 @@ pub(super) fn try_handle_status(
             // path is exercised identically.
             ctx.privacy_state.insert("statusprivacy".to_owned(), mode);
             ctx.privacy_state.insert("statusprivacy_list".to_owned(), jids.join(","));
+            if let Some(on) = share_to_fb {
+                ctx.privacy_state.insert("statusprivacy_share_fb".to_owned(), on.to_string());
+            }
+            if let Some(on) = share_to_ig {
+                ctx.privacy_state.insert("statusprivacy_share_ig".to_owned(), on.to_string());
+            }
             ctx.events.emit(BackendEvent::PrivacyState(ctx.privacy_state.clone()));
         }
         BackendCommand::FetchStatusPrivacy => {

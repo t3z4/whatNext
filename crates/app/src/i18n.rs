@@ -20,7 +20,18 @@
 //! Placeholders use `{name}` form and are filled by [`tf`].
 
 use std::collections::HashMap;
-use std::sync::{OnceLock, RwLock};
+use std::sync::{OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+/// Locale locks hold a plain `Option<Locale>`: a poisoned lock
+/// (a panic while another thread held it) still holds a valid
+/// value, so recovery beats a second panic in every lookup.
+fn read_lock(lock: &RwLock<Option<Locale>>) -> RwLockReadGuard<'_, Option<Locale>> {
+    lock.read().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn write_lock(lock: &RwLock<Option<Locale>>) -> RwLockWriteGuard<'_, Option<Locale>> {
+    lock.write().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// The per-domain English locale files, merged at startup.
 /// One file per module domain (MODULES.md rule 5); a key lives
@@ -110,17 +121,17 @@ static ACTIVE: RwLock<Option<Locale>> = RwLock::new(None);
 /// `settings_json` writes back, so a stored choice survives
 /// saves instead of being scrubbed.
 pub(crate) fn set_language_override(locale: Option<Locale>) {
-    *LANGUAGE_OVERRIDE.write().expect("language override lock") = locale;
+    *write_lock(&LANGUAGE_OVERRIDE) = locale;
     // A load happens before activation in production, but a
     // late override still re-resolves an active session.
-    if ACTIVE.read().expect("active locale lock").is_some() {
-        *ACTIVE.write().expect("active locale lock") = Some(resolve(locale, Locale::system()));
+    if read_lock(&ACTIVE).is_some() {
+        *write_lock(&ACTIVE) = Some(resolve(locale, Locale::system()));
     }
 }
 
 /// The stored manual choice, if any.
 pub(crate) fn language_override() -> Option<Locale> {
-    *LANGUAGE_OVERRIDE.read().expect("language override lock")
+    *read_lock(&LANGUAGE_OVERRIDE)
 }
 
 /// Records a settings document's `language` value as the
@@ -139,7 +150,7 @@ pub(crate) fn note_settings_language(value: &serde_json::Value) {
 /// change applies on the next launch, like the reference
 /// client).
 pub(crate) fn activate() {
-    let mut active = ACTIVE.write().expect("active locale lock");
+    let mut active = write_lock(&ACTIVE);
     if active.is_none() {
         *active = Some(resolve(language_override(), Locale::system()));
     }
@@ -151,7 +162,7 @@ fn resolve(override_locale: Option<Locale>, system: Option<Locale>) -> Locale {
 
 /// The locale lookups resolve in: English until activation.
 fn active_locale() -> Locale {
-    ACTIVE.read().expect("active locale lock").unwrap_or(Locale::En)
+    read_lock(&ACTIVE).unwrap_or(Locale::En)
 }
 
 fn parse(source: &str) -> HashMap<String, String> {

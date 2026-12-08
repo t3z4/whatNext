@@ -35,7 +35,7 @@ and the client crates never draw anything.
 | `crates/ui-kit` | Pure drawing: widgets, icons, fonts, and theme helpers shared by the app's surfaces. It never sees app state or the backend. |
 | `crates/app/src/conversation/` | The open conversation: `composer.rs` (input row, send path) and `stream.rs` (day chips, unread divider, scrolling). |
 | `crates/app/src/rich_ui/` | Rich message surfaces: `pickers.rs`, `menus.rs`, `poll.rs`. |
-| `crates/app/src/settings/` | One module per Settings category, plus the settings registry that powers Settings search. |
+| `crates/app/src/settings/` | One module per Settings category; the panel search filters the panel rows. |
 
 Feature status and honest limits live in
 [`docs/FEATURE-MATRIX.md`](docs/FEATURE-MATRIX.md); the system design
@@ -423,11 +423,11 @@ considered, the compatibility impact, and the migration path.
 - the `Backend` trait or its event/command surface,
 - a theme token (add or remove),
 - the persisted data model (archive schema, settings format),
-- the settings registry (a new Settings row must register its title
-  and keywords as locale keys with the form definition: the English
-  keys in the owning locale file, and the Indonesian keys in the
-  matching `crates/app/locales/id/` file for the domains that carry
-  a translation).
+- a Settings row's locale keys (a new row's title lives as locale
+  keys with the form definition: the English keys in the owning
+  locale file, and the Indonesian keys in the matching
+  `crates/app/locales/id/` file for the domains that carry a
+  translation).
 
 Everything else is a normal PR.
 

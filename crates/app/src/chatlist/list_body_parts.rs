@@ -160,51 +160,12 @@ pub(crate) fn draw_chat_list_search_pill(app: &mut App, ui: &mut egui::Ui, t: To
     }
 }
 
-pub(crate) fn draw_chat_list_syncing_row(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    session: &crate::live::LiveSession,
-) {
-    // The percentage is honest or absent: it
-    // shows only a number the library actually
-    // reported for this episode (max-clamped in
-    // the session, never extrapolated), and
-    // phases that report no number stay
-    // indeterminate. The repaint tick keeps the
-    // quiet-window fallback in poll_backend
-    // timely while the row is up. While the
-    // window is not visible the tick stops:
-    // nobody can see the row,
-    // and an occluded window must not keep
-    // waking the frame loop for it.
-    if window_visible(ui.ctx()) {
-        ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
-    }
-    let label = if session.sync_finishing {
-        // The finishing phase reports no
-        // number of its own: the last history
-        // percent would sit frozen on the row
-        // and read as a stall, so the row
-        // names the phase instead.
-        crate::i18n::t("sync.finishing")
-    } else {
-        match session.sync_percent {
-            Some(percent) => {
-                crate::i18n::tf("chats.syncing_history", "percent", &percent.to_string())
-            }
-            None => crate::i18n::t("chats.syncing"),
-        }
-    };
-    crate::widgets::loading_row(ui, &label, 14.0, t.text_secondary);
-    ui.add_space(SP_2);
-}
-
 pub(crate) fn draw_chat_list_sync_banner(app: &mut App, ui: &mut egui::Ui, t: Tokens) {
-    // Session state row: while linked, the list says what
-    // the session is doing, so an empty or stale list
-    // never reads as silently broken. Sync progress
-    // rides the shared loading row; a lost connection
-    // is a plain label in the same slot.
+    // Terminal session states only: the native list
+    // carries no syncing or connection row, but a
+    // crashed or banned session says so in the
+    // danger voice instead of leaving the list
+    // silently stale.
     if let Some(session) = &app.session.live {
         if matches!(session.status, crate::live::LinkStatus::Crashed(_)) {
             // Terminal states win over the transient
@@ -223,35 +184,6 @@ pub(crate) fn draw_chat_list_sync_banner(app: &mut App, ui: &mut egui::Ui, t: To
                 RichText::new(crate::i18n::t("chats.account_banned"))
                     .size(tokens::TEXT_LABEL)
                     .color(rgb(t.danger)),
-            );
-            ui.add_space(SP_2);
-        } else if matches!(session.status, crate::live::LinkStatus::Lost(_)) {
-            ui.label(
-                RichText::new(crate::i18n::t("chats.connection_lost"))
-                    .size(tokens::TEXT_LABEL)
-                    .color(rgb(t.text_secondary)),
-            );
-            ui.add_space(SP_2);
-        } else if session.syncing {
-            draw_chat_list_syncing_row(ui, t, session);
-        } else if session
-            .sync_completed_at
-            .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(1500))
-        {
-            // A real completion just landed: the row
-            // holds its completed state (the only place
-            // 100 ever shows) briefly, then clears. The
-            // repaint tick drives the clear, under the
-            // same visibility gate as the syncing tick
-            // above: hidden, the row simply clears on
-            // the next visible frame instead.
-            if window_visible(ui.ctx()) {
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
-            }
-            ui.label(
-                RichText::new(crate::i18n::tf("chats.sync_complete", "percent", "100"))
-                    .size(tokens::TEXT_LABEL)
-                    .color(rgb(t.text_secondary)),
             );
             ui.add_space(SP_2);
         }
@@ -586,22 +518,7 @@ pub(crate) fn draw_chat_list_search_prep(
     } else {
         std::collections::HashMap::new()
     };
-    // Global message search (section 25): while a
-    // query is typed, the panel also carries the
-    // message matches across every chat, in a
-    // Messages section below the chat rows. The
-    // results refresh once per query change, and
-    // the chat rows' scroll area shrinks to make
-    // room: matched sets are bounded (the roster,
-    // and the 100-result cap), so the section split
-    // stays stable while searching. The unsearched
-    // list keeps its full-height area untouched.
-    // The refresh runs before the row filter: the
-    // filter borrows the roster for its result list.
     let searching = !app.chatlist.search.trim().is_empty();
-    if searching {
-        app.refresh_global_search();
-    }
     // Verified badges: settle the flags from the
     // session's book, and ask (once per identity)
     // for the DM roster's verified names. The work

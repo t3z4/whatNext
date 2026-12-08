@@ -106,7 +106,7 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
         } else {
             args.info_notice.then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
         },
-        ui_panic_count: 0,
+        ui_panic_count: if args.frame_fallback { 3 } else { 0 },
         bug_log: crate::bug_center::BugLog::default(),
         error_copied_at: None,
         ui_confirm: None,
@@ -341,6 +341,8 @@ pub(crate) fn initial_updates(args: &Args) -> UpdatesState {
             .unwrap_or("contacts")
             .to_owned(),
         status_privacy_list: Vec::new(),
+        status_share_fb: false,
+        status_share_ig: false,
         privacy_open: args.status_privacy_page.is_some() || args.status_privacy_picker.is_some(),
         privacy_picker: args.status_privacy_picker.map(str::to_owned),
         privacy_picker_draft: Vec::new(),
@@ -430,7 +432,6 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         community_desc_expanded: None,
         open_community: None,
         community_home_from_overview: false,
-        global_search: GlobalSearch::default(),
         gallery_section: None,
         community_origin: None,
         channel_find_page_open: false,

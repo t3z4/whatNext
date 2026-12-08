@@ -43,7 +43,7 @@ pub(crate) fn chat_list_community_avatars(
 pub(crate) fn draw_chat_list_visible(
     app: &mut App,
     ui: &mut egui::Ui,
-    searching: bool,
+    _searching: bool,
 ) -> ChatListRows {
     let visible = app.visible_chats();
     // Per-row heights: a row carrying a community
@@ -76,14 +76,7 @@ pub(crate) fn draw_chat_list_visible(
             bottom: (app.nav_scroll_inset() + SP_6) as i8,
             ..Default::default()
         });
-    if searching {
-        // Shrink to the matched rows (bounded by the
-        // space the Messages section needs), so both
-        // sections share the panel while searching.
-        let rows_h = row_heights.iter().sum::<f32>() + 8.0;
-        let cap = (ui.available_height() - 190.0).max(70.0);
-        scroll = scroll.auto_shrink([false, true]).max_height(rows_h.min(cap));
-    } else if visible.is_empty() {
+    if visible.is_empty() {
         // No rows: collapse the area to nothing, so
         // the empty label drawn after it lands at the
         // top of the panel. At full height the label
