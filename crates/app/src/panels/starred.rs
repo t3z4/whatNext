@@ -8,9 +8,11 @@
 //! draws the panel, and opens a chat when a row is clicked,
 //! asking the stream to scroll to and highlight that message.
 //!
-//! Anatomy (RIF-215): back chevron and title only in the
-//! header, no kebab (its only row duplicated the chevron);
-//! the shared search pill; rows on the chat list's own
+//! Anatomy (RIF-215, RIF-122): back chevron and title only
+//! in the header, no kebab (its only row duplicated the
+//! chevron) and no search pill (the native Starred list is
+//! a plain chronological list with no search or filter);
+//! rows on the chat list's own
 //! geometry, title at the chat row's title size, a plain
 //! second line (kind word and time for media, the snippet
 //! otherwise, never a custom chip pill), and the star
@@ -129,8 +131,8 @@ pub(crate) fn compact_date(msg: &Message) -> String {
 }
 
 /// The Starred panel's memo key: the mode,
-/// the open chat (whose working copy feeds the view), the
-/// search query, and a fold of everything the built view
+/// the open chat (whose working copy feeds the view), and
+/// a fold of everything the built view
 /// reads: the session's roster generation, its archive
 /// starred generation (the counter the apply paths
 /// bump when the archive's starred set changes for a message
@@ -144,13 +146,12 @@ pub(crate) fn compact_date(msg: &Message) -> String {
 pub(crate) struct StarredKey {
     live_mode: bool,
     selected_chat: u64,
-    query: String,
     fold: u64,
 }
 
 /// The Starred panel's memoized view: the
 /// starred-only chat view, the flat entries as owned data,
-/// the query-filtered row indices into them, and an
+/// the row indices into them, and an
 /// id-to-view-position map that replaces a per-row scan of
 /// the whole roster.
 #[derive(Clone, Default)]
@@ -235,7 +236,6 @@ impl App {
         StarredKey {
             live_mode: self.session.live_mode,
             selected_chat: self.chatlist.selected_chat,
-            query: self.panels.starred_search.clone(),
             fold,
         }
     }
@@ -257,9 +257,8 @@ impl App {
     }
 
     /// Builds the starred view once: the archive query in
-    /// live mode, the per-chat conversions, the flat ordering
-    /// and the search filter with its lowercase folds all run
-    /// here, never per frame.
+    /// live mode, the per-chat conversions and the flat
+    /// ordering all run here, never per frame.
     fn build_starred_memo(&self, key: StarredKey) -> StarredMemo {
         // Starred-only view of the chats: each chat contributes
         // a clone carrying just its starred messages (the open
@@ -349,17 +348,7 @@ impl App {
             .into_iter()
             .map(|(id, title, msg)| (id, title.to_owned(), msg.clone()))
             .collect();
-        let query = key.query.trim().to_lowercase();
-        let visible: Vec<usize> = entries
-            .iter()
-            .enumerate()
-            .filter(|(_, (_, title, msg))| {
-                query.is_empty()
-                    || title.to_lowercase().contains(&query)
-                    || snippet(msg).to_lowercase().contains(&query)
-            })
-            .map(|(index, _)| index)
-            .collect();
+        let visible: Vec<usize> = (0..entries.len()).collect();
         let chats_by_id: std::collections::HashMap<u64, usize> =
             view.iter().enumerate().map(|(index, chat)| (chat.id, index)).collect();
         let none_starred = entries.is_empty();
@@ -414,14 +403,6 @@ impl App {
         let photos = self.starred_photos(root.ctx());
         let memo = self.starred_view();
         let none_starred = memo.none_starred;
-        // The search pill edits a local copy, written back
-        // after the panel: the memoized view above stays
-        // borrowed for the whole paint, so the panel closure
-        // cannot also hold the app mutably (the same
-        // clone-and-drop discipline the chat list's filter
-        // memo uses). A query edit lands in the key, and so
-        // in the rebuilt view, on the next frame.
-        let mut search_local = self.panels.starred_search.clone();
         let mut open: Option<(u64, u64)> = None;
         let mut unstar: Option<(u64, u64)> = None;
         let mut back = false;
@@ -455,15 +436,6 @@ impl App {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("nav.starred"));
                 });
                 ui.add_space(SP_2);
-                // Search pill, the shared list-panel component.
-                crate::widgets::search_pill(
-                    ui,
-                    t,
-                    egui::Id::unique("starred_search"),
-                    &crate::i18n::t("chats.search_hint"),
-                    &mut search_local,
-                );
-                ui.add_space(SP_2);
                 if none_starred {
                     crate::widgets::empty_state_composed(
                         ui,
@@ -471,16 +443,6 @@ impl App {
                         crate::icons::Icon::Star,
                         &crate::i18n::t("starred.empty"),
                         &crate::i18n::t("starred.empty_caption"),
-                    );
-                    return;
-                }
-                if memo.visible.is_empty() {
-                    crate::widgets::empty_state_composed(
-                        ui,
-                        t,
-                        crate::icons::Icon::Search,
-                        &crate::i18n::t("chats.no_match"),
-                        &crate::i18n::t("chats.no_match_caption"),
                     );
                     return;
                 }
@@ -630,9 +592,6 @@ impl App {
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
         drop(memo);
-        if search_local != self.panels.starred_search {
-            self.panels.starred_search = search_local;
-        }
         if back {
             self.shell.screen = Screen::Chats;
             self.chatlist.filter = ChatFilter::All;

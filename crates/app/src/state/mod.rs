@@ -17,7 +17,7 @@ pub(crate) use session::{InteractiveAnswer, ReceiptEntry, SessionState};
 mod chatlist;
 mod conversation;
 mod panels;
-pub(crate) use chatlist::{ChatListState, RowMenuState};
+pub(crate) use chatlist::{ChatListState, RowMenuQa, RowMenuState};
 pub(crate) use conversation::ConversationState;
 pub(crate) use panels::PanelState;
 pub(crate) use panels::PendingCommunityCreate;
@@ -68,7 +68,7 @@ pub(crate) use drafts::{
     CameraCapture, EventDraft, LocationDraft, PollDraft, StagedKind, StagedMedia, StagedSendState,
 };
 pub(crate) use groups::{
-    GroupPermissions, GroupsState, MemberRow, NewChatContact, NewChatStep, ReportedRow,
+    GroupPermissions, GroupsState, JoinPreview, MemberRow, NewChatContact, NewChatStep, ReportedRow,
 };
 pub(crate) use layout::{
     composer_left, layout_mode_for_content, list_panel_width, LayoutMode, Screen, CHAT_MIN_WIDTH,

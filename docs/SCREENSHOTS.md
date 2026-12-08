@@ -13,7 +13,7 @@ time, capture the screen to a PNG.
 Requirements on the capture machine: `cargo`, `Xvfb`, `xdotool`,
 `dbus-run-session`, one capture tool (`scrot`, ImageMagick `import`,
 or `ffmpeg`), and `python3`. Heavy captures belong on a worker box,
-not a laptop-class VM (see `docs/BOX-WORKFLOW.md`).
+not a laptop-class VM.
 
 ```sh
 scripts/shots.sh --list                 # the scenario catalog

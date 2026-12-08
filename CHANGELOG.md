@@ -8,7 +8,16 @@ versioning.
 
 ### Added
 
+- Emoji category rail and skin-tone selector in the picker
+- Sticker search in the picker, filtering local packs by pack and sticker name
+- The video viewer's transport bar gains mute (when the video has sound) and fullscreen, like native
+- Hovering a chat row shows the down-arrow menu button at its right end, opening the same row menu as right-click
+
 - Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left
+
+### Removed
+
+- Internal process documents (worker-box workflow, merge queue, CI parity audit) from the public repo, and stale claims in the remaining docs are corrected
 
 ### Fixed
 
@@ -17,6 +26,7 @@ versioning.
 
 ### Changed
 
+- Global message search runs on a trigram full-text index over the archive instead of scanning every message, so its cost tracks the number of matches rather than the size of the archive
 - The window uses the native platform frame and titlebar, replacing the custom frameless titlebar and hand-drawn window controls
 - In-chat search is now the native top strip with a match count and up/down steppers, replacing the dock panel with its results list and calendar
 - One poll builder for chat and channel polls instead of
@@ -28,6 +38,10 @@ versioning.
 
 ### Removed
 
+- The Labels panel kebab menu, whose only row duplicated the
+  New label plus button beside it
+- The Starred panel's own search pill; the native Starred
+  list is a plain chronological list with no search
 - The orphaned app-state resync engine: its Settings surface was
   removed earlier, so the command, the result events, the replay
   tagging and the backend run go with it

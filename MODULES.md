@@ -121,7 +121,7 @@ into `mod.rs` or `root.rs`.
 | `business.rs` | `BusinessState`, `OwnBusinessForm`, `OwnBusinessDayForm`, `OwnBusinessCategoryForm`, `LabelPickerTarget` | inside `PanelState` |
 | `pickers.rs` | `UpdateState`, `PickerState` | inside `ShellState` / `MediaState` |
 | `composer.rs` | `ComposerState`, `ParkedComposer`, `TextSelection`, `Notice`, `NoticeKind`, the `impl App` notice methods | inside `ConversationState` |
-| `search.rs` | `GlobalSearch`, `GlobalHit`, `ChatSearch`, `PhotoEditor`, `CropAspect` | inside `ShellState` / `ConversationState` / `MediaState` |
+| `search.rs` | `ChatSearch`, `PhotoEditor`, `CropAspect` | inside `ShellState` / `ConversationState` / `MediaState` |
 | `drafts.rs` | `PollDraft`, `EventDraft`, `StagedMedia`, `StagedKind`, `StagedSendState`, `LocationDraft` | inside `ComposerState` |
 | `tests.rs` | the `state::tests` module (path unchanged) | test only |
 
@@ -303,7 +303,7 @@ domain handler takes the context plus the command and either
 handles it or hands it back unclaimed.
 
 Split plans for successor files still over 1,500 lines (rule
-6): `contract/events.rs` (2,219) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
+6): `contract/events.rs` (2,226) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
 the `commands.rs` grouping. `fake/messages.rs` (3,324) splits
 per fixture family (scripted chats, stress, friend threads) if it
@@ -437,9 +437,7 @@ gating.
 5. Locale strings are per domain: `crates/app/locales/<domain>.toml`
    (from step 1). Adding a key edits the domain's own file only.
    The Indonesian translation mirrors the same split one level
-   down (`crates/app/locales/id/<domain>.toml`) for the six
-   domains it covers (there is no `id/calls.toml` yet; those keys
-   fall back to English); the fence counts the seven top-level
+   down (`crates/app/locales/id/<domain>.toml`); the fence counts the seven top-level
    source files, and the i18n tests hold the translations to the
    same key ownership.
 6. New `.rs` files over 1,000 lines (production) or 2,500 lines
@@ -514,106 +512,3 @@ and will flag under `--ratchet` against the pre-split base; the
 step record carries the mapping. No successor entry may exceed
 the size of the code that moved into it, and every successor
 entry only shrinks from there.
-
-## Legacy debt at step 0 (measured on the nui base)
-
-- 43 production/test files over their ceiling, the largest
-  `crates/app/src/live/events.rs` at 26,491 lines (split: step 2),
-  `crates/app/src/state.rs` at 5,952 (step 3), `crates/app/src/bubble.rs`
-  at 4,764 (step 5), `crates/backend/src/lib.rs` at 6,853,
-  `crates/backend/src/whatsapp/translate.rs` at 7,272, and
-  `crates/backend/src/fake.rs` at 9,228 (step 8),
-  `crates/store/src/lib.rs` at 6,856 (step 9).
-- 56 files contain `impl App` blocks (frozen set in the manifest;
-  the count includes the path-qualified `impl crate::state::App`
-  form used across `live/` and `motion.rs`, which a plain text
-  search undercounts).
-- The root `App` struct carries 238 fields (frozen set in the
-  manifest; partitioned at step 3). Step 3a landed: `state.rs`
-  became `state/mod.rs` (5,676 lines) plus `state/session.rs`
-  and `state/services.rs`; the root struct now carries 175
-  fields, 58 of them moved to `SessionState` and 7 to
-  `Services`. The full field mapping is in
-  `docs/STATE-FIELDS.md`. Steps 3b and 3c partition the rest.
-  One documented scaffolding cost: `App::new` measures 664
-  lines against its 660 ceiling (the two nested constructor
-  literals add four header/closer lines); its manifest entry
-  moved to the `state/mod.rs` path at the measured size.
-  Step 3b landed: `state/chatlist.rs`, `state/conversation.rs`,
-  and `state/panels.rs` hold 13 + 56 + 47 more fields; the root
-  struct is down to 62 fields. Step 3c completed the partition:
-  `state/settings.rs` (26 fields), `state/shell.rs` (28),
-  `state/calls.rs` (the `CallState`, renamed from `CallsState`),
-  and `state/media.rs` (`MediaState`, which also absorbed the
-  root `recorder` field). The root `App` struct now holds
-  exactly the nine domain fields: session, services, chatlist,
-  conversation, calls, panels, settings, media, shell.
-  Measurement rule (learned at 3b): access-path lengthening
-  makes rustfmt reflow lines, so a step's manifest entries are
-  re-measured on the final formatted tree, never before the
-  formatting pass; entries corrected this way are reflow
-  corrections, not code growth, and the step record lists them.
-- Functions over 100 lines: 131 by the fence's brace-count measure,
-  the largest `draw_profile_dock` at about 1,809 lines (frozen
-  per-function ceilings in the manifest; split with their owning
-  steps).
-- Two legacy ui-kit seed dependency references (manifest `uidep`
-  entries): `widgets/buttons.rs` test code and `motion.rs` read
-  `crate::state`; both were removed at step 4, when the seed code
-  moved into `crates/ui-kit` (the `impl App` block stayed in the
-  app's motion facade; the buttons test pins the rail width with
-  a local constant). The `uidep` manifest section is now empty.
-- Step 4 allowlist note (the dependency-direction change the
-  fence config requires a note for): `UIKIT_ALLOWED_DEPS` gained
-  `unicode-segmentation` (UAX #29 grapheme boundaries for the
-  ellipsize helpers in `widgets/indicators.rs`) and `image`
-  (bundled-icon decoding in `widgets/brand.rs`). Both are pure
-  support libraries; ui-kit still knows nothing about App,
-  state, or the backend.
-- Phase 1 CodeRabbit fix wave allowlist note (the same
-  dependency-direction change): `UIKIT_ALLOWED_DEPS` gained
-  `skrifa`, so `emoji_font.rs` can parse a candidate system
-  emoji font with the parser egui's own rasterizer uses and
-  skip a corrupt file instead of registering it unchecked.
-  skrifa is a pure font-parsing library already in the tree
-  as egui's dependency; ui-kit still knows nothing about App,
-  state, or the backend.
-- Phase 1 CodeRabbit fix wave successor swaps (the same
-  pattern as step 4's media_hub split; no ceiling was
-  raised): the status panel state (`UpdatesState` and its
-  entry/viewer types, plus the decode-negative cache that
-  sat beside it) moved from `state/mod.rs` to
-  `state/panels.rs`, and `upsert_status` moved from
-  `panels/status.rs` to join it; `live/session.rs` shed
-  `live/session/archive_load.rs` (the archive snapshot
-  read and the apply-slice arithmetic) and
-  `live/session/teardown.rs` (the status mirror clear);
-  `live/events/messages.rs` shed
-  `live/events/messages/reaction_write.rs` (reaction
-  store-write coalescing); `live/events/mod.rs` shed
-  `live/events/chat_merge.rs` (the upsert mute merge) and
-  `live/events/intake.rs` (the capped channel intake and
-  the logged chat-row flush); two proof tests moved out
-  of the legacy test files into
-  `live/events/reaction_batch_tests.rs` and
-  `live/events/own_profile_proof_tests.rs`, and the voice
-  waveform tests moved from `conversation/bubble/mod.rs`
-  to `conversation/bubble/voice.rs`, the geometry's home.
-  The `shell/viewer.rs` manifest file entry was removed:
-  the file is back under the default ceiling, so the
-  legacy entry went stale.
-- RIF-129 giant-function splits (successor swaps, no ceiling
-  raised): the six largest functions were split into helper
-  modules with identical behavior: `draw_profile_dock` into
-  `profile/panel/dock_parts.rs`, `panel/dock_group.rs` and
-  `panel/dock_intents.rs`; `draw_chat_list_body` into
-  `chatlist/list_body_parts.rs` and `chatlist/list_body_rows.rs`;
-  `finish_event_batch` into `live/events/batch_steps.rs`;
-  `draw_call_overlay` into `call_ui/call_overlay_parts.rs`;
-  `App::new` into `state/construct/construct_parts.rs` and
-  `state/construct/construct_args.rs`; `apply_message_upsert`
-  into `live/messages/upsert_parts.rs`. Every helper measures
-  at most 100 lines. The `state/construct.rs` and
-  `profile/panel.rs` manifest file entries were removed: both
-  files are back under the default ceiling, so the legacy
-  entries went stale.

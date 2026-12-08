@@ -66,6 +66,7 @@
 # ---- emoji picker ----
 "emoji.tab" = "Emoji"
 "emoji.search_hint" = "Search emoji"
+"emoji.skin_tone" = "Skin tone"
 "emoji.recent" = "Recent"
 "emoji.smileys_people" = "Smileys & People"
 "emoji.animals" = "Animals & Nature"
@@ -83,6 +84,8 @@
 "viewer.previous" = "Previous"
 "viewer.next" = "Next"
 "viewer.download" = "Download"
+"viewer.exit_fullscreen" = "Exit fullscreen"
+"viewer.fullscreen" = "Fullscreen"
 "viewer.you" = "You"
 
 # ---- photos ----
@@ -194,6 +197,7 @@
 "event.cancel_title" = "Cancel event?"
 "event.cancel_confirm" = "Cancel"
 "poll.question" = "Question"
+"pickers.search_hint" = "Search stickers"
 "pickers.no_packs_yet" = "No sticker packs yet, create one below."
 "pickers.favorites" = "Favourites"
 "pickers.recents" = "Recents"
