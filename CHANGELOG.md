@@ -112,6 +112,7 @@ versioning.
 ### Fixed
 
 - The chat-list kebab menu width is the named shared panel-menu token instead of an unexplained fixed value, and its row list record no longer names the removed App lock row
+- Settings > Chats drops the Default chat theme row, which only reopened the app theme chooser; it returns with a real per-chat theme picker
 - The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
 - A panic in one subsystem no longer takes the app down:
   media decode failures degrade to the failed-fetch state,
