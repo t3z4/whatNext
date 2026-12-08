@@ -128,10 +128,7 @@ pub(super) fn meta_ai_offer(list: &BotList) -> Option<(String, String)> {
 /// and its default slot, split from [`meta_ai_offer`] so the
 /// decision is testable with the entry types' own constructors
 /// (the listing type itself has none).
-fn offer_from(
-    entries: &[BotListEntry],
-    default: Option<&BotDefault>,
-) -> Option<(String, String)> {
+fn offer_from(entries: &[BotListEntry], default: Option<&BotDefault>) -> Option<(String, String)> {
     if let Some(entry) = entries.iter().find(|e| e.jid.user.as_str() == META_AI_BOT_USER) {
         return Some((entry.jid.to_string(), entry.persona_id.clone()));
     }
@@ -200,10 +197,7 @@ mod tests {
     }
 
     fn default(user: &str, persona: &str) -> BotDefault {
-        BotDefault::new(
-            format!("{user}@bot").parse::<Jid>().expect("bot jid"),
-            persona.to_owned(),
-        )
+        BotDefault::new(format!("{user}@bot").parse::<Jid>().expect("bot jid"), persona.to_owned())
     }
 
     #[test]
@@ -213,10 +207,7 @@ mod tests {
         let offer = offer_from(&entries, Some(&default));
         assert_eq!(
             offer,
-            Some((
-                "867051314767696@bot".to_owned(),
-                "867051314767696$760019659443059".to_owned()
-            ))
+            Some(("867051314767696@bot".to_owned(), "867051314767696$760019659443059".to_owned()))
         );
     }
 
@@ -226,10 +217,7 @@ mod tests {
         let offer = offer_from(&[], Some(&default));
         assert_eq!(
             offer,
-            Some((
-                "867051314767696@bot".to_owned(),
-                "867051314767696$760019659443059".to_owned()
-            ))
+            Some(("867051314767696@bot".to_owned(), "867051314767696$760019659443059".to_owned()))
         );
     }
 

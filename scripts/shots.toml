@@ -31,10 +31,10 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--se
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
+    "--header-menu", "--labels-menu", "--row-menu", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--failed-message", "--failed-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--info-notice", "--empty-communities", "--community",
-    "--community-scroll", "--create-community", "--calls-filter", "--calls-picker", "--calls-join-link",
+    "--community-scroll", "--create-community", "--calls-filter", "--filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
     "--call-link-create", "--poll-builder", "--event-builder", "--location-dialog",
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
@@ -45,7 +45,7 @@ flags = [
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
-    "--status-privacy-page", "--status-privacy-picker", "--tab",
+    "--status-privacy-page", "--status-privacy-picker", "--status-viewer", "--tab",
 ]
 
 # Treatment sweep flags: restamp the surface treatment for one run.
@@ -236,6 +236,20 @@ args = ["--screen", "chats", "--select-chat", "1", "--message-menu"]
 notes = "The message context menu staged open on the open conversation's last message by the --message-menu QA hook (the rig cannot right-click): the reaction strip at the top, then the native text-only rows in order (Reply, React, Copy, Forward, Star, Pin, Delete last)."
 
 [[scenario]]
+name = "conversation-failed-message"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--failed-message"]
+notes = "The open conversation with its last own message failed to send (--failed-message QA hook): the red error disc beside the bubble and the 'Not sent' meta. The base leg ignores the unknown flag and shows the same message still sending, so the pair reads before = no remedy on the bubble, after = disc in place."
+
+[[scenario]]
+name = "conversation-failed-menu"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--failed-message", "--failed-menu"]
+notes = "The failed-send disc menu staged open on the failed message (--failed-menu QA hook): Resend and Delete rows in place. The base leg ignores both flags and shows the conversation without a failed message."
+
+[[scenario]]
 name = "message-info"
 group = "conversation"
 mode = "demo"
@@ -357,6 +371,14 @@ args = ["--screen", "archived"]
 notes = "The chat list narrowed to archived chats."
 
 [[scenario]]
+name = "filter-favorites-empty"
+group = "chatlist"
+mode = "fake"
+args = ["--screen", "chats", "--filter", "favorites"]
+dismiss_call = true
+notes = "The Favorites chip filter with no favorite chats: the filter empty state (RIF-251). Fake mode because the demo set carries one favorite (a pinned group maps to favorite), while the fake backend syncs an empty favorites set, so the filter is empty here. The fake script rings an incoming call over the window; dismiss it like the labels-menu scenario does."
+
+[[scenario]]
 name = "labels"
 group = "chatlist"
 mode = "demo"
@@ -371,11 +393,19 @@ args = ["--screen", "updates"]
 notes = "The Updates (status) screen."
 
 [[scenario]]
+name = "status-composer"
+group = "panels"
+mode = "demo"
+args = ["--screen", "updates", "--status-composer"]
+notes = "The status composer on the shared centered-dialog shell, opened over the Updates screen with a seeded text draft."
+
+[[scenario]]
 name = "status-privacy"
 group = "panels"
 mode = "fake"
 args = ["--screen", "updates", "--status-privacy-page", "except"]
-notes = "The Status panel's Status privacy page, opened from the Privacy pill, with the except audience selected and its count and Edit line."
+dismiss_call = true
+notes = "The Status panel's Status privacy page, opened from the header kebab, with the except audience selected and its count subline and Edit action."
 
 [[scenario]]
 name = "status-privacy-picker"
@@ -389,7 +419,8 @@ name = "privacy-status-live"
 group = "settings"
 mode = "fake"
 args = ["--screen", "settings", "--tab", "privacy", "--privacy-page", "status", "--status-privacy-page", "except"]
-notes = "Settings > Privacy on the status sub-page against the fake backend, with the except audience selected: the page carries the radios, the live count and the Edit action, never the contact list itself."
+dismiss_call = true
+notes = "Settings > Privacy on the status sub-page against the fake backend, with the except audience selected: the page carries the audience rows with their count sublines and Edit actions, never the contact list itself."
 
 [[scenario]]
 name = "privacy-status-picker"
@@ -445,14 +476,14 @@ name = "calls"
 group = "calls"
 mode = "demo"
 args = ["--screen", "calls"]
-notes = "The Calls panel."
+notes = "The Calls panel: search directly under the header, no chip row, no Call links block."
 
 [[scenario]]
 name = "calls-missed"
 group = "calls"
 mode = "demo"
 args = ["--screen", "calls", "--calls-filter", "missed"]
-notes = "The Calls panel with the Missed chip active."
+notes = "The Calls panel with the Missed filter active via the QA flag; the panel carries no chip row (portrait does)."
 
 [[scenario]]
 name = "calls-picker"
@@ -485,7 +516,7 @@ mode = "fake"
 args = ["--screen", "calls", "--calls-join-link-preview"]
 settle_seconds = 3.0
 dismiss_call = true
-notes = "The Join with a link dialog after the seeded fake link resolves: creator preview with the single Join call action."
+notes = "The Join with a link dialog after the seeded fake link resolves: creator preview with the Share and Join call actions."
 
 [[scenario]]
 name = "profile-dock"
@@ -933,7 +964,7 @@ name = "modal-forward-picker"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--forward-picker"]
-notes = "The forward picker on the shared dialog shell (RIF-76)."
+notes = "The forward picker as the native Forward message to modal (RIF-193): search, Recent chats section, multi-select with check discs, picked-chips strip, round green send button."
 
 [[scenario]]
 name = "modal-menu-choice"
