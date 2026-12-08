@@ -871,7 +871,7 @@ impl Args {
                 }
                 "--debug" => {
                     // Opt-in debug mode: banner + inspector +
-                    // structured tracing (docs/REAL-TEST-FLOW.md).
+                    // structured tracing (FOR_YOUR_AGENT.md).
                     args.debug = true;
                 }
                 "--dev-protocol" => {
