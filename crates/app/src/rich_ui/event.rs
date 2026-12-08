@@ -749,7 +749,13 @@ fn event_calendar_picker(
     end: bool,
 ) {
     let key = egui::Id::unique(("event_calendar", edit, end));
-    let mut shown: Option<(i64, u32)> = ui.data(|d| d.get_temp(key));
+    // The stored value is the Option itself (the insert at
+    // the end of this function), so the read asks for that
+    // exact type: egui temp keys include the value type,
+    // and reading the bare month tuple would never hit,
+    // closing the grid on the frame after it opens.
+    let mut shown: Option<(i64, u32)> =
+        ui.data(|d| d.get_temp::<Option<(i64, u32)>>(key)).flatten();
     let label = crate::i18n::t(if end { "event.pick_end_date" } else { "event.pick_date" });
     if ui.button(label).clicked() {
         shown = if shown.is_some() {
@@ -846,5 +852,27 @@ mod tests {
     fn event_without_an_end_time_has_no_end() {
         let fields = validate_event_draft(&draft("2026-12-13", "")).expect("no end");
         assert_eq!(fields.end_time, None);
+    }
+}
+
+#[cfg(test)]
+mod calendar_tests {
+    #[test]
+    fn shown_month_round_trips_through_temp_data() {
+        // The picker stores Option<(year, month)> and must
+        // read that exact type back (egui temp keys include
+        // the value type); the bare-tuple read this guards
+        // against never hit, so the grid closed a frame
+        // after opening (RIF-210).
+        let ctx = egui::Context::default();
+        let key = egui::Id::unique(("event_calendar", false, false));
+        ctx.data_mut(|d| d.insert_temp(key, Some((2026_i64, 12_u32))));
+        let shown: Option<(i64, u32)> =
+            ctx.data(|d| d.get_temp::<Option<(i64, u32)>>(key)).flatten();
+        assert_eq!(shown, Some((2026, 12)));
+        ctx.data_mut(|d| d.insert_temp(key, None::<(i64, u32)>));
+        let shown: Option<(i64, u32)> =
+            ctx.data(|d| d.get_temp::<Option<(i64, u32)>>(key)).flatten();
+        assert_eq!(shown, None);
     }
 }

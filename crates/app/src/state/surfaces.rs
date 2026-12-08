@@ -79,6 +79,15 @@ impl Args {
                 self.screen_explicit = true;
                 self.pair_form = true;
             }
+            "gallery-item-menu" => {
+                self.gallery_item_menu = true;
+                self.gallery = Some("media".to_owned());
+                self.profile = true;
+            }
+            "event-calendar" => {
+                self.event_calendar = true;
+                self.event_builder = true;
+            }
             "lock-prompt" => self.lock_prompt = true,
             "error-notice" => self.error_notice = true,
             _ => return false,
@@ -123,6 +132,8 @@ pub(crate) const QA_SURFACES: &[&str] = &[
     "status-composer",
     "status-viewer",
     "pair-form",
+    "gallery-item-menu",
+    "event-calendar",
     "lock-prompt",
     "error-notice",
 ];
@@ -146,6 +157,14 @@ mod surface_tests {
         for screen in Screen::ALL {
             assert!(QA_SURFACES.contains(&screen.name()), "screen {} missing", screen.name());
         }
+    }
+
+    #[test]
+    fn menu_calendar_hooks_imply_their_surfaces() {
+        let args = parse(&["whatNext", "--gallery-item-menu", "--event-calendar"]);
+        assert!(args.gallery_item_menu && args.profile);
+        assert_eq!(args.gallery.as_deref(), Some("media"));
+        assert!(args.event_calendar && args.event_builder);
     }
 
     #[test]
