@@ -41,10 +41,7 @@ fn renames_heal_bogus_phone_labels_too() {
     let sys = "0@s.whatsapp.net";
     store.upsert_chat(&titled_chat(sys, "+0")).unwrap();
     assert!(store.rename_chat(sys, "WhatsApp").unwrap(), "a bogus title heals");
-    assert!(
-        !store.rename_chat(sys, "+0").unwrap(),
-        "a bogus label is refused as a rename input"
-    );
+    assert!(!store.rename_chat(sys, "+0").unwrap(), "a bogus label is refused as a rename input");
     store.upsert_chat(&titled_chat(sys, "+0")).unwrap();
     let chats = store.chats().unwrap();
     let row = chats.iter().find(|c| c.jid == sys).unwrap();

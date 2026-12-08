@@ -89,7 +89,11 @@ pub fn text_field_password_reveal(
                 rgb(t.text_secondary),
                 field_fill(t),
             );
-            if iresp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(toggle_hint).clicked() {
+            if iresp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(toggle_hint)
+                .clicked()
+            {
                 *revealed = !*revealed;
             }
             resp

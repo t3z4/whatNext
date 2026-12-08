@@ -24,11 +24,7 @@ fn folded_search_matches_the_lowercase_definition() {
             haystack.to_lowercase().contains(&needle),
             "definition agreement for {haystack:?} / {raw_needle:?}"
         );
-        assert_eq!(
-            contains_folded(haystack, &needle),
-            expected,
-            "{haystack:?} / {raw_needle:?}"
-        );
+        assert_eq!(contains_folded(haystack, &needle), expected, "{haystack:?} / {raw_needle:?}");
     }
 }
 
@@ -250,9 +246,7 @@ fn plain_list_search_finds_archived_chats_by_title() {
     );
     // A kind-filtered search still hides archived chats.
     assert!(
-        filter_chats(&chats, ChatFilter::Unread, "mike")
-            .iter()
-            .all(|c| c.title != "Mike Johnson"),
+        filter_chats(&chats, ChatFilter::Unread, "mike").iter().all(|c| c.title != "Mike Johnson"),
         "a kind-filtered search must not surface archived chats"
     );
     assert!(
@@ -269,9 +263,7 @@ fn plain_list_search_finds_archived_chats_by_title() {
         .expect("the demo roster carries Mike Johnson")
         .locked = true;
     assert!(
-        filter_chats(&locked, ChatFilter::All, "mike")
-            .iter()
-            .all(|c| c.title != "Mike Johnson"),
+        filter_chats(&locked, ChatFilter::All, "mike").iter().all(|c| c.title != "Mike Johnson"),
         "a locked chat must stay out of the plain search"
     );
     // An archived channel stays out too: channels live under
@@ -312,8 +304,7 @@ fn total_unread_sums() {
     let chats = demo_chats();
     // The Chats badge total: every chat's unread except
     // the channels, whose posts count on their own surface.
-    let manual: u32 =
-        chats.iter().filter(|c| c.kind != ChatKind::Channel).map(|c| c.unread).sum();
+    let manual: u32 = chats.iter().filter(|c| c.kind != ChatKind::Channel).map(|c| c.unread).sum();
     assert_eq!(total_unread(&chats), manual);
     assert!(manual > 0);
 }
@@ -419,12 +410,8 @@ fn calls_sort_newest_first_and_filter_missed() {
         timestamp,
     };
     // Deliberately unordered input.
-    let entries = vec![
-        entry(1, false, 100),
-        entry(2, true, 300),
-        entry(3, false, 200),
-        entry(4, true, 50),
-    ];
+    let entries =
+        vec![entry(1, false, 100), entry(2, true, 300), entry(3, false, 200), entry(4, true, 50)];
     let all = filter_calls(&entries, false);
     assert_eq!(
         all.iter().map(|e| e.id).collect::<Vec<_>>(),

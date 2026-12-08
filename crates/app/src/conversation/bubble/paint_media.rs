@@ -126,7 +126,13 @@ pub(super) fn paint_media(
                         rgb(t.accent).gamma_multiply(0.35),
                     );
                 }
-                crate::conversation::selection::register(ui, msg.id, &g, Pos2::new(x, y), body_text);
+                crate::conversation::selection::register(
+                    ui,
+                    msg.id,
+                    &g,
+                    Pos2::new(x, y),
+                    body_text,
+                );
                 painter.galley(Pos2::new(x, y), g.clone(), text_color);
                 // Links take the pointing hand: hovering a
                 // URL span shows the click affordance the
@@ -576,7 +582,8 @@ pub(super) fn paint_media(
                     );
                 }
             }
-            let wave = voice_wave_rect(x, y, inner_w, snap.is_some(), !mine && snap.is_none(), !mine);
+            let wave =
+                voice_wave_rect(x, y, inner_w, snap.is_some(), !mine && snap.is_none(), !mine);
             let bar_x0 = wave.left();
             let bar_x1 = wave.right();
             let bar_cy = wave.center().y;
@@ -647,7 +654,11 @@ pub(super) fn paint_media(
                 // The unplayed dot: an incoming note nobody has
                 // played in this client yet wears the accent dot
                 // beside its duration, the native unplayed mark.
-                painter.circle_filled(Pos2::new(bar_x0 + dur_w + 9.0, y + 38.5), 4.0, rgb(t.accent));
+                painter.circle_filled(
+                    Pos2::new(bar_x0 + dur_w + 9.0, y + 38.5),
+                    4.0,
+                    rgb(t.accent),
+                );
             }
             if !mine && snap.is_none() {
                 let dl = voice_dl_rect(x, y, inner_w);

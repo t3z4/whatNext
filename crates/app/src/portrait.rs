@@ -419,8 +419,7 @@ impl App {
                 // The activation pop, on the painted body only:
                 // the allocation never moves, so nothing around
                 // the button shifts while it swells.
-                let pop =
-                    crate::anim::activation_pop(ui, "portrait_fab", false, resp.clicked());
+                let pop = crate::anim::activation_pop(ui, "portrait_fab", false, resp.clicked());
                 let body = Rect::from_center_size(r.center(), r.size() * pop);
                 paint_fab(ui.painter(), t, body, fill);
                 crate::icons::draw(
@@ -461,12 +460,8 @@ impl App {
                 // The activation pop, on the painted body only:
                 // the allocation never moves, so nothing around
                 // the button shifts while it swells.
-                let pop = crate::anim::activation_pop(
-                    ui,
-                    "portrait_calls_fab",
-                    false,
-                    resp.clicked(),
-                );
+                let pop =
+                    crate::anim::activation_pop(ui, "portrait_calls_fab", false, resp.clicked());
                 let body = Rect::from_center_size(r.center(), r.size() * pop);
                 paint_fab(ui.painter(), t, body, fill);
                 crate::icons::draw(
@@ -506,12 +501,8 @@ impl App {
             .show(root.ctx(), |ui| {
                 let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
                 let fill = fab_fill_animated(ui, t, "portrait_updates_fab", &resp);
-                let pop = crate::anim::activation_pop(
-                    ui,
-                    "portrait_updates_fab",
-                    false,
-                    resp.clicked(),
-                );
+                let pop =
+                    crate::anim::activation_pop(ui, "portrait_updates_fab", false, resp.clicked());
                 let body = Rect::from_center_size(r.center(), r.size() * pop);
                 paint_fab(ui.painter(), t, body, fill);
                 crate::icons::draw(
@@ -584,24 +575,14 @@ struct BottomTab<'a> {
 /// never drift out of the bar. Activation changes the tab's
 /// state directly, with no pop (RIF-164). Returns true on
 /// click.
-fn bottom_tab(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    slot: Rect,
-    tab: BottomTab<'_>,
-) -> bool {
+fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: BottomTab<'_>) -> bool {
     let BottomTab { key, icon, label, selected, badge: badge_count, dot } = tab;
     let label = label.as_str();
     let response = ui.interact(slot, egui::Id::unique(("portrait_tab", key)), Sense::click());
     let clicked = response.clicked();
     // The switch fires through the selection edge inside the
     // helper; a tap on the already-selected tab fires here.
-    let pop = crate::anim::activation_pop(
-        ui,
-        ("portrait_tab", key),
-        selected,
-        selected && clicked,
-    );
+    let pop = crate::anim::activation_pop(ui, ("portrait_tab", key), selected, selected && clicked);
     let icon_center = Pos2::new(slot.center().x, slot.top() + 26.0);
     let pill = egui::Rect::from_center_size(icon_center, Vec2::new(64.0, 32.0));
     // The background actually behind the glyph, handed to the

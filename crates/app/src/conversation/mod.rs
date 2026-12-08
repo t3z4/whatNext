@@ -132,11 +132,9 @@ impl App {
     pub(crate) fn draw_header_menu(&mut self, ctx: &egui::Context) {
         // Visibility runs through the popup phase machine: the
         // menu keeps drawing while its exit runs, then stops.
-        let Some(menu_p) = crate::anim::popup_phase(
-            ctx,
-            "header_menu",
-            self.chatlist.header_menu_open,
-        ) else {
+        let Some(menu_p) =
+            crate::anim::popup_phase(ctx, "header_menu", self.chatlist.header_menu_open)
+        else {
             return;
         };
         let exiting = !self.chatlist.header_menu_open;
@@ -370,7 +368,6 @@ impl App {
         }
     }
 
-
     /// The header menu's rows for a DM or group chat, in
     /// native order: Add to contacts (an unsaved DM only),
     /// Contact info (Group info for a group), Mute,
@@ -387,12 +384,7 @@ impl App {
         row: &mut dyn FnMut(&mut egui::Ui, crate::icons::Icon, &str, &'static str),
     ) {
         if chat.kind == core::model::ChatKind::Dm && !self.dm_peer_is_saved(chat.id) {
-            row(
-                ui,
-                crate::icons::Icon::PersonAdd,
-                &crate::i18n::t("contact.add"),
-                "addcontact",
-            );
+            row(ui, crate::icons::Icon::PersonAdd, &crate::i18n::t("contact.add"), "addcontact");
         }
         row(
             ui,
@@ -419,12 +411,7 @@ impl App {
                 "mute",
             );
         }
-        row(
-            ui,
-            crate::icons::Icon::Timer,
-            &crate::i18n::t("profile.disappearing"),
-            "disappearing",
-        );
+        row(ui, crate::icons::Icon::Timer, &crate::i18n::t("profile.disappearing"), "disappearing");
         let fav_label = if chat.favorite {
             crate::i18n::t("conversation.remove_from_favorites")
         } else {
@@ -449,22 +436,15 @@ impl App {
             // the native menu breaks before Report, Block,
             // Clear and Delete (REPORT 2.13).
             ui.add_space(SP_HALF);
-            let (r, _) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), 1.0),
-                Sense::hover(),
-            );
+            let (r, _) =
+                ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), Sense::hover());
             ui.painter().hline(
                 r.x_range(),
                 r.center().y,
                 egui::Stroke::new(1.0_f32, rgb(t.border)),
             );
             ui.add_space(SP_HALF);
-            row(
-                ui,
-                crate::icons::Icon::Shield,
-                &crate::i18n::t("menu.report"),
-                "report",
-            );
+            row(ui, crate::icons::Icon::Shield, &crate::i18n::t("menu.report"), "report");
             let block_label = if self.session.blocked_chats.contains(&chat.id) {
                 crate::i18n::t("common.unblock")
             } else {
@@ -478,12 +458,7 @@ impl App {
             &crate::i18n::t("chat.clear_menu"),
             "clear",
         );
-        row(
-            ui,
-            crate::icons::Icon::Delete,
-            &crate::i18n::t("chat.delete_menu"),
-            "delete",
-        );
+        row(ui, crate::icons::Icon::Delete, &crate::i18n::t("chat.delete_menu"), "delete");
     }
 
     /// Whether this DM's peer is already a saved contact:
@@ -516,10 +491,8 @@ impl App {
     /// is keyed on those markers, and its late outcome
     /// would otherwise act on this form.
     fn open_add_contact(&mut self, chat: &core::model::Chat) {
-        let number = self
-            .live_jid(chat.id)
-            .map(|jid| self.contact_phone_form(&jid))
-            .unwrap_or_default();
+        let number =
+            self.live_jid(chat.id).map(|jid| self.contact_phone_form(&jid)).unwrap_or_default();
         self.panels.new_chat.first_name = chat.title.clone();
         self.panels.new_chat.last_name = String::new();
         self.panels.new_chat.phone = number;
