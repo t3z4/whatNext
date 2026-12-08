@@ -371,6 +371,103 @@ impl TraceRing {
     }
 }
 
+
+/// One structured log record captured for the in-app log viewer.
+#[derive(Debug, Clone)]
+pub struct LogEntry {
+    /// Monotonic sequence number.
+    pub seq: u64,
+    /// Level name, lowercase: error/warn/info/debug/trace.
+    pub level: String,
+    /// Emitting module path (the tracing target).
+    pub target: String,
+    /// Redacted message text.
+    pub message: String,
+}
+
+/// Severity rank for level filtering: lower is more severe.
+/// Unknown levels rank as info.
+#[must_use]
+pub fn level_rank(level: &str) -> u8 {
+    match level.to_ascii_lowercase().as_str() {
+        "error" => 0,
+        "warn" => 1,
+        "info" => 2,
+        "debug" => 3,
+        "trace" => 4,
+        _ => 2,
+    }
+}
+
+/// Bounded in-memory ring of structured log records feeding the
+/// in-app log viewer. Messages are redacted at push, the same
+/// choke-point rule as the trace ring.
+#[derive(Debug)]
+pub struct LogRing {
+    entries: VecDeque<LogEntry>,
+    cap: usize,
+    next_seq: u64,
+}
+
+impl Default for LogRing {
+    fn default() -> Self {
+        Self::new(1000)
+    }
+}
+
+impl LogRing {
+    /// Creates a ring holding at most `cap` entries.
+    #[must_use]
+    pub fn new(cap: usize) -> Self {
+        Self { entries: VecDeque::new(), cap, next_seq: 1 }
+    }
+
+    /// Records one log event, redacting the message.
+    pub fn push(&mut self, level: &str, target: &str, message: &str) {
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        self.entries.push_back(LogEntry {
+            seq,
+            level: level.to_ascii_lowercase(),
+            target: target.to_owned(),
+            message: redact(message),
+        });
+        while self.entries.len() > self.cap {
+            self.entries.pop_front();
+        }
+    }
+
+    /// Entries matching a minimum severity (`None` = all) and a
+    /// case-insensitive substring over target + message, oldest
+    /// first, capped to the newest `limit`.
+    #[must_use]
+    pub fn filtered(&self, max_rank: Option<u8>, needle: &str, limit: usize) -> Vec<LogEntry> {
+        let needle = needle.to_ascii_lowercase();
+        let mut out: Vec<LogEntry> = self
+            .entries
+            .iter()
+            .filter(|e| max_rank.is_none_or(|r| level_rank(&e.level) <= r))
+            .filter(|e| {
+                needle.is_empty()
+                    || e.target.to_ascii_lowercase().contains(&needle)
+                    || e.message.to_ascii_lowercase().contains(&needle)
+            })
+            .cloned()
+            .collect();
+        if out.len() > limit {
+            out.drain(..out.len() - limit);
+        }
+        out
+    }
+}
+
+/// The process-wide log ring the tracing capture layer writes and
+/// the log viewer reads. Only fed in debug mode.
+pub fn log_ring() -> &'static Mutex<LogRing> {
+    static RING: std::sync::OnceLock<Mutex<LogRing>> = std::sync::OnceLock::new();
+    RING.get_or_init(|| Mutex::new(LogRing::default()))
+}
+
 /// Inputs for a debug bundle.
 pub struct BundleInputs {
     /// Timeline JSON (already body-filtered by the caller).
@@ -748,5 +845,27 @@ mod tests {
         let out = sink.text();
         assert!(!out.contains("/home/rifan"), "home path leaked: {out}");
         assert!(out.contains("~/whatNext/archive.db"), "{out}");
+    }
+
+    #[test]
+    fn log_ring_filters_by_level_and_text_and_redacts() {
+        let mut ring = LogRing::new(3);
+        ring.push("info", "app::live", "connected for 6281234567890");
+        ring.push("error", "backend::sync", "store locked");
+        ring.push("debug", "app::live", "frame painted");
+        ring.push("warn", "backend::sync", "retrying");
+        // Cap holds: the oldest entry fell out.
+        assert_eq!(ring.filtered(None, "", 100).len(), 3);
+        // Warn+ keeps error and warn only.
+        let warn_up = ring.filtered(Some(1), "", 100);
+        assert_eq!(warn_up.len(), 2);
+        assert!(warn_up.iter().all(|e| level_rank(&e.level) <= 1));
+        // Substring matches target case-insensitively.
+        assert_eq!(ring.filtered(None, "SYNC", 100).len(), 2);
+        // Redaction at push: no full phone number in the ring.
+        let mut ring = LogRing::new(10);
+        ring.push("info", "app", "call 6281234567890 now");
+        let entries = ring.filtered(None, "", 10);
+        assert!(!entries[0].message.contains("6281234567890"), "{}", entries[0].message);
     }
 }

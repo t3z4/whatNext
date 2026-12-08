@@ -96,7 +96,7 @@ latex-rust = { version = "2.1", features = ["png"] }
 notify-rust = "4"
 
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "registry"] }
 tracing-appender = "0.2"
 rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] }
 # stays native; only the image read comes from here).
