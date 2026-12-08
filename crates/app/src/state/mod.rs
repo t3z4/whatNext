@@ -68,7 +68,7 @@ pub(crate) use drafts::{
     CameraCapture, EventDraft, LocationDraft, PollDraft, StagedKind, StagedMedia, StagedSendState,
 };
 pub(crate) use groups::{
-    GroupPermissions, GroupsState, MemberRow, NewChatContact, NewChatStep, ReportedRow,
+    GroupPermissions, GroupsState, JoinPreview, MemberRow, NewChatContact, NewChatStep, ReportedRow,
 };
 pub(crate) use layout::{
     composer_left, layout_mode_for_content, list_panel_width, LayoutMode, Screen, CHAT_MIN_WIDTH,

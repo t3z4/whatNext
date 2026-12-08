@@ -2220,8 +2220,11 @@ fn group_invite_preview_names_the_group_through_the_fake() {
     assert!(
         events.iter().any(|e| matches!(
             e,
-            BackendEvent::GroupInviteInfo { title, member_count, .. }
-                if title == "Joined via link" && *member_count == 3
+            BackendEvent::GroupInviteInfo { title, member_count, description, creator_jid, .. }
+                if title == "Joined via link"
+                    && *member_count == 3
+                    && description.as_deref() == Some("A group reached by its invite link.")
+                    && creator_jid.is_some()
         )),
         "the preview names the group and its size: {events:?}"
     );
