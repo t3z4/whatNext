@@ -1,6 +1,6 @@
 //! Helpers for `draw_chat_list_body`: the chat list's header, search,
-//! sync banner, filter chips, entry rows and search preparation, split
-//! out so the orchestrator stays small. Pure moves, no behavior change.
+//! filter chips, entry rows and search preparation, split out so the
+//! orchestrator stays small.
 
 use super::*;
 
@@ -123,7 +123,9 @@ pub(crate) fn draw_chat_list_kebab_header(app: &mut App, ui: &mut egui::Ui, t: T
         }
         kebab::KebabPick::Labels => {
             // The labels entry row's own
-            // destination: the labels panel.
+            // destination: the labels panel (the native
+            // business menu row; the list itself carries
+            // no Labels entry row, RIF-190).
             app.shell.screen = crate::state::Screen::Labels;
         }
         kebab::KebabPick::LogOut => {
@@ -145,7 +147,7 @@ pub(crate) fn draw_chat_list_search_pill(app: &mut App, ui: &mut egui::Ui, t: To
         ui.add_space(SP_2);
         // Search owns its own row below the title: the
         // field sizes from the full row width now that the
-        // title row no longer shares it. The pill itapp
+        // title row no longer shares it. The pill itself
         // is the shared list-panel search component.
         crate::widgets::search_pill(
             ui,
@@ -158,103 +160,7 @@ pub(crate) fn draw_chat_list_search_pill(app: &mut App, ui: &mut egui::Ui, t: To
     }
 }
 
-pub(crate) fn draw_chat_list_syncing_row(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    session: &crate::live::LiveSession,
-) {
-    // The percentage is honest or absent: it
-    // shows only a number the library actually
-    // reported for this episode (max-clamped in
-    // the session, never extrapolated), and
-    // phases that report no number stay
-    // indeterminate. The repaint tick keeps the
-    // quiet-window fallback in poll_backend
-    // timely while the row is up. While the
-    // window is not visible the tick stops:
-    // nobody can see the row,
-    // and an occluded window must not keep
-    // waking the frame loop for it.
-    if window_visible(ui.ctx()) {
-        ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
-    }
-    let label = if session.sync_finishing {
-        // The finishing phase reports no
-        // number of its own: the last history
-        // percent would sit frozen on the row
-        // and read as a stall, so the row
-        // names the phase instead.
-        crate::i18n::t("sync.finishing")
-    } else {
-        match session.sync_percent {
-            Some(percent) => {
-                crate::i18n::tf("chats.syncing_history", "percent", &percent.to_string())
-            }
-            None => crate::i18n::t("chats.syncing"),
-        }
-    };
-    crate::widgets::loading_row(ui, &label, 14.0, t.text_secondary);
-    ui.add_space(SP_2);
-}
 
-pub(crate) fn draw_chat_list_sync_banner(app: &mut App, ui: &mut egui::Ui, t: Tokens) {
-    // Session state row: while linked, the list says what
-    // the session is doing, so an empty or stale list
-    // never reads as silently broken. Sync progress
-    // rides the shared loading row; a lost connection
-    // is a plain label in the same slot.
-    if let Some(session) = &app.session.live {
-        if matches!(session.status, crate::live::LinkStatus::Crashed(_)) {
-            // Terminal states win over the transient
-            // ones below: a crashed or banned session
-            // is not coming back on its own, and the
-            // row says so in the danger voice instead
-            // of leaving the list silently stale.
-            ui.label(
-                RichText::new(crate::i18n::t("chats.connection_stopped"))
-                    .size(tokens::TEXT_LABEL)
-                    .color(rgb(t.danger)),
-            );
-            ui.add_space(SP_2);
-        } else if matches!(session.status, crate::live::LinkStatus::Banned(_)) {
-            ui.label(
-                RichText::new(crate::i18n::t("chats.account_banned"))
-                    .size(tokens::TEXT_LABEL)
-                    .color(rgb(t.danger)),
-            );
-            ui.add_space(SP_2);
-        } else if matches!(session.status, crate::live::LinkStatus::Lost(_)) {
-            ui.label(
-                RichText::new(crate::i18n::t("chats.connection_lost"))
-                    .size(tokens::TEXT_LABEL)
-                    .color(rgb(t.text_secondary)),
-            );
-            ui.add_space(SP_2);
-        } else if session.syncing {
-            draw_chat_list_syncing_row(ui, t, session);
-        } else if session
-            .sync_completed_at
-            .is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(1500))
-        {
-            // A real completion just landed: the row
-            // holds its completed state (the only place
-            // 100 ever shows) briefly, then clears. The
-            // repaint tick drives the clear, under the
-            // same visibility gate as the syncing tick
-            // above: hidden, the row simply clears on
-            // the next visible frame instead.
-            if window_visible(ui.ctx()) {
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
-            }
-            ui.label(
-                RichText::new(crate::i18n::tf("chats.sync_complete", "percent", "100"))
-                    .size(tokens::TEXT_LABEL)
-                    .color(rgb(t.text_secondary)),
-            );
-            ui.add_space(SP_2);
-        }
-    }
-}
 
 pub(crate) fn track_filter_chips_drag(ui: &mut egui::Ui) -> FilterChipsDrag {
     let drag_id = ui.scope_id().with("chat_filter_chips_drag");
@@ -566,65 +472,7 @@ pub(crate) fn draw_chat_list_archived_explainer(app: &mut App, ui: &mut egui::Ui
     }
 }
 
-pub(crate) fn draw_chat_list_locked_row(
-    app: &mut App,
-    ui: &mut egui::Ui,
-    t: Tokens,
-    counts: &filters::RosterCounts,
-) {
-    // The locked-chats entry row, in every layout:
-    // shown on the unfiltered, unsearched list
-    // while locked chats exist or a lock code is
-    // set. It carries the locked count and never a
-    // preview: what is inside stays behind the code
-    // prompt its click raises. No rail entry exists
-    // for the folder; this row is the way in.
-    if app.shell.screen != crate::state::Screen::Locked
-        && app.chatlist.filter == ChatFilter::All
-        && app.chatlist.search.trim().is_empty()
-    {
-        let locked_count = counts.locked;
-        if locked_count > 0 || app.session.lock_code.is_some() {
-            ui.add_space(SP_1);
-            let resp = crate::widgets::entry_row(
-                ui,
-                t,
-                "locked_entry_row",
-                crate::icons::Icon::Lock,
-                &crate::i18n::t("nav.locked"),
-                &locked_count.to_string(),
-            );
-            if resp.clicked() {
-                app.request_locked_folder();
-            }
-        }
-    }
-}
 
-pub(crate) fn draw_chat_list_labels_row(app: &mut App, ui: &mut egui::Ui, t: Tokens) {
-    // The labels entry row, beside the locked
-    // folder's: shown on the unfiltered, unsearched
-    // list while the account has labels. It carries
-    // the label count; the panel it opens is the
-    // way to manage them and to filter by one.
-    if app.chatlist.filter == ChatFilter::All
-        && app.chatlist.search.trim().is_empty()
-        && !app.panels.business.labels.is_empty()
-    {
-        ui.add_space(SP_1);
-        let resp = crate::widgets::entry_row(
-            ui,
-            t,
-            "labels_entry_row",
-            crate::icons::Icon::Label,
-            &crate::i18n::t("nav.labels"),
-            &app.panels.business.labels.len().to_string(),
-        );
-        if resp.clicked() {
-            app.shell.screen = crate::state::Screen::Labels;
-        }
-    }
-}
 
 pub(crate) fn draw_chat_list_search_prep(
     app: &mut App,

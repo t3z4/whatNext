@@ -4,13 +4,7 @@
 # like {name} or {count}. See docs/I18N.md.
 
 # ---- chat list ----
-"chats.search_hint" = "Search"
-"chats.syncing" = "Syncing chats..."
-"chats.syncing_history" = "Downloading history... {percent}%"
-"chats.sync_complete" = "Sync complete {percent}%"
-"chats.connection_lost" = "Connection lost. Reconnecting..."
-"chats.connection_stopped" = "Connection stopped."
-"chats.account_banned" = "This account is temporarily banned."
+"chats.search_hint" = "Search or start new chat"
 "chats.new_group" = "New group"
 "chats.new_chat" = "New chat"
 "chats.new_chat_title" = "New chat"
@@ -48,7 +42,7 @@
 "chats.filter_all" = "All"
 "chats.filter_unread" = "Unread"
 "chats.filter_personal" = "Personal"
-"chats.filter_favorites" = "Favorites"
+"chats.filter_favorites" = "Favourites"
 "chats.filter_groups" = "Groups"
 "chats.filter_channels" = "Channels"
 "chats.filter_archived" = "Archived"

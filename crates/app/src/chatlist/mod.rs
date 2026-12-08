@@ -113,7 +113,6 @@ impl App {
     fn draw_chat_list_body(&mut self, ui: &mut egui::Ui, t: Tokens, filtered: bool) {
         draw_chat_list_header(self, ui, t, filtered);
         draw_chat_list_search_pill(self, ui, t);
-        draw_chat_list_sync_banner(self, ui, t);
         // One pass over the roster for every count
         // the header, the entry rows and the chips
         // below paint (see `roster_counts`).
@@ -122,8 +121,6 @@ impl App {
         draw_chat_list_label_chip(self, ui, t);
         draw_chat_list_archived_row(self, ui, t, &counts);
         draw_chat_list_archived_explainer(self, ui, t);
-        draw_chat_list_locked_row(self, ui, t, &counts);
-        draw_chat_list_labels_row(self, ui, t);
         let (mut photos, searching) = draw_chat_list_search_prep(self, ui);
         // The locked folder shows no rows until the code
         // passes: the prompt opens over the chat list
@@ -638,7 +635,7 @@ mod search_tests {
         app.chatlist.filter = ChatFilter::Favorites;
         let painted = drive_chat_list(&mut app, &ctx);
         assert!(
-            painted.iter().any(|text| text == "No chats in Favorites"),
+            painted.iter().any(|text| text == "No chats in Favourites"),
             "the empty state names the filter: {painted:?}"
         );
         assert!(
