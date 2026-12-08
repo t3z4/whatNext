@@ -195,10 +195,7 @@ pub(super) async fn fetch_group_invite_info(
                     .filter(|subject| !subject.trim().is_empty())
                     .unwrap_or_else(|| "Group".to_owned()),
                 member_count,
-                description: meta
-                    .description
-                    .clone()
-                    .filter(|text| !text.trim().is_empty()),
+                description: meta.description.clone().filter(|text| !text.trim().is_empty()),
                 creator_jid: meta
                     .creator_pn
                     .as_ref()
