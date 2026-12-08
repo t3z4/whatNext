@@ -202,8 +202,10 @@ pub(crate) const SYNC_SORT_FLUSH_INTERVAL: u32 = 16;
 
 #[cfg(test)]
 mod time_format_tests {
-    use super::{
-        };
+    use super::timefmt::{
+        fmt_day_in_zone, fmt_time_in_zone, local_day_in_zone, unix_from_wall_in_zone,
+        utc_offset_in_zone,
+    };
 
     fn zone(name: &str) -> Option<tz::TimeZoneRef<'static>> {
         tzdb::tz_by_name(name)
