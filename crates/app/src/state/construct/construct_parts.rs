@@ -117,7 +117,6 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
             picker_tab_was: String::new(),
             picker_closing: false,
             started: 0,
-            viewer_reveal: None,
             settings_fade: None,
             settings_key: None,
             panel_slide: None,
@@ -407,7 +406,6 @@ pub(crate) fn initial_groups() -> GroupsState {
 
 pub(crate) fn initial_panels(args: &Args) -> PanelState {
     PanelState {
-        starred_search: String::new(),
         updates: initial_updates(args),
         qa_community_scroll: args.community_scroll,
         qa_new_chat_scroll: args.new_chat_scroll,

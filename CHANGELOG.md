@@ -8,6 +8,7 @@ versioning.
 
 ### Added
 
+- The video viewer's transport bar gains mute (when the video has sound) and fullscreen, like native
 - Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left
 
 ### Fixed
@@ -28,6 +29,8 @@ versioning.
 
 ### Removed
 
+- The Starred panel's own search pill; the native Starred
+  list is a plain chronological list with no search
 - The orphaned app-state resync engine: its Settings surface was
   removed earlier, so the command, the result events, the replay
   tagging and the backend run go with it

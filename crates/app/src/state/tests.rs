@@ -1697,17 +1697,7 @@ fn starred_memo_rebuilds_only_when_its_key_moves() {
     }
     let key = app.starred_key();
     assert_eq!(key, app.starred_key(), "an unchanged input set keeps the key");
-    // A query that matches nothing empties the visible
-    // rows without touching the entries.
-    app.panels.starred_search = "no-such-text".to_owned();
-    assert_ne!(key, app.starred_key(), "the query rides in the key");
-    {
-        let memo = app.starred_view();
-        assert_eq!(memo.entries.len(), 1);
-        assert!(memo.visible.is_empty());
-    }
     // Unstarring moves the key and empties the view.
-    app.panels.starred_search = String::new();
     app.chatlist.chats[index].messages[0].starred = false;
     assert!(app.starred_view().entries.is_empty());
 }
