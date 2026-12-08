@@ -1399,13 +1399,9 @@ impl App {
                     });
                     let action = bubble_scope.inner;
                     let bubble_rect = bubble_scope.response.rect;
-                    // The context menu hangs from its message:
-                    // remember the rect of the bubble that asked
-                    // for the menu, and keep refreshing it while
-                    // that message's menu is open, so the anchor
-                    // follows the stream when it scrolls. The
-                    // menu reads it from temp data beside its
-                    // message snapshot.
+                    // The context menu hangs from its message: remember
+                    // the asking bubble's rect, refreshed while its menu
+                    // is open so the anchor follows the scroll.
                     if matches!(action, Some(BubbleAction::ContextMenu(_)))
                         || self.conversation.bubble_menu == Some(msg.id)
                         || self.conversation.reaction_picker_id == Some(msg.id)
@@ -1418,12 +1414,17 @@ impl App {
                             );
                         });
                     }
-                    if let Some(action) = action {
+                    if super::message_select::message_selection_active(ui.ctx(), chat.id) {
+                        super::message_select::message_selection_overlay(
+                            ui,
+                            t,
+                            msg.id,
+                            bubble_rect,
+                        );
+                    } else if let Some(action) = action {
                         actions.push(action);
                     }
-                    // Starred locate: scroll the target message to
-                    // the centre of the stream, with the same
-                    // animation the scroll-to-bottom path uses.
+                    // Starred locate: scroll the target to the centre.
                     if self.conversation.scroll_to_message == Some(msg.id) {
                         ui.scroll_to_rect_animation(
                             bubble_rect,
@@ -1434,9 +1435,8 @@ impl App {
                             ),
                         );
                     }
-                    // Starred locate highlight: an accent wash over
-                    // the bubble that fades out over 1.8 s (long
-                    // enough to survive the scroll travel).
+                    // Starred locate highlight: accent wash fading over
+                    // 1.8 s, long enough to survive the scroll travel.
                     if self.conversation.highlight_message == Some(msg.id) {
                         let now_t = ui.ctx().input(|i| i.time);
                         if self.conversation.highlight_started.is_none() {

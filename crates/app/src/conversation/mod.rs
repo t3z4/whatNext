@@ -7,6 +7,7 @@ mod chrome;
 mod composer;
 mod composer_mentions;
 mod dock_overlay;
+mod message_select;
 mod quote_jump;
 mod search_panel;
 pub(crate) mod selection;
@@ -194,10 +195,6 @@ impl App {
                 // Add to favorites, Report, Block, Clear
                 // chat, Delete chat. The native rows this
                 // menu does NOT carry, and why:
-                // - Select messages: no message
-                // multi-select mode exists yet (RIF-169
-                // follows separately), so the row is
-                // omitted instead of shown dead.
                 // - Search: the header's own icon opens
                 // the same search panel, so no second
                 // row duplicates it.
@@ -320,6 +317,10 @@ impl App {
                 self.shell.disappearing_open = true;
                 close = true;
             }
+            Some("select") => {
+                message_select::start_message_selection(ctx, chat.id);
+                close = true;
+            }
             Some("favorite") => {
                 self.apply_favorite(chat.id, !chat.favorite);
                 close = true;
@@ -418,6 +419,12 @@ impl App {
             crate::i18n::t("conversation.add_to_favorites")
         };
         row(ui, crate::icons::Icon::Heart, &fav_label, "favorite");
+        row(
+            ui,
+            crate::icons::Icon::CheckCircle,
+            &crate::i18n::t("conversation.select_messages"),
+            "select",
+        );
     }
 
     /// The header menu's closing rows for a DM or group
@@ -861,11 +868,7 @@ impl App {
                 );
                 self.draw_chat_search_strip(ui);
 
-                // The in-chat search strip (WA Web anatomy)
-                // under the header while a search session is
-                // open; it narrows the stream, never the dock.
-                self.draw_chat_search_strip(ui);
-
+                message_select::draw_message_selection_bar(self, ui, t);
                 chrome::draw_blocked_strip(self, ui, t, &chat);
 
                 let (scroll_out, full_rect) = self.draw_stream(

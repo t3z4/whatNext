@@ -368,6 +368,7 @@ pub(crate) fn initial_updates(args: &Args) -> UpdatesState {
 
 pub(crate) fn initial_groups() -> GroupsState {
     GroupsState {
+        profile_group_page: None,
         live_members: std::collections::HashMap::new(),
         own_admin: std::collections::HashMap::new(),
         members_requested: std::collections::HashSet::new(),
