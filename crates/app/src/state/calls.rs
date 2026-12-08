@@ -22,7 +22,8 @@ pub(crate) struct CallState {
     pub(crate) recorded_ids: std::collections::HashSet<String>,
     /// The Calls panel's own search text.
     pub(crate) search: String,
-    /// The Calls panel's Missed chip state.
+    /// The portrait Calls screen's Missed chip state: the
+    /// desktop panel carries no chip row (N20).
     pub(crate) missed_only: bool,
     /// The portrait Calls screen's search field is expanded
     /// (its header carries a search icon, the phone pattern,
@@ -89,10 +90,15 @@ pub(crate) struct CallState {
     /// dialog once the backend answers.
     pub(crate) link_created: Option<(String, bool)>,
     /// The send-link destination picker is open: choosing a
-    /// chat sends the created link there as a text message.
+    /// chat sends the link there as a text message.
     pub(crate) link_send_open: bool,
-    /// The created link's URL the send picker will send.
+    /// The link URL the send picker will send: a created
+    /// link's, or a resolved join preview's.
     pub(crate) link_send_url: String,
+    /// The send picker was opened from the join dialog's
+    /// Share action (rather than the create dialog's send):
+    /// closing it without sending returns to the join dialog.
+    pub(crate) link_send_from_join: bool,
     /// The send-link picker's own search text.
     pub(crate) link_send_search: String,
     /// The call-link join dialog is open.

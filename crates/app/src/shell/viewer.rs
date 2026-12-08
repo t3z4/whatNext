@@ -522,7 +522,7 @@ impl App {
             // closed onto it (the picker's own funnel forwards
             // exactly once per chosen target).
             self.close_photo_viewer(id, view_once);
-            self.conversation.forward_from = Some(id);
+            self.open_forward_picker(id);
         }
         if info_clicked && !exiting {
             self.close_photo_viewer(id, view_once);
