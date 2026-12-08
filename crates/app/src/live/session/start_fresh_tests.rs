@@ -24,15 +24,17 @@ pub(super) fn stranded_files_cover_both_databases_and_the_key_file() {
     std::fs::create_dir_all(&account).unwrap();
     std::fs::write(account.join("session.db"), b"s").unwrap();
     std::fs::write(dir.join("settings.json"), b"{}").unwrap();
-    let names: Vec<String> = stranded_files(&dir)
-        .iter()
-        .map(|p| p.strip_prefix(&dir).unwrap().display().to_string())
-        .collect();
-    assert!(names.contains(&"archive.db".to_owned()), "{names:?}");
-    assert!(names.contains(&"archive.db-wal".to_owned()), "{names:?}");
-    assert!(names.contains(&"db.key".to_owned()), "{names:?}");
-    assert!(names.contains(&"accounts/default/session.db".to_owned()), "{names:?}");
-    assert!(!names.contains(&"settings.json".to_owned()), "settings stay: {names:?}");
+    // Compare paths, not their display form: the display
+    // separator is a backslash on Windows.
+    let names = stranded_files(&dir);
+    assert!(names.contains(&dir.join("archive.db")), "{names:?}");
+    assert!(names.contains(&dir.join("archive.db-wal")), "{names:?}");
+    assert!(names.contains(&dir.join("db.key")), "{names:?}");
+    assert!(
+        names.contains(&dir.join("accounts").join("default").join("session.db")),
+        "{names:?}"
+    );
+    assert!(!names.contains(&dir.join("settings.json")), "settings stay: {names:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

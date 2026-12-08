@@ -56,6 +56,19 @@ ignored). On a `pids.max`-capped machine a plain run may show extra venue
 failures the chunked run does not; that difference is the venue,
 and the isolation step is how a name is proven to belong to it.
 
+## Platform-shaped tests
+
+The full matrix runs only on pushes to main, so a test that
+quietly assumes the pull-request venue (Linux, UTC) stays green
+until it reddens main. Three shapes bit at once in December
+2026 and are the pattern to avoid: date and weekday labels
+built from raw epoch or UTC day starts (the windows-arm runner
+sits west of UTC, so the epoch is the previous local day; name
+the local wall time and convert it), call action disc counts
+that ignore the Windows row having no video disc (no camera
+capture there), and path comparisons through the display form
+(the separator is a backslash on Windows; compare paths).
+
 ## Classification
 
 A failure is printed with exactly one of these labels:

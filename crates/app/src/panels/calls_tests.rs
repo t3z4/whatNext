@@ -28,9 +28,11 @@ fn durations_read_like_the_reference() {
 
 #[test]
 fn epoch_day_was_a_thursday() {
-    // 1970-01-01: the day formatter gives its full date, so
-    // the row shows the weekday, and that day was a Thursday.
-    assert_eq!(relative_day(0), "Thursday");
+    // Local midnight on 1970-01-01: the row shows the
+    // weekday, and that day was a Thursday in every zone.
+    // The raw epoch instant is still 1969-12-31 west of
+    // UTC, so the test names the local wall time instead.
+    assert_eq!(relative_day(crate::live::unix_from_local_wall(0)), "Thursday");
 }
 
 #[test]
@@ -39,9 +41,13 @@ fn relative_days_name_today_yesterday_and_weekdays() {
     // not by matching the day formatter's words: today and
     // yesterday get their labels, older days their weekday.
     let now = crate::state::now_unix() as i64;
-    let today = relative_day(now);
-    let yesterday = relative_day(now - 86_400);
-    let epoch = relative_day(0);
+    // Noon on the local wall grid: a fixed 86_400-second
+    // step back crosses the wrong day on DST days, and the
+    // raw epoch is the previous day west of UTC.
+    let today_wall = crate::live::local_day(now) * 86_400 + 43_200;
+    let today = relative_day(crate::live::unix_from_local_wall(today_wall));
+    let yesterday = relative_day(crate::live::unix_from_local_wall(today_wall - 86_400));
+    let epoch = relative_day(crate::live::unix_from_local_wall(0));
     assert_eq!(today, "Today");
     assert_eq!(yesterday, "Yesterday");
     assert_eq!(epoch, "Thursday", "older days fall back to the weekday name");
@@ -49,16 +55,18 @@ fn relative_days_name_today_yesterday_and_weekdays() {
 
 #[test]
 fn day_time_line_reads_like_the_reference_log() {
-    // The epoch was a Thursday at 00:00 UTC: a connected
-    // call appends its talk time, a missed call never does.
-    let mut connected = entry(1, 4, CallDirection::Incoming, false, 0);
+    // Local midnight on 1970-01-01 was a Thursday at
+    // 00:00 in every zone: a connected call appends its
+    // talk time, a missed call never does.
+    let midnight = crate::live::unix_from_local_wall(0);
+    let mut connected = entry(1, 4, CallDirection::Incoming, false, midnight);
     connected.duration_secs = 131;
     assert_eq!(day_time_line(&connected), "Thursday, 00:00 · 2 min 11 s");
-    let missed = entry(2, 4, CallDirection::Incoming, true, 0);
+    let missed = entry(2, 4, CallDirection::Incoming, true, midnight);
     assert_eq!(day_time_line(&missed), "Thursday, 00:00");
     // A connected call without a recorded duration shows
     // no suffix either.
-    let unrecorded = entry(3, 4, CallDirection::Outgoing, false, 3_600);
+    let unrecorded = entry(3, 4, CallDirection::Outgoing, false, crate::live::unix_from_local_wall(3_600));
     assert_eq!(day_time_line(&unrecorded), "Thursday, 01:00");
 }
 
@@ -573,7 +581,7 @@ fn favorites_section_honors_search_lock_and_channel_rules() {
 
 #[test]
 fn missed_date_label_uses_the_native_day_month_year_form() {
-    assert_eq!(missed_date_label(0), "01/01/1970");
+    assert_eq!(missed_date_label(crate::live::unix_from_local_wall(0)), "01/01/1970");
 }
 
 /// The Favorites section's See all pill is wired, not
