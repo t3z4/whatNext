@@ -17,7 +17,6 @@ file crates/app/src/live/actions.rs 2150
 file crates/app/src/live/business.rs 1724
 file crates/app/src/live/events/messages.rs 1404
 file crates/app/src/live/events/mod.rs 2054
-file crates/app/src/markdown.rs 1118
 file crates/app/src/panels/calls.rs 1652
 file crates/app/src/panels/channels.rs 1024
 file crates/app/src/panels/communities.rs 2193
@@ -33,7 +32,6 @@ file crates/app/src/video.rs 2483
 file crates/backend/src/contract/commands.rs 1613
 file crates/backend/src/contract/events.rs 2144
 file crates/backend/src/contract/types.rs 1747
-file crates/backend/src/lib.rs 1256
 file crates/backend/src/whatsapp/send.rs 1189
 file crates/backend/src/whatsapp/groups.rs 1039
 file crates/backend/src/whatsapp/session/dispatch_messages.rs 1009
@@ -43,7 +41,6 @@ file crates/backend/src/whatsapp/translate/mod.rs 1152
 file crates/core/src/credentials.rs 1094
 file crates/core/src/model.rs 2218
 file crates/core/src/theme.rs 1289
-file crates/store/src/lib.rs 3383
 file crates/store/src/messages.rs 1574
 
 # Files allowed to contain `impl App` (frozen set).
@@ -229,7 +226,9 @@ bigfn crates/camera/src/v4l2.rs negotiate 110
 bigfn crates/core/src/model.rs demo_chats 119
 bigfn crates/core/src/model.rs demo_conversation 131
 bigfn crates/core/src/model.rs demo_messages_for 238
-bigfn crates/store/src/lib.rs corrupt_payload_rows_degrade_per_row_and_fail_loudly_on_write 1667
+bigfn crates/store/src/lib_tests.rs corrupt_payload_rows_degrade_per_row_and_fail_loudly_on_write 1657
+bigfn crates/store/src/lib_archive_tests.rs one_time_scrub_removes_archived_view_once_captions 102
+bigfn crates/store/src/lib_archive_tests.rs search_messages_skips_a_corrupt_payload_row 276
 bigfn crates/store/src/messages.rs write_message 275
 bigfn crates/store/src/schema.rs migrate 414
 bigfn crates/ui-kit/src/theme.rs apply_visuals 112
