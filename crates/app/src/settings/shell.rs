@@ -487,7 +487,6 @@ impl App {
                     }
                 }
                 let rows = panel_rows_for_query(&query);
-                let no_rows = rows.is_empty();
                 for row in rows {
                     let selected = self.shell.settings_dest_open
                         && row.tab.is_some()

@@ -564,7 +564,7 @@ impl App {
         let mut change: Option<(String, Vec<String>)> = None;
         let mut open_picker: Option<String> = None;
         let mut cross_post: Option<(Option<bool>, Option<bool>)> = None;
-        let scoped = ui.scope(|ui| {
+        let _scoped = ui.scope(|ui| {
             settings_card(ui, t, |ui| {
                 ui.label(
                     RichText::new(crate::i18n::t("privacy.status_privacy_caption"))
