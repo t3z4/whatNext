@@ -797,14 +797,7 @@ mod tests {
                         let y2 = ui.cursor().min.y;
                         let h_sw = row_height(ui, "Automatic checks", "", 512.0);
                         let mut on = false;
-                        switch_row(
-                            ui,
-                            "about.auto_check",
-                            t,
-                            "Automatic checks",
-                            "",
-                            &mut on,
-                        );
+                        switch_row(ui, "about.auto_check", t, "Automatic checks", "", &mut on);
                         steps.push(ui.cursor().min.y - y2 - h_sw - gap);
                     },
                 );
@@ -944,5 +937,4 @@ mod tests {
         // updater compares against.
         assert_eq!(version_label(), env!("CARGO_PKG_VERSION"));
     }
-
 }

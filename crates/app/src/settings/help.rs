@@ -188,23 +188,11 @@ impl App {
                 open = Some("about");
             }
             divider(ui, t);
-            if nav_row(
-                ui,
-                "help.github",
-                t,
-                &crate::i18n::t("help_page.group_project"),
-                "",
-            ) {
+            if nav_row(ui, "help.github", t, &crate::i18n::t("help_page.group_project"), "") {
                 open = Some("github");
             }
             divider(ui, t);
-            if nav_row(
-                ui,
-                "help.whatsapp",
-                t,
-                &crate::i18n::t("help_page.group_whatsapp"),
-                "",
-            ) {
+            if nav_row(ui, "help.whatsapp", t, &crate::i18n::t("help_page.group_whatsapp"), "") {
                 open = Some("whatsapp");
             }
         });
@@ -226,35 +214,17 @@ impl App {
     /// the About page paints.
     fn help_about_body(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         settings_card(ui, t, |ui| {
-            row_with(
-                ui,
-                t,
-                &crate::i18n::t("about_page.version"),
-                "",
-                |ui| {
-                    ui.label(RichText::new(version_label()).color(rgb(t.text_secondary)));
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("about_page.version"), "", |ui| {
+                ui.label(RichText::new(version_label()).color(rgb(t.text_secondary)));
+            });
             divider(ui, t);
-            row_with(
-                ui,
-                t,
-                &crate::i18n::t("about_page.license"),
-                "",
-                |ui| {
-                    ui.label(RichText::new("MIT").color(rgb(t.text_secondary)));
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("about_page.license"), "", |ui| {
+                ui.label(RichText::new("MIT").color(rgb(t.text_secondary)));
+            });
             divider(ui, t);
-            row_with(
-                ui,
-                t,
-                &crate::i18n::t("about_page.created_by"),
-                "",
-                |ui| {
-                    ui.label(RichText::new("t3z4").color(rgb(t.text_secondary)));
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("about_page.created_by"), "", |ui| {
+                ui.label(RichText::new("t3z4").color(rgb(t.text_secondary)));
+            });
             divider(ui, t);
             row_with(
                 ui,
@@ -286,20 +256,12 @@ impl App {
             divider(ui, t);
             self.releases_row(ui, t);
             divider(ui, t);
-            row_with(
-                ui,
-                t,
-                &crate::i18n::t("help_page.contact_us"),
-                "",
-                |ui| {
-                    let label = crate::i18n::t("about_page.report_bug");
-                    if crate::widgets::button(ui, t, &label, crate::widgets::Btn::Secondary)
-                        .clicked()
-                    {
-                        report_bug = true;
-                    }
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("help_page.contact_us"), "", |ui| {
+                let label = crate::i18n::t("about_page.report_bug");
+                if crate::widgets::button(ui, t, &label, crate::widgets::Btn::Secondary).clicked() {
+                    report_bug = true;
+                }
+            });
         });
         if report_bug {
             let url = core::crash::bug_issue_url();
@@ -319,25 +281,13 @@ impl App {
         );
         ui.add_space(SP_2);
         settings_card(ui, t, |ui| {
-            row_with(
-                ui,
-                t,
-                &crate::i18n::t("help_page.help_center"),
-                "",
-                |ui| {
-                    ui.hyperlink_to("faq.whatsapp.com", HELP_CENTER_URL);
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("help_page.help_center"), "", |ui| {
+                ui.hyperlink_to("faq.whatsapp.com", HELP_CENTER_URL);
+            });
             divider(ui, t);
-            row_with(
-                ui,
-                t,
-                &crate::i18n::t("help_page.privacy_policy"),
-                "",
-                |ui| {
-                    ui.hyperlink_to("whatsapp.com/legal/privacy-policy", PRIVACY_POLICY_URL);
-                },
-            );
+            row_with(ui, t, &crate::i18n::t("help_page.privacy_policy"), "", |ui| {
+                ui.hyperlink_to("whatsapp.com/legal/privacy-policy", PRIVACY_POLICY_URL);
+            });
         });
     }
 
@@ -361,21 +311,9 @@ impl App {
             ui.hyperlink_to(link_text.clone(), &repo_url);
         };
         if super::single_control_row_stacks(ui.available_width(), title_w, control_w) {
-            super::row_stacked(
-                ui,
-                t,
-                "GitHub",
-                "",
-                control,
-            );
+            super::row_stacked(ui, t, "GitHub", "", control);
         } else {
-            row_with(
-                ui,
-                t,
-                "GitHub",
-                "",
-                control,
-            );
+            row_with(ui, t, "GitHub", "", control);
         }
     }
 
@@ -392,21 +330,9 @@ impl App {
             ui.hyperlink_to(link_text.clone(), &releases_url);
         };
         if super::single_control_row_stacks(ui.available_width(), title_w, link_w) {
-            super::row_stacked(
-                ui,
-                t,
-                &title,
-                "",
-                control,
-            );
+            super::row_stacked(ui, t, &title, "", control);
         } else {
-            row_with(
-                ui,
-                t,
-                &title,
-                "",
-                control,
-            );
+            row_with(ui, t, &title, "", control);
         }
     }
 }

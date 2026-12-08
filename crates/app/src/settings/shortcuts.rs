@@ -67,11 +67,7 @@ impl App {
                                     .iter()
                                     .filter(|s| s.section == ShortcutSection::Main)
                                     .collect();
-                                shortcut_columns(
-                                    ui,
-                                    t,
-                                    &main,
-                                );
+                                shortcut_columns(ui, t, &main);
                                 ui.add_space(SP_4);
                                 ui.label(
                                     RichText::new(crate::i18n::t("shortcuts.calls"))
@@ -83,11 +79,7 @@ impl App {
                                     .iter()
                                     .filter(|s| s.section == ShortcutSection::Calls)
                                     .collect();
-                                shortcut_columns(
-                                    ui,
-                                    t,
-                                    &calls,
-                                );
+                                shortcut_columns(ui, t, &calls);
                             });
                         ui.add_space(SP_3);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

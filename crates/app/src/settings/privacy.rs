@@ -132,13 +132,7 @@ impl App {
                 open = Some("groups");
             }
             divider(ui, t);
-            if nav_row(
-                ui,
-                "privacy.call_adds",
-                t,
-                &crate::i18n::t("privacy.calls_row"),
-                "",
-            ) {
+            if nav_row(ui, "privacy.call_adds", t, &crate::i18n::t("privacy.calls_row"), "") {
                 open = Some("calls");
             }
             divider(ui, t);
@@ -148,13 +142,8 @@ impl App {
             } else {
                 crate::i18n::tf("privacy.blocked_count", "count", &count.to_string())
             };
-            if nav_row(
-                ui,
-                "privacy.blocked",
-                t,
-                &crate::i18n::t("privacy.blocked"),
-                &blocked_value,
-            ) {
+            if nav_row(ui, "privacy.blocked", t, &crate::i18n::t("privacy.blocked"), &blocked_value)
+            {
                 open_blocked = true;
             }
         });

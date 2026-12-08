@@ -149,13 +149,7 @@ impl App {
                 ThemeId::Auto => crate::i18n::t("chats_page.theme_system_default"),
                 choice => choice.label().to_owned(),
             };
-            if nav_row(
-                ui,
-                "chats.theme",
-                t,
-                &crate::i18n::t("chats.theme"),
-                &theme_value,
-            ) {
+            if nav_row(ui, "chats.theme", t, &crate::i18n::t("chats.theme"), &theme_value) {
                 // The native client answers this row with
                 // its theme chooser dialog, not a page jump.
                 open_theme = true;
