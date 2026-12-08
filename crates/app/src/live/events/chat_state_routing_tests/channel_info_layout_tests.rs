@@ -254,6 +254,163 @@ pub(super) fn the_block_picker_row_fits_the_minimum_window() {
     );
 }
 
+/// The blocked-contacts row offers Unblock directly: the
+/// action paints as text on the row itself, the native
+/// affordance, not hidden in a per-row kebab menu whose
+/// single item only appears once the menu opens.
+#[test]
+pub(super) fn the_blocked_row_offers_unblock_directly() {
+    const BLOCKED_JID: &str = "6287777777778@s.whatsapp.net";
+    const BLOCKED_NAME: &str = "Blocked Contact";
+    let (mut app, tx, ctx, _cmd_rx, _data_dir_guard) = live_app();
+    tx.send(super::burst_drain_tests::dm_upsert_titled(BLOCKED_JID, BLOCKED_NAME)).unwrap();
+    drain_all(&mut app, &ctx);
+    let chat_id = jid_id(BLOCKED_JID);
+    assert!(
+        app.chatlist.chats.iter().any(|c| c.id == chat_id),
+        "control: the blocked chat is on the roster"
+    );
+    app.session.blocked_chats.insert(chat_id);
+    app.shell.single_pane = true;
+    app.shell.settings_page_open = true;
+    app.settings.settings_tab = "Privacy & Security";
+    app.panels.settings_blocked_open = true;
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    let mut out = None;
+    for _ in 0..4 {
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut pass = ctx.run_pass(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("blocked-row-c20-root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.draw_settings(&mut root);
+        });
+        pass.textures_delta.clear();
+        out = Some(pass);
+    }
+    let out = out.expect("the settings pass paints");
+    // The native row action: the contact name paints, and
+    // the Unblock text paints on the same row band, so the
+    // action is on the row itself, not in a menu. On the
+    // pre-fix code the text lives inside the closed kebab
+    // popup, so it never paints and this fails.
+    let name = painted_text_rect(&out, BLOCKED_NAME)
+        .expect("the blocked contact name paints");
+    let unblock = painted_text_rect(&out, "Unblock")
+        .expect("the blocked row paints its Unblock action directly");
+    assert!(
+        unblock.top() <= name.bottom() && name.top() <= unblock.bottom(),
+        "Unblock at {:.1}..{:.1} shares no band with the contact row {:.1}..{:.1}",
+        unblock.top(),
+        unblock.bottom(),
+        name.top(),
+        name.bottom()
+    );
+}
+
+/// One settings paint pass at the minimum window with
+/// the given pointer events, returning the full output:
+/// the click driver the picker-row click test shares.
+pub(super) fn run_blocked_settings(
+    app: &mut crate::state::App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(320.0, 480.0));
+    let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+    let mut out = ctx.run_pass(input, |ctx| {
+        let mut root = egui::Ui::new(
+            ctx.clone(),
+            egui::Id::unique("block-picker-click-c20-root"),
+            egui::UiBuilder::new().max_rect(screen),
+        );
+        app.draw_settings(&mut root);
+    });
+    out.textures_delta.clear();
+    out
+}
+
+/// Clicking a blocked-contacts picker row blocks that
+/// contact: the row itself is the pick target, so the
+/// click flips the blocked set and sends the block
+/// command for the candidate JID.
+#[test]
+pub(super) fn the_block_picker_row_blocks_its_contact_on_click() {
+    const CANDIDATE_JID: &str = "6287777777777@s.whatsapp.net";
+    const CANDIDATE_NAME: &str = "Alexander Maximilian Christopher";
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    tx.send(super::burst_drain_tests::dm_upsert_titled(CANDIDATE_JID, CANDIDATE_NAME)).unwrap();
+    drain_all(&mut app, &ctx);
+    let chat_id = jid_id(CANDIDATE_JID);
+    assert!(
+        app.chatlist.chats.iter().any(|c| c.id == chat_id),
+        "control: the candidate chat is on the roster"
+    );
+    assert!(
+        !app.session.blocked_chats.contains(&chat_id),
+        "control: the candidate starts unblocked"
+    );
+    app.shell.single_pane = true;
+    app.shell.settings_page_open = true;
+    app.settings.settings_tab = "Privacy & Security";
+    app.panels.settings_blocked_open = true;
+    app.panels.block_picker_open = true;
+    let mut out = None;
+    for _ in 0..4 {
+        out = Some(run_blocked_settings(&mut app, &ctx, Vec::new()));
+    }
+    let out = out.expect("the settings pass paints");
+    // The name paints truncated at the row's width; its
+    // centre is the pick point, on the row itself.
+    let name = out
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text.starts_with("Alexander") => {
+                Some(clipped.shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .expect("the candidate name paints");
+    assert!(
+        painted_button_rect(&out, "Block").is_none(),
+        "control: no per-row Block button paints on the native picker row"
+    );
+    // The settle passes may have filed commands; only the
+    // click's command counts.
+    while cmd_rx.try_recv().is_ok() {}
+    let at = name.center();
+    let press = vec![egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: egui::Modifiers::NONE,
+    }];
+    run_blocked_settings(&mut app, &ctx, press);
+    let release = vec![egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    }];
+    run_blocked_settings(&mut app, &ctx, release);
+    assert!(
+        app.session.blocked_chats.contains(&chat_id),
+        "the click blocks the candidate"
+    );
+    // The block command left for the candidate JID.
+    match cmd_rx.try_recv() {
+        Ok(backend::BackendCommand::BlockContact { chat_jid, block }) => {
+            assert_eq!(chat_jid, CANDIDATE_JID, "the block names the candidate JID");
+            assert!(block, "the block turns blocking on");
+        }
+        Ok(other) => panic!("the click sent {other:?}, not the block command"),
+        Err(_) => panic!("the click sent no backend command"),
+    }
+}
+
 /// Group join-request rows put an
 /// unbounded requester name beside two fixed buttons in a
 /// 288 px dock row, so the Reject button paints off the

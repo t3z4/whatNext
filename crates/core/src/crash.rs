@@ -2,8 +2,16 @@
 //!
 //! When the app panics, the panic hook (installed in the app's
 //! `main`) builds a [`CrashReport`] and writes it as JSON into
-//! `<data dir>/crashes/`. On the next start the app offers to show
-//! and report it.
+//! `<data dir>/crashes/`. The report stays on disk for
+//! diagnosis; nothing about a previous crash is shown on the
+//! next start (there is no crash banner or crash details
+//! modal, the native behaviour).
+//!
+//! [`unseen_report`], [`mark_seen`], [`crash_issue_url`],
+//! [`CRASH_TEMPLATE`], and [`CrashReport::full_text`] are retained
+//! as the crash-entry API for the RIF-246 bug center, which calls
+//! them when it rebases onto this lane. At this head they have no
+//! in-app banner caller; only tests exercise them.
 //!
 //! **What a report contains:** app version, OS/arch, timestamp, the
 //! panic message, the panic location, and a backtrace.
@@ -31,6 +39,8 @@ use serde::{Deserialize, Serialize};
 pub const GITHUB_REPO: &str = "t3z4/whatNext";
 
 /// Issue template used for crash reports (`.github/ISSUE_TEMPLATE/`).
+/// Retained for the RIF-246 bug center crash entry; no in-app
+/// banner caller at this head.
 pub const CRASH_TEMPLATE: &str = "crash-report.md";
 /// Issue template used for manual bug reports.
 pub const BUG_TEMPLATE: &str = "bug-report.md";
@@ -102,9 +112,11 @@ impl CrashReport {
         scrub_for_display(&raw)
     }
 
-    /// The full human-readable report text (View details / issue body
-    /// base). Fields are scrubbed again here so the invariant holds
-    /// even for a report that was constructed or loaded without
+    /// The full human-readable report text (issue body base).
+    /// Retained for the RIF-246 bug center crash entry; no in-app
+    /// banner caller at this head. Fields are scrubbed again here
+    /// so the invariant holds even for a report that was
+    /// constructed or loaded without
     /// going through [`CrashReport::capture`] / `write_to`.
     #[must_use]
     pub fn full_text(&self) -> String {
@@ -271,8 +283,8 @@ pub(crate) fn scrub_secrets(text: &str) -> String {
 }
 
 /// Scrub for text that is about to be DISPLAYED or printed (the
-/// panic hook's stderr line, the crash banner, the details view,
-/// and the backend supervisor's `BackendEvent::Crashed` summary,
+/// panic hook's stderr line and the backend supervisor's
+/// `BackendEvent::Crashed` summary,
 /// which the app renders verbatim in the connection status):
 /// secret shapes and phone-like numbers are masked, plus the
 /// home prefix when the environment names one (`HOME`, or
@@ -532,7 +544,8 @@ pub(crate) fn latest_report(dir: &Path) -> Option<CrashReport> {
 
 /// The latest report the user has not yet dismissed, if any.
 /// Dismissal is recorded in a `seen` file holding the timestamp of
-/// the newest dismissed report.
+/// the newest dismissed report. Retained for the RIF-246 bug
+/// center crash entry; no in-app banner caller at this head.
 #[must_use]
 pub fn unseen_report(dir: &Path) -> Option<CrashReport> {
     let report = latest_report(dir)?;
@@ -548,6 +561,8 @@ pub fn unseen_report(dir: &Path) -> Option<CrashReport> {
 }
 
 /// Records dismissal of every report up to `timestamp_unix`.
+/// Retained for the RIF-246 bug center crash entry; no in-app
+/// banner caller at this head.
 ///
 /// # Errors
 /// Returns I/O errors.
@@ -557,6 +572,8 @@ pub fn mark_seen(dir: &Path, timestamp_unix: i64) -> std::io::Result<()> {
 }
 
 /// Builds the prefilled GitHub "new issue" URL for a crash report.
+/// Retained for the RIF-246 bug center crash entry; no in-app
+/// banner caller at this head.
 ///
 /// The body carries version, OS, the redacted summary and backtrace,
 /// plus a redaction note. It contains nothing the report itself does
