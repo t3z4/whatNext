@@ -108,7 +108,7 @@ impl App {
         let mut close = false;
         let mut add_more = false;
         let mut send = false;
-        egui::Area::new(egui::Id::new("doc_preview"))
+        egui::Area::new(egui::Id::unique("doc_preview"))
             .order(egui::Order::Foreground)
             .fixed_pos(panel.min)
             .show(&ctx, |ui| {
@@ -123,7 +123,7 @@ impl App {
                 send = self.draw_doc_caption_row(ui, panel, t);
             });
 
-        let focus_key = egui::Id::new("doc_preview_caption_focused");
+        let focus_key = egui::Id::unique("doc_preview_caption_focused");
         if add_more {
             self.pick_document(&ctx);
         }
@@ -141,7 +141,7 @@ impl App {
     fn draw_doc_close(&mut self, ui: &mut egui::Ui, panel: egui::Rect, t: Tokens) -> bool {
         let rect = egui::Rect::from_min_size(panel.min + Vec2::new(12.0, 12.0), Vec2::splat(40.0));
         let resp = ui
-            .interact(rect, egui::Id::new("doc_preview_close"), Sense::click())
+            .interact(rect, egui::Id::unique("doc_preview_close"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         if resp.hovered() {
             ui.painter().circle_filled(rect.center(), 20.0, rgb(t.bg_panel_alt));
@@ -256,7 +256,7 @@ impl App {
         for i in 0..len {
             let rect = egui::Rect::from_min_size(egui::pos2(x, y), Vec2::splat(tile));
             let resp = ui
-                .interact(rect, egui::Id::new(("doc_preview_tile", i)), Sense::click())
+                .interact(rect, egui::Id::unique(("doc_preview_tile", i)), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             let staged_item = &self.conversation.composer.staged[i];
             if let Some(tex) = &staged_item.thumb {
@@ -292,7 +292,7 @@ impl App {
             let badge = ui
                 .interact(
                     egui::Rect::from_center_size(badge_c, Vec2::splat(16.0)),
-                    egui::Id::new(("doc_preview_remove", i)),
+                    egui::Id::unique(("doc_preview_remove", i)),
                     Sense::click(),
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -312,7 +312,7 @@ impl App {
         }
         let add_rect = egui::Rect::from_min_size(egui::pos2(x, y), Vec2::splat(tile));
         let add_resp = ui
-            .interact(add_rect, egui::Id::new("doc_preview_add"), Sense::click())
+            .interact(add_rect, egui::Id::unique("doc_preview_add"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         ui.painter().rect_stroke(
             add_rect,
@@ -372,12 +372,12 @@ impl App {
         );
         let edit = child.add(
             egui::TextEdit::singleline(&mut self.conversation.composer.staged_caption)
-                .id(egui::Id::new("doc_preview_caption"))
+                .id(egui::Id::unique("doc_preview_caption"))
                 .frame(egui::Frame::NONE)
                 .hint_text(crate::i18n::t("attach.caption_hint"))
                 .desired_width(inner.width()),
         );
-        let focus_key = egui::Id::new("doc_preview_caption_focused");
+        let focus_key = egui::Id::unique("doc_preview_caption_focused");
         let focused_once = ctx.data(|d| d.get_temp::<bool>(focus_key).unwrap_or(false));
         if !focused_once {
             edit.request_focus();
@@ -388,7 +388,7 @@ impl App {
         let disc_c = egui::pos2(row_x + row_w - 24.0, panel.bottom() - 52.0);
         let disc = egui::Rect::from_center_size(disc_c, Vec2::splat(48.0));
         let send_resp = ui
-            .interact(disc, egui::Id::new("doc_preview_send"), Sense::click())
+            .interact(disc, egui::Id::unique("doc_preview_send"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         ui.painter().circle_filled(disc_c, 24.0, rgb(t.accent));
         crate::icons::draw(

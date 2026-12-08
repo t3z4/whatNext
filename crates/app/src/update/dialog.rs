@@ -51,7 +51,7 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
     else {
         return;
     };
-    let snap_id = egui::Id::new("update_dialog_state");
+    let snap_id = egui::Id::unique("update_dialog_state");
     if open {
         let snap: Snapshot = (
             app.services.update.phase.clone(),
@@ -75,7 +75,7 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
     if draw_backdrop(ctx, t, p) {
         outcome = Outcome::Close;
     }
-    let area = egui::Area::new(egui::Id::new("update_dialog"))
+    let area = egui::Area::new(egui::Id::unique("update_dialog"))
         .order(egui::Order::Foreground)
         .pivot(egui::Align2::CENTER_CENTER)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
@@ -100,7 +100,7 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
         });
     });
     let center = inner.response.rect.center();
-    crate::anim::modal_transform(ctx, egui::Id::new("update_dialog"), center, p);
+    crate::anim::modal_transform(ctx, egui::Id::unique("update_dialog"), center, p);
 
     if open_release_page {
         crate::crash_ui::open_or_copy_ctx(app, ctx, &release_page_url());
@@ -124,7 +124,7 @@ pub(crate) fn draw(app: &mut App, ctx: &egui::Context) {
 /// dot keep speaking for it.
 fn draw_backdrop(ctx: &egui::Context, t: core::theme::Tokens, p: f32) -> bool {
     let mut close = false;
-    let backdrop = egui::Area::new(egui::Id::new("update_dialog_dim"))
+    let backdrop = egui::Area::new(egui::Id::unique("update_dialog_dim"))
         .order(egui::Order::Foreground)
         .fixed_pos(egui::Pos2::ZERO)
         .interactable(true);
@@ -150,7 +150,7 @@ fn draw_backdrop(ctx: &egui::Context, t: core::theme::Tokens, p: f32) -> bool {
 /// backdrop can tell a click on the dim from a click on the
 /// card itself.
 fn card_rect(ctx: &egui::Context) -> egui::Rect {
-    ctx.memory(|m| m.area_rect(egui::Id::new("update_dialog")).unwrap_or(egui::Rect::NOTHING))
+    ctx.memory(|m| m.area_rect(egui::Id::unique("update_dialog")).unwrap_or(egui::Rect::NOTHING))
 }
 
 /// The title and primary action for a phase. Informational
