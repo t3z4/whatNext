@@ -345,7 +345,7 @@ boundaries: `Store::init`, `Store::scrub_view_once_captions_once`,
 (schema), `Store::parse_message_data` (messages), and
 `Store::set_meta_raw` (settings_kv). No public signature
 changed. Split plan for the one successor file over 1,500
-lines (rule 6): `messages.rs` (1,572) splits the read path
+lines (rule 6): `messages.rs` (1,570) splits the read path
 (messages, newest, before, reporting, starred) from the write
 path if it grows past its ceiling.
 

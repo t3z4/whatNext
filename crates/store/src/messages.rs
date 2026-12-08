@@ -137,13 +137,8 @@ impl Store {
         // text would silently erase what it held.
         let existing_data: Option<MessageData> =
             existing_text.as_deref().map(parse_existing).transpose()?;
-        // A fetched poster lands in the archive through
-        // set_video_thumbnail, not through the message mirror
-        // (whose thumbnail field stays empty for a video whose
-        // payload carried none). A later rewrite of the row (a
-        // reaction, an edit) must not erase the poster the fetch
-        // archived: when the incoming message carries no
-        // thumbnail, the stored one survives.
+        // A fetched poster archives via set_video_thumbnail, not
+        // the mirror; a rewrite without one keeps the stored poster.
         let preserved_thumbnail = if msg.video_thumbnail.is_none()
             && matches!(
                 msg.kind,
@@ -153,8 +148,7 @@ impl Store {
         } else {
             None
         };
-        // Delivery is synced state: a rewrite carrying a lesser
-        // (or no) state must never lower what the archive knows.
+        // Delivery never lowers on rewrite.
         let stored_delivery = existing_data.as_ref().and_then(|data| data.delivery);
         let delivery = backend::DeliveryState::max_opt(msg.delivery, stored_delivery);
         // The flag word is floored by the stored word the same
@@ -345,6 +339,9 @@ impl Store {
             comment_parent_id: msg.comment_parent_id.clone().or_else(|| {
                 stored_reactions.as_ref().and_then(|data| data.comment_parent_id.clone())
             }),
+            views_count: msg
+                .views_count
+                .or_else(|| stored_reactions.as_ref().and_then(|data| data.views_count)),
         };
         let data_json = serde_json::to_string(&data).map_err(|e| {
             StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
@@ -1117,6 +1114,7 @@ impl Store {
         msg.event_creator = data.event_creator;
         msg.event_ballots = data.event_ballots;
         msg.comment_parent_id = data.comment_parent_id;
+        msg.views_count = data.views_count;
         msg.expires_at = row.get(8)?;
         let flags: i64 = row.get(7)?;
         Ok((msg, flags))
