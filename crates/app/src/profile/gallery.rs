@@ -3,9 +3,11 @@
 //! the conversation by the pure core derivations beside the
 //! counts that advertise them. Every item acts through the
 //! path its kind already owns: a photo opens the photo
-//! viewer, a video, sticker, carousel or document locates its
-//! message in the stream (its own player and download live
-//! there), and a link opens through the system opener. Like
+//! viewer, a document downloads through the same path as
+//! its bubble, a video, sticker or carousel locates its
+//! message in the stream, and a link opens through the
+//! system opener. Every item also carries a context menu
+//! (Download / Show in chat) so no action is click-only. Like
 //! the dock bodies, this is a free function over state pieces;
 //! the clicks it gathers land in [`GalleryActions`] and the
 //! panel applies them after the draw.
@@ -29,6 +31,8 @@ pub(crate) struct GalleryActions {
     pub view_photo: Option<u64>,
     /// Locate this message in the stream.
     pub locate: Option<u64>,
+    /// Download this message's media or document.
+    pub download: Option<u64>,
     /// Start the display fetch for these photo messages.
     pub fetch_photos: Vec<u64>,
     /// Start the display fetch for these sticker messages.
@@ -248,6 +252,16 @@ pub(crate) fn media_cell(
     // not-yet-loaded tile stands on.
     painter.rect_filled(rect, CornerRadius::same(crate::theme::RADIUS_MICRO), rgb(t.bg_panel_alt));
     let view_once = msg.is_view_once();
+    resp.clone().context_menu(|ui| {
+        if !view_once && ui.button(crate::i18n::t("viewer.download")).clicked() {
+            actions.download = Some(msg.id);
+            ui.close();
+        }
+        if ui.button(crate::i18n::t("profile.gallery_show_in_chat")).clicked() {
+            actions.locate = Some(msg.id);
+            ui.close();
+        }
+    });
     match &msg.kind {
         MessageKind::Image { .. } if !view_once => {
             let tex = crate::state::App::photo_thumb_texture(media, live, ctx, msg.id)
@@ -487,9 +501,9 @@ fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
 }
 
 /// The Docs section: one row per document, newest first, the
-/// file's name over its size and date. A click locates the
-/// message in the stream, where the document's own download
-/// lives.
+/// file's name over its size and date. A click downloads the
+/// document through its bubble's own path; the context menu
+/// also offers Show in chat.
 pub(crate) fn docs_section(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -575,8 +589,18 @@ fn docs_rows(ui: &mut egui::Ui, t: Tokens, rows: &[&Message], actions: &mut Gall
             egui::FontId::proportional(12.0),
             rgb(t.text_secondary),
         );
+        resp.clone().context_menu(|ui| {
+            if ui.button(crate::i18n::t("viewer.download")).clicked() {
+                actions.download = Some(msg.id);
+                ui.close();
+            }
+            if ui.button(crate::i18n::t("profile.gallery_show_in_chat")).clicked() {
+                actions.locate = Some(msg.id);
+                ui.close();
+            }
+        });
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            actions.locate = Some(msg.id);
+            actions.download = Some(msg.id);
         }
         ui.add_space(SP_HALF);
     }
