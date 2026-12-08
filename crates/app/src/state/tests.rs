@@ -1030,6 +1030,7 @@ fn composer_state_parks_and_restores_per_chat() {
         multiple: false,
         quiz: false,
         correct: None,
+        channel: None,
     });
     app.conversation.composer.location_draft = Some(LocationDraft {
         name: "Office".to_owned(),
@@ -1596,22 +1597,17 @@ fn layout_mode_decides_on_budget_points() {
     assert_eq!(layout_mode_for_content(Vec2::new(800.0, 390.0), 1.0), LayoutMode::SinglePane);
 }
 
-/// Text size never depends on the layout mode: the
-/// render scale is the user's font-size percent alone,
-/// identical in two-pane, single-pane and portrait, so
-/// the chat-list title and chat rows render at the same
-/// size in every mode and a smaller window shows less
-/// content instead of smaller text. The mode's density
-/// factor is the only multiplier that could break this,
-/// so it is pinned at 1.0 alongside the composed zoom.
+/// Text size never depends on the layout mode: the mode's
+/// density factor is pinned at 1.0 in two-pane, single-pane
+/// and portrait, so the chat-list title and chat rows render
+/// at the same size in every mode and a smaller window shows
+/// less content instead of smaller text. The app carries no
+/// render zoom of its own either; zoom belongs to the OS.
 #[test]
-fn effective_scale_is_the_user_preference_in_every_mode() {
-    use super::{effective_pixels_per_point, LayoutMode};
+fn density_factor_is_one_in_every_mode() {
+    use super::LayoutMode;
     for mode in [LayoutMode::TwoPane, LayoutMode::SinglePane, LayoutMode::Portrait] {
         assert_eq!(mode.density_factor(), 1.0);
-        assert_eq!(effective_pixels_per_point(100, mode), 1.0);
-        assert!((effective_pixels_per_point(85, mode) - 0.85).abs() < 1e-6);
-        assert!((effective_pixels_per_point(115, mode) - 1.15).abs() < 1e-6);
     }
 }
 

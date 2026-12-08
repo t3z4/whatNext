@@ -12,7 +12,7 @@
 //! then the notes native shows about what a community comes
 //! with. Creation itself is the backend's CreateCommunity
 //! command (name plus description, both validated by
-//! whatsapp-rust); demo mode creates locally and honestly.
+//! whatsapp-rust); demo mode creates locally.
 
 use crate::state::{App, Notice};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_6};
@@ -313,13 +313,6 @@ fn create_community_form(
     );
     ui.add_space(SP_2);
     create_community_notes(ui, t);
-    if !app.session.live_mode {
-        ui.label(
-            RichText::new(crate::i18n::t("community.demo_note"))
-                .size(10.0)
-                .color(rgb(t.text_faint)),
-        );
-    }
     if let Some(error) = app.panels.community_create_error.clone() {
         ui.add_space(SP_1);
         ui.label(RichText::new(error.clone()).size(12.0).color(rgb(t.danger)));
@@ -358,10 +351,8 @@ fn create_community_form(
 /// no picture and the pick is applied as the new
 /// community's picture once creation lands), then the name
 /// and description fields, then the notes native shows
-/// about what a community comes with. Demo mode labels the
-/// local creation honestly, like the group form does, and
-/// offers no photo step: there is no backend to set a
-/// picture on.
+/// about what a community comes with. Demo mode offers no
+/// photo step: there is no backend to set a picture on.
 pub(crate) fn draw_create_community_dialog(app: &mut App, ctx: &egui::Context) {
     let Some(p) =
         crate::anim::popup_phase(ctx, "create_community", app.panels.community_create_open)

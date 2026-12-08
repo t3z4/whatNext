@@ -4,7 +4,7 @@
 # like {name} or {count}. See docs/I18N.md.
 
 # ---- chat list ----
-"chats.search_hint" = "Search"
+"chats.search_hint" = "Search or start new chat"
 "chats.syncing" = "Syncing chats..."
 "chats.syncing_history" = "Downloading history... {percent}%"
 "chats.sync_complete" = "Sync complete {percent}%"
@@ -20,8 +20,6 @@
 "chats.checking_username" = "Checking the username..."
 "chats.username_not_found" = "No WhatsApp account uses {username}."
 "chats.username_key_required" = "{username} asks for a username key before it can be found."
-"chats.username_key_hint" = "Username key"
-"chats.username_key_try" = "Look up"
 "chats.add_contact" = "Add contact"
 "chats.new_contact_title" = "New contact"
 "chats.first_name" = "First name"
@@ -48,7 +46,7 @@
 "chats.filter_all" = "All"
 "chats.filter_unread" = "Unread"
 "chats.filter_personal" = "Personal"
-"chats.filter_favorites" = "Favorites"
+"chats.filter_favorites" = "Favourites"
 "chats.filter_groups" = "Groups"
 "chats.filter_channels" = "Channels"
 "chats.filter_archived" = "Archived"

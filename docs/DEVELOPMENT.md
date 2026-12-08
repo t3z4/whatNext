@@ -191,8 +191,10 @@ state summary (counts and mode only), `--diagnostic-bundle`
 exports the one-click debug bundle, and `--dev-protocol`
 opens a local file channel (state, navigate, select_chat,
 surfaces, export_bundle, screenshot) for driving the running
-app. The full contract is in `FOR_YOUR_AGENT.md` at the repo
-root; keep it in lockstep with the code.
+app. These dev-agent surfaces compile into debug and test
+builds only and are inert in release builds. The full
+contract is in `FOR_YOUR_AGENT.md` at the repo root; keep
+it in lockstep with the code.
 
 ### Why there is no [profile.dev] override
 
