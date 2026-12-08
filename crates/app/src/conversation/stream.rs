@@ -88,10 +88,7 @@ impl App {
             if self.conversation.stream_anchor_chat != 0 {
                 self.conversation.stream_scroll_memory.insert(
                     self.conversation.stream_anchor_chat,
-                    (
-                        self.conversation.stream_last_offset,
-                        self.conversation.stream_was_bottom,
-                    ),
+                    (self.conversation.stream_last_offset, self.conversation.stream_was_bottom),
                 );
             }
             self.conversation.stream_anchor_chat = chat.id;
@@ -201,11 +198,12 @@ impl App {
             &mut child,
             "conversation_stream",
             {
-                let area = egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(
-                    !self.chatlist.qa_scroll_top
-                        && self.conversation.scroll_to_message.is_none()
-                        && self.conversation.stream_restore_offset.is_none(),
-                );
+                let area =
+                    egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(
+                        !self.chatlist.qa_scroll_top
+                            && self.conversation.scroll_to_message.is_none()
+                            && self.conversation.stream_restore_offset.is_none(),
+                    );
                 match self.conversation.stream_restore_offset.take() {
                     Some(offset) => area.vertical_scroll_offset(offset),
                     None => area,

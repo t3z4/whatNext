@@ -38,8 +38,8 @@ thread_local! {
     /// The mutex guard held on this thread, if any, and
     /// the re-entry depth: the guard is taken on the first
     /// acquire and released when the depth returns to zero.
-    static DATA_DIR_HELD: RefCell<Option<MutexGuard<'static, ()>>> = RefCell::new(None);
-    static DATA_DIR_DEPTH: Cell<u32> = Cell::new(0);
+    static DATA_DIR_HELD: RefCell<Option<MutexGuard<'static, ()>>> = const { RefCell::new(None) };
+    static DATA_DIR_DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
 /// A hold on the process-wide data-dir override, for the

@@ -5,6 +5,7 @@ use super::*;
 /// One global message-search result (design standard section
 /// 25): a message in some chat whose visible text matched the
 /// chat list's search query.
+#[allow(dead_code)]
 pub(crate) struct GlobalHit {
     /// The chat the message belongs to (app chat id).
     pub(crate) chat_id: u64,
@@ -24,6 +25,7 @@ pub(crate) struct GlobalHit {
 /// against the exact query string and recomputed only when it
 /// changes, never per frame.
 #[derive(Default)]
+#[allow(dead_code)]
 pub(crate) struct GlobalSearch {
     /// The query the cached hits belong to.
     pub(crate) query: String,

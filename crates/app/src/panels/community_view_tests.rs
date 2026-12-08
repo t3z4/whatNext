@@ -5,6 +5,7 @@
 //! the module is wired in there.
 
 #[cfg(test)]
+#[allow(clippy::module_inception)]
 mod community_view_tests {
     use crate::live::{LinkStatus, LiveSession};
     use crate::state::{App, Args};

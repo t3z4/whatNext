@@ -2,6 +2,8 @@
 
 use super::*;
 
+type KnownMessages = (Vec<(String, i64, bool)>, std::collections::HashMap<String, u64>);
+
 impl crate::state::App {
     /// Applies a disappearing-timer change for one chat, from the local dock action or from a backend DisappearingChanged
     /// event (a change made on another device, or by the other participant). State and archive update either way; the
@@ -486,10 +488,7 @@ impl crate::state::App {
     /// the protocol-ID-to-numeric-ID map: the mention
     /// adoption below reads the session's filed mention
     /// lists, which are keyed by numeric ID.
-    fn resolve_known_messages(
-        &self,
-        chat_id: u64,
-    ) -> (Vec<(String, i64, bool)>, std::collections::HashMap<String, u64>) {
+    fn resolve_known_messages(&self, chat_id: u64) -> KnownMessages {
         let mut known: Vec<(String, i64, bool)> = Vec::new();
         let mut pid_numeric: std::collections::HashMap<String, u64> =
             std::collections::HashMap::new();

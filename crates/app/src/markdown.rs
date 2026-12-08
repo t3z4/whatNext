@@ -204,7 +204,7 @@ fn try_link(
             || chars[i - 1].is_whitespace()
             || matches!(chars[i - 1], '(' | '[' | '{' | '"' | '\''))
     {
-        if let Some(len) = url_char_len(&chars, i) {
+        if let Some(len) = url_char_len(chars, i) {
             flush_segment(out, cur, Style::default());
             out.push((
                 chars[i..i + len].iter().collect(),

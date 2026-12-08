@@ -462,6 +462,7 @@ pub(crate) fn place_converted_row(
     (is_new_push, retired_echo, replaced_expires)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn finalize_placement(
     session: &mut LiveSession,
     event_batch: &mut EventBatch,
@@ -508,6 +509,7 @@ pub(crate) fn finalize_placement(
     new_incoming
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn select_preview_source_after(
     session: &LiveSession,
     preview_sources: &mut HashMap<u64, (i64, u64, Option<String>)>,
@@ -856,6 +858,7 @@ pub(crate) fn apply_arrival_badges(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn refresh_chat_row_after_upsert(
     app: &mut App,
     live: &LiveMessage,

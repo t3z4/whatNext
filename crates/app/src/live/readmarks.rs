@@ -21,6 +21,7 @@ use super::*;
 /// know is not marked at all: there is no patch to send,
 /// and a local-only mark would silently diverge from
 /// the account's other devices.
+#[allow(dead_code)]
 pub(crate) fn mark_chat_read(app: &mut crate::state::App, chat_id: u64) {
     // Dispatch first, the mark_chat_unread order: the
     // badge change below persists through the archive,

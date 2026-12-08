@@ -2081,7 +2081,6 @@ mod tests {
         fit_stage, format_duration, invite_search_filter, CallOutcome, CallShape, CallUi,
         CallUiPhase, InviteCandidate,
     };
-    use eframe::egui::{Pos2, Rect, Vec2};
 
     #[test]
     fn durations_format_like_a_call_timer() {

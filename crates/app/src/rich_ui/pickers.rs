@@ -118,7 +118,6 @@ impl App {
             });
         self.dismiss_picker_on_click_away(ctx, was_open, panel_resp.response.rect);
     }
-
     /// Dismissal without a close button (RIF-195): Escape
     /// closes, and a primary click outside the panel closes
     /// it (the panel rect is the Area's own record from this
@@ -1349,6 +1348,7 @@ fn forward_send_button(ui: &mut egui::Ui, t: core::theme::Tokens) -> bool {
 /// accent check disc on a picked row and nothing at all on
 /// an unpicked one. Returns true when clicked (a click
 /// toggles the pick; nothing forwards here).
+#[allow(clippy::too_many_arguments)]
 fn forward_target_row(
     ui: &mut egui::Ui,
     t: core::theme::Tokens,
@@ -2090,7 +2090,7 @@ mod tests {
                 }
                 _ => None,
             })
-            .last()
+            .next_back()
     }
 
     /// Presses and releases the primary button at `at`,

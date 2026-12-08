@@ -452,7 +452,7 @@ fn bench_synthgen_load() {
         .expect("PERF_SYNTHGEN_DIR must point at a synthgen dataset directory");
     let label = std::env::var("PERF_SYNTHGEN_LABEL").unwrap_or_else(|_| "synthgen".to_owned());
     let box_class = std::env::var("PERF_SYNTHGEN_BOX").unwrap_or_else(|_| "unknown".to_owned());
-    let keep_db = std::env::var("PERF_SYNTHGEN_KEEP_DB").map_or(false, |v| v == "1");
+    let keep_db = std::env::var("PERF_SYNTHGEN_KEEP_DB").is_ok_and(|v| v == "1");
     let db_path = std::env::var("PERF_SYNTHGEN_DB").map_or_else(
         |_| std::env::temp_dir().join(format!("perf-synthgen-{}.db", std::process::id())),
         std::path::PathBuf::from,

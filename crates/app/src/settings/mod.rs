@@ -796,7 +796,7 @@ mod tests {
                         steps.push(y1 - (y0 + h_about + gap + SP_2));
                         divider(ui, t);
                         let y2 = ui.cursor().min.y;
-                        let h_sw = row_height(ui, "App lock", "Off", 512.0);
+                        let h_sw = row_height(ui, "Automatic checks", "", 512.0);
                         let mut on = false;
                         switch_row(ui, "about.auto_check", t, "Automatic checks", "", &mut on);
                         steps.push(ui.cursor().min.y - y2 - h_sw - gap);

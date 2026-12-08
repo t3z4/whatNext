@@ -222,14 +222,11 @@ fn init_debug_tracing() {
     let filter = std::env::var("WHATNEXT_LOG").unwrap_or_else(|_| "info".to_owned());
     let env_filter = tracing_subscriber::EnvFilter::try_new(filter)
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    let file_layer = tracing_subscriber::fmt::layer()
-        .with_writer(move || writer.clone())
-        .with_ansi(false);
+    let file_layer =
+        tracing_subscriber::fmt::layer().with_writer(move || writer.clone()).with_ansi(false);
     use tracing_subscriber::layer::SubscriberExt as _;
-    let subscriber = tracing_subscriber::registry()
-        .with(env_filter)
-        .with(file_layer)
-        .with(LogCaptureLayer);
+    let subscriber =
+        tracing_subscriber::registry().with(env_filter).with(file_layer).with(LogCaptureLayer);
     let _ = tracing::subscriber::set_global_default(subscriber);
 }
 
@@ -246,11 +243,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogCaptureLayer {
     ) {
         struct MessageVisitor(String);
         impl tracing::field::Visit for MessageVisitor {
-            fn record_debug(
-                &mut self,
-                field: &tracing::field::Field,
-                value: &dyn std::fmt::Debug,
-            ) {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
                 if field.name() == "message" {
                     self.0 = format!("{value:?}");
                 } else if !self.0.is_empty() {
@@ -261,11 +254,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LogCaptureLayer {
         let mut visitor = MessageVisitor(String::new());
         event.record(&mut visitor);
         if let Ok(mut ring) = core::debug::log_ring().lock() {
-            ring.push(
-                event.metadata().level().as_str(),
-                event.metadata().target(),
-                &visitor.0,
-            );
+            ring.push(event.metadata().level().as_str(), event.metadata().target(), &visitor.0);
         }
     }
 }
@@ -499,6 +488,7 @@ fn window_icon() -> Option<std::sync::Arc<eframe::egui::IconData>> {
 /// crashed (the app binary), not the core crate's package
 /// version, which only coincides with it while the workspace
 /// version stays unified.
+#[cfg(test)]
 fn capture_report(
     message: String,
     location: Option<String>,

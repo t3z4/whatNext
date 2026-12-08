@@ -1052,6 +1052,7 @@ pub(super) fn sticker_message(
 /// names the button's index), a native-flow answer is an
 /// interactive response naming the quick reply and its id,
 /// and a buttons-message answer is a buttons response.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn outgoing_interactive_response(
     chat_jid: &Jid,
     message_id: &str,

@@ -30,7 +30,7 @@ use crate::tokens;
 use backend::BackendCommand;
 use core::model::{Chat, ChatKind};
 use core::theme::Tokens;
-use eframe::egui::{self, Align2, Margin, Pos2, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Margin, Pos2, RichText, Sense, Stroke, Vec2};
 
 /// The follower count in words: the locale's singular form
 /// for exactly one, the counted form otherwise, with the
@@ -201,7 +201,7 @@ impl App {
             self.draw_channel_find_page(root);
             return;
         }
-        let live = self.session.live_mode;
+        let _live = self.session.live_mode;
         let panel = self
             .list_panel(root)
             .frame(
@@ -1740,7 +1740,6 @@ impl crate::state::App {
             }
         }
     }
-
 }
 
 /// A Channels row context-menu pick, applied after the

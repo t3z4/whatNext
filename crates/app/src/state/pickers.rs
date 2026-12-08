@@ -1,7 +1,5 @@
 //! Update and media picker state.
 
-use super::*;
-
 /// Self-update state (see update.rs): the phase, the release on offer, worker results and check bookkeeping.
 pub(crate) struct UpdateState {
     /// Self-update: what the updater is doing (see update.rs).

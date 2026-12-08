@@ -7,7 +7,6 @@ use eframe::egui::{self};
 /// of `viewer.rs` so the viewer file stays under the module
 /// fence's 1000-line ceiling; nothing here holds state, so
 /// the move is behaviour-identical.
-
 ///
 /// The palette itself lives in `crate::tokens::viewer` and is
 /// re-exported here so existing import paths keep working.
