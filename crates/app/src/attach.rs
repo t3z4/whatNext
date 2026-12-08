@@ -6,7 +6,9 @@
 
 use super::*;
 use core::model::{Message, MessageKind};
-use state::{now_unix, CameraCapture, Notice, StagedKind, StagedMedia, StagedSendState};
+use state::{
+    now_unix, CameraCapture, Notice, StagedKind, StagedMedia, StagedReadResult, StagedSendState,
+};
 use std::io::Read as _;
 
 mod editor;
@@ -182,7 +184,7 @@ fn standard_photo_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
 /// cannot exceed the cap. The error is the user-facing reason
 /// (without the file name, which the matching send descriptor
 /// carries).
-fn read_staged_file(job: &StagedReadJob) -> Result<(Vec<u8>, Option<String>), String> {
+fn read_staged_file(job: &StagedReadJob) -> StagedReadResult {
     let meta = std::fs::metadata(&job.path).map_err(|e| format!("could not be read: {e}"))?;
     if !meta.is_file() {
         return Err("not a file".to_owned());
@@ -212,7 +214,7 @@ fn read_staged_file(job: &StagedReadJob) -> Result<(Vec<u8>, Option<String>), St
 /// gone (the app shut down mid-send).
 fn run_staged_reads(
     jobs: Vec<StagedReadJob>,
-    tx: std::sync::mpsc::Sender<Result<(Vec<u8>, Option<String>), String>>,
+    tx: std::sync::mpsc::Sender<StagedReadResult>,
 ) {
     for job in &jobs {
         if tx.send(read_staged_file(job)).is_err() {
@@ -603,7 +605,7 @@ impl App {
         }
         // Drain the channel first (ending the borrow), then
         // pair each result with its descriptor in order.
-        let mut results: Vec<Result<(Vec<u8>, Option<String>), String>> = Vec::new();
+        let mut results: Vec<StagedReadResult> = Vec::new();
         let mut disconnected = false;
         if let Some(send) = &self.conversation.staged_send {
             loop {

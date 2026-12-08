@@ -78,6 +78,12 @@ pub(crate) struct StagedMedia {
     pub(crate) thumb: Option<egui::TextureHandle>,
 }
 
+/// One staged file's read result: the bytes plus the mime
+/// they actually are when the standard-quality transform
+/// changed it (`None` keeps the staged item's own mime),
+/// or the user-facing failure reason.
+pub(crate) type StagedReadResult = Result<(Vec<u8>, Option<String>), String>;
+
 /// One staged album in flight (see attach.rs): the worker
 /// thread streams one read result per staged file through
 /// `rx`, and `pending` holds the matching send descriptors in
@@ -87,10 +93,7 @@ pub(crate) struct StagedMedia {
 /// whose result never arrives is counted as failed, never
 /// silently dropped.
 pub(crate) struct StagedSendState {
-    /// Each result pairs the bytes with the mime they actually
-    /// are when the standard-quality transform changed it
-    /// (`None` keeps the staged item's own mime).
-    pub(crate) rx: std::sync::mpsc::Receiver<Result<(Vec<u8>, Option<String>), String>>,
+    pub(crate) rx: std::sync::mpsc::Receiver<StagedReadResult>,
     pub(crate) pending: std::collections::VecDeque<crate::attach::PendingStagedSend>,
     pub(crate) sent: usize,
     pub(crate) failed: Vec<(String, String)>,

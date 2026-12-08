@@ -65,7 +65,8 @@ pub(crate) use composer::{
     ComposerState, MentionPick, Notice, NoticeAction, NoticeKind, ParkedComposer, TextSelection,
 };
 pub(crate) use drafts::{
-    CameraCapture, EventDraft, LocationDraft, PollDraft, StagedKind, StagedMedia, StagedSendState,
+    CameraCapture, EventDraft, LocationDraft, PollDraft, StagedKind, StagedMedia, StagedReadResult,
+    StagedSendState,
 };
 pub(crate) use groups::{
     GroupPermissions, GroupsState, JoinPreview, MemberRow, NewChatContact, NewChatStep, ReportedRow,
