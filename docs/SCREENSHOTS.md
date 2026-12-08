@@ -92,7 +92,7 @@ Args parser accepts (`crates/app/src/state/args.rs`), grouped as mode
 flags, surface flags, and treatment-sweep modifiers, and one
 `[[scenario]]` entry per named capture, grouped by surface: chatlist,
 conversation, panels, profile, calls, settings, connect. The
-parser accepts 96 flags and the catalog carries 133 scenarios.
+parser accepts 96 flags and the catalog carries 134 scenarios.
 
 The catalog cannot drift silently:
 
