@@ -114,7 +114,7 @@ impl App {
         // once the user actually opens it.
         if open_now && (!was_open || id_changed) && is_photo {
             match self.photo_tile(id) {
-                crate::media::PhotoTile::Idle => self.ensure_photo_fetch(id),
+                crate::media::PhotoTile::Idle => self.fetch_photo_now(id),
                 crate::media::PhotoTile::Failed => self.retry_photo_fetch(id),
                 _ => {}
             }

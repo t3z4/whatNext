@@ -59,6 +59,18 @@ pub(crate) struct SettingsState {
     /// Whether the chat area paints its doodle background
     /// (Settings > Appearance), on by default.
     pub(crate) chat_doodle: bool,
+    /// Media upload quality (Settings > Chats): false is
+    /// Standard (photos recompress to a 1600 px long edge
+    /// on send), true is HD (4096 px). Persisted.
+    pub(crate) media_upload_hd: bool,
+    /// Auto-download media: full photos fetch on view.
+    pub(crate) auto_download_photos: bool,
+    /// Auto-download media: video posters and
+    pub(crate) auto_download_videos: bool,
+    /// Default chat theme: 0 the app theme's own chat
+    /// ground, 1..=6 a wallpaper tint (see
+    /// [`default_chat_theme_rgb`]). Persisted.
+    pub(crate) default_chat_theme: u8,
     /// Appearance fine-tuning from the --saturation and
     /// --contrast launch flags (QA captures only), applied over
     /// the active theme's tokens via
@@ -87,4 +99,36 @@ pub(crate) struct SettingsState {
     pub(crate) link_previews_synced: Option<bool>,
     /// Last persisted notification-toggle tuple (persist on change).
     pub(crate) notify_snapshot: Option<(bool, bool, bool, bool)>,
+}
+
+/// The wallpaper tint a default chat theme paints over
+/// the conversation ground, per scheme; `None` for the
+/// default theme (the app theme's own `bg_chat`).
+pub(crate) fn default_chat_theme_rgb(theme: u8, dark: bool) -> Option<(u8, u8, u8)> {
+    let (dark_rgb, light_rgb) = match theme {
+        1 => ((0x2A, 0x24, 0x1C), (0xF3, 0xE9, 0xD7)), // sand
+        2 => ((0x1E, 0x2B, 0x22), (0xE2, 0xEF, 0xE4)), // sage
+        3 => ((0x1C, 0x27, 0x33), (0xE0, 0xEC, 0xF7)), // sky
+        4 => ((0x33, 0x21, 0x26), (0xF9, 0xE6, 0xEC)), // rose
+        5 => ((0x28, 0x22, 0x38), (0xEB, 0xE6, 0xF7)), // lilac
+        6 => ((0x24, 0x28, 0x2E), (0xE8, 0xEB, 0xEF)), // slate
+        _ => return None,
+    };
+    Some(if dark { dark_rgb } else { light_rgb })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::default_chat_theme_rgb;
+
+    #[test]
+    fn default_chat_theme_tints_resolve_per_scheme() {
+        assert_eq!(default_chat_theme_rgb(0, true), None);
+        assert_eq!(default_chat_theme_rgb(7, false), None);
+        for theme in 1..=6 {
+            assert!(default_chat_theme_rgb(theme, true).is_some());
+            assert!(default_chat_theme_rgb(theme, false).is_some());
+            assert_ne!(default_chat_theme_rgb(theme, true), default_chat_theme_rgb(theme, false));
+        }
+    }
 }

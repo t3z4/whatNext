@@ -29,8 +29,20 @@ impl App {
         // doodle tile, when the Appearance setting is on, paints
         // over the fill and under the messages, fixed while they
         // scroll, in the resolved scheme's variant.
+        // The default chat theme (Settings > Chats,
+        // RIF-198): a wallpaper tint over the panel's
+        // bg_chat fill, under the doodle and messages.
+        let dark = self.shell.theme_choice.resolve(true) == core::theme::ThemeId::Dark;
+        if let Some((r, g, b)) =
+            crate::state::default_chat_theme_rgb(self.settings.default_chat_theme, dark)
+        {
+            ui.painter().rect_filled(
+                full_rect,
+                egui::CornerRadius::ZERO,
+                egui::Color32::from_rgb(r, g, b),
+            );
+        }
         if self.settings.chat_doodle {
-            let dark = self.shell.theme_choice.resolve(true) == core::theme::ThemeId::Dark;
             crate::doodle::paint(ui.painter(), full_rect, dark);
         }
         let col_margin = side_margin(full_rect.width());
@@ -189,6 +201,7 @@ impl App {
         let mut pending_photo_fetches: Vec<u64> = Vec::new();
         let mut pending_sticker_fetches: Vec<u64> = Vec::new();
         let mut pending_poster_fetches: Vec<u64> = Vec::new();
+        let mut pending_video_fetches: Vec<u64> = Vec::new();
         // The stream's bar hugs the pane's right edge, not
         // the margin line the bubbles inset by: the
         // right-edge variant widens the area by the side
@@ -756,6 +769,12 @@ impl App {
                                 {
                                     pending_poster_fetches.push(item.id);
                                 }
+                                if matches!(
+                                    item.kind,
+                                    core::model::MessageKind::Video { view_once: false, .. }
+                                ) {
+                                    pending_video_fetches.push(item.id);
+                                }
                             }
                         }
                         let album_scope = ui.scope(|ui| {
@@ -1045,6 +1064,10 @@ impl App {
                         && !self.media.poster_fetch.contains_key(&msg.id)
                     {
                         pending_poster_fetches.push(msg.id);
+                    }
+                    if matches!(msg.kind, core::model::MessageKind::Video { view_once: false, .. })
+                    {
+                        pending_video_fetches.push(msg.id);
                     }
                     let wire_aspect = if video_thumb_pair.is_none() {
                         self.session
@@ -1965,6 +1988,14 @@ impl App {
         }
         for id in pending_poster_fetches {
             self.ensure_poster_fetch(id);
+        }
+        // Auto-download videos: the bytes fetch on view,
+        // so opening the viewer plays at once. The toggle
+        // off leaves the fetch to the open.
+        if self.settings.auto_download_videos {
+            for id in pending_video_fetches {
+                self.ensure_video_fetch(id, false);
+            }
         }
 
         (scroll_out, full_rect)
