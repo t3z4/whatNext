@@ -757,14 +757,16 @@ pub(crate) fn calls_no_match(ui: &mut egui::Ui, t: Tokens, nav_inset: Option<f32
         composed(ui, t, crate::icons::Icon::Search, "calls.no_match", "chats.no_match_caption");
     };
     match nav_inset {
-        Some(inset) => crate::widgets::show_scroll_area_at_panel_edge(
-            ui,
-            "calls_no_match_page",
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .content_margin(egui::Margin { bottom: inset as i8, ..Default::default() }),
-            draw,
-        ),
+        Some(inset) => {
+            crate::widgets::show_scroll_area_at_panel_edge(
+                ui,
+                "calls_no_match_page",
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .content_margin(egui::Margin { bottom: inset as i8, ..Default::default() }),
+                draw,
+            );
+        }
         None => draw(ui),
     }
 }
