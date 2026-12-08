@@ -19,9 +19,9 @@ use eframe::egui::{
 mod avatar;
 #[cfg(test)]
 mod clamp_tests;
+mod click;
 #[cfg(test)]
 mod tail_tests;
-mod click;
 
 pub(crate) use click::open_external_target;
 mod head;
@@ -37,18 +37,20 @@ mod text;
 mod voice;
 
 use media::{
-    carousel_block_h, carousel_card_h, cover_uv, doc_card_h, doc_dl_rect, doc_dl_w, paint_opened_receipt,
-    paint_tile_badge, paint_view_once_row, paint_view_once_special_row, photo_tile_size,
-    sticker_dims, video_tile_controls,
-    view_once_special_size, CAROUSEL_CARDS_PER_ROW, CAROUSEL_MAX_BUTTONS_PER_CARD,
-    CAROUSEL_MAX_CARDS, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_DISC, DOC_DL, DOC_GAP, DOC_ROW_H,
-    DOC_THUMB_H, VIEW_ONCE_THUMB,
+    carousel_block_h, carousel_card_h, cover_uv, doc_card_h, doc_dl_rect, doc_dl_w,
+    paint_opened_receipt, paint_tile_badge, paint_view_once_row, paint_view_once_special_row,
+    photo_tile_size, sticker_dims, video_tile_controls, view_once_special_size,
+    CAROUSEL_CARDS_PER_ROW, CAROUSEL_MAX_BUTTONS_PER_CARD, CAROUSEL_MAX_CARDS, DOC_CARD_PAD_X,
+    DOC_CARD_PAD_Y, DOC_DISC, DOC_DL, DOC_GAP, DOC_ROW_H, DOC_THUMB_H, VIEW_ONCE_THUMB,
 };
-use poll::{paint_poll_option_mark, poll_option_row_h, poll_votes_block_h, quiz_reveal, POLL_VOTER_ROW_H, POLL_VOTES_ROW_H};
+use poll::{
+    paint_poll_option_mark, poll_option_row_h, poll_votes_block_h, quiz_reveal, POLL_VOTER_ROW_H,
+    POLL_VOTES_ROW_H,
+};
 use system::{
-    buttons_block_h, event_card_h, event_desc_h, event_head_h, event_row_h, event_show_guests, event_tally_line,
-    interactive_line_h, list_block_h, order_summary_line, BUTTON_ROW_PITCH, CONTACT_ACTION_H, EVENT_GUESTS_H,
-    EVENT_LINE_H, EVENT_RSVP_H, EVENT_TILE,
+    buttons_block_h, event_card_h, event_desc_h, event_head_h, event_row_h, event_show_guests,
+    event_tally_line, interactive_line_h, list_block_h, order_summary_line, BUTTON_ROW_PITCH,
+    CONTACT_ACTION_H, EVENT_GUESTS_H, EVENT_LINE_H, EVENT_RSVP_H, EVENT_TILE,
 };
 use text::{
     clock_span, layout_text, measure_text, meta_display_text, meta_glyph_reserve,
@@ -1220,9 +1222,8 @@ mod tests {
         meta_display_text, meta_glyph_reserve, photo_tile_size, poll_option_row_h, preview_site,
         reaction_strip_layout, tail_points, tick_span, video_tile_controls, view_once_special_size,
         voice_dl_rect, voice_pill_rect, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W, BUBBLE_RADIUS,
-        BUBBLE_SHARE,
-        CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H, DOC_THUMB_H,
-        FAILED_DISC_D, MAX_BUBBLE_W, META_GLYPH_SIZE,
+        BUBBLE_SHARE, CHEVRON_FADE_H, CHEVRON_FADE_W, DOC_CARD_PAD_X, DOC_CARD_PAD_Y, DOC_ROW_H,
+        DOC_THUMB_H, FAILED_DISC_D, MAX_BUBBLE_W, META_GLYPH_SIZE,
     };
     use eframe::egui::{Pos2, Rect, Vec2};
 

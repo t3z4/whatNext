@@ -161,11 +161,12 @@ impl App {
         // chat is selected. With the Help destination open,
         // the Help and feedback page takes that area instead.
         if help_open {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(rgb(t.bg_app)))
-                .show(root, |ui| {
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
+                root,
+                |ui| {
                     self.draw_help_page(ui, t);
-                });
+                },
+            );
         } else {
             self.draw_conversation_placeholder(root);
         }

@@ -42,9 +42,9 @@ mod group_permissions;
 mod groups;
 mod messages;
 mod png;
-mod resync;
 mod poll_quiz;
 mod profile;
+mod resync;
 mod status;
 
 pub(super) use business::*;
@@ -66,8 +66,7 @@ pub use messages::{
     demo_script, scripted_bidi_fixture_messages, scripted_friend_messages,
     scripted_lock_fixture_messages, scripted_marathon_messages, scripted_messages,
     scripted_meta_ai_classic_messages, scripted_meta_ai_messages, scripted_stress_group_messages,
-    scripted_stress_messages,
-    DemoStep,
+    scripted_stress_messages, DemoStep,
 };
 pub use status::scripted_statuses;
 
