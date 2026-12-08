@@ -15,6 +15,8 @@ versioning.
 
 ### Removed
 
+- The invented two-tier Settings search index under the panel rows; Settings search now filters the panel rows only, matching native
+
 - The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal; a crash report stays on disk for diagnosis and nothing about it is shown on the next start, matching native
 
 ### Fixed
