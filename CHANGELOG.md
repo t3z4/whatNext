@@ -111,6 +111,7 @@ versioning.
 
 ### Fixed
 
+- The Starred panel drops its one-item kebab (it only repeated the back chevron), rows take the chat list title size, and media rows read as plain text instead of a custom chip pill
 - The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
 - A panic in one subsystem no longer takes the app down:
   media decode failures degrade to the failed-fetch state,
