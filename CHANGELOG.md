@@ -6,6 +6,10 @@ versioning.
 
 ## [Unreleased]
 
+### Removed
+
+- The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal; a crash report stays on disk for diagnosis and nothing about it is shown on the next start, matching native
+
 ### Fixed
 
 - Community join rows are whole-row entries with a member-count line and no Join pill; See all in the Communities panel opens the community home instead of expanding in place
