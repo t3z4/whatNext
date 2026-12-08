@@ -440,6 +440,16 @@ pub(crate) struct LiveSession {
     /// from re-asking while the first answer is in flight.
     /// The Find page re-asks on open once the latch is clear.
     pub(crate) channel_directory_requested: bool,
+    /// Consecutive directory failures this session: the
+    /// backoff exponent. A success resets it to zero.
+    pub(crate) channel_directory_failures: u32,
+    /// Earliest instant the directory may be asked again
+    /// after a failure. While it stands in the future the
+    /// discovery surfaces show the cached directory (or
+    /// nothing, honestly) instead of re-asking a server
+    /// that just refused and re-raising the banner on
+    /// every tab show.
+    pub(crate) channel_directory_retry_at: Option<std::time::Instant>,
     /// Channel JIDs whose per-channel metadata fetch
     /// (FetchChannelInfo) has been sent on this session's
     /// channel opens: the fetch upgrades the

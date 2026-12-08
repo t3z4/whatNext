@@ -576,10 +576,10 @@ struct BottomTab<'a> {
 fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: BottomTab<'_>) -> bool {
     let BottomTab { key, icon, label, selected, badge: badge_count, dot } = tab;
     let label = label.as_str();
-    let response = ui.interact(slot, egui::Id::unique(("portrait_tab", key)), Sense::click());
+    let response = ui
+        .interact(slot, egui::Id::unique(("portrait_tab", key)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
     let clicked = response.clicked();
-    // The switch fires through the selection edge inside the
-    // helper; a tap on the already-selected tab fires here.
     let pop = crate::anim::activation_pop(ui, ("portrait_tab", key), selected, selected && clicked);
     let icon_center = Pos2::new(slot.center().x, slot.top() + 26.0);
     let pill = egui::Rect::from_center_size(icon_center, Vec2::new(64.0, 32.0));

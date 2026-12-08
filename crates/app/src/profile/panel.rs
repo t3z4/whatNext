@@ -691,7 +691,8 @@ impl App {
 impl App {
     /// Applies the gallery clicks gathered during the dock
     /// draw (section 25): section switches, photo viewing,
-    /// message location, display fetches.
+    /// message location, the per-item message actions
+    /// (star, forward, delete), display fetches.
     pub(crate) fn apply_gallery_actions(
         &mut self,
         gallery_actions: super::gallery::GalleryActions,
@@ -712,6 +713,40 @@ impl App {
         }
         if let Some(id) = gallery_actions.download {
             self.download_media(id);
+        }
+        if let Some(id) = gallery_actions.star {
+            self.toggle_star_message(id);
+        }
+        if let Some(id) = gallery_actions.forward {
+            self.open_forward_picker(id);
+        }
+        if let Some(id) = gallery_actions.delete {
+            // The same delete forms the bubble menu offers:
+            // everyone for mine (or a group admin on another
+            // member's message), for-me outside channels.
+            // The pick dialog is the confirmation step, and
+            // apply_delete_pick rechecks eligibility.
+            let chat_id = self.chatlist.selected_chat;
+            let in_channel = self
+                .chatlist
+                .chats
+                .iter()
+                .find(|c| c.id == chat_id)
+                .is_some_and(|c| c.kind == ChatKind::Channel);
+            let mine = self
+                .conversation
+                .conversation
+                .iter()
+                .find(|m| m.id == id)
+                .is_some_and(|m| m.sender.is_none());
+            let admin_can_delete = !mine
+                && self.live_jid(chat_id).is_some_and(|j| j.ends_with("@g.us"))
+                && self.panels.groups.own_admin.get(&chat_id) == Some(&true);
+            let everyone = mine || admin_can_delete;
+            let for_me = !in_channel;
+            if everyone || for_me {
+                self.open_delete_forms(id, everyone, for_me);
+            }
         }
         for id in gallery_actions.fetch_photos {
             self.ensure_photo_fetch(id);

@@ -55,7 +55,7 @@ sees `App`, session state, or the backend.
 | `rich_ui/` | rich-message surfaces and flows: `pickers.rs`, `menus.rs`, `poll.rs`, `interactive.rs`, the create and confirm dialogs | `ConversationState`, `PanelState` | `cargo test -p app rich_ui::` |
 | `call_ui.rs` | the call overlay: incoming-call prompt and in-call controls, driven by backend call events (overlay sections in `call_ui/call_overlay_parts.rs`) | `CallState` | `cargo test -p app call_ui::` |
 | `video.rs` | received-video playback: the MP4 demuxer, the OpenH264 decode session, and the worker-thread player | `MediaState` | `cargo test -p app video::` |
-| `attach.rs` | the attach flow: portal file picking, staging above the composer, media sends; also the location form and the voice recorder wiring | `ConversationState` | `cargo test -p app attach::` |
+| `attach.rs` + `attach/editor.rs` | the attach flow: portal file picking, staging above the composer, media sends; also the location form and the voice recorder wiring; the full-window photo editor stage lives in `attach/editor.rs` | `ConversationState` | `cargo test -p app attach::` |
 | `bug_center.rs` | the bug center panel: the session error log, area and cause classification, copy and GitHub report actions | `ShellState` | `cargo test -p app bug_center::` |
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray/`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
 | `debug_ui.rs` | debug banner/inspector, trace ring UI, diagnostic bundle export, JSON state dump, dev-agent protocol channel (FOR_YOUR_AGENT.md) | `DebugState` in `ShellState` | `cargo test -p app debug_ui::` |
@@ -228,7 +228,7 @@ helpers live in `events/burst_drain_tests/mod.rs` and
 | File | Pins |
 |---|---|
 | `actions/channel_admin_tests.rs` | channel admin operations and channel creation |
-| `actions/channel_directory_tests.rs` | the channel directory ask latch and its failure banner detail |
+| `actions/channel_directory_tests.rs` | the channel directory ask latch, failure backoff, cache retention and failure banner detail |
 | `changed/star_pin_tests.rs` | the changed-state adoption family (star, pin, mute, lock, delete and their failures) |
 | `events/burst_drain_tests/mod.rs` | the burst-drain harness root and shared event builders |
 | `events/burst_drain_tests/burst_archive_tests.rs` | burst drain: archive, delete, edit, pin, revoke and star landings |
@@ -303,7 +303,7 @@ domain handler takes the context plus the command and either
 handles it or hands it back unclaimed.
 
 Split plans for successor files still over 1,500 lines (rule
-6): `contract/events.rs` (2,226) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
+6): `contract/events.rs` (2,226) and `contract/types.rs` (1,796) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
 the `commands.rs` grouping. `fake/messages.rs` (3,324) splits
 per fixture family (scripted chats, stress, friend threads) if it

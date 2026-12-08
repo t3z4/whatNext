@@ -9,8 +9,8 @@
 //! Channels a pictogram with Create and Explore circles, and
 //! Communities a pictogram with no actions.
 //! The Chats circles are Send document, Add contact and Invite
-//! friends; the native fourth circle (Ask Meta AI) is skipped
-//! by the owner's ruling. Invite friends copies the account's
+//! friends; the native fourth circle (Ask Meta AI) follows
+//! the Meta AI entry work. Invite friends copies the account's
 //! own click-to-chat link (`https://wa.me/<own number>`, built
 //! from the adopted own-profile JID) to the clipboard and says
 //! so in a notice: that is the invite artifact this app can
@@ -32,6 +32,25 @@
 //! and Channels right panes have no footer at all.
 
 use crate::state::{App, NewChatStep, Screen};
+
+/// The composed list-panel empty state by locale keys: the
+/// one-line call every panel uses, so the anatomy (disc,
+/// title, caption) cannot drift between surfaces.
+pub(crate) fn composed(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    icon: crate::icons::Icon,
+    title_key: &str,
+    caption_key: &str,
+) {
+    crate::widgets::empty_state_composed(
+        ui,
+        t,
+        icon,
+        &crate::i18n::t(title_key),
+        &crate::i18n::t(caption_key),
+    );
+}
 use crate::theme::rgb;
 use core::theme::{Rgb, Tokens};
 use eframe::egui::{self, Align2, FontId, Pos2, Sense, Vec2};
