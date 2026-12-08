@@ -794,30 +794,48 @@ impl App {
                 note_color,
             );
         } else if has_player {
-            // Transport: a play/pause disc over the frame, and a
-            // seek bar with real positions under it.
-            let disc = egui::Rect::from_center_size(frame_rect.center(), egui::Vec2::splat(56.0));
+            // Native transport: one control bar inside the
+            // frame's bottom edge (play/pause, seek, time),
+            // not a centre disc with the seek bar and clock
+            // stacked under the frame. Mute and fullscreen
+            // are not drawn: the player has no mute API and
+            // the viewer no fullscreen surface yet, so a
+            // button for either would be a dead control.
+            let bar_h = 40.0;
+            let control = egui::Rect::from_min_size(
+                egui::Pos2::new(frame_rect.left(), frame_rect.bottom() - bar_h),
+                egui::Vec2::new(frame_rect.width(), bar_h),
+            );
+            painter.rect_filled(
+                control,
+                egui::CornerRadius::ZERO,
+                tokens::viewer::CONTROL_BAR,
+            );
+            let disc_center = egui::Pos2::new(control.left() + 24.0, control.center().y);
+            let disc = egui::Rect::from_center_size(disc_center, egui::Vec2::splat(36.0));
             let resp = ui.interact(disc, egui::Id::unique("video_toggle"), egui::Sense::click());
-            painter.circle_filled(frame_rect.center(), 28.0, rgb(t.accent));
             crate::icons::draw(
                 &painter,
                 if playing { crate::icons::Icon::Pause } else { crate::icons::Icon::Play },
-                frame_rect.center(),
+                disc_center,
                 crate::icons::SIZE_TAB,
                 egui::Color32::WHITE,
-                rgb(t.accent),
+                egui::Color32::TRANSPARENT,
             );
             if resp.clicked() && !exiting {
                 if let Some(player) = self.media.video_player.as_mut().filter(|p| p.key == id) {
                     player.toggle();
                 }
             }
-            // Seek bar: the filled part is the presented
-            // position over the real duration; clicking or
-            // dragging seeks there.
+            // Seek bar between the toggle and the clock:
+            // the filled part is the presented position
+            // over the real duration; clicking or dragging
+            // seeks there.
+            let clock = format!("{} / {}", video_clock(position), video_clock(duration));
+            let clock_w = 92.0;
             let bar = egui::Rect::from_min_size(
-                egui::Pos2::new(frame_rect.left(), frame_rect.bottom() + 14.0),
-                egui::Vec2::new(frame_rect.width(), 4.0),
+                egui::Pos2::new(control.left() + 48.0, control.center().y - 2.0),
+                egui::Vec2::new((control.width() - 48.0 - clock_w).max(40.0), 4.0),
             );
             painter.rect_filled(
                 bar,
@@ -835,7 +853,7 @@ impl App {
                 );
             }
             let bar_resp = ui.interact(
-                bar.expand2(egui::Vec2::new(0.0, 6.0)),
+                bar.expand2(egui::Vec2::new(0.0, 10.0)),
                 egui::Id::unique("video_seek"),
                 egui::Sense::click_and_drag(),
             );
@@ -848,19 +866,19 @@ impl App {
                 }
             }
             painter.text(
-                egui::Pos2::new(bar.left(), bar.bottom() + 8.0),
-                egui::Align2::LEFT_TOP,
-                format!("{} / {}", video_clock(position), video_clock(duration)),
+                egui::Pos2::new(control.right() - 10.0, control.center().y),
+                egui::Align2::RIGHT_CENTER,
+                clock,
                 egui::FontId::proportional(tokens::TEXT_LABEL),
-                note_color,
+                egui::Color32::WHITE,
             );
             if let Some(note) = &audio_note {
-                // The sound situation, stated plainly under the
-                // transport: a sound track that exists but is
-                // not playing is never left as unexplained
-                // silence.
+                // The sound situation, stated plainly under
+                // the frame: a sound track that exists but
+                // is not playing is never left as
+                // unexplained silence.
                 painter.text(
-                    egui::Pos2::new(bar.left(), bar.bottom() + 26.0),
+                    egui::Pos2::new(frame_rect.left(), frame_rect.bottom() + 8.0),
                     egui::Align2::LEFT_TOP,
                     note,
                     egui::FontId::proportional(tokens::TEXT_LABEL),
