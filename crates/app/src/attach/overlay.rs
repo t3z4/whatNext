@@ -419,7 +419,7 @@ pub(crate) fn element_drag(
     if resp.drag_started() {
         if let Some(point) = normalized_point(resp, rect) {
             let hit =
-                editor.elements.iter().rposition(|element| overlay::element_hit(element, point));
+                editor.elements.iter().rposition(|element| element_hit(element, point));
             editor.selected = hit;
             if hit.is_some() {
                 push_editor_undo(editor);
@@ -431,14 +431,14 @@ pub(crate) fn element_drag(
             let delta = resp.drag_delta();
             let normalized = Vec2::new(delta.x / rect.width(), delta.y / rect.height());
             if let Some(element) = editor.elements.get_mut(index) {
-                overlay::move_element(element, normalized);
+                move_element(element, normalized);
             }
         }
     }
     if resp.clicked() {
         if let Some(point) = normalized_point(resp, rect) {
             editor.selected =
-                editor.elements.iter().rposition(|element| overlay::element_hit(element, point));
+                editor.elements.iter().rposition(|element| element_hit(element, point));
         }
     }
 }
