@@ -28,21 +28,31 @@
 //! > drives are unchanged.
 //!
 //! Deferred, with the backing each row needs named
-//! (RIF-198): the native panel also carries three media
-//! rows, "Media upload quality", "Auto-download quality"
-//! and "Auto-download media", and a "Default chat theme"
-//! row. All four are omitted here on purpose, not
-//! forgotten, and none is substituted by a row that
-//! opens something else: upload quality needs a
-//! send-path recompression setting (photos upload at
-//! their original bytes today), the auto-download rows
-//! need a download-policy gate in the media fetch path
-//! (media fetches on view today), and a default chat
-//! theme needs a per-chat theme picker (only the app
-//! theme exists). The standing rule is that a row with
-//! no behavior behind it does not ship; each row lands
-//! with its backing, and the same record lives in
-//! docs/FEATURE-MATRIX.md.
+//! (RIF-198): the native panel also carries two media
+//! rows, "Media upload quality" and "Auto-download
+//! media", and a "Default chat theme" row. There is no
+//! native "Auto-download quality" row on this panel;
+//! an earlier record naming one was wrong and is
+//! corrected here. All three rows are omitted on
+//! purpose, not forgotten, and none is substituted by
+//! a row that opens something else. The vendored
+//! native evidence shows the closed rows only, never
+//! the destinations or option sets they open, so the
+//! anatomy is UNVERIFIED and inventing it would be a
+//! custom surface. The backing is also absent:
+//! whatsapp-rust exposes no app-state setting for
+//! media upload quality, the per-kind auto-download
+//! toggles, or a chat theme id, so a local-only value
+//! would silently desync from the phone. Upload
+//! quality would need a send-path recompression
+//! setting (photos upload at their original bytes
+//! today) and auto-download a download-policy gate in
+//! the media fetch path (media fetches on view today).
+//! Chat themes are owner-deferred besides. The
+//! standing rule is that a row with no behavior
+//! behind it does not ship; each row lands with its
+//! verified anatomy and backing, and the same record
+//! lives in docs/FEATURE-MATRIX.md.
 
 use super::*;
 
