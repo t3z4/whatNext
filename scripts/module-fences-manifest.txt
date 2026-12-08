@@ -370,6 +370,7 @@ statefield PanelState profile_open
 statefield PanelState profile_verify
 statefield PanelState profile_starred
 statefield PanelState profile_chat_lock
+statefield PanelState profile_notifications
 statefield PanelState qa_community_scroll
 statefield PanelState qa_new_chat_scroll
 statefield PanelState settings_blocked_open

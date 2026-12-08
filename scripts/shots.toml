@@ -40,7 +40,7 @@ flags = [
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
     "--attach-menu",
     "--channel-info", "--channel-poll",
-    "--verify", "--dock-starred", "--chat-lock", "--disappearing",
+    "--verify", "--dock-starred", "--chat-lock", "--notifications", "--disappearing",
     "--catalog", "--product-detail", "--gallery",
     "--picker", "--sticker-pack", "--stage", "--editor", "--send-staged",
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
@@ -588,6 +588,13 @@ group = "profile"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--chat-lock"]
 notes = "The profile dock on its chat lock page."
+
+[[scenario]]
+name = "profile-notifications"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--notifications"]
+notes = "The profile dock on its notifications page."
 
 [[scenario]]
 name = "profile-disappearing"

@@ -412,6 +412,7 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         profile_dock_overlay: false,
         profile_verify: args.verify,
         profile_starred: args.dock_starred,
+        profile_notifications: args.notifications,
         profile_chat_lock: args.chat_lock,
         my_profile: crate::profile::MyProfileState::default(),
         my_profile_open: args.own_business_editor,
