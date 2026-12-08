@@ -581,7 +581,12 @@ impl App {
 /// (typing still works in every field), location, link, the
 /// two switches, and the validation error when one is parked
 /// on the draft.
-fn event_form_fields(ui: &mut egui::Ui, t: core::theme::Tokens, draft: &mut EventDraft, edit: bool) {
+fn event_form_fields(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    draft: &mut EventDraft,
+    edit: bool,
+) {
     let field_w = ui.available_width().max(120.0);
     crate::widgets::text_field(ui, t, &mut draft.name, &crate::i18n::t("event.name"), field_w);
     crate::widgets::text_field(
@@ -710,7 +715,9 @@ fn event_calendar_picker(
                         crate::i18n::weekday_name((i + 1) % 7).chars().take(3).collect();
                     ui.add_sized(
                         [cell_w, 20.0],
-                        egui::Label::new(RichText::new(name).size(11.0).color(rgb(t.text_secondary))),
+                        egui::Label::new(
+                            RichText::new(name).size(11.0).color(rgb(t.text_secondary)),
+                        ),
                     );
                 }
             });
@@ -726,9 +733,9 @@ fn event_calendar_picker(
                         }
                         let day = index - leading + 1;
                         let is_selected = selected == Some((year, month, day));
-                        let text = RichText::new(day.to_string()).size(13.0).color(rgb(
-                            if is_selected { t.accent } else { t.text_primary },
-                        ));
+                        let text = RichText::new(day.to_string())
+                            .size(13.0)
+                            .color(rgb(if is_selected { t.accent } else { t.text_primary }));
                         let text = if is_selected { text.strong() } else { text };
                         if ui.add_sized([cell_w, 32.0], egui::Button::new(text)).clicked() {
                             draft.date = format!("{year:04}-{month:02}-{day:02}");
