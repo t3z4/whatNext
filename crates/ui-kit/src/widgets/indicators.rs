@@ -191,10 +191,33 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
 /// stray text, not an empty state.
 pub fn empty_state(ui: &mut egui::Ui, t: Tokens, text: &str) {
     ui.add_space(SP_6);
-    ui.vertical_centered(|ui| {
-        ui.label(RichText::new(text).size(15.0).color(rgb(t.text_secondary)));
-    });
+    centered_empty_label(ui, text, FontId::proportional(15.0), rgb(t.text_secondary));
     ui.add_space(SP_4);
+}
+
+/// One centred empty-state line, wrapped to the panel and
+/// painted on the panel's centre line. A plain label in a
+/// centred layout still allocates the full width and
+/// paints its text at the left of that allocation, which
+/// is how the composed caption drifted off centre.
+fn centered_empty_label(ui: &mut egui::Ui, text: &str, font: egui::FontId, color: Color32) {
+    let width = (ui.available_width() - 32.0).max(0.0);
+    let mut job = egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        egui::TextFormat { font_id: font, color, ..Default::default() },
+    );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Wrap, width);
+    job.halign = egui::Align::Center;
+    let galley = ui.painter().layout_job(job);
+    let (rect, _) = ui.allocate_exact_size(
+        egui::Vec2::new(ui.available_width(), galley.size().y),
+        Sense::hover(),
+    );
+    ui.painter().galley(
+        egui::Pos2::new(rect.center().x - galley.size().x / 2.0, rect.top()),
+        galley,
+        color,
+    );
 }
 
 /// The composed native empty state for a list panel: the glyph
@@ -216,10 +239,10 @@ pub fn empty_state_composed(ui: &mut egui::Ui, t: Tokens, icon: Icon, title: &st
             rgb(t.bg_panel_alt),
         );
         ui.add_space(SP_2);
-        ui.label(RichText::new(title).font(semibold(16.0)).color(rgb(t.text_primary)));
+        centered_empty_label(ui, title, semibold(16.0), rgb(t.text_primary));
         if !caption.is_empty() {
             ui.add_space(SP_1);
-            ui.label(RichText::new(caption).size(14.0).color(rgb(t.text_secondary)));
+            centered_empty_label(ui, caption, FontId::proportional(14.0), rgb(t.text_secondary));
         }
     });
 }
