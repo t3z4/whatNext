@@ -68,6 +68,7 @@ versioning.
 
 ### Removed
 
+- The invented two-tier Settings search index under the panel rows; Settings search now filters the panel rows only, matching native
 - The local-code app lock (lock screen, Privacy form, Lock now actions, and its shortcut); the lock code still gates the locked-chats folder. Lock the desktop session to gate the window, and check the desktop notification policy for lock-screen visibility: turning previews off hides message text, not ordinary chat or sender names, while locked chats stay generic. Downgrading after this build saves settings requires re-enabling the old app lock in the older build
 - The invented error-report rig on the notice banner (Copy error details / Report) and the crash banner with its details modal, matching native; no banner or modal announces a previous crash on the next start, the bug center lists the report instead
 
