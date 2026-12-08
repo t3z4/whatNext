@@ -220,10 +220,7 @@ pub fn parse_event_datetime(date: &str, time: &str) -> Option<i64> {
     {
         return None;
     }
-    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-    let month_len = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-        [(month - 1) as usize];
-    if day > month_len {
+    if day > month_len(year, month) {
         return None;
     }
     let mut tparts = time.split(':');
@@ -248,6 +245,48 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// Days in one month of one year (the leap rule the event
+/// parser validates by). Callers pass a real month, 1-12.
+fn month_len(year: i64, month: u32) -> u32 {
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][(month - 1) as usize]
+}
+
+/// The parts of a strict `YYYY-MM-DD` date the event form
+/// carries, when it names a real calendar day.
+#[must_use]
+pub fn event_date_parts(date: &str) -> Option<(i64, u32, u32)> {
+    let secs = parse_event_datetime(date, "00:00")?;
+    Some(civil_from_days(secs.div_euclid(86_400)))
+}
+
+/// One month's calendar shape for the event form's date
+/// picker: the blank cells before the 1st in a Monday-first
+/// grid, and the month's day count. None outside the years
+/// the form's parser accepts.
+#[must_use]
+pub fn month_calendar(year: i64, month: u32) -> Option<(u32, u32)> {
+    if !(1..=9999).contains(&year) || !(1..=12).contains(&month) {
+        return None;
+    }
+    // Day 0 of the epoch was a Thursday, index 3 Monday-first.
+    let leading = (days_from_civil(year, month, 1) + 3).rem_euclid(7) as u32;
+    Some((leading, month_len(year, month)))
+}
+
+/// Moves a calendar month by whole months for the date
+/// picker's navigation; None when the move leaves the years
+/// the form's parser accepts.
+#[must_use]
+pub fn shift_calendar_month(year: i64, month: u32, months: i64) -> Option<(i64, u32)> {
+    if !(1..=9999).contains(&year) || !(1..=12).contains(&month) {
+        return None;
+    }
+    let total = year * 12 + i64::from(month) - 1 + months;
+    let (year, month) = (total.div_euclid(12), total.rem_euclid(12) as u32 + 1);
+    (1..=9999).contains(&year).then_some((year, month))
 }
 
 /// Shifts a strict `YYYY-MM-DD` date by whole days for the
@@ -611,6 +650,22 @@ mod tests {
         assert_eq!(shift_event_time("23:45", 15).as_deref(), Some("00:00"));
         assert_eq!(shift_event_time("00:00", -15).as_deref(), Some("23:45"));
         assert_eq!(shift_event_time("7pm", 15), None);
+    }
+
+    #[test]
+    fn month_calendar_shapes_the_picker_grid() {
+        // 1 Dec 2026 is a Tuesday: one Monday-first blank.
+        assert_eq!(month_calendar(2026, 12), Some((1, 31)));
+        // February follows the leap rule.
+        assert_eq!(month_calendar(2024, 2).map(|(_, days)| days), Some(29));
+        assert_eq!(month_calendar(2026, 2).map(|(_, days)| days), Some(28));
+        assert_eq!(month_calendar(2026, 13), None);
+        assert_eq!(month_calendar(0, 1), None);
+        assert_eq!(event_date_parts("2026-12-08"), Some((2026, 12, 8)));
+        assert_eq!(event_date_parts("2026-02-29"), None);
+        assert_eq!(shift_calendar_month(2026, 12, 1), Some((2027, 1)));
+        assert_eq!(shift_calendar_month(2026, 1, -1), Some((2025, 12)));
+        assert_eq!(shift_calendar_month(9999, 12, 1), None);
     }
 
     #[test]

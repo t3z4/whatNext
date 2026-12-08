@@ -8,9 +8,12 @@ versioning.
 
 ### Added
 
+- The event form has a calendar date picker with month navigation
 - Emoji category rail and skin-tone selector in the picker
 - Sticker search in the picker, filtering local packs by pack and sticker name
 - The video viewer's transport bar gains mute (when the video has sound) and fullscreen, like native
+- Chat list search highlights the matching text in chat names and previews
+
 - Hovering a chat row shows the down-arrow menu button at its right end, opening the same row menu as right-click
 
 - Each chat remembers its scroll position for the session: a chat left mid-history reopens where it was left
@@ -21,6 +24,9 @@ versioning.
 
 ### Fixed
 
+- The new-group next button wears the native forward arrow instead of a chevron
+- The dialpad keypad stays fixed in place: its backspace key wears the native glyph, lookup states no longer shift the keys, and the step no longer scrolls
+- The create-channel description box no longer carries an emoji button; only the name field does, as native
 - Panel empty states for search, Starred and Archived use
   the composed native anatomy
 
@@ -35,6 +41,8 @@ versioning.
   surfaces instead of two copies
 - New community creation is a full in-panel page like native,
   not a centered dialog
+- The photo editor is a full-window stage with a top toolbar,
+  not a centered modal card
 
 ### Removed
 
