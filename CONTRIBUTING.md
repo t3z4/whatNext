@@ -408,40 +408,39 @@ type(scope): subject
   `feat(app): motion settings, micro-animations and localization`,
   `docs: fix contributor guide references and changelog structure`.
 - Check your subjects before pushing with
-  `scripts/check-commits.sh origin/nightly..HEAD`. No CI job runs
+  `scripts/check-commits.sh origin/main..HEAD`. No CI job runs
   this check; the maintainer verifies commit subjects again at
   review.
 
 ### Branches and releases
 
-Three long-lived branches, in promotion order:
+GitHub Flow: `main` plus short-lived work branches. `main` is the
+only long-lived branch. There is no rolling train and no automatic
+promotion.
 
-- `nightly` is the development branch. All new features and fixes land
-  here first. Branch short-lived feature branches off `nightly`
-  (`your-name/short-feature`) and open a pull request back to
-  `nightly`.
-- `beta` holds promotion candidates: states of `nightly` that are
-  judged stable enough to soak before a release. Promote by pull
-  request from `nightly` to `beta`. Beta receives no direct feature
-  work and no direct pushes.
-- `main` is the release branch. It receives no direct feature work and
-  no direct pushes. Promote by pull request from `beta` to `main`; it
-  merges only after review and approval by the maintainer.
-
-History on all three branches is linear. Rebase your branch onto its
-target before merging, and merge pull requests by rebasing or
-fast-forwarding. Merge commits are not used.
-- Stable releases are cut from tags (`v0.6.0`) on `main`: pushing
-  the tag runs the Build workflow, which builds all three
-  platforms (`linux-x86_64`, `windows-x86_64`, `macos-arm64`) and
-  publishes the release with signed checksums. The same
-  workflow can be run manually from the Actions tab with an
-  existing tag as input.
-- Automated builds run on `main` only (plus version tags). Pushes
-  to `nightly` and `beta` never trigger a build. Every other
-  workflow, including the nightly prerelease (a manually run
-  workflow that publishes a rolling prerelease from the `beta`
-  branch), is manual-only via workflow_dispatch.
+- `main` is the only long-lived branch and is always releasable. It
+  receives no direct feature work and no direct pushes.
+- Branch short-lived work branches off `main`
+  (`t3z4/<issue-key>-<slug>`, for example
+  `t3z4/RIF-261-contributing-github-flow`) and open a pull request
+  back to `main`. One pull request per job.
+- A pull request merges only when the gate is green against the
+  `main` baseline and the review is done. A conflicting pull request
+  never merges; if the gate fails because of the pull request's own
+  changes, the pull request does not merge and `main` stays untouched.
+- Merge pull requests with a merge commit. Rebase your branch onto
+  `main` to resolve conflicts before merging. Never cherry-pick
+  commits onto `main`, and never replay commits selectively:
+  cherry-picking silently drops commits.
+- Releases are tags on `main` (`v0.6.0`, `v0.7.0`, ...). Pushing a
+  tag runs the Build workflow, which builds all three platforms
+  (`linux-x86_64`, `windows-x86_64`, `macos-arm64`) and publishes
+  the release with signed checksums. The same workflow can be run
+  manually from the Actions tab with an existing tag as input. The
+  next release is the big 0.7.0 or 0.8.0; its version is decided at
+  release time by scope.
+- Automated builds run on `main` only (plus version tags). Every
+  other workflow is manual-only via workflow_dispatch.
 - SemVer. Release notes live in `docs/releases/v<version>.md`:
   short, one `+ ...` line per change, no prose sections. The
   matching CHANGELOG.md section carries the same changes in
