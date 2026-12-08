@@ -29,6 +29,7 @@ mod row_hover;
 mod row_menu;
 mod rows;
 mod search_highlight;
+mod select;
 
 use filters::{filter_label_key, VerifiedBadgeMemo};
 pub(crate) use filters::{roster_counts, FilterMemo};
@@ -118,6 +119,7 @@ impl App {
     /// wraps its pages.
     fn draw_chat_list_body(&mut self, ui: &mut egui::Ui, t: Tokens, filtered: bool) {
         draw_chat_list_header(self, ui, t, filtered);
+        select::draw_chat_selection_bar(self, ui, t);
         draw_chat_list_search_pill(self, ui, t);
         draw_chat_list_sync_banner(self, ui, t);
         // One pass over the roster for every count

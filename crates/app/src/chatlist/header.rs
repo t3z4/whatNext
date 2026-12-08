@@ -17,6 +17,7 @@ impl App {
     pub(super) fn draw_chat_list_header_portrait(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let mut go: Option<crate::state::Screen> = None;
         let mut new_chat = false;
+        let mut select_chats = false;
         ui.horizontal(|ui| {
             if self.shell.screen.is_filtered_list() {
                 if crate::widgets::icon_button(
@@ -87,6 +88,18 @@ impl App {
                         if crate::widgets::menu_item_icon(
                             ui,
                             t,
+                            Some(crate::icons::Icon::CheckCircle),
+                            &crate::i18n::t("chats.select_chats"),
+                            None,
+                        )
+                        .clicked()
+                        {
+                            select_chats = true;
+                            ui.close();
+                        }
+                        if crate::widgets::menu_item_icon(
+                            ui,
+                            t,
                             Some(crate::icons::Icon::Settings),
                             &crate::i18n::t("nav.settings"),
                             None,
@@ -102,6 +115,9 @@ impl App {
         });
         if new_chat {
             self.panels.new_chat.open = true;
+        }
+        if select_chats {
+            super::select::start_chat_selection(ui.ctx());
         }
         if let Some(screen) = go {
             self.shell.screen = screen;
