@@ -2,10 +2,47 @@
 
 use super::*;
 
-/// The in-chat search session: the strip over the
-/// conversation (field, match count, up/down steppers),
-/// listing nothing: stepping lands the stream on each
-/// match in turn.
+/// One global message-search result (design standard section
+/// 25): a message in some chat whose visible text matched the
+/// chat list's search query.
+pub(crate) struct GlobalHit {
+    /// The chat the message belongs to (app chat id).
+    pub(crate) chat_id: u64,
+    /// The message's app id, for the stream locate.
+    pub(crate) msg_id: u64,
+    /// The chat's display title.
+    pub(crate) chat_title: String,
+    /// The sender's display name (`None` for own messages).
+    pub(crate) sender: Option<String>,
+    /// The matched text, windowed around the match.
+    pub(crate) snippet: String,
+    /// The result's date line (chat-list date language).
+    pub(crate) when: String,
+}
+
+/// The chat list's global message search: results are cached
+/// against the exact query string and recomputed only when it
+/// changes, never per frame.
+#[derive(Default)]
+pub(crate) struct GlobalSearch {
+    /// The query the cached hits belong to.
+    pub(crate) query: String,
+    /// The stamp of the inputs the cached hits were
+    /// computed from: the archive's content
+    /// revision and the roster's lock/title fold in live
+    /// mode, the per-chat message folds in demo mode. A
+    /// matching query with a moved stamp recomputes.
+    pub(crate) stamp: u64,
+    /// The cached hits, newest first.
+    pub(crate) hits: Vec<GlobalHit>,
+    /// Whether more hits exist beyond the shown cap.
+    pub(crate) capped: bool,
+}
+
+/// The in-chat search session: the WA Web strip under the
+/// conversation header (query field, match count, previous
+/// and next arrows, close), stepping through the open
+/// chat's matches with the session staying open.
 #[derive(Default)]
 pub(crate) struct ChatSearch {
     /// Whether the strip is open.
@@ -21,10 +58,9 @@ pub(crate) struct ChatSearch {
     pub(crate) cache_key: (String, usize, u64, u64, u64),
     /// Matching message ids in conversation order.
     pub(crate) matches: Vec<u64>,
-    /// The match the stream stands on, as an index into
-    /// `matches`: the newest match when a query lands, then
-    /// wherever the steppers walk it. `None` with no query
-    /// or no matches.
+    /// The match the strip currently stands on, an index
+    /// into `matches`: typing lands on the newest match, the
+    /// arrows step it, clamped at both ends.
     pub(crate) current: Option<usize>,
     /// The query field takes focus on the next draw (armed
     /// wherever the strip opens).

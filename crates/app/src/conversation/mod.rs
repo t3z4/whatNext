@@ -543,9 +543,7 @@ impl App {
         // (scroll to the newest messages, composer use, a sent
         // reply). Flushed after the panel; see live.rs.
         let mut engaged = false;
-        // The right dock slot: the chat info dock, or the
-        // in-chat search panel while a search session holds
-        // the slot (opening search takes it over). Its width
+        // The right dock slot: the chat info dock. Its width
         // glides on the house slide duration; while it closes,
         // the body still renders into the shrinking panel but
         // its intents are discarded. The scalar runs every frame
@@ -857,6 +855,11 @@ impl App {
                     header_frame.response.rect.bottom() - 0.5,
                     Stroke::new(1.0_f32, rgb(t.border)),
                 );
+                self.draw_chat_search_strip(ui);
+
+                // The in-chat search strip (WA Web anatomy)
+                // under the header while a search session is
+                // open; it narrows the stream, never the dock.
                 self.draw_chat_search_strip(ui);
 
                 // A blocked direct chat says so under its header,

@@ -18,7 +18,6 @@ file crates/app/src/connect.rs 1679
 file crates/app/src/conversation/bubble/mod.rs 1584
 file crates/app/src/conversation/composer.rs 2155
 file crates/app/src/conversation/mod.rs 1138
-file crates/app/src/conversation/search_panel.rs 1067
 file crates/app/src/conversation/stream.rs 3408
 file crates/app/src/extras.rs 1373
 file crates/app/src/latex.rs 1006

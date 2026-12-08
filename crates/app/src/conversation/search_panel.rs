@@ -1,29 +1,28 @@
-//! The in-chat search strip: the native anatomy (WA Web) is
-//! a strip across the top of the conversation, under the
-//! header: the query field, the match count, up/down arrows
-//! stepping between matches, and a close button. The session
-//! stays open while stepping; there is no results list and
-//! no calendar. Stepping lands the stream on the match with
-//! the fading locate highlight every other locate surface
-//! uses.
+//! In-chat search: the WA Web strip under the conversation
+//! header. A query field, the match count, previous and next
+//! arrows and a close button; stepping lands the stream on
+//! the match with the fading locate highlight and the
+//! session stays open, the native anatomy. There is no
+//! results dock and no calendar date jump: the strip is the
+//! whole surface.
 //!
-//! The search itself runs over the open chat's stored
-//! messages only, live as the query changes, through the
-//! one matcher (`core::filter::message_text_matches`).
+//! The search runs over the open chat's stored messages
+//! only, live as the query changes, through the one matcher
+//! (`core::filter::message_text_matches`). Typing lands on
+//! the newest match; the up arrow steps to older matches,
+//! the down arrow back to newer ones, clamped at both ends.
 
 use crate::state::App;
 use crate::theme::{self, rgb, SP_1, SP_2};
 use core::theme::Tokens;
-use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Pos2, RichText, Sense, Stroke, Vec2,
-};
+use eframe::egui::{self, CornerRadius, FontId, RichText, Sense, Stroke, Vec2};
 
 impl App {
     /// Opens the in-chat search strip: the session arms its
     /// field focus. Every open path (header icon, header
     /// menu, info dock Cari action, shortcut, QA hook) lands
-    /// here. The profile dock is untouched: the strip lives
-    /// in the conversation column, not the dock slot.
+    /// here. The profile dock is left alone: the strip sits
+    /// in the conversation column, not in the dock slot.
     pub(crate) fn open_chat_search(&mut self) {
         self.conversation.chat_search.open = true;
         self.conversation.chat_search.focus_armed = true;
@@ -42,110 +41,106 @@ impl App {
         self.panels.profile_open = true;
     }
 
-    /// Closes the in-chat search strip.
+    /// Closes the search strip and clears the session, so a
+    /// later open starts from an empty field.
     pub(crate) fn close_chat_search(&mut self) {
-        self.conversation.chat_search.open = false;
+        let cs = &mut self.conversation.chat_search;
+        cs.open = false;
+        cs.query.clear();
+        cs.matches.clear();
+        cs.current = None;
+        cs.cache_key = (String::new(), 0, 0, 0, 0);
     }
 
-    /// The dock slot's content: the profile dock. (In-chat
-    /// search used to take this slot; it is a strip over the
-    /// conversation now.)
+    /// The dock slot's content: the profile dock, with the
+    /// quiet scrollbar the slot keeps (owner ruling,
+    /// 6 Dec 2026): the global style firms a bar up to a
+    /// 6 px handle at near-full opacity on hover and on
+    /// scroll activity, which against the dock's edge reads
+    /// as a wide bright rail. Scoped to this slot, the bar
+    /// never gets wider than the resting 3 px sliver nor
+    /// brighter than the standard active presence.
     pub(crate) fn draw_dock_content(&mut self, ui: &mut egui::Ui, exiting: bool) {
-        // The dock slot's scrollbar stays a whisper (owner
-        // ruling, 6 Dec 2026): the global style firms a bar
-        // up to a 6 px handle at near-full opacity on hover,
-        // which against the dock's
-        // edge reads as a wide bright rail. Scoped to this
-        // slot, the bar never gets wider than the resting
-        // 3 px sliver nor brighter than the standard active
-        // presence: the quietest bar the app draws, as the
-        // ceiling for every state.
         let resting = ui.style().spacing.scroll;
         let scroll = &mut ui.style_mut().spacing.scroll;
         scroll.bar_width = resting.floating_width;
         scroll.active_handle_opacity = resting.dormant_handle_opacity;
         scroll.interact_handle_opacity = resting.active_handle_opacity;
         if self.panels.profile_open {
-            // The profile dock holds the slot: a message-info
-            // popup still standing (a direct profile_open
-            // setter that bypassed open_profile_dock) yields
-            // outright, so it cannot revive over the dock
-            // when the profile dock closes.
+            // A message-info popup still standing (a direct
+            // profile_open setter that bypassed
+            // open_profile_dock) yields outright, so it cannot
+            // revive over the dock when the profile dock
+            // closes.
             self.conversation.message_info_id = None;
         }
         self.draw_profile_dock(ui, exiting);
     }
 
-    /// The search strip under the conversation header, while
-    /// a search session is open: field, match count, the
-    /// up/down steppers and the close button, in the native
-    /// order. Enter steps to the older match, Shift+Enter to
-    /// the newer one; Escape closes.
+    /// The search strip under the conversation header,
+    /// drawn while the session is open: the query field, the
+    /// match count, the previous and next arrows and the
+    /// close button, on the panel surface with the header's
+    /// hairline under it.
     pub(crate) fn draw_chat_search_strip(&mut self, ui: &mut egui::Ui) {
         if !self.conversation.chat_search.open {
             return;
         }
         let t = self.tokens();
         self.refresh_search_session();
-        let total = self.conversation.chat_search.matches.len();
-        let current = self.conversation.chat_search.current;
-        let query_empty = self.conversation.chat_search.query.trim().is_empty();
-        let mut step: Option<i32> = None;
-        let mut close = false;
-        egui::Frame::new()
+        let frame = egui::Frame::new()
             .fill(rgb(t.bg_panel))
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let field_w = (ui.available_width() - 190.0).clamp(160.0, 420.0);
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(field_w, 40.0),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| self.draw_search_field(ui, t),
-                    );
+                    self.draw_search_field(ui, t);
                     ui.add_space(SP_2);
-                    let count = if query_empty {
-                        String::new()
-                    } else if total == 0 {
-                        crate::i18n::t("search.no_results")
-                    } else {
-                        crate::i18n::tf(
-                            "search.match_count",
-                            "current",
-                            &(total - current.unwrap_or(total - 1)).to_string(),
-                        )
-                        .replace("{total}", &total.to_string())
-                    };
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(72.0, 40.0),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            ui.label(
-                                RichText::new(count)
-                                    .font(FontId::proportional(13.0))
-                                    .color(rgb(t.text_secondary)),
-                            );
-                        },
+                    let label = match_label(
+                        self.conversation.chat_search.current,
+                        self.conversation.chat_search.matches.len(),
+                        self.conversation.chat_search.query.trim().is_empty(),
                     );
-                    let can_older = current.is_some_and(|c| c > 0);
-                    let can_newer = current.is_some_and(|c| c + 1 < total);
-                    if strip_step_button(
+                    if let Some(label) = label {
+                        ui.label(RichText::new(label).size(13.0).color(rgb(t.text_secondary)));
+                        ui.add_space(SP_1);
+                    }
+                    let can_prev = step_match(
+                        self.conversation.chat_search.current,
+                        self.conversation.chat_search.matches.len(),
+                        -1,
+                    )
+                    .is_some_and(|next| Some(next) != self.conversation.chat_search.current);
+                    let can_next = step_match(
+                        self.conversation.chat_search.current,
+                        self.conversation.chat_search.matches.len(),
+                        1,
+                    )
+                    .is_some_and(|next| Some(next) != self.conversation.chat_search.current);
+                    if crate::widgets::icon_button(
                         ui,
                         t,
                         crate::icons::Icon::ChevronUp,
-                        can_older,
-                        &crate::i18n::t("search.previous_match"),
-                    ) {
-                        step = Some(-1);
+                        32.0,
+                        &crate::i18n::t("viewer.previous"),
+                        Some(if can_prev { t.text_primary } else { t.text_faint }),
+                    )
+                    .clicked()
+                        && can_prev
+                    {
+                        self.step_search_match(-1);
                     }
-                    if strip_step_button(
+                    if crate::widgets::icon_button(
                         ui,
                         t,
                         crate::icons::Icon::ChevronDown,
-                        can_newer,
-                        &crate::i18n::t("search.next_match"),
-                    ) {
-                        step = Some(1);
+                        32.0,
+                        &crate::i18n::t("viewer.next"),
+                        Some(if can_next { t.text_primary } else { t.text_faint }),
+                    )
+                    .clicked()
+                        && can_next
+                    {
+                        self.step_search_match(1);
                     }
                     if crate::widgets::icon_button(
                         ui,
@@ -157,31 +152,18 @@ impl App {
                     )
                     .clicked()
                     {
-                        close = true;
+                        self.close_chat_search();
                     }
                 });
             });
         ui.painter().hline(
-            ui.max_rect().x_range(),
-            ui.cursor().top() - 0.5,
+            frame.response.rect.x_range(),
+            frame.response.rect.bottom() - 0.5,
             Stroke::new(1.0_f32, rgb(t.border)),
         );
-        if let Some(delta) = step {
-            self.step_search_match(delta);
-        }
-        let (escape, enter, shift) = ui.ctx().input(|i| {
-            (
-                i.key_pressed(egui::Key::Escape),
-                i.key_pressed(egui::Key::Enter),
-                i.modifiers.shift,
-            )
-        });
-        if escape {
-            close = true;
-        } else if enter && total > 0 {
-            self.step_search_match(if shift { 1 } else { -1 });
-        }
-        if close {
+        if self.conversation.chat_search.open
+            && ui.ctx().input(|i| i.key_pressed(egui::Key::Escape))
+        {
             self.close_chat_search();
         }
     }
@@ -191,8 +173,10 @@ impl App {
     /// carries across chats), live mode pages the whole
     /// archive in (the search covers every stored message,
     /// not the loaded window), and a changed cache key
-    /// recomputes the match list and lands on its newest
-    /// match, the native first landing.
+    /// recomputes the match list. A query change lands on
+    /// the newest match; a conversation change under the
+    /// same query only clamps the current index, so a
+    /// message arriving mid-search never yanks the stream.
     fn refresh_search_session(&mut self) {
         if self.conversation.chat_search.chat_id != self.chatlist.selected_chat {
             let cs = &mut self.conversation.chat_search;
@@ -222,78 +206,67 @@ impl App {
                 .map(|m| m.id)
                 .collect();
             self.conversation.chat_search.cache_key = key;
-            let cs = &mut self.conversation.chat_search;
-            if cs.matches.is_empty() || query.trim().is_empty() {
-                cs.current = None;
-            } else if query_changed || cs.current.is_none() {
-                cs.current = Some(cs.matches.len() - 1);
-                let id = cs.matches[cs.matches.len() - 1];
-                self.locate_search_match(id);
-            } else if let Some(c) = cs.current {
-                cs.current = Some(c.min(cs.matches.len() - 1));
+            let len = self.conversation.chat_search.matches.len();
+            if query_changed {
+                self.conversation.chat_search.current = len.checked_sub(1);
+                if let Some(id) = self
+                    .conversation
+                    .chat_search
+                    .current
+                    .and_then(|i| self.conversation.chat_search.matches.get(i).copied())
+                {
+                    self.locate_message(id);
+                }
+            } else {
+                let cs = &mut self.conversation.chat_search;
+                cs.current = match cs.current {
+                    Some(i) if len > 0 => Some(i.min(len - 1)),
+                    _ => None,
+                };
             }
         }
     }
 
-    /// Steps the current match by `delta` in conversation
-    /// order (negative is older, the up arrow) and lands the
-    /// stream on it. The ends stop: no wrap, matching the
-    /// native arrows disabling at the first and last match.
-    fn step_search_match(&mut self, delta: i32) {
-        let cs = &mut self.conversation.chat_search;
-        let Some(next) = step_match(cs.current, cs.matches.len(), delta) else {
-            return;
-        };
-        cs.current = Some(next);
-        let id = cs.matches[next];
-        self.locate_search_match(id);
+    /// Steps the current match by `delta` (clamped at both
+    /// ends) and lands the stream on it. The session stays
+    /// open, the native strip behaviour.
+    fn step_search_match(&mut self, delta: i64) {
+        let cs = &self.conversation.chat_search;
+        if let Some(next) = step_match(cs.current, cs.matches.len(), delta) {
+            let id = cs.matches[next];
+            self.conversation.chat_search.current = Some(next);
+            self.locate_message(id);
+        }
     }
 
-    /// Lands the stream on a match with the fading locate
-    /// highlight. The session stays open: stepping is the
-    /// strip's whole job.
-    fn locate_search_match(&mut self, id: u64) {
+    /// Lands the stream on a message with the fading locate
+    /// highlight, the landing every locate surface uses.
+    fn locate_message(&mut self, id: u64) {
         self.conversation.scroll_to_message = Some(id);
         self.conversation.highlight_message = Some(id);
         self.conversation.highlight_started = None;
-    }
-
-    /// Lands the stream on the message a quote block names,
-    /// with the same fading locate highlight the search
-    /// step uses: the native click on a quoted reply. The
-    /// target resolves from the open conversation (see
-    /// `quote_jump::resolve_quote_target`); a quote whose
-    /// original cannot be named travels nowhere. A named
-    /// target outside the retained window still lands: the
-    /// stream pages the archive in for a pending locate.
-    pub(crate) fn jump_to_quoted(&mut self, quoting_id: u64) {
-        let Some(quoting) =
-            self.conversation.conversation.iter().find(|m| m.id == quoting_id).cloned()
-        else {
-            return;
-        };
-        if let Some(target) =
-            super::quote_jump::resolve_quote_target(&self.conversation.conversation, &quoting)
-        {
-            self.conversation.scroll_to_message = Some(target);
-            self.conversation.highlight_message = Some(target);
-            self.conversation.highlight_started = None;
-        }
     }
 
     /// The rounded query field: the search pill recipe (the
     /// chat list's field) with the magnifier inside at the
     /// left and, while the query is non-empty, the clear
     /// button inside at the right. The accent ring shows
-    /// while the editor holds focus.
+    /// while the editor holds focus. The editor fills the
+    /// field's height, so its galley is centered vertically.
+    /// Enter steps to the next match, Shift+Enter to the
+    /// previous, the WA Web keys.
     fn draw_search_field(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let hint = crate::i18n::t("search.in_chat_hint");
         let has_query = !self.conversation.chat_search.query.is_empty();
+        // Reserve the count, arrows and close button so the
+        // field takes the rest of the strip.
+        let field_w = (ui.available_width() - 220.0).max(120.0);
         let frame = egui::Frame::new()
             .fill(theme::glass_tint(t, t.bg_search))
             .corner_radius(20.0)
             .inner_margin(egui::Margin::symmetric(12, 0));
         let out = frame.show(ui, |ui| {
+            ui.set_width(field_w);
             ui.horizontal(|ui| {
                 ui.set_height(40.0);
                 let (icon_rect, _) =
@@ -328,7 +301,11 @@ impl App {
                         Sense::click(),
                     );
                     if x_resp.hovered() {
-                        ui.painter().circle_filled(x_rect.center(), 11.0, hover_fill(t));
+                        ui.painter().circle_filled(
+                            x_rect.center(),
+                            11.0,
+                            theme::glass_wash(t, t.bg_panel_alt, 90),
+                        );
                     }
                     crate::icons::draw(
                         ui.painter(),
@@ -354,50 +331,63 @@ impl App {
                 Stroke::new(1.5, rgb(t.accent)),
                 egui::StrokeKind::Inside,
             );
+            let (enter, shift) =
+                ui.ctx().input(|i| (i.key_pressed(egui::Key::Enter), i.modifiers.shift));
+            if enter {
+                self.step_search_match(if shift { -1 } else { 1 });
+            }
         }
         if self.conversation.chat_search.focus_armed {
             self.conversation.chat_search.focus_armed = false;
             out.inner.request_focus();
         }
     }
-}
 
-/// One stepper arrow of the strip: enabled only while a
-/// match exists in its direction, dimmed at the end.
-fn strip_step_button(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    icon: crate::icons::Icon,
-    enabled: bool,
-    label: &str,
-) -> bool {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
-    if enabled && resp.hovered() {
-        ui.painter().circle_filled(rect.center(), 16.0, hover_fill(t));
+    /// Lands the stream on the message a quote block names,
+    /// with the same fading locate highlight the search
+    /// strip uses: the native click on a quoted reply. The
+    /// target resolves from the open conversation (see
+    /// `quote_jump::resolve_quote_target`); a quote whose
+    /// original cannot be named travels nowhere. A named
+    /// target outside the retained window still lands: the
+    /// stream pages the archive in for a pending locate.
+    pub(crate) fn jump_to_quoted(&mut self, quoting_id: u64) {
+        let Some(quoting) =
+            self.conversation.conversation.iter().find(|m| m.id == quoting_id).cloned()
+        else {
+            return;
+        };
+        if let Some(target) =
+            super::quote_jump::resolve_quote_target(&self.conversation.conversation, &quoting)
+        {
+            self.locate_message(target);
+        }
     }
-    let color = if enabled { rgb(t.text_primary) } else { rgb(t.text_faint) };
-    crate::icons::draw(ui.painter(), icon, rect.center(), 20.0, color, rgb(t.bg_panel));
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
-    enabled && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
-/// The next current-match index for a step, or `None` at
-/// the ends (no wrap) and with no matches.
-fn step_match(current: Option<usize>, total: usize, delta: i32) -> Option<usize> {
-    let current = current?;
-    if total == 0 {
+/// The match index one step from `current`, clamped at both
+/// ends (the arrows disable there instead of wrapping).
+/// `None` when there are no matches to step through.
+fn step_match(current: Option<usize>, len: usize, delta: i64) -> Option<usize> {
+    if len == 0 {
         return None;
     }
-    let next = current as i64 + i64::from(delta);
-    if next < 0 || next >= total as i64 {
-        return None;
-    }
-    Some(next as usize)
+    let current = current.unwrap_or(len - 1) as i64;
+    Some((current + delta).clamp(0, len as i64 - 1) as usize)
 }
 
-fn hover_fill(t: Tokens) -> Color32 {
-    let c = rgb(t.bg_panel_alt);
-    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 160)
+/// The strip's count label: nothing for an empty query, the
+/// no-results line for a query with no matches, else the
+/// native `current/total` form (1-based, conversation
+/// order, so the newest match reads as the total).
+fn match_label(current: Option<usize>, len: usize, query_empty: bool) -> Option<String> {
+    if query_empty {
+        return None;
+    }
+    if len == 0 {
+        return Some(crate::i18n::t("search.no_results"));
+    }
+    Some(format!("{}/{}", current.map_or(len, |i| i + 1), len))
 }
 
 #[cfg(test)]
@@ -405,12 +395,20 @@ mod tests {
     use super::step_match;
 
     #[test]
-    fn stepping_stops_at_both_ends() {
-        assert_eq!(step_match(Some(2), 3, -1), Some(1), "up steps to the older match");
-        assert_eq!(step_match(Some(1), 3, 1), Some(2), "down steps to the newer match");
-        assert_eq!(step_match(Some(0), 3, -1), None, "the oldest match stops the up arrow");
-        assert_eq!(step_match(Some(2), 3, 1), None, "the newest match stops the down arrow");
-        assert_eq!(step_match(None, 0, -1), None, "no matches, no step");
-        assert_eq!(step_match(None, 3, 1), None, "no current match, no step");
+    fn stepping_clamps_at_both_ends() {
+        assert_eq!(step_match(Some(2), 3, 1), Some(2), "next at the newest stays");
+        assert_eq!(step_match(Some(0), 3, -1), Some(0), "previous at the oldest stays");
+        assert_eq!(step_match(Some(2), 3, -1), Some(1));
+        assert_eq!(step_match(Some(0), 3, 1), Some(1));
+        assert_eq!(step_match(None, 0, 1), None, "no matches, no step");
+        assert_eq!(step_match(None, 4, -1), Some(2), "no current steps from the newest");
+    }
+
+    #[test]
+    fn count_label_reads_current_over_total() {
+        assert_eq!(match_label(None, 0, true), None, "empty query, no label");
+        assert_eq!(match_label(Some(2), 3, false).as_deref(), Some("3/3"));
+        assert_eq!(match_label(Some(0), 3, false).as_deref(), Some("1/3"));
+        assert!(match_label(None, 0, false).is_some(), "a query with no matches says so");
     }
 }
