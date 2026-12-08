@@ -144,6 +144,7 @@ pub enum Icon {
     Sticker,
     Headphones,
     SwapHoriz,
+    BugReport,
 }
 
 /// The icon size grid (design standard, icon discipline):
@@ -291,6 +292,7 @@ pub fn glyph(icon: Icon) -> char {
         Icon::Sticker => '\u{e707}',             // sticker
         Icon::Headphones => '\u{f01f}',          // headphones
         Icon::SwapHoriz => '\u{e8d4}',           // swap_horiz
+        Icon::BugReport => '\u{e868}',           // bug_report
     }
 }
 

@@ -116,6 +116,7 @@ pub(crate) fn profile_dock_reset_form(app: &mut App, chat: &Chat) {
             app.shell.disappearing_open = false;
             app.panels.profile_starred = false;
             app.panels.profile_chat_lock = false;
+            app.panels.profile_notifications = false;
         }
         app.panels.profile_form_for = Some(chat.id);
         app.panels.group_subject_edit = chat.title.clone();
@@ -528,6 +529,8 @@ pub(crate) fn draw_profile_dock_header_row(
                     app.panels.profile_verify = false;
                 } else if starred_page {
                     app.panels.profile_starred = false;
+                } else if app.panels.profile_notifications {
+                    app.panels.profile_notifications = false;
                 } else if lock_page {
                     app.panels.profile_chat_lock = false;
                 } else {
@@ -548,11 +551,13 @@ pub(crate) fn draw_profile_dock_header_row(
                             .color(rgb(dock.t.text_secondary)),
                     );
                 });
-            } else if starred_page || lock_page {
+            } else if starred_page || lock_page || app.panels.profile_notifications {
                 let page_title = crate::i18n::t(if starred_page {
                     "profile.starred_messages"
-                } else {
+                } else if lock_page {
                     "profile.chat_lock"
+                } else {
+                    "profile.notification_settings"
                 });
                 ui.label(
                     RichText::new(page_title)
@@ -617,7 +622,7 @@ pub(crate) fn draw_profile_dock_header(
     let verify = app.panels.profile_verify;
     let starred_page = app.panels.profile_starred;
     let lock_page = app.panels.profile_chat_lock;
-    let subpage = verify || starred_page || lock_page;
+    let subpage = verify || starred_page || lock_page || app.panels.profile_notifications;
     draw_profile_dock_header_row(app, ui, dock, verify, starred_page, lock_page, subpage);
     ui.add_space(crate::theme::SP_2);
 }
@@ -640,6 +645,8 @@ pub(crate) fn profile_dock_escape(app: &mut App, dock: &mut ProfileDockCtx) {
             app.panels.gallery_section = None;
         } else if app.panels.profile_starred {
             app.panels.profile_starred = false;
+        } else if app.panels.profile_notifications {
+            app.panels.profile_notifications = false;
         } else if app.panels.profile_chat_lock {
             app.panels.profile_chat_lock = false;
         } else if app.panels.profile_verify {
@@ -693,6 +700,13 @@ pub(crate) fn draw_profile_dock_takeovers(
         // borrowed, not cloned per repaint.
         let source = app.profile_count_source(&dock.chat);
         super::super::subpages::starred_dock_body(ui, dock.t, source, &mut dock.subpage_actions);
+        return true;
+    }
+    if app.panels.profile_notifications {
+        // The notifications page takes the dock body
+        // over from the Notification settings row:
+        // the explanation and the mute switch.
+        super::super::subpages::notifications_body(ui, dock.t, dock.chat.muted, &mut dock.intents);
         return true;
     }
     if app.panels.profile_chat_lock {

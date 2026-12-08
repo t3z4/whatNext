@@ -2435,6 +2435,5 @@ mod channel_admin_tests;
 
 #[cfg(test)]
 mod channel_directory_tests;
-
 #[cfg(test)]
 mod new_chat_tests;

@@ -44,6 +44,7 @@ mod attach;
 mod autostart;
 #[path = "conversation/bubble/mod.rs"]
 mod bubble;
+mod bug_center;
 mod business;
 mod call_ui;
 #[path = "panels/calls.rs"]

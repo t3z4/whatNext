@@ -235,16 +235,8 @@ impl crate::state::App {
         self.conversation.pending_unread.clear();
         self.conversation.pending_event_edits.clear();
         self.conversation.pending_edits.clear();
-        // The fetched group member state belonged to the
-        // ended session, and its fetch-once mark would
-        // suppress the next session's refetch, leaving the
-        // stale roster and admin flag in place.
-        // A channel create in flight belonged to the ended
-        // session: neither its created nor its failed event
-        // can arrive now, so the in-flight mark and the
-        // pending picture go with it, or Create stays
-        // disabled and the picture is spent by a later
-        // session's unrelated create.
+        // Fetched group member state and any channel create
+        // in flight belonged to the ended session; both go.
         self.panels.channel_create_pending = false;
         self.panels.pending_channel_create_picture = None;
         self.panels.groups.live_members.clear();
@@ -252,10 +244,8 @@ impl crate::state::App {
         self.panels.groups.own_member_labels.clear();
         self.panels.groups.members_requested.clear();
         // A status post in flight belonged to the ended
-        // session: its answer can never arrive now, and the
-        // posting flag gates the whole composer, so it and
-        // its staged media go with the session. The composer
-        // open state is the user's own and stays.
+        // session; its flag and staged media go with it.
+        // The composer open state is the user's own and stays.
         self.panels.updates.posting = false;
         // An app-state resync in flight belonged to the ended
         // session too: its result event can never arrive now,
@@ -378,6 +368,16 @@ impl crate::state::App {
         // member list the same way.
         self.panels.groups.create_pending = false;
         self.panels.groups.participant_add_awaiting = None;
+        // Channel follow and create waits belonged to the
+        // ended run too (RIF-191): their outcome events can
+        // never arrive now, so a surviving follow mark would
+        // refuse that channel's next follow forever and a
+        // surviving create mark would refuse every later
+        // channel create, with its staged picture applied to
+        // a channel this run did not create.
+        self.panels.channel_follow_pending.clear();
+        self.panels.channel_create_pending = false;
+        self.panels.pending_channel_create_picture = None;
         // An open order dialog belonged to the ended run:
         // its answer can never arrive now, and the dialog's
         // Loading state has no other way out.

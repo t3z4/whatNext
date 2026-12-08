@@ -40,7 +40,7 @@ flags = [
     "--forward-picker", "--menu-choice", "--join-group", "--contact-picker",
     "--attach-menu",
     "--channel-info", "--channel-poll",
-    "--verify", "--dock-starred", "--chat-lock", "--disappearing",
+    "--verify", "--dock-starred", "--chat-lock", "--notifications", "--disappearing",
     "--catalog", "--product-detail", "--gallery",
     "--picker", "--sticker-pack", "--stage", "--editor", "--send-staged",
     "--open-viewonce", "--viewer-photo", "--demo-draft", "--blocked", "--help-page", "--help-sub", "--privacy-page",
@@ -364,6 +364,13 @@ args = ["--screen", "chats", "--error-notice"]
 notes = "A standing Error notice banner spanning the full window width, its own message shown in the banner."
 
 [[scenario]]
+name = "bug-center"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "bug-center", "--error-notice"]
+notes = "The bug center panel: the seeded Error notice logged with its time, area and likely cause, plus Copy and Report actions. A seeded crash file adds the crash entry."
+
+[[scenario]]
 name = "info-notice"
 group = "chatlist"
 mode = "demo"
@@ -588,6 +595,13 @@ group = "profile"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--chat-lock"]
 notes = "The profile dock on its chat lock page."
+
+[[scenario]]
+name = "profile-notifications"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--notifications"]
+notes = "The profile dock on its notifications page."
 
 [[scenario]]
 name = "profile-disappearing"
