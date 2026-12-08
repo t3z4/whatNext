@@ -631,11 +631,7 @@ pub(super) fn paint_cards(
             // opens the coordinates externally (the click
             // arm is with the other bubble actions).
             let banner = Rect::from_min_size(Pos2::new(x, y), Vec2::new(inner_w, 100.0));
-            painter.rect_filled(
-                banner,
-                CornerRadius::same(INNER_CARD_RADIUS),
-                rgb(t.bg_panel_alt),
-            );
+            painter.rect_filled(banner, CornerRadius::same(INNER_CARD_RADIUS), rgb(t.bg_panel_alt));
             if let Some(tex) = media.location_thumb {
                 // The banner is a fixed shape: the map snapshot
                 // cover-crops into it from its own aspect, never

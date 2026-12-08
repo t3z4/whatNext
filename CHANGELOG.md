@@ -112,6 +112,7 @@ versioning.
 ### Fixed
 
 - A location card always shows its map banner: the payload snapshot when the sender carried one, a centered pin otherwise, with no tile server contacted
+- Settings > Chats drops the Default chat theme row, which only reopened the app theme chooser; it returns with a real per-chat theme picker
 - The New chat picker lists saved contacts only, matching native; past chats with unsaved numbers no longer flood it
 - A panic in one subsystem no longer takes the app down:
   media decode failures degrade to the failed-fetch state,
