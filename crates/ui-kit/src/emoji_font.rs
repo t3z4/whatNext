@@ -115,6 +115,9 @@ fn parses_as_font(bytes: &[u8]) -> bool {
 /// cannot be read or parsed is logged and skipped, never fatal:
 /// starting the app matters more than coloring its emoji.
 pub fn load_system_color_emoji() -> Option<Vec<u8>> {
+    // Only the Linux fontconfig lookup below pushes onto the
+    // list, so off Linux the binding is never mutated.
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
     let mut candidates = candidate_paths();
     #[cfg(target_os = "linux")]
     if let Some(path) = fc_match_emoji() {

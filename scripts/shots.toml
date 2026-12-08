@@ -1095,6 +1095,15 @@ dismiss_call = true
 notes = "The fake backend's followed City News channel open: the channel conversation header (avatar, name, follower count) over its scripted updates. The select-chat value is the channel chat's ID (the FNV-1a hash of its JID, the rig's addressing)."
 
 [[scenario]]
+name = "own-channel-view-fake"
+group = "conversation"
+mode = "fake"
+args = ["--screen", "chats", "--select-chat", "11892266632932084207"]
+settle_seconds = 3.0
+dismiss_call = true
+notes = "The fake backend's owned Weekend Builds channel open: the owner's posts carry the view counter (eye glyph and count in the bubble meta row) the server reports to admins alone. The select-chat value is the channel chat's ID (the FNV-1a hash of its JID, the rig's addressing)."
+
+[[scenario]]
 name = "modal-poll-builder"
 group = "conversation"
 mode = "demo"

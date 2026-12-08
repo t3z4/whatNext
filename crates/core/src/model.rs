@@ -492,6 +492,12 @@ pub struct Message {
     /// no parent.
     #[serde(default)]
     pub comment_parent: Option<u64>,
+    /// How many times a channel post was viewed, when the
+    /// server reported it to this account (admins only;
+    /// see the backend contract). `None` paints no counter.
+    /// Older archives carry no field and default to `None`.
+    #[serde(default)]
+    pub views_count: Option<u64>,
 }
 
 impl Message {
@@ -521,6 +527,7 @@ impl Message {
             forwarding_score: 0,
             expires_at: 0,
             comment_parent: None,
+            views_count: None,
         }
     }
 
@@ -555,6 +562,7 @@ impl Message {
             forwarding_score: 0,
             expires_at: 0,
             comment_parent: None,
+            views_count: None,
         }
     }
 
@@ -1367,6 +1375,7 @@ pub fn demo_conversation() -> Vec<Message> {
             forwarding_score: 0,
             expires_at: 0,
             comment_parent: None,
+            views_count: None,
         },
         Message::theirs(
             101,

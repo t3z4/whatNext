@@ -214,10 +214,12 @@ pub(super) fn members_section(
                         ui.add_space(SP_1);
                         continue;
                     };
-                    egui::Popup::menu(&kebab)
-                        .frame(crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL))
-                        .width(208.0)
-                        .show(|ui| {
+                    crate::widgets::stock_menu_popup(
+                        &kebab,
+                        t,
+                        Some(208.0),
+                        crate::widgets::StockMenuFrame::Menu,
+                        |ui| {
                             // Message is offered
                             // only when a DM chat
                             // with this member
@@ -297,11 +299,7 @@ pub(super) fn members_section(
                                 ));
                                 ui.close();
                             }
-                        });
-                    crate::anim::stock_popup_enter(
-                        ui.ctx(),
-                        egui::Popup::default_response_id(&kebab),
-                        kebab.rect.center(),
+                        },
                     );
                     ui.add_space(SP_1);
                 }
