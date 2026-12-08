@@ -17,14 +17,18 @@
 
 ![Chats](docs/assets/showcase-home.png)
 
+## Contents
+
+- [What's new in 0.6.0](#whats-new-in-060)
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Install](#install)
+- [Build from source](#build-from-source)
+- [Disclaimer](#disclaimer)
+
 ## What's new in 0.6.0
 
-0.6.0 continues the parity wave: settings, bubbles, mentions, status,
-and the calls panel ship in their native sliced form, with dead code
-and orphan locale keys cleaned up. The interface is sliced surface by
-surface against native WhatsApp, with every deviation tracked in the
-audit and fixed in the open. Every screenshot on this page comes from
-an actual build, on the demo dataset.
+0.6.0 continues the parity wave. See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
 
 ## Screenshots
 
@@ -62,25 +66,6 @@ updates, or repairs whatNext in place:
 curl -fsSL https://github.com/t3z4/whatNext/releases/latest/download/install.sh | sh
 ```
 
-Or download `whatNext-linux-x86_64.rpm` from
-[Releases](https://github.com/t3z4/whatNext/releases) and
-install it yourself:
-
-```sh
-sudo dnf install ./whatNext-linux-x86_64.rpm
-```
-
-### Linux (Debian and Ubuntu)
-
-Download the `.deb` for the release, for example
-`whatnext_0.6.0_amd64.deb`, from
-[Releases](https://github.com/t3z4/whatNext/releases) and
-install it yourself:
-
-```sh
-sudo apt install ./whatnext_0.6.0_amd64.deb
-```
-
 ### Linux (AppImage)
 
 Download the AppImage, make it executable, and run it.
@@ -92,20 +77,7 @@ chmod +x whatNext-linux-x86_64.AppImage
 ./whatNext-linux-x86_64.AppImage
 ```
 
-### Windows
-
-Download `whatNext-Setup.exe` from
-[Releases](https://github.com/t3z4/whatNext/releases) and
-run it. It installs per user, no administrator rights
-needed, and adds a Start menu shortcut. Run it again to
-update or repair.
-
-### macOS (Apple Silicon)
-
-Download `whatNext-macos-arm64.dmg` from
-[Releases](https://github.com/t3z4/whatNext/releases),
-open it, and drag whatNext into Applications. The macOS
-build is arm64 only; there is no Intel build.
+For Debian and Ubuntu, Windows, and macOS, see [docs/INSTALL.md](docs/INSTALL.md).
 
 Run whatNext, then link your phone with the QR code or a pairing code, the same way as WhatsApp Web.
 
