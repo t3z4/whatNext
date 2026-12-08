@@ -262,6 +262,11 @@ pub(crate) struct Args {
     /// QA hook (--status-viewer): seed a two-item demo
     /// status run and open the viewer on it (screenshots).
     pub(crate) status_viewer: bool,
+    /// QA hook (--status-feed): seed a demo status feed and
+    /// stay on the panel (screenshots): two authors recent,
+    /// one fully viewed, plus my own statuses, so the feed
+    /// rows render without opening the viewer.
+    pub(crate) status_feed: bool,
     /// QA hook (--status-composer): open the status
     /// composer on a seeded text draft (screenshots).
     pub(crate) status_composer: bool,
@@ -411,6 +416,7 @@ impl Args {
             privacy_page: None,
             status_privacy_page: None,
             status_viewer: false,
+            status_feed: false,
             status_composer: false,
             status_privacy_picker: None,
             new_chat_open: false,
@@ -583,6 +589,9 @@ impl Args {
                 }
                 "--status-viewer" => {
                     args.status_viewer = true;
+                }
+                "--status-feed" => {
+                    args.status_feed = true;
                 }
                 "--status-composer" => {
                     args.status_composer = true;
