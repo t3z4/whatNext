@@ -1,5 +1,5 @@
 # whatNext interface strings, English (source locale): shell domain.
-# Shell strings: navigation, connect flow, crash banner, lock screen, shortcuts, account menu.
+# Shell strings: navigation, connect flow, crash banner, shortcuts, account menu.
 # Keys are dotted paths; values may contain named placeholders
 # like {name} or {count}. See docs/I18N.md.
 
