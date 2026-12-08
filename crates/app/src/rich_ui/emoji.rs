@@ -415,6 +415,34 @@ pub(crate) fn matches(emoji: &(&'static str, &'static str), query: &str) -> bool
         || emoji.1.split_whitespace().any(|k| k.contains(query))
 }
 
+/// The five Fitzpatrick skin-tone modifiers, lightest first.
+/// Tone 0 in the picker means no modifier (the default
+/// yellow presentation); tones 1 to 5 index this table.
+pub(crate) const SKIN_TONE_MODIFIERS: [char; 5] =
+    ['\u{1f3fb}', '\u{1f3fc}', '\u{1f3fd}', '\u{1f3fe}', '\u{1f3ff}'];
+
+/// Emoji in the table that take a skin-tone modifier: the
+/// hands and people. Everything else (faces, animals,
+/// objects) has no toned form and inserts unchanged.
+const SKIN_TONE_ELIGIBLE: &[&str] = &[
+    "✋", "👍", "👎", "👌", "✌️", "🤞", "🤟", "🤘", "👏", "🙌", "🙏", "🤝", "💪", "👋", "🤙", "👶", "🧑",
+];
+
+/// Applies the picker's skin tone to one emoji. Ineligible
+/// emoji and tone 0 return the input unchanged; an eligible
+/// emoji drops its variation selector and takes the
+/// modifier after its base character.
+pub(crate) fn apply_skin_tone(emoji: &str, tone: u8) -> String {
+    if tone == 0 || !SKIN_TONE_ELIGIBLE.contains(&emoji) {
+        return emoji.to_owned();
+    }
+    let Some(modifier) = SKIN_TONE_MODIFIERS.get(usize::from(tone - 1)) else {
+        return emoji.to_owned();
+    };
+    let base = emoji.strip_suffix('\u{fe0f}').unwrap_or(emoji);
+    format!("{base}{modifier}")
+}
+
 /// Whether one sticker (or pack) name matches the sticker
 /// picker's search: a case-insensitive substring, with an
 /// empty query matching everything. Local stickers carry
@@ -461,7 +489,7 @@ fn push_recent(recents: &mut Vec<String>, emoji: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{matches, push_recent, sticker_name_matches, GROUPS, RECENT_CAP};
+    use super::{apply_skin_tone, matches, push_recent, sticker_name_matches, GROUPS, RECENT_CAP};
 
     #[test]
     fn groups_are_labeled_and_nonempty() {
@@ -486,6 +514,15 @@ mod tests {
         assert!(!matches(thumbs, "cat"));
         let cat = GROUPS[1].emoji.iter().find(|e| e.0 == "🐱").expect("cat");
         assert!(matches(cat, "kuc"));
+    }
+
+    #[test]
+    fn skin_tone_applies_only_to_hands_and_people() {
+        assert_eq!(apply_skin_tone("👍", 0), "👍");
+        assert_eq!(apply_skin_tone("👍", 3), "👍\u{1f3fd}");
+        assert_eq!(apply_skin_tone("✌️", 5), "✌\u{1f3ff}");
+        assert_eq!(apply_skin_tone("😀", 3), "😀", "faces have no toned form");
+        assert_eq!(apply_skin_tone("👍", 9), "👍", "out-of-range tone is ignored");
     }
 
     #[test]
