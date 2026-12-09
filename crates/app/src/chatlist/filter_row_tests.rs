@@ -129,10 +129,7 @@ fn label_chat_counts_fold_the_tag_map() {
 #[test]
 fn filter_empty_name_names_the_active_filter() {
     use core::filter::ChatFilter;
-    assert_eq!(
-        super::filter_empty_name(ChatFilter::Favorites, None).as_deref(),
-        Some("Favorites")
-    );
+    assert_eq!(super::filter_empty_name(ChatFilter::Favorites, None).as_deref(), Some("Favorites"));
     assert_eq!(super::filter_empty_name(ChatFilter::Unread, None).as_deref(), Some("Unread"));
     assert_eq!(super::filter_empty_name(ChatFilter::Groups, None).as_deref(), Some("Groups"));
     assert_eq!(super::filter_empty_name(ChatFilter::Archived, None).as_deref(), Some("Archived"));
