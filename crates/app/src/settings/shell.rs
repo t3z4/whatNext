@@ -127,7 +127,10 @@ impl App {
         } else if self.panels.settings_blocked_open {
             (crate::shell::panel_key_str("blocked"), 2)
         } else if page_open {
-            (crate::shell::panel_key_str(self.settings.settings_tab), 1)
+            (
+                crate::shell::panel_key_str(self.settings.settings_tab),
+                1 + self.shell.settings_back_stack.len() as u8,
+            )
         } else {
             (0, 0)
         };
@@ -196,8 +199,7 @@ impl App {
                 )
                 .clicked()
                 {
-                    self.shell.settings_dest_open = false;
-                    self.shell.settings_page_open = false;
+                    self.settings_back();
                 }
                 ui.add_space(SP_1);
                 ui.label(
@@ -281,7 +283,10 @@ impl App {
                 let (page_key, page_depth) = if self.panels.settings_blocked_open {
                     (crate::shell::panel_key_str("blocked"), 2)
                 } else {
-                    (crate::shell::panel_key_str(self.settings.settings_tab), 1)
+                    (
+                        crate::shell::panel_key_str(self.settings.settings_tab),
+                        1 + self.shell.settings_back_stack.len() as u8,
+                    )
                 };
                 self.with_panel_slide(ui, page_key, page_depth, |this, ui| {
                     // The Chats and Notifications pages draw
@@ -302,7 +307,7 @@ impl App {
                             )
                             .clicked()
                             {
-                                this.shell.settings_page_open = false;
+                                this.settings_back();
                             }
                             ui.add_space(SP_1);
                             ui.label(
@@ -516,6 +521,7 @@ impl App {
                     if settings_panel_row(ui, t, row, selected, dot) {
                         match row.tab {
                             Some(tab) => {
+                                self.shell.settings_back_stack.clear();
                                 self.settings.settings_tab = tab;
                                 // Row navigation leaves the blocked
                                 // page: it belongs to Privacy &
@@ -605,17 +611,17 @@ impl App {
         ui.painter().rect_filled(
             bubble,
             CornerRadius::same((bubble_h / 2.0) as u8),
-            rgb(t.bg_panel_alt),
+            rgb(t.bg_search),
         );
         // The thought bubble's tail: two descending dots,
         // the larger tucked under the pill and the smaller
         // below it, pointing at the avatar.
         let dot_big_c = Pos2::new(rect.center().x, bubble.bottom() + dot_big_r * 0.55);
-        ui.painter().circle_filled(dot_big_c, dot_big_r, rgb(t.bg_panel_alt));
+        ui.painter().circle_filled(dot_big_c, dot_big_r, rgb(t.bg_search));
         ui.painter().circle_filled(
             Pos2::new(rect.center().x, dot_big_c.y + dot_big_r + 2.0 + dot_small_r),
             dot_small_r,
-            rgb(t.bg_panel_alt),
+            rgb(t.bg_search),
         );
         let shown =
             crate::widgets::ellipsize(ui, &bubble_text, bubble_font.clone(), bubble_w - 24.0);
@@ -749,6 +755,41 @@ impl App {
         }
     }
 
+    /// Drills from the current settings page into
+    /// another page, remembering the parent so the back
+    /// step returns there instead of the settings home
+    /// (Custom Theme from Advanced is the case the owner
+    /// caught). A drill to the page already showing is
+    /// a no-op and pushes nothing.
+    pub(crate) fn open_settings_page(&mut self, tab: &'static str) {
+        if self.shell.settings_dest_open && self.settings.settings_tab != tab {
+            self.shell.settings_back_stack.push(self.settings.settings_tab);
+        }
+        self.settings.settings_tab = tab;
+        self.shell.settings_dest_open = true;
+        self.shell.settings_page_open = true;
+    }
+
+    /// The settings back step, shared by every page
+    /// header: pop to the parent page when this page
+    /// was drilled into from one, else close the
+    /// destination and return to the settings home list
+    /// (single-pane swaps the page back for the panel
+    /// list through `settings_page_open`).
+    pub(crate) fn settings_back(&mut self) {
+        match self.shell.settings_back_stack.pop() {
+            Some(parent) => {
+                self.settings.settings_tab = parent;
+                self.shell.settings_dest_open = true;
+                self.shell.settings_page_open = true;
+            }
+            None => {
+                self.shell.settings_dest_open = false;
+                self.shell.settings_page_open = false;
+            }
+        }
+    }
+
     /// Jumps to one settings row: switch to the row's page,
     /// open it (in single-pane mode the page replaces the
     /// category list), and clear the search field. A shortcut
@@ -764,6 +805,7 @@ impl App {
             self.settings.settings_search.clear();
             return;
         }
+        self.shell.settings_back_stack.clear();
         self.settings.settings_tab = tab;
         self.panels.settings_blocked_open = false;
         // The jump lands on the surface that paints the row:
@@ -911,5 +953,46 @@ mod tests {
         };
         assert!(paints("Sync paused"), "the warning title paints");
         assert!(paints("not finished syncing"), "the warning line paints");
+    }
+    #[test]
+    fn settings_back_returns_to_the_parent_page() {
+        // Owner, 9 Dec 2026: back from Custom Theme
+        // returned to the settings home instead of
+        // Advanced. The drill stack pops each parent in
+        // order, and only the last back closes to home.
+        let ctx = egui::Context::default();
+        let mut app = App::new(Args::for_test(), &ctx);
+        // Panel pick: Advanced from home, no parent.
+        app.shell.settings_back_stack.clear();
+        app.settings.settings_tab = "Advanced";
+        app.shell.settings_dest_open = true;
+        app.shell.settings_page_open = true;
+        app.open_settings_page("Custom Theme");
+        assert_eq!(app.settings.settings_tab, "Custom Theme");
+        app.settings_back();
+        assert_eq!(app.settings.settings_tab, "Advanced", "back lands on the parent");
+        assert!(app.shell.settings_dest_open, "the parent page stays open");
+        app.settings_back();
+        assert!(!app.shell.settings_dest_open, "the last back closes to home");
+        assert!(!app.shell.settings_page_open);
+        // A chain pops in reverse drill order:
+        // Privacy -> Advanced -> Custom Theme.
+        app.settings.settings_tab = "Privacy & Security";
+        app.shell.settings_dest_open = true;
+        app.shell.settings_page_open = true;
+        app.open_settings_page("Advanced");
+        app.open_settings_page("Custom Theme");
+        app.settings_back();
+        assert_eq!(app.settings.settings_tab, "Advanced");
+        app.settings_back();
+        assert_eq!(app.settings.settings_tab, "Privacy & Security");
+        app.settings_back();
+        assert!(!app.shell.settings_dest_open);
+        // Drilling to the page already showing pushes
+        // no parent, so back still closes to home.
+        app.settings.settings_tab = "Advanced";
+        app.shell.settings_dest_open = true;
+        app.open_settings_page("Advanced");
+        assert!(app.shell.settings_back_stack.is_empty());
     }
 }

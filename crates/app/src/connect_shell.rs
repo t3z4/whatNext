@@ -373,16 +373,43 @@ pub(crate) fn footer(ui: &mut egui::Ui, pal: Palette) {
     );
 }
 
-/// The demo entry under the card: deliberately faded, a
-/// quiet text action in the footer's voice, discoverable
-/// without competing with the pairing flow. It brightens
-/// on hover like the page's other quiet actions.
+/// The demo entry under the card: a quiet pill in the
+/// footer's voice, discoverable without competing with
+/// the pairing flow.
 pub(crate) fn demo_entry(ui: &mut egui::Ui, pal: Palette, label: &str) -> egui::Response {
     let font = FontId::proportional(tokens::connect::DEMO_ENTRY_SIZE);
     let text_w = text_width(ui, label, tokens::connect::DEMO_ENTRY_SIZE);
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(text_w + 16.0, 26.0), Sense::click());
-    let color = if resp.hovered() { pal.ink_secondary } else { pal.ink_faint };
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font, rgb(color));
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(text_w + 44.0, 34.0), Sense::click());
+    // A quiet pill, not faded text alone: the demo is
+    // whatNext's own door, so it reads as an entry at a
+    // glance while staying below the pairing flow. The
+    // hairline and the accent dot carry it at rest; hover
+    // warms the fill toward the button green on the
+    // shared spring.
+    let hov = crate::anim::hover_factor(ui, "connect_demo_entry", resp.hovered());
+    let fill = core::theme::mix(pal.wash, pal.button_green, hov * 0.14);
+    let ring = core::theme::mix(pal.hairline, pal.button_green, hov * 0.7);
+    let radius = CornerRadius::same((rect.height() / 2.0).round() as u8);
+    ui.painter().rect_filled(rect, radius, rgb(fill));
+    ui.painter().rect_stroke(
+        rect,
+        radius,
+        Stroke::new(1.0_f32, rgb(ring)),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter().circle_filled(
+        Pos2::new(rect.left() + 16.0, rect.center().y),
+        3.0,
+        rgb(pal.button_green),
+    );
+    let color = core::theme::mix(pal.ink_secondary, pal.ink, hov);
+    ui.painter().text(
+        Pos2::new(rect.center().x + 8.0, rect.center().y),
+        Align2::CENTER_CENTER,
+        label,
+        font,
+        rgb(color),
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

@@ -31,7 +31,7 @@ flags = ["--demo", "--live", "--fake-backend", "--fake-linked", "--debug", "--de
 flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
-    "--header-menu", "--labels-menu", "--row-menu", "--hover-row", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--failed-message", "--failed-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
+    "--header-menu", "--labels-menu", "--language-menu", "--row-menu", "--hover-row", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--failed-message", "--failed-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
     "--lock-create", "--lock-create-mismatch", "--app-lock", "--app-lock-state", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--info-notice", "--frame-fallback", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--filter", "--calls-picker", "--calls-join-link",
@@ -848,6 +848,20 @@ args = ["--screen", "settings", "--tab", "advanced"]
 notes = "The Advanced page: whatNext's own settings, separate from the WhatsApp settings (app language, renderer, render scale, frame rate cap, animations, media quality, cache size, debug logging)."
 
 [[scenario]]
+name = "settings-advanced-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "advanced", "--theme", "light"]
+notes = "The Advanced page in light: segmented choice tracks with spring seats and detent dots read on the white panel."
+
+[[scenario]]
+name = "settings-advanced-language-menu"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "advanced", "--language-menu"]
+notes = "The Advanced language dropdown held open: current language checked, every choice listed for the live switch."
+
+[[scenario]]
 name = "settings-custom-theme"
 group = "settings"
 mode = "demo"
@@ -1093,14 +1107,23 @@ name = "connect-dark"
 group = "connect"
 mode = "demo"
 args = ["--screen", "connect", "--theme", "dark"]
-notes = "The connect screen in the dark scheme, with the faded demo entry under the footer."
+notes = "The connect screen in the dark scheme, with the quiet demo pill under the footer."
 
 [[scenario]]
 name = "demo-session"
 group = "connect"
 mode = "demo"
 args = ["--demo-session"]
-notes = "The in-app demo session entered from the connect screen: demo banner with its exit over the seeded December chats."
+notes = "The in-app demo session entered from the connect screen: demo banner with its exit fully inside the right edge over the seeded December chats."
+
+[[scenario]]
+name = "demo-session-narrow"
+group = "connect"
+mode = "demo"
+width = 420
+height = 800
+args = ["--demo-session"]
+notes = "The demo session at a narrow width: the banner body ellipsizes and the Exit demo button stays fully inside the right edge."
 
 [[scenario]]
 name = "account-switcher"

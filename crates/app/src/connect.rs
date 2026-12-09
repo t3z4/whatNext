@@ -181,8 +181,8 @@ impl App {
         self.session.connect_card_rect = Some(card.response.rect);
         col.add_space(SP_6);
         crate::connect_shell::footer(&mut *col, pal);
-        // The demo entry: faded, under the footer, in the
-        // page's quietest voice. It opens the full demo
+        // The demo entry: a quiet pill under the footer.
+        // It opens the full demo
         // session with no pairing; the banner there marks
         // it as demo and exits back to this screen.
         col.add_space(SP_2);
