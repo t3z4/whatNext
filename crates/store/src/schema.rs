@@ -5,6 +5,7 @@
 use super::schema_steps::{
     add_column_if_missing, column_exists, migrate_index_step, migrate_label_indexes,
     migrate_prune_indexes, migrate_read_indexes, migrate_search_index,
+    migrate_sender_expiry_indexes,
 };
 use super::*;
 
@@ -810,6 +811,7 @@ impl Store {
         // index costs one sqlite_master probe.
         let tx = self.conn.unchecked_transaction()?;
         migrate_search_index(&tx)?;
+        migrate_sender_expiry_indexes(&tx)?;
         migrate_read_indexes(&tx)?;
         migrate_label_indexes(&tx)?;
         migrate_prune_indexes(&tx)?;

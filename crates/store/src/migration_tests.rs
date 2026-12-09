@@ -315,7 +315,9 @@ fn migrate_heals_missing_plain_indexes_at_current_version() {
              DROP INDEX idx_chat_labels_chat;
              DROP INDEX idx_message_labels_chat_message;
              DROP INDEX idx_avatars_negative_fetched;
-             DROP INDEX idx_calls_started;",
+             DROP INDEX idx_calls_started;
+             DROP INDEX idx_messages_sender_jid;
+             DROP INDEX idx_messages_expires_at;",
         )
         .unwrap();
     store.migrate().unwrap();
@@ -334,6 +336,8 @@ fn migrate_heals_missing_plain_indexes_at_current_version() {
         "idx_message_labels_chat_message",
         "idx_avatars_negative_fetched",
         "idx_calls_started",
+        "idx_messages_sender_jid",
+        "idx_messages_expires_at",
     ] {
         assert!(names.iter().any(|name| name == expected), "{expected} healed: {names:?}");
     }

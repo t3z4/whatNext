@@ -127,6 +127,27 @@ pub(crate) fn migrate_search_index(tx: &rusqlite::Transaction<'_>) -> Result<(),
     Ok(())
 }
 
+/// The v15 and v17 indexes, recreated by the heal pass
+/// when missing: sender renames seek `sender_jid`, the
+/// expiry pass seeks `expires_at` among timed rows.
+pub(crate) fn migrate_sender_expiry_indexes(
+    tx: &rusqlite::Transaction<'_>,
+) -> Result<(), StoreError> {
+    if column_exists(tx, "messages", "sender_jid")? {
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_messages_sender_jid
+                ON messages (sender_jid);",
+        )?;
+    }
+    if column_exists(tx, "messages", "expires_at")? {
+        tx.execute_batch(
+            "CREATE INDEX IF NOT EXISTS idx_messages_expires_at
+                ON messages (expires_at) WHERE expires_at != 0;",
+        )?;
+    }
+    Ok(())
+}
+
 /// The v20 step: indexes for the archive-wide reads that
 /// previously scanned every message row. The starred panel
 /// filters on one flag bit and the sticker index matches a
