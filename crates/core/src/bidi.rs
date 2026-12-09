@@ -194,8 +194,10 @@ fn reshape_arabic(text: &str) -> String {
             continue;
         };
         let back = matches!(prev_join(i), Join::D | Join::C) && matches!(mine, Join::D | Join::R);
-        let fwd =
-            matches!(mine, Join::D | Join::C) && matches!(next_join(i + 1), Join::D | Join::R);
+        // The next character may itself be a join-causing
+        // ZWJ: beh ZWJ beh joins on both sides of the joiner.
+        let fwd = matches!(mine, Join::D | Join::C)
+            && matches!(next_join(i + 1), Join::D | Join::R | Join::C);
         let form = match (back, fwd) {
             (true, true) if medial != 0 => medial,
             (true, _) => fin,
