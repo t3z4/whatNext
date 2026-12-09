@@ -176,11 +176,15 @@ impl App {
     /// the shared back header (chevron plus the row's title)
     /// over the page, and its back step closes the
     /// destination so the panel shows the menu list again.
-    /// The Chats page and the blocked-contacts page draw
-    /// their own back headers, so the shared one is skipped
-    /// for them, the same rule the single-pane layout uses.
+    /// The Chats and Notifications pages and the
+    /// blocked-contacts page draw their own back headers, so
+    /// the shared one is skipped for them, the same rule the
+    /// single-pane layout uses.
     fn settings_panel_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
-        if !self.panels.settings_blocked_open && self.settings.settings_tab != "Chats" {
+        if !self.panels.settings_blocked_open
+            && self.settings.settings_tab != "Chats"
+            && self.settings.settings_tab != "Notifications"
+        {
             ui.horizontal(|ui| {
                 if crate::widgets::icon_button(
                     ui,
@@ -280,12 +284,13 @@ impl App {
                     (crate::shell::panel_key_str(self.settings.settings_tab), 1)
                 };
                 self.with_panel_slide(ui, page_key, page_depth, |this, ui| {
-                    // The Chats page draws its own native header
-                    // (back arrow plus "Chat", whose back step is
-                    // App::chats_back), so the shared single-pane
-                    // header would double it; every other page
-                    // keeps the shared header.
-                    if this.settings.settings_tab != "Chats" {
+                    // The Chats and Notifications pages draw
+                    // their own native headers, so the shared
+                    // single-pane header would double them;
+                    // every other page keeps the shared header.
+                    if this.settings.settings_tab != "Chats"
+                        && this.settings.settings_tab != "Notifications"
+                    {
                         ui.horizontal(|ui| {
                             if crate::widgets::icon_button(
                                 ui,

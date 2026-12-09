@@ -71,6 +71,7 @@ impl App {
             )
             .clicked()
             {
+                self.shell.settings_page_open = false;
                 self.shell.settings_dest_open = false;
             }
             ui.add_space(SP_1);
@@ -180,18 +181,22 @@ impl App {
     /// the row subline reads.
     fn notify_category_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, sub: &str) {
         let (title, caption) = match sub {
-            "messages" => {
-                (crate::i18n::t("notifications.messages_row"), crate::i18n::t("notifications.messages_caption"))
-            }
-            "groups" => {
-                (crate::i18n::t("notifications.groups_row"), crate::i18n::t("notifications.groups_caption"))
-            }
-            "status" => {
-                (crate::i18n::t("notifications.status_row"), crate::i18n::t("notifications.status_caption"))
-            }
-            "calls" => {
-                (crate::i18n::t("notifications.calls_row"), crate::i18n::t("notifications.calls_caption"))
-            }
+            "messages" => (
+                crate::i18n::t("notifications.messages_row"),
+                crate::i18n::t("notifications.messages_caption"),
+            ),
+            "groups" => (
+                crate::i18n::t("notifications.groups_row"),
+                crate::i18n::t("notifications.groups_caption"),
+            ),
+            "status" => (
+                crate::i18n::t("notifications.status_row"),
+                crate::i18n::t("notifications.status_caption"),
+            ),
+            "calls" => (
+                crate::i18n::t("notifications.calls_row"),
+                crate::i18n::t("notifications.calls_caption"),
+            ),
             _ => {
                 self.panels.notify_subpage = None;
                 return;
@@ -211,10 +216,7 @@ impl App {
                 self.panels.notify_subpage = None;
             }
             ui.add_space(SP_1);
-            ui.label(
-                RichText::new(title)
-                    .font(crate::theme::semibold(crate::theme::TEXT_HEADING)),
-            );
+            ui.label(RichText::new(title).font(crate::theme::semibold(crate::theme::TEXT_HEADING)));
         });
         ui.add_space(SP_4);
         let mut v = match sub {
@@ -223,13 +225,7 @@ impl App {
             "status" => self.settings.notify_status,
             _ => self.settings.notify_calls,
         };
-        switch_row_with(
-            ui,
-            t,
-            &crate::i18n::t("notifications.show"),
-            &caption,
-            &mut v,
-        );
+        switch_row_with(ui, t, &crate::i18n::t("notifications.show"), &caption, &mut v);
         match sub {
             "messages" => self.settings.notify_messages = v,
             "groups" => self.settings.notify_groups = v,

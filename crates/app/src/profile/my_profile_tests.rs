@@ -422,34 +422,32 @@ fn about_dialog_escape_cancels_and_confirm_commits() {
             _ => false,
         })
     };
-    let click_text = |state: &mut MyProfileState,
-                      draw: &mut ProfileDraw<'_>,
-                      needle: &str,
-                      last: bool| {
-        let (settled, _) = draw(state, Vec::new());
-        let rects: Vec<egui::Rect> = settled
-            .shapes
-            .iter()
-            .filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(g) if g.galley.job.text.contains(needle) => {
-                    Some(clipped.shape.visual_bounding_rect())
-                }
-                _ => None,
-            })
-            .collect();
-        let rect = if last { rects.last() } else { rects.first() }
-            .unwrap_or_else(|| panic!("{needle} paints"));
-        let pos = rect.center();
-        let btn = |pressed: bool| egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
+    let click_text =
+        |state: &mut MyProfileState, draw: &mut ProfileDraw<'_>, needle: &str, last: bool| {
+            let (settled, _) = draw(state, Vec::new());
+            let rects: Vec<egui::Rect> = settled
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(g) if g.galley.job.text.contains(needle) => {
+                        Some(clipped.shape.visual_bounding_rect())
+                    }
+                    _ => None,
+                })
+                .collect();
+            let rect = if last { rects.last() } else { rects.first() }
+                .unwrap_or_else(|| panic!("{needle} paints"));
+            let pos = rect.center();
+            let btn = |pressed: bool| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            draw(state, vec![egui::Event::PointerMoved(pos)]);
+            draw(state, vec![btn(true)]);
+            draw(state, vec![btn(false)])
         };
-        draw(state, vec![egui::Event::PointerMoved(pos)]);
-        draw(state, vec![btn(true)]);
-        draw(state, vec![btn(false)])
-    };
     let key = |key: egui::Key| egui::Event::Key {
         key,
         physical_key: None,

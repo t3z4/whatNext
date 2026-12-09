@@ -1440,7 +1440,8 @@ fn draw_about_dialog(
                         egui::Pos2::new(row.right() - 52.0, row.top()),
                         Vec2::splat(52.0),
                     );
-                    let resp = ui.interact(rect, egui::Id::unique("about_confirm"), egui::Sense::click());
+                    let resp =
+                        ui.interact(rect, egui::Id::unique("about_confirm"), egui::Sense::click());
                     ui.painter().circle_filled(rect.center(), 26.0, rgb(t.accent));
                     crate::icons::draw(
                         ui.painter(),
