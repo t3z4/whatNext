@@ -63,6 +63,18 @@ where native shows one, plain tile surfaces elsewhere,
 content when ready. The switch is published into the
 egui context once per frame; every helper reads it.
 
+## Pointer contract
+
+Cursor and tooltip behaviour is pinned in one place
+(`theme::apply_visuals`), not left to egui defaults: plain
+labels keep the arrow and do not drag-select, tooltips wait
+for the pointer to rest half a second and then follow across
+neighbouring controls inside a short grace window, rows keep
+the arrow like native, buttons and links wear the pointing
+hand (stock egui buttons included, through the visuals
+interact cursor), and drag surfaces (the poll grip, the map, the photo
+editor stage) wear the grab family for the whole drag.
+
 ## What deliberately does not move
 
 WhatsApp itself cuts instantly in a few places, and so does
@@ -89,7 +101,7 @@ Audited 9 December 2026. "Before" is the mechanism found;
 | Rail selection disc | Instant teleport between icons | Subtle-bounce morph in and out per seat |
 | Bottom-bar selection pill | Instant teleport | Subtle-bounce morph |
 | Toast snackbar | Slide-in tween, instant vanish on dismiss or expiry, width jump between notices | Spring in, morph-out exit, card width morphs between notices |
-| Hover, press and press-scale washes | egui bool tweens, restart on flip | Hover and press springs, velocity-continuous flips; the WDS press dip on the app button, header circles, chips and icon-button washes |
+| Hover, press and press-scale washes | egui bool tweens, restart on flip | Hover and press springs, velocity-continuous flips; the WDS press dip on the app button, header circles, chips and icon-button washes; one chained wash fill for menu, radio, checkbox, list, rail, settings, profile, label and call rows (glass washes take the stronger of their hover and press alphas), so releasing a press or dragging off a held row never snaps, and selected rows, the selected rail disc and the selected bottom-bar pill step on hover and press like every other control, and the bottom tabs and floating action buttons wear the shared focus ring; text fields and the search pill wear a quiet hover ring under the pointer (the accent ring still owns focus), the password reveal eye and search clear disc wash, step and dip like the other icon controls, the video transport buttons wear the viewer stage button treatment with the seek knob holding its size through a scrub, and drag surfaces wear their drag cursors for the whole drag (poll grip, map pan and pin, photo editor crop, pen and element tools) |
 | Switch thumb, composer mic/send swap | egui bool tweens | Snappy spring |
 | Composer stack height, recording bar, scroll-to-bottom reveal | egui value tweens | Spring scalar |
 | Skeleton glimmer | WA 1 s ease-in-out, repainted at 20 fps | Same WA glimmer, vsync repaint; static mid tone when animations are off |

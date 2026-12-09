@@ -256,7 +256,9 @@ impl MyProfileState {
 /// original would upload megabytes the server discards.
 pub fn prepare_profile_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let err = || crate::i18n::t("profile.my_photo_error");
-    let img = image::load_from_memory(bytes).map_err(|_| err())?;
+    // Limited decode: a picked file is still untrusted bytes,
+    // and the crop below only needs a bounded bitmap.
+    let img = crate::extras::decode_image_limited(bytes).ok_or_else(err)?;
     let (w, h) = (img.width(), img.height());
     let side = w.min(h);
     let cropped = img.crop_imm((w - side) / 2, (h - side) / 2, side, side);
@@ -339,11 +341,14 @@ pub fn my_profile_sync_photo(ctx: &egui::Context, state: &mut MyProfileState, mo
         return;
     };
     let decoded = match &data {
-        PhotoData::Path(path) => image::open(path),
-        PhotoData::Bytes(bytes) => image::load_from_memory(bytes),
+        PhotoData::Path(path) => image::open(path).ok(),
+        // Account picture bytes arrive from the server, so
+        // they decode under the same limits as other remote
+        // media instead of the unbounded loader.
+        PhotoData::Bytes(bytes) => crate::extras::decode_image_limited(bytes),
     };
     match decoded {
-        Ok(img) => {
+        Some(img) => {
             let rgba = img.to_rgba8();
             let (w, h) = rgba.dimensions();
             let color =
@@ -351,7 +356,7 @@ pub fn my_profile_sync_photo(ctx: &egui::Context, state: &mut MyProfileState, mo
             state.photo_texture =
                 Some(ctx.load_texture("my-profile-photo", color, egui::TextureOptions::LINEAR));
         }
-        Err(_) => {
+        None => {
             state.photo_error = true;
         }
     }
