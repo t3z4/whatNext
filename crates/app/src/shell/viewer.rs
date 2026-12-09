@@ -149,7 +149,12 @@ impl App {
         // data, like the viewer's other cross-frame state.
         let overflow_id = egui::Id::unique("viewer_overflow_open");
         let mut overflow_open: bool = root.ctx().data(|d| d.get_temp(overflow_id)).unwrap_or(false);
-        if open_now {
+        // A focused seek bar owns the arrows (five-second
+        // steps); stepping media then would fight the seek.
+        let seek_focused = root
+            .ctx()
+            .memory(|m| m.focused() == Some(egui::Id::unique("video_seek")));
+        if open_now && !seek_focused {
             if root.ctx().input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
                 nav_to = prev_id.or(nav_to);
             }
@@ -328,10 +333,17 @@ impl App {
                     if let Some(size) = &size_label {
                         meta_parts.push(size.clone());
                     }
+                    let sender_budget = (bar.width() - 260.0).max(60.0);
+                    let sender_shown = crate::widgets::ellipsize(
+                        ui,
+                        &sender_name,
+                        egui::FontId::proportional(tokens::viewer::CAPTION_SIZE),
+                        sender_budget,
+                    );
                     ui.painter().text(
                         egui::Pos2::new(bar.left() + 20.0, bar.top() + 12.0),
                         egui::Align2::LEFT_TOP,
-                        sender_name.clone(),
+                        sender_shown,
                         egui::FontId::proportional(tokens::viewer::CAPTION_SIZE),
                         VIEWER_TEXT,
                     );
@@ -687,7 +699,7 @@ impl App {
         let painter = ui.painter().clone();
         painter.rect_filled(
             frame_rect,
-            egui::CornerRadius::same(t.radius.micro),
+            egui::CornerRadius::same(t.radius.panel),
             rgb(t.bg_panel_alt),
         );
         let mut content_a = 0.0;
@@ -801,6 +813,7 @@ impl App {
             let action = video_transport(
                 ui,
                 control,
+                t.radius.panel,
                 rgb(t.accent),
                 playing,
                 position,
