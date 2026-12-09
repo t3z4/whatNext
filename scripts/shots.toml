@@ -1669,3 +1669,133 @@ group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--tab", "shortcuts", "--theme", "light"]
 notes = "The keyboard shortcuts dialog in the light scheme."
+
+[[scenario]]
+name = "conversation-narrow-light"
+group = "conversation"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "chats", "--select-chat", "1", "--theme", "light"]
+notes = "The open conversation at phone width in the light scheme: header, bubbles, composer and notice cards inside 400 points."
+
+[[scenario]]
+name = "gallery-media-light"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--gallery", "media", "--theme", "light"]
+notes = "The profile dock gallery on the media section in the light scheme: grid cells, video marker and duration over thumbnails."
+
+[[scenario]]
+name = "gallery-media-narrow"
+group = "profile"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "chats", "--select-chat", "1", "--gallery", "media"]
+notes = "The profile dock gallery at phone width: the dock takes the frame and the media grid keeps its cells inside it."
+
+[[scenario]]
+name = "calls-narrow"
+group = "calls"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "calls"]
+notes = "The Calls panel at phone width: header actions, search pill and call rows inside 400 points."
+
+[[scenario]]
+name = "calls-narrow-light"
+group = "calls"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "calls", "--theme", "light"]
+notes = "The Calls panel at phone width in the light scheme."
+
+[[scenario]]
+name = "calls-picker-light"
+group = "calls"
+mode = "demo"
+args = ["--screen", "calls", "--calls-picker", "--theme", "light"]
+notes = "The Calls panel new-call contact picker in the light scheme."
+
+[[scenario]]
+name = "channels-light"
+group = "channels"
+mode = "demo"
+args = ["--screen", "channels", "--theme", "light"]
+notes = "The Channels panel in the light scheme: followed rows and their action discs on the light ground."
+
+[[scenario]]
+name = "channels-narrow"
+group = "channels"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "channels"]
+notes = "The Channels panel at phone width: rows, follower counts and actions inside 400 points."
+
+[[scenario]]
+name = "dock-channel-info-light"
+group = "channels"
+mode = "demo"
+args = ["--screen", "channels", "--channel-info", "--theme", "light"]
+notes = "The channel info surface in the right dock in the light scheme."
+
+[[scenario]]
+name = "communities-light"
+group = "panels"
+mode = "demo"
+args = ["--screen", "communities", "--theme", "light"]
+notes = "The Communities home in the light scheme: community rows and their discs on the light ground."
+
+[[scenario]]
+name = "communities-narrow"
+group = "panels"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "communities"]
+notes = "The Communities home at phone width: rows and actions inside 400 points."
+
+[[scenario]]
+name = "community-home-light"
+group = "panels"
+mode = "demo"
+args = ["--screen", "communities", "--community", "1", "--theme", "light"]
+notes = "One community home in the light scheme: header, announcement row and group rows."
+
+[[scenario]]
+name = "profile-dock-light"
+group = "profile"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--profile", "--theme", "light"]
+notes = "The profile dock in the light scheme: identity block, action discs and section rows on the light panel."
+
+[[scenario]]
+name = "profile-dock-narrow"
+group = "profile"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "chats", "--select-chat", "1", "--profile"]
+notes = "The profile dock at phone width: the dock takes the frame, action discs and rows stay inside it."
+
+[[scenario]]
+name = "viewer-photo-narrow"
+group = "conversation"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "chats", "--select-chat", "7", "--viewer-photo"]
+notes = "The media viewer at phone width: top bar actions and the photo stage inside 400 points."
+
+[[scenario]]
+name = "stage-photo-narrow"
+group = "conversation"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}"]
+notes = "The photo stage at phone width: photo, strip, caption pill and send disc inside 400 points."
