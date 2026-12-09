@@ -313,6 +313,22 @@ fn acquire_instance_lock_in(dir: &std::path::Path) -> LockOutcome {
     }
 }
 
+/// The Advanced launch choices from settings.json: the
+/// rendering backend and debug logging. Anything
+/// unreadable or unrecognized falls back to the defaults
+/// (OpenGL, debug off), never to a failed launch.
+fn advanced_launch_choices() -> (eframe::Renderer, bool) {
+    let text =
+        std::fs::read_to_string(backend::data_dir().join("settings.json")).unwrap_or_default();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let renderer = if v["advanced_renderer"].as_str() == Some("wgpu") {
+        eframe::Renderer::Wgpu
+    } else {
+        eframe::Renderer::Glow
+    };
+    (renderer, v["advanced_debug"].as_bool().unwrap_or(false))
+}
+
 fn main() -> eframe::Result {
     profiling::mark("main_entry");
     profiling::start_puffin_server();
@@ -376,7 +392,12 @@ fn main() -> eframe::Result {
     // orphans by construction (the stage is in-memory only);
     // clear them before anything can stage a new paste.
     crate::attach::sweep_stale_pasted_images();
-    if std::env::args().any(|a| a == "--debug") {
+    // The Advanced renderer and debug choices apply at
+    // launch, so they are read from the settings document
+    // before the window exists (the settings load inside
+    // the app reads the same keys for the page itself).
+    let (advanced_renderer, advanced_debug) = advanced_launch_choices();
+    if std::env::args().any(|a| a == "--debug") || advanced_debug {
         init_debug_tracing();
     }
     let mut viewport = eframe::egui::ViewportBuilder::default()
@@ -405,7 +426,8 @@ fn main() -> eframe::Result {
     if let Some(icon) = window_icon() {
         viewport = viewport.with_icon(icon);
     }
-    let options = eframe::NativeOptions { viewport, ..Default::default() };
+    let options =
+        eframe::NativeOptions { viewport, renderer: advanced_renderer, ..Default::default() };
     eframe::run_native(
         "whatNext",
         options,

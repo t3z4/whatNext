@@ -178,6 +178,15 @@ pub(crate) struct Notice {
     /// The notice's one action, when the operation behind it
     /// supports one (see [`NoticeAction`]).
     pub action: Option<NoticeAction>,
+    /// Exact failure origin when the raising site knows it
+    /// (subsystem, operation, kind, cause chain). The bug
+    /// log and the auditable report carry it verbatim; a
+    /// bare notice leaves it None and the log derives a
+    /// coarse area from the text instead.
+    pub origin: Option<core::error_report::ErrorOrigin>,
+    /// Underlying source detail for the report, never shown
+    /// in the banner itself.
+    pub detail: Option<String>,
 }
 
 impl Notice {
@@ -187,6 +196,8 @@ impl Notice {
             kind: NoticeKind::Info,
             created_at: std::time::Instant::now(),
             action: None,
+            origin: None,
+            detail: None,
         }
     }
 
@@ -196,6 +207,8 @@ impl Notice {
             kind: NoticeKind::Busy,
             created_at: std::time::Instant::now(),
             action: None,
+            origin: None,
+            detail: None,
         }
     }
 
@@ -205,12 +218,29 @@ impl Notice {
             kind: NoticeKind::Error,
             created_at: std::time::Instant::now(),
             action: None,
+            origin: None,
+            detail: None,
         }
     }
 
     /// This notice with its one action attached (see
     /// [`NoticeAction`]): the builder the few call sites whose
     /// operation supports an action use.
+    /// An Error notice with its exact origin and source
+    /// detail attached: the constructor sites that know
+    /// precisely what failed use, so the bug log entry and
+    /// its report name the operation, not a guessed area.
+    pub(crate) fn error_detailed(
+        text: impl Into<String>,
+        origin: core::error_report::ErrorOrigin,
+        detail: impl Into<String>,
+    ) -> Self {
+        let mut notice = Self::error(text);
+        notice.origin = Some(origin);
+        notice.detail = Some(detail.into());
+        notice
+    }
+
     pub(crate) fn with_action(mut self, action: NoticeAction) -> Self {
         self.action = Some(action);
         self
@@ -289,6 +319,32 @@ impl App {
             message,
             source,
             context,
+            env!("CARGO_PKG_VERSION"),
+            self.error_session_summary(),
+        )
+    }
+
+    /// The auditable report for a bug log entry: exact
+    /// origin, source detail and dedupe bookkeeping included.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn error_report_detailed(
+        &self,
+        message: &str,
+        source: Option<&str>,
+        context: &str,
+        origin: Option<core::error_report::ErrorOrigin>,
+        occurrences: u32,
+        first_seen_unix: Option<i64>,
+        last_seen_unix: Option<i64>,
+    ) -> core::error_report::ErrorReport {
+        core::error_report::ErrorReport::capture_detailed(
+            message,
+            source,
+            context,
+            origin,
+            occurrences,
+            first_seen_unix,
+            last_seen_unix,
             env!("CARGO_PKG_VERSION"),
             self.error_session_summary(),
         )

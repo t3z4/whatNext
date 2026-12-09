@@ -400,11 +400,15 @@ impl App {
         if intents.save || intents.remove_photo {
             self.save_my_profile_in_place();
         }
-        if intents.own_business_edit.is_some() {
-            self.begin_own_business_field();
-        }
+        // Commit before edit: a box losing focus to the
+        // next field's tap saves in place first, and only
+        // then does the tapped field seed its draft, so
+        // the save never reads a freshly reseeded draft.
         if let Some(field) = intents.own_business_commit {
             self.commit_own_business_field(field);
+        }
+        if intents.own_business_edit.is_some() {
+            self.begin_own_business_field();
         }
         if intents.own_business_cancel {
             self.cancel_own_business_field();
@@ -684,6 +688,7 @@ impl App {
                             "Privacy & Security" => self.page_privacy(ui, t),
                             "Help" => self.page_help(ui, t),
                             "About" => self.page_about(ui, t),
+                            "Advanced" => self.page_advanced(ui, t),
                             // Any other tab value is stale
                             // (the removed Appearance page is
                             // the one a stored or launched

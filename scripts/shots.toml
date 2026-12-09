@@ -375,7 +375,7 @@ name = "error-notice"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--error-notice"]
-notes = "A standing Error notice banner spanning the full window width, its own message shown in the banner."
+notes = "A standing Error notice as the compact bottom-centered snackbar, its own message shown in the card with no headline above it."
 
 [[scenario]]
 name = "frame-fallback"
@@ -389,14 +389,14 @@ name = "bug-center"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "bug-center", "--error-notice"]
-notes = "The bug center panel: the seeded Error notice logged with its time, area and likely cause, plus Copy and Report actions. A seeded crash file adds the crash entry."
+notes = "The bug center popup over the chat list: the seeded Error notice logged with its origin, count and first/last seen, plus Copy and Report actions. A seeded crash file adds the crash entry."
 
 [[scenario]]
 name = "bug-center-empty"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "bug-center"]
-notes = "The bug center with no entries: the composed empty state (glyph disc, title, caption, centered Report a bug action)."
+notes = "The bug center popup with no entries: the composed empty state (glyph disc, title, caption, centered Report a bug action)."
 
 [[scenario]]
 name = "info-notice"
@@ -404,7 +404,7 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--info-notice"]
 settle_seconds = 2.5
-notes = "A fresh Info toast in the same banner column as the error banner (the one toast host). Settles fast on purpose: the toast expires after six seconds."
+notes = "A fresh Info toast in the same bottom-centered snackbar as the error notice (the one toast host). Settles fast on purpose: the toast expires after five seconds."
 
 [[scenario]]
 name = "channels"
@@ -1099,6 +1099,46 @@ args = ["--screen", "settings", "--own-business-editor", "--theme", "light"]
 settle_seconds = 8.0
 dismiss_call = true
 notes = "The own-business-editor capture in the light theme, so the business information slicing is verified in both themes."
+
+[[scenario]]
+name = "own-business-categories"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor", "categories"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The Edit profile panel scrolled to the business categories editor: chosen categories as filled selectable chips and the fetched directory as outlined selectable chips, three at most."
+
+[[scenario]]
+name = "own-business-categories-light"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor", "categories", "--theme", "light"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The own-business-categories capture in the light theme."
+
+[[scenario]]
+name = "own-business-below-fold"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor", "below-fold"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The Edit profile panel scrolled to the foot of the business information section: the opening-hours week list, category chips, the Links website box with its add-another line, and Contact information with the email box and phone readout."
+
+[[scenario]]
+name = "own-business-below-fold-light"
+group = "settings"
+mode = "fake"
+env = { WHATNEXT_FAKE_BUSINESS = "1" }
+args = ["--screen", "settings", "--own-business-editor", "below-fold", "--theme", "light"]
+settle_seconds = 8.0
+dismiss_call = true
+notes = "The own-business-below-fold capture in the light theme."
 
 [[scenario]]
 name = "channels-panel-fake"

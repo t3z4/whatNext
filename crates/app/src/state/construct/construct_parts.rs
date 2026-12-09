@@ -42,6 +42,14 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
     SettingsState {
         settings_search: args.settings_search.clone().unwrap_or_default(),
         zoom_percent: 100,
+        advanced_renderer: "glow".to_owned(),
+        advanced_render_scale: 100,
+        advanced_frame_cap: 0,
+        advanced_animations: true,
+        advanced_media_cap: 1024,
+        advanced_cache_scale: 100,
+        advanced_debug: false,
+        advanced_last_frame: None,
         enter_sends: true,
         spell_check: true,
         spell_personal: Vec::new(),
@@ -56,6 +64,7 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
             Some("privacy") => "Privacy & Security",
             Some("help") => "Help",
             Some("about") => "About",
+            Some("advanced") => "Advanced",
             // The Appearance page is gone; its tab
             // name (and the no-flag default, which
             // used to land there) now lands on the
@@ -80,7 +89,11 @@ pub(crate) fn initial_settings(args: &Args, tab_arg: &Option<String>) -> Setting
 
 pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellState {
     ShellState {
-        screen: args.screen,
+        screen: if args.screen == crate::state::Screen::BugCenter {
+            crate::state::Screen::Chats
+        } else {
+            args.screen
+        },
         theme_choice: args.theme,
         tokens: resolve_tokens(
             args.theme.resolve(true) == ThemeId::Dark,
@@ -107,7 +120,7 @@ pub(crate) fn initial_shell(args: &Args, tab_opens_shortcuts: bool) -> ShellStat
             args.info_notice.then(|| Notice::info("Saved to /tmp/whatnext-export.pdf".to_owned()))
         },
         ui_panic_count: if args.frame_fallback { 3 } else { 0 },
-        bug_log: crate::bug_center::BugLog::default(),
+        bug_log: crate::bug_center::BugLog::new(args.screen == crate::state::Screen::BugCenter),
         error_copied_at: None,
         ui_confirm: None,
         clear_keep_starred: false,
@@ -437,7 +450,7 @@ pub(crate) fn initial_panels(args: &Args) -> PanelState {
         profile_notifications: args.notifications,
         profile_chat_lock: args.chat_lock,
         my_profile: crate::profile::MyProfileState::default(),
-        my_profile_open: args.own_business_editor,
+        my_profile_open: args.own_business_editor.is_some(),
         joined_community_groups: std::collections::HashSet::new(),
         community_desc_expanded: None,
         open_community: None,

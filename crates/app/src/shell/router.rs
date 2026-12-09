@@ -26,9 +26,6 @@ impl App {
                 crate::state::Screen::Calls => self.draw_calls_panel(root),
                 crate::state::Screen::Channels => self.draw_channels_panel(root),
                 crate::state::Screen::Communities => self.draw_communities_panel(root),
-                crate::state::Screen::BugCenter => {
-                    crate::bug_center::draw_bug_center_panel(self, root)
-                }
                 _ if self.panels.new_chat.open => self.draw_new_chat_panel(root),
                 _ => self.draw_chat_list(root),
             }

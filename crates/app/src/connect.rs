@@ -16,26 +16,6 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Stroke, Vec2,
 };
 
-/// The connect screen's content column in the WA Web shell
-/// is the card itself (see `connect_shell`), and the banner
-/// column (`crash_ui`) tracks that column, so both widths
-/// below name the card's capped width: the wide value is
-/// the cap, and the narrow value is the same cap, which the
-/// caller window-caps. Kept under their existing names so
-/// the banner code's one geometry source stays this file.
-pub(crate) const COL_W: f32 = crate::connect_shell::CARD_MAX_W;
-/// See `COL_W`.
-pub(crate) const WIDE_W: f32 = crate::connect_shell::CARD_MAX_W;
-/// The margin the banner column's wide test leaves around
-/// the card; the card itself is window-capped by
-/// `connect_shell::card_width`.
-const PAGE_MARGIN: f32 = 16.0;
-
-/// Whether the window is wide enough for the card to sit
-/// at its full capped width.
-pub(crate) fn connect_wide(width: f32) -> bool {
-    width >= WIDE_W + 2.0 * PAGE_MARGIN
-}
 /// The QR slot's edge: a square that holds the plate, its 10pt
 /// margin, the quiet zone, and the code (see `qr_layout`).
 pub(crate) const QR_SLOT: f32 = 264.0;

@@ -20,13 +20,22 @@
 //! section have no backend support and are not faked.
 //!
 //! Rhythm: tapping an input box or an Edit pill opens
-//! that field's editor in place; committing sends only
-//! that field's delta. There is no global Save/Cancel.
+//! that field's editor in place and the field saves in
+//! place, the native way: a text box commits when it
+//! loses focus, a category chip commits when it is
+//! tapped, an hours row commits when its mode or times
+//! settle. Each commit sends only that field's delta.
+//! There is no commit/cancel row and no global
+//! Save/Cancel. The timezone the profile carries rides
+//! the hours delta silently; WA shows no timezone or
+//! hours-note control here, so neither is painted.
 
 use crate::icons::Icon;
-use crate::state::{BusinessState, OwnBusinessCategoryForm, OwnBusinessField, OwnBusinessForm};
+use crate::state::{
+    BusinessState, OwnBusinessCategoryForm, OwnBusinessField, OwnBusinessForm, OwnBusinessQa,
+};
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_4};
-use crate::widgets::{button, icon_button, loading_row, Btn};
+use crate::widgets::loading_row;
 use core::theme::Tokens;
 use eframe::egui::{self, RichText};
 
@@ -134,15 +143,17 @@ fn take_focus_request(ui: &mut egui::Ui, field: OwnBusinessField) -> bool {
     }
 }
 
-/// Whether the category picker inside the categories
-/// editor is open.
-fn category_picker_open(ui: &egui::Ui) -> bool {
-    ui.data_mut(|d| d.get_persisted::<bool>(egui::Id::unique("own_business_category_picker")))
+/// Whether the add-another line was tapped while the
+/// Links block was closed: the draft seeds after the
+/// draw, so the extra empty box is pushed on the next
+/// frame, once the editor exists.
+fn pending_website_box(ui: &egui::Ui) -> bool {
+    ui.data_mut(|d| d.get_persisted::<bool>(egui::Id::unique("own_business_add_website")))
         .unwrap_or(false)
 }
 
-fn set_category_picker_open(ui: &mut egui::Ui, open: bool) {
-    ui.data_mut(|d| d.insert_persisted(egui::Id::unique("own_business_category_picker"), open));
+fn set_pending_website_box(ui: &mut egui::Ui, pending: bool) {
+    ui.data_mut(|d| d.insert_persisted(egui::Id::unique("own_business_add_website"), pending));
 }
 
 /// A field's small label, the native panel's label voice.
@@ -177,14 +188,10 @@ fn edit_pill(ui: &mut egui::Ui, t: Tokens) -> bool {
     let label = crate::i18n::t("common.edit");
     let width = 64.0;
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 32.0), egui::Sense::click());
-    let fill = if resp.hovered() { t.bg_panel_alt } else { t.bg_panel };
+    // Filled and borderless, the native pill: a tile
+    // surface one rung over the panel, no outline.
+    let fill = if resp.hovered() { t.bg_tile_alt } else { t.bg_tile };
     ui.painter().rect_filled(rect, egui::CornerRadius::same(16), rgb(fill));
-    ui.painter().rect_stroke(
-        rect,
-        egui::CornerRadius::same(16),
-        egui::Stroke::new(1.0_f32, rgb(t.border)),
-        egui::StrokeKind::Inside,
-    );
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
@@ -292,12 +299,23 @@ pub fn draw_own_business_section(
     phone: Option<&str>,
 ) -> OwnBusinessIntents {
     let mut intents = OwnBusinessIntents::default();
-    // QA hook: stage the opening-hours editor open once
-    // the profile has landed (screenshots only).
-    if business.own_editor_qa_open && business.own_editor.is_none() {
-        if let Some(Some(profile)) = &business.own_profile {
-            business.own_editor = Some(OwnBusinessForm::seed(profile, account_name));
-            set_editing_field(ui, Some(OwnBusinessField::Hours));
+    // QA hook: stage the named business surface once the
+    // profile has landed (screenshots only).
+    if let Some(qa) = business.own_editor_qa_open {
+        if qa == OwnBusinessQa::Categories && business.business_categories.is_none() {
+            intents.fetch_categories = true;
+        }
+        if qa != OwnBusinessQa::BelowFold && business.own_editor.is_none() {
+            if let Some(Some(profile)) = &business.own_profile {
+                business.own_editor = Some(OwnBusinessForm::seed(profile, account_name));
+                set_editing_field(
+                    ui,
+                    Some(match qa {
+                        OwnBusinessQa::Categories => OwnBusinessField::Categories,
+                        _ => OwnBusinessField::Hours,
+                    }),
+                );
+            }
         }
     }
     ui.label(
@@ -347,7 +365,7 @@ pub fn draw_own_business_section(
             Icon::ListBulleted,
             &profile.description,
             &crate::i18n::t("business.description"),
-            3,
+            1,
             &mut intents,
         );
         ui.add_space(SP_2_5);
@@ -363,8 +381,10 @@ pub fn draw_own_business_section(
             &mut intents,
         );
         ui.add_space(SP_4);
+        let hours_top = ui.cursor().top();
         hours_block(ui, t, business, &profile, &mut intents);
         ui.add_space(SP_4);
+        let categories_top = ui.cursor().top();
         categories_block(ui, t, business, &profile, &mut intents);
         section_header(ui, t, &crate::i18n::t("business.links_title"));
         websites_block(ui, t, business, &profile, &mut intents);
@@ -387,6 +407,32 @@ pub fn draw_own_business_section(
                 ui.label(RichText::new(phone).size(15.0).color(rgb(t.text_primary)));
             });
         }
+        // QA hook: hold the staged surface in view inside
+        // the panel scroll area (screenshots only).
+        match business.own_editor_qa_open {
+            Some(OwnBusinessQa::Hours) => {
+                let rect = egui::Rect::from_min_size(
+                    egui::pos2(ui.cursor().left(), hours_top),
+                    egui::vec2(ui.available_width(), 1.0),
+                );
+                ui.scroll_to_rect(rect, Some(egui::Align::TOP));
+            }
+            Some(OwnBusinessQa::Categories) => {
+                let rect = egui::Rect::from_min_size(
+                    egui::pos2(ui.cursor().left(), categories_top),
+                    egui::vec2(ui.available_width(), 1.0),
+                );
+                ui.scroll_to_rect(rect, Some(egui::Align::TOP));
+            }
+            Some(OwnBusinessQa::BelowFold) => {
+                let rect = egui::Rect::from_min_size(
+                    ui.cursor().min,
+                    egui::vec2(ui.available_width(), 1.0),
+                );
+                ui.scroll_to_rect(rect, Some(egui::Align::BOTTOM));
+            }
+            _ => {}
+        }
     });
     if saving {
         ui.add_space(SP_2_5);
@@ -398,7 +444,7 @@ pub fn draw_own_business_section(
     }
     if ui.input(|i| i.key_pressed(egui::Key::Escape)) && editing_field(ui).is_some() {
         set_editing_field(ui, None);
-        set_category_picker_open(ui, false);
+        set_pending_website_box(ui, false);
         intents.cancel_field = true;
     }
     intents
@@ -406,7 +452,8 @@ pub fn draw_own_business_section(
 
 /// One outlined-box text field (description, address,
 /// email): closed it paints the value in the box, open
-/// the box edits the draft with the commit pair under it.
+/// the box edits the draft and saves in place when it
+/// loses focus (Enter included), the native rhythm.
 #[allow(clippy::too_many_arguments)]
 fn text_field_block(
     ui: &mut egui::Ui,
@@ -430,12 +477,10 @@ fn text_field_block(
                 let resp = open_input(ui, t, buffer, placeholder, rows);
                 if take_focus_request(ui, field) {
                     resp.request_focus();
-                }
-                if rows == 1 && resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                } else if resp.lost_focus() {
                     intents.commit_field = Some(field);
                 }
             }
-            commit_cancel_row(ui, t, field, intents);
         } else if closed_input(ui, t, value, placeholder) {
             open_field(ui, field, intents);
         }
@@ -474,9 +519,10 @@ fn hours_block(
         ui.add_space(SP_1_5);
         if editing_field(ui) == Some(OwnBusinessField::Hours) {
             if let Some(form) = business.own_editor.as_mut() {
-                hours_editor(ui, t, form);
+                if hours_editor(ui, t, form) {
+                    intents.commit_field = Some(OwnBusinessField::Hours);
+                }
             }
-            commit_cancel_row(ui, t, OwnBusinessField::Hours, intents);
         } else {
             for day_name in ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] {
                 if let Some(day) = profile.hours.iter().find(|d| d.day == day_name) {
@@ -498,14 +544,6 @@ fn hours_block(
                     });
                 }
             }
-            if let Some(timezone) = &profile.hours_timezone {
-                if !timezone.trim().is_empty() {
-                    ui.add_space(SP_1);
-                    ui.label(
-                        RichText::new(timezone.clone()).size(12.0).color(rgb(t.text_secondary)),
-                    );
-                }
-            }
         }
     });
 }
@@ -516,7 +554,9 @@ fn hours_template(profile: &backend::LiveBusinessProfile) -> String {
     if profile.hours.is_empty() {
         return crate::i18n::t("business.add_hours");
     }
-    if profile.hours.iter().all(|d| d.mode == "open_24h") {
+    if profile.hours.iter().all(|d| d.mode == "closed") {
+        crate::i18n::t("business.closed")
+    } else if profile.hours.iter().all(|d| d.mode == "open_24h") {
         crate::i18n::t("business.always_open")
     } else if profile.hours.iter().all(|d| d.mode == "appointment_only") {
         crate::i18n::t("business.appointments_only")
@@ -539,8 +579,9 @@ fn day_hours_text(day: &backend::LiveBusinessDayHours) -> String {
 
 /// The categories block: small label, category chips and
 /// the Edit pill. The editor swaps the chips for the
-/// keep/remove rows and the directory picker (WA caps
-/// the profile at three categories).
+/// selectable chip rows (the native category surface:
+/// chosen categories as filled chips, the directory as
+/// outlined chips, three at most).
 fn categories_block(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -554,8 +595,13 @@ fn categories_block(
                 small_label(ui, t, &crate::i18n::t("business.categories"));
                 if editing_field(ui) != Some(OwnBusinessField::Categories) {
                     ui.horizontal_wrapped(|ui| {
-                        for category in &profile.categories {
-                            chip(ui, t, &category.name);
+                        // The native cap on display: three
+                        // chips, even when the profile
+                        // carries more (the extras stay
+                        // server-side; committing preserves
+                        // them, see the form).
+                        for category in profile.categories.iter().take(3) {
+                            chip(ui, t, &category.name, false, false);
                         }
                     });
                 }
@@ -563,30 +609,39 @@ fn categories_block(
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                 if editing_field(ui) != Some(OwnBusinessField::Categories) && edit_pill(ui, t) {
                     open_field(ui, OwnBusinessField::Categories, intents);
+                    if business.business_categories.is_none() {
+                        intents.fetch_categories = true;
+                    }
                 }
             });
         });
         if editing_field(ui) == Some(OwnBusinessField::Categories) {
             categories_editor(ui, t, business, intents);
-            commit_cancel_row(ui, t, OwnBusinessField::Categories, intents);
         }
     });
 }
 
-/// One outlined category chip.
-fn chip(ui: &mut egui::Ui, t: Tokens, label: &str) {
+/// One category chip: outlined at rest, filled with the
+/// active-chip surface when chosen in the editor. A
+/// selectable chip answers its tap.
+fn chip(ui: &mut egui::Ui, t: Tokens, label: &str, chosen: bool, selectable: bool) -> bool {
     let text_w = ui.ctx().fonts_mut(|f| {
         f.layout_no_wrap(label.to_owned(), egui::FontId::proportional(14.0), egui::Color32::WHITE)
             .size()
             .x
     });
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(text_w + 24.0, 32.0), egui::Sense::hover());
-    ui.painter().rect_stroke(
-        rect,
-        egui::CornerRadius::same(16),
-        egui::Stroke::new(1.0_f32, rgb(t.border)),
-        egui::StrokeKind::Inside,
-    );
+    let sense = if selectable { egui::Sense::click() } else { egui::Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(text_w + 24.0, 32.0), sense);
+    if chosen {
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(16), rgb(t.chip_active));
+    } else {
+        ui.painter().rect_stroke(
+            rect,
+            egui::CornerRadius::same(16),
+            egui::Stroke::new(1.0_f32, rgb(t.border)),
+            egui::StrokeKind::Inside,
+        );
+    }
     ui.painter().text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
@@ -594,94 +649,14 @@ fn chip(ui: &mut egui::Ui, t: Tokens, label: &str) {
         egui::FontId::proportional(14.0),
         rgb(t.text_primary),
     );
+    selectable && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
-/// The Links block: one outlined website box per site
-/// and the green add-another line (two sites at most).
-/// The editor binds one box per draft line.
-fn websites_block(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    business: &mut BusinessState,
-    profile: &backend::LiveBusinessProfile,
-    intents: &mut OwnBusinessIntents,
-) {
-    field_block(ui, t, Icon::Link, |ui| {
-        let placeholder = crate::i18n::t("business.websites");
-        if editing_field(ui) == Some(OwnBusinessField::Websites) {
-            if let Some(form) = business.own_editor.as_mut() {
-                let mut lines: Vec<String> = form.websites.lines().map(str::to_owned).collect();
-                if lines.is_empty() {
-                    lines.push(String::new());
-                }
-                for line in &mut lines {
-                    open_input(ui, t, line, &placeholder, 1);
-                    ui.add_space(SP_2);
-                }
-                if lines.len() < 2 && add_another_line(ui, t) {
-                    lines.push(String::new());
-                }
-                form.websites = lines.join("\n");
-            }
-            commit_cancel_row(ui, t, OwnBusinessField::Websites, intents);
-        } else {
-            if profile.websites.is_empty() {
-                if closed_input(ui, t, "", &placeholder) {
-                    open_field(ui, OwnBusinessField::Websites, intents);
-                }
-            } else {
-                for site in &profile.websites {
-                    if closed_input(ui, t, site, &placeholder) {
-                        open_field(ui, OwnBusinessField::Websites, intents);
-                    }
-                    ui.add_space(SP_2);
-                }
-            }
-            if profile.websites.len() < 2 {
-                ui.add_space(SP_1);
-                if add_another_line(ui, t) {
-                    open_field(ui, OwnBusinessField::Websites, intents);
-                }
-            }
-        }
-    });
-}
-
-/// The green add-another-website line.
-fn add_another_line(ui: &mut egui::Ui, t: Tokens) -> bool {
-    let label = format!("+ {}", crate::i18n::t("business.add_website"));
-    let resp = ui.add(
-        egui::Label::new(RichText::new(label).size(14.0).color(rgb(t.accent)))
-            .sense(egui::Sense::click()),
-    );
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-}
-
-/// The commit / cancel pair under an open field editor.
-fn commit_cancel_row(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    field: OwnBusinessField,
-    intents: &mut OwnBusinessIntents,
-) {
-    ui.add_space(SP_1);
-    ui.horizontal(|ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if icon_button(ui, t, Icon::Check, 28.0, &crate::i18n::t("common.save"), None).clicked()
-            {
-                intents.commit_field = Some(field);
-            }
-            if icon_button(ui, t, Icon::X, 28.0, &crate::i18n::t("common.cancel"), None).clicked() {
-                set_editing_field(ui, None);
-                set_category_picker_open(ui, false);
-                intents.cancel_field = true;
-            }
-        });
-    });
-}
-
-/// The categories editor: keep/remove rows, then the
-/// add row that opens the directory picker.
+/// The categories editor: the chosen categories as
+/// filled selectable chips (tap to remove), then the
+/// directory's remaining categories as outlined
+/// selectable chips (tap to add), three chosen at most.
+/// A tap saves in place, the native rhythm.
 fn categories_editor(
     ui: &mut egui::Ui,
     t: Tokens,
@@ -694,81 +669,154 @@ fn categories_editor(
     let Some(form) = business.own_editor.as_mut() else {
         return;
     };
-    for category in &mut form.categories {
-        ui.checkbox(&mut category.keep, category.name.clone());
-    }
+    let mut toggled = false;
+    ui.horizontal_wrapped(|ui| {
+        for category in &mut form.categories {
+            if category.keep && chip(ui, t, &category.name.clone(), true, true) {
+                category.keep = false;
+                toggled = true;
+            }
+        }
+    });
     let kept = form.categories.iter().filter(|c| c.keep).count();
     if kept < 3 {
         ui.add_space(SP_1_5);
-        if button(ui, t, &crate::i18n::t("business.add_category"), Btn::Secondary).clicked() {
-            let open = !category_picker_open(ui);
-            set_category_picker_open(ui, open);
-            if open && directory.is_none() && !fetching {
-                intents.fetch_categories = true;
+        if fetching {
+            crate::widgets::skeleton_rows(ui, t, 3, 48.0, 18.0);
+        } else if let Some(message) = &failed {
+            ui.label(RichText::new(message.clone()).size(12.0).color(rgb(t.danger)));
+        } else if let Some(directory) = &directory {
+            let offered: Vec<backend::LiveBusinessCategory> = directory
+                .iter()
+                .filter(|c| !form.categories.iter().any(|d| d.id == c.id && d.keep))
+                .cloned()
+                .collect();
+            if offered.is_empty() {
+                crate::widgets::empty_state(ui, t, &crate::i18n::t("business.categories_empty"));
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    for category in offered {
+                        if chip(ui, t, &category.name, false, true)
+                            && form.categories.iter().filter(|c| c.keep).count() < 3
+                        {
+                            match form.categories.iter_mut().find(|d| d.id == category.id) {
+                                Some(existing) => existing.keep = true,
+                                None => form.categories.push(OwnBusinessCategoryForm {
+                                    id: category.id,
+                                    name: category.name,
+                                    keep: true,
+                                }),
+                            }
+                            toggled = true;
+                        }
+                    }
+                });
             }
         }
-        if category_picker_open(ui) {
-            ui.add_space(SP_1_5);
-            category_picker(ui, t, fetching, &failed, &directory, form);
-        }
+    }
+    if toggled {
+        intents.commit_field = Some(OwnBusinessField::Categories);
     }
 }
 
-/// The category directory picker: the fetched directory
-/// minus the categories the draft already carries.
-fn category_picker(
+/// The Links block: one outlined website box per site
+/// and the green add-another line (two sites at most).
+/// The editor binds one box per draft entry; the boxes
+/// are draft state, so an empty second box the
+/// add-another line opened stays open across frames.
+/// A box saves in place when focus leaves the block.
+fn websites_block(
     ui: &mut egui::Ui,
     t: Tokens,
-    fetching: bool,
-    failed: &Option<String>,
-    directory: &Option<Vec<backend::LiveBusinessCategory>>,
-    form: &mut OwnBusinessForm,
+    business: &mut BusinessState,
+    profile: &backend::LiveBusinessProfile,
+    intents: &mut OwnBusinessIntents,
 ) {
-    if fetching {
-        crate::widgets::skeleton_rows(ui, t, 3, 48.0, 18.0);
-        return;
-    }
-    if let Some(message) = failed {
-        ui.label(RichText::new(message.clone()).size(12.0).color(rgb(t.danger)));
-        return;
-    }
-    let Some(directory) = directory else {
-        return;
-    };
-    let offered: Vec<backend::LiveBusinessCategory> = directory
-        .iter()
-        .filter(|c| !form.categories.iter().any(|d| d.id == c.id))
-        .cloned()
-        .collect();
-    if offered.is_empty() {
-        crate::widgets::empty_state(ui, t, &crate::i18n::t("business.categories_empty"));
-        return;
-    }
-    for category in offered {
-        if button(ui, t, &category.name, Btn::Secondary).clicked()
-            && form.categories.iter().filter(|c| c.keep).count() < 3
-        {
-            form.categories.push(OwnBusinessCategoryForm {
-                id: category.id,
-                name: category.name,
-                keep: true,
-            });
+    field_block(ui, t, Icon::Link, |ui| {
+        let placeholder = crate::i18n::t("business.websites");
+        if editing_field(ui) == Some(OwnBusinessField::Websites) {
+            let mut add_clicked = false;
+            let mut focus_left = false;
+            let mut focus_held = false;
+            if let Some(form) = business.own_editor.as_mut() {
+                if pending_website_box(ui) {
+                    form.add_website_box();
+                    set_pending_website_box(ui, false);
+                }
+                if form.websites.is_empty() {
+                    form.websites.push(String::new());
+                }
+                let boxes = form.websites.len();
+                for (index, site) in form.websites.iter_mut().enumerate() {
+                    let resp = open_input(ui, t, site, &placeholder, 1);
+                    if index + 1 == boxes && take_focus_request(ui, OwnBusinessField::Websites) {
+                        resp.request_focus();
+                    }
+                    focus_left |= resp.lost_focus();
+                    focus_held |= resp.has_focus();
+                    ui.add_space(SP_2);
+                }
+                if form.websites.len() < 2 && add_another_line(ui, t) {
+                    add_clicked = form.add_website_box();
+                    if add_clicked {
+                        set_editing_field(ui, Some(OwnBusinessField::Websites));
+                    }
+                }
+            }
+            if focus_left && !focus_held && !add_clicked {
+                intents.commit_field = Some(OwnBusinessField::Websites);
+            }
+        } else {
+            if profile.websites.is_empty() {
+                if closed_input(ui, t, "", &placeholder) {
+                    open_field(ui, OwnBusinessField::Websites, intents);
+                }
+            } else {
+                // The native cap on display: two boxes,
+                // even when the profile carries more (the
+                // extras stay server-side; committing
+                // preserves them, see the form).
+                for site in profile.websites.iter().take(2) {
+                    if closed_input(ui, t, site, &placeholder) {
+                        open_field(ui, OwnBusinessField::Websites, intents);
+                    }
+                    ui.add_space(SP_2);
+                }
+            }
+            if profile.websites.len() < 2 {
+                ui.add_space(SP_1);
+                if add_another_line(ui, t) {
+                    set_pending_website_box(ui, true);
+                    open_field(ui, OwnBusinessField::Websites, intents);
+                }
+            }
         }
-        ui.add_space(SP_1);
-    }
+    });
 }
 
-/// The hours editor: the timezone and note boxes, then
-/// one aligned row per day (Sunday first): the day name
-/// in a fixed column, the mode pill in a fixed column,
-/// and the open/close boxes for specific hours.
-fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) {
-    small_label(ui, t, &crate::i18n::t("business.timezone"));
-    ui.add_space(SP_1);
-    open_input(ui, t, &mut form.timezone, &crate::i18n::t("business.timezone"), 1);
-    ui.add_space(SP_2);
-    open_input(ui, t, &mut form.hours_note, &crate::i18n::t("business.own_hours_note"), 1);
-    ui.add_space(SP_2_5);
+/// The green add-another-website line, worded as WA
+/// words it, with no invented prefix.
+fn add_another_line(ui: &mut egui::Ui, t: Tokens) -> bool {
+    let label = crate::i18n::t("business.add_website");
+    let resp = ui.add(
+        egui::Label::new(RichText::new(label).size(14.0).color(rgb(t.accent)))
+            .sense(egui::Sense::click()),
+    );
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// The hours editor: one row per day (Sunday first),
+/// sized to the panel column it sits in: the day name
+/// and the mode picker share the first line inside the
+/// available width, and a specific-hours day puts its
+/// open and close boxes on the line under it, split
+/// across the same width. Nothing is fixed wider than
+/// the column, so the close box never clips. Returns
+/// whether the field should save in place now: a mode
+/// settled on anything but specific hours, or a time
+/// box losing focus to outside the row.
+fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) -> bool {
+    let mut commit = false;
     let mut order: Vec<usize> = (0..form.days.len()).collect();
     order.sort_by_key(|&i| match form.days[i].day.as_str() {
         "sun" => 0,
@@ -781,8 +829,12 @@ fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) {
     });
     for index in order {
         let day = &mut form.days[index];
+        let avail = ui.available_width();
+        let day_w = (avail * 0.34).clamp(64.0, 92.0);
+        let mode_w = (avail - day_w - SP_2).clamp(96.0, 168.0);
         ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(92.0, INPUT_H), egui::Sense::hover());
+            let (rect, _) =
+                ui.allocate_exact_size(egui::vec2(day_w, INPUT_H), egui::Sense::hover());
             ui.painter().text(
                 egui::pos2(rect.left(), rect.center().y),
                 egui::Align2::LEFT_CENTER,
@@ -790,8 +842,8 @@ fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) {
                 egui::FontId::proportional(14.0),
                 rgb(t.text_primary),
             );
-            egui::ComboBox::from_id_salt(("own_business_day_mode", day.day.clone()))
-                .width(168.0)
+            let picked = egui::ComboBox::from_id_salt(("own_business_day_mode", day.day.clone()))
+                .width(mode_w)
                 .selected_text(mode_label(&day.mode))
                 .show_ui(ui, |ui| {
                     for mode in DAY_MODES {
@@ -802,16 +854,35 @@ fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) {
                         ui.selectable_value(&mut day.mode, current.clone(), current);
                     }
                 });
-            if day.mode == "specific_hours" {
-                ui.add_space(SP_1);
-                let open = &mut day.open;
-                ui.add_sized([64.0, INPUT_H], egui::TextEdit::singleline(open).hint_text("09:00"));
-                let close = &mut day.close;
-                ui.add_sized([64.0, INPUT_H], egui::TextEdit::singleline(close).hint_text("17:00"));
+            if picked.response.changed() && day.mode != "specific_hours" {
+                commit = true;
             }
         });
+        if day.mode == "specific_hours" {
+            ui.add_space(SP_1);
+            let time_w = ((avail - SP_2 - 14.0) / 2.0).clamp(56.0, 120.0);
+            let mut focus_left = false;
+            let mut focus_held = false;
+            ui.horizontal(|ui| {
+                let open = ui.add_sized(
+                    [time_w, INPUT_H],
+                    egui::TextEdit::singleline(&mut day.open).hint_text("09:00"),
+                );
+                ui.label(RichText::new("-").size(14.0).color(rgb(t.text_secondary)));
+                let close = ui.add_sized(
+                    [time_w, INPUT_H],
+                    egui::TextEdit::singleline(&mut day.close).hint_text("17:00"),
+                );
+                focus_left = open.lost_focus() || close.lost_focus();
+                focus_held = open.has_focus() || close.has_focus();
+            });
+            if focus_left && !focus_held {
+                commit = true;
+            }
+        }
         ui.add_space(SP_1);
     }
+    commit
 }
 
 #[cfg(test)]
@@ -847,5 +918,6 @@ mod tests {
             hours_template(&profile(&["specific_hours", "closed"])),
             "Open for selected hours"
         );
+        assert_eq!(hours_template(&profile(&["closed", "closed"])), "Closed");
     }
 }

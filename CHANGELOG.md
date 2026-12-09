@@ -6,6 +6,14 @@ versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Advanced settings for whatNext itself, separate from
+  the WhatsApp settings: renderer choice (OpenGL or
+  Wgpu, applies on restart), render scale, frame rate
+  cap, animations on or off, media quality, cache
+  size, and debug logging
+
 ### Changed
 
 - Loading content now shows a lazy-load skeleton everywhere
@@ -15,9 +23,31 @@ versioning.
   pairing wait) instead of placeholder glyphs, labels or
   spinners; the default avatar and genuine empty states stay
   for content that is really absent
+- The bug center is a popup over the current screen instead
+  of a list panel replacing the chat list, with the complete
+  bug surface inside it
+- Error diagnostics name the exact origin (subsystem,
+  operation, kind, cause chain) in the bug center and in
+  copied or reported error details, and repeated identical
+  errors dedupe into one entry with a count and first/last
+  seen instead of flooding the list
 
 ### Fixed
 
+- Small screens stay usable: the unknown-business safety
+  card stacks its text over the Block and Continue pills
+  instead of wrapping word per line, the conversation
+  header reserves its real action row so long names never
+  paint through the call buttons, settings labels keep the
+  width their control does not use, popups fit narrow
+  windows, and the small layout modes scale type with the
+  UI
+
+- Business information editing now saves in place like
+  WhatsApp: the second website box stays open, the
+  opening-hours editor fits the panel column, categories
+  edit as selectable chips, and no timezone, hours-note,
+  or commit/cancel controls are painted
 - Recommended channels load again: the directory request
   now carries the account country the server requires,
   and a refused refresh no longer banners over a cached

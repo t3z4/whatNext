@@ -157,16 +157,19 @@ impl App {
         let mode = layout_mode_for_content(ctx.content_rect().size(), density_now);
         self.shell.single_pane = mode != LayoutMode::TwoPane;
         self.shell.portrait = mode == LayoutMode::Portrait;
-        // The render scale: the mode's density factor (1.0 in
-        // every mode, so text size never depends on the mode;
-        // see state.rs), applied as egui's zoom factor so it
+        // The render scale: the mode's density factor (the
+        // small modes step down, type included; see
+        // state/layout.rs), applied as egui's zoom factor so it
         // composes OVER the platform's native pixels-per-point
         // instead of replacing it (setting the absolute
         // pixels-per-point discarded the display's own scaling,
         // so a fractionally scaled desktop rendered at 1.0 and
-        // everything read too small). The app has no zoom of
-        // its own; zoom belongs to the OS.
-        ctx.set_zoom_factor(mode.density_factor());
+        // everything read too small). The Advanced render
+        // scale composes over the density factor: 100
+        // percent is exactly the native scale.
+        ctx.set_zoom_factor(
+            mode.density_factor() * self.settings.advanced_render_scale as f32 / 100.0,
+        );
     }
 
     /// Draws the current screen's panes, split from
@@ -218,6 +221,20 @@ impl App {
     }
 
     fn ui_frame(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // The Advanced frame rate cap: hold this frame
+        // until the cap interval since the last frame
+        // start has passed. Uncapped (0) pays nothing.
+        let cap = self.settings.advanced_frame_cap;
+        if cap > 0 {
+            let interval = std::time::Duration::from_secs_f64(1.0 / f64::from(cap));
+            if let Some(last) = self.settings.advanced_last_frame {
+                let elapsed = last.elapsed();
+                if elapsed < interval {
+                    std::thread::sleep(interval - elapsed);
+                }
+            }
+            self.settings.advanced_last_frame = Some(std::time::Instant::now());
+        }
         let _frame_guard = crate::profiling::FrameGuard::new();
         #[cfg(feature = "profiling")]
         puffin::profile_scope!("frame_ui");
@@ -339,6 +356,7 @@ impl App {
         self.draw_link_dialogs(ctx);
         let mut banners = self.banners_ui(ui);
         self.draw_banners(&mut banners);
+        crate::bug_center::draw_bug_center_popup(self, ctx);
         // The lock code prompt rides above every screen: the
         // folder gate is raised from the chat list, where no
         // conversation popup pass runs.

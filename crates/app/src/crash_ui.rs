@@ -4,9 +4,10 @@
 //! error surfaces offer, and the one notice system.
 //!
 //! The notice system draws every notice (Busy, Error, Info) in
-//! a single geometry, a popup-frame card spanning the full window
-//! width (minus the usual 12 pt side margins) stacked from the
-//! top, the native snackbar/banners anatomy. A transient notice
+//! a single geometry, a compact popup-frame snackbar centered
+//! at the bottom of the window, clear of the composer, sized to
+//! its message up to a capped width: the WA Web snackbar
+//! anatomy, never a full-width bar across the top. A transient notice
 //! dismisses itself when its TTL elapses (see
 //! [`crate::state::Notice::ttl`]); an Error notice shows its
 //! actual message in the banner itself, with a Retry action when
@@ -26,8 +27,33 @@
 //! the banner scope.
 
 use crate::state::{App, Notice, NoticeKind};
-use crate::theme::{rgb, SP_2_5, SP_HALF};
-use eframe::egui::{self, Pos2, RichText, Vec2};
+use crate::theme::{rgb, SP_2, SP_2_5, SP_3};
+use eframe::egui::{self, RichText, Vec2};
+
+/// The snackbar's widest card: long messages wrap inside this
+/// cap instead of stretching across the window.
+const NOTICE_MAX_W: f32 = 520.0;
+/// The snackbar never comes closer than this to a window edge.
+const NOTICE_EDGE: f32 = 16.0;
+/// The snackbar's lift from the window bottom on the main
+/// screens: clear of the composer row and the portrait bottom
+/// bar, the WA Web snackbar's seat above the composer.
+const NOTICE_BOTTOM: f32 = 84.0;
+/// The same lift on the connect screen, which has no composer.
+const NOTICE_BOTTOM_CONNECT: f32 = 24.0;
+/// The message type size, the WDS Body2 step.
+const NOTICE_TEXT: f32 = 14.0;
+
+/// The snackbar card's width for one notice: the measured
+/// message plus its chrome (padding, the leading glyph or
+/// spinner, the one action, the close button), capped at
+/// [`NOTICE_MAX_W`] and at the window width minus both edges,
+/// so a short notice is a short card and a long one wraps in
+/// a neat column instead of spanning the window.
+fn notice_card_width(area_w: f32, text_w: f32, chrome_w: f32) -> f32 {
+    let cap = NOTICE_MAX_W.min((area_w - 2.0 * NOTICE_EDGE).max(0.0));
+    (text_w + chrome_w).min(cap)
+}
 
 /// Opens `url` in the system browser. On failure, copies the URL to
 /// the clipboard and sets a notice telling the user what happened.
@@ -138,35 +164,11 @@ impl App {
     }
 
     /// Banners on the main screens, drawn as overlays above the
-    /// screen: the standing notice (any kind) is a card in the
-    /// one banner geometry, a card spanning the full window width
-    /// minus the side margins, across the rail, the list and the
-    /// conversation alike.
+    /// screen: the standing notice (any kind) is the one
+    /// snackbar card, compact and bottom-centered, whatever
+    /// screen raised it.
     pub(crate) fn draw_banners(&mut self, root: &mut egui::Ui) {
         self.draw_banners_impl(root, false);
-    }
-
-    /// The column the top banners are contained in: on the main
-    /// screens it is the whole window, so a banner spans the
-    /// conversation area like the native banner does (the old
-    /// rail-plus-list cap is gone). On the connect screen it is
-    /// the screen's own centered column, the one its content
-    /// flows in. Every top banner shares this one column and
-    /// one card geometry inside it.
-    fn banner_column(&self, area: egui::Rect, on_connect: bool) -> egui::Rect {
-        if on_connect {
-            let col_w = if crate::connect::connect_wide(area.width()) {
-                crate::connect::WIDE_W
-            } else {
-                crate::connect::COL_W.min(area.width())
-            };
-            egui::Rect::from_min_size(
-                Pos2::new(area.center().x - col_w / 2.0, area.top()),
-                Vec2::new(col_w, area.height()),
-            )
-        } else {
-            area
-        }
     }
 
     /// The connect screen's banner pass. One difference from
@@ -208,58 +210,79 @@ impl App {
             }
         }
         self.shell.bug_log.load_crash_once();
-        // One geometry for the whole notice system: a
-        // popup-frame card spanning the banner column (the full
-        // window on the main screens) with the usual 12.0
-        // margins, stacked from the top with an 8.0 gap. Busy,
-        // Error and Info notices all wear this same card; there
-        // is no second toast geometry.
-        let column = self.banner_column(area, on_connect);
-        let card_w = column.width() - 24.0;
-        let card_x = column.left() + 12.0;
-        let y = area.top() + 12.0;
-
         let notice = self.shell.notice.clone().filter(|_| {
             !(on_connect && self.session.live_start_error.as_deref() == self.notice_str())
         });
         if let Some(notice) = &notice {
-            let _ = self.draw_notice_strip(root, notice, card_w, card_x, y);
+            let bottom = if on_connect { NOTICE_BOTTOM_CONNECT } else { NOTICE_BOTTOM };
+            let _ = self.draw_notice_strip(root, notice, area.width(), bottom);
         }
     }
 
-    /// The standing notice banner, drawn as a card at the top
-    /// of the banner column (its width and left edge are the
-    /// caller's card geometry) through the shared popup frame.
+    /// The standing notice, drawn as the one snackbar card:
+    /// compact, bottom-centered, sized to its message (see
+    /// [`notice_card_width`]) through the shared popup frame.
     /// Applies its own actions when the frame closes: Retry runs
     /// the notice's action, the close button dismisses the
     /// notice. There is no Copy details / Report pair on the
-    /// strip: the native snackbar carries at most one action
+    /// card: the native snackbar carries at most one action
     /// (RIF-99). Returns the height it painted at, or None while
     /// its popup phase is fully closed.
     fn draw_notice_strip(
         &mut self,
         root: &mut egui::Ui,
         notice: &Notice,
-        card_w: f32,
-        card_x: f32,
-        y: f32,
+        area_w: f32,
+        bottom: f32,
     ) -> Option<f32> {
         let t = self.tokens();
         let banner_p = crate::anim::popup_phase(root.ctx(), "notice_banner", true)?;
         let slide = (1.0 - banner_p) * 10.0;
+        // Measure the message and the action so the card hugs
+        // its content: padding 16 a side, the leading glyph or
+        // spinner slot, the action, the close button.
+        let measure = |text: &str| {
+            root.ctx().fonts_mut(|f| {
+                f.layout_no_wrap(
+                    text.to_owned(),
+                    egui::FontId::proportional(NOTICE_TEXT),
+                    rgb(t.text_primary),
+                )
+                .size()
+                .x
+            })
+        };
+        let mut chrome = 32.0;
+        if notice.kind != NoticeKind::Info {
+            chrome += 20.0 + SP_3;
+        }
+        if notice.action.is_some() {
+            chrome += SP_3 + measure(&crate::i18n::t("notice.retry"));
+        }
+        if notice.kind != NoticeKind::Info {
+            chrome += SP_2 + 28.0;
+        }
+        let card_w = notice_card_width(area_w, measure(&notice.text), chrome);
         let mut flags = (false, false);
         let mut strip_h = 0.0;
         egui::Area::new(egui::Id::unique("notice_strip"))
-            .fixed_pos(Pos2::new(card_x, y - slide))
+            .anchor(egui::Align2::CENTER_BOTTOM, Vec2::new(0.0, -(bottom - slide)))
             .order(egui::Order::Foreground)
             .show(root.ctx(), |ui| {
                 if banner_p < 0.999 {
                     ui.set_opacity(banner_p);
                 }
-                let frame = crate::theme::popup_frame(t).show(ui, |ui| {
-                    ui.set_width(card_w - 24.0);
-                    flags = self.notice_strip_content(ui, notice);
-                });
+                // The elevated floating fill (the context menu's
+                // measured rung), not the rail tone: the card
+                // floats over the chat ground and must separate
+                // from it at a glance in both schemes.
+                let frame = crate::theme::popup_frame(t)
+                    .fill(crate::theme::context_menu_fill(t))
+                    .inner_margin(egui::Margin::symmetric(16, 12))
+                    .show(ui, |ui| {
+                        ui.set_width(card_w - 32.0);
+                        flags = self.notice_strip_content(ui, notice);
+                    });
                 strip_h = frame.response.rect.height();
             });
         let (dismiss, retry) = flags;
@@ -282,37 +305,96 @@ impl App {
         Some(strip_h)
     }
 
-    /// The strip card's content, the one notice anatomy for
-    /// every kind: a headline row, the message itself, and one
-    /// action row. An Error headlines with the localized
-    /// summary line in the danger token and then shows its
-    /// actual message as the banner's own body text (never
-    /// hidden behind its actions); a Busy or Info notice's text
-    /// is its message and headlines as itself, with the shared
-    /// spinner in front of a Busy one. The action row carries
-    /// only the notice's one action (Retry, when the failed
-    /// operation supports one), the native snackbar's single
-    /// action. Dismissal: an Error or Busy notice keeps the
-    /// close button; an Info notice carries none, it dismisses
-    /// itself when its TTL elapses, like the native snackbar.
-    /// Returns `(dismiss, retry)` for the caller to apply.
+    /// The card's content, the one notice anatomy for every
+    /// kind: one row, the leading glyph or spinner, the message
+    /// itself wrapping in the primary ink, then the notice's
+    /// one action and the close button beside it. No headline
+    /// above the message: the message says what happened, and
+    /// an Error is marked by its danger glyph alone, the WA
+    /// Web snackbar's plain voice. Dismissal: an Error or Busy
+    /// notice keeps the close button; an Info notice carries
+    /// none, it dismisses itself when its TTL elapses, like the
+    /// native snackbar. Returns `(dismiss, retry)` for the
+    /// caller to apply.
     fn notice_strip_content(&self, ui: &mut egui::Ui, notice: &Notice) -> (bool, bool) {
         let t = self.tokens();
         let mut dismiss = false;
         let mut retry = false;
-        ui.horizontal(|ui| {
-            if notice.kind == NoticeKind::Busy {
-                crate::widgets::spinner(ui, 14.0);
-                ui.add_space(SP_HALF);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            match notice.kind {
+                NoticeKind::Busy => {
+                    // The spinner rides in a fixed slot aligned
+                    // with the message's first line.
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(20.0, 20.0),
+                        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                        |ui| crate::widgets::spinner(ui, 16.0),
+                    );
+                    ui.add_space(SP_3);
+                }
+                NoticeKind::Error => {
+                    let (rect, _) =
+                        ui.allocate_exact_size(Vec2::new(20.0, 20.0), egui::Sense::hover());
+                    crate::icons::draw(
+                        ui.painter(),
+                        crate::icons::Icon::Info,
+                        rect.center(),
+                        20.0,
+                        rgb(t.danger),
+                        rgb(t.bg_app),
+                    );
+                    ui.add_space(SP_3);
+                }
+                NoticeKind::Info => {}
             }
-            let label = if notice.kind == NoticeKind::Error {
-                RichText::new(crate::i18n::t("error.banner_title")).size(12.0).color(rgb(t.danger))
+            // The message takes the row's remaining width, so
+            // the action and close stay beside it, never
+            // stranded at a far edge.
+            let retry_w = if notice.action.is_some() {
+                SP_3 + ui.ctx().fonts_mut(|f| {
+                    f.layout_no_wrap(
+                        crate::i18n::t("notice.retry"),
+                        egui::FontId::proportional(NOTICE_TEXT),
+                        rgb(t.accent),
+                    )
+                    .size()
+                    .x
+                })
             } else {
-                RichText::new(&notice.text).size(12.0)
+                0.0
             };
-            ui.label(label);
+            let trailing =
+                retry_w + (if notice.kind != NoticeKind::Info { SP_2 + 28.0 } else { 0.0 });
+            let text_w = (ui.available_width() - trailing).max(0.0);
+            ui.scope(|ui| {
+                ui.set_width(text_w);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&notice.text).size(NOTICE_TEXT).color(rgb(t.text_primary)),
+                    )
+                    .wrap(),
+                );
+            });
+            if notice.action.is_some() {
+                ui.add_space(SP_3);
+                let label = crate::i18n::t("notice.retry");
+                let resp = ui.add(
+                    egui::Label::new(
+                        RichText::new(label).size(NOTICE_TEXT).strong().color(rgb(t.accent)),
+                    )
+                    .sense(egui::Sense::click()),
+                );
+                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    retry = true;
+                }
+            }
             if notice.kind != NoticeKind::Info {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(SP_2);
+                // Nudge the button up so its disc centers on
+                // the message's first line, not below it.
+                ui.vertical(|ui| {
+                    ui.add_space(-4.0);
                     if crate::widgets::icon_button(
                         ui,
                         t,
@@ -328,20 +410,6 @@ impl App {
                 });
             }
         });
-        if notice.kind == NoticeKind::Error {
-            // The actual error message, in the banner itself:
-            // the reader learns what failed without opening
-            // anything.
-            ui.label(RichText::new(&notice.text).size(12.0));
-        }
-        if notice.action.is_some() {
-            ui.add_space(SP_HALF);
-            ui.horizontal(|ui| {
-                if error_text_action(ui, &crate::i18n::t("notice.retry"), rgb(t.accent)) {
-                    retry = true;
-                }
-            });
-        }
         (dismiss, retry)
     }
 }
@@ -350,6 +418,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::state::Args;
+    use eframe::egui::Pos2;
 
     const URL: &str = "https://example.invalid/whatNext-test-link";
 
@@ -474,6 +543,10 @@ mod tests {
             texts.iter().any(|t| t.contains("Could not save the pasted image")),
             "the message is shown in the banner itself: {texts:?}"
         );
+        assert!(
+            !texts.contains(&"Something went wrong"),
+            "no red headline above the message: {texts:?}"
+        );
         assert!(!texts.contains(&"Copy error details"), "{texts:?}");
         assert!(!texts.contains(&"Report"), "{texts:?}");
     }
@@ -518,5 +591,17 @@ mod tests {
         let out = run(&mut app, &ctx, browser);
         assert!(copied_texts(&out).is_empty());
         assert_eq!(app.shell.notice, None);
+    }
+
+    /// The snackbar hugs a short message, caps a long one at
+    /// the neat column width, and never crosses a narrow
+    /// window's edges: the three widths the old full-width
+    /// bar got wrong.
+    #[test]
+    fn the_snackbar_width_hugs_caps_and_fits() {
+        assert_eq!(notice_card_width(1440.0, 120.0, 92.0), 212.0, "short hugs");
+        assert_eq!(notice_card_width(1440.0, 900.0, 92.0), NOTICE_MAX_W, "long caps");
+        assert_eq!(notice_card_width(360.0, 900.0, 92.0), 328.0, "narrow fits edges");
+        assert_eq!(notice_card_width(20.0, 900.0, 92.0), 0.0, "degenerate stays safe");
     }
 }
