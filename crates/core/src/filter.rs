@@ -190,6 +190,19 @@ pub fn total_unread(chats: &[Chat]) -> u32 {
         .fold(0u32, |total, c| total.saturating_add(c.unread))
 }
 
+/// Whether any channel carries unread posts the user has
+/// not muted or archived away. The portrait Updates tab
+/// folds Status and Channels into one surface, so its
+/// unviewed dot reads this beside the status signal; the
+/// desktop rail keeps its Channels entry unmarked and does
+/// not consult it.
+#[must_use]
+pub fn channels_have_unread(chats: &[Chat]) -> bool {
+    chats.iter().any(|c| {
+        c.kind == ChatKind::Channel && c.unread > 0 && !c.muted && !c.archived && !c.locked
+    })
+}
+
 /// How many chats are locked (the locked folder's entry
 /// count; a count of chats, not of their messages).
 #[must_use]

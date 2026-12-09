@@ -15,7 +15,7 @@
 
 use crate::state::{App, Screen};
 use crate::theme::rgb;
-use core::filter::total_unread;
+use core::filter::{channels_have_unread, total_unread};
 use eframe::egui::{self, Align2, CornerRadius, Pos2, Rect, Sense, Vec2};
 
 /// The bottom bar's own height: the icon on its selected
@@ -358,7 +358,13 @@ impl App {
                             label: crate::i18n::t("nav.updates"),
                             selected: self.shell.screen == Screen::Updates,
                             badge: 0,
-                            dot: self.updates_has_unviewed(),
+                            // The portrait Updates surface folds
+                            // Status and Channels into one tab,
+                            // so its dot answers for both: an
+                            // unviewed status or an unread
+                            // channel post lights it.
+                            dot: self.updates_has_unviewed()
+                                || channels_have_unread(&self.chatlist.chats),
                         },
                     ),
                     (
