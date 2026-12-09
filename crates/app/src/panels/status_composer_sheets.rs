@@ -12,7 +12,6 @@ use crate::state::App;
 use crate::theme::rgb;
 use eframe::egui::{self, Align2, CornerRadius, FontId, Pos2, Sense, Vec2};
 
-
 /// One emoji grid cell.
 pub(crate) fn emoji_cell(ui: &mut egui::Ui, emoji: &str) -> bool {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());

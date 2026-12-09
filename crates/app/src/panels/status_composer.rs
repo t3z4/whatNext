@@ -110,7 +110,6 @@ pub(crate) fn audience_pill_label(mode: &str, count: usize) -> String {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

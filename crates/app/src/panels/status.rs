@@ -2875,7 +2875,9 @@ impl App {
                 let stage = if media {
                     egui::Color32::BLACK
                 } else {
-                    crate::status_composer::argb_color(crate::status_composer::composer_bg_argb(self.panels.updates.composer_bg))
+                    crate::status_composer::argb_color(crate::status_composer::composer_bg_argb(
+                        self.panels.updates.composer_bg,
+                    ))
                 };
                 painter.rect_filled(screen, 0.0, stage);
                 if media {
@@ -2945,32 +2947,22 @@ impl App {
             // colour, ringed white.
             let center = Pos2::new(tool_x, screen.top() + 32.0);
             let rect = egui::Rect::from_center_size(center, Vec2::splat(44.0));
-            let resp = ui.interact(
-                rect,
-                egui::Id::unique("status_composer_palette"),
-                Sense::click(),
-            );
-            let next = crate::status_composer::composer_bg_argb(self.panels.updates.composer_bg + 1);
+            let resp =
+                ui.interact(rect, egui::Id::unique("status_composer_palette"), Sense::click());
+            let next =
+                crate::status_composer::composer_bg_argb(self.panels.updates.composer_bg + 1);
             painter.circle_filled(center, 13.0, crate::status_composer::argb_color(next));
-            painter.circle_stroke(
-                center,
-                13.0,
-                egui::Stroke::new(2.0, egui::Color32::WHITE),
-            );
+            painter.circle_stroke(center, 13.0, egui::Stroke::new(2.0, egui::Color32::WHITE));
             let resp = resp.on_hover_text(crate::i18n::t("updates.background_color"));
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                self.panels.updates.composer_bg =
-                    (self.panels.updates.composer_bg + 1) % crate::status_composer::COMPOSER_BG_ARGB.len();
+                self.panels.updates.composer_bg = (self.panels.updates.composer_bg + 1)
+                    % crate::status_composer::COMPOSER_BG_ARGB.len();
             }
             tool_x -= 52.0;
             // The Aa font cycle.
             let center = Pos2::new(tool_x, screen.top() + 32.0);
             let rect = egui::Rect::from_center_size(center, Vec2::splat(44.0));
-            let resp = ui.interact(
-                rect,
-                egui::Id::unique("status_composer_font"),
-                Sense::click(),
-            );
+            let resp = ui.interact(rect, egui::Id::unique("status_composer_font"), Sense::click());
             if resp.hovered() {
                 painter.circle_filled(
                     center,
@@ -2987,8 +2979,8 @@ impl App {
             );
             let resp = resp.on_hover_text(crate::i18n::t("updates.font_style"));
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                self.panels.updates.composer_font =
-                    (self.panels.updates.composer_font + 1) % crate::status_composer::COMPOSER_FONTS.len();
+                self.panels.updates.composer_font = (self.panels.updates.composer_font + 1)
+                    % crate::status_composer::COMPOSER_FONTS.len();
             }
             tool_x -= 52.0;
         }
@@ -2999,8 +2991,7 @@ impl App {
             crate::icons::Icon::Smile,
             &crate::i18n::t("updates.emoji"),
         ) {
-            self.panels.updates.composer_emoji_open =
-                !self.panels.updates.composer_emoji_open;
+            self.panels.updates.composer_emoji_open = !self.panels.updates.composer_emoji_open;
         }
     }
 
@@ -3018,11 +3009,7 @@ impl App {
                 Pos2::new(screen.center().x, screen.bottom() - 96.0),
                 Vec2::new(galley.size().x + 28.0, 34.0),
             );
-            painter.rect_filled(
-                rect,
-                CornerRadius::same(17),
-                egui::Color32::from_black_alpha(170),
-            );
+            painter.rect_filled(rect, CornerRadius::same(17), egui::Color32::from_black_alpha(170));
             painter.galley(
                 Pos2::new(
                     rect.center().x - galley.size().x / 2.0,
@@ -3111,7 +3098,8 @@ impl App {
             Pos2::new(screen.center().x, screen.center().y - 24.0),
             Vec2::new(width, 220.0),
         );
-        let font = crate::status_composer::composer_font_id(self.panels.updates.composer_font, 32.0);
+        let font =
+            crate::status_composer::composer_font_id(self.panels.updates.composer_font, 32.0);
         let edit = egui::TextEdit::multiline(&mut self.panels.updates.draft)
             .id(egui::Id::unique("status_composer_text"))
             .frame(egui::Frame::NONE)
@@ -3119,7 +3107,10 @@ impl App {
             .text_color(egui::Color32::WHITE)
             .hint_text(
                 RichText::new(crate::i18n::t("updates.composer_hint"))
-                    .font(crate::status_composer::composer_font_id(self.panels.updates.composer_font, 32.0))
+                    .font(crate::status_composer::composer_font_id(
+                        self.panels.updates.composer_font,
+                        32.0,
+                    ))
                     .color(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 200)),
             )
             .align(Align2::CENTER_CENTER)
@@ -3263,7 +3254,6 @@ impl App {
             *post = true;
         }
     }
-
 }
 
 impl App {
@@ -3411,7 +3401,12 @@ impl App {
     /// checkbox rows with avatars, and the footer with the
     /// selected count and the green confirm FAB. Confirm
     /// writes the audience; back discards the draft.
-    pub(crate) fn composer_contact_picker(&mut self, ui: &mut egui::Ui, screen: egui::Rect, mode: &str) {
+    pub(crate) fn composer_contact_picker(
+        &mut self,
+        ui: &mut egui::Ui,
+        screen: egui::Rect,
+        mode: &str,
+    ) {
         let t = self.tokens();
         ui.painter().rect_filled(screen, 0.0, rgb(t.bg_panel));
         let title = match mode {
@@ -3471,7 +3466,9 @@ impl App {
                             continue;
                         }
                         let checked = self.panels.updates.privacy_picker_draft.contains(jid);
-                        if crate::status_composer_sheets::picker_contact_row(self, ui, t, jid, name, checked) {
+                        if crate::status_composer_sheets::picker_contact_row(
+                            self, ui, t, jid, name, checked,
+                        ) {
                             if checked {
                                 self.panels.updates.privacy_picker_draft.retain(|j| j != jid);
                             } else {
