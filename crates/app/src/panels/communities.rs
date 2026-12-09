@@ -141,6 +141,36 @@ pub struct CommunityAdmin<'a> {
     pub subgroup_name: &'a mut String,
 }
 
+impl<'a> CommunityAdmin<'a> {
+    /// Assembles the live sections' data from the resolved
+    /// stores; split out of the home draw so that function
+    /// stays inside its module fence.
+    #[allow(clippy::too_many_arguments)]
+    fn new(
+        members: &'a [crate::state::MemberRow],
+        member_photos: Vec<crate::widgets::AvatarPhoto>,
+        own_admin: bool,
+        own_addresses: Vec<String>,
+        invite_link: Option<&'a str>,
+        link_candidates: Vec<&'a Chat>,
+        link_picker_open: bool,
+        add_group_open: bool,
+        subgroup_name: &'a mut String,
+    ) -> Self {
+        Self {
+            members,
+            member_photos,
+            own_admin,
+            own_addresses,
+            invite_link,
+            link_candidates,
+            link_picker_open,
+            add_group_open,
+            subgroup_name,
+        }
+    }
+}
+
 /// Characters of description shown while collapsed (about two
 /// lines at the identity block's width). Longer descriptions are
 /// cut on a word boundary with an ellipsis and a Read more toggle.
@@ -1468,17 +1498,17 @@ impl App {
                     community_photo,
                     &group_photos,
                     if self.session.live_mode {
-                        Some(CommunityAdmin {
-                            members: &members_owned,
-                            member_photos: member_photos.clone(),
-                            own_admin, own_addresses: self.own_jids(),
-                            invite_link: invite_owned.as_deref(),
-                            link_candidates: candidates_owned.iter().collect(),
-                            link_picker_open: self.panels.community_link_picker_open,
-                            add_group_open: self.panels.community_add_group_open
-                                == Some(community.id),
-                            subgroup_name: &mut self.panels.community_subgroup_name,
-                        })
+                        Some(CommunityAdmin::new(
+                            &members_owned,
+                            member_photos.clone(),
+                            own_admin,
+                            self.own_jids(),
+                            invite_owned.as_deref(),
+                            candidates_owned.iter().collect(),
+                            self.panels.community_link_picker_open,
+                            self.panels.community_add_group_open == Some(community.id),
+                            &mut self.panels.community_subgroup_name,
+                        ))
                     } else {
                         None
                     },
