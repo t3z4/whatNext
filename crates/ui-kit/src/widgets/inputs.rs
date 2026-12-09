@@ -688,7 +688,7 @@ pub fn search_pill(
         ui,
         t,
         search_frame.response.rect,
-        CornerRadius::same(20),
+        CornerRadius::same(widgets::SEARCH_PILL_RADIUS),
         id,
         ui.is_enabled() && ui.rect_contains_pointer(search_frame.response.rect),
         focused,
