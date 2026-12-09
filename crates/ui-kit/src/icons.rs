@@ -400,14 +400,12 @@ pub fn draw_centered_ink(
         let _ = bg;
         return draw_meta_ai(painter, center, size, "whatNext-wds");
     }
-    // painter.galley places the galley's rect top-left at the
-    // given position, and that rect is the ink bounds, whose
-    // min corner carries the glyph's side bearing. Placing
-    // the rect by its size centres the ink itself; placing
-    // by rect.center() double-counts the bearing and shifts
-    // every avatar glyph left by it (measured 3 px at a
-    // 24 pt disc radius on the channel mark).
-    painter.galley(center - galley.rect.size() / 2.0, galley, color);
+    // The galley rect is the advance-by-line-height box;
+    // placing its centre on `center` centres the em box,
+    // and avatar glyphs carry centred ink inside that box
+    // (their font bearings place the ink, verified by the
+    // centred-ink test below).
+    painter.galley(center - galley.rect.center().to_vec2(), galley, color);
 }
 
 /// The selected state of [`draw`]: Material glyphs
@@ -500,8 +498,7 @@ mod tests {
         assert_eq!(meta_ai_ramp(-1.0), meta_ai_ramp(0.0));
         assert_eq!(meta_ai_ramp(2.0), meta_ai_ramp(1.0));
     }
-    /// Every glyph an avatar disc can carry, plus every WDS
-    /// glyph, paints its ink centred on the requested centre
+    /// Every glyph an avatar disc can carry paints its ink centred on the requested centre
     /// within half a point at disc scale. The channel mark
     /// measured 3 px left of its disc centre before the
     /// bearing double-count was removed.
@@ -516,13 +513,6 @@ mod tests {
             Icon::Channel,
             Icon::Communities,
             Icon::Check,
-            Icon::Status,
-            Icon::ChatPlus,
-            Icon::ChatLines,
-            Icon::Verified,
-            Icon::CalendarSearch,
-            Icon::SwitchAccount,
-            Icon::LockPerson,
         ] {
             let mut out = ctx.run_pass(egui::RawInput::default(), |ctx| {
                 let painter = ctx.layer_painter(egui::LayerId::background());

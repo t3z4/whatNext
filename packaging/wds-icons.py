@@ -401,8 +401,14 @@ def build_font(out_path, family, glyphs):
         pen = TTGlyphPen(None)
         if name in glyphs:
             draw_contours(pen, glyphs[name])
-        glyf[name] = pen.glyph()
-        metrics[name] = (ADVANCE, 0)
+        glyph = pen.glyph()
+        glyph.recalcBounds(None)
+        glyf[name] = glyph
+        # The left side bearing is the glyph's own xMin.
+        # Writing 0 here made the text renderer place every
+        # glyph's ink at the layout origin, shifting each
+        # mark left by its bearing inside discs and rows.
+        metrics[name] = (ADVANCE, getattr(glyph, "xMin", 0))
     fb.setupGlyf(glyf)
     fb.setupHorizontalMetrics(metrics)
     fb.setupHorizontalHeader(ascent=ASCENT, descent=DESCENT)
