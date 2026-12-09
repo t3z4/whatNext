@@ -38,7 +38,7 @@ impl Store {
         Self::init(Connection::open_in_memory()?)
     }
 
-    pub(crate) fn init(mut conn: Connection) -> Result<Self, StoreError> {
+    pub(crate) fn init(conn: Connection) -> Result<Self, StoreError> {
         // The repeated single-row reads and writes run
         // through cached statements; the library default
         // holds 16, fewer than the store's hot set across
