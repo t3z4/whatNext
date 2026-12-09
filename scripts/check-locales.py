@@ -76,6 +76,10 @@ DYNAMIC_KEYS = (
         "custom_theme.pair_text_on_bubble_out",
         "custom_theme.pair_badge",
         "custom_theme.pair_on_accent",
+        "custom_theme.pair_secondary_on_surface",
+        "custom_theme.pair_text_on_chip",
+        "custom_theme.pair_text_on_gradient_from",
+        "custom_theme.pair_text_on_gradient_to",
     }
 )
 

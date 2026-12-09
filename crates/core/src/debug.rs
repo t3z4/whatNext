@@ -155,7 +155,19 @@ pub fn redact(text: &str) -> String {
 /// parsed instead of requiring a literal `key=` spelling.
 fn mask_labelled_secrets(text: &str) -> String {
     let mut masked = text.to_owned();
-    for key in ["pair_code", "api_key", "apikey", "token", "password"] {
+    for key in [
+        "pair_code",
+        "api_key",
+        "apikey",
+        "access_token",
+        "refresh_token",
+        "token",
+        "password",
+        "passwd",
+        "secret",
+        "authorization",
+        "cookie",
+    ] {
         let mut search_from = 0;
         while let Some(pos) = find_ascii_ci(&masked, key, search_from) {
             let after_key = pos + key.len();
@@ -181,6 +193,21 @@ fn mask_labelled_secrets(text: &str) -> String {
             if bytes.get(offset) == Some(&b'"') {
                 offset += 1;
             }
+            // An Authorization value carries a scheme word
+            // first (Bearer, Basic). The credential after it
+            // is the secret; masking the scheme alone would
+            // leave Basic credentials in the output.
+            if key == "authorization" {
+                let rest = &tail[offset..];
+                for scheme in ["bearer ", "basic "] {
+                    if rest.len() > scheme.len()
+                        && rest[..scheme.len()].eq_ignore_ascii_case(scheme)
+                    {
+                        offset += scheme.len();
+                        break;
+                    }
+                }
+            }
             let value_start = after_key + offset;
             let value_end = masked[value_start..]
                 .find(|c: char| {
@@ -195,6 +222,22 @@ fn mask_labelled_secrets(text: &str) -> String {
             masked.replace_range(value_start..value_end, "***");
             search_from = value_start + 3;
         }
+    }
+    // JSON Web Tokens: three base64url segments, the first of
+    // which spells the header and starts with eyJ. Mask the
+    // whole token, not just the header segment.
+    let mut search_from = 0;
+    while let Some(pos) = masked[search_from..].find("eyJ") {
+        let start = search_from + pos;
+        let tail = &masked[start..];
+        let end = tail
+            .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
+            .unwrap_or(tail.len());
+        let token = &tail[..end];
+        if token.matches('.').count() == 2 && token.len() >= 20 {
+            masked.replace_range(start..start + end, "***");
+        }
+        search_from = start + 3;
     }
     masked
 }
@@ -660,6 +703,30 @@ mod tests {
         assert!(!out.contains("ABCD2345"), "pair code leaked: {out}");
         assert!(!out.contains("555-013"), "phone leaked: {out}");
         assert!(out.contains("***72"), "mask keeps last 2 digits: {out}");
+    }
+
+    #[test]
+    fn redact_masks_json_and_header_secret_assignments() {
+        let out = redact(r#"{"token": "abc123secret", "secret": "shh-value", "note": "kept"}"#);
+        assert!(!out.contains("abc123secret"), "{out}");
+        assert!(!out.contains("shh-value"), "{out}");
+        assert!(out.contains("kept"), "{out}");
+        let out = redact("Cookie: sessionid=xyz789; theme=dark");
+        assert!(!out.contains("xyz789"), "{out}");
+        let out = redact("Authorization: Basic dXNlcjpwYXNzd29yZA== end");
+        assert!(!out.contains("dXNlcjpwYXNzd29yZA"), "{out}");
+        assert!(out.contains("Basic ***"), "{out}");
+        let out = redact("passwd=hunter2value end");
+        assert!(!out.contains("hunter2value"), "{out}");
+    }
+
+    #[test]
+    fn redact_masks_json_web_tokens() {
+        let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturepart";
+        let out = redact(&format!("auth {jwt} done"));
+        assert!(!out.contains("eyJzdWIi"), "{out}");
+        assert!(!out.contains("signaturepart"), "{out}");
+        assert!(out.contains("done"), "{out}");
     }
 
     #[test]

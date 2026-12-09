@@ -3274,7 +3274,7 @@ impl App {
 impl App {
     /// The emoji picker sheet: a bottom panel with the
     /// search field, the category tabs and the grid. A pick
-    /// appends to the draft (text or caption) and joins the
+    /// inserts at the draft caret (text or caption) and joins the
     /// shared recents.
     pub(crate) fn composer_emoji_sheet(&mut self, ui: &mut egui::Ui, screen: egui::Rect) {
         crate::emoji_font::poll_lazy_install(ui.ctx());
@@ -3341,7 +3341,19 @@ impl App {
         );
         if let Some(emoji) = picked {
             crate::rich_ui::emoji::note_used(&mut self.conversation.picker.emoji_recents, &emoji);
-            self.panels.updates.draft.push_str(&emoji);
+            // The draft field is the caption pill over staged
+            // media and the centred field on a text status.
+            let field = if self.panels.updates.staged.is_some() {
+                egui::Id::unique("status_composer_caption")
+            } else {
+                egui::Id::unique("status_composer_text")
+            };
+            crate::rich_ui::emoji::insert_emoji_at_caret(
+                child.ctx(),
+                field,
+                &mut self.panels.updates.draft,
+                &emoji,
+            );
         }
     }
 
