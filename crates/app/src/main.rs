@@ -81,6 +81,7 @@ mod desktop_install;
 mod doc_preview;
 mod doodle;
 mod emoji_font;
+mod empty_shortcuts;
 mod empty_states;
 mod extras;
 mod i18n;
