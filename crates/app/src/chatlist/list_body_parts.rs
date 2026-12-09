@@ -531,11 +531,12 @@ pub(crate) fn draw_chat_list_search_prep(
         .live
         .as_ref()
         .map(|s| (s.roster_generation, s.verified_names.len(), s.verified_levels_fold()));
-    let mut memo =
-        ui.ctx().data_mut(|d| d.get_temp::<VerifiedBadgeMemo>(badge_id).unwrap_or_default());
+    let memo = ui
+        .ctx()
+        .data(|d| d.get_temp::<std::sync::Arc<VerifiedBadgeMemo>>(badge_id))
+        .unwrap_or_default();
     if memo.key != badge_key {
-        memo.key = badge_key;
-        memo.applied.clear();
+        let mut memo = VerifiedBadgeMemo { key: badge_key, ..Default::default() };
         memo.dm_jids = if app.session.live.is_some() {
             app.chatlist
                 .chats
@@ -550,7 +551,8 @@ pub(crate) fn draw_chat_list_search_prep(
         for jid in &memo.dm_jids {
             app.ensure_verified_name(jid);
         }
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(badge_id, std::sync::Arc::new(memo)));
     }
-    ui.ctx().data_mut(|d| d.insert_temp(badge_id, memo));
     (photos, searching)
 }

@@ -70,9 +70,12 @@ pub(crate) struct RosterCounts {
 /// on every frame before: a cloned JID list for every DM, a
 /// rebuilt hash set, and a full roster scan, all producing the
 /// same answer until the roster actually changes. The memo is
-/// kept in egui's temp data, the way the filter chip row keeps
-/// its drag state, and is rebuilt only when its key moves.
-#[derive(Clone, Default)]
+/// kept in egui's temp data behind an `Arc`, the way the
+/// filter chip row keeps its drag state, and is rebuilt only
+/// when its key moves: temp data clones what it hands out,
+/// so a plain struct deep-cloned the whole JID list on every
+/// frame the memo hit.
+#[derive(Default)]
 pub(super) struct VerifiedBadgeMemo {
     /// The session's roster generation, verified-name count,
     /// and asserted-tier fold when the memo was built. The
