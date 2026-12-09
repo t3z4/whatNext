@@ -824,8 +824,8 @@ mod tests {
                     |ui| {
                         let gap = ui.spacing().item_spacing.y;
                         let y0 = ui.cursor().min.y;
-                        let h_about = row_height(ui, "About", "0.4.3", 512.0);
-                        nav_row(ui, "help.about", t, "About", "0.4.3");
+                        let h_about = row_height(ui, "About", "0.1.0", 512.0);
+                        nav_row(ui, "help.about", t, "About", "0.1.0");
                         steps.push(ui.cursor().min.y - y0 - h_about - gap);
                         divider(ui, t);
                         let y1 = ui.cursor().min.y;

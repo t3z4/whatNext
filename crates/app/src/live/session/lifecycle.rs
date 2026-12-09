@@ -374,7 +374,7 @@ impl crate::state::App {
         // run the same way: its answer can never arrive
         // now, and the saving flag gates the form's save
         // and paints its progress text, so the form would
-        // sit on "Saving the contact..." and refuse a
+        // sit on "Saving the contact…" and refuse a
         // retry. The draft itself stays so the user can
         // retry by hand; the write is not replayed, since
         // it may already have landed.
