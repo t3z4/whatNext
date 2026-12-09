@@ -108,7 +108,7 @@ pub(super) fn media_thumb_strip(
             ui.painter().rect_filled(rect, CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
             match tex {
                 Some((id, aspect)) => {
-                    super::gallery::paint_cover(ui.painter(), *id, rect, *aspect);
+                    super::gallery::paint_cover(ui.painter(), *id, rect, *aspect, t.radius.micro);
                 }
                 None => {
                     crate::icons::draw(
