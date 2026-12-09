@@ -399,6 +399,73 @@ pub(crate) fn lists_create_roster(chats: &[Chat]) -> Vec<(u64, String, bool)> {
         .collect()
 }
 
+/// One list-create picker row: avatar, title, and the
+/// checked disc when the chat is picked. Returns true on
+/// click.
+#[allow(clippy::too_many_arguments)]
+fn lists_picker_row(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    id: u64,
+    title: &str,
+    group: bool,
+    photo: crate::widgets::AvatarPhoto,
+    is_in: bool,
+) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), 56.0),
+        egui::Sense::click(),
+    );
+    let center = egui::Pos2::new(rect.left() + 24.0, rect.center().y);
+    crate::widgets::paint_avatar_state(
+        ui.painter(),
+        center,
+        20.0,
+        title,
+        group,
+        (id % 251) as u8,
+        photo,
+    );
+    ui.painter().text(
+        egui::Pos2::new(rect.left() + 56.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        title,
+        egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
+        rgb(t.text_primary),
+    );
+    let c = egui::Pos2::new(rect.right() - 16.0, rect.center().y);
+    if is_in {
+        ui.painter().circle_filled(c, 11.0, rgb(t.accent));
+        crate::icons::draw(
+            ui.painter(),
+            crate::icons::Icon::Check,
+            c,
+            14.0,
+            egui::Color32::WHITE,
+            rgb(t.accent),
+        );
+    } else {
+        ui.painter().circle_stroke(
+            c,
+            11.0,
+            egui::Stroke::new(1.5, rgb(t.text_secondary)),
+        );
+    }
+    let row_label = title.clone();
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::CheckBox,
+            true,
+            is_in,
+            row_label.clone(),
+        )
+    });
+    if resp.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, rect);
+    }
+    resp.clicked()
+}
+
 impl App {
     /// The lists create page (and the member picker over
     /// it): replaces the chat list while the draft is open,
@@ -485,59 +552,15 @@ impl App {
                             if !needle.is_empty() && !title.to_lowercase().contains(&needle) {
                                 continue;
                             }
-                            let is_in = picked.contains(id);
-                            let (rect, resp) = ui.allocate_exact_size(
-                                egui::vec2(ui.available_width(), 56.0),
-                                egui::Sense::click(),
-                            );
-                            let center = egui::Pos2::new(rect.left() + 24.0, rect.center().y);
-                            crate::widgets::paint_avatar_state(
-                                ui.painter(),
-                                center,
-                                20.0,
+                            if lists_picker_row(
+                                ui,
+                                t,
+                                *id,
                                 title,
                                 *group,
-                                (*id % 251) as u8,
                                 roster_photos.get(id).copied().unwrap_or_default(),
-                            );
-                            ui.painter().text(
-                                egui::Pos2::new(rect.left() + 56.0, rect.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                title,
-                                egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
-                                rgb(t.text_primary),
-                            );
-                            let c = egui::Pos2::new(rect.right() - 16.0, rect.center().y);
-                            if is_in {
-                                ui.painter().circle_filled(c, 11.0, rgb(t.accent));
-                                crate::icons::draw(
-                                    ui.painter(),
-                                    crate::icons::Icon::Check,
-                                    c,
-                                    14.0,
-                                    egui::Color32::WHITE,
-                                    rgb(t.accent),
-                                );
-                            } else {
-                                ui.painter().circle_stroke(
-                                    c,
-                                    11.0,
-                                    egui::Stroke::new(1.5, rgb(t.text_secondary)),
-                                );
-                            }
-                            let row_label = title.clone();
-                            resp.widget_info(|| {
-                                egui::WidgetInfo::selected(
-                                    egui::Role::CheckBox,
-                                    true,
-                                    is_in,
-                                    row_label.clone(),
-                                )
-                            });
-                            if resp.has_focus() {
-                                crate::widgets::paint_row_focus_ring(ui, t, rect);
-                            }
-                            if resp.clicked() {
+                                picked.contains(id),
+                            ) {
                                 toggle = Some(*id);
                             }
                         }
