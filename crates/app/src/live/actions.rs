@@ -331,6 +331,62 @@ impl crate::state::App {
         self.session.code_error = None;
     }
 
+    /// Turns app lock on from Settings > Advanced: with
+    /// a code already set it simply enables; with no
+    /// code, the create prompt runs first and enabling
+    /// is its completion. The window does not lock on
+    /// the spot: the user is in Settings making the
+    /// choice, and the gate applies at launch and on
+    /// the manual Lock action.
+    pub(crate) fn request_enable_app_lock(&mut self) {
+        if self.session.lock_code.is_some() {
+            self.settings.app_lock_enabled = true;
+            let _ = self.persist_settings();
+        } else {
+            self.open_code_prompt(crate::state::CodePrompt::CreateThenEnableAppLock);
+        }
+    }
+
+    /// Turns app lock off: the code prompt verifies
+    /// first (see `submit_code_prompt`), so the gate
+    /// cannot be switched off by a casual hand on the
+    /// unlocked window.
+    pub(crate) fn request_disable_app_lock(&mut self) {
+        self.open_code_prompt(crate::state::CodePrompt::DisableAppLock);
+    }
+
+    /// Locks the whole window now (the account menu's
+    /// and Advanced settings' Lock action). Only a
+    /// configured gate can lock: enabled and a code
+    /// set, so the lock screen always has a way out.
+    pub(crate) fn lock_app_now(&mut self) {
+        if self.settings.app_lock_enabled && self.session.lock_code.is_some() {
+            self.session.app_locked = true;
+            self.session.app_lock_entry.clear();
+            self.session.app_lock_error = false;
+            self.session.app_lock_attempts = 0;
+            self.shell.account_menu_open = false;
+            self.session.folder_unlocked = false;
+        }
+    }
+
+    /// Submits the lock screen's code. A match opens
+    /// the window; a miss keeps it shut, clears the
+    /// field, and counts the attempt honestly.
+    pub(crate) fn submit_app_unlock(&mut self) {
+        let ok =
+            self.session.lock_code.as_ref().is_some_and(|c| c.verify(&self.session.app_lock_entry));
+        self.session.app_lock_entry.clear();
+        if ok {
+            self.session.app_locked = false;
+            self.session.app_lock_error = false;
+            self.session.app_lock_attempts = 0;
+        } else {
+            self.session.app_lock_error = true;
+            self.session.app_lock_attempts += 1;
+        }
+    }
+
     /// Enters the locked-chats folder: the code prompt opens
     /// directly over the chat list (the native one-step flow:
     /// row, prompt, folder), and only a passing code switches
@@ -366,21 +422,31 @@ impl crate::state::App {
             return;
         };
         match prompt {
-            crate::state::CodePrompt::OpenFolder => {
+            crate::state::CodePrompt::OpenFolder | crate::state::CodePrompt::DisableAppLock => {
                 if self
                     .session
                     .lock_code
                     .as_ref()
                     .is_some_and(|c| c.verify(&self.session.code_entry))
                 {
-                    self.session.folder_unlocked = true;
-                    self.enter_locked_folder();
+                    match prompt {
+                        crate::state::CodePrompt::OpenFolder => {
+                            self.session.folder_unlocked = true;
+                            self.enter_locked_folder();
+                        }
+                        crate::state::CodePrompt::DisableAppLock => {
+                            self.settings.app_lock_enabled = false;
+                            let _ = self.persist_settings();
+                        }
+                        _ => {}
+                    }
                     self.close_code_prompt();
                 } else {
                     self.session.code_error = Some(crate::state::CodeError::Wrong);
                 }
             }
             crate::state::CodePrompt::CreateThenFolder
+            | crate::state::CodePrompt::CreateThenEnableAppLock
             | crate::state::CodePrompt::CreateThenLock(_) => {
                 if let Err(error) = crate::state::validate_new_code(
                     &self.session.code_entry,
@@ -405,7 +471,12 @@ impl crate::state::App {
                     crate::state::CodePrompt::CreateThenLock(chat_id) => {
                         self.apply_lock_chat(chat_id, true);
                     }
-                    crate::state::CodePrompt::OpenFolder => {}
+                    crate::state::CodePrompt::CreateThenEnableAppLock => {
+                        self.settings.app_lock_enabled = true;
+                        let _ = self.persist_settings();
+                    }
+                    crate::state::CodePrompt::OpenFolder
+                    | crate::state::CodePrompt::DisableAppLock => {}
                 }
                 self.close_code_prompt();
             }
@@ -2258,6 +2329,74 @@ mod channel_tests {
             fresh.settings_json().get("lock_hash").and_then(|v| v.as_str()).is_some(),
             "the document carries the digest, never the code"
         );
+    }
+
+    /// RIF-238: app lock end to end. Enabling with no
+    /// code runs the create prompt and enables on
+    /// completion; Lock now gates the window; a wrong
+    /// code keeps it shut and counts; the right code
+    /// opens it; disabling asks for the code first.
+    #[test]
+    pub(super) fn app_lock_enable_lock_unlock_and_disable() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        // The rig's data home may carry a code from an
+        // earlier test; start from the no-code state.
+        app.session.lock_code = None;
+        app.settings.app_lock_enabled = false;
+        app.session.app_locked = false;
+        app.request_enable_app_lock();
+        assert!(!app.settings.app_lock_enabled, "no code yet, not enabled");
+        assert_eq!(
+            app.session.code_prompt,
+            Some(crate::state::CodePrompt::CreateThenEnableAppLock)
+        );
+        app.session.code_entry = "2468".to_owned();
+        app.session.code_entry_repeat = "2468".to_owned();
+        app.submit_code_prompt();
+        assert!(app.settings.app_lock_enabled, "creating the code enables app lock");
+        assert!(!app.session.app_locked, "enabling does not lock on the spot");
+        app.lock_app_now();
+        assert!(app.session.app_locked, "Lock now gates the window");
+        app.session.app_lock_entry = "0000".to_owned();
+        app.submit_app_unlock();
+        assert!(app.session.app_locked, "a wrong code keeps the window shut");
+        assert_eq!(app.session.app_lock_attempts, 1);
+        assert!(app.session.app_lock_entry.is_empty(), "the field clears");
+        app.session.app_lock_entry = "2468".to_owned();
+        app.submit_app_unlock();
+        assert!(!app.session.app_locked, "the right code opens the window");
+        assert_eq!(app.session.app_lock_attempts, 0);
+        app.request_disable_app_lock();
+        app.session.code_entry = "0000".to_owned();
+        app.submit_code_prompt();
+        assert!(app.settings.app_lock_enabled, "a wrong code cannot disable the gate");
+        app.session.code_entry = "2468".to_owned();
+        app.submit_code_prompt();
+        assert!(!app.settings.app_lock_enabled, "the right code disables app lock");
+        app.lock_app_now();
+        assert!(!app.session.app_locked, "a disabled gate never locks");
+    }
+
+    /// RIF-238: the enabled flag round-trips with its
+    /// code and locks at load; a stored true with no
+    /// verifier loads as off, never a shut window with
+    /// no way in.
+    #[test]
+    pub(super) fn app_lock_survives_round_trip_and_needs_a_code() {
+        let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+        app.session.lock_code = core::lockcode::LockCode::try_new("2468");
+        app.settings.app_lock_enabled = true;
+        let doc = app.settings_json();
+        let (mut fresh, _tx2, _ctx2, _rx2) = live_app();
+        fresh.apply_settings_document(&doc);
+        assert!(fresh.settings.app_lock_enabled);
+        assert!(fresh.session.app_locked, "enabled app lock gates at launch");
+        let (mut orphan, _tx3, _ctx3, _rx3) = live_app();
+        orphan.session.lock_code = None;
+        orphan.session.app_locked = false;
+        orphan.apply_settings_document(&serde_json::json!({ "app_lock_enabled": true }));
+        assert!(!orphan.settings.app_lock_enabled, "no code, no gate");
+        assert!(!orphan.session.app_locked);
     }
 
     /// The spell check keys are live again (the native

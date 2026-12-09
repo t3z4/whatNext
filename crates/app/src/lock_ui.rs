@@ -43,7 +43,12 @@ impl App {
         else {
             return;
         };
-        let create = !matches!(prompt, CodePrompt::OpenFolder);
+        let create = matches!(
+            prompt,
+            CodePrompt::CreateThenFolder
+                | CodePrompt::CreateThenLock(_)
+                | CodePrompt::CreateThenEnableAppLock
+        );
         let mut cancel = false;
         let mut submit = false;
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -64,13 +69,22 @@ impl App {
                 frame.show(ui, |ui| {
                     ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
-                        let (title, body) = if create {
-                            (
+                        let (title, body) = match prompt {
+                            CodePrompt::CreateThenEnableAppLock => (
+                                crate::i18n::t("app_lock.create_title"),
+                                crate::i18n::t("app_lock.create_body"),
+                            ),
+                            CodePrompt::DisableAppLock => (
+                                crate::i18n::t("app_lock.disable_title"),
+                                crate::i18n::t("app_lock.disable_body"),
+                            ),
+                            _ if create => (
                                 crate::i18n::t("locked.create_title"),
                                 crate::i18n::t("locked.create_body"),
-                            )
-                        } else {
-                            (crate::i18n::t("nav.locked"), crate::i18n::t("locked.prompt_body"))
+                            ),
+                            _ => {
+                                (crate::i18n::t("nav.locked"), crate::i18n::t("locked.prompt_body"))
+                            }
                         };
                         code_prompt_header(ui, t, &title);
                         ui.add_space(SP_2);
@@ -120,10 +134,10 @@ impl App {
                                     if crate::widgets::button_enabled(
                                         ui,
                                         t,
-                                        &crate::i18n::t(if create {
-                                            "locked.create_code"
-                                        } else {
-                                            "locked.unlock"
+                                        &crate::i18n::t(match prompt {
+                                            CodePrompt::DisableAppLock => "app_lock.disable",
+                                            _ if create => "locked.create_code",
+                                            _ => "locked.unlock",
                                         }),
                                         crate::widgets::Btn::Primary,
                                         enabled,
@@ -267,6 +281,108 @@ impl App {
                 );
             }
             false
+        }
+    }
+}
+
+impl App {
+    /// The app lock screen (RIF-238): the whole window
+    /// is the gate while `app_locked` holds. One centred
+    /// card in the house dialog shape: lock badge, title,
+    /// the honest body (a casual-access gate, not
+    /// encryption), the code field with show/hide, the
+    /// inline failure with its attempt count, and the
+    /// Unlock button. No cancel: the way out is the
+    /// code, quitting, or logging out from another
+    /// device, and the body says so plainly.
+    pub(crate) fn draw_app_lock_screen(&mut self, root: &mut egui::Ui) {
+        let t = self.shell.tokens;
+        let mut reveal = root
+            .ctx()
+            .data(|d| d.get_temp::<bool>(egui::Id::unique("app_lock_reveal")))
+            .unwrap_or(false);
+        let mut submit = false;
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_panel))).show(
+            root,
+            |ui| {
+                let card_w = 400.0_f32.min((ui.available_width() - 32.0).max(240.0));
+                let top = ((ui.available_height() - 360.0) / 2.0).max(24.0);
+                ui.vertical_centered(|ui| {
+                    ui.add_space(top);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(card_w, 0.0),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            crate::widgets::dialog_frame(t).show(ui, |ui| {
+                                ui.set_width(card_w - 48.0);
+                                code_prompt_header(ui, t, &crate::i18n::t("app_lock.title"));
+                                ui.add_space(SP_2);
+                                ui.label(
+                                    RichText::new(crate::i18n::t("app_lock.body"))
+                                        .size(12.5)
+                                        .color(rgb(t.text_secondary)),
+                                );
+                                ui.add_space(SP_2_5);
+                                code_field_label(ui, t, crate::i18n::t("locked.code_hint"));
+                                let shown = reveal;
+                                let field = crate::widgets::text_field_password_reveal(
+                                    ui,
+                                    t,
+                                    &mut self.session.app_lock_entry,
+                                    "",
+                                    (card_w - 48.0).max(160.0),
+                                    &mut reveal,
+                                    &crate::i18n::t(if shown {
+                                        "locked.hide_code"
+                                    } else {
+                                        "locked.show_code"
+                                    }),
+                                );
+                                if !field.has_focus() {
+                                    field.request_focus();
+                                }
+                                if field.lost_focus()
+                                    && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter))
+                                {
+                                    submit = true;
+                                }
+                                if self.session.app_lock_error {
+                                    ui.add_space(SP_1);
+                                    ui.label(
+                                        RichText::new(crate::i18n::tf(
+                                            "app_lock.wrong",
+                                            "count",
+                                            &self.session.app_lock_attempts.to_string(),
+                                        ))
+                                        .size(12.0)
+                                        .color(rgb(t.danger)),
+                                    );
+                                }
+                                ui.add_space(SP_2_5);
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if crate::widgets::button(
+                                            ui,
+                                            t,
+                                            &crate::i18n::t("locked.unlock"),
+                                            crate::widgets::Btn::Primary,
+                                        )
+                                        .clicked()
+                                        {
+                                            submit = true;
+                                        }
+                                    },
+                                );
+                            });
+                        },
+                    );
+                });
+            },
+        );
+        root.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("app_lock_reveal"), reveal));
+        if submit {
+            self.submit_app_unlock();
         }
     }
 }
@@ -424,6 +540,38 @@ mod tests {
             ],
             190.0..=340.0,
         );
+    }
+
+    /// RIF-238: the app lock screen paints its whole
+    /// card: title, honest body, code field label and
+    /// the Unlock button, inside one card shape.
+    #[test]
+    fn the_app_lock_screen_paints_its_whole_card() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = App::new(Args::for_test(), &ctx);
+        app.session.app_locked = true;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1440.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0));
+        let mut out = ctx.run_pass(input, |ctx| {
+            let mut root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("app-lock-root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.draw_app_lock_screen(&mut root);
+        });
+        out.textures_delta.clear();
+        for key in ["app_lock.title", "app_lock.body", "locked.code_hint", "locked.unlock"] {
+            let text = crate::i18n::t(key);
+            assert!(text_bounds(&out, &text).is_some(), "the lock screen paints '{key}'");
+        }
     }
 
     #[test]

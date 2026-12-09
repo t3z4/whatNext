@@ -59,6 +59,44 @@ impl App {
             }
         });
 
+        // App lock: whatNext's own gate, separate from
+        // the WhatsApp settings. The switch enables the
+        // lock screen at launch (creating the local code
+        // first when none exists); turning it off asks
+        // for the code. Lock now gates the window at
+        // once. The caption states the honesty bound:
+        // a casual-access gate, not encryption.
+        group_label(ui, t, &crate::i18n::t("app_lock.group"));
+        settings_card(ui, t, |ui| {
+            let mut v = self.settings.app_lock_enabled;
+            switch_row_with(
+                ui,
+                t,
+                &crate::i18n::t("app_lock.title"),
+                &crate::i18n::t("app_lock.caption"),
+                &mut v,
+            );
+            if v != self.settings.app_lock_enabled {
+                if v {
+                    self.request_enable_app_lock();
+                } else {
+                    self.request_disable_app_lock();
+                }
+            }
+            if self.settings.app_lock_enabled {
+                divider(ui, t);
+                if nav_row(
+                    ui,
+                    "advanced.app_lock_now",
+                    t,
+                    &crate::i18n::t("app_lock.lock_now"),
+                    &crate::i18n::t("app_lock.lock_now_sub"),
+                ) {
+                    self.lock_app_now();
+                }
+            }
+        });
+
         // App language: English or Indonesian, applied live.
         // The choice persists as the settings document's
         // `language` key; System default clears it.

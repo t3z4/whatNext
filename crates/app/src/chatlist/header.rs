@@ -32,10 +32,14 @@ impl App {
                 {
                     go = Some(crate::state::Screen::Chats);
                 }
-                ui.label(
-                    RichText::new(crate::i18n::t(self.shell.screen.filtered_title_key()))
-                        .font(crate::theme::medium(15.0))
-                        .color(rgb(t.text_primary)),
+                ui.set_max_width((ui.available_width() - 8.0).max(60.0));
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(crate::i18n::t(self.shell.screen.filtered_title_key()))
+                            .font(crate::theme::medium(15.0))
+                            .color(rgb(t.text_primary)),
+                    )
+                    .truncate(),
                 );
                 return;
             }

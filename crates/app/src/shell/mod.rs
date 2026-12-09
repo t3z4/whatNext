@@ -242,6 +242,14 @@ impl App {
         self.step_restore_gate();
         apply_visuals(&ctx, self.shell.tokens);
         self.refresh_layout_mode(&ctx);
+        if self.session.app_locked {
+            // The app lock screen is the whole frame:
+            // no panes, no notifications draining, no
+            // shortcuts behind it. Backend events queue
+            // until the code opens the window.
+            self.draw_app_lock_screen(ui);
+            return;
+        }
         self.poll_backend(&ctx);
         self.poll_workers(&ctx);
         // Deep links are drained by logic, which ran before

@@ -8,6 +8,14 @@ versioning.
 
 ### Added
 
+- App lock in Advanced settings (whatNext's own
+  settings, separate from the WhatsApp settings): the
+  local lock code gates the whole window at launch and
+  from the Lock whatNext action in the account menu,
+  with a full-window lock screen, inline failure with
+  attempt count, and code-verified disabling. It is a
+  casual-access gate on this device, not encryption,
+  and the settings copy says so
 - Location picker map: the attach menu's Location row now
   opens an OpenStreetMap map with a draggable pin and place
   search instead of latitude/longitude text fields. Map tiles
@@ -23,7 +31,7 @@ versioning.
   as demo, with an exit back to the connection screen
 
 - Complete Indonesian interface language at parity with
-  English (1,266 strings each), using WhatsApp's own
+  English (1,280 strings each), using WhatsApp's own
   Indonesian wording, plus an App language choice in
   Advanced settings (System default, English, Bahasa
   Indonesia) that applies live

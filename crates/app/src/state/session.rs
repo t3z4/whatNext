@@ -307,6 +307,19 @@ pub(crate) struct SessionState {
     /// The code prompt's inline failure, if the last submit
     /// failed.
     pub(crate) code_error: Option<CodeError>,
+    /// Whether the app lock screen currently gates the
+    /// whole window (RIF-238). Set at launch when app
+    /// lock is enabled and a code exists, and by the
+    /// manual Lock action; cleared only by entering
+    /// the code on the lock screen.
+    pub(crate) app_locked: bool,
+    /// The code typed on the lock screen.
+    pub(crate) app_lock_entry: String,
+    /// Whether the last lock-screen submit failed.
+    pub(crate) app_lock_error: bool,
+    /// Failed lock-screen submits this lock session,
+    /// shown honestly after a failure.
+    pub(crate) app_lock_attempts: u32,
     /// Sticker filehashes the account's other devices marked
     /// favorite (app-state sync), and the recent-sticker
     /// removals the sync reported. Both sets persist in the
