@@ -392,21 +392,27 @@ pub fn paint_mention_badge(painter: &egui::Painter, center: Pos2, t: Tokens) {
     );
 }
 
-/// The center of a rail button's count badge. The pill is
-/// anchored 7 px in from the button's top-right corner, then
-/// pulled left by however much its width overflows the rail,
-/// so its right edge stops 2 px short of the rail's right edge
-/// instead of painting past it. A one-digit pill (20 px wide)
-/// never moves; a "2K+" pill is about 33 px wide and ends
-/// about half a px inside the limit in the 64 px rail; a
-/// wider pill still crosses it and is pulled in. Before the
-/// pull existed the overflow painted past the edge, where
-/// the list panel painted over it and the count read as
-/// cropped.
+/// The center of a rail button's count badge. The pill hangs
+/// off the button's top-right corner by its edges: its top
+/// edge sits 6 px above the button's top and its right edge
+/// 6 px past the button's right, the reference menu-bar
+/// item's activity-indicator offsets. Anchoring by the right
+/// edge means a wide pill grows leftward instead of past the
+/// rail; the clamp only bites on a rail too narrow for the
+/// offset, where the right edge stops 2 px short of the
+/// rail's edge instead of painting past it, where the list
+/// panel would paint over the count and crop it.
 pub fn rail_badge_center(button: egui::Rect, size: Vec2, rail_right: f32) -> Pos2 {
-    let anchored = button.right_top() + Vec2::new(-7.0, 7.0);
-    let max_x = rail_right - 2.0 - size.x / 2.0;
-    Pos2::new(anchored.x.min(max_x), anchored.y)
+    let right = (button.right() + 6.0).min(rail_right - 2.0);
+    Pos2::new(right - size.x / 2.0, button.top() - 6.0 + size.y / 2.0)
+}
+
+/// The center of a rail button's presence dot: the dot's top
+/// and right edges sit flush with the button's top-right
+/// corner, the reference menu-bar item's dot offsets (the
+/// count pill hangs 6 px further out on both axes).
+pub fn rail_dot_center(button: egui::Rect, size: Vec2) -> Pos2 {
+    Pos2::new(button.right() - size.x / 2.0, button.top() + size.y / 2.0)
 }
 
 /// A navigation rail button: icon in a 40 px square with the
@@ -444,23 +450,25 @@ pub fn rail_button(
     let hov = crate::anim::hover_factor(ui, ("rail_button", label), response.hovered());
     let press =
         crate::anim::press_factor(ui, ("rail_button", label), response.is_pointer_button_down_on());
+    // Every state wash wears the button's own shape: the
+    // 40 px disc (the reference menu-bar item is a full-radius
+    // 40 px square), never a rounded rectangle behind the
+    // selected disc.
     if !selected && press > 0.001 {
         let pressed = core::theme::pressed_step(t.bg_panel_alt);
         let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
         glyph_bg = rgb(fill);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
+        ui.painter().circle_filled(rect.center(), 20.0, rgb(fill));
     } else if !selected && hov > 0.001 {
         let fill = core::theme::mix(t.bg_app, t.bg_panel_alt, hov);
         glyph_bg = rgb(fill);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
+        ui.painter().circle_filled(rect.center(), 20.0, rgb(fill));
     }
     if seat > 0.001 {
-        // The selected circle rests on the ladder's top rung
-        // (the `bg_search` token) stepped a touch toward the
-        // ink: on the dark scheme that lands at #343535, within
-        // a step of the native circle sampled from the owner's
-        // screenshots (#343636).
-        let fill = core::theme::mix(t.bg_search, t.text_primary, 0.03);
+        // The selected disc is the active surface wash over
+        // the rail rung: white at 10 percent on the dark
+        // scheme, landing on the measured native #343636.
+        let fill = core::theme::active_surface_step(t.bg_app, t.text_primary);
         if seat > 0.5 {
             glyph_bg = rgb(fill);
         }
@@ -476,9 +484,9 @@ pub fn rail_button(
     let color = rgb(core::theme::mix(t.text_secondary, t.text_primary, seat.clamp(0.0, 1.0)));
     // The two-style language: the resting glyph is the outline
     // construction, the selected glyph is filled. Hover alone
-    // never fills the glyph (the native rule, REPORT section
-    // 2.1): an unselected item under the pointer keeps the
-    // outline construction, with only the hover wash behind it.
+    // never fills the glyph: an unselected item under the
+    // pointer keeps the outline construction, with only the
+    // hover wash behind it.
     if seat > 0.5 {
         crate::icons::draw_filled(
             ui.painter(),
@@ -508,10 +516,10 @@ pub fn rail_button(
         paint_badge(ui.painter(), center, &label, size, t, false, 1.0);
     } else if dot {
         // The plain presence dot (Status with an unviewed
-        // update): the accent disc at the same top-right
-        // anchor the count pill uses.
+        // update): the accent disc flush with the button's
+        // top-right corner.
         let size = Vec2::splat(10.0);
-        let center = rail_badge_center(rect, size, ui.max_rect().right());
+        let center = rail_dot_center(rect, size);
         ui.painter().circle_filled(center, 5.0, accent);
     }
     if response.has_focus() {
@@ -704,36 +712,38 @@ mod tests {
     }
 
     #[test]
-    fn rail_badge_center_keeps_a_one_digit_pill_on_the_anchor() {
-        // The historical anchor: 7 px in from the button's
-        // top-right corner. A 20 px pill ends at 55, inside the
-        // rail, so the clamp must not move it at all.
+    fn rail_badge_center_hangs_the_pill_off_the_corner() {
+        // The pill's edges sit 6 px past the button's top and
+        // right edges: a 20 px pill on the 40 px button at
+        // (12, 14) ends at x 58 and starts at y 8.
         let center = rail_badge_center(rail_button_rect(), Vec2::new(20.0, 20.0), 64.0);
-        assert_eq!(center, Pos2::new(45.0, 21.0));
+        assert_eq!(center, Pos2::new(48.0, 18.0));
+        // The presence dot sits flush with the corner instead.
+        let dot = rail_dot_center(rail_button_rect(), Vec2::splat(10.0));
+        assert_eq!(dot, Pos2::new(47.0, 19.0));
     }
 
     #[test]
-    fn rail_badge_center_pulls_a_wide_pill_inside_the_rail() {
+    fn rail_badge_center_grows_a_wide_pill_leftward() {
         for width in [25.0, 33.0, 40.0, 52.0] {
             let size = Vec2::new(width, BADGE_HEIGHT);
             let center = rail_badge_center(rail_button_rect(), size, 64.0);
             assert!(
-                center.x + size.x / 2.0 <= 62.0 + f32::EPSILON,
-                "a {width} px pill ends at {}",
+                (center.x + size.x / 2.0 - 58.0).abs() < f32::EPSILON,
+                "a {width} px pill ends at {}, not on the 6 px offset",
                 center.x + size.x / 2.0
             );
         }
-        // The "2K+" case at its measured width, against a
-        // narrower 60 px rail: pulled left from the 45 px
-        // anchor so the pill ends exactly at the 2 px inset.
-        let center = rail_badge_center(rail_button_rect(), Vec2::new(33.0, BADGE_HEIGHT), 60.0);
-        assert!((center.x - 41.5).abs() < f32::EPSILON);
+        // Against a rail too narrow for the offset, the clamp
+        // stops the right edge 2 px short of the rail's edge.
+        let center = rail_badge_center(rail_button_rect(), Vec2::new(33.0, BADGE_HEIGHT), 56.0);
+        assert!((center.x + 33.0 / 2.0 - 54.0).abs() < f32::EPSILON);
     }
 
     /// With the production fonts installed, the widest
     /// realistic badge labels must end inside the rail, and
-    /// the one-digit control must sit exactly on the
-    /// historical anchor (the clamp is a no-op for it).
+    /// the one-digit control must sit exactly on the corner
+    /// offsets (the clamp is a no-op for it).
     #[test]
     fn rail_badge_fits_the_rail_at_real_font_metrics() {
         let ctx = egui::Context::default();
@@ -763,8 +773,8 @@ mod tests {
                 RAIL_WIDTH
             );
         }
-        // The one-digit control never moved.
+        // The one-digit control sits on the corner offsets.
         let (_, _, center) = &measured[0];
-        assert_eq!(*center, rail_button_rect().right_top() + Vec2::new(-7.0, 7.0));
+        assert_eq!(*center, Pos2::new(48.0, 18.0));
     }
 }
