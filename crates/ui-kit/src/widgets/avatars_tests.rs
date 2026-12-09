@@ -99,6 +99,9 @@ mod tests {
         assert_eq!(avatar_initial("Ismeya - AH"), Some('I'));
         assert_eq!(avatar_initial("juan - IF'26"), Some('J'));
         assert_eq!(avatar_initial("  B"), Some('B'));
+        // The push-name marker is not the initial.
+        assert_eq!(avatar_initial("~Dani Joest"), Some('D'));
+        assert_eq!(avatar_initial("~+62 812-5677-7678"), None);
         assert_eq!(avatar_initial("+62 812-5677-7678"), None);
         assert_eq!(avatar_initial("0812 3456"), None);
         assert_eq!(avatar_initial(""), None);
@@ -459,7 +462,7 @@ mod tests {
         assert_eq!(avatar_initial("\u{00df}eta"), Some('S'));
         assert_eq!(avatar_initial("\t\n  mira"), Some('M'));
         assert_eq!(avatar_initial("\u{1f600} Happy"), None);
-        assert_eq!(avatar_initial("~wave"), None);
+        assert_eq!(avatar_initial("~wave"), Some('W'));
         assert_eq!(avatar_initial("   "), None);
         assert_eq!(avatar_initial("-"), None);
     }

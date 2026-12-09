@@ -55,8 +55,7 @@ use system::{
     CONTACT_ACTION_H, EVENT_GUESTS_H, EVENT_LINE_H, EVENT_RSVP_H, EVENT_TILE,
 };
 use text::{
-    clock_span, layout_text, measure_text, meta_display_text, meta_glyph_reserve,
-    paint_caption_galley,
+    layout_text, measure_text, meta_display_text, meta_glyph_reserve, paint_caption_galley,
 };
 use voice::{
     speed_label, voice_dl_rect, voice_paint_progress, voice_pill_rect, voice_seek_fraction,
@@ -69,9 +68,9 @@ use album::{album_caption, album_meta_message};
 pub(crate) use media::MediaCtx;
 #[cfg(test)]
 use media::{album_grid, human_size, ALBUM_GAP, ALBUM_TILE_H, ALBUM_TILE_W};
+pub(crate) use text::{clock_span, paint_clock, paint_ticks, tick_count, tick_span};
 #[cfg(test)]
 use text::{is_placeholder_time, META_GLYPH_SIZE};
-pub(crate) use text::{paint_clock, paint_ticks, tick_count, tick_span};
 pub(crate) use voice::{next_voice_speed, prev_voice_speed, VoiceSnap};
 
 /// What a click on a bubble asked the app to do.
@@ -723,6 +722,26 @@ const REACTION_PILL_H: f32 = 18.0;
 const REACTION_PILL_GAP: f32 = 5.0;
 const REACTION_STRIP_INSET: f32 = 8.0;
 const REACTION_ROW_PITCH: f32 = 22.0;
+/// Horizontal padding inside one reaction pill, per side:
+/// the label centres in the pill, so the measured width is
+/// the label plus both pads and nothing else.
+const REACTION_PILL_PAD_X: f32 = 6.5;
+
+/// One reaction pill's label: native suppresses the count
+/// for a single reaction, so the pill is the emoji alone;
+/// a counted reaction carries its count beside the emoji.
+fn reaction_pill_label(emoji: &str, count: u32) -> String {
+    if count == 1 {
+        emoji.to_owned()
+    } else {
+        format!("{emoji} {count}")
+    }
+}
+
+/// One reaction pill's width for an already-measured label.
+fn reaction_pill_width(label_w: f32) -> f32 {
+    label_w + 2.0 * REACTION_PILL_PAD_X
+}
 
 /// Lays reaction pills out along the strip: each pill's row
 /// and its x offset from the strip's left edge, in order.

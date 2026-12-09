@@ -47,7 +47,7 @@ pub(super) fn search_action_row(ui: &mut egui::Ui, t: Tokens, intents: &mut Prof
         // as the business identity circles beside it in the
         // native anatomy, so the action reads as tappable
         // before the click lands.
-        let base = t.bg_panel_alt;
+        let base = crate::theme::panel_step_rgb(t);
         let hov = crate::anim::hover_factor(ui, ("contact_search_circle",), resp.hovered());
         let press = crate::anim::press_factor(
             ui,
