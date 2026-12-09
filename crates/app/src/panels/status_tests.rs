@@ -1,7 +1,7 @@
 //! Tests for the status panel (split from status.rs).
 use super::{
     status_age_label, status_audience, status_item_seconds, status_preview, status_progress,
-    status_ring_segments, STATUS_VIEW_SECONDS,
+    status_ring_segments, status_wake_secs, STATUS_VIEW_SECONDS,
 };
 use crate::state::{App, Args, Screen};
 use eframe::egui::{Pos2, Vec2};
@@ -902,4 +902,17 @@ fn my_status_card_reads_the_cached_poster_without_the_entry() {
         "the first frame decodes the thumbnail"
     );
     assert!(app.my_status_cover_cached().is_some(), "once cached, the card needs no entry bytes");
+}
+
+#[test]
+fn status_viewer_wakes_on_the_progress_cadence() {
+    // Mid-item the wake is the cadence, so the segment fill
+    // moves with the timer; near the end it is the remaining
+    // span, so the advance lands on time; at the end it is
+    // immediate.
+    assert_eq!(status_wake_secs(0.0, 5.0), 0.05);
+    assert_eq!(status_wake_secs(2.5, 5.0), 0.05);
+    assert!((status_wake_secs(4.98, 5.0) - 0.02).abs() < 1e-9);
+    assert_eq!(status_wake_secs(5.0, 5.0), 0.0);
+    assert_eq!(status_wake_secs(6.0, 5.0), 0.0);
 }

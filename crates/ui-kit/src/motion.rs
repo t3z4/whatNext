@@ -110,6 +110,12 @@ pub const RECORDING_PULSE_RATE: f64 = 2.4;
 /// local tempo literals.
 pub const TYPING_WAVE_RATE: f64 = 3.2;
 pub const TYPING_REPAINT_MS: u64 = 33;
+/// The status viewer's progress segment repaint cadence: a
+/// segment a few hundred points wide over a five-second item
+/// grows about a point per wake at this pace, so the fill
+/// reads as continuous without repainting at display rate
+/// for the item's whole span.
+pub const STATUS_PROGRESS_REPAINT_MS: u64 = 50;
 
 /// Ease-out cubic: fast start, gentle landing. `t` is clamped to
 /// [0, 1]; the endpoints are exact.
