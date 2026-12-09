@@ -2117,6 +2117,7 @@ mod channel_tests {
     #[test]
     pub(super) fn listed_followed_and_owned_channels_file_rows() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
+        app.shell.notice = None;
         let mut owned = channel_meta("10000000008@newsletter", backend::LiveChannelRole::Owner);
         owned.name = "Weekend Builds".to_owned();
         tx.send(BackendEvent::ChannelsListed {
