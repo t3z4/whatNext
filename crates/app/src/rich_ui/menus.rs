@@ -2590,7 +2590,7 @@ impl App {
                     ui.add_space(SP_2);
                     super::location_map::draw_location_map(ui, t, draft);
                     ui.add_space(SP_3);
-                    let (c, s) = super::location_map::location_footer(ui, t, draft, content_w);
+                    let (c, s) = super::location_footer::location_footer(ui, t, draft, content_w);
                     cancel |= c;
                     send |= s;
                 });

@@ -506,19 +506,10 @@ impl Args {
                 }
                 "--location-dialog" => args.location_dialog = true,
                 "--location-state" => {
-                    if let Some(v) = argv.get(i + 1) {
-                        args.location_state = match v.as_str() {
-                            "results" => Some("results"),
-                            "searching" => Some("searching"),
-                            "empty" => Some("empty"),
-                            "tiles-failed" => Some("tiles-failed"),
-                            _ => None,
-                        };
-                        if args.location_state.is_some() {
-                            args.location_dialog = true;
-                        }
-                        i += 1;
-                    }
+                    args.location_state =
+                        qa_state(argv.get(i + 1), &["results", "searching", "empty", "tiles-failed"]);
+                    args.location_dialog |= args.location_state.is_some();
+                    i += usize::from(argv.get(i + 1).is_some());
                 }
                 "--forward-picker" => args.forward_picker = true,
                 "--attach-menu" => args.attach_menu = true,
@@ -534,18 +525,10 @@ impl Args {
                 "--locked-open" => args.locked_open = true,
                 "--app-lock" => args.app_lock = true,
                 "--app-lock-state" => {
-                    if let Some(v) = argv.get(i + 1) {
-                        args.app_lock_state = match v.as_str() {
-                            "filled" => Some("filled"),
-                            "wrong" => Some("wrong"),
-                            "password" => Some("password"),
-                            _ => None,
-                        };
-                        if args.app_lock_state.is_some() {
-                            args.app_lock = true;
-                        }
-                        i += 1;
-                    }
+                    args.app_lock_state =
+                        qa_state(argv.get(i + 1), &["filled", "wrong", "password"]);
+                    args.app_lock |= args.app_lock_state.is_some();
+                    i += usize::from(argv.get(i + 1).is_some());
                 }
                 "--blocked" => {
                     args.blocked_page = true;
@@ -1004,4 +987,11 @@ fn parse_custom_theme_seed(v: &str) -> Option<core::theme::CustomTheme> {
         _ => return None,
     };
     Some(CustomTheme { enabled: true, accent, ..CustomTheme::default() })
+}
+
+/// One QA state word from the next argv entry, when it is
+/// one of the states the hook knows. Unknown words seed
+/// nothing, like every QA hook.
+fn qa_state<'a>(value: Option<&String>, known: &[&'a str]) -> Option<&'a str> {
+    value.and_then(|v| known.iter().copied().find(|state| *state == v.as_str()))
 }

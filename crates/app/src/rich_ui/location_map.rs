@@ -76,7 +76,7 @@ fn http_agent() -> ureq::Agent {
 /// stay warm, then desaturate and dim a step). Pure and
 /// unit-tested; alpha is untouched.
 pub(crate) fn darken_tile_pixels(rgba: &mut [u8]) {
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         let (r, g, b) = (
             255.0 - f32::from(px[0]),
             255.0 - f32::from(px[1]),
@@ -348,7 +348,7 @@ fn draw_pin(painter: &egui::Painter, t: Tokens, tip: Pos2) {
 /// the tiles under it: the border rung stepped toward the
 /// faint ink, visible on light tiles where the plain
 /// border rung vanishes.
-fn layer_stroke(t: Tokens) -> Color32 {
+pub(crate) fn layer_stroke(t: Tokens) -> Color32 {
     rgb(core::theme::mix(t.border, t.text_faint, 0.45))
 }
 
@@ -820,111 +820,6 @@ fn paint_map_corners(painter: &egui::Painter, rect: Rect, radius: f32, fill: Col
             ));
         }
         painter.add(egui::Shape::convex_polygon(points, fill, Stroke::NONE));
-    }
-}
-
-/// The location dialog's footer, the same anatomy at
-/// every width so nothing reorders between themes or
-/// window sizes: the place name label with the pin
-/// coordinates demoted to small muted text on the same
-/// baseline, the place name field full width with a
-/// visible fill and hairline, then the move-the-pin hint
-/// on the left and Cancel / Send location on the right,
-/// primary rightmost. Returns (cancel, send).
-pub(crate) fn location_footer(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    draft: &mut crate::state::LocationDraft,
-    content_w: f32,
-) -> (bool, bool) {
-    let mut cancel = false;
-    let mut send = false;
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(crate::i18n::t("attach.location_name"))
-                .font(crate::theme::medium(13.0))
-                .color(rgb(t.text_primary)),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(
-                RichText::new(format!("{:.5}, {:.5}", draft.pin_latitude, draft.pin_longitude))
-                    .size(11.5)
-                    .color(rgb(t.text_faint)),
-            );
-        });
-    });
-    ui.add_space(SP_1);
-    place_name_field(ui, t, draft, content_w);
-    ui.add_space(SP_3);
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(crate::i18n::t("attach.location_map_hint"))
-                .size(12.5)
-                .color(rgb(t.text_secondary)),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            // Right-to-left: Send is added first so it
-            // lands rightmost, Cancel to its left, in
-            // every theme and at every width.
-            if crate::widgets::button(
-                ui,
-                t,
-                &crate::i18n::t("attach.location_send"),
-                crate::widgets::Btn::Primary,
-            )
-            .clicked()
-            {
-                send = true;
-            }
-            ui.add_space(SP_2);
-            if crate::widgets::button(
-                ui,
-                t,
-                &crate::i18n::t("common.cancel"),
-                crate::widgets::Btn::Quiet,
-            )
-            .clicked()
-            {
-                cancel = true;
-            }
-        });
-    });
-    (cancel, send)
-}
-
-/// The place name field: a full-width recessed field with
-/// a visible tile-rung fill and hairline in both schemes
-/// (the shared field fill all but vanishes on the dialog
-/// surface), an accent ring while focused, and the hint
-/// naming what belongs in it.
-fn place_name_field(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    draft: &mut crate::state::LocationDraft,
-    width: f32,
-) {
-    let fill = if t.is_light() { t.bg_tile } else { t.bg_panel_alt };
-    let frame = egui::Frame::new()
-        .fill(rgb(fill))
-        .corner_radius(egui::CornerRadius::same(t.radius.small))
-        .stroke(Stroke::new(1.0_f32, layer_stroke(t)))
-        .inner_margin(egui::Margin::symmetric(14, 11));
-    let shown = frame.show(ui, |ui| {
-        ui.add(
-            egui::TextEdit::singleline(&mut draft.name)
-                .hint_text(crate::i18n::t("attach.location_name_hint"))
-                .font(FontId::proportional(14.5))
-                .frame(egui::Frame::NONE)
-                .desired_width((width - 28.0).max(60.0)),
-        )
-    });
-    if shown.inner.has_focus() {
-        ui.painter().rect_stroke(
-            shown.response.rect,
-            egui::CornerRadius::same(t.radius.small),
-            Stroke::new(1.5_f32, rgb(t.accent)),
-            egui::StrokeKind::Inside,
-        );
     }
 }
 

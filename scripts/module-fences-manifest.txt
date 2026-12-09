@@ -623,3 +623,4 @@ statefield ShellState theme_dialog_pick
 statefield ShellState tokens
 statefield ShellState ui_confirm
 statefield ShellState ui_panic_count
+statefield SessionState app_lock_password_qa

@@ -13,6 +13,7 @@ mod event;
 pub(crate) mod group_create;
 pub(crate) mod group_join;
 mod interactive;
+mod location_footer;
 mod location_map;
 mod menus;
 mod pickers;
