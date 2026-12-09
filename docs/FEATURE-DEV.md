@@ -352,8 +352,8 @@ profile, the best-shaped business family in the tree.
    `own_business_save_failure_renders_in_the_editor`).
 9. Matrix: the row "Own business profile (editing)" in
    `docs/FEATURE-MATRIX.md`, including its stated bounds (no
-   cover photo, categories kept or removed but not added, no
-   business name field).
+   cover photo; the business name is a readout, and the
+   timezone rides the hours delta without a painted control).
 10. Demo: the fake scripts an own business profile, so the
     editor opens, edits, saves, and fails on cue in demo mode.
 

@@ -993,6 +993,10 @@ impl crate::state::App {
     /// in the draw's frame data, not here: this method only
     /// seeds the draft the open field edits.
     pub(crate) fn begin_own_business_field(&mut self) {
+        // A save in place is still landing: never reseed over its draft.
+        if self.panels.business.own_saving {
+            return;
+        }
         self.panels.business.own_save_failed = None;
         if let Some(Some(profile)) = &self.panels.business.own_profile {
             let profile = profile.clone();
@@ -1992,7 +1996,7 @@ mod tests {
         assert_eq!(form.description, "The account's own shop.");
         assert_eq!(form.email, "shop@example.com");
         assert_eq!(form.address, "Jl. Kopi No. 8");
-        assert_eq!(form.websites, "https://shop.example");
+        assert_eq!(form.websites, vec!["https://shop.example".to_owned()]);
         assert_eq!(form.timezone, "Asia/Makassar");
         assert_eq!(form.categories.len(), 2);
         assert!(form.categories.iter().all(|c| c.keep), "every category starts kept");
@@ -2090,32 +2094,6 @@ mod tests {
         );
     }
 
-    /// The business name's delta is a push-name delta:
-    /// unchanged sends nothing, a new name sends the
-    /// trimmed name, and an empty draft is refused before
-    /// anything is sent.
-    #[test]
-    fn own_business_name_delta() {
-        let profile = an_own_profile();
-        let mut form = crate::state::OwnBusinessForm::seed(&profile, "Shop Owner");
-        assert_eq!(form.name_delta("Shop Owner"), Ok(None), "an unchanged name sends nothing");
-        form.name = "  Roast House  ".to_owned();
-        assert_eq!(
-            form.name_delta("Shop Owner"),
-            Ok(Some("Roast House".to_owned())),
-            "a changed name sends trimmed"
-        );
-        form.name = "   ".to_owned();
-        assert_eq!(form.name_delta("Shop Owner"), Err(()), "an empty name is refused");
-        // The name never rides the business delta, changed
-        // or not: the profile update carries no name.
-        assert_eq!(
-            form.build_field_update(crate::state::OwnBusinessField::Name, &profile),
-            Ok(None),
-            "the name carries no business delta"
-        );
-    }
-
     /// The section paints the native field order: the name
     /// first, then description, address, hours and
     /// categories, then the links and contact sections
@@ -2154,6 +2132,13 @@ mod tests {
         assert!(
             texts.iter().any(|text| text.contains("Shop Owner")),
             "the account name paints as the name value: {texts:?}"
+        );
+        // No invented surfaces: the timezone never paints,
+        // the add-another line has no plus prefix, and the
+        // phone readout follows the email.
+        assert!(!texts.iter().any(|t| t.contains("Asia/Makassar") || t.contains("+ Add")));
+        assert!(
+            texts.iter().any(|t| t == "Add another website") && email < at("+62 858-2242-1144")
         );
     }
 

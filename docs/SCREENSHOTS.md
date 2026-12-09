@@ -111,7 +111,13 @@ it adds no QA hooks to the app.
 - `own-business-editor` is the capture the business profile work ran
   by hand before this rig existed: fake backend, fake business
   fixture (`WHATNEXT_FAKE_BUSINESS=1`), `--screen settings
-  --own-business-editor`.
+  --own-business-editor`. The hook takes an optional surface word:
+  bare (or `hours`) stages the opening-hours editor, `categories`
+  stages the categories editor scrolled into view, and `below-fold`
+  scrolls the closed section to its foot (week list, category
+  chips, Links, Contact information). Each has a light-theme twin
+  scenario, so the below-fold business surfaces are captured in
+  both themes, not only read in code.
 - `connect-passkey-gate` is the passkey gate's capture: fake
   backend, fake passkey fixture (`WHATNEXT_FAKE_PASSKEY=1`),
   `--screen connect`. Pairing halts at the assertion stage, so

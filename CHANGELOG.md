@@ -27,6 +27,11 @@ versioning.
 
 ### Fixed
 
+- Business information editing now saves in place like
+  WhatsApp: the second website box stays open, the
+  opening-hours editor fits the panel column, categories
+  edit as selectable chips, and no timezone, hours-note,
+  or commit/cancel controls are painted
 - Opening Calls no longer hangs on accounts with a long
   call log: caller photos resolve only for the painted
   row window instead of decoding every caller's picture

@@ -97,11 +97,12 @@ pub(crate) struct Args {
     /// first product's detail page open (screenshots;
     /// implies --catalog).
     pub(crate) product_detail: bool,
-    /// QA hook (--own-business-editor): open Settings on the
-    /// Edit profile panel with the own business profile
-    /// editor open (screenshots; pairs with --fake-backend
-    /// --fake-linked and the fake business fixture).
-    pub(crate) own_business_editor: bool,
+    /// QA hook (--own-business-editor [hours|categories|
+    /// below-fold]): open Settings on the Edit profile panel
+    /// with that own business surface staged (screenshots;
+    /// pairs with --fake-backend --fake-linked and the fake
+    /// business fixture). Bare means the hours editor.
+    pub(crate) own_business_editor: Option<OwnBusinessQa>,
     /// QA hook (--stage <path>): stage this file in the
     /// selected chat's composer (screenshots).
     pub(crate) stage: Option<String>,
@@ -337,14 +338,14 @@ pub(crate) struct Args {
     /// (screenshots).
     pub(crate) new_group_info: bool,
     /// QA hook (--error-notice): seed a standing Error notice
-    /// (screenshots of the error banner and its actions).
+    /// (screenshots of the error snackbar and its actions).
     pub(crate) error_notice: bool,
     /// QA hook (--frame-fallback): seed the renderer panic
     /// counter at its limit so the fallback surface draws
     /// (screenshots of the contained-frame surface).
     pub(crate) frame_fallback: bool,
     /// QA hook (--info-notice): seed a fresh Info toast
-    /// (screenshots of the unified toast in the banner column).
+    /// (screenshots of the unified bottom-centered snackbar).
     pub(crate) info_notice: bool,
     /// QA hook (--confirm delete|clear|report): park that
     /// confirmation dialog over the selected chat at startup
@@ -753,7 +754,23 @@ impl Args {
                     args.catalog = true;
                     args.profile = true;
                 }
-                "--own-business-editor" => args.own_business_editor = true,
+                "--own-business-editor" => {
+                    args.own_business_editor = Some(match argv.get(i + 1).map(String::as_str) {
+                        Some("categories") => {
+                            i += 1;
+                            OwnBusinessQa::Categories
+                        }
+                        Some("below-fold") => {
+                            i += 1;
+                            OwnBusinessQa::BelowFold
+                        }
+                        Some("hours") => {
+                            i += 1;
+                            OwnBusinessQa::Hours
+                        }
+                        _ => OwnBusinessQa::Hours,
+                    });
+                }
                 "--header-menu" | "--row-menu" | "--list-menu" | "--hover-row" => {
                     args.header_menu |= argv[i] == "--header-menu";
                     args.row_menu |= argv[i] == "--row-menu";
