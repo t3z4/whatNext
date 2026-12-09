@@ -143,6 +143,24 @@ impl NewChatState {
     /// numbers and usernames alike: a resolved or abandoned
     /// lookup leaves no in-flight input and no stale answer
     /// behind for the next one.
+    /// Clears only the username lookup claim and outcomes:
+    /// a number lookup starting now is the standing intent.
+    pub(crate) fn clear_username_lookup(&mut self) {
+        self.username_checking = None;
+        self.username_not_found = None;
+        self.username_error = None;
+        self.username_error_for = None;
+        self.username_key_required = None;
+    }
+
+    /// Clears only the number lookup claim and outcomes: a
+    /// username lookup starting now is the standing intent.
+    pub(crate) fn clear_number_lookup(&mut self) {
+        self.checking = None;
+        self.not_found = None;
+        self.error = None;
+    }
+
     pub(crate) fn clear_lookup_state(&mut self) {
         self.checking = None;
         self.not_found = None;

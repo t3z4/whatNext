@@ -1662,17 +1662,7 @@ impl App {
                                     .color(rgb(t.text_faint)),
                             );
                         }
-                        if self.panels.groups.join_preview_pending.as_deref()
-                            == Some(self.panels.groups.join_link_input.trim())
-                        {
-                            ui.add_space(SP_1);
-                            crate::widgets::loading_row(
-                                ui,
-                                &crate::i18n::t("groups.join_preview_checking"),
-                                14.0,
-                                t.text_secondary,
-                            );
-                        }
+                        super::group_join::draw_join_pending(self, t, ui);
                         super::group_join::draw_join_preview(self, t, ui);
                         if let Some(error) = &self.panels.groups.join_link_error {
                             ui.add_space(SP_1);
@@ -1697,10 +1687,7 @@ impl App {
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
                                         let preview_pending =
-                                            self.panels.groups.join_preview_pending.as_deref()
-                                                == Some(
-                                                    self.panels.groups.join_link_input.trim(),
-                                                );
+                                            super::group_join::join_preview_pending(self);
                                         if crate::widgets::button_enabled(
                                             ui,
                                             t,

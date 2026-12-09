@@ -33,36 +33,6 @@ fn picker_saved_name<'a>(
     })
 }
 
-/// The known @username for one picker contact, from the
-/// session's contact-info cache: the contact's own address
-/// first, then its canonical saved-contact form, then a
-/// phone form mapping to it, the same identity walk the
-/// About line takes. Empty when no fetched identity has
-/// named one yet; the picker search matches it whenever
-/// it is known, so searching a saved person's handle
-/// finds their row instead of only offering a fresh
-/// lookup for someone already in the list.
-fn picker_username(
-    app: &crate::state::App,
-    session: Option<&crate::live::LiveSession>,
-    jid: Option<&str>,
-    phone_forms: &std::collections::HashMap<&str, &str>,
-) -> String {
-    let canonical = jid.and_then(|j| session.and_then(|s| s.saved_contact_forms.get(j)));
-    let phone_form = jid.and_then(|j| phone_forms.get(j).copied());
-    [jid, canonical.map(String::as_str), phone_form]
-        .into_iter()
-        .flatten()
-        .find_map(|form| {
-            app.session
-                .contact_info
-                .get(form)
-                .and_then(|info| info.username.clone())
-                .filter(|username| !username.trim().is_empty())
-        })
-        .unwrap_or_default()
-}
-
 impl crate::state::App {
     /// Applies a favorite toggle for one chat: the mirror flips at once, in live mode the flag is written through to the
     /// archive so it survives restarts, and the change goes out through the backend as a chat action: favorites are an
@@ -1214,11 +1184,7 @@ impl crate::state::App {
         // so its late success cannot open that chat over
         // this number (its session slot still frees when
         // the outcome lands).
-        self.panels.new_chat.username_checking = None;
-        self.panels.new_chat.username_not_found = None;
-        self.panels.new_chat.username_error = None;
-        self.panels.new_chat.username_error_for = None;
-        self.panels.new_chat.username_key_required = None;
+        self.panels.new_chat.clear_username_lookup();
         self.panels.new_chat.not_found = None;
         self.panels.new_chat.error = None;
         if self.send_backend_outcome(BackendCommand::LookupContact { phone: phone.clone() }) {
@@ -1385,11 +1351,10 @@ impl crate::state::App {
                 })
                 .map(|about| picker_about_line(about))
                 .unwrap_or_default();
-            let username = picker_username(self, session, jid, &phone_forms);
             out.push(crate::state::NewChatContact {
                 name,
                 phone,
-                username,
+                username: username_lookup::picker_username(self, session, jid, &phone_forms),
                 chat_id: Some(chat.id),
                 jid: jid.map(str::to_owned).unwrap_or_default(),
                 about,
@@ -1407,11 +1372,10 @@ impl crate::state::App {
                 } else {
                     String::new()
                 };
-                let username = picker_username(self, session, Some(jid), &phone_forms);
                 out.push(crate::state::NewChatContact {
                     name: name.clone(),
                     phone,
-                    username,
+                    username: username_lookup::picker_username(self, session, Some(jid), &phone_forms),
                     chat_id: None,
                     jid: jid.clone(),
                     about: self
@@ -1584,21 +1548,13 @@ impl crate::state::App {
     }
 }
 
-/// The longest international number, in digits: the
-/// E.164 ceiling every WhatsApp number sits under. The
-/// dialpad stops taking digits there, and a pasted number
-/// past it cannot submit, instead of sending a lookup or
-/// a contact save the server can only refuse.
+/// The E.164 ceiling, in digits: the dialpad stops taking
+/// digits there, and a pasted number past it cannot submit.
 pub(crate) const MAX_PHONE_DIGITS: usize = 15;
 
-/// One dialpad key press applied to the number being typed:
-/// a digit appends (until the E.164 ceiling), `+` starts
-/// the international form (it is only meaningful at the
-/// head, so a press anywhere else, or a second one, changes
-/// nothing), and `<` is the backspace key (it removes the
-/// last character, a no-op when empty). Pure over the
-/// string so the keypad's behavior is testable without a
-/// frame.
+/// One dialpad key press: a digit appends (until the
+/// ceiling), `+` leads only, `<` backspaces. Pure over the
+/// string so the keypad is testable without a frame.
 pub(crate) fn dialpad_press(phone: &mut String, key: &str) {
     match key {
         "<" => {
@@ -1617,11 +1573,9 @@ pub(crate) fn dialpad_press(phone: &mut String, key: &str) {
     }
 }
 
-/// Whether the dialpad's typed number may start a chat:
-/// seven to fifteen digits (any `+` or formatting does not
-/// count), the same plausibility range the panel's Enter
-/// confirm, the picker's number-to-form handoff, and the
-/// new-contact form's Save gate all use.
+/// Whether the typed number may start a chat: seven to
+/// fifteen digits, formatting aside. The Enter confirm,
+/// the form handoff, and the Save gate share this range.
 pub(crate) fn dialpad_can_submit(phone: &str) -> bool {
     (7..=MAX_PHONE_DIGITS).contains(&phone.chars().filter(char::is_ascii_digit).count())
 }

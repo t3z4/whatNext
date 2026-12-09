@@ -90,6 +90,26 @@ pub(crate) fn fetch_invite_link(app: &mut crate::state::App, chat_id: u64, reset
     true
 }
 
+/// Whether the typed link's preview fetch is in flight.
+pub(crate) fn join_preview_pending(app: &crate::state::App) -> bool {
+    app.panels.groups.join_preview_pending.as_deref()
+        == Some(app.panels.groups.join_link_input.trim())
+}
+
+/// The join dialog's checking line while the typed link's
+/// preview fetch is in flight.
+pub(crate) fn draw_join_pending(app: &crate::state::App, t: core::theme::Tokens, ui: &mut egui::Ui) {
+    if join_preview_pending(app) {
+        ui.add_space(SP_1);
+        crate::widgets::loading_row(
+            ui,
+            &crate::i18n::t("groups.join_preview_checking"),
+            14.0,
+            t.text_secondary,
+        );
+    }
+}
+
 /// Paints the invite preview card for the link currently
 /// typed into the join dialog, when the backend has
 /// reported one for exactly that link: the group's photo
