@@ -381,6 +381,7 @@ pub fn draw_own_business_section(
             &mut intents,
         );
         ui.add_space(SP_4);
+        let hours_top = ui.cursor().top();
         hours_block(ui, t, business, &profile, &mut intents);
         ui.add_space(SP_4);
         let categories_top = ui.cursor().top();
@@ -409,6 +410,13 @@ pub fn draw_own_business_section(
         // QA hook: hold the staged surface in view inside
         // the panel scroll area (screenshots only).
         match business.own_editor_qa_open {
+            Some(OwnBusinessQa::Hours) => {
+                let rect = egui::Rect::from_min_size(
+                    egui::pos2(ui.cursor().left(), hours_top),
+                    egui::vec2(ui.available_width(), 1.0),
+                );
+                ui.scroll_to_rect(rect, Some(egui::Align::TOP));
+            }
             Some(OwnBusinessQa::Categories) => {
                 let rect = egui::Rect::from_min_size(
                     egui::pos2(ui.cursor().left(), categories_top),
