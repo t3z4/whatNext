@@ -196,6 +196,16 @@ fn link_impl(
         draw_icon(painter, icon, center, 15.0, ink, bg);
     }
     if interactive {
+        let link_label = text.to_owned();
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, link_label));
+        if resp.has_focus() {
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(4),
+                Stroke::new(1.5_f32, rgb(pal.link_green)),
+                egui::StrokeKind::Inside,
+            );
+        }
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
         resp
@@ -221,6 +231,16 @@ pub(crate) fn primary_button(ui: &mut egui::Ui, pal: Palette, label: &str) -> eg
     let radius = CornerRadius::same((rect.height() / 2.0).round() as u8);
     ui.painter().rect_filled(rect, radius, rgb(cur));
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font, Color32::WHITE);
+    let button_label = label.to_owned();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, button_label));
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.5_f32, Color32::WHITE),
+            egui::StrokeKind::Inside,
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -410,6 +430,16 @@ pub(crate) fn demo_entry(ui: &mut egui::Ui, pal: Palette, label: &str) -> egui::
         font,
         rgb(color),
     );
+    let entry_label = label.to_owned();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, entry_label));
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.5_f32, rgb(pal.button_green)),
+            egui::StrokeKind::Inside,
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
