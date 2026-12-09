@@ -842,10 +842,7 @@ mod tests {
     fn hours_template_names_the_native_templates() {
         assert_eq!(hours_template(&profile(&[])), "Add opening hours");
         assert_eq!(hours_template(&profile(&["open_24h", "open_24h"])), "Always open");
-        assert_eq!(
-            hours_template(&profile(&["appointment_only"])),
-            "Appointments only"
-        );
+        assert_eq!(hours_template(&profile(&["appointment_only"])), "Appointments only");
         assert_eq!(
             hours_template(&profile(&["specific_hours", "closed"])),
             "Open for selected hours"

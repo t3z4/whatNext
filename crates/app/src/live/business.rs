@@ -1958,7 +1958,8 @@ mod tests {
                     &mut root,
                     t,
                     &mut app.panels.business,
-                    "Shop Owner", Some("+62 858-2242-1144"),
+                    "Shop Owner",
+                    Some("+62 858-2242-1144"),
                 );
             },
         );
