@@ -287,3 +287,33 @@ pub(super) fn picker_empty_search(ui: &mut egui::Ui, t: core::theme::Tokens) {
         &crate::i18n::t("chats.no_match_caption"),
     );
 }
+
+/// Whether a contact-picker row answers `query`: the name
+/// contains it (case-insensitively), or the number
+/// contains its digits, so a query typed the way numbers
+/// are written ("+62 851-9651") still finds the bare
+/// digits the roster stores. A query with no digits never
+/// matches on the number.
+pub(super) fn contact_picker_matches(name: &str, phone: &str, query: &str) -> bool {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() || name.to_lowercase().contains(&needle) {
+        return true;
+    }
+    let digits: String = needle.chars().filter(char::is_ascii_digit).collect();
+    !digits.is_empty() && phone.contains(&digits)
+}
+
+#[cfg(test)]
+mod contact_picker_match_tests {
+    use super::contact_picker_matches;
+
+    #[test]
+    fn contact_search_matches_name_and_formatted_number() {
+        assert!(contact_picker_matches("Rifan", "6285196519731", ""));
+        assert!(contact_picker_matches("Rifan", "6285196519731", "rif"));
+        assert!(contact_picker_matches("Rifan", "6285196519731", "+62 851-9651"));
+        assert!(contact_picker_matches("Rifan", "6285196519731", "851 9651"));
+        assert!(!contact_picker_matches("Rifan", "6285196519731", "zzz"));
+        assert!(!contact_picker_matches("Rifan", "6285196519731", "+"));
+    }
+}
