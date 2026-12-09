@@ -58,16 +58,28 @@ const ICON_COL: f32 = 36.0;
 const INPUT_H: f32 = 38.0;
 
 /// The wire day name's locale key (same mapping as the
-/// business profile dock's `day_key`).
-fn day_key(day: &str) -> &'static str {
-    match day {
+/// business profile dock's `day_key`), or `None` for a
+/// day name this client does not know.
+fn day_key(day: &str) -> Option<&'static str> {
+    Some(match day {
         "mon" => "business.day_mon",
         "tue" => "business.day_tue",
         "wed" => "business.day_wed",
         "thu" => "business.day_thu",
         "fri" => "business.day_fri",
         "sat" => "business.day_sat",
-        _ => "business.day_sun",
+        "sun" => "business.day_sun",
+        _ => return None,
+    })
+}
+
+/// A day row's label: the localized day name, or the
+/// wire name verbatim when this client cannot name it
+/// (never relabelled Sunday).
+fn day_label(day: &str) -> String {
+    match day_key(day) {
+        Some(key) => crate::i18n::t(key),
+        None => day.to_owned(),
     }
 }
 
@@ -544,7 +556,7 @@ fn hours_block(
                         ui.painter().text(
                             egui::pos2(rect.left(), rect.center().y),
                             egui::Align2::LEFT_CENTER,
-                            crate::i18n::t(day_key(&day.day)),
+                            day_label(&day.day),
                             egui::FontId::proportional(14.0),
                             rgb(t.text_primary),
                         );
@@ -861,7 +873,8 @@ fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) -> boo
         "wed" => 3,
         "thu" => 4,
         "fri" => 5,
-        _ => 6,
+        "sat" => 6,
+        _ => 7,
     });
     for index in order {
         let day = &mut form.days[index];
@@ -874,7 +887,7 @@ fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) -> boo
             ui.painter().text(
                 egui::pos2(rect.left(), rect.center().y),
                 egui::Align2::LEFT_CENTER,
-                crate::i18n::t(day_key(&day.day)),
+                day_label(&day.day),
                 egui::FontId::proportional(14.0),
                 rgb(t.text_primary),
             );

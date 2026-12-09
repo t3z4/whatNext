@@ -669,6 +669,12 @@ fn product_row(
         if x >= rect.right() - 8.0 {
             break;
         }
+        let text = crate::widgets::ellipsize(
+            ui,
+            &text,
+            egui::FontId::proportional(12.0),
+            rect.right() - x - 8.0,
+        );
         let galley = layout_text(
             ui,
             &text,
@@ -1101,6 +1107,10 @@ fn retry_catalog(business: &mut BusinessState, jid: &str, commands: &mut Vec<Bac
         return;
     };
     let (fetch_catalog, fetch_collections) = state.fetch_plan();
+    // A recorded collections failure re-asks even when an
+    // older directory landed: the plan alone would leave
+    // the failure standing over the retry.
+    let fetch_collections = fetch_collections || state.collections_failed.is_some();
     // A landed-but-failed first page is in the plan; a
     // collections failure with no landed collections is
     // too. When neither leg is owed (a failure recorded
