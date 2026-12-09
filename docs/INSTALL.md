@@ -37,6 +37,21 @@ install it yourself:
 sudo apt install ./whatnext_0.8.0_amd64.deb
 ```
 
+## Linux (Arch)
+
+Arch is not a release asset yet. Build the package from
+the `PKGBUILD` in this repository:
+
+```sh
+git clone https://github.com/t3z4/whatNext.git
+cd whatNext/packaging/arch
+makepkg -si
+```
+
+That builds whatNext from source and installs it with
+pacman, including the desktop entry and icon. The
+AppImage above also runs on Arch as-is.
+
 ## Linux (AppImage)
 
 Download the AppImage, make it executable, and run it.

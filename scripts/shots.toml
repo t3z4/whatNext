@@ -782,6 +782,13 @@ args = ["--screen", "settings", "--tab", "chats"]
 notes = "The Chats settings page: Display and Chat settings cards. The native media rows and Default chat theme row stay omitted until their verified anatomy and backing land (RIF-198)."
 
 [[scenario]]
+name = "settings-advanced"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "advanced"]
+notes = "The Advanced page: whatNext's own settings, separate from the WhatsApp settings (renderer, render scale, frame rate cap, animations, media quality, cache size, debug logging)."
+
+[[scenario]]
 name = "settings-light"
 group = "settings"
 mode = "demo"
