@@ -278,7 +278,10 @@ impl App {
         // and closes the picker.
         if self.panels.block_picker_open {
             ui.add_space(SP_2);
-            let candidates: Vec<(u64, String)> = self
+            // Title order, the blocked list's own order:
+            // the roster is recency-sorted, which buries
+            // the contact being looked for.
+            let mut candidates: Vec<(u64, String)> = self
                 .chatlist
                 .chats
                 .iter()
@@ -288,6 +291,7 @@ impl App {
                 })
                 .map(|c| (c.id, c.title.clone()))
                 .collect();
+            candidates.sort_by_key(|c| c.1.to_lowercase());
             let cand_photos: std::collections::HashMap<u64, crate::widgets::AvatarPhoto> =
                 candidates
                     .iter()
