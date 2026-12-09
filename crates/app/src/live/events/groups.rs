@@ -5,7 +5,6 @@ use crate::state::App;
 
 pub(super) mod channel_admin;
 pub(super) mod community_link;
-pub(super) mod directory;
 
 /// Applies one event of this family to the app. Returns the
 /// event back when it belongs to another family; the sets are
@@ -18,7 +17,6 @@ pub(super) fn try_apply(
 ) -> Option<BackendEvent> {
     let event = channel_admin::try_apply(app, event)
         .and_then(|event| channel_admin::try_apply_mute(app, event))
-        .and_then(|event| directory::try_apply_directory(app, event))
         .and_then(|event| community_link::try_apply(app, event))?;
     match event {
         BackendEvent::CommunityCreated { jid, name } => {
@@ -102,7 +100,43 @@ pub(super) fn try_apply(
             apply_community_linked_participants(app, &community_jid, members);
         }
         BackendEvent::ChannelsListed { channels } => {
-            app.panels.channel_find_loading = false;
+            // The list is the account's own channels: the
+            // followed ones and the owned/admined ones
+            // alike. Cache the metadata, and file a roster
+            // row for any listed channel the roster does
+            // not carry yet (an owned channel with no
+            // synced chat is the case that matters), so
+            // every channel in the list shows in the
+            // Channels panel and opens like any other.
+            // A Guest entry is not the account's channel
+            // and files no row.
+            for channel in &channels {
+                if channel.role == backend::LiveChannelRole::Guest {
+                    continue;
+                }
+                let chat_id = jid_id(&channel.jid);
+                if !app.chatlist.chats.iter().any(|c| c.id == chat_id) {
+                    app.apply_chat_upsert(&backend::LiveChat {
+                        jid: channel.jid.clone(),
+                        title: channel.name.clone(),
+                        kind: backend::LiveChatKind::Channel,
+                        preview: String::new(),
+                        preview_sender: None,
+                        timestamp: channel.created_at,
+                        unread: 0,
+                        unread_reported: false,
+                        archived: false,
+                        locked: false,
+                        pinned: false,
+                        ephemeral_secs: 0,
+                        muted: channel.muted,
+                        mute_until: 0,
+                        parent_jid: None,
+                        is_parent: false,
+                        from_history: false,
+                    });
+                }
+            }
             if let Some(session) = &mut app.session.live {
                 for channel in channels {
                     session.channel_meta.insert(channel.jid.clone(), channel);
@@ -110,46 +144,21 @@ pub(super) fn try_apply(
             }
         }
         BackendEvent::ChannelsListFailed { message } => {
+            // Release the ask latch: one failed list (asked
+            // before the connection settled, say) must not
+            // leave the Channels list empty for the whole
+            // session; the next panel show asks again.
+            if let Some(session) = &mut app.session.live {
+                session.channels_list_requested = false;
+            }
             let message = core::crash::scrub_for_display(&message);
             tracing::warn!("channels list failed: {message}");
-            // The Find page's surfaces read the list too, so
-            // a list failure settles its skeleton wait the
-            // way an answer does; the failure itself is
-            // stated by the one notice host as a banner
-            // error, like every other failure in the app
-            // (the panel keeps no private notice).
-            app.panels.channel_find_loading = false;
             app.shell.notice = Some(Notice::error(human_error(&message)));
-        }
-        BackendEvent::ChannelFound { channel, code } => {
-            // The card belongs to the latest submitted
-            // query only: a late answer for a lookup the
-            // user already superseded restores nothing.
-            if app.panels.channel_lookup_submitted.as_deref() == Some(code.as_str()) {
-                app.panels.channel_found_query = Some(code);
-                app.panels.channel_found = Some(channel);
-            }
-        }
-        BackendEvent::ChannelLookupFailed { message, code } => {
-            // Same staleness rule as the found card: a
-            // failure for a superseded lookup must not
-            // clear the newer query's card or raise its
-            // error over the current one.
-            if app.panels.channel_lookup_submitted.as_deref() == Some(code.as_str()) {
-                let message = core::crash::scrub_for_display(&message);
-                tracing::warn!("channel lookup failed: {message}");
-                app.panels.channel_found = None;
-                app.panels.channel_found_query = None;
-                app.shell.notice = Some(Notice::error(human_error(&message)));
-            }
         }
         BackendEvent::ChannelFollowed { channel } => {
             app.panels.channel_follow_pending.remove(&channel.jid);
             if let Some(session) = &mut app.session.live {
                 session.channel_meta.insert(channel.jid.clone(), channel.clone());
-            }
-            if app.panels.channel_found.as_ref().is_some_and(|c| c.jid == channel.jid) {
-                app.panels.channel_found = Some(channel);
             }
         }
         BackendEvent::ChannelFollowFailed { jid, message } => {
@@ -162,11 +171,6 @@ pub(super) fn try_apply(
             if let Some(session) = &mut app.session.live {
                 if let Some(meta) = session.channel_meta.get_mut(&jid) {
                     meta.role = backend::LiveChannelRole::Guest;
-                }
-            }
-            if app.panels.channel_found.as_ref().is_some_and(|c| c.jid == jid) {
-                if let Some(found) = &mut app.panels.channel_found {
-                    found.role = backend::LiveChannelRole::Guest;
                 }
             }
         }

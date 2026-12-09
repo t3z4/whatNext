@@ -61,10 +61,10 @@ pub struct ErrorOrigin {
     /// Owning subsystem, e.g. `"channels"`, `"calls"`.
     pub subsystem: String,
     /// Operation that failed, e.g.
-    /// `"fetch_channel_directory"`.
+    /// `"fetch_channels"`.
     pub operation: String,
     /// Classified kind or code, e.g.
-    /// `"directory request refused"`, `"mex_graphql_403"`.
+    /// `"list request refused"`, `"mex_graphql_403"`.
     pub kind: String,
     /// Underlying error chain, outermost first.
     pub chain: Vec<String>,
@@ -424,19 +424,16 @@ mod tests {
     fn detailed_report_carries_origin_chain_and_occurrences() {
         let origin = ErrorOrigin::new(
             "channels",
-            "fetch_channel_directory",
-            "directory request refused",
+            "fetch_channels",
+            "list request refused",
             vec![
                 "MEX GraphQL error: code=403, message='forbidden'".to_owned(),
-                "persisted query fetch_recommended_newsletters".to_owned(),
+                "persisted query fetch_newsletter".to_owned(),
             ],
         );
-        assert_eq!(
-            origin.dedupe_key(),
-            "channels/fetch_channel_directory/directory request refused"
-        );
+        assert_eq!(origin.dedupe_key(), "channels/fetch_channels/list request refused");
         let report = ErrorReport::capture_detailed(
-            "Could not load the recommended channels.",
+            "Could not load your channels.",
             Some("MEX GraphQL error: code=403"),
             "Channels tab",
             Some(origin),
@@ -447,10 +444,7 @@ mod tests {
             SessionSummary::new("live", true, "synced"),
         );
         let text = report.to_text();
-        assert!(
-            text.contains("Origin: channels/fetch_channel_directory (directory request refused)"),
-            "{text}"
-        );
+        assert!(text.contains("Origin: channels/fetch_channels (list request refused)"), "{text}");
         assert!(text.contains("Cause chain:"), "{text}");
         assert!(text.contains("1. MEX GraphQL error: code=403"), "{text}");
         assert!(text.contains("Occurrences: 3 (first unix 100, last unix 300)"), "{text}");

@@ -624,9 +624,9 @@ mod tests {
         log.log_error(&first);
         assert_eq!(log.entries.len(), 1, "the banner pass sees one notice every frame");
         assert_eq!(log.entries[0].count, 1, "same standing notice is not a repeat");
-        // The owner's screenshot case: the same channel
-        // directory error at 09:00, 09:24 and 11:29 is ONE
-        // entry seen three times, not three rows.
+        // The owner's screenshot case: the same error
+        // banner seen three times is ONE entry, not
+        // three rows.
         for _ in 0..2 {
             log.log_error(&notice("Export failed: the export worker stopped."));
         }
@@ -644,11 +644,11 @@ mod tests {
     fn detailed_notice_origin_reaches_the_entry() {
         let mut log = BugLog::default();
         log.log_error(&Notice::error_detailed(
-            "Could not load the recommended channels.",
+            "Could not load your channels.",
             core::error_report::ErrorOrigin::new(
                 "channels",
-                "fetch_channel_directory",
-                "directory request refused",
+                "fetch_channels",
+                "list request refused",
                 vec!["MEX GraphQL error: code=403".to_owned()],
             ),
             "MEX GraphQL error: code=403",
@@ -656,7 +656,7 @@ mod tests {
         let entry = &log.entries[0];
         let origin = entry.origin.as_ref().expect("origin recorded");
         assert_eq!(origin.subsystem, "channels");
-        assert_eq!(origin.operation, "fetch_channel_directory");
+        assert_eq!(origin.operation, "fetch_channels");
         assert_eq!(entry.detail.as_deref(), Some("MEX GraphQL error: code=403"));
     }
 

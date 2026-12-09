@@ -182,42 +182,6 @@ pub(crate) fn human_error(message: &str) -> String {
     }
 }
 
-/// How long a failed directory ask waits before the next
-/// one: a minute, doubling per consecutive failure, capped
-/// at fifteen minutes. A refusal or rate limit is the
-/// server saying wait; re-asking on every tab show only
-/// earns another refusal and another banner.
-pub(crate) fn directory_retry_at(failures: u32) -> std::time::Instant {
-    std::time::Instant::now() + directory_backoff(failures)
-}
-
-pub(crate) fn directory_backoff(failures: u32) -> std::time::Duration {
-    let shift = failures.saturating_sub(1).min(4);
-    std::time::Duration::from_secs((60_u64 << shift).min(900))
-}
-
-/// The directory failure banner: what failed, why, and the
-/// retry, built from the backend's `Loading the channel
-/// directory failed: {reason}` message. The reason's first
-/// letter is capitalised for the sentence; a message without
-/// the prefix, or with no reason left, is shown whole, so an
-/// older backend's wording still names the failure instead
-/// of rendering a hollow sentence.
-pub(crate) fn directory_failure_notice(message: &str) -> String {
-    let reason =
-        message.strip_prefix("Loading the channel directory failed: ").unwrap_or(message).trim();
-    if reason.is_empty() {
-        return "Could not load the recommended channels.".to_owned();
-    }
-    let reason = match reason.chars().next() {
-        Some(first) => first.to_uppercase().collect::<String>() + &reason[first.len_utf8()..],
-        None => reason.to_owned(),
-    };
-    // No retry instruction: the failure backs off, so
-    // reopening the tab right away would not ask again.
-    format!("Could not load the recommended channels. {reason}.")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

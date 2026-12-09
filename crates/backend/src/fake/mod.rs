@@ -59,7 +59,7 @@ use png::*;
 use profile::*;
 
 pub use business::scripted_business_messages;
-pub use channels::{scripted_channel_history, scripted_discoverable_channel, FAKE_OWN_CHANNEL_JID};
+pub use channels::{scripted_channel_history, scripted_guest_channel, FAKE_OWN_CHANNEL_JID};
 pub use chats::scripted_chats;
 pub use contacts::scripted_saved_contacts;
 pub use directory::{FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY};
@@ -676,7 +676,7 @@ impl Backend for FakeBackend {
                 })
                 .map(|m| ((m.chat_jid.clone(), m.id.clone()), m))
                 .collect();
-        // The channel directory state: FetchChannels reports
+        // The subscribed-channel state: FetchChannels reports
         // it, follow/unfollow/create mutate it, and the info
         // fetch reads roles from it, mirroring the server-side
         // state the real backend queries per command.

@@ -106,7 +106,7 @@ into `mod.rs` or `root.rs`.
 | `services.rs` | `Services` (egui context, tray runtime, updater, quit latch) | `app.services` |
 | `chatlist.rs` | `ChatListState` | `app.chatlist` |
 | `conversation.rs` | `ConversationState` | `app.conversation` |
-| `panels.rs` | `PanelState` (incl. `new_chat: NewChatState`), `MediaHubState`, `UpdatesState`, `StatusEntry`, `StatusViewer`, `StagedStatusMedia`, `GallerySection`, `ChannelFindFilter`, `upsert_status` | `app.panels` |
+| `panels.rs` | `PanelState` (incl. `new_chat: NewChatState`), `MediaHubState`, `UpdatesState`, `StatusEntry`, `StatusViewer`, `StagedStatusMedia`, `GallerySection`, `upsert_status` | `app.panels` |
 | `new_chat.rs` | `NewChatState` | inside `PanelState` |
 | `calls.rs` | `CallState`, `CallDialState` | `app.calls` |
 | `media.rs` | `MediaState` | `app.media` |
@@ -192,7 +192,7 @@ each returns the event unclaimed when it is not theirs.
 | `events/messages/landing.rs` | landing handlers for fetched media files and the shared deletion guard | `settle_media_saved`, `settle_video_ready`, `sweep_if_chat_deleted` | called from `messages::try_apply` for `MediaSaved` / `VideoReady` |
 | `events/messages/download.rs` | the `MediaDownloadFailed` settle and the one ZIP settle it may perform | `apply_failed` | called from `messages::try_apply` |
 | `events/messages/reaction_write.rs` | reaction store-write coalescing, inside a batch and outside one | `record_reaction_write` | called from `messages::try_apply` |
-| `events/groups.rs` | group, community and channel events: membership, group info, channel admin and counters | `try_apply` | the `Group*`, `Community*` and `Channel*` families (`GroupMembers`, `GroupInfoSaved`, `ChatCommunity`, `ParticipatingCommunities`, `ChannelFound`, `ChannelFollowed`, `ChannelCountersUpdated`, `ChannelsListed`, and kin) |
+| `events/groups.rs` | group, community and channel events: membership, group info, channel admin and counters | `try_apply` | the `Group*`, `Community*` and `Channel*` families (`GroupMembers`, `GroupInfoSaved`, `ChatCommunity`, `ParticipatingCommunities`, `ChannelFollowed`, `ChannelCountersUpdated`, `ChannelsListed`, and kin) |
 | `events/groups/channel_admin.rs` | channel admin and metadata answers, consulted first by the group family | `try_apply`, `try_apply_mute` | `ChannelInfoUpdated`, `ChannelPictureChanged`, `ChannelOwnershipTransferred`, `ChannelAdminDemoted`, `ChannelFollowerMuteSet`, `ChannelMuteSet` and their `*Failed` |
 | `events/profile.rs` | profile and identity events: own and business profiles, contacts, presence, avatars, labels, quick replies | `try_apply` | `OwnProfile`, `OwnBusinessProfileFetched`, `BusinessProfileFetched`, `CatalogFetched`, `ContactInfo`, `ContactResolved`, `ContactSaved`, `ContactRemoved`, `SavedContacts`, `PresenceReceived`, `TypingReceived`, `AvatarBytes`, `AvatarChanged`, `Blocklist`, `PrivacyState`, `VerifiedNameResult`, `SenderNamed`, the label and quick-reply families and their `*Failed` |
 | `events/profile/identity.rs` | contact identity, username lookup outcomes and blocklist adoption for the profile family | `apply_contact_info`, `apply_blocklist` | called from `profile::try_apply` |
@@ -228,7 +228,6 @@ helpers live in `events/burst_drain_tests/mod.rs` and
 | File | Pins |
 |---|---|
 | `actions/channel_admin_tests.rs` | channel admin operations and channel creation |
-| `actions/channel_directory_tests.rs` | the channel directory ask latch, failure backoff, cache retention and failure banner detail |
 | `changed/star_pin_tests.rs` | the changed-state adoption family (star, pin, mute, lock, delete and their failures) |
 | `events/burst_drain_tests/mod.rs` | the burst-drain harness root and shared event builders |
 | `events/burst_drain_tests/burst_archive_tests.rs` | burst drain: archive, delete, edit, pin, revoke and star landings |
@@ -303,7 +302,7 @@ domain handler takes the context plus the command and either
 handles it or hands it back unclaimed.
 
 Split plans for successor files still over 1,500 lines (rule
-6): `contract/events.rs` (2,226) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
+6): `contract/events.rs` (2,195) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
 the `commands.rs` grouping. `fake/messages.rs` (3,089) splits
 per fixture family (scripted chats, stress, friend threads) if it

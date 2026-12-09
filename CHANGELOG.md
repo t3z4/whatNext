@@ -43,6 +43,14 @@ versioning.
   errors dedupe into one entry with a count and first/last
   seen instead of flooding the list
 
+### Removed
+
+- Find Channels and the recommended channel directory are
+  gone: the Channels tab lists only the channels the
+  account follows and the channels it owns or admins, and
+  the directory load (and its failure banner) no longer
+  runs at all
+
 ### Fixed
 
 - Small screens stay usable: the unknown-business safety
@@ -59,10 +67,6 @@ versioning.
   opening-hours editor fits the panel column, categories
   edit as selectable chips, and no timezone, hours-note,
   or commit/cancel controls are painted
-- Recommended channels load again: the directory request
-  now carries the account country the server requires,
-  and a refused refresh no longer banners over a cached
-  directory
 - Opening Calls no longer hangs on accounts with a long
   call log: caller photos resolve only for the painted
   row window instead of decoding every caller's picture

@@ -885,12 +885,12 @@ pub(super) fn collect_until(
 }
 
 /// Channels: the subscribed list answers with the
-/// scripted metadata (roles included), an invite lookup
-/// finds the discoverable channel as a Guest, following
+/// scripted metadata (the followed channel and the owned
+/// one, roles included), following the guest channel
 /// files its chat row and flips the role, and unfollowing
 /// takes it back out of the list.
 #[test]
-fn channel_list_lookup_follow_and_unfollow_flow() {
+fn channel_list_follow_and_unfollow_flow() {
     let ch = start(FakeBackend::auto());
     linked(&ch);
     ch.commands.send(BackendCommand::FetchChannels).unwrap();
@@ -908,24 +908,12 @@ fn channel_list_lookup_follow_and_unfollow_flow() {
     assert_eq!(own.role, crate::LiveChannelRole::Owner);
 
     ch.commands
-        .send(BackendCommand::LookupChannel { code: FAKE_DISCOVERABLE_INVITE.to_owned() })
-        .unwrap();
-    let found = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelFound { .. }));
-    let BackendEvent::ChannelFound { channel, code } = &found[found.len() - 1] else {
-        panic!("expected the found channel: {found:?}");
-    };
-    assert_eq!(code, FAKE_DISCOVERABLE_INVITE, "the answer echoes the submitted code");
-    assert_eq!(channel.jid, FAKE_DISCOVERABLE_CHANNEL_JID);
-    assert_eq!(channel.role, crate::LiveChannelRole::Guest);
-    assert_eq!(channel.followers, 3_208);
-
-    ch.commands
-        .send(BackendCommand::FollowChannel { jid: FAKE_DISCOVERABLE_CHANNEL_JID.to_owned() })
+        .send(BackendCommand::FollowChannel { jid: FAKE_GUEST_CHANNEL_JID.to_owned() })
         .unwrap();
     let followed = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelFollowed { .. }));
     assert!(
         followed.iter().any(|e| matches!(e, BackendEvent::ChatUpsert(chat)
-            if chat.jid == FAKE_DISCOVERABLE_CHANNEL_JID)),
+            if chat.jid == FAKE_GUEST_CHANNEL_JID)),
         "following files the chat row first: {followed:?}"
     );
     let BackendEvent::ChannelFollowed { channel } = &followed[followed.len() - 1] else {
@@ -934,12 +922,12 @@ fn channel_list_lookup_follow_and_unfollow_flow() {
     assert_eq!(channel.role, crate::LiveChannelRole::Follower);
 
     ch.commands
-        .send(BackendCommand::UnfollowChannel { jid: FAKE_DISCOVERABLE_CHANNEL_JID.to_owned() })
+        .send(BackendCommand::UnfollowChannel { jid: FAKE_GUEST_CHANNEL_JID.to_owned() })
         .unwrap();
     let unfollowed = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelUnfollowed { .. }));
     assert!(
         matches!(&unfollowed[unfollowed.len() - 1], BackendEvent::ChannelUnfollowed { jid }
-            if jid == FAKE_DISCOVERABLE_CHANNEL_JID),
+            if jid == FAKE_GUEST_CHANNEL_JID),
         "the unfollow answers: {unfollowed:?}"
     );
     ch.commands.send(BackendCommand::FetchChannels).unwrap();
@@ -948,32 +936,22 @@ fn channel_list_lookup_follow_and_unfollow_flow() {
         panic!("expected the channel list: {listed:?}");
     };
     assert!(
-        channels.iter().all(|c| c.jid != FAKE_DISCOVERABLE_CHANNEL_JID),
+        channels.iter().all(|c| c.jid != FAKE_GUEST_CHANNEL_JID),
         "an unfollowed channel leaves the subscribed list: {channels:?}"
     );
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
 
-/// An unknown invite code fails with its typed event,
-/// and an injected follow failure changes no state: the
-/// retry follows for real.
+/// An injected follow failure changes no state and
+/// answers typed: the retry follows for real.
 #[test]
-fn channel_lookup_and_follow_failures_are_typed() {
+fn channel_follow_failures_are_typed() {
     let mut fake = FakeBackend::auto();
     fake.fail_next = vec!["FollowChannel"];
     let ch = start(fake);
     linked(&ch);
     ch.commands
-        .send(BackendCommand::LookupChannel { code: "NoSuchChannelCode".to_owned() })
-        .unwrap();
-    let failed = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelLookupFailed { .. }));
-    assert!(
-        matches!(&failed[failed.len() - 1], BackendEvent::ChannelLookupFailed { code, .. }
-            if code == "NoSuchChannelCode"),
-        "an unknown code answers with the typed failure echoing its code: {failed:?}"
-    );
-    ch.commands
-        .send(BackendCommand::FollowChannel { jid: FAKE_DISCOVERABLE_CHANNEL_JID.to_owned() })
+        .send(BackendCommand::FollowChannel { jid: FAKE_GUEST_CHANNEL_JID.to_owned() })
         .unwrap();
     let failed = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelFollowFailed { .. }));
     assert!(
@@ -981,7 +959,7 @@ fn channel_lookup_and_follow_failures_are_typed() {
         "the injected failure answers typed: {failed:?}"
     );
     ch.commands
-        .send(BackendCommand::FollowChannel { jid: FAKE_DISCOVERABLE_CHANNEL_JID.to_owned() })
+        .send(BackendCommand::FollowChannel { jid: FAKE_GUEST_CHANNEL_JID.to_owned() })
         .unwrap();
     let followed = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelFollowed { .. }));
     assert!(
