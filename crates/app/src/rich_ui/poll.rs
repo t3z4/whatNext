@@ -579,16 +579,30 @@ fn poll_option_grip(
             return Some((i, i + 1));
         }
     }
+    // The grip answers the pointer: the dots step up in tone
+    // on hover and again while held, and the cursor closes
+    // to Grabbing for the whole drag, including the frames
+    // where the pointer has strayed off the grip itself.
+    let hov = crate::anim::hover_factor(ui, ("poll_grip", i), grip_resp.hovered());
+    let press = crate::anim::press_factor(
+        ui,
+        ("poll_grip", i),
+        grip_resp.dragged() || grip_resp.is_pointer_button_down_on(),
+    );
+    if grip_resp.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    }
+    let dot = rgb(core::theme::mix(
+        core::theme::mix(t.text_faint, t.text_secondary, hov),
+        t.text_primary,
+        press,
+    ));
     for row in 0..3 {
         for col in 0..2 {
             ui.painter().circle_filled(
                 grip.center() + Vec2::new((col as f32 - 0.5) * 7.0, (row as f32 - 1.0) * 7.0),
                 1.8,
-                rgb(if grip_resp.hovered() || grip_resp.has_focus() {
-                    t.text_secondary
-                } else {
-                    t.text_faint
-                }),
+                dot,
             );
         }
     }
