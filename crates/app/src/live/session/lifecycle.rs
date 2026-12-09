@@ -667,7 +667,10 @@ impl crate::state::App {
         let data_dir = backend::data_dir();
         let mut slots = super::accounts::discover_accounts(&data_dir);
         if self.session.live_mode && !slots.iter().any(|slot| slot.id == self.session.account_id) {
-            slots.push(crate::state::AccountSlot { id: self.session.account_id.clone(), label: String::new() });
+            slots.push(crate::state::AccountSlot {
+                id: self.session.account_id.clone(),
+                label: String::new(),
+            });
         }
         if let Some(session) = &self.session.live {
             if session.status.is_linked() && !session.account.is_empty() {
@@ -678,8 +681,10 @@ impl crate::state::App {
         }
         self.session.known_accounts = slots;
         let _ = std::fs::create_dir_all(&data_dir);
-        let _ =
-            std::fs::write(super::accounts::registry_path(&data_dir), super::accounts::format_registry(&self.session.known_accounts));
+        let _ = std::fs::write(
+            super::accounts::registry_path(&data_dir),
+            super::accounts::format_registry(&self.session.known_accounts),
+        );
     }
 
     /// Parks the running live session without unlinking it:
@@ -795,4 +800,3 @@ impl crate::state::App {
         }
     }
 }
-

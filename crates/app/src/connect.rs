@@ -1184,11 +1184,7 @@ impl App {
         );
         if clicked && !exiting {
             self.shell.account_menu_open = false;
-            let ctx = self
-                .services
-                .egui_ctx
-                .clone()
-                .unwrap_or_else(|| ui.ctx().clone());
+            let ctx = self.services.egui_ctx.clone().unwrap_or_else(|| ui.ctx().clone());
             self.add_account(&ctx);
         }
         if self.session.demo_active {
@@ -1251,7 +1247,6 @@ impl App {
 #[cfg(test)]
 #[path = "connect_account_tests.rs"]
 mod connect_account_tests;
-
 
 /// The other stored accounts as switch rows in the account
 /// menu: one row each, so every session on this device is

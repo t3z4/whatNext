@@ -73,7 +73,9 @@ impl crate::state::App {
             Ok(key) => store::Store::open(&archive_path, key),
             Err(e) => Err(store::StoreError::Io(std::io::Error::other(e.to_string()))),
         };
-        if archive.is_ok() { crate::profiling::mark("live_store_open"); }
+        if archive.is_ok() {
+            crate::profiling::mark("live_store_open");
+        }
         // The archive holds chat history; keep it owner-only.
         #[cfg(unix)]
         {
