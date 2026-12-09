@@ -405,7 +405,7 @@ pub(crate) fn profile_dock_header_title(
 ) -> String {
     match community {
         Some(c) if kind == ProfileKind::Community => c.name.clone(),
-        _ => app.display_chat_title(chat),
+        _ => app.display_chat_title(chat).into_owned(),
     }
 }
 

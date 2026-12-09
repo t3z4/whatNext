@@ -135,7 +135,7 @@ pub(crate) fn apply_profile_dock_confirm(app: &mut App, dock: &mut ProfileDockCt
     if dock.intents.remove_contact {
         app.shell.ui_confirm = Some(UiConfirm::RemoveContact {
             chat_id: dock.chat.id,
-            name: app.display_chat_title(&dock.chat),
+            name: app.display_chat_title(&dock.chat).into_owned(),
         });
     }
     if let Some(secs) = dock.intents.ephemeral_pick {
