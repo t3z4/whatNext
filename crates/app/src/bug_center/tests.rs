@@ -437,3 +437,56 @@ fn opening_keeps_new_state_until_the_popup_closes() {
     assert_eq!(log.entries[0].state, IssueState::Seen, "closing marks it seen");
     assert!(log.visible_indices().is_empty(), "and it leaves the New filter");
 }
+
+/// The popup paints scrubbed issue text, matching what a
+/// report carries: a JID in the message, cause chain, or
+/// detail never reaches the screen raw.
+#[test]
+fn the_popup_paints_scrubbed_issue_text() {
+    let ctx = egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = demo_app(&ctx);
+    app.shell.bug_log.clear();
+    app.shell.bug_log.log_error(&Notice::error_detailed(
+        "Send to 6281234567890@s.whatsapp.net failed.",
+        core::error_report::ErrorOrigin::new(
+            "send",
+            "send_message",
+            "refused for 6281234567890@s.whatsapp.net",
+            vec!["peer 6281234567890@s.whatsapp.net".to_owned()],
+        ),
+        "detail for 6281234567890@s.whatsapp.net",
+    ));
+    app.shell.bug_log.expanded = Some(app.shell.bug_log.entries[0].fingerprint());
+    let screen = egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+    let mut shapes = Vec::new();
+    for _ in 0..3 {
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut out = ctx.run_ui(input, |ctx| {
+            let root = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique("bug_center_scrub_test_root"),
+                egui::UiBuilder::new().max_rect(screen),
+            );
+            app.shell.bug_log.open = true;
+            draw_bug_center_popup(&mut app, &root.ctx().clone());
+        });
+        out.textures_delta.clear();
+        shapes = out.shapes;
+    }
+    let painted: Vec<String> = shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(text) => Some(text.galley.job.text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !painted.iter().any(|text| text.contains("6281234567890")),
+        "identifier painted raw: {painted:?}"
+    );
+    assert!(
+        painted.iter().any(|text| text.contains("scrubbed first")),
+        "the privacy note paints: {painted:?}"
+    );
+}

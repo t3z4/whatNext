@@ -212,6 +212,12 @@ fn popup_controls(
             );
         }
     });
+    ui.add_space(SP_2);
+    ui.label(
+        RichText::new(crate::i18n::t("bug_center.privacy_note"))
+            .size(TEXT_CAPTION)
+            .color(rgb(t.text_faint)),
+    );
     ui.add_space(SP_3);
 }
 
@@ -312,7 +318,7 @@ fn group_label(group: &str) -> String {
     };
     match area {
         Some(area) => crate::i18n::t(area_key(area)),
-        None => group.to_owned(),
+        None => core::crash::scrub_for_display(group),
     }
 }
 
@@ -573,7 +579,7 @@ fn bug_entry_row(
             });
             ui.add_space(SP_2);
             ui.label(
-                RichText::new(&entry.message)
+                RichText::new(core::crash::scrub_for_display(&entry.message))
                     .font(crate::theme::semibold(TEXT_BODY2))
                     .color(rgb(t.text_primary)),
             );
@@ -585,7 +591,10 @@ fn bug_entry_row(
                     crate::i18n::t("bug_center.crash")
                 )
             } else if let Some(origin) = &entry.origin {
-                format!("{}/{} \u{b7} {}", origin.subsystem, origin.operation, origin.kind)
+                core::crash::scrub_for_display(&format!(
+                    "{}/{} \u{b7} {}",
+                    origin.subsystem, origin.operation, origin.kind
+                ))
             } else {
                 format!(
                     "{} \u{b7} {}: {}",
@@ -681,16 +690,25 @@ fn developer_detail_body(
     );
     if let Some(origin) = &entry.origin {
         ui.label(
-            RichText::new(format!("{}/{} ({})", origin.subsystem, origin.operation, origin.kind))
+            RichText::new(core::crash::scrub_for_display(&format!(
+                "{}/{} ({})",
+                origin.subsystem, origin.operation, origin.kind
+            )))
                 .size(TEXT_CAPTION)
                 .color(dim),
         );
         for (i, cause) in origin.chain.iter().enumerate() {
-            ui.label(RichText::new(format!("  {}. {cause}", i + 1)).size(TEXT_CAPTION).color(dim));
+            ui.label(
+                RichText::new(core::crash::scrub_for_display(&format!("  {}. {cause}", i + 1)))
+                    .size(TEXT_CAPTION)
+                    .color(dim),
+            );
         }
     }
     if let Some(detail) = &entry.detail {
-        ui.label(RichText::new(detail).size(TEXT_CAPTION).color(dim));
+        ui.label(
+            RichText::new(core::crash::scrub_for_display(detail)).size(TEXT_CAPTION).color(dim),
+        );
     }
     ui.add_space(SP_1);
     ui.horizontal_wrapped(|ui| {

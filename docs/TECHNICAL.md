@@ -80,9 +80,10 @@ Indonesian are included, both complete.
 Errors surface in the bug center popup with their exact
 origin (subsystem, operation, kind, and cause chain), and
 repeated identical errors group into one entry with a
-count. Copied or reported details are redacted: no phone
-numbers, chat identifiers, message contents, or contact
-names. Debug builds add a local inspector and structured
+count. Issue text shown in the popup is scrubbed the same way, and
+copied or reported details are redacted: no phone numbers,
+chat identifiers, message contents, or contact names. A
+privacy note under the bundle actions says so in the popup. Debug builds add a local inspector and structured
 logs; release builds keep those inert.
 
 ## Protocol integration
