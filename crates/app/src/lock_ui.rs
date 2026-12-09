@@ -558,9 +558,7 @@ mod tests {
             )),
             ..Default::default()
         };
-        let mut out = ctx.run_pass(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| app.draw_app_lock_screen(ui));
-        });
+        let mut out = ctx.run_pass(input, |ui| app.draw_app_lock_screen(ui));
         out.textures_delta.clear();
         for key in ["app_lock.title", "app_lock.body", "locked.code_hint", "locked.unlock"] {
             let text = crate::i18n::t(key);
