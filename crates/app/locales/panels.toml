@@ -58,7 +58,6 @@
 "updates.media_read_error" = "That file could not be read."
 
 # ---- channels ----
-"channels.empty" = "No channels yet. Channels you follow or own will show here, or start your own."
 "channels.search_hint" = "Search"
 "channels.create" = "New channel"
 "channels.name_placeholder" = "Channel name"
@@ -233,7 +232,6 @@
 "community.deactivating" = "Deactivating community"
 
 # ---- communities overview ----
-"communities.empty" = "No communities yet"
 "communities.title" = "Communities"
 "communities.empty_title" = "Stay connected with communities"
 "communities.empty_body" = "Communities bring members together in topic-based groups and make it easy to receive admin announcements. Any community you join will appear here."
@@ -284,6 +282,7 @@
 "profile.gallery_show_in_chat" = "Show in chat"
 "profile.name_label" = "Name"
 "profile.description_label" = "Description"
+"profile.description_empty_hint" = "Leave the description empty to keep the current one."
 "locked.create_code" = "Create code"
 "locked.create_title" = "Create a lock code"
 "locked.create_body" = "This code gates the locked chats folder on this device only. It does not encrypt your chats and never leaves this device."
