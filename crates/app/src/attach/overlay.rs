@@ -55,18 +55,29 @@ pub(crate) fn move_element(element: &mut OverlayElement, delta: Vec2) {
     center[1] = (center[1] + delta.y).clamp(0.0, 1.0);
 }
 
-/// Whether a normalized point lands on a movable element,
-/// generously: the hit box is the element's own extent with
-/// a floor, so small text stays grabbable.
+/// A movable element's half extent in normalized space,
+/// generously floored so small text stays grabbable. The
+/// hit test and the selection outline share it, so the
+/// outline the user sees is the box a press would grab,
+/// sized to the element instead of one fixed rectangle
+/// that long text overflowed and small stickers rattled in.
+pub(crate) fn element_half_extent(element: &OverlayElement) -> Option<[f32; 2]> {
+    match element {
+        OverlayElement::Stroke { .. } => None,
+        OverlayElement::Text { text, size, .. } => {
+            Some([0.04 + 0.014 * text.chars().count() as f32, size.max(0.04)])
+        }
+        OverlayElement::Sticker { width, .. } => {
+            Some([(width / 2.0).max(0.05), (width / 2.0).max(0.05)])
+        }
+    }
+}
+
+/// Whether a normalized point lands on a movable element.
 pub(crate) fn element_hit(element: &OverlayElement, point: [f32; 2]) -> bool {
-    let (center, half) = match element {
-        OverlayElement::Stroke { .. } => return false,
-        OverlayElement::Text { text, center, size, .. } => {
-            (*center, [0.04 + 0.014 * text.chars().count() as f32, size.max(0.04)])
-        }
-        OverlayElement::Sticker { center, width, .. } => {
-            (*center, [(width / 2.0).max(0.05), (width / 2.0).max(0.05)])
-        }
+    let (Some(center), Some(half)) = (element_center(element), element_half_extent(element))
+    else {
+        return false;
     };
     (point[0] - center[0]).abs() <= half[0] && (point[1] - center[1]).abs() <= half[1]
 }
@@ -176,8 +187,10 @@ pub(crate) fn paint_elements(ui: &egui::Ui, rect: Rect, editor: &mut PhotoEditor
             }
         }
         if editor.selected == Some(index) {
-            if let Some(center) = element_center(element) {
-                let half = Vec2::new(rect.width() * 0.14, rect.height() * 0.09);
+            if let (Some(center), Some(extent)) =
+                (element_center(element), element_half_extent(element))
+            {
+                let half = Vec2::new(rect.width() * extent[0], rect.height() * extent[1]);
                 painter.rect_stroke(
                     Rect::from_center_size(display_point(rect, center), half * 2.0),
                     CornerRadius::same(crate::theme::RADIUS_TINY),
@@ -448,8 +461,22 @@ fn normalized_point(resp: &egui::Response, rect: egui::Rect) -> Option<[f32; 2]>
 }
 
 /// The pen tool's drag: press starts a stroke (one undo
-/// snapshot for the whole stroke), movement extends it.
+/// snapshot for the whole stroke), movement extends it,
+/// and a plain tap stamps a dot, the way the native pen
+/// answers a touch that never travels.
 pub(crate) fn pen_drag(resp: &egui::Response, rect: egui::Rect, editor: &mut state::PhotoEditor) {
+    if resp.clicked() {
+        if let Some(point) = normalized_point(resp, rect) {
+            push_editor_undo(editor);
+            editor.elements.push(state::OverlayElement::Stroke {
+                points: vec![point],
+                color: editor.color,
+                width: editor.pen_width,
+            });
+            editor.selected = None;
+        }
+        return;
+    }
     if resp.drag_started() {
         if let Some(point) = normalized_point(resp, rect) {
             push_editor_undo(editor);
@@ -686,7 +713,8 @@ fn crop_drag_rect(
 #[cfg(test)]
 mod tests {
     use super::{
-        composite, crop_drag_rect, editor_cursor, element_hit, move_element, rotate_elements,
+        composite, crop_drag_rect, editor_cursor, element_half_extent, element_hit, move_element,
+        rotate_elements,
     };
     use crate::state::OverlayElement;
     use eframe::egui::{self, Vec2};
@@ -845,4 +873,39 @@ mod tests {
         let next = crop_drag_rect("tl", start, Pos2::ZERO, Vec2::new(0.1, 0.05), None, (1000, 500));
         assert_eq!(next, [0.25, 0.25, 0.85, 0.8]);
     }
+    /// The selection outline extent follows the element:
+    /// long text outlines wider than short text, a sticker
+    /// outlines its own width, and a stroke has no outline.
+    #[test]
+    fn selection_extent_follows_the_element() {
+        let short = OverlayElement::Text {
+            text: "hi".to_owned(),
+            center: [0.5, 0.5],
+            color: [255, 255, 255],
+            size: 0.08,
+        };
+        let long = OverlayElement::Text {
+            text: "a much longer caption line".to_owned(),
+            center: [0.5, 0.5],
+            color: [255, 255, 255],
+            size: 0.08,
+        };
+        let short_half = element_half_extent(&short).expect("text extent");
+        let long_half = element_half_extent(&long).expect("text extent");
+        assert!(long_half[0] > short_half[0] * 2.0, "{short_half:?} vs {long_half:?}");
+        assert_eq!(short_half[1], 0.08);
+        let sticker = OverlayElement::Sticker {
+            path: std::path::PathBuf::from("s.webp"),
+            center: [0.5, 0.5],
+            width: 0.3,
+        };
+        assert_eq!(element_half_extent(&sticker), Some([0.15, 0.15]));
+        let stroke = OverlayElement::Stroke {
+            points: vec![[0.5, 0.5]],
+            color: [255, 0, 0],
+            width: 0.012,
+        };
+        assert_eq!(element_half_extent(&stroke), None);
+    }
 }
+
