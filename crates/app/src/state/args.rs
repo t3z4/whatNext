@@ -335,6 +335,9 @@ pub(crate) struct Args {
     /// QA hook (--about-dialog): open the profile About
     /// dialog (screenshots).
     pub(crate) about_dialog: bool,
+    /// QA hook (--theme-dialog): open the Settings theme
+    /// chooser dialog (screenshots).
+    pub(crate) theme_dialog: bool,
     /// QA hook (--status-privacy-page <mode>): open the
     /// Status panel's Status privacy page with the named
     /// audience mode seeded (screenshots).
@@ -580,6 +583,9 @@ impl Args {
                 }
                 "--about-dialog" => {
                     args.about_dialog = true;
+                }
+                "--theme-dialog" => {
+                    args.theme_dialog = true;
                 }
                 "--status-privacy-page" => {
                     // QA hook: open the Status panel's Status

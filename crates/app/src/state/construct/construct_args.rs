@@ -561,6 +561,11 @@ pub(crate) fn apply_misc_args(app: &mut App, args: &Args, egui_ctx: &egui::Conte
             });
         }
     }
+    if args.theme_dialog {
+        // QA hook: open the theme chooser dialog, the state
+        // the Chats settings theme row's click produces.
+        app.open_theme_dialog();
+    }
     if args.help_page {
         // QA hook: open Settings on the Help and feedback
         // page, the state the panel row's click produces.
