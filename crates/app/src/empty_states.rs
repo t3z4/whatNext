@@ -1016,7 +1016,6 @@ mod tests {
         // display rect cannot stretch the artwork (the
         // 512 x 272 file with its renderer margin stretched
         // about 6 percent sideways in the 240 x 120 rect).
-        use image::GenericImageView as _;
         let img = image::load_from_memory(Pictogram::ListsIntro.bytes().expect("raster"))
             .expect("decodes");
         let size = Pictogram::ListsIntro.display_size();
