@@ -159,6 +159,10 @@ pub(super) fn draw_about_dialog(
                             rgb(t.text_primary),
                         );
                     }
+                    let emoji_label = crate::i18n::t("profile.my_about_prompt");
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, emoji_label.clone())
+                    });
                     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         emoji_open = !emoji_open;
                         dur_open = false;
@@ -255,6 +259,9 @@ pub(super) fn draw_about_dialog(
                     rgb(t.text_secondary),
                     rgb(t.bg_panel),
                 );
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, vis_text.clone())
+                });
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     intents.open_about_visibility = true;
                     close = true;
@@ -307,6 +314,9 @@ pub(super) fn draw_about_dialog(
                         rgb(t.text_secondary),
                         rgb(t.bg_panel),
                     );
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, dur_label.clone())
+                    });
                     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         dur_open = !dur_open;
                         emoji_open = false;
@@ -378,6 +388,9 @@ pub(super) fn draw_about_dialog(
                         egui::FontId::proportional(15.0),
                         rgb(t.text_primary),
                     );
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+                    });
                     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         emoji = glyph.to_owned();
                         text = label;
@@ -403,6 +416,10 @@ pub(super) fn draw_about_dialog(
                         rgb(t.on_accent()),
                         rgb(t.accent),
                     );
+                    let confirm_label = crate::i18n::t("common.save");
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, confirm_label.clone())
+                    });
                     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         confirm = true;
                     }

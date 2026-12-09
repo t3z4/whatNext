@@ -197,6 +197,8 @@ fn link_impl(
         draw_icon(painter, icon, center, 15.0, ink, bg);
     }
     if interactive {
+        let label = text.to_owned();
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, label.clone()));
         resp.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
         resp
@@ -222,6 +224,8 @@ pub(crate) fn primary_button(ui: &mut egui::Ui, pal: Palette, label: &str) -> eg
     let radius = CornerRadius::same((rect.height() / 2.0).round() as u8);
     ui.painter().rect_filled(rect, radius, rgb(cur));
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font, Color32::WHITE);
+    let label = label.to_owned();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -431,6 +435,8 @@ pub(crate) fn demo_entry(ui: &mut egui::Ui, pal: Palette, label: &str) -> egui::
         font,
         rgb(color),
     );
+    let label = label.to_owned();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

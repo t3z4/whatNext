@@ -657,6 +657,8 @@ impl App {
         // The picker anchors to this rect (see
         // draw_country_picker), so it is remembered each frame.
         self.session.country_anchor = Some(rect);
+        let label = country.name.to_owned();
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         let painter = ui.painter();
         painter.rect_filled(rect, CornerRadius::same(tokens::connect::FIELD_RADIUS), rgb(pal.card));
