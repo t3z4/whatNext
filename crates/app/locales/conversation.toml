@@ -93,11 +93,12 @@
 "viewer.video_failed" = "This video could not be loaded."
 "viewer.previous" = "Previous"
 "viewer.next" = "Next"
+"viewer.play" = "Play"
+"viewer.pause" = "Pause"
+"viewer.seek" = "Seek"
 "viewer.download" = "Download"
 "viewer.exit_fullscreen" = "Exit fullscreen"
 "viewer.fullscreen" = "Fullscreen"
-"viewer.play" = "Play"
-"viewer.pause" = "Pause"
 "viewer.you" = "You"
 
 # ---- photos ----
