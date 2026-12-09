@@ -234,6 +234,17 @@ fn settings_panel_row(
 ) -> bool {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 56.0), Sense::click());
+    crate::widgets::list_nav_register(ui, &response);
+    if response.has_focus() {
+        // Keyboard focus reads apart from the selected
+        // row's fill: the shared accent ring inside the row.
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(t.radius.small),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     if selected {
         // The search rung, not panel-alt: panel-alt is
         // white on the white light panel, so the selected

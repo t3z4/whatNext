@@ -32,7 +32,12 @@ the focused chat; walking past the painted rows scrolls
 the target row into view. The Calls panel walks the same
 way over its Favorites section and Recent log as one
 list, entering from its search field, and the full
-Favorites list answers the same keys. Escape closes one layer per
+Favorites list answers the same keys. The Status feed
+(My Status, Recent, Viewed and the Hidden row), the
+Communities overview (the New community row, each
+community header and its inline groups) and the Settings
+panel (the avatar block and the menu rows, entering from
+its search field) walk the same way. Escape closes one layer per
 press: a menu, picker or dialog standing over the
 conversation takes the press, and only a bare conversation
 closes. The confirmation dialog opens with focus on its
@@ -107,4 +112,5 @@ and unit-visible but not yet confirmed end to end with
 NVDA, VoiceOver or Orca. Tab order follows egui's widget
 order per surface; arrow-key navigation exists in the
 composer mention list, in popup menus, in the chat list
-and in the Calls panel; other panels keep Tab order.
+and in the Calls, Status, Communities and Settings
+panels; other surfaces keep Tab order.

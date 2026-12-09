@@ -506,7 +506,7 @@ impl App {
         );
         ui.label(RichText::new(name).font(crate::theme::semibold(tokens::TEXT_HEADING)));
         ui.add_space(SP_2_5);
-        crate::widgets::text_field(
+        let search = crate::widgets::text_field(
             ui,
             t,
             &mut self.settings.settings_search,
@@ -516,6 +516,16 @@ impl App {
         ui.add_space(SP_2);
         let query = self.settings.settings_search.trim().to_lowercase();
         let scroll_h = ui.available_height().max(80.0);
+        // One arrow-key walk over the panel: the avatar
+        // block first, then the menu rows the search keeps,
+        // with ArrowDown entering from the search field.
+        crate::widgets::list_nav_begin(
+            ui.ctx(),
+            "settings_panel",
+            Some(search.id),
+            None,
+            scroll_h,
+        );
         crate::widgets::show_scroll_area_at_panel_edge(
             ui,
             "settings_panel",
@@ -565,6 +575,7 @@ impl App {
                 }
             },
         );
+        crate::widgets::list_nav_end(ui.ctx(), "settings_panel");
     }
 
     /// The panel's centred identity block: the thought
@@ -609,6 +620,7 @@ impl App {
         let total_h = bubble_h + tail_h + avatar_r * 2.0;
         let (rect, response) =
             ui.allocate_exact_size(Vec2::new(ui.available_width(), total_h), Sense::click());
+        crate::widgets::list_nav_register(ui, &response);
         let bubble = egui::Rect::from_min_size(
             Pos2::new(rect.center().x - bubble_w / 2.0, rect.top()),
             Vec2::new(bubble_w, bubble_h),
