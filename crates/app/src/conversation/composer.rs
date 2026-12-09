@@ -1285,6 +1285,27 @@ impl App {
                                                     rgb(send_fill),
                                                 );
                                             }
+                                            let slot_label = if has_text
+                                                || self.media.recorder.is_some()
+                                            {
+                                                crate::i18n::t("common.send")
+                                            } else {
+                                                crate::i18n::t("composer.voice_message")
+                                            };
+                                            sresp.widget_info(|| {
+                                                egui::WidgetInfo::labeled(
+                                                    egui::Role::Button,
+                                                    true,
+                                                    slot_label,
+                                                )
+                                            });
+                                            if sresp.has_focus() {
+                                                ui.painter().circle_stroke(
+                                                    sc,
+                                                    slot_r - 0.75,
+                                                    Stroke::new(1.5_f32, rgb(t.accent)),
+                                                );
+                                            }
                                             send_clicked = sresp.clicked();
                                         }
                                     },
@@ -1692,11 +1713,23 @@ impl App {
                                                 rgb(t.accent),
                                                 rgb(t.bg_panel),
                                             );
-                                            ui.add(
-                                                egui::Label::new(RichText::new(label).size(12.0))
-                                                    .sense(egui::Sense::click()),
-                                            )
-                                            .clicked()
+                                            let row_resp = ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(label.clone()).size(12.0),
+                                                )
+                                                .sense(egui::Sense::click()),
+                                            );
+                                            let row_label =
+                                                format!("/{}  {}", reply.shortcut, reply.message);
+                                            row_resp.widget_info(|| {
+                                                egui::WidgetInfo::selected(
+                                                    egui::Role::Button,
+                                                    true,
+                                                    idx == selected,
+                                                    row_label,
+                                                )
+                                            });
+                                            row_resp.clicked()
                                         })
                                         .inner
                                     });
