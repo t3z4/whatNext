@@ -344,7 +344,7 @@ boundaries: `Store::init`, `Store::scrub_view_once_captions_once`,
 (schema), `Store::parse_message_data` (messages), and
 `Store::set_meta_raw` (settings_kv). No public signature
 changed. No store successor file is over 1,500 lines (rule 6):
-`messages.rs` (1,452) dropped under it when the delete path
+`messages.rs` (1,414) dropped under it when the delete path
 moved to `messages/delete.rs`; if it grows past its ceiling it
 splits the read path (messages, newest, before, reporting,
 starred) from the write path.

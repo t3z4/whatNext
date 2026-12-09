@@ -3,6 +3,7 @@
 //! are verbatim; the shared locals arrive through the frame.
 
 use super::*;
+use crate::tokens::{bubble, TEXT_CAPTION};
 
 /// What the measure pass settles: the body galley, the
 /// content width and kind height it drove, and the media
@@ -58,7 +59,7 @@ pub(super) fn measure_kind(
             body_galley = layout_text(
                 ui,
                 &crate::i18n::t("message.undecryptable"),
-                FontId::new(crate::theme::TEXT_BODY, egui::FontFamily::Name("oblique".into())),
+                crate::theme::oblique(crate::theme::TEXT_BODY),
                 secondary,
                 inner_max,
             );
@@ -232,12 +233,17 @@ pub(super) fn measure_kind(
             let col_w =
                 (inner_max - 2.0 * DOC_CARD_PAD_X - DOC_DISC - DOC_GAP - doc_dl_w(mine)).max(80.0);
             let display_name = card_display_name(name, "message.document");
-            let name_g =
-                layout_text(ui, &display_name, crate::theme::semibold(15.0), text_color, col_w);
+            let name_g = layout_text(
+                ui,
+                &display_name,
+                crate::theme::semibold(bubble::BODY_SIZE),
+                text_color,
+                col_w,
+            );
             let size_g = layout_text(
                 ui,
                 frame.derived.doc_sub.as_deref().unwrap_or(""),
-                FontId::proportional(12.0),
+                FontId::proportional(TEXT_CAPTION),
                 secondary,
                 col_w,
             );
@@ -268,12 +274,17 @@ pub(super) fn measure_kind(
             let col_w =
                 (inner_max - 2.0 * DOC_CARD_PAD_X - DOC_DISC - DOC_GAP - doc_dl_w(mine)).max(80.0);
             let display_name = card_display_name(name, "message.audio_file");
-            let name_g =
-                layout_text(ui, &display_name, crate::theme::semibold(15.0), text_color, col_w);
+            let name_g = layout_text(
+                ui,
+                &display_name,
+                crate::theme::semibold(bubble::BODY_SIZE),
+                text_color,
+                col_w,
+            );
             let size_g = layout_text(
                 ui,
                 frame.derived.audio_sub.as_deref().unwrap_or(""),
-                FontId::proportional(12.0),
+                FontId::proportional(TEXT_CAPTION),
                 secondary,
                 col_w,
             );
@@ -289,7 +300,7 @@ pub(super) fn measure_kind(
             body_galley = layout_text(
                 ui,
                 &core::bidi::display(question),
-                crate::theme::semibold(15.0),
+                crate::theme::semibold(bubble::BODY_SIZE),
                 text_color,
                 inner_max,
             );
@@ -306,7 +317,7 @@ pub(super) fn measure_kind(
                 let votes_w = measure_text(
                     ui,
                     frame.derived.poll_vote_texts.get(opt_idx).map_or("", String::as_str),
-                    FontId::proportional(12.0),
+                    FontId::proportional(TEXT_CAPTION),
                 );
                 let ow =
                     measure_text(ui, label, FontId::proportional(INNER_BODY_SIZE)) + votes_w + 44.0;
@@ -421,7 +432,7 @@ pub(super) fn measure_kind(
             body_galley =
                 layout_text(ui, title, body_font.clone(), text_color, (inner_max - 34.0).max(40.0));
             let coords = frame.derived.location_coords.as_deref().unwrap_or("");
-            let cw = measure_text(ui, coords, FontId::proportional(12.0));
+            let cw = measure_text(ui, coords, FontId::proportional(TEXT_CAPTION));
             content_w = content_w.max((body_galley.size().x + 44.0).max(cw + 44.0));
             kind_h = body_galley.size().y + 22.0 + 106.0;
         }
@@ -434,7 +445,7 @@ pub(super) fn measure_kind(
             // whenever the name wrapped.
             body_galley =
                 layout_text(ui, name, body_font.clone(), text_color, (inner_max - 40.0).max(40.0));
-            let pw = measure_text(ui, phone, FontId::proportional(12.0));
+            let pw = measure_text(ui, phone, FontId::proportional(TEXT_CAPTION));
             content_w = content_w.max((body_galley.size().x + 52.0).max(pw + 52.0));
             // The head plus the two native action rows
             // (Message / Add to contacts) under a hairline.
@@ -447,7 +458,7 @@ pub(super) fn measure_kind(
             // total never wraps.
             body_galley = layout_text(ui, "", body_font.clone(), text_color, inner_max);
             let summary = frame.derived.order_summary.as_deref().unwrap_or("");
-            let sw = measure_text(ui, summary, FontId::proportional(12.0));
+            let sw = measure_text(ui, summary, FontId::proportional(TEXT_CAPTION));
             content_w = content_w.max((sw + 52.0).max(190.0).min(inner_max.max(0.0)));
             kind_h = 42.0;
         }
@@ -513,16 +524,22 @@ pub(super) fn measure_kind(
             // life ellipsized.
             let widest = buttons
                 .iter()
-                .map(|b| measure_text(ui, &b.text, FontId::proportional(15.0)) + 26.0)
+                .map(|b| measure_text(ui, &b.text, FontId::proportional(bubble::BODY_SIZE)) + 26.0)
                 .fold(0.0, f32::max);
             content_w = content_w.max(body_galley.size().x.max((widest + 24.0).min(inner_max)));
             let footer_h = if footer.is_empty() {
                 0.0
             } else {
                 interactive_line_h(
-                    layout_text(ui, footer, FontId::proportional(12.0), secondary, inner_max)
-                        .size()
-                        .y,
+                    layout_text(
+                        ui,
+                        footer,
+                        FontId::proportional(TEXT_CAPTION),
+                        secondary,
+                        inner_max,
+                    )
+                    .size()
+                    .y,
                 )
             };
             kind_h = body_galley.size().y + 6.0 + buttons_block_h(buttons.len(), footer_h);
@@ -550,9 +567,11 @@ pub(super) fn measure_kind(
             // the wider inner_max it wraps to fewer lines than
             // the paint pass gives it, and the bubble comes up
             // short.
-            let opener_w =
-                measure_text(ui, &list_opener_label(button_label), FontId::proportional(15.0))
-                    + 26.0;
+            let opener_w = measure_text(
+                ui,
+                &list_opener_label(button_label),
+                FontId::proportional(bubble::BODY_SIZE),
+            ) + 26.0;
             content_w = content_w.max(body_galley.size().x.max((opener_w + 24.0).min(inner_max)));
             let wrap_w = content_w.min(inner_max);
             let desc_h = if description.is_empty() {
@@ -576,7 +595,9 @@ pub(super) fn measure_kind(
                 0.0
             } else {
                 interactive_line_h(
-                    layout_text(ui, footer, FontId::proportional(12.0), secondary, wrap_w).size().y,
+                    layout_text(ui, footer, FontId::proportional(TEXT_CAPTION), secondary, wrap_w)
+                        .size()
+                        .y,
                 )
             };
             kind_h = body_galley.size().y + desc_h + 6.0 + list_block_h(footer_h);
