@@ -720,13 +720,11 @@ impl App {
     /// The shared start path (live and test mode only).
     fn start_call_inner(&mut self, video: bool, group: bool) {
         if !self.session.live_mode {
-            self.shell.notice = Some(Notice::info(
-                "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
-            ));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("call.live_mode_only")));
             return;
         }
         if self.calls.active.is_some() {
-            self.shell.notice = Some(Notice::info("A call is already in progress.".to_owned()));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("call.already_in_progress")));
             return;
         }
         match self.live_jid(self.chatlist.selected_chat) {
@@ -745,8 +743,7 @@ impl App {
                 }
             }
             None => {
-                self.shell.notice =
-                    Some(Notice::info("Open a real chat to start a call.".to_owned()));
+                self.shell.notice = Some(Notice::info(crate::i18n::t("call.open_chat_first")));
             }
         }
     }
@@ -756,13 +753,11 @@ impl App {
     /// the outgoing-link flag lets adoption recognize.
     pub(crate) fn join_call_link(&mut self, url: &str, video: bool) {
         if !self.session.live_mode {
-            self.shell.notice = Some(Notice::info(
-                "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
-            ));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("call.live_mode_only")));
             return;
         }
         if self.calls.active.is_some() {
-            self.shell.notice = Some(Notice::info("A call is already in progress.".to_owned()));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("call.already_in_progress")));
             return;
         }
         // The outgoing flags arm only when the join actually

@@ -85,7 +85,9 @@ pub(super) fn paint_cards(
             );
             let col_x = row_x + DOC_DISC + DOC_GAP;
             let col_w = (row_w - DOC_DISC - DOC_GAP - doc_dl_w(mine)).max(60.0);
-            let name_g = layout_text(ui, name, crate::theme::semibold(15.0), text_color, col_w);
+            let display_name = card_display_name(name, "message.document");
+            let name_g =
+                layout_text(ui, &display_name, crate::theme::semibold(15.0), text_color, col_w);
             painter.galley(Pos2::new(col_x, row_y + 5.0), name_g.clone(), text_color);
             let size_g = layout_text(
                 ui,
@@ -199,7 +201,9 @@ pub(super) fn paint_cards(
             );
             let col_x = row_x + DOC_DISC + DOC_GAP;
             let col_w = (row_w - DOC_DISC - DOC_GAP - doc_dl_w(mine)).max(60.0);
-            let name_g = layout_text(ui, name, crate::theme::semibold(15.0), text_color, col_w);
+            let display_name = card_display_name(name, "message.audio_file");
+            let name_g =
+                layout_text(ui, &display_name, crate::theme::semibold(15.0), text_color, col_w);
             painter.galley(Pos2::new(col_x, row_y + 5.0), name_g.clone(), text_color);
             let size_g = layout_text(
                 ui,
