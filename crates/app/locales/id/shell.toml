@@ -135,3 +135,7 @@
 "connect.passkey_verifying" = "Passkey diterima. Menyelesaikan penautan…"
 "connect.passkey_confirm_body" = "Periksa kode ini cocok dengan kode yang ditampilkan untuk penautan ini, lalu konfirmasikan."
 "connect.passkey_confirm_button" = "Konfirmasi"
+"shell.link_not_openable" = "Tautan tersebut bukan tautan whatNext yang dapat dibuka oleh build ini."
+"shell.link_demo" = "Tautan terbuka di klien live; demo tidak dapat mengikutinya."
+"shell.link_chat_missing" = "Tautan tersebut mengarah ke obrolan yang tidak dimiliki akun ini: {jid}"
+"shell.link_chat_locked" = "Obrolan tersebut berada di folder terkunci; buka kunci folder terlebih dahulu."

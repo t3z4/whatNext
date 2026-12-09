@@ -118,3 +118,13 @@
 "e2ee.communities_prefix" = "Pesan pribadi Anda di komunitas "
 "e2ee.phrase" = "terenkripsi secara end-to-end"
 
+"error.chat_address_refused" = "Alamat obrolan tersebut tidak diterima. Pesan tidak terkirim."
+"error.no_call_waiting" = "Tidak ada panggilan yang menunggu untuk dijawab."
+"error.poll_unavailable" = "Jajak pendapat ini tidak dapat dipilih dari whatNext saat ini."
+"error.connection_problem" = "Koneksi bermasalah. Periksa internet Anda dan coba lagi."
+"error.connection_dropped" = "Koneksi terputus. Periksa internet Anda dan coba lagi."
+"error.action_refused" = "WhatsApp menolak tindakan tersebut untuk akun ini."
+"error.rate_limited" = "WhatsApp membatasi akun ini. Tunggu sebentar dan coba lagi."
+"error.no_call_in_progress" = "Tidak ada panggilan yang sedang berlangsung."
+"error.group_admin_needed" = "Tindakan tersebut memerlukan admin grup."
+"error.group_not_found" = "Grup tersebut tidak dapat ditemukan. Grup mungkin telah dihapus atau tautannya dicabut."

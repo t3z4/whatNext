@@ -1329,7 +1329,7 @@ impl App {
     pub(crate) fn start_call_link_create(&mut self) {
         if !self.session.live_mode {
             self.shell.notice = Some(crate::state::Notice::info(
-                "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
+                crate::i18n::t("call.live_mode_only"),
             ));
             return;
         }
@@ -1348,7 +1348,7 @@ impl App {
     pub(crate) fn start_call_link_preview(&mut self) {
         if !self.session.live_mode {
             self.shell.notice = Some(crate::state::Notice::info(
-                "Calls work in live mode and test mode, not in the offline demo.".to_owned(),
+                crate::i18n::t("call.live_mode_only"),
             ));
             return;
         }
