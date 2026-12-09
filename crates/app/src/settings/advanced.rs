@@ -376,10 +376,12 @@ fn advanced_behavior(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
             &mut d,
         );
         if d != app.settings.advanced_debug {
+            // Applies on the next launch, as the caption
+            // says: turning it on used to raise debug
+            // mode live while turning it off waited for
+            // the restart, so the switch and the banner
+            // disagreed for the rest of the session.
             app.settings.advanced_debug = d;
-            if d {
-                app.shell.debug.mode = true;
-            }
             let _ = app.persist_settings();
         }
     });
