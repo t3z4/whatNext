@@ -330,14 +330,20 @@ pub fn shift_calendar_month(year: i64, month: u32, months: i64) -> Option<(i64, 
 
 /// Shifts a strict `YYYY-MM-DD` date by whole days for the
 /// event form's date stepper; None when the text is not a
-/// real date or the shift leaves the years the form's parser
-/// accepts, so the stepper never invents one.
+/// real date or the shifted date leaves the years the parser
+/// accepts (1 to 9999), so the stepper never invents one.
 #[must_use]
 pub fn shift_event_date(date: &str, days: i64) -> Option<String> {
     let secs = parse_event_datetime(date, "00:00")?;
-    let shifted = secs.div_euclid(86_400).checked_add(days)?;
-    let (y, m, d) = civil_from_days(shifted);
-    (1..=9999).contains(&y).then(|| format!("{y:04}-{m:02}-{d:02}"))
+    let day = secs.div_euclid(86_400).checked_add(days)?;
+    // The shifted date must stay inside the years the parser
+    // accepts, so a step past either end is None rather than
+    // text the form itself would reject on the way back in.
+    if !(days_from_civil(1, 1, 1)..=days_from_civil(9999, 12, 31)).contains(&day) {
+        return None;
+    }
+    let (y, m, d) = civil_from_days(day);
+    Some(format!("{y:04}-{m:02}-{d:02}"))
 }
 
 /// Shifts a strict `HH:MM` time by minutes for the event
@@ -783,6 +789,55 @@ mod tests {
         assert_eq!(shift_event_time("24:00", 15), None);
         assert_eq!(shift_event_time("12:60", 15), None);
         assert_eq!(shift_event_time("", 15), None);
+    }
+
+    #[test]
+    fn calendar_month_shifts_stay_inside_the_accepted_years() {
+        assert_eq!(shift_calendar_month(2026, 6, 0), Some((2026, 6)));
+        assert_eq!(shift_calendar_month(2026, 6, 25), Some((2028, 7)));
+        assert_eq!(shift_calendar_month(2026, 6, -25), Some((2024, 5)));
+        assert_eq!(shift_calendar_month(1, 1, -1), None);
+        assert_eq!(shift_calendar_month(2026, 0, 1), None);
+        assert_eq!(shift_calendar_month(2026, 13, 1), None);
+        assert_eq!(shift_calendar_month(0, 6, 1), None);
+        assert_eq!(shift_calendar_month(10_000, 6, -1), None);
+        assert_eq!(shift_calendar_month(2026, 6, i64::MAX), None);
+        assert_eq!(shift_calendar_month(2026, 6, i64::MIN), None);
+    }
+
+    #[test]
+    fn event_date_shifts_cross_leap_and_year_edges_only_inside_range() {
+        assert_eq!(shift_event_date("2024-02-29", 365).as_deref(), Some("2025-02-28"));
+        assert_eq!(shift_event_date("2026-01-31", 1).as_deref(), Some("2026-02-01"));
+        assert_eq!(shift_event_date("2026-12-31", 0).as_deref(), Some("2026-12-31"));
+        assert_eq!(shift_event_date("9999-12-31", 1), None);
+        assert_eq!(shift_event_date("0001-01-01", -1), None);
+        assert_eq!(shift_event_date("2026-06-15", i64::MAX), None);
+        assert_eq!(shift_event_date("2026-06-15", i64::MIN), None);
+        assert_eq!(shift_event_date("2026-02-29", 1), None);
+        // Every shifted date parses back to the same parts.
+        let shifted = shift_event_date("2026-06-15", 200).expect("in range");
+        assert_eq!(event_date_parts(&shifted), Some((2027, 1, 1)));
+    }
+
+    #[test]
+    fn event_time_shifts_wrap_the_day_for_any_step() {
+        assert_eq!(shift_event_time("12:30", 0).as_deref(), Some("12:30"));
+        assert_eq!(shift_event_time("12:30", 24 * 60).as_deref(), Some("12:30"));
+        assert_eq!(shift_event_time("12:30", -24 * 60 - 30).as_deref(), Some("12:00"));
+        assert_eq!(shift_event_time("00:00", i64::MAX).as_deref(), Some("18:07"));
+        assert_eq!(shift_event_time("00:00", i64::MIN).as_deref(), Some("05:52"));
+        assert_eq!(shift_event_time("24:00", 15), None);
+        assert_eq!(shift_event_time("12:60", 15), None);
+        assert_eq!(shift_event_time("", 15), None);
+    }
+
+    #[test]
+    fn retracting_with_no_ballots_is_an_empty_tally() {
+        let t = retract_event_response(&[]);
+        assert_eq!((t.going, t.maybe, t.not_going), (0, 0, 0));
+        assert_eq!(t.my_rsvp, None);
+        assert!(t.ballots.is_empty());
     }
 
     #[test]
