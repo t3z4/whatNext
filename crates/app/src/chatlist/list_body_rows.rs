@@ -209,6 +209,7 @@ pub(crate) fn draw_chat_list_row_strip(
                         chat_id: chat.id,
                         anchor,
                         opened_frame: ui.ctx().cumulative_frame_nr(),
+                        mute_submenu: false,
                     });
                 } else if resp.clicked() {
                     clicked = Some(chat.id);
@@ -224,6 +225,7 @@ pub(crate) fn draw_chat_list_row_strip(
                             chat_id: chat.id,
                             anchor,
                             opened_frame: ui.ctx().cumulative_frame_nr(),
+                        mute_submenu: false,
                         });
                     }
                 }
@@ -326,6 +328,7 @@ pub(crate) fn draw_chat_list_qa_menus(
                     chat_id: chat.id,
                     anchor: Pos2::new(84.0, 236.0),
                     opened_frame: ui.ctx().cumulative_frame_nr(),
+                        mute_submenu: false,
                 });
             }
         }
@@ -336,11 +339,23 @@ pub(crate) fn draw_chat_list_qa_menus(
         // gone closes instead of drawing stale rows.
         match app.chatlist.chats.iter().find(|c| c.id == open.chat_id).cloned() {
             Some(chat) => {
+                let blocked = app.session.blocked_chats.contains(&chat.id);
+                let has_list = app
+                    .live_jid(chat.id)
+                    .is_some_and(|jid| {
+                        app.panels
+                            .business
+                            .chat_labels
+                            .get(&jid)
+                            .is_some_and(|set| !set.is_empty())
+                    });
                 row_menu::draw_row_menu_popup(
                     ui.ctx(),
                     t,
                     &mut app.chatlist.row_menu,
                     &chat,
+                    blocked,
+                    has_list,
                     row_action,
                 );
             }
@@ -365,7 +380,6 @@ pub(crate) fn draw_chat_list_qa_menus(
             .fixed_pos(Pos2::new(272.0, 92.0))
             .show(ui.ctx(), |ui| {
                 crate::theme::glass_panel_frame(t, crate::theme::RADIUS_PANEL).show(ui, |ui| {
-                    ui.set_width(220.0);
                     let _ = kebab::list_kebab_menu(
                         ui,
                         t,
@@ -381,29 +395,11 @@ pub(crate) fn apply_chat_row_action(app: &mut App, row_action: Option<(u64, RowP
         return;
     };
     match pick {
-        RowPick::ViewProfile => {
-            // The profile dock belongs to the open
-            // chat: open this chat first when it is not
-            // the selected one, then open its dock. A
-            // channel opens its channel info surface,
-            // the header menu's own routing.
-            let is_channel = app
-                .chatlist
-                .chats
-                .iter()
-                .find(|c| c.id == id)
-                .is_some_and(|c| c.kind == ChatKind::Channel);
-            if is_channel {
-                app.open_channel_info(id);
-            } else {
-                if id != app.chatlist.selected_chat {
-                    app.select_chat_now(id);
-                }
-                app.panels.profile_open = true;
+        RowPick::SetArchived(target_archived) => {
+            if let Some(c) = app.chatlist.chats.iter().find(|c| c.id == id) {
+                let (pinned, muted) = (c.pinned, c.muted);
+                app.apply_chat_action(id, target_archived, pinned, muted);
             }
-        }
-        RowPick::SetLocked(target_locked) => {
-            app.request_lock_chat(id, target_locked);
         }
         RowPick::SetPinned(target_pinned) => {
             if let Some(c) = app.chatlist.chats.iter().find(|c| c.id == id) {
@@ -423,14 +419,24 @@ pub(crate) fn apply_chat_row_action(app: &mut App, row_action: Option<(u64, RowP
         RowPick::MarkUnread => {
             app.mark_chat_unread(id);
         }
+        RowPick::MarkRead => {
+            crate::live::readmarks::mark_chat_read(app, id);
+        }
+        RowPick::SetFavorite(favorite) => {
+            app.apply_favorite(id, favorite);
+        }
+        RowPick::ToggleBlock => {
+            app.toggle_block_contact(id);
+        }
         RowPick::ClearChat => {
             if let Some(c) = app.chatlist.chats.iter().find(|c| c.id == id) {
                 app.shell.ui_confirm =
                     Some(crate::state::UiConfirm::ClearChat { chat_id: id, name: c.title.clone() });
             }
         }
-        RowPick::LabelPicker => {
+        RowPick::LabelPicker(anchor) => {
             app.panels.business.label_picker = Some(crate::state::LabelPickerTarget::Chat(id));
+            app.panels.business.label_picker_anchor = Some((anchor.x, anchor.y));
         }
         RowPick::DeleteChat => {
             if let Some(c) = app.chatlist.chats.iter().find(|c| c.id == id) {

@@ -23,11 +23,11 @@ use core::theme::{Rgb, Tokens};
 use egui::{self, FontId};
 
 /// The narrowest a popup menu's inner width (inside the frame)
-/// may be: the floor family the menu call sites already used
-/// (their `set_min_width` minimums ran 150 to 200), settled at
-/// the top of that family so short menus keep the native
-/// minimum presence instead of hugging two short labels.
-pub const MENU_MIN_W: f32 = 200.0;
+/// may be. The native kebab is compact and vertical: it hugs
+/// its longest label (owner, 9 Dec 2026, the 200 pt floor read
+/// as an ugly wide slab beside it), so the floor only keeps a
+/// two-row menu from collapsing to a sliver.
+pub const MENU_MIN_W: f32 = 168.0;
 
 /// The widest a standard popup menu's inner width may be. With
 /// the frame margins (16 pt stock popup frame, 24 pt for the
@@ -180,6 +180,27 @@ fn menu_focus_ring(ui: &egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Resp
     }
 }
 
+/// The divider between menu groups: a soft hairline inset to
+/// the label line, claiming only the menu floor on a sizing
+/// pass so it never widens a content-sized menu, filling the
+/// settled width on a normal pass. One form everywhere, so
+/// kebab, member and filter menus break identically.
+pub fn menu_separator(ui: &mut egui::Ui, t: Tokens) {
+    ui.add_space(crate::theme::SP_1);
+    let width = menu_row_width(ui, MENU_MIN_W, MENU_MAX_W);
+    let (line, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
+    let c = rgb(t.border);
+    ui.painter().hline(
+        (line.left() + 16.0)..=(line.right() - 16.0),
+        line.center().y,
+        egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100),
+        ),
+    );
+    ui.add_space(crate::theme::SP_1);
+}
+
 /// A popup menu row with the standard icon gutter: an 18 px icon
 /// slot at a fixed inset on every row, so labels align down the
 /// whole menu, plus an optional right-aligned shortcut hint.
@@ -270,6 +291,29 @@ pub fn menu_item_context(
     label: &str,
     danger: bool,
 ) -> egui::Response {
+    menu_item_context_row(ui, t, icon, label, danger, false)
+}
+
+/// Like [`menu_item_context`], with the trailing chevron a
+/// submenu row wears (Mute, Add to list): the flyout opens
+/// beside the menu, and the chevron says so before the hover.
+pub fn menu_item_context_submenu(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    icon: crate::icons::Icon,
+    label: &str,
+) -> egui::Response {
+    menu_item_context_row(ui, t, icon, label, false, true)
+}
+
+fn menu_item_context_row(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    icon: crate::icons::Icon,
+    label: &str,
+    danger: bool,
+    submenu: bool,
+) -> egui::Response {
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 41.0), menu_sense(ui));
     context_wash(ui, t, rect, &resp, label);
@@ -307,6 +351,16 @@ pub fn menu_item_context(
         FontId::proportional(14.0),
         ink,
     );
+    if submenu {
+        crate::icons::draw(
+            ui.painter(),
+            crate::icons::Icon::ChevronRight,
+            egui::pos2(rect.right() - 18.0, rect.center().y),
+            16.0,
+            rgb(t.text_faint),
+            crate::theme::context_menu_fill(t),
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -710,7 +764,12 @@ fn stock_menu_popup_open<R>(
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<R> {
     let mut popup = egui::Popup::menu(anchor).frame(stock_menu_frame(t, frame));
-    if let Some(width) = width {
+    // A row menu sizes to its longest row (the compact native
+    // kebab); the caller's width is only a legacy ceiling the
+    // rows already cap under, never a fixed slab. Padded
+    // content (grids, filters) is not rows, so it keeps the
+    // caller's explicit width.
+    if let (Some(width), StockMenuFrame::Padded) = (width, frame) {
         popup = popup.width(width);
     }
     if force_open {

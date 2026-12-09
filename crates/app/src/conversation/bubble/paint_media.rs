@@ -304,21 +304,22 @@ pub(super) fn paint_media(
                     );
                 }
             } else if media.sticker_tile != crate::media::PhotoTile::Failed {
-                // Loading or not yet requested: a skeleton
-                // block in the sticker's shape, no glyph.
-                crate::widgets::paint_skeleton_block(
-                    painter,
-                    rect,
-                    INNER_CARD_RADIUS,
-                    t,
-                    (msg.id % 10) as usize,
-                );
-            } else {
+                // Loading (owner reference, 9 Dec 2026): a
+                // rounded-square soft gray tile with the
+                // circular spinner centred, the native wait
+                // treatment, not a glimmer skeleton.
                 painter.rect_filled(
                     rect,
-                    CornerRadius::same(INNER_CARD_RADIUS),
-                    rgb(t.bg_panel_alt),
+                    CornerRadius::same(16),
+                    rgb(core::theme::mix(t.bg_panel_alt, t.border, 0.35)),
                 );
+                let spin = Rect::from_center_size(rect.center(), Vec2::splat(28.0));
+                let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spin));
+                slot.add(
+                    egui::Spinner::new().size(24.0).color(rgb(t.text_faint)),
+                );
+            } else {
+                painter.rect_filled(rect, CornerRadius::same(16), rgb(t.bg_panel_alt));
                 // A failed fetch paints the Info glyph, not
                 // the generic image glyph: it is a state,
                 // not a picture, and clicking the tile

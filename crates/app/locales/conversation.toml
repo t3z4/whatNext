@@ -24,8 +24,6 @@
 "conversation.contact_info" = "Contact info"
 "conversation.add_to_favorites" = "Add to favorites"
 "conversation.remove_from_favorites" = "Remove from favorites"
-"conversation.lock_chat" = "Lock chat"
-"conversation.unlock_chat" = "Unlock chat"
 "conversation.pin" = "Pin chat"
 "conversation.unpin" = "Unpin chat"
 "conversation.mute_notifications" = "Mute notifications"

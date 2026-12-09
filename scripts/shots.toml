@@ -76,7 +76,7 @@ name = "chat-row-menu"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--row-menu"]
-notes = "The first demo chat's row context menu staged open by the --row-menu QA hook (the rig cannot right-click): the native S7 set in order, an icon on every row, Clear and Delete in red."
+notes = "The first demo chat's row context menu staged open by the --row-menu QA hook (the rig cannot right-click): Archive, Mute submenu, Pin, Mark, Favorite, List submenu, Block, Clear, Delete, width hugging the longest label."
 
 [[scenario]]
 name = "chat-row-hover"
@@ -90,7 +90,7 @@ name = "chats-list-menu"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--list-menu"]
-notes = "The chat list's kebab menu staged open by the --list-menu QA hook (the rig cannot click the kebab): the native list menu rows in order."
+notes = "The chat list's kebab menu staged open by the --list-menu QA hook (the rig cannot click the kebab): compact content width, native list menu rows in order, shared divider before Log out."
 
 [[scenario]]
 name = "chats-light"
@@ -772,7 +772,7 @@ name = "conversation-sticker"
 group = "conversation"
 mode = "demo"
 args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "15"]
-notes = "The open conversation located at its sticker message (the fifteenth demo message)."
+notes = "The open conversation located at its sticker message (the fifteenth demo message): bare transparent artwork, timestamp pill below, no bubble fill."
 
 [[scenario]]
 name = "sticker-pack-view"

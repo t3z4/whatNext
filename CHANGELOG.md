@@ -22,6 +22,16 @@ versioning.
   every search pill gains a clear disc while the in-chat
   search strip fades in with its count on a seat pill
   and clamped arrows disabled
++ Kebab and context menus hug their longest label instead
+  of a fixed wide slab, with one shared divider; the
+  chat-row menu carries the full native set (Archive,
+  Mute submenu, Pin, Mark unread/read, Favorite, Add to
+  list submenu, Block, Clear, Delete), each wired to its
+  real path
++ Stickers stand bare and transparent with no bubble
+  fill, the timestamp in its own pill below the artwork,
+  the reaction pill floating over its bottom edge, and
+  loading as a rounded soft gray tile with a spinner
 
 + Location picker is a wide landscape dialog: the
   OpenStreetMap map fills it (tiles darkened on the

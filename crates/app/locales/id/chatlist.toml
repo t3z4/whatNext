@@ -10,6 +10,13 @@
 "chats.new_group" = "Grup baru"
 "chats.select_chats" = "Pilih chat"
 "chats.archive_selected" = "Arsipkan yang dipilih"
+"chats.archive_chat" = "Arsipkan chat"
+"chats.unarchive_chat" = "Buka arsip chat"
+"chats.mute_chat" = "Senyapkan"
+"chats.unmute_chat" = "Bunyikan"
+"chats.mark_read" = "Tandai sudah dibaca"
+"lists.add_to_list" = "Tambah ke daftar"
+"lists.change_list" = "Ubah daftar"
 "chats.mute_selected" = "Bisukan yang dipilih"
 "chats.mark_read_selected" = "Tandai yang dipilih sebagai dibaca"
 "chats.delete_selected" = "Hapus yang dipilih"
@@ -85,7 +92,6 @@
 "labels.empty" = "Belum ada label"
 "labels.empty_caption" = "Label menjaga chat dan pesan tetap teratur, tersinkron di semua perangkat Anda."
 "labels.delete_title" = "Hapus label?"
-"labels.menu" = "Label"
 
 # ---- mark all read + lists (post-catalog additions) ----
 "lists.new_entry" = "Daftar baru"

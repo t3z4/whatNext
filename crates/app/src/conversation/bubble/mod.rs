@@ -215,6 +215,14 @@ pub(super) struct BubbleFrame<'a> {
     /// through the math layout (see `crate::latex`) when they
     /// carry formulas.
     meta_ai: bool,
+    /// A bare sticker (owner reference, 9 Dec 2026): the
+    /// artwork stands transparent with no bubble fill, no
+    /// padding and no tail; the timestamp rides in its own
+    /// pill below the artwork's bottom-right, and the
+    /// reaction pill floats over the artwork's bottom edge.
+    /// A spent view-once sticker is not bare: its receipt
+    /// keeps the bubble.
+    bare_sticker: bool,
 }
 
 /// Width of the group sender-avatar column reserved at the left
@@ -748,13 +756,15 @@ pub(crate) fn message_bubble(
     }
 
     let mine = msg.is_mine();
-    let pad_x = 8.0;
+    let bare_sticker = msg.kind == MessageKind::Sticker
+        && !(media.view_once && media.view_once_opened);
+    let pad_x = if bare_sticker { 0.0 } else { 8.0 };
     // Vertical rhythm: the compact pass (owner, 1 Dec 2026)
     // takes the bubble padding to 6 px top and bottom (the
     // earlier 8 px read airy); sides stay 8 px. Provisional:
     // no spec token covers bubble padding.
-    let pad_top = 6.0;
-    let pad_bottom = 6.0;
+    let pad_top = if bare_sticker { 0.0 } else { 6.0 };
+    let pad_bottom = if bare_sticker { 0.0 } else { 6.0 };
     // The group avatar column comes off the row before the
     // bubble's own width share is measured, so an indented run
     // never pushes the bubble past the usual cap.
@@ -988,6 +998,7 @@ pub(crate) fn message_bubble(
         quote_h,
         fwd_h,
         meta_ai: chat.meta_ai,
+        bare_sticker,
     };
     let measured = measure::measure_kind(ui, &frame, &media, sender_w.max(quote_w));
     let body_galley = measured.body_galley;
@@ -1008,6 +1019,11 @@ pub(crate) fn message_bubble(
         matches!(msg.kind, MessageKind::Text) && last_line_w + meta_w + 14.0 <= inner_max;
     if meta_inline {
         content_w = content_w.max(last_line_w + meta_w + 14.0);
+    } else if bare_sticker {
+        // The timestamp pill (meta plus its 7 pt insets) may
+        // outgrow a narrow sticker; the column follows it so
+        // the pill never spills past the artwork's edge.
+        content_w = content_w.max(meta_w + 14.0);
     } else {
         content_w = content_w.max(meta_w + 6.0);
     }
@@ -1044,7 +1060,15 @@ pub(crate) fn message_bubble(
         kind_h = photo_tile_size(aspect, inner_w).y + caption_h;
     }
 
-    let meta_h = if meta_inline { 3.0 } else { 16.0 };
+    // Bare sticker: the 18 pt timestamp pill plus a 4 pt gap
+    // under the artwork. Everything else keeps the meta row.
+    let meta_h = if meta_inline {
+        3.0
+    } else if bare_sticker {
+        22.0
+    } else {
+        16.0
+    };
     // The label strip rides under the content, above the
     // meta row: 30 px when the message carries tags (the
     // 24 px chip-height tag plus its breathing room).
@@ -1116,7 +1140,9 @@ pub(crate) fn message_bubble(
         // Flat, like native (RIF-227): the fill step alone
         // separates the bubble from the chat background. No
         // under-shadow, no top-edge hairline.
-        if mine {
+        if bare_sticker {
+            // Transparent: the sticker artwork is the surface.
+        } else if mine {
             if let Some(gradient) = t.gradient {
                 // The custom gradient wears the outgoing
                 // bubble; the flat midpoint stays the token
@@ -1205,7 +1231,7 @@ pub(crate) fn message_bubble(
             &frame,
             &response,
             rect,
-            bubble_color,
+            if bare_sticker { rgb(t.bg_panel) } else { bubble_color },
             msg_tags,
             &meta_text,
             meta_w,

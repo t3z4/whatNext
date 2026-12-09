@@ -95,11 +95,31 @@ pub(super) fn paint_tail(
         }
     }
 
-    let meta_y = rect.bottom() - pad_bottom - 12.0;
+    // Bare sticker: the timestamp pill stands separate below
+    // the artwork, right-aligned, 18 pt tall; the meta line
+    // centres in it. Other bubbles keep the in-bubble row.
+    let bare = frame.bare_sticker;
+    let meta_y = if bare {
+        rect.bottom() - 18.0 + 3.0
+    } else {
+        rect.bottom() - pad_bottom - 12.0
+    };
+    if bare {
+        let pill = Rect::from_min_size(
+            Pos2::new(rect.right() - meta_w - 14.0, rect.bottom() - 18.0),
+            Vec2::new(meta_w + 14.0, 18.0),
+        );
+        painter.rect_filled(
+            pill.translate(Vec2::new(0.0, 1.0)),
+            CornerRadius::same(9),
+            Color32::from_black_alpha(40),
+        );
+        painter.rect_filled(pill, CornerRadius::same(9), rgb(t.bg_panel));
+    }
     let tick_color =
         if msg.delivery == Some(Delivery::Read) { rgb(t.tick_read) } else { rgb(t.text_faint) };
     let meta_color = if failed { rgb(t.danger) } else { rgb(t.text_faint) };
-    let mut mx = rect.right() - pad_x - meta_w;
+    let mut mx = rect.right() - if bare { 7.0 } else { pad_x } - meta_w;
     if let Some(label) = views_label(msg) {
         // The channel admin's view counter: eye glyph and
         // compact count ahead of the time, in the meta
@@ -154,7 +174,9 @@ pub(super) fn paint_tail(
         let widths: Vec<f32> = pills.iter().map(|(_, w)| *w).collect();
         let max_w = (rect.width() - REACTION_STRIP_INSET * 2.0).max(0.0);
         let strip = reaction_strip_layout(&widths, max_w);
-        let first_y = rect.bottom() - 9.0;
+        // Bare sticker: the pill floats over the artwork's
+        // bottom edge, above the timestamp pill's row.
+        let first_y = if bare { rect.bottom() - 22.0 - 9.0 } else { rect.bottom() - 9.0 };
         for ((label, w), &(row, x_off)) in pills.iter().zip(&strip) {
             let pill = Rect::from_min_size(
                 Pos2::new(
@@ -163,8 +185,14 @@ pub(super) fn paint_tail(
                 ),
                 Vec2::new(*w, REACTION_PILL_H),
             );
-            // The pill is flat (RIF-227): the panel surface
-            // with no shadow under it.
+            // Floating pill: panel surface over a soft offset
+            // shadow, so it reads lifted off the bubble (or
+            // the bare sticker artwork) it straddles.
+            painter.rect_filled(
+                pill.translate(Vec2::new(0.0, 1.0)),
+                CornerRadius::same((pill.height() / 2.0).round() as u8),
+                Color32::from_black_alpha(40),
+            );
             painter.rect_filled(
                 pill,
                 CornerRadius::same((pill.height() / 2.0).round() as u8),
