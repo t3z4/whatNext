@@ -47,6 +47,7 @@ jobs:
       # github.ref (the tag).
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       # The CI helper scripts are workflow tooling kept on
@@ -61,6 +62,7 @@ jobs:
       - name: Check out CI scripts (launching ref)
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.ref }}
           path: .ci
 
@@ -117,6 +119,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       # Same CI script staging as the Linux job: the
@@ -125,6 +128,7 @@ jobs:
       - name: Check out CI scripts (launching ref)
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.ref }}
           path: .ci
 
@@ -160,7 +164,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build
-        run: cargo build --release -p app
+        run: cargo build --locked --release -p app
 
       - name: Package (installer)
         shell: pwsh
@@ -270,6 +274,7 @@ jobs:
       # never be built in its place. Pushes keep github.ref.
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
       # Same CI script staging as the Linux job: the
@@ -278,6 +283,7 @@ jobs:
       - name: Check out CI scripts (launching ref)
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.ref }}
           path: .ci
 
@@ -305,7 +311,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build
-        run: cargo build --release -p app
+        run: cargo build --locked --release -p app
 
       - name: Package (binary and .app bundle)
         shell: bash
@@ -518,6 +524,7 @@ jobs:
       - name: Check out main (release metadata)
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: refs/heads/main
 
       - name: Download Linux artifact

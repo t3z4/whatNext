@@ -56,6 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       # The selector diffs against the pull request base, or
@@ -90,6 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       # The fence base is the pull request base, or the
@@ -148,6 +150,8 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Rust toolchain (stable + rustfmt)
         uses: dtolnay/rust-toolchain@stable
@@ -171,6 +175,8 @@ jobs:
       PACKAGES: ${{ needs.changes.outputs.packages }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: System dependencies (egui / winit / whatsapp-rust on Linux)
         run: scripts/ci/linux-deps.sh
@@ -186,10 +192,10 @@ jobs:
           shared-key: ci-clippy
 
       - name: Clippy (affected packages, warnings denied)
-        run: cargo clippy $PACKAGES --all-targets --all-features -- -D warnings
+        run: cargo clippy --locked $PACKAGES --all-targets --all-features -- -D warnings
 
       - name: Check (affected packages)
-        run: cargo check $PACKAGES --all-targets
+        run: cargo check --locked $PACKAGES --all-targets
 
   tests:
     runs-on: ubuntu-latest
@@ -200,6 +206,8 @@ jobs:
       PACKAGES: ${{ needs.changes.outputs.packages }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: System dependencies (egui / winit / whatsapp-rust on Linux)
         run: scripts/ci/linux-deps.sh
@@ -213,7 +221,7 @@ jobs:
           shared-key: ci-tests
 
       - name: Tests (affected packages)
-        run: cargo test $PACKAGES
+        run: cargo test --locked $PACKAGES
 
   # Feature combinations the workspace build cannot see: the app crate
   # enables backend's `calls` feature, so feature unification hides a
@@ -226,6 +234,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: System dependencies (egui / winit / whatsapp-rust on Linux)
         run: scripts/ci/linux-deps.sh
@@ -250,6 +260,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
       # the Windows runners carry it in the preinstalled
@@ -276,10 +288,10 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy (warnings denied)
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
       - name: Tests
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
   # macOS: fmt, clippy with warnings denied, and tests. Every
   # leg is required; there is no informational leg.
@@ -289,6 +301,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: System dependencies
         run: brew install cmake perl
@@ -305,10 +319,10 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy (warnings denied)
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
       - name: Tests
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
   # ARM64 targets: tests on GitHub ARM runners, so every change
   # is exercised on the architectures the releases ship.
@@ -318,6 +332,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: System dependencies (egui / winit / whatsapp-rust on Linux)
         run: scripts/ci/linux-deps.sh
@@ -340,6 +356,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       # Same OpenSSL setup as the x64 windows job above, with
       # the arm64 triplet: libsqlite3-sys builds SQLCipher,
@@ -360,7 +378,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Tests
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
   # The single required check: needs every leg above and fails
   # when any leg failed or was cancelled, so branch protection

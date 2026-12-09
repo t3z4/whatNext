@@ -184,16 +184,18 @@ scripts/ci/feature-matrix.sh          # standalone feature resolves
 scripts/check-ci-parity.sh            # workflows and local gate still agree
 ```
 
-The local gate legs are that shape, workspace-wide; on a
+The local gate legs are that shape, workspace-wide and
+`--locked`, so a stale lockfile fails instead of silently
+re-resolving; on a
 pull request CI runs the same legs scoped to the affected
 packages, and on a push to `main` or a version tag it runs
 them workspace-wide:
 
 ```bash
 cargo fmt --all -- --check
-cargo check --workspace --all-targets
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace
+cargo check --locked --workspace --all-targets
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --locked --workspace
 ```
 
 Running `scripts/ci/gate.sh` with no flags locally adds the

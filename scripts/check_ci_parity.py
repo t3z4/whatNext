@@ -176,10 +176,10 @@ if "cargo build --release" in ci:
 
 for job, cmd in (("changes", "scripts/ci/affected-packages.py"),
                  ("fmt", "cargo fmt --all -- --check"),
-                 ("clippy", "cargo clippy $PACKAGES --all-targets "
+                 ("clippy", "cargo clippy --locked $PACKAGES --all-targets "
                             "--all-features -- -D warnings"),
-                 ("clippy", "cargo check $PACKAGES --all-targets"),
-                 ("tests", "cargo test $PACKAGES"),
+                 ("clippy", "cargo check --locked $PACKAGES --all-targets"),
+                 ("tests", "cargo test --locked $PACKAGES"),
                  ("static", "scripts/check-change.sh --fences-only"),
                  ("static", "scripts/check-locales.sh"),
                  ("static", "scripts/check-docs.sh"),
@@ -258,18 +258,19 @@ if "scripts/ci/package-linux.sh" not in build:
 
 gate = read("scripts/ci/gate.sh")
 for cmd in ("cargo fmt --all -- --check",
-            "cargo clippy --workspace --all-targets --all-features -- -D warnings",
-            "cargo test --workspace",
-            "cargo build --release -p app"):
+            "cargo check --locked --workspace --all-targets",
+            "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
+            "cargo test --locked --workspace",
+            "cargo build --locked --release -p app"):
     if cmd not in gate:
         fail(f"gate.sh: missing the ci.yml leg command: {cmd}")
 
 fm = read("scripts/ci/feature-matrix.sh")
-for cmd in ("cargo check -p backend\n",
-            "cargo check -p backend --features calls",
-            "cargo check -p backend --no-default-features",
-            "cargo check -p store",
-            "cargo clippy -p backend -p store --all-targets -- -D warnings"):
+for cmd in ("cargo check --locked -p backend\n",
+            "cargo check --locked -p backend --features calls",
+            "cargo check --locked -p backend --no-default-features",
+            "cargo check --locked -p store",
+            "cargo clippy --locked -p backend -p store --all-targets -- -D warnings"):
     if cmd.strip() not in fm:
         fail(f"feature-matrix.sh: missing command: {cmd.strip()}")
 
