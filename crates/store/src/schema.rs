@@ -56,6 +56,12 @@ impl Store {
         // hundreds of MiB; the sync replay harness guards the
         // timing.
         //
+        // busy_timeout: a second process holding the archive
+        // (another instance starting, a checkpoint in flight)
+        // must not fail a write on first contact with
+        // SQLITE_BUSY; SQLite waits up to five seconds for
+        // the lock instead.
+        //
         // synchronous = NORMAL is the standard WAL trade:
         // the database stays consistent after a crash (it
         // cannot corrupt the archive), and SQLite only syncs
@@ -66,7 +72,7 @@ impl Store {
         // this archive is a companion cache whose source of
         // truth is the WhatsApp server, so history re-syncs.
         conn.execute_batch(
-        "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA cache_size = -65536; PRAGMA synchronous = NORMAL;",
+        "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA cache_size = -65536; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;",
     )?;
         let store = Self {
             conn,
@@ -354,7 +360,21 @@ impl Store {
     /// the WAL to zero length, so frames written before a
     /// deletion do not linger for the rest of the session.
     pub(crate) fn checkpoint_truncate(&self) -> Result<(), StoreError> {
-        self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        // The pragma reports (busy, log, checkpointed): busy
+        // means a reader still pins the WAL and the frames
+        // were not dropped. Reporting success then would
+        // claim a physical deletion that never happened, so
+        // a busy checkpoint is an error the caller surfaces
+        // (or logs, on the reclaim paths that must not lose
+        // the removed keys).
+        let busy: i64 =
+            self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+        if busy != 0 {
+            return Err(StoreError::Sqlite(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+                Some("wal checkpoint could not truncate: a reader holds the archive".to_owned()),
+            )));
+        }
         Ok(())
     }
 
