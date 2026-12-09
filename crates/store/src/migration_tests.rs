@@ -322,9 +322,7 @@ fn migrate_heals_missing_plain_indexes_at_current_version() {
     let names: Vec<String> = {
         let mut stmt = store
             .conn
-            .prepare(
-                "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name",
-            )
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name")
             .unwrap();
         let rows = stmt.query_map([], |row| row.get::<_, String>(0)).unwrap();
         rows.collect::<Result<Vec<_>, _>>().unwrap()
