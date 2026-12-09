@@ -816,7 +816,11 @@ impl App {
                     );
                 }
                 None => {
-                    ui.painter().circle_filled(rect.center(), d * 0.5, crate::theme::panel_step_fill(t));
+                    ui.painter().circle_filled(
+                        rect.center(),
+                        d * 0.5,
+                        crate::theme::panel_step_fill(t),
+                    );
                     crate::icons::draw(
                         ui.painter(),
                         crate::icons::Icon::PhotoCamera,

@@ -114,8 +114,11 @@ pub(super) fn media_thumb_strip(
         ui.spacing_mut().item_spacing.x = gap;
         for tex in tiles {
             let (rect, resp) = ui.allocate_exact_size(egui::vec2(cell, cell), egui::Sense::click());
-            ui.painter()
-                        .rect_filled(rect, CornerRadius::same(t.radius.micro), crate::theme::panel_step_fill(t));
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(t.radius.micro),
+                crate::theme::panel_step_fill(t),
+            );
             match tex {
                 Some((id, aspect)) => {
                     super::gallery::paint_cover(ui.painter(), *id, rect, *aspect, t.radius.micro);
