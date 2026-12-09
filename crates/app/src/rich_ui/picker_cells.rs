@@ -386,6 +386,8 @@ pub(super) fn forward_target_row(
         egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label.clone())
     });
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 /// Names a sticker tile (or pack row) for assistive
 /// tech: the tiles paint artwork only, so without this
 /// they announce as unlabelled buttons.
