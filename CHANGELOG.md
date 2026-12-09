@@ -17,6 +17,8 @@ versioning.
 - Bubble labels (forwarded, edited, not sent, view-once
   receipts, pinned and kept strips) and the scroll to
   bottom button follow the interface language
+- Attachment, call, link, error, and media notices now follow
+  the app language in English and Indonesian
 - Dialogs, menus and the toast share one scrim, hairline
   and pill anatomy that reads in both color schemes
 - The location picker stacks its footer hint above the

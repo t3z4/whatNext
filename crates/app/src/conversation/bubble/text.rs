@@ -109,15 +109,15 @@ pub(crate) fn meta_display_text(failed: bool, edited: bool, time: &str) -> Strin
     let time = if is_placeholder_time(time) { "" } else { time };
     if failed {
         if time.is_empty() {
-            crate::i18n::t("conversation.not_sent")
+            crate::i18n::t("message.not_sent")
         } else {
-            format!("{}  {time}", crate::i18n::t("conversation.not_sent"))
+            format!("{}  {time}", crate::i18n::t("message.not_sent"))
         }
     } else if edited {
         if time.is_empty() {
-            crate::i18n::t("conversation.edited")
+            crate::i18n::t("message.edited")
         } else {
-            format!("{}  {time}", crate::i18n::t("conversation.edited"))
+            format!("{}  {time}", crate::i18n::t("message.edited"))
         }
     } else {
         time.to_owned()

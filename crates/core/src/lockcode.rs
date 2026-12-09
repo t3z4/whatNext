@@ -110,7 +110,7 @@ impl LockCode {
     pub fn from_parts(salt: &str, digest: &str) -> Option<Self> {
         let salt_bytes = unhex(salt)?;
         let digest_bytes = unhex(digest)?;
-        if salt_bytes.is_empty() || digest_bytes.len() != 32 {
+        if salt_bytes.len() != SALT_BYTES || digest_bytes.len() != 32 {
             return None;
         }
         Some(Self { salt: salt.to_owned(), digest: digest.to_owned() })
@@ -259,5 +259,17 @@ mod tests {
         let b = LockCode::try_new("1234").expect("OS randomness in tests");
         assert_ne!(a.salt(), b.salt());
         assert_ne!(a.digest(), b.digest());
+    }
+
+    #[test]
+    fn from_parts_requires_the_full_salt() {
+        // A shortened salt is a weakened stored value, not a
+        // code the app wrote: it loads as no code instead of
+        // verifying against a guessable salt.
+        let stored = LockCode::with_salt("481516", &[7u8; SALT_BYTES]);
+        for salt in ["07", &"07".repeat(SALT_BYTES - 1), &"07".repeat(SALT_BYTES + 1)] {
+            assert!(LockCode::from_parts(salt, stored.digest()).is_none(), "salt {salt}");
+        }
+        assert!(LockCode::from_parts(stored.salt(), stored.digest()).is_some());
     }
 }
