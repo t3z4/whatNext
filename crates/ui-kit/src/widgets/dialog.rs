@@ -177,6 +177,7 @@ mod tests {
         assert_eq!(dialog_content_width_for(320.0), 272.0);
         assert_eq!(dialog_content_width_for(200.0), 152.0, "below the old floor");
         assert_eq!(dialog_content_width_for(40.0), 0.0);
+    }
 
     /// One frame of a backdrop under a centered card, the
     /// construction every centered dialog uses. Returns
