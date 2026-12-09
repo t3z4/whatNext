@@ -175,6 +175,9 @@ scripts/check-change.sh --fences-only # module fences, change-scoped
 scripts/check-modules.sh              # full fence audit: fences, locales, icons, docs
 scripts/check-locales.sh              # locale catalogs
 scripts/check-docs.sh                 # documentation drift
+scripts/check-version.sh              # version repeats agree everywhere
+scripts/check-icons.sh                # icon pipeline
+scripts/check-no-evidence.sh          # no tracked evidence tree
 scripts/ci/gate.sh --with-check --skip-release
                                       # format, check, clippy, tests
 scripts/ci/feature-matrix.sh          # standalone feature resolves
@@ -494,7 +497,14 @@ are the long-lived branches. There is no automatic promotion.
   branch; promote `staging` to `main` by pull request; tag
   `main` to release. No other long-lived branch and no other
   build trigger exists.
-- SemVer. Release notes live in `docs/releases/v<version>.md`:
+- SemVer: major for breaking change, minor for features,
+  patch for fixes. The workspace version in `Cargo.toml` is
+  the source of truth, and a bump moves every repeat of it
+  (lockfile, packaging metadata, install guide, changelog,
+  release notes) in the same change;
+  `scripts/check-version.sh` proves the repeats agree, and a
+  release tag must name the same version. Release notes live
+  in `docs/releases/v<version>.md`:
   short, one `+ ...` line per change, no prose sections. The
   matching CHANGELOG.md section carries the same changes in
   prose form.

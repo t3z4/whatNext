@@ -112,6 +112,29 @@ jobs:
       - name: Documentation drift
         run: scripts/check-docs.sh
 
+      # Every repeat of the workspace version (lockfile,
+      # packaging metadata, install guide, changelog, release
+      # notes) must agree; on a tag push the tag itself must
+      # name that version.
+      - name: Version synchronization
+        env:
+          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+        run: |
+          if [ -n "$TAG" ]; then
+            scripts/check-version.sh --tag "$TAG"
+          else
+            scripts/check-version.sh
+          fi
+
+      - name: Icon pipeline
+        run: scripts/check-icons.sh
+
+      - name: No tracked evidence tree
+        run: scripts/check-no-evidence.sh
+
+      - name: Debian package version conversion
+        run: bash packaging/debian/test-deb-version.sh
+
       - name: CI parity
         run: scripts/check-ci-parity.sh
 
