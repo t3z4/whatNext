@@ -662,3 +662,7 @@ mod checkpoint_tests;
 #[cfg(test)]
 #[path = "encrypt_tests.rs"]
 mod encrypt_tests;
+
+#[cfg(test)]
+#[path = "export_tests.rs"]
+mod export_tests;
