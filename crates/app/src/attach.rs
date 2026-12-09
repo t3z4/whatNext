@@ -1435,7 +1435,7 @@ mod tests {
         let sent = app.conversation.conversation.iter().any(|message| {
             matches!(
                 &message.kind,
-                MessageKind::Location { name, latitude, longitude }
+                core::model::MessageKind::Location { name, latitude, longitude }
                     if name == "Monas"
                         && (*latitude + 6.1754).abs() < 1e-9
                         && (*longitude - 106.8272).abs() < 1e-9

@@ -175,6 +175,12 @@ pub mod connect {
     pub const TERMS_SIZE: f32 = 12.5;
     /// Footnote line (11.5 pt, shipped; off-ladder).
     pub const FOOTNOTE_SIZE: f32 = 11.5;
+    /// Waiting-for-code notice under the pair-code skeleton
+    /// (14 pt, shipped; off-ladder).
+    pub const WAITING_CODE_SIZE: f32 = 14.0;
+    /// Demo entry text action in the card footer (13 pt,
+    /// shipped; off-ladder).
+    pub const DEMO_ENTRY_SIZE: f32 = 13.0;
     /// Card shadow: offset [0, 2], blur 16, the link page's own
     /// tinted shadow color (17,27,33 at 20 alpha), deeper than
     /// the shared overlay shadow.

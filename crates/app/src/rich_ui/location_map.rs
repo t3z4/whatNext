@@ -14,8 +14,9 @@ use eframe::egui::{self, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, V
 use crate::state::{
     LocationDraft, LocationFetch, LocationSearchHit, LocationSearchState, LocationTile,
 };
-use crate::theme::rgb;
 use core::theme::Tokens;
+
+use crate::theme::rgb;
 
 /// Tile edge in pixels, the OSM raster standard.
 const TILE_PX: f64 = 256.0;

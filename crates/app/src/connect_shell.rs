@@ -378,8 +378,8 @@ pub(crate) fn footer(ui: &mut egui::Ui, pal: Palette) {
 /// without competing with the pairing flow. It brightens
 /// on hover like the page's other quiet actions.
 pub(crate) fn demo_entry(ui: &mut egui::Ui, pal: Palette, label: &str) -> egui::Response {
-    let font = FontId::proportional(13.0);
-    let text_w = text_width(ui, label, 13.0);
+    let font = FontId::proportional(tokens::connect::DEMO_ENTRY_SIZE);
+    let text_w = text_width(ui, label, tokens::connect::DEMO_ENTRY_SIZE);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(text_w + 16.0, 26.0), Sense::click());
     let color = if resp.hovered() { pal.ink_secondary } else { pal.ink_faint };
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, font, rgb(color));
