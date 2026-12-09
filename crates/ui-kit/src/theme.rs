@@ -229,11 +229,21 @@ pub fn card_shadow(_t: Tokens) -> egui::Shadow {
     egui::Shadow::default()
 }
 
-/// The depth under a message bubble: none, for the same flat
-/// treatment as [`card_shadow`]. The bubble fill was always
-/// flat; now its shadow is gone too.
-pub fn bubble_shadow(_t: Tokens) -> egui::Shadow {
-    egui::Shadow::default()
+/// The depth under a message bubble: the native thin
+/// bottom edge, a one-point drop and blur (WA Web's
+/// 0 1px 0.5px at 13 percent in light; the same geometry
+/// at a black alpha that reads on the dark ground).
+pub fn bubble_shadow(t: Tokens) -> egui::Shadow {
+    if t.is_light() {
+        egui::Shadow {
+            offset: [0, 1],
+            blur: 1,
+            spread: 0,
+            color: Color32::from_rgba_unmultiplied(11, 20, 26, 33),
+        }
+    } else {
+        egui::Shadow { offset: [0, 1], blur: 1, spread: 0, color: Color32::from_black_alpha(72) }
+    }
 }
 
 /// The modal shadow tier: the deepest of the three shadow tiers

@@ -13,50 +13,46 @@ use super::*;
 use crate::shortcuts::{Shortcut, ShortcutSection};
 
 impl App {
-    /// The Keyboard shortcuts modal: a dim over the app, a
-    /// centered dark panel with the title, the two-column
+    /// The Keyboard shortcuts modal: the shared tinted
+    /// backdrop over the app, a centered panel on the one
+    /// centered-dialog shell (dialog radius, modal shadow,
+    /// popup fill) with the title, the two-column
     /// scrollable row list (the Calls rows under their own
     /// heading), and the green OK pill at the bottom right.
-    /// Clicking the dim or pressing Escape closes it too; the
-    /// Escape half lives in the shortcut handler, which stands
-    /// down for everything else while the dialog is open.
+    /// It rises and fades on the modal spring like the rest
+    /// of the dialog family. Clicking the backdrop or
+    /// pressing Escape closes it too; the Escape half lives
+    /// in the shortcut handler, which stands down for
+    /// everything else while the dialog is open.
     pub(crate) fn draw_shortcuts_dialog(&mut self, ctx: &egui::Context) {
-        if !self.shell.shortcuts_open {
-            return;
-        }
         let t = self.tokens();
+        let Some(p) = crate::anim::modal_phase(ctx, "shortcuts_dialog", self.shell.shortcuts_open)
+        else {
+            return;
+        };
+        let exiting = !self.shell.shortcuts_open;
         let mut close = false;
-        egui::Area::new(egui::Id::unique("shortcuts_dim"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(Pos2::ZERO)
-            .show(ctx, |ui| {
-                let screen = ui.ctx().content_rect();
-                let resp = ui.allocate_rect(screen, Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(1.0));
-                if resp.clicked() {
-                    close = true;
-                }
-            });
+        if crate::widgets::dialog_backdrop(ctx, "shortcuts_dialog", t, p) && !exiting {
+            close = true;
+        }
         egui::Area::new(egui::Id::unique("shortcuts_dialog"))
             .pivot(egui::Align2::CENTER_CENTER)
-            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .anchor(
+                egui::Align2::CENTER_CENTER,
+                Vec2::new(0.0, (1.0 - p) * crate::motion::MODAL_RISE_PX),
+            )
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
+                ui.set_opacity(p);
                 let screen = ui.ctx().content_rect();
                 let width = (screen.width() - 32.0).clamp(240.0, 880.0);
                 let height = (screen.height() - 48.0).clamp(280.0, 640.0);
-                egui::Frame::new()
-                    .fill(rgb(t.bg_panel))
-                    .corner_radius(CornerRadius::same(t.radius.panel))
-                    .inner_margin(Margin::symmetric(28, 24))
-                    .show(ui, |ui| {
+                crate::widgets::dialog_frame(t).inner_margin(Margin::symmetric(28, 24)).show(
+                    ui,
+                    |ui| {
                         ui.set_width(width - 56.0);
                         ui.set_height(height - 48.0);
-                        ui.label(
-                            RichText::new(crate::i18n::t("shortcuts.title"))
-                                .font(crate::theme::semibold(20.0))
-                                .color(rgb(t.text_primary)),
-                        );
+                        crate::widgets::dialog_title(ui, &crate::i18n::t("shortcuts.title"));
                         ui.add_space(SP_3);
                         let body_h = (height - 48.0 - 120.0).max(120.0);
                         egui::ScrollArea::vertical()
@@ -94,7 +90,8 @@ impl App {
                                 close = true;
                             }
                         });
-                    });
+                    },
+                );
             });
         if close {
             self.shell.shortcuts_open = false;

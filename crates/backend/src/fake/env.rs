@@ -106,13 +106,15 @@ pub(super) fn passkey_fixture_enabled() -> bool {
 /// from the DM contact, "group" a group voice call, and
 /// "group-video" a group video call. Unset (the default) rings
 /// the plain 1:1 voice call every existing capture is built
-/// on. Gated like the other fixture families so the standard
+/// on, and "none" rings nothing, for captures of surfaces
+/// the call stage would cover. Gated like the other fixture
 /// fixtures are unchanged unless a capture asks for them.
 pub(super) fn call_fixture() -> Option<&'static str> {
     match std::env::var("WHATNEXT_FAKE_CALL").ok().as_deref() {
         Some("video") => Some("video"),
         Some("group") => Some("group"),
         Some("group-video") => Some("group-video"),
+        Some("none") => Some("none"),
         _ => None,
     }
 }

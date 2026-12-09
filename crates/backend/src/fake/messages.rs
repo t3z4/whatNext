@@ -1926,7 +1926,7 @@ pub(super) fn emit_linked_script(
     // the call state first so AcceptCall finds it. The call
     // fixture gate (WHATNEXT_FAKE_CALL) swaps in a video call or
     // a group invitation for the call captures.
-    {
+    if call_fixture() != Some("none") {
         let mut state = call_state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if state.current.is_none() {
             state.counter += 1;

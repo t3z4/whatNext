@@ -35,12 +35,16 @@ impl App {
     }
 
     /// The theme chooser dialog: a centered card over the
-    /// shared dim, the title, one radio per theme in the
-    /// native order (Light, Dark, System default), and the
-    /// actions at the bottom right, Cancel as an accent
-    /// text action and OK as the accent filled pill. The
-    /// radios only stage the pick; OK commits it, and
-    /// Cancel, Escape and a click on the dim discard it.
+    /// shared tinted backdrop, on the one centered-dialog
+    /// shell (dialog radius, modal shadow, 24 pt padding)
+    /// every generic dialog wears, the title, one radio per
+    /// theme in the native order (Light, Dark, System
+    /// default), and the shared action row, Cancel as the
+    /// quiet outline and OK as the accent filled pill. The
+    /// card rises the modal family's last stretch on the
+    /// same spring that fades the backdrop. The radios only
+    /// stage the pick; OK commits it, and Cancel, Escape
+    /// and a click on the backdrop discard it.
     pub(crate) fn draw_theme_dialog(&mut self, ctx: &egui::Context) {
         let t = self.shell.tokens;
         let Some(p) = crate::anim::modal_phase(ctx, "theme_dialog", self.shell.theme_dialog_open)
@@ -51,34 +55,25 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.shell.theme_dialog_open = false;
         }
-        let screen = ctx.content_rect();
-        egui::Area::new(egui::Id::unique("theme_dialog_dim"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(screen.min)
-            .show(ctx, |ui| {
-                ui.set_opacity(p);
-                let (rect, resp) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
-                ui.painter().rect_filled(rect, 0.0, crate::theme::modal_dim(p));
-                if !exiting && resp.clicked() {
-                    self.shell.theme_dialog_open = false;
-                }
-            });
+        if !exiting && crate::widgets::dialog_backdrop(ctx, "theme_dialog", t, p) {
+            self.shell.theme_dialog_open = false;
+        } else if exiting {
+            let _ = crate::widgets::dialog_backdrop(ctx, "theme_dialog", t, p);
+        }
         let mut commit = false;
         let mut cancel = false;
         egui::Area::new(egui::Id::unique("theme_dialog"))
             .order(egui::Order::Tooltip)
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .anchor(
+                egui::Align2::CENTER_CENTER,
+                egui::Vec2::new(0.0, (1.0 - p) * crate::motion::MODAL_RISE_PX),
+            )
             .show(ctx, |ui| {
                 ui.set_opacity(p);
                 ui.set_width(320.0);
-                let frame = crate::theme::popup_frame(t).fill(crate::theme::popup_fill(t));
-                frame.show(ui, |ui| {
-                    ui.set_width(296.0);
-                    ui.label(
-                        egui::RichText::new(crate::i18n::t("appearance.theme"))
-                            .font(crate::theme::semibold(20.0))
-                            .color(rgb(t.text_primary)),
-                    );
+                crate::widgets::dialog_frame(t).show(ui, |ui| {
+                    ui.set_width(272.0);
+                    crate::widgets::dialog_title(ui, &crate::i18n::t("appearance.theme"));
                     ui.add_space(8.0);
                     for id in [ThemeId::Light, ThemeId::Dark, ThemeId::Auto] {
                         let label = match id {
@@ -89,33 +84,15 @@ impl App {
                             self.shell.theme_dialog_pick = id;
                         }
                     }
-                    ui.add_space(10.0);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("common.ok"),
-                            crate::widgets::Btn::Primary,
-                        )
-                        .clicked()
-                        {
-                            commit = true;
-                        }
-                        ui.add_space(16.0);
-                        let cancel_resp = ui
-                            .add(
-                                egui::Label::new(
-                                    egui::RichText::new(crate::i18n::t("common.cancel"))
-                                        .font(crate::theme::medium(15.0))
-                                        .color(rgb(t.accent)),
-                                )
-                                .sense(egui::Sense::click()),
-                            )
-                            .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        if cancel_resp.clicked() {
-                            cancel = true;
-                        }
-                    });
+                    let (cancel_hit, commit_hit) = crate::widgets::dialog_actions(
+                        ui,
+                        t,
+                        &crate::i18n::t("common.cancel"),
+                        &crate::i18n::t("common.ok"),
+                        crate::widgets::Btn::Primary,
+                    );
+                    cancel = cancel_hit;
+                    commit = commit_hit;
                 });
             });
         if commit {

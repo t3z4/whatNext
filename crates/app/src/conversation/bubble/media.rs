@@ -500,7 +500,14 @@ pub(super) fn paint_view_once_row(
         let uv = tex_aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
             cover_uv(thumb.size(), Vec2::new(a, 1.0))
         });
-        painter.image(tex, thumb, uv, Color32::WHITE);
+        crate::widgets::paint_rounded_image(
+            painter,
+            tex,
+            thumb,
+            uv,
+            CornerRadius::same(t.radius.micro),
+            Color32::WHITE,
+        );
         let bubble = if mine { t.bubble_out } else { t.bubble_in };
         painter.rect_filled(
             thumb,
@@ -680,8 +687,16 @@ pub(super) const ALBUM_CAPTION_INSET: f32 = 8.0;
 /// so the album shrinks with the window like a text bubble
 /// instead of spanning the pane.
 pub(super) fn album_grid(avail_w: f32) -> (Vec2, f32) {
+    album_grid_capped(avail_w, (avail_w * BUBBLE_SHARE).min(MAX_BUBBLE_W))
+}
+
+/// The album grid under an explicit width cap: a channel
+/// album post takes the post column's cap instead of the
+/// chat bubble share, so its card matches the text posts
+/// above and below it.
+pub(super) fn album_grid_capped(avail_w: f32, cap: f32) -> (Vec2, f32) {
     let full_w = ALBUM_TILE_W * 2.0 + ALBUM_GAP;
-    let grid_w = full_w.min((avail_w * BUBBLE_SHARE).min(MAX_BUBBLE_W)).max(0.0);
+    let grid_w = if cap > MAX_BUBBLE_W { cap.min(avail_w) } else { full_w.min(cap) }.max(0.0);
     let tile_w = ((grid_w - ALBUM_GAP) / 2.0).max(0.0);
     let tile_h = tile_w * ALBUM_TILE_H / ALBUM_TILE_W;
     (Vec2::new(tile_w, tile_h), grid_w)
@@ -692,6 +707,7 @@ pub(super) fn album_grid(avail_w: f32) -> (Vec2, f32) {
 /// photo in the viewer; the first caption rides under the grid.
 /// Reactions stay per message: the stream still draws the strips
 /// for each item after the card.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn message_album(
     ui: &mut egui::Ui,
     items: &[Message],
@@ -700,6 +716,7 @@ pub(crate) fn message_album(
     video_textures: &crate::extras::TextureCache<u64>,
     demo: Option<egui::TextureId>,
     group_first: bool,
+    channel_post: bool,
 ) -> Vec<BubbleAction> {
     let mut actions = Vec::new();
     let mine = items.first().is_some_and(|m| m.is_mine());
@@ -709,7 +726,12 @@ pub(crate) fn message_album(
     // the sender's side of the stream: an outgoing album hugs
     // the right, an incoming one the left, the same two-sided
     // shape the bubbles keep (see message_bubble's layout).
-    let (tile, grid_w) = album_grid(ui.available_width());
+    let stream_w = ui.available_width();
+    let (tile, grid_w) = if channel_post {
+        album_grid_capped(stream_w, super::CHANNEL_POST_MAX_W)
+    } else {
+        album_grid(stream_w)
+    };
     let grid_h = rows as f32 * tile.y + (rows.saturating_sub(1)) as f32 * ALBUM_GAP;
     let caption = items.iter().find_map(|m| match &m.kind {
         MessageKind::Image { caption, .. } if !caption.is_empty() => Some((m.id, caption.clone())),
@@ -725,25 +747,35 @@ pub(crate) fn message_album(
         )
     });
     let card_h = grid_h + caption_galley.as_ref().map_or(0.0, |g| g.size().y + 8.0);
-    let align_layout =
-        if mine { Layout::right_to_left(Align::Min) } else { Layout::left_to_right(Align::Min) };
+    let align_layout = if channel_post {
+        Layout::left_to_right(Align::Min)
+    } else if mine {
+        Layout::right_to_left(Align::Min)
+    } else {
+        Layout::left_to_right(Align::Min)
+    };
     let mut card = Rect::NOTHING;
     ui.with_layout(align_layout, |ui| {
+        if channel_post {
+            ui.add_space(((stream_w - grid_w) / 2.0).max(0.0));
+        }
         let (alloc, _) = ui.allocate_exact_size(Vec2::new(grid_w, card_h), egui::Sense::hover());
         card = alloc;
     });
     let painter = ui.painter();
     let bubble_fill = if mine { t.bubble_out } else { t.bubble_in };
     let bubble_color = rgb(bubble_fill);
-    // Borderless like every bubble (design standard section
-    // 8): tone only, at the bubble radius. This album card kept
-    // a frame stroke and a shadow call after the Phase 1 purge
-    // because it paints through its own path.
+    // An album card is a bubble, so it wears the same thin
+    // bottom edge as every other bubble, under its fill.
+    painter.add(
+        crate::theme::bubble_shadow(t)
+            .as_shape(card, eframe::egui::CornerRadius::same(BUBBLE_RADIUS)),
+    );
     painter.rect_filled(card, eframe::egui::CornerRadius::same(BUBBLE_RADIUS), bubble_color);
     // An album card is a bubble: when it opens its sender run
     // it carries the same tail, at the same corner, as a
     // single-message bubble.
-    if group_first {
+    if group_first && !channel_post {
         paint_bubble_tail(painter, card, mine, bubble_color);
     }
     for (i, item) in items.iter().take(shown).enumerate() {
@@ -756,6 +788,23 @@ pub(crate) fn message_album(
             ),
             tile,
         );
+        // The tile's outer corners follow the bubble radius
+        // where the tile meets the card's own corner; inner
+        // corners take the micro step. A caption below the
+        // grid means the bottom tiles meet no card corner.
+        let last_row = (shown - 1) / 2;
+        let outer = BUBBLE_RADIUS;
+        let inner = t.radius.micro;
+        let tile_radius = CornerRadius {
+            nw: if i == 0 { outer } else { inner },
+            ne: if col == 1.0 || shown == 1 { outer } else { inner },
+            se: if caption.is_none() && i / 2 == last_row && (col == 1.0 || shown == 1) {
+                outer
+            } else {
+                inner
+            },
+            sw: if caption.is_none() && i / 2 == last_row && col == 0.0 { outer } else { inner },
+        };
         // A video cell paints its own thumbnail or the neutral
         // placeholder: the demo photo and the photo texture cache
         // belong to photos, and a video must never borrow them.
@@ -775,9 +824,16 @@ pub(crate) fn message_album(
             } else {
                 cover_uv(rect.size(), tex_size)
             };
-            painter.image(tex, rect, uv, Color32::WHITE);
+            crate::widgets::paint_rounded_image(
+                painter,
+                tex,
+                rect,
+                uv,
+                tile_radius,
+                Color32::WHITE,
+            );
         } else {
-            painter.rect_filled(rect, eframe::egui::CornerRadius::ZERO, rgb(t.bg_panel_alt));
+            painter.rect_filled(rect, tile_radius, rgb(t.bg_panel_alt));
         }
         // Videos wear the play disc; the "+N" overlay caps the grid.
         if let MessageKind::Video { .. } = &item.kind {
@@ -794,11 +850,7 @@ pub(crate) fn message_album(
             );
         }
         if i == shown - 1 && items.len() > shown {
-            painter.rect_filled(
-                rect,
-                eframe::egui::CornerRadius::ZERO,
-                crate::tokens::media::TIME_SCRIM,
-            );
+            painter.rect_filled(rect, tile_radius, crate::tokens::media::TIME_SCRIM);
             painter.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,

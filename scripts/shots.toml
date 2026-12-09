@@ -47,7 +47,7 @@ flags = [
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
     "--status-privacy-page", "--status-privacy-picker", "--status-viewer",
-    "--status-feed", "--status-composer", "--tab", "--notify-page", "--about-dialog", "--custom-theme", "--demo-session",
+    "--status-feed", "--status-composer", "--tab", "--notify-page", "--about-dialog", "--theme-dialog", "--custom-theme", "--demo-session",
 ]
 
 # Treatment sweep flags: restamp the surface treatment for one run.
@@ -1333,6 +1333,7 @@ name = "channel-view-fake"
 group = "conversation"
 mode = "fake"
 args = ["--screen", "chats", "--select-chat", "15142428271665955020"]
+env = { WHATNEXT_FAKE_CALL = "none" }
 settle_seconds = 3.0
 dismiss_call = true
 notes = "The fake backend's followed City News channel open: the channel conversation header (avatar, name, follower count) over its scripted updates. The select-chat value is the channel chat's ID (the FNV-1a hash of its JID, the rig's addressing)."
@@ -1342,6 +1343,7 @@ name = "own-channel-view-fake"
 group = "conversation"
 mode = "fake"
 args = ["--screen", "chats", "--select-chat", "11892266632932084207"]
+env = { WHATNEXT_FAKE_CALL = "none" }
 settle_seconds = 3.0
 dismiss_call = true
 notes = "The fake backend's owned Weekend Builds channel open: the owner's posts carry the view counter (eye glyph and count in the bubble meta row) the server reports to admins alone. The select-chat value is the channel chat's ID (the FNV-1a hash of its JID, the rig's addressing)."
@@ -1536,3 +1538,60 @@ width = 400
 height = 800
 args = ["--screen", "settings"]
 notes = "Settings at phone width: row labels keep the width their controls do not use."
+
+[[scenario]]
+name = "calls-incoming-stage-light"
+group = "calls"
+mode = "fake"
+args = ["--screen", "calls", "--theme", "light"]
+settle_seconds = 6.0
+notes = "The incoming 1:1 voice call stage in the light scheme, ringing like calls-incoming-stage."
+
+[[scenario]]
+name = "viewer-photo-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "7", "--viewer-photo", "--theme", "light"]
+notes = "The media viewer in the light scheme: the fixed dark stage and its top bar over a light app."
+
+[[scenario]]
+name = "stage-document-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_doc}", "--theme", "light"]
+notes = "The document stage in the light scheme: file card, name and size, strip, caption pill and send disc."
+
+[[scenario]]
+name = "stage-photo-light"
+group = "conversation"
+mode = "demo"
+args = ["--screen", "chats", "--select-chat", "1", "--stage", "{stage_png}", "--theme", "light"]
+notes = "The photo stage in the light scheme: photo, HD toggle, edit entry, strip, caption pill and send disc."
+
+[[scenario]]
+name = "theme-dialog"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--theme-dialog"]
+notes = "The theme chooser dialog over Settings: title, Light/Dark/System default radios, Cancel and OK."
+
+[[scenario]]
+name = "theme-dialog-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--theme-dialog", "--theme", "light"]
+notes = "The theme chooser dialog in the light scheme."
+
+[[scenario]]
+name = "shortcuts-dialog"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "shortcuts"]
+notes = "The keyboard shortcuts dialog: two columns of label and key-cap rows, Calls section, OK."
+
+[[scenario]]
+name = "shortcuts-dialog-light"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "shortcuts", "--theme", "light"]
+notes = "The keyboard shortcuts dialog in the light scheme."

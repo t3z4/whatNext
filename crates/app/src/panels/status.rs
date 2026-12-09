@@ -3839,10 +3839,12 @@ impl App {
                 stage_rect.size()
             };
             let rect = egui::Rect::from_center_size(stage_rect.center(), size);
-            painter.image(
+            crate::widgets::paint_rounded_image(
+                &painter,
                 tex.id(),
                 rect,
                 egui::Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+                CornerRadius::same(self.tokens().radius.small),
                 egui::Color32::WHITE,
             );
             return;

@@ -1359,97 +1359,6 @@ const STAGE_BOTTOM_PAD: f32 = 40.0;
 /// The stage content's maximum width.
 const STAGE_MAX_WIDTH: f32 = 720.0;
 
-/// One row of unlabeled call action discs, as on native: the
-/// discs sit on the row's center axis with the gap between
-/// them clamped to 12..32 px, and the disc itself is the
-/// click target. The label is the accessibility name and the
-/// hover text, never painted: a call action never hides its
-/// meaning, but the stage reads it from the glyph. While an
-/// action is latched (the `pending` argument, fed from the
-/// call's action_pending flag) the disc and its glyph paint
-/// dimmed, so the latch the click handling enforces is
-/// visible instead of silently swallowing further clicks.
-/// Returns the id of the disc that was clicked, if any.
-fn call_disc_row(
-    ui: &mut egui::Ui,
-    discs: &[(Icon, egui::Color32, egui::Color32, String, &'static str)],
-    t: core::theme::Tokens,
-    pending: bool,
-) -> Option<&'static str> {
-    let n = discs.len() as f32;
-    if n == 0.0 {
-        return None;
-    }
-    let gap = ((ui.available_width() - n * CALL_DISC) / (n - 1.0).max(1.0)).clamp(12.0, 32.0);
-    let row_w = n * CALL_DISC + (n - 1.0) * gap;
-    let mut clicked = None;
-    ui.horizontal(|ui| {
-        ui.add_space((ui.available_width() - row_w).max(0.0) / 2.0);
-        for (icon, bg, glyph, label, id) in discs {
-            let (rect, response) = ui.allocate_exact_size(Vec2::splat(CALL_DISC), Sense::click());
-            let dim = |c: egui::Color32| {
-                egui::Color32::from_rgba_unmultiplied(
-                    c.r(),
-                    c.g(),
-                    c.b(),
-                    (f32::from(c.a()) * 0.55) as u8,
-                )
-            };
-            // Hover and press step the disc fill through the
-            // shared factors, the same endpoints the dock rows
-            // use, so a call action answers the pointer like
-            // every other control instead of sitting flat until
-            // it is clicked.
-            let hov =
-                crate::anim::hover_factor(ui, ("call_action", label.as_str()), response.hovered());
-            let press = crate::anim::press_factor(
-                ui,
-                ("call_action", label.as_str()),
-                response.is_pointer_button_down_on(),
-            );
-            let base = core::theme::Rgb(bg.r(), bg.g(), bg.b());
-            let stepped = if press > 0.001 {
-                core::theme::mix(base, core::theme::pressed_step(base), press)
-            } else {
-                core::theme::mix(base, core::theme::hover_step(base), hov)
-            };
-            let bg = egui::Color32::from_rgba_unmultiplied(stepped.0, stepped.1, stepped.2, bg.a());
-            let (bg, glyph) = if pending { (dim(bg), dim(*glyph)) } else { (bg, *glyph) };
-            let center = rect.center();
-            ui.painter().circle_filled(center, CALL_DISC / 2.0, bg);
-            // The keyboard focus ring, in the house widget
-            // idiom (1.5 px accent stroke): the click sense
-            // makes the disc tab-focusable and egui turns
-            // Space/Enter into a click for the focused widget,
-            // so the ring is the one piece the discs had to
-            // add to be keyboard reachable. It rings outside
-            // the disc, on the stage's own ground, so it reads
-            // on every disc fill.
-            if response.has_focus() {
-                ui.painter().circle_stroke(
-                    center,
-                    CALL_DISC / 2.0 + 3.0,
-                    egui::Stroke::new(1.5, rgb(t.accent)),
-                );
-            }
-            icons::draw(ui.painter(), *icon, center, crate::icons::SIZE_TAB, glyph, bg);
-            // The accessibility label: the control's own
-            // caption, so a screen reader names the disc
-            // exactly as the stage would caption it.
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, !pending, label));
-            if response
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(label)
-                .clicked()
-            {
-                clicked = Some(*id);
-            }
-            ui.add_space(gap);
-        }
-    });
-    clicked
-}
-
 impl App {
     /// The mute toggle: flips optimistically with a backup,
     /// armed only when the command actually left: the
@@ -1630,8 +1539,22 @@ impl App {
             return;
         }
         let Some(call) = self.calls.active.clone() else {
+            // Keep the entrance run honest: a call that left
+            // retargets it closed, so the next call rises in
+            // again instead of inheriting a settled phase.
+            let _ = crate::anim::modal_phase(ctx, "call_overlay", false);
             return;
         };
+        // The stage fades in on the modal spring: the
+        // ground is opaque from the first frame so the
+        // conversation never flashes through, and the
+        // identity, sections and discs arrive together. No
+        // rise: at the minimum window height the discs rest
+        // on the bottom edge, and a rise would push them
+        // off it mid-entrance. A call that ends still
+        // leaves at once, like native; only the entrance
+        // is eased.
+        let enter_p = crate::anim::modal_phase(ctx, "call_overlay", true).unwrap_or(1.0);
         let t = self.shell.tokens;
         let mut action: Option<String> = None;
         let window = ctx.content_rect();
@@ -1659,6 +1582,9 @@ impl App {
                         .layout(egui::Layout::top_down(egui::Align::Center)),
                 );
                 let ui = &mut content;
+                if enter_p < 0.999 {
+                    ui.set_opacity(enter_p);
+                }
                 if layout.stage_on {
                     draw_call_stage(ui, self, &call, layout.stage_w, layout.stage_h);
                 }
@@ -1674,47 +1600,7 @@ impl App {
                     action = Some(hit);
                 }
             });
-        match action.as_deref() {
-            Some("accept") => self.accept_active_call(),
-            Some("reject") => self.reject_active_call(),
-            Some("end") => self.end_active_call(),
-            Some("mute") => self.toggle_call_mute(),
-            Some("speaker") => {
-                let staged = self
-                    .calls
-                    .active
-                    .as_ref()
-                    .map(|call| (!call.speaker, (call.muted, call.speaker)));
-                if let Some((speaker, backup)) = staged {
-                    if self.send_backend_outcome(BackendCommand::SetCallSpeaker { speaker }) {
-                        if let Some(call) = &mut self.calls.active {
-                            call.speaker_queue.push(backup.1);
-                            call.speaker = speaker;
-                            call.note_control_send(CallControlKind::AudioSpeaker);
-                        }
-                    }
-                }
-            }
-            Some("video") => self.toggle_call_video(),
-            Some("hand") => self.toggle_call_hand(),
-            Some("invite") => {
-                self.calls.invite_open = true;
-                self.ensure_call_members();
-            }
-            Some(other) => {
-                if let Some(enabled) = other.strip_prefix("approval:") {
-                    self.set_call_approval_enabled(enabled == "true");
-                } else if let Some(jid) = other.strip_prefix("admit:") {
-                    self.admit_waiting_user(jid);
-                } else if let Some(jid) = other.strip_prefix("deny:") {
-                    self.deny_waiting_user(jid);
-                } else if let Some(emoji) = other.strip_prefix("react:") {
-                    let emoji = emoji.to_owned();
-                    self.send_call_reaction(&emoji);
-                }
-            }
-            None => {}
-        }
+        dispatch_call_action(self, action);
     }
 
     /// One roster row: avatar, name, and the participant's
@@ -2411,10 +2297,12 @@ mod tests {
         for clipped in &out.shapes {
             let rect = clipped.shape.visual_bounding_rect();
             if let eframe::egui::Shape::Rect(r) = &clipped.shape {
-                // The stage fill is the only radius-12 rect
+                // The stage fill is the panel-radius rect
                 // the overlay paints; its width is the fitted
                 // stage, which the cap can shrink to zero.
-                if r.corner_radius.nw == 12 {
+                if r.corner_radius.nw == 16
+                    && stage.is_none_or(|s: eframe::egui::Rect| r.rect.height() < s.height())
+                {
                     stage = Some(r.rect);
                 }
             }
@@ -2474,10 +2362,12 @@ mod tests {
         let mut glyph: Option<eframe::egui::Rect> = None;
         for clipped in &out.shapes {
             if let eframe::egui::Shape::Rect(r) = &clipped.shape {
-                // The stage fill is the only radius-12 rect
+                // The stage fill is the panel-radius rect
                 // the overlay paints; its width is the fitted
                 // stage, which the cap can shrink to zero.
-                if r.corner_radius.nw == 12 {
+                if r.corner_radius.nw == 16
+                    && stage.is_none_or(|s: eframe::egui::Rect| r.rect.height() < s.height())
+                {
                     stage = Some(r.rect);
                 }
             }
@@ -2542,10 +2432,12 @@ mod tests {
         let mut chip: Option<eframe::egui::Rect> = None;
         for clipped in &out.shapes {
             if let eframe::egui::Shape::Rect(r) = &clipped.shape {
-                // The stage fill is the only radius-12 rect
+                // The stage fill is the panel-radius rect
                 // the overlay paints; its width is the fitted
                 // stage, which the cap can shrink to zero.
-                if r.corner_radius.nw == 12 {
+                if r.corner_radius.nw == 16
+                    && stage.is_none_or(|s: eframe::egui::Rect| r.rect.height() < s.height())
+                {
                     stage = Some(r.rect);
                 }
                 if r.corner_radius.nw == 8 && r.rect.height() <= 24.0 {
