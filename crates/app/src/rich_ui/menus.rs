@@ -93,6 +93,7 @@ use crate::tokens::{rich::*, TEXT_BODY2 as BODY2, TEXT_CAPTION as CAPTION, TEXT_
 
 mod menu_rows;
 mod new_chat;
+use new_chat::{new_chat_action_row, new_chat_contact_row};
 pub(crate) use new_chat::{new_chat_section_key, new_chat_seed};
 
 /// One message-info state row: the receipt's glyph from the
@@ -1678,13 +1679,7 @@ impl App {
                                     .color(rgb(t.text_faint)),
                             );
                         }
-                        super::group_join::draw_join_preview(self, t, ui);
-                        if let Some(error) = &self.panels.groups.join_link_error {
-                            ui.add_space(SP_1);
-                            ui.label(
-                                RichText::new(error.clone()).size(CAPTION).color(rgb(t.danger)),
-                            );
-                        }
+                        super::group_join::draw_join_status(self, t, ui);
                         ui.add_space(SP_6);
                         ui.horizontal(|ui| {
                             if crate::widgets::button(
@@ -1701,7 +1696,9 @@ impl App {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        if crate::widgets::button(
+                                        let preview_pending =
+                                            super::group_join::join_preview_pending(self);
+                                        if crate::widgets::button_enabled(
                                             ui,
                                             t,
                                             &crate::i18n::t(
@@ -1712,6 +1709,7 @@ impl App {
                                                 },
                                             ),
                                             crate::widgets::Btn::Primary,
+                                            !preview_pending,
                                         )
                                         .clicked()
                                         {
@@ -1742,6 +1740,7 @@ impl App {
             self.panels.groups.join_link_open = false;
             self.panels.groups.join_link_error = None;
             self.panels.groups.join_preview = None;
+            self.panels.groups.join_preview_pending = None;
         }
     }
 
@@ -1964,6 +1963,10 @@ impl App {
             if digits.len() >= 7 {
                 self.panels.new_chat.phone = self.panels.new_chat.search.trim().to_owned();
             }
+            // Leaving the picker abandons its lookups, the
+            // group flow's rule: a late outcome must not
+            // open a chat over the form being filled in.
+            self.panels.new_chat.clear_lookup_state();
             // A fresh entry re-seeds the form's country and
             // national split from the number it was handed.
             self.panels.new_chat.form_dirty = false;
@@ -1986,6 +1989,10 @@ impl App {
             self.panels.community_create_open = true;
         }
         if open_dialpad {
+            // Leaving the picker abandons its lookups, the
+            // group flow's rule: a late outcome must not
+            // open a chat over the dialpad.
+            self.panels.new_chat.clear_lookup_state();
             self.panels.new_chat.step = crate::state::NewChatStep::Dialpad;
         }
         if open_self {
@@ -2486,11 +2493,12 @@ impl App {
                                 .color(rgb(t.text_primary)),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let sync_label = crate::i18n::t("chats.sync_contact_to_phone");
                             crate::widgets::switch(
                                 ui,
                                 &mut self.panels.new_chat.sync_to_phone,
                                 t,
-                                &crate::i18n::t("chats.sync_contact_to_phone"),
+                                &sync_label,
                             );
                         });
                     });
@@ -2621,108 +2629,6 @@ impl App {
             self.send_location_draft();
         }
     }
-}
-
-/// One action row of the new-chat popup's picker step: an accent disc
-/// carrying the action's glyph in the avatar slot, its label in the text
-/// column, on the shared list row wash. Returns true when clicked.
-/// The disc is 48 across: the native action discs measure 60 px in
-/// the owner's 125%-scale frames (the new-chat references
-/// image-661899f6.png and image-293b9dba.png), which is 48 pt, the
-/// size the contact avatars beside them also carry.
-fn new_chat_action_row(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    icon: crate::icons::Icon,
-    glyph_size: f32,
-    label: &str,
-) -> bool {
-    let row = crate::widgets::list_row(
-        ui,
-        t,
-        ("new_chat_action", label.to_owned()),
-        56.0,
-        false,
-        egui::Sense::click(),
-    );
-    let center = row.avatar_center();
-    ui.painter().circle_filled(center, 24.0, rgb(t.accent));
-    // Native person_add and group_add are filled silhouettes, so those rows
-    // take the filled draw; the WDS trio keeps its measured resting draw.
-    let draw = if matches!(icon, crate::icons::Icon::PersonAdd | crate::icons::Icon::GroupAdd) {
-        crate::icons::draw_filled
-    } else {
-        crate::icons::draw
-    };
-    draw(ui.painter(), icon, center, glyph_size, rgb(t.on_accent()), rgb(t.accent));
-    ui.painter().text(
-        egui::Pos2::new(row.text_left(), row.rect.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        crate::theme::medium(ROW_SIZE),
-        rgb(t.text_primary),
-    );
-    let row_label = label.to_owned();
-    row.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
-    row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-}
-
-/// One contact row of the new-chat popup's picker step: the
-/// contact's profile photo when one resolves (see
-/// [`App::new_chat_contact_photo`]), else the initials
-/// avatar, then the name with the person's About as its
-/// second line when the session's About cache holds one
-/// (the native row's second line; the row never carries
-/// the number under the name, the number still searches
-/// and dials), on the shared standard list row. Returns
-/// true when clicked.
-fn new_chat_contact_row(
-    ui: &mut egui::Ui,
-    t: core::theme::Tokens,
-    contact: &crate::state::NewChatContact,
-    photo: crate::widgets::AvatarPhoto,
-) -> bool {
-    let row = crate::widgets::list_row_std(
-        ui,
-        t,
-        ("new_chat_contact", contact.name.clone(), contact.phone.clone()),
-        false,
-        egui::Sense::click(),
-    );
-    crate::widgets::paint_person_avatar_state(
-        ui.painter(),
-        row.avatar_center(),
-        25.0,
-        &contact.name,
-        new_chat_seed(&contact.name, &contact.phone),
-        photo,
-    );
-    crate::widgets::paint_row_title(
-        ui,
-        &row,
-        &contact.name,
-        crate::theme::medium(TITLE_SIZE),
-        rgb(t.text_primary),
-        row.rect.width() - 86.0,
-    );
-    if !contact.about.is_empty() {
-        crate::widgets::paint_row_snippet(
-            ui,
-            &row,
-            &contact.about,
-            egui::FontId::proportional(BODY2),
-            rgb(t.text_secondary),
-            row.rect.right() - 14.0,
-        );
-    }
-    let row_label = if contact.about.is_empty() {
-        contact.name.clone()
-    } else {
-        format!("{}, {}", contact.name, contact.about)
-    };
-    row.response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label.clone()));
-    row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 #[cfg(test)]

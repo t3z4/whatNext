@@ -31,6 +31,7 @@ pub(crate) fn my_status_row(
         // full row width. Status privacy lives in the
         // header kebab instead.
         let row = crate::widgets::list_row_std(ui, t, "my_status_row", false, Sense::click());
+        crate::widgets::list_nav_register(ui, &row.response);
         let rect = row.rect;
         let resp = &row.response;
         let painter = ui.painter();
