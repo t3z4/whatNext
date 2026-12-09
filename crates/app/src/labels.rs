@@ -634,7 +634,7 @@ fn label_picker_row(
         },
     );
     job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-        egui::text::TextWrapMode::Truncate,
+        egui::TextWrapMode::Truncate,
         (rect.width() - 40.0 - 32.0).max(0.0),
     );
     let galley = ui.painter().layout_job(job);
