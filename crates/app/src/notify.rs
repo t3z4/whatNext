@@ -615,6 +615,7 @@ mod tests {
         assert_eq!(popups[1].0, "Chat 1");
         assert_eq!(popups[2].1, "4 new messages in 4 chats", "the overflow folds into one summary");
     }
+
     #[test]
     fn preview_text_collapses_whitespace_and_caps_length() {
         assert_eq!(preview_text("  hello\n\n  there \t "), Some("hello there".to_owned()));
@@ -644,6 +645,7 @@ mod tests {
         r.body = " \n ".to_owned();
         let (_, body) = compose(settings(), &r);
         assert_eq!(body, "New message", "a whitespace body falls back, preview on or not");
+    }
 
     #[test]
     fn group_summary_inserts_placeholder_like_names_verbatim() {
