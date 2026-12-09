@@ -524,7 +524,11 @@ fn draw_community_admin_sections(
         }
         if admin.members.len() > shown {
             ui.label(
-                RichText::new(format!("... and {} more", admin.members.len() - shown))
+                RichText::new(crate::i18n::tf(
+                    "profile.and_more",
+                    "count",
+                    &(admin.members.len() - shown).to_string(),
+                ))
                     .size(tokens::TEXT_LABEL)
                     .color(rgb(t.text_faint)),
             );
@@ -1651,10 +1655,25 @@ impl App {
         let resp =
             ui.interact(link_rect, egui::Id::unique("communities_see_examples"), Sense::click());
         painter.galley(link_rect.min, link_galley, rgb(t.accent));
-        if resp.hovered() {
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Link,
+                true,
+                crate::i18n::t("communities.see_examples"),
+            )
+        });
+        if resp.hovered() || resp.has_focus() {
             painter.line_segment(
                 [link_rect.left_bottom(), link_rect.right_bottom()],
                 egui::Stroke::new(1.0, rgb(t.accent)),
+            );
+        }
+        if resp.has_focus() {
+            painter.rect_stroke(
+                link_rect.expand(3.0),
+                egui::CornerRadius::same(t.radius.micro),
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Outside,
             );
         }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -1867,6 +1886,13 @@ impl App {
                                 crate::theme::medium(tokens::community::TITLE_SIZE),
                                 rgb(t.text_primary),
                             );
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    true,
+                                    crate::i18n::t("community.new"),
+                                )
+                            });
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 create_new = true;
                             }
@@ -1932,6 +1958,13 @@ impl App {
                             // surface, not a plain group, and
                             // the home is where its groups,
                             // archive and management live.
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::Role::Button,
+                                    true,
+                                    community.name.clone(),
+                                )
+                            });
                             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                                 open_home = Some(community.id);
                             }
