@@ -36,6 +36,7 @@ mod chats;
 mod media;
 mod messages;
 mod schema;
+mod schema_steps;
 mod search;
 mod settings_kv;
 
@@ -243,7 +244,7 @@ impl From<std::io::Error> for StoreError {
 }
 
 /// The newest schema version this build migrates to.
-pub const SCHEMA_VERSION: i64 = 21;
+pub const SCHEMA_VERSION: i64 = 22;
 
 /// `store_meta` key recording that the one-time freelist purge
 /// (see [`Store::open`]) has run for this archive. The purge
