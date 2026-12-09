@@ -480,6 +480,20 @@ impl App {
             }
             return;
         }
+        // Escape answers a live chat-list query first: clear
+        // it and stay, instead of closing the conversation
+        // under the search it was typed into. The pill's own
+        // Escape handling blurs an already-empty field.
+        if self.shell.screen == crate::state::Screen::Chats
+            && self.panels.business.label_picker.is_none()
+            && !self.panels.new_chat.open
+            && self.media.viewing_photo.is_none()
+            && !self.chatlist.search.is_empty()
+            && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        {
+            self.chatlist.search.clear();
+            return;
+        }
         let fired = ctx.input(fired_shortcut);
         let Some(action) = fired else { return };
         // While the connect gate holds, only the chords that
@@ -534,11 +548,6 @@ impl App {
                     && !self.panels.new_chat.open
                     && self.media.viewing_photo.is_none()
                     && self.panels.business.label_picker.is_none()
-                    // A focused chat-list search answers Escape
-                    // first (clear, then blur, in the pill's draw):
-                    // closing the conversation under a live query
-                    // would strand the search it was typed into.
-                    && !ctx.memory(|m| m.has_focus(egui::Id::unique("chat_search")))
                 {
                     self.shell.conversation_open = false;
                 }
@@ -977,6 +986,7 @@ mod tests {
                 egui::Pos2::ZERO,
                 egui::vec2(900.0, 700.0),
             )),
+            focused: true,
             events: vec![
                 egui::Event::ModifiersChanged(chord),
                 egui::Event::Key {
@@ -1022,6 +1032,7 @@ mod tests {
                 egui::Pos2::ZERO,
                 egui::vec2(900.0, 700.0),
             )),
+            focused: true,
             ..Default::default()
         };
         let mut query = app.chatlist.search.clone();
@@ -1044,5 +1055,6 @@ mod tests {
         );
         press_chord(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
         assert!(app.shell.conversation_open, "the search field answers Escape first");
+        assert!(app.chatlist.search.is_empty(), "Escape clears the live query");
     }
 }
