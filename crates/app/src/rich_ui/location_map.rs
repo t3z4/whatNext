@@ -31,6 +31,16 @@ const MAX_LATITUDE: f64 = 85.051_128_78;
 const MIN_ZOOM: u8 = 3;
 const MAX_ZOOM: u8 = 18;
 const USER_AGENT: &str = "whatNext (https://github.com/t3z4/whatNext)";
+/// Response caps for the two fixed-host fetches below. A tile
+/// is a 256 px PNG and a search answer is five short entries,
+/// so both caps sit far above a real answer and far below a
+/// body worth buffering from a broken or hostile endpoint.
+const MAX_TILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_SEARCH_BYTES: u64 = 1024 * 1024;
+/// Largest tile edge accepted after decoding. The tile
+/// source serves 256 px tiles; anything larger is not a tile
+/// and decoding it only spends memory.
+const MAX_TILE_EDGE: u32 = 512;
 
 /// World-pixel coordinates of a point at a zoom level (Web
 /// Mercator, origin at the north-west corner).
@@ -65,6 +75,10 @@ pub(crate) fn tile_at(latitude: f64, longitude: f64, zoom: u8) -> (u32, u32) {
 fn http_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(15)))
+        // The hosts are fixed in code. A redirect would leave
+        // them, so it yields no tile and no results instead of
+        // being followed to an endpoint nobody chose.
+        .max_redirects(0)
         .user_agent(USER_AGENT)
         .build()
         .into()
@@ -108,8 +122,11 @@ fn spawn_tile_fetch(draft: &LocationDraft, key: (u8, u32, u32), dark: bool) {
             .get(&url)
             .call()
             .ok()
-            .and_then(|mut response| response.body_mut().read_to_vec().ok())
+            .and_then(|mut response| {
+                response.body_mut().with_config().limit(MAX_TILE_BYTES).read_to_vec().ok()
+            })
             .and_then(|bytes| image::load_from_memory(&bytes).ok())
+            .filter(|image| image.width() <= MAX_TILE_EDGE && image.height() <= MAX_TILE_EDGE)
             .map(|image| {
                 let rgba = image.to_rgba8();
                 let (width, height) = rgba.dimensions();
@@ -141,7 +158,12 @@ fn search_places(query: &str) -> Result<Vec<LocationSearchHit>, ()> {
         .query("q", query)
         .call()
         .map_err(|_| ())?;
-    let body = response.body_mut().read_to_string().map_err(|_| ())?;
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_SEARCH_BYTES)
+        .read_to_string()
+        .map_err(|_| ())?;
     parse_search_results(&body)
 }
 
@@ -159,6 +181,12 @@ pub(crate) fn parse_search_results(body: &str) -> Result<Vec<LocationSearchHit>,
         ) else {
             continue;
         };
+        // Coordinates outside the valid ranges (or not
+        // finite, which a JSON string can still spell) are
+        // not a place the pin can stand on.
+        if !lat.is_finite() || !lon.is_finite() || !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+            continue;
+        }
         hits.push(LocationSearchHit { name: name.to_owned(), latitude: lat, longitude: lon });
     }
     Ok(hits)
@@ -849,6 +877,8 @@ mod tests {
         let body = r#"[
             {"display_name":"Monas, Jakarta","lat":"-6.1754","lon":"106.8272"},
             {"display_name":"Broken","lat":"nope","lon":"106.8"},
+            {"display_name":"Offworld","lat":"999.0","lon":"106.8"},
+            {"display_name":"Not finite","lat":"NaN","lon":"106.8"},
             {"lat":"1.0","lon":"2.0"}
         ]"#;
         let hits = parse_search_results(body).expect("array parses");
