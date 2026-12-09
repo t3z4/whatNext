@@ -48,6 +48,7 @@ pub struct OwnBusinessIntents {
     pub commit_field: Option<OwnBusinessField>,
     pub cancel_field: bool,
     pub fetch_categories: bool,
+    pub retry_profile: bool,
 }
 
 /// Width of the leading icon column: the native panel
@@ -329,6 +330,17 @@ pub fn draw_own_business_section(
         );
         ui.add_space(SP_1);
         ui.label(RichText::new(message.clone()).size(12.0).color(rgb(t.text_secondary)));
+        ui.add_space(SP_2_5);
+        if crate::widgets::button(
+            ui,
+            t,
+            &crate::i18n::t("business.retry"),
+            crate::widgets::Btn::Secondary,
+        )
+        .clicked()
+        {
+            intents.retry_profile = true;
+        }
         return intents;
     }
     if business.own_profile_fetching || business.own_profile.is_none() {
@@ -685,10 +697,25 @@ fn categories_editor(
     let kept = form.categories.iter().filter(|c| c.keep).count();
     if kept < 3 {
         ui.add_space(SP_1_5);
-        if fetching {
+        if directory.is_none() && fetching {
             crate::widgets::loading_rows(ui, t, 3, 48.0, 18.0);
-        } else if let Some(message) = &failed {
-            ui.label(RichText::new(message.clone()).size(12.0).color(rgb(t.danger)));
+        } else if directory.is_none() {
+            // No directory to pick from: say why and offer
+            // the retry in place, never a blank editor.
+            if let Some(message) = &failed {
+                ui.label(RichText::new(message.clone()).size(12.0).color(rgb(t.danger)));
+                ui.add_space(SP_1_5);
+            }
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("business.retry"),
+                crate::widgets::Btn::Secondary,
+            )
+            .clicked()
+            {
+                intents.fetch_categories = true;
+            }
         } else if let Some(directory) = &directory {
             let offered: Vec<backend::LiveBusinessCategory> = directory
                 .iter()

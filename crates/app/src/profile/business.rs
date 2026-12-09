@@ -211,8 +211,13 @@ pub(super) fn business_identity_lines(
     share_text: &str,
 ) -> BusinessIdentityActions {
     let mut actions = BusinessIdentityActions::default();
-    if !profile.categories.is_empty() {
-        let names: Vec<&str> = profile.categories.iter().map(|c| c.name.as_str()).collect();
+    let names: Vec<&str> = profile
+        .categories
+        .iter()
+        .map(|c| c.name.trim())
+        .filter(|name| !name.is_empty())
+        .collect();
+    if !names.is_empty() {
         ui.vertical_centered(|ui| {
             ui.label(RichText::new(names.join(" • ")).size(12.0).color(rgb(t.text_secondary)));
         });
@@ -299,6 +304,20 @@ pub(super) fn business_section(
     let Some(profile) = business_profile(business, jid) else {
         if business.profile_fetching.contains(jid) {
             crate::widgets::loading_fields(ui, t, 3);
+        } else if business.profiles_failed.contains_key(jid)
+            && !business.profiles.contains_key(jid)
+        {
+            // The fetch failed: say so in place instead of
+            // presenting the contact as a plain non-business
+            // account. Closing and reopening the dock
+            // re-asks (the failure latch clears then).
+            dock_prose(ui, |ui| {
+                ui.label(
+                    RichText::new(crate::i18n::t("business.profile_failed"))
+                        .size(13.0)
+                        .color(rgb(t.text_secondary)),
+                );
+            });
         }
         return;
     };
@@ -360,25 +379,31 @@ pub(super) fn business_section(
             }
         }
         dock_separator(ui, t);
-        if !profile.description.is_empty() {
+        if !profile.description.trim().is_empty() {
             dock_prose(ui, |ui| {
-                ui.label(RichText::new(&profile.description).size(15.0).color(rgb(t.text_primary)));
+                ui.label(
+                    RichText::new(profile.description.trim())
+                        .size(15.0)
+                        .color(rgb(t.text_primary)),
+                );
             });
             ui.add_space(SP_1);
         }
-        if let Some(email) = &profile.email {
+        if let Some(email) = profile.email.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
             match email_target(email) {
                 Some(target) => link_line(ui, t, email, &target),
                 None => info_line(ui, t, email),
             }
         }
-        for site in &profile.websites {
+        for site in profile.websites.iter().map(|site| site.trim()).filter(|s| !s.is_empty()) {
             match website_target(site) {
                 Some(target) => link_line(ui, t, site, &target),
                 None => info_line(ui, t, site),
             }
         }
-        if let Some(address) = &profile.address {
+        if let Some(address) =
+            profile.address.as_deref().map(str::trim).filter(|a| !a.is_empty())
+        {
             info_line(ui, t, address);
         }
         ui.add_space(SP_2);
