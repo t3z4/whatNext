@@ -370,7 +370,7 @@ pub(crate) fn media_cell(
     let painter = ui.painter();
     // Cell base: the panel-alt surface every placeholder and
     // not-yet-loaded tile stands on.
-    painter.rect_filled(rect, CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
+    painter.rect_filled(rect, CornerRadius::same(t.radius.micro), crate::theme::panel_step_fill(t));
     let view_once = msg.is_view_once();
     resp.clone().context_menu(|ui| item_context_menu(ui, msg, in_channel, actions));
     match &msg.kind {
@@ -436,21 +436,30 @@ pub(crate) fn media_cell(
                 );
             }
             // Play marker and duration: the cell leads to the
-            // stream's player, and says so.
+            // stream's player, and says so. Both ride the
+            // media scrim with a white glyph, the stream video
+            // tile's treatment: theme ink over a thumbnail
+            // inverted with the scheme and vanished on bright
+            // frames in the light scheme.
+            painter.circle_filled(
+                rect.center(),
+                crate::icons::SIZE_CONTROL * 0.75,
+                crate::tokens::media::DISC_SCRIM,
+            );
             crate::icons::draw(
                 painter,
                 Icon::Play,
                 rect.center(),
                 crate::icons::SIZE_CONTROL,
-                rgb(t.text_primary),
-                rgb(t.bg_panel_alt),
+                Color32::WHITE,
+                crate::tokens::media::DISC_SCRIM,
             );
             painter.text(
                 Pos2::new(rect.right() - 5.0, rect.bottom() - 5.0),
                 egui::Align2::RIGHT_BOTTOM,
                 format!("{}:{:02}", secs / 60, secs % 60),
                 egui::FontId::proportional(tokens::TEXT_MICRO),
-                rgb(t.text_primary),
+                Color32::WHITE,
             );
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 actions.locate = Some(msg.id);

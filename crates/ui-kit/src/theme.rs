@@ -196,6 +196,22 @@ pub fn ground_step_fill(t: Tokens, step: f32, hover: f32) -> Color32 {
     rgb(core::theme::mix(base, t.text_primary, 0.07 * hover))
 }
 
+/// A filled shape resting on the panel itself (action discs,
+/// media placeholder tiles, hover discs on panel rows): the
+/// panel tone stepped halfway toward its hover tone. The alt
+/// panel rung cannot carry these in the light scheme, where
+/// it equals the panel (both #FFFFFF), so a disc or hover
+/// wearing it vanished and only its glyph showed. The dark
+/// step lands on the measured alt rung (#242626) within one
+/// unit per channel, so the dark scheme keeps its fills.
+pub fn panel_step_rgb(t: Tokens) -> Rgb {
+    core::theme::mix(t.bg_panel, core::theme::hover_step(t.bg_panel), 0.5)
+}
+
+pub fn panel_step_fill(t: Tokens) -> Color32 {
+    rgb(panel_step_rgb(t))
+}
+
 /// The popup fill: floating surfaces (menus, popovers, modals)
 /// wear the rail tone (`bg_app`). The native app's measured
 /// dark palette puts every floating surface on that rung

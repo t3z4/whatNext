@@ -194,7 +194,7 @@ fn identity_circle_button(
 ) -> bool {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(64.0, 76.0), egui::Sense::click());
     let center = egui::pos2(rect.center().x, rect.top() + 26.0);
-    let base = t.bg_panel_alt;
+    let base = crate::theme::panel_step_rgb(t);
     let hov = crate::anim::hover_factor(ui, (anim_id,), resp.hovered());
     let fill =
         if hov > 0.001 { core::theme::mix(base, core::theme::hover_step(base), hov) } else { base };

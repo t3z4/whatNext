@@ -251,7 +251,7 @@ pub(super) fn draw_favorite_row(
         let resp =
             ui.interact(zone, egui::Id::unique(("call_favorite", chat.id, video)), Sense::click());
         if resp.hovered() {
-            painter.circle_filled(zone.center(), 17.0, rgb(t.bg_panel_alt));
+            painter.circle_filled(zone.center(), 17.0, crate::theme::panel_step_fill(t));
         }
         crate::icons::draw(
             painter,

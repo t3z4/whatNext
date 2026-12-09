@@ -555,7 +555,7 @@ impl App {
             ui.painter().rect_filled(
                 rect,
                 egui::CornerRadius::same(tokens::channels::OUTLINE_BUTTON_RADIUS),
-                rgb(t.bg_panel_alt),
+                crate::theme::panel_step_fill(t),
             );
         }
         ui.painter().rect_stroke(
@@ -816,14 +816,14 @@ impl App {
                     );
                 }
                 None => {
-                    ui.painter().circle_filled(rect.center(), d * 0.5, rgb(t.bg_panel_alt));
+                    ui.painter().circle_filled(rect.center(), d * 0.5, crate::theme::panel_step_fill(t));
                     crate::icons::draw(
                         ui.painter(),
                         crate::icons::Icon::PhotoCamera,
                         rect.center(),
                         44.0,
                         rgb(t.text_secondary),
-                        rgb(t.bg_panel_alt),
+                        crate::theme::panel_step_rgb(t),
                     );
                     crate::icons::draw(
                         ui.painter(),
@@ -831,7 +831,7 @@ impl App {
                         rect.center() + Vec2::new(16.0, -16.0),
                         16.0,
                         rgb(t.text_secondary),
-                        rgb(t.bg_panel_alt),
+                        crate::theme::panel_step_rgb(t),
                     );
                 }
             }
