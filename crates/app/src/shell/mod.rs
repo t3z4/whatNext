@@ -521,7 +521,7 @@ impl App {
                             rect.min + egui::vec2(panel_w + 24.0, 24.0),
                             egui::vec2(rect.width() - panel_w - 48.0, rect.height() - 48.0),
                         )));
-                    crate::widgets::skeleton_bubbles(&mut convo, t, 6);
+                    crate::widgets::skeleton_bubbles(&mut convo, t, 4);
                 }
             },
         );

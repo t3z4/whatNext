@@ -448,7 +448,7 @@ name = "bug-center-empty"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "bug-center"]
-notes = "The bug center popup with no entries: the composed empty state (glyph disc, title, caption, centered Report a bug action)."
+notes = "The bug center popup with no entries: the generated bug illustration, title, caption, and the Report a bug primary pill."
 
 [[scenario]]
 name = "bug-center-light"

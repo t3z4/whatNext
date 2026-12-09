@@ -895,7 +895,7 @@ impl App {
         if rows.is_empty() && self.session.live.as_ref().is_some_and(|s| s.syncing) {
             crate::widgets::skeleton_rows(ui, t, 4, 64.0, 24.0);
         } else if rows.is_empty() {
-            crate::widgets::empty_state(ui, t, &crate::i18n::t("updates.empty"));
+            crate::empty_states::inline(ui, t, crate::empty_states::Pictogram::Status, &crate::i18n::t("updates.empty"));
         }
         self.open_status_create(create_media, create_text);
         if let Some(author) = mute_toggle {

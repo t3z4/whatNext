@@ -545,7 +545,7 @@ impl App {
                     }
                 }
                 if !query.is_empty() && panel_rows_for_query(&query).is_empty() {
-                    crate::widgets::empty_state(ui, t, &crate::i18n::t("settings.no_match"));
+                    crate::empty_states::inline(ui, t, crate::empty_states::Pictogram::Search, &crate::i18n::t("settings.no_match"));
                 }
             },
         );

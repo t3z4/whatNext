@@ -826,7 +826,7 @@ pub(crate) fn catalog_body(
         && products.is_empty()
         && collections.as_ref().is_none_or(|c| c.is_empty());
     if failed {
-        crate::widgets::empty_state(ui, t, &crate::i18n::t("business.catalog_failed"));
+        crate::empty_states::inline(ui, t, crate::empty_states::Pictogram::Catalog, &crate::i18n::t("business.catalog_failed"));
         // A surviving cursor still owes the load-more row
         // below: it is that page's retry in the failure
         // branch too.
@@ -836,7 +836,7 @@ pub(crate) fn catalog_body(
     }
     let collections: Vec<backend::LiveCollection> = collections.unwrap_or_default();
     if !failed && products.is_empty() && collections.is_empty() {
-        crate::widgets::empty_state(ui, t, &crate::i18n::t("business.catalog_empty"));
+        crate::empty_states::inline(ui, t, crate::empty_states::Pictogram::Catalog, &crate::i18n::t("business.catalog_empty"));
         // An empty view with a surviving cursor still owes
         // the load-more row below: it is the only route to
         // the next page.

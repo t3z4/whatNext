@@ -8,6 +8,15 @@ versioning.
 
 ### Changed
 
++ Empty states carry illustrations, not glyph discs or
+  bare labels: surfaces WhatsApp has no empty state for
+  (bug center, labels, starred, chat filters, calls
+  history, pickers) use generated raster illustrations
+  in the WhatsApp language, one anatomy of illustration,
+  title, caption and action. History loading no longer
+  paints giant blank skeleton bubbles: pending messages
+  are two thin glimmer bars each, once, and the glimmer
+  itself is quieter everywhere
 + Bug center popup is a composed modal: it rises in on
   the modal spring with its dim, the header carries the
   bug glyph and the issue counts, state filters are

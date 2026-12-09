@@ -67,9 +67,10 @@ pub(super) fn draw_link_send_picker(app: &mut crate::state::App, ctx: &egui::Con
             );
             ui.add_space(SP_1_5);
             if no_targets {
-                crate::widgets::empty_state(
+                crate::empty_states::inline(
                     ui,
                     t,
+                    crate::empty_states::Pictogram::Call,
                     &crate::i18n::t(if query.trim().is_empty() {
                         "calls.picker_empty"
                     } else {

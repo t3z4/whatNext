@@ -1206,7 +1206,7 @@ impl App {
                 );
                 ui.add_space(SP_1_5);
                 if no_targets {
-                    crate::widgets::empty_state(ui, t, &crate::i18n::t("calls.picker_empty"));
+                    crate::empty_states::inline(ui, t, crate::empty_states::Pictogram::Call, &crate::i18n::t("calls.picker_empty"));
                 } else {
                     crate::widgets::show_scroll_rows(
                         ui,

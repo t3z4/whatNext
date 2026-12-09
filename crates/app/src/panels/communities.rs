@@ -596,7 +596,7 @@ fn draw_community_admin_sections(
         if admin.link_picker_open {
             ui.add_space(SP_2);
             if admin.link_candidates.is_empty() {
-                crate::widgets::empty_state(ui, t, &crate::i18n::t("community.no_link_candidates"));
+                crate::empty_states::inline(ui, t, crate::empty_states::Pictogram::Group, &crate::i18n::t("community.no_link_candidates"));
             }
             for cand in &admin.link_candidates {
                 if other_group_row(

@@ -265,10 +265,10 @@ impl App {
                 // paints it under the first day chip when
                 // there are messages).
                 if self.conversation.conversation.is_empty() {
-                    if history_fetching {
-                        crate::widgets::skeleton_bubbles(ui, t, 3);
-                        ui.add_space(SP_2);
-                    }
+                    // The loading bars above already stand for
+                    // the pending page; painting a second set
+                    // here stacked five blank blocks over an
+                    // empty chat (the Meta AI complaint).
                     encryption_notice(ui, t);
                     ui.add_space(SP_2);
                 }

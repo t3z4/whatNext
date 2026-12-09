@@ -696,7 +696,7 @@ fn categories_editor(
                 .cloned()
                 .collect();
             if offered.is_empty() {
-                crate::widgets::empty_state(ui, t, &crate::i18n::t("business.categories_empty"));
+                crate::empty_states::inline(ui, t, crate::empty_states::Pictogram::Catalog, &crate::i18n::t("business.categories_empty"));
             } else {
                 ui.horizontal_wrapped(|ui| {
                     for category in offered {

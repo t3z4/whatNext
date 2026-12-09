@@ -187,7 +187,7 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
 /// glimmer at 1s ease-in-out alternate (see
 /// `crate::motion::glimmer_factor`); the sticker tiles already
 /// map that factor onto the tile tone's alpha as
-/// `0.25 + 0.60 * glimmer`, staggered by -.1s steps, and every
+/// a quiet alpha over the tile tone, staggered by -.1s steps, and every
 /// skeleton surface shares that exact mapping so loading reads
 /// the same everywhere. The tone is `bg_tile`, the rung that
 /// stays visible on both schemes (the panel-alt rung is white
@@ -210,7 +210,7 @@ pub fn skeleton_fill(painter: &egui::Painter, t: Tokens, stagger: usize) -> Colo
         0.5
     };
     let base = rgb(t.bg_tile);
-    Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), (255.0 * (0.25 + 0.60 * g)) as u8)
+    Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), (255.0 * (0.16 + 0.34 * g)) as u8)
 }
 
 /// The skeleton fill for painters that carry no tokens (the
@@ -287,25 +287,26 @@ pub fn skeleton_rows(ui: &mut egui::Ui, t: Tokens, count: usize, row_h: f32, dis
     }
 }
 
-/// Skeleton message bubbles for a conversation whose history
-/// page is still loading: alternating left/right bubble blocks
-/// with a text bar inside, in the glimmer fill. No spinner and
-/// no placeholder text: the messages are not known yet.
+/// History loading for a conversation: WA shows no giant
+/// blank bubbles while a page loads, so this paints only
+/// two thin text bars per pending message at message
+/// widths, alternating sides, in the quiet glimmer fill.
+/// No bubble block, no spinner, no placeholder text.
 pub fn skeleton_bubbles(ui: &mut egui::Ui, t: Tokens, count: usize) {
     let w = ui.available_width();
     for i in 0..count {
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 56.0), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 34.0), Sense::hover());
         let painter = ui.painter();
         let fill = skeleton_fill(painter, t, i);
-        let bw = (w * if i % 2 == 0 { 0.52 } else { 0.42 }).min(420.0);
-        let x = if i % 2 == 0 { rect.left() } else { rect.right() - bw };
-        let bubble = Rect::from_min_size(Pos2::new(x, rect.top() + 6.0), Vec2::new(bw, 40.0));
-        painter.rect_filled(bubble, CornerRadius::same(8), fill);
-        let bar = Rect::from_min_size(
-            Pos2::new(bubble.left() + 12.0, bubble.top() + 14.0),
-            Vec2::new((bw - 24.0).max(0.0) * 0.72, 12.0),
+        let bw = (w * if i % 2 == 0 { 0.44 } else { 0.34 }).min(340.0);
+        let x = if i % 2 == 0 { rect.left() + 4.0 } else { rect.right() - bw - 4.0 };
+        let bar1 = Rect::from_min_size(Pos2::new(x, rect.top() + 4.0), Vec2::new(bw, 11.0));
+        painter.rect_filled(bar1, CornerRadius::same(6), fill);
+        let bar2 = Rect::from_min_size(
+            Pos2::new(x, rect.top() + 19.0),
+            Vec2::new(bw * 0.58, 11.0),
         );
-        painter.rect_filled(bar, CornerRadius::same(6), fill);
+        painter.rect_filled(bar2, CornerRadius::same(6), fill);
     }
 }
 

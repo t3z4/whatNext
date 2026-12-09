@@ -439,7 +439,7 @@ impl App {
                     return;
                 }
                 if none_starred {
-                    crate::widgets::empty_state_composed(
+                    crate::empty_states::composed_icon(
                         ui,
                         t,
                         crate::icons::Icon::Star,
