@@ -665,6 +665,16 @@ pub(crate) fn chat_row_impl(
     if parent.is_none() && stack.width > 0.0 {
         right_limit = right_limit.min(rect.right() - BADGE_RIGHT_INSET - stack.width - BADGE_GAP);
     }
+    // The hover chevron stands at the snippet line's right
+    // end: while it stands, the snippet ellipsizes short of
+    // it instead of running under its filled square and
+    // losing a glyph mid-stroke. The badges and pin under
+    // the chevron rest covered, as in the reference; only
+    // the text keeps clear.
+    let chevron_standing = menu_chevron && (force_hover || row.response.hovered());
+    if chevron_standing {
+        right_limit = right_limit.min(hover_menu_rect(rect, snippet_dy).left() - BADGE_GAP);
+    }
     // A transient row state replaces the snippet outright:
     // typing and draft lines carry no ticks or media labels.
     match &row_state {
@@ -828,7 +838,7 @@ pub(crate) fn chat_row_impl(
     // badges under it rest covered while hovered, as in the
     // reference. Only the hovered row paints it.
     let mut menu_anchor = None;
-    if menu_chevron && (force_hover || row.response.hovered()) {
+    if chevron_standing {
         let chevron_rect = hover_menu_rect(rect, snippet_dy);
         let chevron = ui.interact(
             chevron_rect,
