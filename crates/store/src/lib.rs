@@ -599,8 +599,32 @@ impl Store {
     fn note_revision(&self) {
         self.revision.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
+
+    /// Flushes the WAL into the database file and truncates
+    /// it to zero length, so frames written before a
+    /// deletion do not linger for the rest of the session.
+    /// The pragma reports (busy, log, checkpointed): busy
+    /// means a reader still pins the WAL and the frames
+    /// were not dropped, so it is an error, never a silent
+    /// success claiming a physical deletion that never
+    /// happened.
+    pub(crate) fn checkpoint_truncate(&self) -> Result<(), StoreError> {
+        let busy: i64 =
+            self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+        if busy != 0 {
+            return Err(StoreError::Sqlite(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+                Some("wal checkpoint could not truncate: a reader holds the archive".to_owned()),
+            )));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "checkpoint_tests.rs"]
+mod checkpoint_tests;
