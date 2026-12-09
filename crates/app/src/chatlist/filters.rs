@@ -973,7 +973,6 @@ pub(crate) struct VisibleChatsKey {
 /// community tag behind that flag is not a filter input, so
 /// it can move without the key moving, and the fold is what
 /// catches it.
-#[derive(Clone)]
 /// The chat list's memo cell: the filter ordering memo and
 /// the roster counts memo share the one state field, each
 /// keyed on the roster generation it answers for.
@@ -983,6 +982,7 @@ pub(crate) struct ChatListMemos {
     pub(crate) counts: Option<CountsMemo>,
 }
 
+#[derive(Clone)]
 pub(crate) struct FilterMemo {
     key: VisibleChatsKey,
     pub(crate) indices: std::sync::Arc<Vec<usize>>,
