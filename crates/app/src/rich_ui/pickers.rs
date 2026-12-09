@@ -1250,8 +1250,27 @@ fn forward_target_chip(
                     seed,
                     photo,
                 );
-                ui.label(RichText::new(title).size(13.0).color(rgb(t.text_primary)));
-                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
+                // Long names truncate in the chip; the full
+                // name stays on hover and in the label below.
+                ui.scope(|ui| {
+                    ui.set_max_width(180.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(title).size(13.0).color(rgb(t.text_primary)),
+                        )
+                        .truncate(),
+                    )
+                    .on_hover_text(title);
+                });
+                // 24 pt hit target, the WCAG 2.5.8 AA floor.
+                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), egui::Sense::click());
+                if resp.has_focus() {
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        11.25,
+                        egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                    );
+                }
                 crate::icons::draw(
                     ui.painter(),
                     crate::icons::Icon::X,
@@ -1260,7 +1279,15 @@ fn forward_target_chip(
                     rgb(t.text_secondary),
                     rgb(t.bg_panel_alt),
                 );
-                if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                let remove_label = crate::i18n::tf("common.remove_named", "name", title);
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, remove_label.clone())
+                });
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(remove_label)
+                    .clicked()
+                {
                     remove = true;
                 }
             });
