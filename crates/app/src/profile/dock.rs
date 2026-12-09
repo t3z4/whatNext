@@ -6,7 +6,7 @@
 use super::ProfileIntents;
 use crate::icons::Icon;
 use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_SECTION, TEXT_BODY};
-use crate::tokens::profile::{NAME_SIZE as PROFILE_NAME_SIZE, ROW_SIZE as PROFILE_ROW_SIZE};
+use crate::tokens::profile::*;
 use crate::tokens::TEXT_CAPTION;
 use crate::widgets::{chip, paint_chat_avatar_state, verified_badge};
 use core::model::Chat;
@@ -81,7 +81,7 @@ pub(super) fn profile_title_block(
     // group at centre minus half the total. Allocation and paint
     // use the same numbers, so the group is centred by
     // construction, badges or not.
-    let name_font = crate::theme::semibold(PROFILE_NAME_SIZE);
+    let name_font = crate::theme::semibold(NAME_SIZE);
     let name_w = ui
         .painter()
         .layout_no_wrap(title.to_owned(), name_font.clone(), rgb(t.text_primary))
@@ -598,9 +598,7 @@ pub(crate) fn verify_body(
             ui.vertical_centered(|ui| {
                 for line in 0..3 {
                     let text = groups[line * 4..line * 4 + 4].join("  ");
-                    ui.label(
-                        RichText::new(text).size(PROFILE_ROW_SIZE).color(rgb(t.text_primary)),
-                    );
+                    ui.label(RichText::new(text).size(ROW_SIZE).color(rgb(t.text_primary)));
                 }
             });
         }
