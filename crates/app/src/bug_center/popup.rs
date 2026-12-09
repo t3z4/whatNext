@@ -126,7 +126,7 @@ fn popup_body(
     filter: &mut IssueFilter,
     actions: &mut PopupActions,
 ) {
-    let width = (ctx.content_rect().width() - 32.0).clamp(240.0, 560.0);
+    let width = (ctx.content_rect().width() - 32.0).clamp(0.0, 560.0);
     ui.set_width(width);
     let (want_close, want_clear) = popup_header(ui, t, view);
     actions.close |= want_close;
