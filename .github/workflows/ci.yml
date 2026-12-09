@@ -1,6 +1,7 @@
 name: CI
 
-# Trunk flow, priced by event. A pull request to main runs the
+# Staging flow, priced by event. A pull request to staging or
+# main runs the
 # fast gate: format, clippy, check, and tests on the affected
 # packages (changed crates plus their workspace dependents,
 # selected by scripts/ci/affected-packages.py; shared ground
@@ -10,20 +11,25 @@ name: CI
 # The full multi-platform matrix (feature matrix, Windows,
 # macOS, and the ARM test jobs, with workspace-wide clippy and
 # tests) runs on pushes to main and on version tags, and on
-# manual dispatch; a docs-only push to main skips it by path
-# filter, and path filters are not evaluated for tag pushes,
-# so a tag always runs it in full. A new push cancels the run
-# it supersedes, per pull request and per main push; tag and
+# manual dispatch; a push to staging runs only the fast gate,
+# scoped to the packages that push changed, so integration is
+# proven without paying for the platform matrix twice. A
+# docs-only branch push skips CI by path filter (the pull
+# request that landed it already ran the static leg), and
+# path filters are not evaluated for tag pushes, so a tag
+# always runs in full. A new push cancels the run it
+# supersedes, per pull request and per branch push; tag and
 # manual runs are never cancelled. Building the release app is
 # not a CI job: that happens only for a version tag in
-# build.yml. The gate job is the single required check for
-# main; skipped legs (docs-only, or full-suite legs on a pull
-# request) pass it, failed or cancelled legs fail it.
+# build.yml. The gate job is the single required check;
+# skipped legs (docs-only, or full-suite legs outside main,
+# tags, and manual runs) pass it, failed or cancelled legs
+# fail it.
 on:
   pull_request:
-    branches: [main]
+    branches: [main, staging]
   push:
-    branches: [main]
+    branches: [main, staging]
     tags: ["v*"]
     paths-ignore:
       - "**/*.md"
@@ -32,7 +38,7 @@ on:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')) }}
 
 permissions:
   contents: read
@@ -48,18 +54,26 @@ jobs:
       code: ${{ steps.select.outputs.code }}
       packages: ${{ steps.select.outputs.packages }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
-      # On a push or manual run there is no pull request base,
-      # so the selector falls back to the whole workspace: the
-      # full suite shape.
+      # The selector diffs against the pull request base, or
+      # against the previous tip on a staging push. A push to
+      # main, a tag push, a manual run, and a first push carry
+      # no base, so the selector falls back to the whole
+      # workspace: main and tags always prove the full suite.
       - name: Select affected packages
         id: select
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 scripts/ci/affected-packages.py --base "$BASE_SHA"
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base="$BASE_SHA"
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            base=""
+          fi
+          python3 scripts/ci/affected-packages.py --base "$base"
 
   # Pure Python and shell legs in one job: no Rust toolchain,
   # no system packages. The fences leg is change-scoped,
@@ -75,23 +89,60 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
-      - name: Module fences (change-scoped, against main)
-        if: github.event_name != 'pull_request'
-        run: scripts/check-change.sh --fences-only --base origin/main
+      # The fence base is the pull request base, or the
+      # previous tip on a branch push. Tag and manual runs
+      # have neither, so they fence against main, which is
+      # where a version tag must already sit.
+      - name: Module fences (change-scoped)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          base="$BASE_SHA"
+          case "$base" in ""|0000000000000000000000000000000000000000)
+            base="origin/main" ;;
+          esac
+          scripts/check-change.sh --fences-only --base "$base"
 
-      - name: Module fences (change-scoped, against the pull request base)
+      - name: Commit subjects (pull request range)
         if: github.event_name == 'pull_request'
-        run: scripts/check-change.sh --fences-only --base ${{ github.event.pull_request.base.sha }}
+        run: scripts/check-commits.sh ${{ github.event.pull_request.base.sha }}..HEAD
 
       - name: Locale catalogs
         run: scripts/check-locales.sh
 
       - name: Documentation drift
         run: scripts/check-docs.sh
+
+      # Every repeat of the workspace version (lockfile,
+      # packaging metadata, install guide, changelog, release
+      # notes) must agree; on a tag push the tag itself must
+      # name that version.
+      - name: Version synchronization
+        env:
+          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+        run: |
+          if [ -n "$TAG" ]; then
+            scripts/check-version.sh --tag "$TAG"
+          else
+            scripts/check-version.sh
+          fi
+
+      - name: Icon pipeline
+        run: scripts/check-icons.sh
+
+      - name: No tracked evidence tree
+        run: scripts/check-no-evidence.sh
+
+      - name: Debian package version conversion
+        run: bash packaging/debian/test-deb-version.sh
+
+      - name: Affected-packages selector tests
+        run: python3 scripts/ci/test-affected-packages.py
 
       - name: CI parity
         run: scripts/check-ci-parity.sh
@@ -102,7 +153,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Rust toolchain (stable + rustfmt)
         uses: dtolnay/rust-toolchain@stable
@@ -125,7 +178,9 @@ jobs:
     env:
       PACKAGES: ${{ needs.changes.outputs.packages }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: System dependencies (egui / winit / whatsapp-rust on Linux)
         run: scripts/ci/linux-deps.sh
@@ -141,10 +196,10 @@ jobs:
           shared-key: ci-clippy
 
       - name: Clippy (affected packages, warnings denied)
-        run: cargo clippy $PACKAGES --all-targets --all-features -- -D warnings
+        run: cargo clippy --locked $PACKAGES --all-targets --all-features -- -D warnings
 
       - name: Check (affected packages)
-        run: cargo check $PACKAGES --all-targets
+        run: cargo check --locked $PACKAGES --all-targets
 
   tests:
     runs-on: ubuntu-latest
@@ -154,7 +209,9 @@ jobs:
     env:
       PACKAGES: ${{ needs.changes.outputs.packages }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: System dependencies (egui / winit / whatsapp-rust on Linux)
         run: scripts/ci/linux-deps.sh
@@ -168,7 +225,7 @@ jobs:
           shared-key: ci-tests
 
       - name: Tests (affected packages)
-        run: cargo test $PACKAGES
+        run: cargo test --locked $PACKAGES
 
   # Feature combinations the workspace build cannot see: the app crate
   # enables backend's `calls` feature, so feature unification hides a
@@ -176,11 +233,13 @@ jobs:
   # or no default features at all), and store is never resolved on its
   # own. Check-only, so a regression in those resolves fails loudly.
   feature-matrix:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref != 'refs/heads/staging'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: System dependencies (egui / winit / whatsapp-rust on Linux)
         run: scripts/ci/linux-deps.sh
@@ -200,11 +259,13 @@ jobs:
   # the same OpenSSL setup the release workflow uses. Every leg
   # is required; there is no informational leg.
   windows:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref != 'refs/heads/staging'
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
       # the Windows runners carry it in the preinstalled
@@ -231,19 +292,21 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy (warnings denied)
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
       - name: Tests
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
   # macOS: fmt, clippy with warnings denied, and tests. Every
   # leg is required; there is no informational leg.
   macos:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref != 'refs/heads/staging'
     runs-on: macos-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: System dependencies
         run: brew install cmake perl
@@ -260,19 +323,21 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy (warnings denied)
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
       - name: Tests
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
   # ARM64 targets: tests on GitHub ARM runners, so every change
   # is exercised on the architectures the releases ship.
   linux-arm:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref != 'refs/heads/staging'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: System dependencies (egui / winit / whatsapp-rust on Linux)
         run: scripts/ci/linux-deps.sh
@@ -290,11 +355,13 @@ jobs:
         run: scripts/ci/gate.sh --skip-fmt --skip-clippy --skip-release
 
   windows-arm:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref != 'refs/heads/staging'
     runs-on: windows-11-arm
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # Same OpenSSL setup as the x64 windows job above, with
       # the arm64 triplet: libsqlite3-sys builds SQLCipher,
@@ -315,7 +382,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Tests
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
   # The single required check: needs every leg above and fails
   # when any leg failed or was cancelled, so branch protection
