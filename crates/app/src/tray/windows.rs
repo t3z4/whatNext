@@ -33,7 +33,7 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 
-use super::{tray_title, TrayAction, TrayBackend};
+use super::{tray_menu_labels, tray_title, TrayAction, TrayBackend};
 
 /// Menu item ids, matched against muda MenuEvent ids. The
 /// strings are internal routing keys, never displayed.
@@ -57,6 +57,13 @@ pub(crate) struct WindowsTray {
     /// diffs the count; this guards the backend's own
     /// first push).
     last_tooltip: Option<String>,
+    /// The menu items, kept so a live language switch can
+    /// relabel them (see refresh_labels), and the labels
+    /// last pushed, so an unchanged language issues no
+    /// OS call.
+    open_item: tray_icon::menu::MenuItem,
+    quit_item: tray_icon::menu::MenuItem,
+    last_labels: (String, String),
 }
 
 /// The action senders the global handlers write to.
@@ -148,8 +155,9 @@ impl WindowsTray {
         *ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(tx);
         install_event_handlers(ctx.clone());
 
-        let open = MenuItem::with_id(MENU_ID_OPEN, "Open whatNext", true, None);
-        let quit = MenuItem::with_id(MENU_ID_QUIT, "Quit", true, None);
+        let (open_label, quit_label) = tray_menu_labels();
+        let open = MenuItem::with_id(MENU_ID_OPEN, &open_label, true, None);
+        let quit = MenuItem::with_id(MENU_ID_QUIT, &quit_label, true, None);
         let menu = Menu::new();
         // Menu construction failure reads as no tray: the
         // same safe direction as every other liveness
@@ -171,7 +179,14 @@ impl WindowsTray {
         builder = builder.with_menu_on_left_click(false);
         let icon = builder.build().ok()?;
 
-        Some(Self { icon: Some(icon), actions: rx, last_tooltip: Some(tooltip) })
+        Some(Self {
+            icon: Some(icon),
+            actions: rx,
+            last_tooltip: Some(tooltip),
+            open_item: open,
+            quit_item: quit,
+            last_labels: (open_label, quit_label),
+        })
     }
 }
 
@@ -200,6 +215,17 @@ impl TrayBackend for WindowsTray {
                 let _ = icon.set_tooltip(Some(&tooltip));
             }
             self.last_tooltip = Some(tooltip);
+        }
+    }
+
+    fn refresh_labels(&mut self, open: &str, quit: &str) {
+        if self.last_labels.0 != open {
+            self.open_item.set_text(open);
+            self.last_labels.0 = open.to_owned();
+        }
+        if self.last_labels.1 != quit {
+            self.quit_item.set_text(quit);
+            self.last_labels.1 = quit.to_owned();
         }
     }
 
