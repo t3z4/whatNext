@@ -556,11 +556,7 @@ fn chip_impl(
         .ctx()
         .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE).size());
     let natural_w = text_size.x + 2.0 * CHIP_PAD_X;
-    let chip_w = if bounded {
-        natural_w.min(ui.available_width()).max(0.0)
-    } else {
-        natural_w
-    };
+    let chip_w = if bounded { natural_w.min(ui.available_width()).max(0.0) } else { natural_w };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(chip_w, CHIP_HEIGHT), Sense::click());
     let hov = crate::anim::hover_factor(ui, ("chip", label, selected), response.hovered());
     let press = crate::anim::press_factor(

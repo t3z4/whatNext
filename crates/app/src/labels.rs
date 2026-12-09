@@ -208,11 +208,7 @@ fn draw_label_row(
     // A truncated name stays identifiable: the full name
     // rides the row's hover, so two labels sharing a long
     // prefix do not read as the same row.
-    let body = if shown_name != label.name {
-        body.on_hover_text(&label.name)
-    } else {
-        body
-    };
+    let body = if shown_name != label.name { body.on_hover_text(&label.name) } else { body };
     if body.clicked() {
         action = Some(LabelRowAction::Filter);
     }
