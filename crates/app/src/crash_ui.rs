@@ -355,32 +355,7 @@ impl App {
         let mut retry = false;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            match notice.kind {
-                NoticeKind::Busy => {
-                    // The spinner rides in a fixed slot aligned
-                    // with the message's first line.
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(20.0, 20.0),
-                        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-                        |ui| crate::widgets::spinner(ui, 16.0),
-                    );
-                    ui.add_space(SP_3);
-                }
-                NoticeKind::Error => {
-                    let (rect, _) =
-                        ui.allocate_exact_size(Vec2::new(20.0, 20.0), egui::Sense::hover());
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::Info,
-                        rect.center(),
-                        20.0,
-                        rgb(t.danger),
-                        rgb(t.bg_app),
-                    );
-                    ui.add_space(SP_3);
-                }
-                NoticeKind::Info => {}
-            }
+            notice_strip_glyph(ui, t, notice.kind);
             // The message takes the row's remaining width, so
             // the action and close stay beside it, never
             // stranded at a far edge.
@@ -465,6 +440,36 @@ impl App {
             }
         });
         (dismiss, retry)
+    }
+}
+
+/// The notice strip's leading glyph: a spinner for Busy, the
+/// danger info mark for Error, nothing for Info.
+fn notice_strip_glyph(ui: &mut egui::Ui, t: core::theme::Tokens, kind: NoticeKind) {
+    match kind {
+        NoticeKind::Busy => {
+            // The spinner rides in a fixed slot aligned
+            // with the message's first line.
+            ui.allocate_ui_with_layout(
+                Vec2::new(20.0, 20.0),
+                egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                |ui| crate::widgets::spinner(ui, 16.0),
+            );
+            ui.add_space(SP_3);
+        }
+        NoticeKind::Error => {
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(20.0, 20.0), egui::Sense::hover());
+            crate::icons::draw(
+                ui.painter(),
+                crate::icons::Icon::Info,
+                rect.center(),
+                20.0,
+                rgb(t.danger),
+                rgb(t.bg_app),
+            );
+            ui.add_space(SP_3);
+        }
+        NoticeKind::Info => {}
     }
 }
 

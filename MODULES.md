@@ -42,7 +42,7 @@ sees `App`, session state, or the backend.
 |---|---|---|---|
 | `shell/` | rail, layout (fixed list width, mobile mode), destination router, effect execution | `ShellState` | `cargo test -p app shell::` |
 | `chatlist/` | list header, filter chips, rows, archived row (the list body split into `list_body_parts.rs` and `list_body_rows.rs`) | `ChatListState` | `cargo test -p app chat_list::` |
-| `conversation/` | message stream, `bubble/` (text, media, poll, voice, system, measure, click, head, paint_media, paint_cards, paint_interactive, tail), composer | `ConversationState` | `cargo test -p app conversation::` |
+| `conversation/` | message stream, `bubble/` (text, media, poll, voice, system, measure, click, head, paint_media, paint_cards, paint_interactive, tail), composer, composer_recording (the live recording bar) | `ConversationState` | `cargo test -p app conversation::` |
 | `panels/status.rs` | Status panel (module `updates`) | `PanelState` | `cargo test -p app updates::` |
 | `panels/channels.rs` | Channels panel (module `channels`) | `PanelState` | `cargo test -p app channels::` |
 | `panels/communities.rs` | Communities panel (module `community`) | `PanelState` | `cargo test -p app community::` |
@@ -330,8 +330,8 @@ API, so callers are unchanged.
 
 | File | Owns |
 |---|---|
-| `schema.rs` | schema version, the migration ladder, the open path, and the one-time maintenance passes (freelist purge, view-once caption scrub, deleted-space reclaim) |
-| `messages.rs` | the message write path (the single owner of the drain path) and message reads: upserts, row decoding, deletes, flag and ref updates, tallies, delivery and reaction writes, starred reads |
+| `schema.rs` | schema version, the migration ladder (extracted steps in `schema/steps.rs`), the open path, and the one-time maintenance passes (freelist purge, view-once caption scrub, deleted-space reclaim) |
+| `messages.rs` | the message write path (the single owner of the drain path) and message reads: upserts, row decoding, deletes (`messages/delete.rs`), flag and ref updates, tallies, delivery and reaction writes, starred reads |
 | `chats.rs` | chat rows and renames, favorites, labels, quick replies, the call history, and the JSON export |
 | `search.rs` | the global message search |
 | `media.rs` | profile picture rows and the sticker references derived from archived messages |
@@ -343,10 +343,11 @@ boundaries: `Store::init`, `Store::scrub_view_once_captions_once`,
 `Store::reclaim_deleted` and `Store::checkpoint_truncate`
 (schema), `Store::parse_message_data` (messages), and
 `Store::set_meta_raw` (settings_kv). No public signature
-changed. Split plan for the one successor file over 1,500
-lines (rule 6): `messages.rs` (1,610) splits the read path
-(messages, newest, before, reporting, starred) from the write
-path if it grows past its ceiling.
+changed. No store successor file is over 1,500 lines (rule 6):
+`messages.rs` (1,414) dropped under it when the delete path
+moved to `messages/delete.rs`; if it grows past its ceiling it
+splits the read path (messages, newest, before, reporting,
+starred) from the write path.
 
 ## Platform seam
 
