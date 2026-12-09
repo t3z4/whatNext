@@ -4283,16 +4283,43 @@ impl App {
                             }
                         }
                         if !caption.trim().is_empty() {
-                            painter.text(
-                                Pos2::new(stage_rect.center().x, stage_rect.bottom() - 10.0),
-                                Align2::CENTER_BOTTOM,
-                                crate::widgets::ellipsize(
-                                    ui,
-                                    caption,
-                                    FontId::proportional(tokens::TEXT_LABEL),
-                                    stage_w - 32.0,
+                            // The caption rests on a dark band
+                            // across the stage foot, wrapped and
+                            // centred like the native viewer, so
+                            // it stays readable over a bright
+                            // photo instead of ellipsizing to one
+                            // line over the image itself.
+                            let mut job = egui::text::LayoutJob {
+                                halign: egui::Align::Center,
+                                wrap: egui::text::TextWrapping {
+                                    max_width: stage_w - 32.0,
+                                    max_rows: 3,
+                                    ..Default::default()
+                                },
+                                ..Default::default()
+                            };
+                            job.append(
+                                caption.trim(),
+                                0.0,
+                                egui::text::TextFormat {
+                                    font_id: FontId::proportional(tokens::TEXT_LABEL),
+                                    color: crate::shell::VIEWER_TEXT,
+                                    ..Default::default()
+                                },
+                            );
+                            let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
+                            let band_h = galley.size().y + 20.0;
+                            let band = egui::Rect::from_min_max(
+                                Pos2::new(stage_rect.left(), stage_rect.bottom() - band_h),
+                                stage_rect.max,
+                            );
+                            painter.rect_filled(band, 0.0, tokens::status::CAPTION_FILL);
+                            painter.galley(
+                                Pos2::new(
+                                    stage_rect.center().x - galley.size().x / 2.0,
+                                    band.center().y - galley.size().y / 2.0,
                                 ),
-                                FontId::proportional(tokens::TEXT_LABEL),
+                                galley,
                                 crate::shell::VIEWER_TEXT,
                             );
                         }
