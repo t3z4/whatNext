@@ -36,7 +36,7 @@ use crate::empty_states::composed as empty;
 use crate::icons::Icon;
 use crate::state::upsert_status;
 use crate::state::{App, Notice, PhotoFetchState, StagedStatusMedia, StatusEntry, StatusViewer};
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_3};
+use crate::theme::{rgb, SP_1, SP_2, SP_3};
 use crate::tokens;
 use eframe::egui::{self, Align2, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 

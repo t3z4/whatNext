@@ -159,7 +159,7 @@ it adds no QA hooks to the app.
   the Recent/Viewed split, and the share empty state (segmented
   ring, circular creation actions). `status-composer` opens the
   full-screen text composer on its coloured stage, and
-  `--status-composer-surface` opens its emoji sheet, Status
+  `WHATNEXT_STATUS_COMPOSER_SURFACE` opens its emoji sheet, Status
   privacy sheet, exclusion picker, or staged-photo stage
   (`status-composer-emoji`, `status-composer-privacy`,
   `status-composer-picker`, `status-composer-media`).

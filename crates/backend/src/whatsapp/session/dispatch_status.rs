@@ -37,15 +37,9 @@ pub(super) async fn try_handle_status(
                         .to_owned(),
                 });
             } else {
-                match post_text_status(
-                    &ctx.client,
-                    &text,
-                    &audience,
-                    status_privacy_setting(&privacy),
-                    background_argb,
-                    font,
-                )
-                .await
+                let setting = status_privacy_setting(&privacy);
+                match post_text_status(&ctx.client, &text, &audience, setting, background_argb, font)
+                    .await
                 {
                     Ok(sent) => ctx.events.emit(BackendEvent::StatusPosted {
                         text,

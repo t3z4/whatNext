@@ -47,7 +47,7 @@ flags = [
     "--update-badge", "--update-available", "--update-downloading", "--update-ready",
     "--pair-code", "--pair-form", "--country-picker", "--own-business-editor",
     "--status-privacy-page", "--status-privacy-picker", "--status-viewer",
-    "--status-feed", "--status-composer", "--status-composer-surface", "--tab", "--notify-page", "--about-dialog", "--custom-theme", "--demo-session",
+    "--status-feed", "--status-composer", "--tab", "--notify-page", "--about-dialog", "--custom-theme", "--demo-session",
 ]
 
 # Treatment sweep flags: restamp the surface treatment for one run.
@@ -526,14 +526,16 @@ notes = "The full-screen text status composer on its coloured stage: close, emoj
 name = "status-composer-emoji"
 group = "panels"
 mode = "demo"
-args = ["--screen", "updates", "--status-composer-surface", "emoji"]
+args = ["--screen", "updates"]
+env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "emoji" }
 notes = "The status composer with its emoji picker sheet open: search field, category tabs and the emoji grid."
 
 [[scenario]]
 name = "status-composer-privacy"
 group = "panels"
 mode = "fake"
-args = ["--screen", "updates", "--status-composer-surface", "privacy"]
+args = ["--screen", "updates"]
+env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "privacy" }
 dismiss_call = true
 notes = "The Status privacy sheet over the composer: radio audiences with Edit sublines and the Instagram story toggle."
 
@@ -541,7 +543,8 @@ notes = "The Status privacy sheet over the composer: radio audiences with Edit s
 name = "status-composer-picker"
 group = "panels"
 mode = "fake"
-args = ["--screen", "updates", "--status-composer-surface", "picker"]
+args = ["--screen", "updates"]
+env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "picker" }
 dismiss_call = true
 notes = "The exclusion contact picker over the composer: selected chips, checkbox rows, footer count and the green confirm FAB."
 
@@ -549,7 +552,8 @@ notes = "The exclusion contact picker over the composer: selected chips, checkbo
 name = "status-composer-media"
 group = "panels"
 mode = "demo"
-args = ["--screen", "updates", "--status-composer-surface", "media"]
+args = ["--screen", "updates"]
+env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "media" }
 notes = "The photo status composer: the staged photo on the black stage, caption pill, audience pill and send FAB."
 
 [[scenario]]

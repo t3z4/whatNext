@@ -172,14 +172,14 @@ pub(crate) fn apply_status_args(app: &mut App, args: &Args) {
         // Demo mode only.
         app.panels.updates.composer_open = true;
     }
-    if let Some(surface) = args.status_composer_surface {
+    if let Ok(surface) = std::env::var("WHATNEXT_STATUS_COMPOSER_SURFACE") {
         // QA hook: open the composer on one named surface
         // (emoji sheet, privacy sheet, contact picker, or a
         // staged photo) for screenshots. The picker seeds
         // two fake contacts so its chips render; the media
         // surface stages a bundled demo photo.
         app.panels.updates.composer_open = true;
-        match surface {
+        match surface.as_str() {
             "emoji" => app.panels.updates.composer_emoji_open = true,
             "privacy" => {
                 app.panels.updates.status_privacy_mode = "except".to_owned();

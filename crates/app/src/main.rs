@@ -129,6 +129,8 @@ mod starred;
 mod state;
 #[path = "panels/status_composer.rs"]
 mod status_composer;
+#[path = "panels/status_composer_sheets.rs"]
+mod status_composer_sheets;
 #[cfg(test)]
 mod stream_profile;
 #[cfg(test)]
