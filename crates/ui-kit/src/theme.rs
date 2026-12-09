@@ -1021,7 +1021,8 @@ mod tests {
     fn apply_visuals_pins_the_interaction_contract() {
         let ctx = egui::Context::default();
         apply_visuals(&ctx, Tokens::dark());
-        let interaction = ctx.global_style().interaction;
+        let style = ctx.global_style();
+        let interaction = &style.interaction;
         assert!(!interaction.selectable_labels);
         assert!(interaction.show_tooltips_only_when_still);
         assert_eq!(interaction.tooltip_delay, 0.5);
