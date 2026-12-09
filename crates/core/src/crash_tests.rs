@@ -152,6 +152,23 @@ fn scrub_survives_length_changing_unicode_before_a_secret() {
     assert_eq!(scrub_secrets("İıß"), "İıß");
 }
 
+#[test]
+fn scrub_masks_pretty_printed_json_secrets() {
+    // Pretty-printed JSON puts newlines around the colon; the
+    // value must still be masked, not copied as an ordinary
+    // quoted string.
+    for text in [
+        "{\"api_key\":\n  \"plantedsecret42\"}",
+        "{\"api_key\"\n:\n\"plantedsecret42\"}",
+        "{\"token\":\r\n\t\"plantedsecret42\"}",
+        "{\"password\":\n  plantedsecret42}",
+    ] {
+        let out = scrub_secrets(text);
+        assert!(!out.contains("plantedsecret42"), "{text} leaked: {out}");
+        assert!(out.contains("***"), "{text} was not masked: {out}");
+    }
+}
+
 fn report_at(timestamp_unix: i64) -> CrashReport {
     CrashReport {
         app_version: "0.0.0".to_owned(),

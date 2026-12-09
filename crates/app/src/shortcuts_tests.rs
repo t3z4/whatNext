@@ -221,21 +221,81 @@ fn new_group_chord_from_calls_lands_on_chats_with_the_flow_open() {
     assert!(app.panels.new_chat.open);
     assert_eq!(app.panels.new_chat.step, crate::state::NewChatStep::GroupParticipants);
 }
-/// Runs one frame whose only input is Escape.
-fn press_escape(app: &mut App, ctx: &egui::Context) {
+fn press_chord(app: &mut App, ctx: &egui::Context, key: egui::Key, chord: egui::Modifiers) {
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0))),
-        events: vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: Some(egui::Key::Escape),
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
+        focused: true,
+        events: vec![
+            egui::Event::ModifiersChanged(chord),
+            egui::Event::Key {
+                key,
+                physical_key: Some(key),
+                pressed: true,
+                repeat: false,
+                modifiers: chord,
+            },
+        ],
         ..Default::default()
     };
     let mut out = ctx.run_pass(input, |ctx| app.handle_shortcuts(ctx));
     out.textures_delta.clear();
+}
+
+/// Runs one frame whose only input is Escape.
+fn press_escape(app: &mut App, ctx: &egui::Context) {
+    press_chord(app, ctx, egui::Key::Escape, egui::Modifiers::NONE);
+}
+
+#[test]
+fn search_chord_from_archived_lands_on_the_plain_list() {
+    let ctx = egui::Context::default();
+    let mut app = handler_app(&ctx);
+    app.shell.screen = crate::state::Screen::Archived;
+    app.chatlist.filter = core::filter::ChatFilter::Archived;
+    let chord = egui::Modifiers { command: true, ctrl: true, alt: true, ..Default::default() };
+    press_chord(&mut app, &ctx, egui::Key::Slash, chord);
+    assert_eq!(app.shell.screen, crate::state::Screen::Chats);
+    assert_eq!(
+        app.chatlist.filter,
+        core::filter::ChatFilter::All,
+        "no stranded archived-only list under the search pill"
+    );
+}
+
+#[test]
+fn escape_with_search_focused_keeps_the_conversation_open() {
+    let ctx = egui::Context::default();
+    let mut app = handler_app(&ctx);
+    app.shell.screen = crate::state::Screen::Chats;
+    app.shell.conversation_open = true;
+    app.chatlist.search = "emma".to_owned();
+    // Focus the field the way the drawn pill holds it:
+    // a frame with the editor present, then the chord.
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0))),
+        focused: true,
+        ..Default::default()
+    };
+    let mut query = app.chatlist.search.clone();
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0));
+    let mut out = ctx.run_ui(input, |ctx| {
+        let mut root = egui::Ui::new(
+            ctx.clone(),
+            egui::Id::unique("search_focus_test_root"),
+            egui::UiBuilder::new().max_rect(screen),
+        );
+        let resp =
+            root.add(egui::TextEdit::singleline(&mut query).id(egui::Id::unique("chat_search")));
+        resp.request_focus();
+    });
+    out.textures_delta.clear();
+    assert!(
+        ctx.memory(|m| m.has_focus(egui::Id::unique("chat_search"))),
+        "the field holds focus before Escape"
+    );
+    press_chord(&mut app, &ctx, egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(app.shell.conversation_open, "the search field answers Escape first");
+    assert!(app.chatlist.search.is_empty(), "Escape clears the live query");
 }
 
 #[test]
