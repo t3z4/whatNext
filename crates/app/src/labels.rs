@@ -227,9 +227,7 @@ fn draw_label_row(
         egui::Id::unique(("label_row_body", label.id.as_str())),
         Sense::click(),
     );
-    body.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, label.name.clone())
-    });
+    body.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.name.clone()));
     if body.clicked() {
         action = Some(LabelRowAction::Filter);
     }
@@ -251,7 +249,9 @@ impl App {
             .filter(|l| ids.contains(&l.id))
             .map(|l| ChatTag { name: l.name.clone(), color: crate::live::label_color(l.color) })
             .collect();
-        tags.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name)));
+        tags.sort_by(|a, b| {
+            a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
+        });
         tags.truncate(2);
         tags
     }
@@ -276,7 +276,9 @@ impl App {
             .filter(|l| ids.contains(&l.id))
             .map(|l| ChatTag { name: l.name.clone(), color: crate::live::label_color(l.color) })
             .collect();
-        tags.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name)));
+        tags.sort_by(|a, b| {
+            a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
+        });
         tags
     }
 

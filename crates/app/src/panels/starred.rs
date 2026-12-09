@@ -36,7 +36,7 @@ use eframe::egui::{self, FontId, Margin, Pos2, Sense};
 /// surfaces redact by the same rule.
 pub(crate) fn snippet(msg: &Message) -> String {
     if msg.deleted && !msg.deleted_by_sender {
-        return "This message was deleted".to_owned();
+        return crate::i18n::t("message.deleted");
     }
     if msg.is_view_once() {
         return core::model::VIEW_ONCE_PREVIEW.to_owned();
@@ -61,18 +61,19 @@ pub(crate) fn snippet(msg: &Message) -> String {
 /// the voice label drops its duration so the line stays
 /// compact ("Photo 6:03
 /// PM", not "Voice message · 0:42 6:03 PM").
-fn chip_label(msg: &Message) -> Option<&'static str> {
-    match PreviewMedia::of(&msg.kind) {
-        Some(PreviewMedia::Photo) => Some("Photo"),
-        Some(PreviewMedia::Video) => Some("Video"),
-        Some(PreviewMedia::Voice(_)) => Some("Voice message"),
-        Some(PreviewMedia::Audio(_)) => Some("Audio"),
-        Some(PreviewMedia::Document) => Some("Document"),
-        Some(PreviewMedia::Poll) => Some("Poll"),
-        Some(PreviewMedia::Event) => Some("Event"),
-        Some(PreviewMedia::Sticker) => Some("Sticker"),
-        None => None,
-    }
+fn chip_label(msg: &Message) -> Option<String> {
+    let key = match PreviewMedia::of(&msg.kind) {
+        Some(PreviewMedia::Photo) => "starred.kind_photo",
+        Some(PreviewMedia::Video) => "starred.kind_video",
+        Some(PreviewMedia::Voice(_)) => "starred.kind_voice",
+        Some(PreviewMedia::Audio(_)) => "starred.kind_audio",
+        Some(PreviewMedia::Document) => "starred.kind_document",
+        Some(PreviewMedia::Poll) => "starred.kind_poll",
+        Some(PreviewMedia::Event) => "starred.kind_event",
+        Some(PreviewMedia::Sticker) => "starred.kind_sticker",
+        None => return None,
+    };
+    Some(crate::i18n::t(key))
 }
 
 /// Parses a "14 November 2026" day label into (year, month,

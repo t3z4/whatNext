@@ -999,8 +999,7 @@ mod tests {
         let mut app = handler_app(&ctx);
         app.shell.screen = crate::state::Screen::Archived;
         app.chatlist.filter = core::filter::ChatFilter::Archived;
-        let chord =
-            egui::Modifiers { command: true, ctrl: true, alt: true, ..Default::default() };
+        let chord = egui::Modifiers { command: true, ctrl: true, alt: true, ..Default::default() };
         press_chord(&mut app, &ctx, egui::Key::Slash, chord);
         assert_eq!(app.shell.screen, crate::state::Screen::Chats);
         assert_eq!(

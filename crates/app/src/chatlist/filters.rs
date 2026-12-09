@@ -212,10 +212,15 @@ pub(super) fn filter_labels_button(
     force_open: bool,
 ) -> FilterLabelPick {
     let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(28.0), egui::Sense::click());
-    let label = crate::i18n::t("lists.filter_by_list");
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
-    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
-    ui.painter().circle_filled(rect.center(), 14.0, rgb(t.bg_panel_alt));
+    let hov = crate::anim::hover_factor(ui, "filter_labels_button", resp.hovered());
+    let press =
+        crate::anim::press_factor(ui, "filter_labels_button", resp.is_pointer_button_down_on());
+    let disc = if press > 0.001 {
+        core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press)
+    } else {
+        core::theme::mix(t.bg_panel_alt, core::theme::hover_step(t.bg_panel_alt), hov)
+    };
+    ui.painter().circle_filled(rect.center(), 14.0, rgb(disc));
     if resp.has_focus() {
         ui.painter().circle_stroke(rect.center(), 13.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
     }
@@ -225,8 +230,11 @@ pub(super) fn filter_labels_button(
         rect.center(),
         crate::icons::SIZE_ROW,
         rgb(t.text_secondary),
-        rgb(t.bg_panel_alt),
+        rgb(disc),
     );
+    let label = crate::i18n::t("lists.filter_by_list");
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
     // The dropdown is the Lists door: custom lists only.
     // Built-in kinds already have their chips in the row,
     // and predefined business labels belong to the Labels
@@ -468,8 +476,7 @@ impl App {
                         );
                         // Escape clears the picker query first,
                         // then steps back to the create page.
-                        if resp.has_focus()
-                            && ui.ctx().input(|i| i.key_pressed(egui::Key::Escape))
+                        if resp.has_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Escape))
                         {
                             if draft.picker_search.is_empty() {
                                 back = true;
@@ -539,14 +546,12 @@ impl App {
                                 (*id % 251) as u8,
                                 roster_photos.get(id).copied().unwrap_or_default(),
                             );
-                            let title_text = core::bidi::display(
-                                &crate::widgets::ellipsize(
-                                    ui,
-                                    title,
-                                    egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
-                                    (rect.width() - 56.0 - 40.0).max(0.0),
-                                ),
-                            );
+                            let title_text = core::bidi::display(&crate::widgets::ellipsize(
+                                ui,
+                                title,
+                                egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
+                                (rect.width() - 56.0 - 40.0).max(0.0),
+                            ));
                             ui.painter().text(
                                 egui::Pos2::new(rect.left() + 56.0, rect.center().y),
                                 egui::Align2::LEFT_CENTER,
@@ -663,14 +668,12 @@ impl App {
                                 egui::Vec2::new(title_w, 40.0),
                                 egui::Sense::hover(),
                             );
-                            let title_text = core::bidi::display(
-                                &crate::widgets::ellipsize(
-                                    ui,
-                                    title,
-                                    egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
-                                    title_w,
-                                ),
-                            );
+                            let title_text = core::bidi::display(&crate::widgets::ellipsize(
+                                ui,
+                                title,
+                                egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
+                                title_w,
+                            ));
                             ui.painter().text(
                                 egui::Pos2::new(trect.left(), trect.center().y),
                                 egui::Align2::LEFT_CENTER,

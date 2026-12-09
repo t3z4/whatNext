@@ -655,7 +655,11 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
         FontId::proportional(CHIP_FONT * dip),
         rgb(text),
     );
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    // A filter pill's selected state is state, not only
+    // paint: assistive tech reads it from the widget info.
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, label.to_owned())
+    });
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
