@@ -50,7 +50,10 @@ fn theme_cards_section(
     native: &core::theme::Tokens,
 ) {
     let see_all_id = egui::Id::unique("custom_theme_see_all");
-    let mut expanded = ui.ctx().data_mut(|d| d.get_temp::<bool>(see_all_id).unwrap_or(false));
+    let row_two_selected = app.settings.custom_theme.gradient_enabled
+        || matches!(app.settings.custom_theme.accent, AccentChoice::Orange | AccentChoice::Pink);
+    let mut expanded =
+        ui.ctx().data_mut(|d| d.get_temp::<bool>(see_all_id).unwrap_or(row_two_selected));
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.label(
