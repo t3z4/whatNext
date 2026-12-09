@@ -380,6 +380,61 @@ fn profile_page_paints_the_native_anatomy_without_a_save_button() {
 /// dialog, Escape closes it without saving (buffer
 /// untouched), and a reopened dialog whose preset is
 /// picked and confirmed with the check FAB raises the
+/// Whether the About dialog is painted, by its
+/// preset row text.
+fn dialog_open(out: &egui::FullOutput) -> bool {
+    out.shapes.iter().any(|clipped| match &clipped.shape {
+        egui::Shape::Text(g) => g.galley.job.text == "Available to chat",
+        _ => false,
+    })
+}
+
+fn key_event(key: egui::Key) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+fn pointer_button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// Clicks the first (or last) painted text matching
+/// `needle`, through the real pointer path.
+fn click_profile_text(
+    state: &mut MyProfileState,
+    draw: &mut ProfileDraw<'_>,
+    needle: &str,
+    last: bool,
+) -> (egui::FullOutput, MyProfileIntents) {
+    let (settled, _) = draw(state, Vec::new());
+    let rects: Vec<egui::Rect> = settled
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::Text(g) if g.galley.job.text.contains(needle) => {
+                Some(clipped.shape.visual_bounding_rect())
+            }
+            _ => None,
+        })
+        .collect();
+    let rect = if last { rects.last() } else { rects.first() }
+        .unwrap_or_else(|| panic!("{needle} paints"));
+    let pos = rect.center();
+    draw(state, vec![egui::Event::PointerMoved(pos)]);
+    draw(state, vec![pointer_button(pos, true)]);
+    draw(state, vec![pointer_button(pos, false)])
+}
+
 /// save intent and writes the buffers.
 #[test]
 fn about_dialog_escape_cancels_and_confirm_commits() {
@@ -416,60 +471,20 @@ fn about_dialog_escape_cancels_and_confirm_commits() {
         out.textures_delta.clear();
         (out, intents)
     };
-    let dialog_open = |out: &egui::FullOutput| {
-        out.shapes.iter().any(|clipped| match &clipped.shape {
-            egui::Shape::Text(g) => g.galley.job.text == "Available to chat",
-            _ => false,
-        })
-    };
-    let click_text =
-        |state: &mut MyProfileState, draw: &mut ProfileDraw<'_>, needle: &str, last: bool| {
-            let (settled, _) = draw(state, Vec::new());
-            let rects: Vec<egui::Rect> = settled
-                .shapes
-                .iter()
-                .filter_map(|clipped| match &clipped.shape {
-                    egui::Shape::Text(g) if g.galley.job.text.contains(needle) => {
-                        Some(clipped.shape.visual_bounding_rect())
-                    }
-                    _ => None,
-                })
-                .collect();
-            let rect = if last { rects.last() } else { rects.first() }
-                .unwrap_or_else(|| panic!("{needle} paints"));
-            let pos = rect.center();
-            let btn = |pressed: bool| egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            };
-            draw(state, vec![egui::Event::PointerMoved(pos)]);
-            draw(state, vec![btn(true)]);
-            draw(state, vec![btn(false)])
-        };
-    let key = |key: egui::Key| egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
-    };
-
     draw(&mut state, Vec::new());
-    click_text(&mut state, &mut draw, "Account about", false);
+    click_profile_text(&mut state, &mut draw, "Account about", false);
     let (out, _) = draw(&mut state, Vec::new());
     assert!(dialog_open(&out), "the dialog opened");
-    let (_, intents) = draw(&mut state, vec![key(egui::Key::Escape)]);
+    let (_, intents) = draw(&mut state, vec![key_event(egui::Key::Escape)]);
     assert!(!intents.save, "Escape never saves");
     assert_eq!(state.about, "Account about", "Escape left the buffer untouched");
     let (out, _) = draw(&mut state, Vec::new());
     assert!(!dialog_open(&out), "Escape closed the dialog");
 
-    click_text(&mut state, &mut draw, "Account about", false);
+    click_profile_text(&mut state, &mut draw, "Account about", false);
     let (out, _) = draw(&mut state, Vec::new());
     assert!(dialog_open(&out), "the dialog reopened");
-    click_text(&mut state, &mut draw, "Exciting!", false);
+    click_profile_text(&mut state, &mut draw, "Exciting!", false);
     // The confirm FAB is the accent disc; its check glyph
     // is the last text shape the dialog paints.
     let (settled, _) = draw(&mut state, Vec::new());
@@ -485,15 +500,9 @@ fn about_dialog_escape_cancels_and_confirm_commits() {
         .next_back()
         .expect("the confirm check paints");
     let pos = check_rect.center();
-    let btn = |pressed: bool| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
     draw(&mut state, vec![egui::Event::PointerMoved(pos)]);
-    draw(&mut state, vec![btn(true)]);
-    let (_, intents) = draw(&mut state, vec![btn(false)]);
+    draw(&mut state, vec![pointer_button(pos, true)]);
+    let (_, intents) = draw(&mut state, vec![pointer_button(pos, false)]);
     assert!(intents.save, "confirm commits through the save intent");
     assert_eq!(state.about, "Exciting!", "the preset wrote the buffer");
     assert!(!state.about_emoji.is_empty(), "the preset emoji rode along");

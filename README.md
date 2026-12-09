@@ -132,6 +132,9 @@ in each direction: protocol events become app events, app
 commands become protocol calls, and chats and messages are
 written through to a local encrypted archive that loads at
 start. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Interface motion is spring-based and morphs from each
+surface's anchor; the contract is
+[docs/MOTION.md](docs/MOTION.md).
 
 ### Workspace layout
 

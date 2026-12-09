@@ -221,24 +221,15 @@ impl App {
     }
 
     fn ui_frame(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        // The Advanced frame rate cap: hold this frame
-        // until the cap interval since the last frame
-        // start has passed. Uncapped (0) pays nothing.
-        let cap = self.settings.advanced_frame_cap;
-        if cap > 0 {
-            let interval = std::time::Duration::from_secs_f64(1.0 / f64::from(cap));
-            if let Some(last) = self.settings.advanced_last_frame {
-                let elapsed = last.elapsed();
-                if elapsed < interval {
-                    std::thread::sleep(interval - elapsed);
-                }
-            }
-            self.settings.advanced_last_frame = Some(std::time::Instant::now());
-        }
+        self.throttle_frame_cap();
         let _frame_guard = crate::profiling::FrameGuard::new();
         #[cfg(feature = "profiling")]
         puffin::profile_scope!("frame_ui");
         let ctx = ui.ctx().clone();
+        // Publish the Advanced Animations switch for the
+        // motion helpers, which have no App access: off lands
+        // every surface in its end state the same frame.
+        crate::motion::set_enabled(&ctx, self.settings.advanced_animations);
         self.step_restore_gate();
         apply_visuals(&ctx, self.shell.tokens);
         self.refresh_layout_mode(&ctx);
@@ -250,58 +241,7 @@ impl App {
             self.draw_app_lock_screen(ui);
             return;
         }
-        self.poll_backend(&ctx);
-        self.poll_workers(&ctx);
-        // Deep links are drained by logic, which ran before
-        // this pass: polling here too would spend the frame's
-        // inbox budget a second time.
-        // The device color-emoji font loads lazily behind the
-        // first frames: this starts its read on
-        // a worker and registers the face when the bytes land.
-        crate::emoji_font::poll_lazy_install(&ctx);
-        self.poll_update(&ctx);
-        self.drain_os_notifications(&ctx);
-        // Window visibility, checked once per frame:
-        // a hidden window skips the expiry sweep (nothing it
-        // removes is visible, and the sweep's own cadence
-        // catches up on the first visible frame), records the
-        // answer for the backend wake hook, and coalesces its
-        // repaints into a slow cadence instead of letting
-        // every timed wake paint a frame nobody sees. An
-        // unknown answer counts as visible, so platforms that
-        // do not report occlusion behave exactly as before.
-        let window_visible = crate::chat_list::window_visible(&ctx);
-        crate::live::note_window_visibility(window_visible);
-        if window_visible {
-            self.tick_expiry();
-        } else {
-            ctx.request_repaint_after(std::time::Duration::from_secs(5));
-        }
-
-        // The locked folder's session unlock lasts only while
-        // the Locked screen is on screen: any frame spent
-        // elsewhere re-locks the gate. A locked chat left open
-        // in the conversation pane closes with the gate: its
-        // content is what the code protects, so it must not
-        // outlive the unlock that revealed it. (Archived chats
-        // deliberately do not do this; a locked chat is a
-        // privacy boundary, not a filing state.)
-        if self.shell.screen != Screen::Locked && self.session.folder_unlocked {
-            self.session.folder_unlocked = false;
-            if self.chatlist.chats.iter().any(|c| c.id == self.chatlist.selected_chat && c.locked) {
-                self.shell.conversation_open = false;
-            }
-        }
-        self.handle_shortcuts(&ctx);
-        self.tray_frame(&ctx);
-
-        if self.shell.debug.mode {
-            self.record_debug_frame(&ctx, frame.info().cpu_usage);
-            self.draw_debug_banner(ui);
-            if self.shell.debug.overlay {
-                self.draw_debug_overlay(ui);
-            }
-        }
+        self.frame_polls(ui, frame, &ctx);
         if self.session.restore_gate.is_some() {
             // The restore gate holds the paint: the restoring
             // skeleton is the whole frame until the gate yields
@@ -339,6 +279,80 @@ impl App {
             self.draw_bottom_nav(ui);
         }
         self.draw_shell_overlays(ui, &ctx);
+    }
+
+    /// The Advanced frame rate cap: hold this frame
+    /// until the cap interval since the last frame
+    /// start has passed. Uncapped (0) pays nothing.
+    fn throttle_frame_cap(&mut self) {
+        let cap = self.settings.advanced_frame_cap;
+        if cap > 0 {
+            let interval = std::time::Duration::from_secs_f64(1.0 / f64::from(cap));
+            if let Some(last) = self.settings.advanced_last_frame {
+                let elapsed = last.elapsed();
+                if elapsed < interval {
+                    std::thread::sleep(interval - elapsed);
+                }
+            }
+            self.settings.advanced_last_frame = Some(std::time::Instant::now());
+        }
+    }
+
+    /// The per-frame polls and gates that run before
+    /// any screen paints, in frame order.
+    fn frame_polls(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame, ctx: &egui::Context) {
+        self.poll_backend(ctx);
+        self.poll_workers(ctx);
+        // Deep links are drained by logic, which ran before
+        // this pass: polling here too would spend the frame's
+        // inbox budget a second time.
+        // The device color-emoji font loads lazily behind the
+        // first frames: this starts its read on
+        // a worker and registers the face when the bytes land.
+        crate::emoji_font::poll_lazy_install(ctx);
+        self.poll_update(ctx);
+        self.drain_os_notifications(ctx);
+        // Window visibility, checked once per frame:
+        // a hidden window skips the expiry sweep (nothing it
+        // removes is visible, and the sweep's own cadence
+        // catches up on the first visible frame), records the
+        // answer for the backend wake hook, and coalesces its
+        // repaints into a slow cadence instead of letting
+        // every timed wake paint a frame nobody sees. An
+        // unknown answer counts as visible, so platforms that
+        // do not report occlusion behave exactly as before.
+        let window_visible = crate::chat_list::window_visible(ctx);
+        crate::live::note_window_visibility(window_visible);
+        if window_visible {
+            self.tick_expiry();
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_secs(5));
+        }
+
+        // The locked folder's session unlock lasts only while
+        // the Locked screen is on screen: any frame spent
+        // elsewhere re-locks the gate. A locked chat left open
+        // in the conversation pane closes with the gate: its
+        // content is what the code protects, so it must not
+        // outlive the unlock that revealed it. (Archived chats
+        // deliberately do not do this; a locked chat is a
+        // privacy boundary, not a filing state.)
+        if self.shell.screen != Screen::Locked && self.session.folder_unlocked {
+            self.session.folder_unlocked = false;
+            if self.chatlist.chats.iter().any(|c| c.id == self.chatlist.selected_chat && c.locked) {
+                self.shell.conversation_open = false;
+            }
+        }
+        self.handle_shortcuts(ctx);
+        self.tray_frame(ctx);
+
+        if self.shell.debug.mode {
+            self.record_debug_frame(ctx, frame.info().cpu_usage);
+            self.draw_debug_banner(ui);
+            if self.shell.debug.overlay {
+                self.draw_debug_overlay(ui);
+            }
+        }
     }
 }
 

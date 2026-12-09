@@ -4,6 +4,23 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [Unreleased]
+
+### Changed
+
+- Location picker redesigned as a wide landscape dialog:
+  the OpenStreetMap map fills the dialog with place search
+  floating over it, a floating zoom capsule, and one
+  footer bar carrying the pin coordinates, the optional
+  place name, and Cancel / Send location. Narrow windows
+  stack the footer instead of squeezing it
+- App lock redesigned as a quiet PIN gate: brand mark,
+  PIN dots, and a numeric dial with keyboard entry,
+  wrong-code shake and attempt count, plus a password
+  fallback for alphanumeric codes. Creating the code
+  uses the same dial in choose and confirm stages, and
+  the locked-chats prompt shares the dial
+
 ## [0.9.0] - 2026-12-09
 
 ### Added
@@ -64,19 +81,16 @@ versioning.
 
 ### Changed
 
-- Location picker redesigned as a wide landscape dialog:
-  the OpenStreetMap map fills the dialog with place search
-  floating over it, a floating zoom capsule, and one
-  footer bar carrying the pin coordinates, the optional
-  place name, and Cancel / Send location. Narrow windows
-  stack the footer instead of squeezing it
-- App lock redesigned as a quiet PIN gate: brand mark,
-  PIN dots, and a numeric dial with keyboard entry,
-  wrong-code shake and attempt count, plus a password
-  fallback for alphanumeric codes. Creating the code
-  uses the same dial in choose and confirm stages, and
-  the locked-chats prompt shares the dial
-
+- Motion is spring-based app-wide: menus, dialogs and popups
+  morph from their anchor, panel drills and the profile dock
+  glide, the rail disc and bottom-bar pill travel between
+  icons, and the toast morphs out and resizes between
+  notices, all interruptible mid-flight instead of restarting
+  a fixed-duration tween. Runs repaint at the display rate
+  instead of a 20 fps timer, and the Advanced Animations
+  switch now governs every surface, not only panel slides.
+  Chat switching and message arrival still cut instantly,
+  like native. The design contract is docs/MOTION.md
 - Share a thought opens the native About dialog (emoji
   picker, 50-character counter, visibility row, duration
   dropdown, preset thoughts) instead of an inline editor;

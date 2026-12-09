@@ -213,9 +213,32 @@ impl App {
         let notice = self.shell.notice.clone().filter(|_| {
             !(on_connect && self.session.live_start_error.as_deref() == self.notice_str())
         });
-        if let Some(notice) = &notice {
-            let bottom = if on_connect { NOTICE_BOTTOM_CONNECT } else { NOTICE_BOTTOM };
-            let _ = self.draw_notice_strip(root, notice, area.width(), bottom);
+        // The snackbar morphs out instead of vanishing: the
+        // last notice is kept in temp data while its exit
+        // spring runs (dismissal and TTL expiry both land
+        // here), and a replacement notice morphs the card
+        // width from the previous card instead of jumping.
+        let keep_id = egui::Id::unique("notice_banner_last");
+        let bottom = if on_connect { NOTICE_BOTTOM_CONNECT } else { NOTICE_BOTTOM };
+        match &notice {
+            Some(notice) => {
+                root.ctx().data_mut(|d| d.insert_temp(keep_id, Some(notice.clone())));
+                let _ = self.draw_notice_strip(root, notice, area.width(), bottom, true);
+            }
+            None => {
+                let kept = root
+                    .ctx()
+                    .data_mut(|d| d.get_temp_mut_or_default::<Option<Notice>>(keep_id).clone());
+                if let Some(kept) = kept {
+                    if self.draw_notice_strip(root, &kept, area.width(), bottom, false).is_none() {
+                        root.ctx().data_mut(|d| d.insert_temp(keep_id, Option::<Notice>::None));
+                    }
+                } else {
+                    // Keep the phase machine's bookkeeping
+                    // current while no card stands.
+                    let _ = crate::anim::popup_phase(root.ctx(), "notice_banner", false);
+                }
+            }
         }
     }
 
@@ -234,9 +257,10 @@ impl App {
         notice: &Notice,
         area_w: f32,
         bottom: f32,
+        live: bool,
     ) -> Option<f32> {
         let t = self.tokens();
-        let banner_p = crate::anim::popup_phase(root.ctx(), "notice_banner", true)?;
+        let banner_p = crate::anim::popup_phase(root.ctx(), "notice_banner", live)?;
         let slide = (1.0 - banner_p) * 10.0;
         // Measure the message and the action so the card hugs
         // its content: padding 16 a side, the leading glyph or
@@ -262,7 +286,15 @@ impl App {
         if notice.kind != NoticeKind::Info {
             chrome += SP_2 + 28.0;
         }
-        let card_w = notice_card_width(area_w, measure(&notice.text), chrome);
+        // The card width morphs between notices on the snappy
+        // spring instead of jumping to the new message's
+        // measure; the first card seeds at its own width.
+        let card_w = crate::anim::scalar(
+            root,
+            "notice_card_w",
+            notice_card_width(area_w, measure(&notice.text), chrome),
+            (crate::motion::dur::FADE / 1000.0) as f32,
+        );
         let mut flags = (false, false);
         let mut strip_h = 0.0;
         egui::Area::new(egui::Id::unique("notice_strip"))
@@ -285,7 +317,9 @@ impl App {
                     });
                 strip_h = frame.response.rect.height();
             });
-        let (dismiss, retry) = flags;
+        // While the exit morph runs the card is inert: its
+        // actions must not fire a second time.
+        let (dismiss, retry) = if live { flags } else { (false, false) };
         if retry {
             // The notice's one action, applied here where the
             // whole app is reachable: a resend re-dispatches the

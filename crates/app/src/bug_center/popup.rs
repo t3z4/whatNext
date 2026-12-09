@@ -78,118 +78,15 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
         .order(egui::Order::Foreground)
         .show(ctx, |ui| {
             crate::theme::dialog_frame(t).show(ui, |ui| {
-                let width = (ctx.content_rect().width() - 32.0).clamp(240.0, 560.0);
-                ui.set_width(width);
-                let (want_close, want_clear) = popup_header(ui, t, !entries.is_empty());
-                actions.close |= want_close;
-                actions.clear |= want_clear;
-                ui.add_space(SP_2);
-                if entries.is_empty() {
-                    if bug_center_empty(ui, t) {
-                        actions.report_bug = true;
-                    }
-                } else {
-                    let summary = crate::i18n::t("bug_center.summary")
-                        .replace("{total}", &total.to_string())
-                        .replace("{new}", &new.to_string())
-                        .replace("{critical}", &critical.to_string());
-                    ui.label(
-                        RichText::new(summary).size(TEXT_CAPTION).color(rgb(t.text_secondary)),
-                    );
-                    ui.add_space(SP_2);
-                    ui.add(
-                        egui::TextEdit::singleline(&mut query)
-                            .hint_text(crate::i18n::t("bug_center.search_hint"))
-                            .desired_width(f32::INFINITY),
-                    );
-                    ui.add_space(SP_2);
-                    ui.horizontal_wrapped(|ui| {
-                        for candidate in IssueFilter::ALL {
-                            let label = crate::i18n::t(filter_key(candidate));
-                            let selected = filter == candidate;
-                            let text = if selected {
-                                RichText::new(label)
-                                    .size(TEXT_CAPTION)
-                                    .color(rgb(t.accent))
-                                    .strong()
-                            } else {
-                                RichText::new(label).size(TEXT_CAPTION).color(rgb(t.text_secondary))
-                            };
-                            if ui
-                                .add(egui::Label::new(text).sense(egui::Sense::click()))
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .clicked()
-                            {
-                                filter = candidate;
-                            }
-                            ui.add_space(SP_2);
-                        }
-                    });
-                    ui.add_space(SP_2);
-                    ui.horizontal_wrapped(|ui| {
-                        if text_action(ui, &crate::i18n::t("bug_center.report_all"), rgb(t.accent))
-                        {
-                            actions.report_all = true;
-                        }
-                        ui.add_space(SP_2);
-                        if text_action(ui, &crate::i18n::t("bug_center.copy_bundle"), rgb(t.accent))
-                        {
-                            actions.copy_bundle = true;
-                        }
-                        ui.add_space(SP_2);
-                        if text_action(
-                            ui,
-                            &crate::i18n::t("bug_center.export_bundle"),
-                            rgb(t.accent),
-                        ) {
-                            actions.export_bundle = true;
-                        }
-                        if copied_fresh {
-                            ui.add_space(SP_2);
-                            ui.label(
-                                RichText::new(crate::i18n::t("error.copied"))
-                                    .size(TEXT_CAPTION)
-                                    .color(rgb(t.text_secondary)),
-                            );
-                        }
-                    });
-                    ui.add_space(SP_3);
-                    if visible.is_empty() {
-                        ui.label(
-                            RichText::new(crate::i18n::t("bug_center.no_matches"))
-                                .size(TEXT_BODY2)
-                                .color(rgb(t.text_secondary)),
-                        );
-                    } else {
-                        let max_h = (ctx.content_rect().height() - 320.0).clamp(120.0, 520.0);
-                        egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
-                            for (group, members) in &groups {
-                                ui.label(
-                                    RichText::new(group_label(group))
-                                        .size(TEXT_CAPTION)
-                                        .color(rgb(t.text_secondary))
-                                        .strong(),
-                                );
-                                ui.add_space(SP_1);
-                                for (pos, index) in members.iter().enumerate() {
-                                    bug_entry_row(
-                                        ui,
-                                        &entries[*index],
-                                        *index,
-                                        expanded.as_deref()
-                                            == Some(entries[*index].fingerprint().as_str()),
-                                        &mut actions,
-                                        t,
-                                    );
-                                    if pos + 1 < members.len() {
-                                        ui.add_space(SP_3);
-                                    }
-                                }
-                                ui.add_space(SP_3);
-                            }
-                        });
-                    }
-                }
+                let view = PopupView {
+                    entries: &entries,
+                    groups: &groups,
+                    visible: &visible,
+                    counts: (total, new, critical),
+                    expanded: expanded.as_deref(),
+                    copied_fresh,
+                };
+                popup_body(ui, t, ctx, &view, &mut query, &mut filter, &mut actions);
             });
         });
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -198,6 +95,155 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
     app.shell.bug_log.query = query;
     app.shell.bug_log.filter = filter;
     apply_actions(app, ctx, &entries, &visible, actions);
+}
+
+/// The popup's read-only paint inputs, cloned out of
+/// the log before the areas open.
+struct PopupView<'a> {
+    entries: &'a [BugEntry],
+    groups: &'a [(String, Vec<usize>)],
+    visible: &'a [usize],
+    counts: (usize, usize, usize),
+    expanded: Option<&'a str>,
+    copied_fresh: bool,
+}
+
+/// The dialog body: header, then the empty state or
+/// the controls over the grouped issue list.
+fn popup_body(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    ctx: &egui::Context,
+    view: &PopupView<'_>,
+    query: &mut String,
+    filter: &mut IssueFilter,
+    actions: &mut PopupActions,
+) {
+    let width = (ctx.content_rect().width() - 32.0).clamp(240.0, 560.0);
+    ui.set_width(width);
+    let (want_close, want_clear) = popup_header(ui, t, !view.entries.is_empty());
+    actions.close |= want_close;
+    actions.clear |= want_clear;
+    ui.add_space(SP_2);
+    if view.entries.is_empty() {
+        if bug_center_empty(ui, t) {
+            actions.report_bug = true;
+        }
+    } else {
+        popup_controls(ui, t, view, query, filter, actions);
+        popup_list(ui, t, ctx, view, actions);
+    }
+}
+
+/// The summary line, search field, state filter, and
+/// the whole-set report actions.
+fn popup_controls(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    view: &PopupView<'_>,
+    query: &mut String,
+    filter: &mut IssueFilter,
+    actions: &mut PopupActions,
+) {
+    let (total, new, critical) = view.counts;
+    let summary = crate::i18n::t("bug_center.summary")
+        .replace("{total}", &total.to_string())
+        .replace("{new}", &new.to_string())
+        .replace("{critical}", &critical.to_string());
+    ui.label(RichText::new(summary).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
+    ui.add_space(SP_2);
+    ui.add(
+        egui::TextEdit::singleline(query)
+            .hint_text(crate::i18n::t("bug_center.search_hint"))
+            .desired_width(f32::INFINITY),
+    );
+    ui.add_space(SP_2);
+    ui.horizontal_wrapped(|ui| {
+        for candidate in IssueFilter::ALL {
+            let label = crate::i18n::t(filter_key(candidate));
+            let selected = *filter == candidate;
+            let text = if selected {
+                RichText::new(label).size(TEXT_CAPTION).color(rgb(t.accent)).strong()
+            } else {
+                RichText::new(label).size(TEXT_CAPTION).color(rgb(t.text_secondary))
+            };
+            if ui
+                .add(egui::Label::new(text).sense(egui::Sense::click()))
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                *filter = candidate;
+            }
+            ui.add_space(SP_2);
+        }
+    });
+    ui.add_space(SP_2);
+    ui.horizontal_wrapped(|ui| {
+        if text_action(ui, &crate::i18n::t("bug_center.report_all"), rgb(t.accent)) {
+            actions.report_all = true;
+        }
+        ui.add_space(SP_2);
+        if text_action(ui, &crate::i18n::t("bug_center.copy_bundle"), rgb(t.accent)) {
+            actions.copy_bundle = true;
+        }
+        ui.add_space(SP_2);
+        if text_action(ui, &crate::i18n::t("bug_center.export_bundle"), rgb(t.accent)) {
+            actions.export_bundle = true;
+        }
+        if view.copied_fresh {
+            ui.add_space(SP_2);
+            ui.label(
+                RichText::new(crate::i18n::t("error.copied"))
+                    .size(TEXT_CAPTION)
+                    .color(rgb(t.text_secondary)),
+            );
+        }
+    });
+    ui.add_space(SP_3);
+}
+
+/// The grouped issue list, or the no-matches line.
+fn popup_list(
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    ctx: &egui::Context,
+    view: &PopupView<'_>,
+    actions: &mut PopupActions,
+) {
+    if view.visible.is_empty() {
+        ui.label(
+            RichText::new(crate::i18n::t("bug_center.no_matches"))
+                .size(TEXT_BODY2)
+                .color(rgb(t.text_secondary)),
+        );
+    } else {
+        let max_h = (ctx.content_rect().height() - 320.0).clamp(120.0, 520.0);
+        egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
+            for (group, members) in view.groups {
+                ui.label(
+                    RichText::new(group_label(group))
+                        .size(TEXT_CAPTION)
+                        .color(rgb(t.text_secondary))
+                        .strong(),
+                );
+                ui.add_space(SP_1);
+                for (pos, index) in members.iter().enumerate() {
+                    bug_entry_row(
+                        ui,
+                        &view.entries[*index],
+                        *index,
+                        view.expanded == Some(view.entries[*index].fingerprint().as_str()),
+                        actions,
+                        t,
+                    );
+                    if pos + 1 < members.len() {
+                        ui.add_space(SP_3);
+                    }
+                }
+                ui.add_space(SP_3);
+            }
+        });
+    }
 }
 
 fn filter_key(filter: IssueFilter) -> &'static str {

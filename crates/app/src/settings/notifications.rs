@@ -60,6 +60,15 @@ impl App {
     /// The Notifications row list: category rows, divider,
     /// the three switches, the test row, the footnote.
     fn notifications_home(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
+        self.notifications_header(ui, t);
+        let open = self.notifications_categories(ui, t);
+        self.notifications_switches(ui, t);
+        if let Some(sub) = open {
+            self.panels.notify_subpage = Some(sub);
+        }
+    }
+
+    fn notifications_header(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         ui.horizontal(|ui| {
             if crate::widgets::icon_button(
                 ui,
@@ -81,6 +90,13 @@ impl App {
             );
         });
         ui.add_space(SP_4);
+    }
+
+    fn notifications_categories(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+    ) -> Option<&'static str> {
         let categories: [(&'static str, Icon, String, bool); 4] = [
             (
                 "messages",
@@ -116,6 +132,10 @@ impl App {
         ui.add_space(SP_2);
         crate::widgets::soft_separator(ui, t);
         ui.add_space(SP_2);
+        open
+    }
+
+    fn notifications_switches(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         let mut v = self.settings.notify_preview;
         switch_row_with(
             ui,
@@ -171,9 +191,6 @@ impl App {
                 .size(13.0)
                 .color(rgb(t.text_secondary)),
         );
-        if let Some(sub) = open {
-            self.panels.notify_subpage = Some(sub);
-        }
     }
 
     /// One category's page: back arrow, title, the category

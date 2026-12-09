@@ -63,7 +63,8 @@ impl App {
         }
         // Visual openness: the entrance run drives it 0 to 1,
         // the exit run drives it 1 back to 0.
-        let picker_p = if self.shell.anim.picker_closing { 1.0 - run_p } else { run_p };
+        let picker_p =
+            if self.shell.anim.picker_closing { 1.0 - run_p } else { run_p }.clamp(0.0, 1.0);
         // The pack list is refreshed when the picker
         // opens and after a pack changes (see
         // `refresh_sticker_packs`), never per frame: the

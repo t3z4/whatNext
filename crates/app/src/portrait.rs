@@ -616,25 +616,13 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
     // pill's fill when selected, the bar's own fill at rest,
     // the hover or pressed wash while those run.
     let mut glyph_bg = crate::theme::glass_bar_fill(t);
-    if selected {
-        // The selected pill: the native selected tint, the
-        // chip_active token the selected filter chip rests on
-        // (measured on the native dark scheme), with the glyph
-        // in the bar's own selected glyph tone, sampled from
-        // the owner's mobile reference (the pale green the
-        // phone bar's active tab wears). The glyph background
-        // follows the same fill so knocked-out details open
-        // onto the pill the user sees.
-        glyph_bg = rgb(t.chip_active);
-        ui.painter().rect_filled(
-            pill,
-            CornerRadius::same((pill.height() / 2.0).round() as u8),
-            glyph_bg,
-        );
-    } else {
-        // Unselected hover and pressed washes run through the
-        // shared factors, crossfading on HOVER and PRESS like
-        // the rail buttons instead of snapping between fills.
+    // The selected pill morphs between tabs on the
+    // subtle-bounce spring: it grows in under the tab gaining
+    // selection and shrinks out under the one losing it,
+    // instead of teleporting. Hover and press washes paint
+    // under it on their own springs.
+    let seat = crate::anim::selection_factor(ui, ("portrait_tab", key), selected);
+    if !selected {
         let hov = crate::anim::hover_factor(ui, ("portrait_tab", key), response.hovered());
         let press = crate::anim::press_factor(
             ui,
@@ -660,11 +648,40 @@ fn bottom_tab(ui: &mut egui::Ui, t: core::theme::Tokens, slot: Rect, tab: Bottom
             );
         }
     }
+    if seat > 0.001 {
+        // The selected pill: the native selected tint, the
+        // chip_active token the selected filter chip rests on
+        // (measured on the native dark scheme), with the glyph
+        // in the bar's own selected glyph tone, sampled from
+        // the owner's mobile reference (the pale green the
+        // phone bar's active tab wears). The glyph background
+        // follows the same fill so knocked-out details open
+        // onto the pill the user sees.
+        if seat > 0.5 {
+            glyph_bg = rgb(t.chip_active);
+        }
+        let base = rgb(t.chip_active);
+        let fill = egui::Color32::from_rgba_unmultiplied(
+            base.r(),
+            base.g(),
+            base.b(),
+            (seat.clamp(0.0, 1.0) * 255.0) as u8,
+        );
+        let morph = egui::Rect::from_center_size(
+            icon_center,
+            Vec2::new(pill.width() * (0.6 + 0.4 * seat), pill.height() * (0.7 + 0.3 * seat)),
+        );
+        ui.painter().rect_filled(
+            morph,
+            CornerRadius::same((morph.height() / 2.0).round() as u8),
+            fill,
+        );
+    }
     let color = if selected { rgb(t.nav_selected_glyph) } else { rgb(t.text_secondary) };
     // The rail's two-style language: outline at rest, filled
     // only while selected. Hover alone never fills the glyph
     // (the native rule, REPORT section 2.1), same as the rail.
-    if selected {
+    if seat > 0.5 {
         crate::icons::draw_filled(
             ui.painter(),
             icon,
