@@ -359,16 +359,14 @@ impl App {
             } else {
                 0.0
             };
-            let trailing = retry_w
-                + (if notice.kind != NoticeKind::Info { SP_2 + 28.0 } else { 0.0 });
+            let trailing =
+                retry_w + (if notice.kind != NoticeKind::Info { SP_2 + 28.0 } else { 0.0 });
             let text_w = (ui.available_width() - trailing).max(0.0);
             ui.scope(|ui| {
                 ui.set_width(text_w);
                 ui.add(
                     egui::Label::new(
-                        RichText::new(&notice.text)
-                            .size(NOTICE_TEXT)
-                            .color(rgb(t.text_primary)),
+                        RichText::new(&notice.text).size(NOTICE_TEXT).color(rgb(t.text_primary)),
                     )
                     .wrap(),
                 );
