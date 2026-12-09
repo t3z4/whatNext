@@ -82,7 +82,7 @@ Audited 9 December 2026. "Before" is the mechanism found;
 | Menus, context menus, kebab popups | 200 ms bezier tween, 16 ms repaint timer | Snappy spring morph from the anchor, vsync repaint, interruptible exit |
 | Dialogs and modals (confirm, update, theme, sticker pack, Share a thought family) | 300 ms bezier tween, 16 ms timer | Gentle spring, rise and fade together, interruptible |
 | Account popup, bug center popup, location dialog, camera dialog, contact and label pickers, status composer and viewer, media viewer | Popup tween as above | Snappy spring morph from the anchor |
-| Emoji and sticker picker | 200/150 ms tween at 20 fps repaint cap | Spring on the same spans, vsync repaint |
+| Emoji and sticker picker | 200/150 ms tween at 20 fps repaint cap | Spring on the same spans, vsync repaint, interruptible retarget, underlay fades with the panel, clicks absorbed while exiting |
 | Left-panel page drills (settings, profile, business, privacy sub-pages) | 300 ms slide at 20 fps repaint cap | Spring slide, vsync repaint, slight settle past the seat |
 | Settings page crossfade | 180 ms tween at 20 fps cap | Spring, vsync repaint |
 | Profile dock (drawer) width | egui value tween, dead-stop reversal | Spring glide, velocity-continuous reversal |
