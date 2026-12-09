@@ -28,6 +28,55 @@ use eframe::egui::{self, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
 /// "See all" becomes the door to the rest.
 pub(super) const FAVORITES_COLLAPSED: usize = 3;
 
+/// Rows of photo resolution kept around the painted range:
+/// the first frame has no painted range yet, so it resolves
+/// this many rows from the top, and later frames expand the
+/// last painted range by this buffer on each side. Photo
+/// resolution must stay inside this window: resolving the
+/// whole call log synchronously decodes every caller's
+/// picture on the UI thread, and once the distinct callers
+/// outnumber the avatar texture cache the LRU evicts early
+/// rows that the next frame decodes again, a per-frame
+/// decode storm that hangs the panel on open.
+const PHOTO_WINDOW: usize = 48;
+const PHOTO_BUFFER: usize = 16;
+
+/// The row range whose photos the caller should resolve
+/// this frame: the last painted range for `salt`, expanded
+/// by the buffer, or the top window before anything has
+/// painted. Clamped to `total`.
+pub(super) fn photo_window_range(
+    ctx: &egui::Context,
+    salt: &str,
+    total: usize,
+) -> std::ops::Range<usize> {
+    let stored = ctx.data_mut(|d| {
+        d.get_persisted::<(usize, usize)>(egui::Id::unique(("calls_photo_window", salt)))
+    });
+    let (start, end) = match stored {
+        Some((start, end)) if start < total && end > start => {
+            (start.saturating_sub(PHOTO_BUFFER), end.saturating_add(PHOTO_BUFFER))
+        }
+        _ => (0, PHOTO_WINDOW),
+    };
+    start.min(total)..end.min(total).max(start.min(total))
+}
+
+/// Records the range a virtualized list just painted, so
+/// the next frame resolves photos for exactly that window.
+pub(super) fn store_painted_range(
+    ctx: &egui::Context,
+    salt: &str,
+    range: &std::ops::Range<usize>,
+) {
+    ctx.data_mut(|d| {
+        d.insert_persisted(
+            egui::Id::unique(("calls_photo_window", salt)),
+            (range.start, range.end),
+        )
+    });
+}
+
 /// The favorite chats the Calls surfaces may offer, in
 /// roster order: favorite, unlocked, callable (not a
 /// channel), and matching the panel search when one is
@@ -258,6 +307,7 @@ pub(super) fn draw_recent_rows(
     nav_inset: f32,
 ) -> (Option<(u64, super::CallKind)>, f32) {
     let mut open = None;
+    let mut painted = 0..0;
     let out = crate::widgets::show_scroll_rows_at_panel_edge(
         ui,
         salt,
@@ -267,6 +317,7 @@ pub(super) fn draw_recent_rows(
         64.0,
         rows.len(),
         |ui, range| {
+            painted = range.clone();
             for row in &rows[range] {
                 let chat = chats.iter().find(|c| c.id == row.entry.chat_id);
                 let photo = chat.and_then(|c| photos.get(&c.id).copied());
@@ -276,5 +327,6 @@ pub(super) fn draw_recent_rows(
             }
         },
     );
+    store_painted_range(ui.ctx(), salt, &painted);
     (open, out.inner_rect.top() + out.content_size.y)
 }

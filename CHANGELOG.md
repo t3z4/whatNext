@@ -4,6 +4,16 @@ All notable changes to whatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- Opening Calls no longer hangs on accounts with a long
+  call log: caller photos resolve only for the painted
+  row window instead of decoding every caller's picture
+  up front, which thrashed the avatar texture cache into
+  a per-frame decode storm
+
 ## [0.8.0] - 2026-12-09
 
 ### Added

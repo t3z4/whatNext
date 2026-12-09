@@ -49,7 +49,7 @@ mod calls_link_join;
 mod calls_link_send;
 use calls_favorites::{
     draw_favorites_section, draw_recent_rows, favorite_identities, favorites_all_open,
-    set_favorites_all_open,
+    photo_window_range, set_favorites_all_open, FAVORITES_COLLAPSED,
 };
 #[cfg(test)]
 use calls_link_join::link_creator_name;
@@ -637,16 +637,20 @@ impl App {
         } else {
             favorite_identities(&self.chatlist.chats, &query)
         };
-        let mut photo_ids: Vec<u64> =
-            call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries)
-                .iter()
-                .map(|e| e.chat_id)
-                .collect();
-        photo_ids.extend(favorites.iter().map(|c| c.id));
-        let photos = self.call_photos(root.ctx(), &photo_ids);
+        // Photos resolve only for the painted window (the
+        // collapsed favorites plus the Recent rows around
+        // the last painted range), never for the whole log:
+        // resolving every caller decodes hundreds of
+        // pictures on the UI thread and thrashes the avatar
+        // texture cache into a per-frame decode storm.
         let source: &[CallEntry] =
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries);
         let rows = self.visible_call_rows(source);
+        let window = photo_window_range(root.ctx(), "calls_recent_panel", rows.len());
+        let mut photo_ids: Vec<u64> =
+            rows[window].iter().map(|row| row.entry.chat_id).collect();
+        photo_ids.extend(favorites.iter().take(FAVORITES_COLLAPSED).map(|c| c.id));
+        let photos = self.call_photos(root.ctx(), &photo_ids);
         let nav_inset = self.nav_scroll_inset();
         let source_empty = source.is_empty();
         let mut open: Option<(u64, CallKind)> = None;
@@ -793,7 +797,11 @@ impl App {
         let t = self.tokens();
         let query = self.calls.search.trim().to_lowercase();
         let favorites = favorite_identities(&self.chatlist.chats, &query);
-        let ids: Vec<u64> = favorites.iter().map(|c| c.id).collect();
+        // Photos resolve only for the painted window, the
+        // panel's rule (see draw_calls_panel); the list
+        // itself is virtualized the same way Recent is.
+        let window = photo_window_range(root.ctx(), "calls_favorites_page", favorites.len());
+        let ids: Vec<u64> = favorites[window].iter().map(|c| c.id).collect();
         let photos = self.call_photos(root.ctx(), &ids);
         let nav_inset = self.nav_scroll_inset();
         let mut actions = calls_favorites::FavoriteActions::default();
@@ -821,14 +829,21 @@ impl App {
                     crate::widgets::panel_title(ui, t, &crate::i18n::t("calls.favorites"));
                 });
                 ui.add_space(SP_2);
-                crate::widgets::show_scroll_area_at_panel_edge(
+                crate::widgets::show_scroll_rows_at_panel_edge(
                     ui,
                     "calls_favorites_page",
                     egui::ScrollArea::vertical().auto_shrink([false, false]).content_margin(
                         egui::Margin { bottom: nav_inset as i8, ..Default::default() },
                     ),
-                    |ui| {
-                        for chat in &favorites {
+                    64.0,
+                    favorites.len(),
+                    |ui, range| {
+                        calls_favorites::store_painted_range(
+                            ui.ctx(),
+                            "calls_favorites_page",
+                            &range,
+                        );
+                        for chat in &favorites[range] {
                             actions.absorb(calls_favorites::draw_favorite_row(
                                 ui,
                                 t,
@@ -896,16 +911,16 @@ impl App {
         } else {
             favorite_identities(&self.chatlist.chats, &query)
         };
-        let mut photo_ids: Vec<u64> =
-            call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries)
-                .iter()
-                .map(|e| e.chat_id)
-                .collect();
-        photo_ids.extend(favorites.iter().map(|c| c.id));
-        let photos = self.call_photos(root.ctx(), &photo_ids);
+        // Photos resolve only for the painted window, the
+        // wide panel's rule (see draw_calls_panel).
         let source: &[CallEntry] =
             call_log_source(self.session.live_mode, &self.calls.live_entries, &self.calls.entries);
         let rows = self.visible_call_rows(source);
+        let window = photo_window_range(root.ctx(), "calls_recent_page", rows.len());
+        let mut photo_ids: Vec<u64> =
+            rows[window].iter().map(|row| row.entry.chat_id).collect();
+        photo_ids.extend(favorites.iter().take(FAVORITES_COLLAPSED).map(|c| c.id));
+        let photos = self.call_photos(root.ctx(), &photo_ids);
         let nav_inset = self.nav_scroll_inset();
         let source_empty = source.is_empty();
         let mut open: Option<(u64, CallKind)> = None;
