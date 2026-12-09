@@ -358,6 +358,22 @@ pub mod debug {
     pub const HEALTHY: Color32 = Color32::from_rgb(0x2E, 0xA6, 0x6E);
 }
 
+/// Settings pages (`settings/*`): the shipped off-ladder
+/// steps the settings rows and headings wear. Ladder steps
+/// (12/14/16) stay on the shared TEXT_* tokens.
+pub mod settings {
+    /// Page and sub-page headings (19 pt, shipped; off-ladder).
+    pub const HEADING_SIZE: f32 = 19.0;
+    /// About identity wordmark (20 pt, shipped; off-ladder).
+    pub const WORDMARK_SIZE: f32 = 20.0;
+    /// Row titles (15 pt, shipped; off-ladder).
+    pub const ROW_SIZE: f32 = 15.0;
+    /// Meta and value text (13 pt, shipped; off-ladder).
+    pub const META_SIZE: f32 = 13.0;
+    /// Segmented option labels (13.5 pt, shipped; off-ladder).
+    pub const OPTION_SIZE: f32 = 13.5;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,6 +417,10 @@ mod tests {
         assert_eq!(attach::LOCATION_DISC, Rgb(0x1D, 0x99, 0x50));
         assert_eq!(attach::MENU_COMPOSER_GAP, 12.0);
         assert_eq!(pickers::TAB_BUTTON_SIZE, 36.0);
+        assert_eq!(settings::HEADING_SIZE, 19.0);
+        assert_eq!(settings::ROW_SIZE, 15.0);
+        assert_eq!(settings::META_SIZE, 13.0);
+        assert_eq!(settings::OPTION_SIZE, 13.5);
         assert_eq!(RADIUS_PANEL, 16);
         assert_eq!(TEXT_BODY2, 14.0);
         assert_eq!(TEXT_MICRO, 10.0);

@@ -58,6 +58,11 @@ MIGRATED = [
     "crates/app/src/panels/channels.rs",
     "crates/app/src/connect.rs",
     "crates/app/src/connect_shell.rs",
+    "crates/app/src/settings/privacy.rs",
+    "crates/app/src/settings/notifications.rs",
+    "crates/app/src/settings/help.rs",
+    "crates/app/src/settings/advanced.rs",
+    "crates/app/src/settings/blocked.rs",
 ]
 
 PATTERNS = [
