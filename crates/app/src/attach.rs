@@ -165,7 +165,11 @@ pub(crate) const STANDARD_PHOTO_MAX_SIDE: u32 = 1600;
 /// or encode, so the caller sends the original verbatim
 /// rather than dropping the photo.
 fn standard_photo_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
-    let image = image::load_from_memory(bytes).ok()?;
+    // The staged photo is a local file, but its bytes are
+    // still untrusted input to the decoder; the standard
+    // quality transform only needs a bounded bitmap. An
+    // over-limit photo falls back to sending the original.
+    let image = crate::extras::decode_image_limited(bytes)?;
     let image = if image.width().max(image.height()) > STANDARD_PHOTO_MAX_SIDE {
         image.thumbnail(STANDARD_PHOTO_MAX_SIDE, STANDARD_PHOTO_MAX_SIDE)
     } else {
