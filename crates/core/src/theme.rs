@@ -587,9 +587,10 @@ impl Tokens {
     /// #06CF9C, `notice_system_text` the deemphasized white).
     /// `danger` is the WDS `--danger-rgb` value for this
     /// scheme (#F15C6D dark, #EA0038 light, from the served
-    /// WhatsApp Web stylesheet) and the text
-    /// ramp its documented family values: UNVERIFIED against
-    /// the native app until a reference measures them.
+    /// WhatsApp Web stylesheet). The muted text ramp steps
+    /// up from its documented family greys for WCAG AA (see
+    /// the field note): UNVERIFIED against the native app
+    /// until a reference measures it.
     #[must_use]
     pub fn native_dark() -> Self {
         let accent = Rgb(0x21, 0xC0, 0x63);
@@ -605,8 +606,15 @@ impl Tokens {
             nav_selected_glyph: Rgb(0xD9, 0xFD, 0xD3),
             bg_chat: Rgb(0x16, 0x17, 0x17),
             text_primary: Rgb(0xED, 0xED, 0xED),
-            text_secondary: Rgb(0xA3, 0xA3, 0xA3),
-            text_faint: Rgb(0x70, 0x70, 0x70),
+            // The muted ramp steps up from the documented
+            // family greys (#A3A3A3 / #707070) by the smallest
+            // neutral step that clears WCAG AA on the surfaces
+            // the text paints on: secondary reaches 4.5:1 even
+            // on the outgoing bubble, faint reaches 4.5:1 on
+            // the panel and incoming bubble and 3:1 on the
+            // outgoing bubble (see the contrast test).
+            text_secondary: Rgb(0xB0, 0xB0, 0xB0),
+            text_faint: Rgb(0x8F, 0x8F, 0x8F),
             accent,
             bubble_in: Rgb(0x24, 0x26, 0x26),
             bubble_out: Rgb(0x14, 0x4D, 0x37),
