@@ -607,15 +607,14 @@ mod tests {
     }
 
     #[test]
-    fn indonesian_lookup_falls_back_to_english_not_the_key() {
-        // A translated primary string resolves in Indonesian;
-        // an untranslated secondary key (most of the calls
-        // domain has no Indonesian entry yet) falls back to
-        // its English string.
+    fn indonesian_lookup_resolves_indonesian_not_english() {
+        // The catalog is complete, so an Indonesian lookup
+        // resolves the Indonesian string on primary and
+        // secondary surfaces alike, never the English one
+        // (cognates like "Speaker" aside).
         assert_eq!(t_in(Locale::Id, "nav.chats"), id_map()["nav.chats"]);
         assert_ne!(t_in(Locale::Id, "nav.chats"), en_map()["nav.chats"]);
-        let call_key = "call.speaker";
-        assert!(!id_map().contains_key(call_key), "control: the key is untranslated");
-        assert_eq!(t_in(Locale::Id, call_key), en_map()[call_key]);
+        assert_eq!(t_in(Locale::Id, "call.decline"), id_map()["call.decline"]);
+        assert_ne!(t_in(Locale::Id, "call.decline"), en_map()["call.decline"]);
     }
 }
