@@ -164,6 +164,17 @@ impl App {
                 label_font.clone(),
                 rgb(tone),
             );
+            resp.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
+            });
+            if resp.has_focus() {
+                painter.rect_stroke(
+                    brect,
+                    CornerRadius::same(18),
+                    Stroke::new(1.5_f32, rgb(t.accent)),
+                    egui::StrokeKind::Inside,
+                );
+            }
             if resp.clicked() {
                 action = Some(is_block);
             }
@@ -474,6 +485,40 @@ impl App {
                                                 rgb(t.text_secondary),
                                                 rgb(t.bg_panel),
                                             );
+                                            if editable {
+                                                let tile_label =
+                                                    crate::i18n::t("composer.edit_photo");
+                                                tile_resp.widget_info(|| {
+                                                    egui::WidgetInfo::labeled(
+                                                        egui::Role::Button,
+                                                        true,
+                                                        tile_label,
+                                                    )
+                                                });
+                                                if tile_resp.has_focus() {
+                                                    ui.painter().rect_stroke(
+                                                        tile_rect,
+                                                        CornerRadius::same(t.radius.micro),
+                                                        Stroke::new(1.5_f32, rgb(t.accent)),
+                                                        egui::StrokeKind::Inside,
+                                                    );
+                                                }
+                                            }
+                                            let badge_label = crate::i18n::t("common.remove");
+                                            badge_resp.widget_info(|| {
+                                                egui::WidgetInfo::labeled(
+                                                    egui::Role::Button,
+                                                    true,
+                                                    badge_label,
+                                                )
+                                            });
+                                            if badge_resp.has_focus() {
+                                                ui.painter().circle_stroke(
+                                                    badge_c,
+                                                    7.25,
+                                                    Stroke::new(1.5_f32, rgb(t.accent)),
+                                                );
+                                            }
                                             if badge_resp.clicked() {
                                                 remove = Some(i);
                                             }
@@ -533,6 +578,23 @@ impl App {
                                                         col,
                                                         rgb(t.bg_panel_alt),
                                                     );
+                                                    let tog_label =
+                                                        crate::i18n::t("attach.view_once");
+                                                    tog_resp.widget_info(|| {
+                                                        egui::WidgetInfo::selected(
+                                                            egui::Role::Button,
+                                                            true,
+                                                            on,
+                                                            tog_label,
+                                                        )
+                                                    });
+                                                    if tog_resp.has_focus() {
+                                                        ui.painter().circle_stroke(
+                                                            tog.center(),
+                                                            14.25,
+                                                            Stroke::new(1.5_f32, rgb(t.accent)),
+                                                        );
+                                                    }
                                                     if tog_resp.clicked() {
                                                         self.conversation.composer.staged[0]
                                                             .view_once = !on;
