@@ -18,6 +18,7 @@ mod location_map;
 pub(crate) use location_map::osm_map_url;
 mod menus;
 mod picker_cells;
+mod picker_panel;
 mod pickers;
 mod poll;
 mod popup;

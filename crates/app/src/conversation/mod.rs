@@ -702,8 +702,18 @@ impl App {
                                     } else {
                                         168.0
                                     };
+                                    // No width floor here: a
+                                    // floor wider than the space
+                                    // left after the actions
+                                    // paints the title through
+                                    // the buttons on a narrow
+                                    // window. The ellipsize
+                                    // helper ends the title with
+                                    // the mark, or with nothing
+                                    // when even the mark cannot
+                                    // fit beside the actions.
                                     let title_budget =
-                                        (ui.available_width() - actions_w - badge_w).max(48.0);
+                                        (ui.available_width() - actions_w - badge_w).max(0.0);
                                     // The header title is the
                                     // shared display title (the
                                     // self chat's "(You)" form);
@@ -807,7 +817,7 @@ impl App {
                                             } else {
                                                 168.0
                                             })
-                                        .max(48.0),
+                                        .max(0.0),
                                     );
                                     ui.label(
                                         RichText::new(subtitle_text)
