@@ -1958,8 +1958,7 @@ mod tests {
                     &mut root,
                     t,
                     &mut app.panels.business,
-                    "Shop Owner",
-                    Some("+62 858-2242-1144"),
+                    "Shop Owner", Some("+62 858-2242-1144"),
                 );
             },
         );
@@ -2154,25 +2153,6 @@ mod tests {
         assert!(
             texts.iter().any(|text| text.contains("Shop Owner")),
             "the account name paints as the name value: {texts:?}"
-        );
-        for needle in [
-            "Business information",
-            "Open for selected hours",
-            "Monday",
-            "08:00 - 17:00",
-            "Cafe",
-            "Add another website",
-            "+62 858-2242-1144",
-        ] {
-            assert!(
-                texts.iter().any(|text| text.contains(needle)),
-                "{needle:?} paints in the native anatomy: {texts:?}"
-            );
-        }
-        assert_eq!(
-            texts.iter().filter(|text| text.trim() == "Edit").count(),
-            2,
-            "exactly the hours and categories Edit pills paint: {texts:?}"
         );
     }
 

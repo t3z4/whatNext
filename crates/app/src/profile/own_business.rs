@@ -145,7 +145,6 @@ fn set_category_picker_open(ui: &mut egui::Ui, open: bool) {
     ui.data_mut(|d| d.insert_persisted(egui::Id::unique("own_business_category_picker"), open));
 }
 
-
 /// A field's small label, the native panel's label voice.
 fn small_label(ui: &mut egui::Ui, t: Tokens, label: &str) {
     ui.label(RichText::new(label).size(12.0).color(rgb(t.text_secondary)));
@@ -337,20 +336,31 @@ pub fn draw_own_business_section(
         // Business name: small label over the value.
         field_block(ui, t, Icon::Storefront, |ui| {
             small_label(ui, t, &crate::i18n::t("business.business_name"));
-            ui.label(
-                RichText::new(account_name).size(15.0).color(rgb(t.text_primary)),
-            );
+            ui.label(RichText::new(account_name).size(15.0).color(rgb(t.text_primary)));
         });
         ui.add_space(SP_4);
         text_field_block(
-            ui, t, business, OwnBusinessField::Description, Icon::ListBulleted,
-            &profile.description, &crate::i18n::t("business.description"), 3, &mut intents,
+            ui,
+            t,
+            business,
+            OwnBusinessField::Description,
+            Icon::ListBulleted,
+            &profile.description,
+            &crate::i18n::t("business.description"),
+            3,
+            &mut intents,
         );
         ui.add_space(SP_2_5);
         text_field_block(
-            ui, t, business, OwnBusinessField::Address, Icon::LocationOn,
+            ui,
+            t,
+            business,
+            OwnBusinessField::Address,
+            Icon::LocationOn,
             profile.address.as_deref().unwrap_or_default(),
-            &crate::i18n::t("business.address"), 1, &mut intents,
+            &crate::i18n::t("business.address"),
+            1,
+            &mut intents,
         );
         ui.add_space(SP_4);
         hours_block(ui, t, business, &profile, &mut intents);
@@ -360,9 +370,15 @@ pub fn draw_own_business_section(
         websites_block(ui, t, business, &profile, &mut intents);
         section_header(ui, t, &crate::i18n::t("business.contact_title"));
         text_field_block(
-            ui, t, business, OwnBusinessField::Email, Icon::Mail,
+            ui,
+            t,
+            business,
+            OwnBusinessField::Email,
+            Icon::Mail,
             profile.email.as_deref().unwrap_or_default(),
-            &crate::i18n::t("business.email"), 1, &mut intents,
+            &crate::i18n::t("business.email"),
+            1,
+            &mut intents,
         );
         if let Some(phone) = phone.filter(|p| !p.trim().is_empty()) {
             ui.add_space(SP_4);
@@ -415,10 +431,7 @@ fn text_field_block(
                 if take_focus_request(ui, field) {
                     resp.request_focus();
                 }
-                if rows == 1
-                    && resp.lost_focus()
-                    && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                {
+                if rows == 1 && resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     intents.commit_field = Some(field);
                 }
             }
@@ -468,10 +481,8 @@ fn hours_block(
             for day_name in ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] {
                 if let Some(day) = profile.hours.iter().find(|d| d.day == day_name) {
                     ui.horizontal(|ui| {
-                        let (rect, _) = ui.allocate_exact_size(
-                            egui::vec2(110.0, 20.0),
-                            egui::Sense::hover(),
-                        );
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(110.0, 20.0), egui::Sense::hover());
                         ui.painter().text(
                             egui::pos2(rect.left(), rect.center().y),
                             egui::Align2::LEFT_CENTER,
@@ -491,9 +502,7 @@ fn hours_block(
                 if !timezone.trim().is_empty() {
                     ui.add_space(SP_1);
                     ui.label(
-                        RichText::new(timezone.clone())
-                            .size(12.0)
-                            .color(rgb(t.text_secondary)),
+                        RichText::new(timezone.clone()).size(12.0).color(rgb(t.text_secondary)),
                     );
                 }
             }
@@ -571,8 +580,7 @@ fn chip(ui: &mut egui::Ui, t: Tokens, label: &str) {
             .size()
             .x
     });
-    let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(text_w + 24.0, 32.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(text_w + 24.0, 32.0), egui::Sense::hover());
     ui.painter().rect_stroke(
         rect,
         egui::CornerRadius::same(16),
@@ -602,8 +610,7 @@ fn websites_block(
         let placeholder = crate::i18n::t("business.websites");
         if editing_field(ui) == Some(OwnBusinessField::Websites) {
             if let Some(form) = business.own_editor.as_mut() {
-                let mut lines: Vec<String> =
-                    form.websites.lines().map(str::to_owned).collect();
+                let mut lines: Vec<String> = form.websites.lines().map(str::to_owned).collect();
                 if lines.is_empty() {
                     lines.push(String::new());
                 }
@@ -611,9 +618,7 @@ fn websites_block(
                     open_input(ui, t, line, &placeholder, 1);
                     ui.add_space(SP_2);
                 }
-                if lines.len() < 2
-                    && add_another_line(ui, t)
-                {
+                if lines.len() < 2 && add_another_line(ui, t) {
                     lines.push(String::new());
                 }
                 form.websites = lines.join("\n");
@@ -662,14 +667,11 @@ fn commit_cancel_row(
     ui.add_space(SP_1);
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if icon_button(ui, t, Icon::Check, 28.0, &crate::i18n::t("common.save"), None)
-                .clicked()
+            if icon_button(ui, t, Icon::Check, 28.0, &crate::i18n::t("common.save"), None).clicked()
             {
                 intents.commit_field = Some(field);
             }
-            if icon_button(ui, t, Icon::X, 28.0, &crate::i18n::t("common.cancel"), None)
-                .clicked()
-            {
+            if icon_button(ui, t, Icon::X, 28.0, &crate::i18n::t("common.cancel"), None).clicked() {
                 set_editing_field(ui, None);
                 set_category_picker_open(ui, false);
                 intents.cancel_field = true;
@@ -765,13 +767,7 @@ fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) {
     ui.add_space(SP_1);
     open_input(ui, t, &mut form.timezone, &crate::i18n::t("business.timezone"), 1);
     ui.add_space(SP_2);
-    open_input(
-        ui,
-        t,
-        &mut form.hours_note,
-        &crate::i18n::t("business.own_hours_note"),
-        1,
-    );
+    open_input(ui, t, &mut form.hours_note, &crate::i18n::t("business.own_hours_note"), 1);
     ui.add_space(SP_2_5);
     let mut order: Vec<usize> = (0..form.days.len()).collect();
     order.sort_by_key(|&i| match form.days[i].day.as_str() {
@@ -786,8 +782,7 @@ fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) {
     for index in order {
         let day = &mut form.days[index];
         ui.horizontal(|ui| {
-            let (rect, _) =
-                ui.allocate_exact_size(egui::vec2(92.0, INPUT_H), egui::Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(92.0, INPUT_H), egui::Sense::hover());
             ui.painter().text(
                 egui::pos2(rect.left(), rect.center().y),
                 egui::Align2::LEFT_CENTER,
@@ -810,17 +805,50 @@ fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) {
             if day.mode == "specific_hours" {
                 ui.add_space(SP_1);
                 let open = &mut day.open;
-                ui.add_sized(
-                    [64.0, INPUT_H],
-                    egui::TextEdit::singleline(open).hint_text("09:00"),
-                );
+                ui.add_sized([64.0, INPUT_H], egui::TextEdit::singleline(open).hint_text("09:00"));
                 let close = &mut day.close;
-                ui.add_sized(
-                    [64.0, INPUT_H],
-                    egui::TextEdit::singleline(close).hint_text("17:00"),
-                );
+                ui.add_sized([64.0, INPUT_H], egui::TextEdit::singleline(close).hint_text("17:00"));
             }
         });
         ui.add_space(SP_1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn profile(modes: &[&str]) -> backend::LiveBusinessProfile {
+        backend::LiveBusinessProfile {
+            description: String::new(),
+            email: None,
+            websites: Vec::new(),
+            categories: Vec::new(),
+            address: None,
+            hours_timezone: None,
+            hours: modes
+                .iter()
+                .map(|mode| backend::LiveBusinessDayHours {
+                    day: "mon".to_owned(),
+                    mode: (*mode).to_owned(),
+                    open_minutes: Some(480),
+                    close_minutes: Some(1020),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn hours_template_names_the_native_templates() {
+        assert_eq!(hours_template(&profile(&[])), "Add opening hours");
+        assert_eq!(hours_template(&profile(&["open_24h", "open_24h"])), "Always open");
+        assert_eq!(
+            hours_template(&profile(&["appointment_only"])),
+            "Appointments only"
+        );
+        assert_eq!(
+            hours_template(&profile(&["specific_hours", "closed"])),
+            "Open for selected hours"
+        );
     }
 }
