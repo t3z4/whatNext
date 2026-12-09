@@ -36,6 +36,7 @@ mod chats;
 mod media;
 mod messages;
 mod schema;
+mod schema_steps;
 mod search;
 mod settings_kv;
 
@@ -177,6 +178,11 @@ pub fn encrypt_file_in_place(path: &Path, key: &[u8; 32]) -> Result<(), StoreErr
     let _ = std::fs::remove_file(&tmp);
     {
         let conn = Connection::open(path)?;
+        // Fold any WAL frames into the plaintext main file
+        // first: the sidecars are removed below before the
+        // rename, and a crash in that window must not lose
+        // rows that lived only in the WAL.
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
         apply_busy_timeout(&conn)?;
         // `sqlcipher_export` copies schema and data but not the
         // header's `user_version`, which the archive's migration
@@ -200,7 +206,28 @@ pub fn encrypt_file_in_place(path: &Path, key: &[u8; 32]) -> Result<(), StoreErr
         let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
         let _ = std::fs::remove_file(format!("{}{suffix}", tmp.display()));
     }
+    // The encrypted copy must be durable before it replaces
+    // the plaintext original: without the fsync a crash can
+    // rename an empty or torn file over the only copy, the
+    // same discipline the key file writer follows.
+    // A writable handle: on Windows a read-only handle
+    // cannot flush file buffers, so File::open would make
+    // every conversion fail before the rename there.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&tmp)
+        .and_then(|f| f.sync_all())
+        .map_err(StoreError::Io)?;
     std::fs::rename(&tmp, path).map_err(StoreError::Io)?;
+    #[cfg(unix)]
+    {
+        // A bare filename's parent is the empty path; the
+        // directory to sync is the current one.
+        let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        if let Ok(dir) = std::fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+    }
     Ok(())
 }
 
@@ -217,7 +244,7 @@ impl From<std::io::Error> for StoreError {
 }
 
 /// The newest schema version this build migrates to.
-pub const SCHEMA_VERSION: i64 = 21;
+pub const SCHEMA_VERSION: i64 = 22;
 
 /// `store_meta` key recording that the one-time freelist purge
 /// (see [`Store::open`]) has run for this archive. The purge
@@ -632,3 +659,7 @@ mod tests;
 #[cfg(test)]
 #[path = "checkpoint_tests.rs"]
 mod checkpoint_tests;
+
+#[cfg(test)]
+#[path = "encrypt_tests.rs"]
+mod encrypt_tests;

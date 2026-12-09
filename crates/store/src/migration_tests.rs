@@ -185,3 +185,70 @@ fn migration_to_v21_adds_label_cleanup_indexes() {
         "chat cleanup seeks its index: {chat_plan}"
     );
 }
+
+/// The v22 step indexes the two prune predicates that run
+/// on every open: aged negative avatar rows by fetch time
+/// (a partial index, so positive picture rows never enter
+/// it) and the call history in its read order, so neither
+/// prune scans its table to find nothing to do.
+#[test]
+fn migration_to_v22_adds_prune_indexes() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE avatars (
+            jid TEXT PRIMARY KEY,
+            picture_id TEXT,
+            bytes BLOB,
+            fetched_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE calls (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            call_id TEXT NOT NULL UNIQUE,
+            chat_jid TEXT NOT NULL,
+            video INTEGER NOT NULL DEFAULT 0,
+            outgoing INTEGER NOT NULL DEFAULT 0,
+            missed INTEGER NOT NULL DEFAULT 0,
+            duration_secs INTEGER NOT NULL DEFAULT 0,
+            started_at INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX idx_calls_started ON calls (started_at);
+        INSERT INTO avatars VALUES ('111@s.whatsapp.net', NULL, NULL, 100);
+        INSERT INTO avatars VALUES ('222@s.whatsapp.net', 'p1', x'01', 100);
+        INSERT INTO calls (call_id, chat_jid, started_at)
+            VALUES ('c1', '111@s.whatsapp.net', 100);
+        PRAGMA user_version = 21;",
+    )
+    .unwrap();
+    let store = Store {
+        conn,
+        write_commits: std::sync::atomic::AtomicU64::new(0),
+        revision: std::sync::atomic::AtomicU64::new(0),
+    };
+    store.migrate().unwrap();
+    assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
+    let plan = |sql: &str| -> String {
+        let mut stmt = store.conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let rows = stmt.query_map([], |row| row.get::<_, String>(3)).unwrap();
+        rows.collect::<Result<Vec<_>, _>>().unwrap().join(" | ")
+    };
+    let avatar_plan =
+        plan("DELETE FROM avatars WHERE bytes IS NULL AND fetched_at > 0 AND fetched_at < 200");
+    assert!(
+        avatar_plan.contains("idx_avatars_negative_fetched"),
+        "the avatar prune seeks its partial index: {avatar_plan}"
+    );
+    let calls_plan = plan(
+        "DELETE FROM calls WHERE id IN \
+         (SELECT id FROM calls ORDER BY started_at DESC, id DESC LIMIT -1 OFFSET 1000)",
+    );
+    assert!(
+        calls_plan.contains("idx_calls_started"),
+        "the calls prune reads its index in order: {calls_plan}"
+    );
+    assert!(!calls_plan.contains("TEMP B-TREE"), "the calls prune needs no sort: {calls_plan}");
+    let history_plan = plan("SELECT id FROM calls ORDER BY started_at DESC, id DESC");
+    assert!(
+        !history_plan.contains("TEMP B-TREE"),
+        "the call history read needs no sort: {history_plan}"
+    );
+}
