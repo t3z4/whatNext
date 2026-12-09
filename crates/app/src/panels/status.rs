@@ -718,9 +718,26 @@ impl App {
                 FontId::proportional(tokens::TEXT_BODY2),
                 rgb(t.text_secondary),
             );
+            row.response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    crate::i18n::t("updates.my_status"),
+                )
+            });
             let pointer_pos = resp.interact_pointer_pos();
             if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                if let Some(pos) = pointer_pos {
+                // Keyboard activation carries no pointer
+                // position: it opens the viewer when there
+                // is something of mine, the composer
+                // otherwise, the row body's own rule.
+                if pointer_pos.is_none() {
+                    if self.panels.updates.mine.is_empty() {
+                        open_composer = true;
+                    } else {
+                        open_mine = true;
+                    }
+                } else if let Some(pos) = pointer_pos {
                     // The badge zone always opens the composer;
                     // the rest of the row opens the viewer, or
                     // the composer when there is nothing of mine
@@ -937,7 +954,20 @@ impl App {
                     }
                 });
             });
-        if rows.is_empty() && self.session.live.as_ref().is_some_and(|s| s.syncing) {
+        if !rows.is_empty()
+            && !query.is_empty()
+            && rows.iter().all(|r| !r.name.to_lowercase().contains(&query))
+        {
+            // The section search matched no author: say
+            // so under the cards instead of leaving the
+            // Add card standing over silence.
+            crate::empty_states::inline(
+                ui,
+                t,
+                crate::empty_states::Pictogram::Search,
+                &crate::i18n::t("search.no_results"),
+            );
+        } else if rows.is_empty() && self.session.live.as_ref().is_some_and(|s| s.syncing) {
             crate::widgets::loading_rows(ui, t, 4, 64.0, 24.0);
         } else if rows.is_empty() {
             crate::empty_states::inline(
@@ -1021,6 +1051,17 @@ impl App {
             galley,
             name_color,
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, row.name.clone())
+        });
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                rect.shrink(0.75),
+                CornerRadius::same(STATUS_CARD_RADIUS as u8),
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
         let mut action = FeedRowAction::None;
         resp.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
@@ -1111,6 +1152,21 @@ impl App {
             galley,
             label_color,
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                crate::i18n::t("updates.my_status"),
+            )
+        });
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                rect.shrink(0.75),
+                CornerRadius::same(STATUS_CARD_RADIUS as u8),
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
         resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
     }
 
@@ -1159,6 +1215,21 @@ impl App {
             galley,
             rgb(t.text_primary),
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                crate::i18n::t("updates.add_status"),
+            )
+        });
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                rect.shrink(0.75),
+                CornerRadius::same(STATUS_CARD_RADIUS as u8),
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
         let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
         status_create_menu(t, &resp, media, composer);
     }
@@ -1365,6 +1436,9 @@ impl App {
             FontId::proportional(tokens::TEXT_BODY2),
             rgb(t.text_secondary),
         );
+        lrow.response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Button, true, row.name.clone())
+        });
         let mut action = FeedRowAction::None;
         lrow.response.context_menu(|ui| {
             let label = crate::i18n::t(if row.muted { "updates.unmute" } else { "updates.mute" });
@@ -1832,6 +1906,14 @@ fn share_oval(
         FontId::proportional(tokens::status::SHARE_OVAL_LABEL_SIZE),
         rgb(t.text_primary),
     );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    if resp.has_focus() {
+        ui.painter().circle_stroke(
+            rect.center(),
+            rect.width() / 2.0 - 0.75,
+            egui::Stroke::new(1.5, rgb(t.accent)),
+        );
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
