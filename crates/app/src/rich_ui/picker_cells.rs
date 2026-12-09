@@ -82,7 +82,10 @@ pub(super) fn picker_skin_tone_row(app: &mut App, ui: &mut egui::Ui) {
 /// The category rail: one representative emoji per
 /// group, native's left rail; a click scrolls the
 /// grid to that group and seats that rail cell.
-pub(super) fn picker_category_rail(app: &mut App, ui: &mut egui::Ui) {
+/// The WA Web category tabs: one horizontal row of category
+/// representatives under the search pill, the active tab
+/// seated, clicking jumps the grid to that section.
+pub(super) fn picker_category_tabs(app: &mut App, ui: &mut egui::Ui) {
     let t = app.shell.tokens;
     // The last jumped-to category keeps the seat, so the
     // rail says where the grid stands after the scroll
@@ -90,8 +93,8 @@ pub(super) fn picker_category_rail(app: &mut App, ui: &mut egui::Ui) {
     // picker state worth persisting.
     let active_id = egui::Id::unique("emoji_category_active");
     let active = ui.ctx().data(|d| d.get_temp::<usize>(active_id));
-    ui.vertical(|ui| {
-        ui.set_width(36.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
         for (idx, group) in crate::rich_ui::emoji::GROUPS.iter().enumerate() {
             if let Some((rep, _)) = group.emoji.first() {
                 let resp = glyph_button(

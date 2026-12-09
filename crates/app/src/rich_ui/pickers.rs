@@ -146,9 +146,10 @@ impl App {
         }
     }
 
-    /// The emoji tab: the shared search pill, the skin-tone
-    /// selector, then the category rail beside the Recent
-    /// strip and the categorized grid. The tab row lives
+    /// The emoji tab, WA Web anatomy: the shared search pill,
+    /// the skin-tone selector, the horizontal category tabs,
+    /// then the Recent strip and the categorized grid. The
+    /// tab row lives
     /// outside the panes (draw_picker paints it on top for
     /// both tabs).
     fn picker_emoji_tab(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
@@ -174,22 +175,17 @@ impl App {
         let tone = self.conversation.picker.emoji_skin_tone;
         let jump = self.conversation.picker.emoji_category_jump;
         let mut jumped = false;
-        ui.horizontal_top(|ui| {
-            if query.is_empty() {
-                super::picker_cells::picker_category_rail(self, ui);
-            }
-            // The grid flows top-down beside the rail: without
-            // this vertical scope it inherits the horizontal
-            // row layout and the categories lay out as side by
-            // side columns past the panel edge. The height cap
-            // keeps the panel the stickers tab's height.
-            ui.vertical(|ui| {
+        if query.is_empty() {
+            super::picker_cells::picker_category_tabs(self, ui);
+            ui.add_space(SP_1);
+        }
+        ui.vertical(|ui| {
                 crate::widgets::show_scroll_area(
                     ui,
                     "emoji_grid",
-                    egui::ScrollArea::vertical().max_height(204.0),
+                    egui::ScrollArea::vertical().max_height(176.0),
                     |ui| {
-                        ui.set_width(if query.is_empty() { 292.0 } else { 340.0 });
+                        ui.set_width(340.0);
                         let mut used: Option<String> = None;
                         let any_hit = crate::rich_ui::emoji::GROUPS
                             .iter()
@@ -244,7 +240,6 @@ impl App {
                         }
                     },
                 );
-            });
         });
         if jumped {
             self.conversation.picker.emoji_category_jump = None;
