@@ -1,6 +1,6 @@
-//! Busy-lock and WAL checkpoint tests, kept in a dedicated
-//! test file so the host file fence ceiling is untouched
-//! (the step3_tests precedent).
+//! WAL checkpoint tests, kept in a dedicated test file so
+//! the host file fence ceiling is untouched (the
+//! step3_tests precedent).
 
 use super::*;
 use backend::fake::scripted_chats;
@@ -10,17 +10,6 @@ fn temp_db_path(tag: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("whatNext-store-test-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir.join("archive.db")
-}
-
-/// A second process (or a checkpoint) holding the archive
-/// briefly must not fail a write on first contact: init
-/// sets a busy timeout so SQLite waits for the lock
-/// instead of returning SQLITE_BUSY at once.
-#[test]
-fn busy_timeout_waits_for_a_held_lock() {
-    let store = Store::open_in_memory().unwrap();
-    let timeout: i64 = store.conn.query_row("PRAGMA busy_timeout", [], |row| row.get(0)).unwrap();
-    assert_eq!(timeout, 5000, "writes wait up to five seconds for a held lock");
 }
 
 /// The WAL truncation after a deletion is the physical

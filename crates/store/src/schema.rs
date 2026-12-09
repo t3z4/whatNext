@@ -56,9 +56,6 @@ impl Store {
         // hundreds of MiB; the sync replay harness guards the
         // timing.
         //
-        // busy_timeout is pinned at five seconds: a lock
-        // held briefly by another process waits instead of
-        // failing the write with SQLITE_BUSY at once.
         // synchronous = NORMAL is the standard WAL trade:
         // the database stays consistent after a crash (it
         // cannot corrupt the archive), and SQLite only syncs
@@ -69,7 +66,7 @@ impl Store {
         // this archive is a companion cache whose source of
         // truth is the WhatsApp server, so history re-syncs.
         conn.execute_batch(
-        "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA cache_size = -65536; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;",
+        "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; PRAGMA cache_size = -65536; PRAGMA synchronous = NORMAL;",
     )?;
         let store = Self {
             conn,
