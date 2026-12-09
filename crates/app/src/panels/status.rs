@@ -4050,7 +4050,13 @@ impl App {
                                 self.paint_status_label(ui, stage_rect, &status);
                             }
                         }
-                        crate::status_composer_sheets::paint_status_caption(ui, stage_rect, stage_w, caption, self.tokens().radius.small);
+                        crate::status_composer_sheets::paint_status_caption(
+                            ui,
+                            stage_rect,
+                            stage_w,
+                            caption,
+                            self.tokens().radius.small,
+                        );
                     }
                     _ => {
                         self.paint_status_label(ui, stage_rect, &status);

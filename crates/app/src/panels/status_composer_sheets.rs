@@ -11,7 +11,7 @@
 use crate::state::App;
 use crate::theme::rgb;
 use crate::tokens;
-use eframe::egui::{self, Align2, CornerRadius, FontId, Pos2, RichText, Sense, Vec2};
+use eframe::egui::{self, Align2, CornerRadius, FontId, Pos2, Sense, Vec2};
 
 /// One emoji grid cell.
 pub(crate) fn emoji_cell(ui: &mut egui::Ui, t: core::theme::Tokens, emoji: &str) -> bool {
@@ -117,7 +117,6 @@ pub(crate) fn picker_contact_row(
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
-
 /// The emoji category tabs: one per group, the
 /// group first emoji as its glyph, the selected tab
 /// underlined in the accent.
@@ -206,8 +205,7 @@ pub(crate) fn composer_privacy_rows(app: &mut App, child: &mut egui::Ui, t: core
         app.set_status_privacy(&mode, jids);
     }
     if let Some(mode) = open_picker {
-        app.panels.updates.privacy_picker_draft =
-            app.panels.updates.status_privacy_list.clone();
+        app.panels.updates.privacy_picker_draft = app.panels.updates.status_privacy_list.clone();
         app.panels.updates.composer_picker_query.clear();
         app.panels.updates.composer_picker = Some(mode);
     }
@@ -278,10 +276,8 @@ pub(crate) fn composer_picker_chips(
                     FontId::proportional(tokens::status::META_SIZE),
                     rgb(t.text_primary),
                 );
-                let (rect, resp) = ui.allocate_exact_size(
-                    Vec2::new(galley.size().x + 62.0, 34.0),
-                    Sense::click(),
-                );
+                let (rect, resp) =
+                    ui.allocate_exact_size(Vec2::new(galley.size().x + 62.0, 34.0), Sense::click());
                 ui.painter().rect_filled(
                     rect,
                     CornerRadius::same(tokens::status::NAME_CHIP_RADIUS),
@@ -366,8 +362,7 @@ pub(crate) fn composer_picker_footer(
     );
     let center = Pos2::new(footer.right() - 28.0, footer.center().y);
     let rect = egui::Rect::from_center_size(center, Vec2::splat(56.0));
-    let resp =
-        ui.interact(rect, egui::Id::unique("status_composer_picker_done"), Sense::click());
+    let resp = ui.interact(rect, egui::Id::unique("status_composer_picker_done"), Sense::click());
     ui.painter().circle_filled(center, 28.0, rgb(t.accent));
     crate::icons::draw(
         ui.painter(),
