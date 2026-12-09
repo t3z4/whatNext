@@ -219,14 +219,16 @@ impl Pictogram {
     /// The WhatsApp-original filled glyph for this pictogram,
     /// with the font-size factor that makes the glyph ink
     /// span the display rect's width (the WDS paths ink
-    /// 20/24 of the em for Status and Channels, 22/24 for
-    /// Communities), or None for the raster illustrations.
+    /// 20/24 of the em for Status and Channels; the
+    /// Communities trio inks the full 24/24 width, its side
+    /// figures touching both edges of the viewBox), or None
+    /// for the raster illustrations.
     fn native_glyph(self) -> Option<(crate::icons::Icon, f32)> {
         use crate::icons::Icon;
         match self {
             Self::Status => Some((Icon::Status, 24.0 / 20.0)),
             Self::Channels => Some((Icon::Channel, 24.0 / 20.0)),
-            Self::Communities => Some((Icon::Communities, 24.0 / 22.0)),
+            Self::Communities => Some((Icon::Communities, 1.0)),
             _ => None,
         }
     }
@@ -280,13 +282,15 @@ impl Pictogram {
     /// The on-screen size in points. The native glyphs carry
     /// their measured ink size from the owner's native
     /// screenshots (status and channels about 73 pt square,
-    /// communities about 86 x 56 pt), not the enlarged
-    /// generated-illustration measure they briefly wore.
+    /// communities about 86 pt wide; its height follows the
+    /// glyph's own 15/24 ink height at that width), not the
+    /// enlarged generated-illustration measure they briefly
+    /// wore.
     pub(crate) fn display_size(self) -> Vec2 {
         match self {
             Self::Status => Vec2::new(73.0, 72.0),
             Self::Channels => Vec2::new(73.0, 73.0),
-            Self::Communities => Vec2::new(86.0, 56.0),
+            Self::Communities => Vec2::new(86.0, 54.0),
             Self::CommunitiesIntro => Vec2::new(200.0, 151.0),
             Self::ListsIntro => Vec2::new(240.0, 120.0),
             // The generated set: one 168 pt measure, each
@@ -970,7 +974,54 @@ mod tests {
     fn native_glyph_sizes_are_the_measured_ink_sizes() {
         assert_eq!(Pictogram::Status.display_size(), Vec2::new(73.0, 72.0));
         assert_eq!(Pictogram::Channels.display_size(), Vec2::new(73.0, 73.0));
-        assert_eq!(Pictogram::Communities.display_size(), Vec2::new(86.0, 56.0));
+        assert_eq!(Pictogram::Communities.display_size(), Vec2::new(86.0, 54.0));
+    }
+
+    #[test]
+    fn native_glyph_ink_spans_the_display_rect() {
+        // The font-size factor times the glyph's ink width
+        // in em fractions lands the ink exactly on the
+        // display width, and the display height follows the
+        // ink height at that scale (within rounding): the
+        // Communities factor once claimed 22/24 ink for a
+        // glyph that inks the full em, painting it about
+        // 8 pt wider than its rect.
+        for (pictogram, ink_w, ink_h) in [
+            (Pictogram::Status, 20.0 / 24.0, 19.7 / 24.0),
+            (Pictogram::Channels, 20.0 / 24.0, 20.0 / 24.0),
+            (Pictogram::Communities, 24.0 / 24.0, 15.0 / 24.0),
+        ] {
+            let (_, factor) = pictogram.native_glyph().expect("native glyph");
+            let size = pictogram.display_size();
+            let font_size = size.x * factor;
+            assert!(
+                (font_size * ink_w - size.x).abs() <= 0.5,
+                "{pictogram:?} ink width {} vs rect {}",
+                font_size * ink_w,
+                size.x
+            );
+            assert!(
+                (font_size * ink_h - size.y).abs() <= 1.0,
+                "{pictogram:?} ink height {} vs rect {}",
+                font_size * ink_h,
+                size.y
+            );
+        }
+    }
+
+    #[test]
+    fn lists_intro_asset_matches_its_display_aspect() {
+        // The stored raster is exactly twice the display
+        // size in each dimension, so painting it into the
+        // display rect cannot stretch the artwork (the
+        // 512 x 272 file with its renderer margin stretched
+        // about 6 percent sideways in the 240 x 120 rect).
+        use image::GenericImageView as _;
+        let img = image::load_from_memory(Pictogram::ListsIntro.bytes().expect("raster"))
+            .expect("decodes");
+        let size = Pictogram::ListsIntro.display_size();
+        assert_eq!(img.width() as f32, size.x * 2.0);
+        assert_eq!(img.height() as f32, size.y * 2.0);
     }
 
     #[test]
