@@ -79,7 +79,7 @@ fn trace_summaries_carry_no_names() {
         );
     }
     assert!(entries[0].summary.starts_with("ChatUpsert "), "{}", entries[0].summary);
-    assert!(entries[1].summary.contains("from ***"), "{}", entries[1].summary);
+    assert!(entries[1].summary.ends_with("from ***"), "{}", entries[1].summary);
 }
 
 /// The state dump is counts and mode only: no chat title

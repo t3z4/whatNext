@@ -2,7 +2,9 @@
 //! plus the open path and the one-time maintenance passes
 //! that run against a freshly opened archive.
 
-use super::schema_steps::{add_column_if_missing, column_exists, migrate_index_step};
+use super::schema_steps::{
+    add_column_if_missing, column_exists, migrate_index_step, migrate_search_index,
+};
 use super::*;
 
 impl Store {
@@ -800,6 +802,14 @@ impl Store {
             tx.commit()?;
             version = self.schema_version()?;
         }
+        // Convergence at the current version too: an archive
+        // whose search index or its triggers are missing (a
+        // hand-repaired or partially restored file) heals
+        // here instead of failing every search. A healthy
+        // index costs one sqlite_master probe.
+        let tx = self.conn.unchecked_transaction()?;
+        migrate_search_index(&tx)?;
+        tx.commit()?;
         Ok(())
     }
 }
