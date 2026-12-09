@@ -152,6 +152,7 @@
 "notifications.status_caption" = "Dapatkan notifikasi saat kontak membuat status"
 "notifications.calls_caption" = "Dapatkan notifikasi tentang panggilan masuk"
 "notifications.outgoing_sound" = "Putar suara untuk pesan keluar"
+"notifications.outgoing_sound_caption" = "Putar suara singkat saat pesan Anda terkirim"
 "notifications.background_sync" = "Sinkronisasi latar belakang"
 "notifications.background_sync_caption" = "Tetap sinkron dan memberi notifikasi saat jendela tertutup"
 "notifications.test" = "Kirim notifikasi uji coba"
