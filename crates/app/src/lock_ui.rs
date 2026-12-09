@@ -108,39 +108,39 @@ impl App {
                     // Area would cap the dialog at the Area's
                     // initial height instead of the content's.
                     let mut content = |ui: &mut egui::Ui| {
-                            ui.add_enabled_ui(!exiting, |ui| {
-                                let (title, body) = match prompt {
-                                    CodePrompt::CreateThenEnableAppLock => (
-                                        crate::i18n::t("app_lock.create_title"),
-                                        crate::i18n::t("app_lock.create_body"),
-                                    ),
-                                    CodePrompt::DisableAppLock => (
-                                        crate::i18n::t("app_lock.disable_title"),
-                                        crate::i18n::t("app_lock.disable_body"),
-                                    ),
-                                    _ if create => (
-                                        crate::i18n::t("locked.create_title"),
-                                        crate::i18n::t("locked.create_body"),
-                                    ),
-                                    _ => (
-                                        crate::i18n::t("nav.locked"),
-                                        crate::i18n::t("locked.prompt_body"),
-                                    ),
-                                };
-                                if view.password_mode {
-                                    let (c, s) = self.code_prompt_password_form(
-                                        ui, ctx, t, &prompt, create, &title, &body, &mut view,
-                                    );
-                                    cancel |= c;
-                                    submit |= s;
-                                } else {
-                                    let (c, s) = self.code_prompt_pin_form(
-                                        ui, ctx, t, &prompt, create, &title, &body, &mut view,
-                                    );
-                                    cancel |= c;
-                                    submit |= s;
-                                }
-                            });
+                        ui.add_enabled_ui(!exiting, |ui| {
+                            let (title, body) = match prompt {
+                                CodePrompt::CreateThenEnableAppLock => (
+                                    crate::i18n::t("app_lock.create_title"),
+                                    crate::i18n::t("app_lock.create_body"),
+                                ),
+                                CodePrompt::DisableAppLock => (
+                                    crate::i18n::t("app_lock.disable_title"),
+                                    crate::i18n::t("app_lock.disable_body"),
+                                ),
+                                _ if create => (
+                                    crate::i18n::t("locked.create_title"),
+                                    crate::i18n::t("locked.create_body"),
+                                ),
+                                _ => (
+                                    crate::i18n::t("nav.locked"),
+                                    crate::i18n::t("locked.prompt_body"),
+                                ),
+                            };
+                            if view.password_mode {
+                                let (c, s) = self.code_prompt_password_form(
+                                    ui, ctx, t, &prompt, create, &title, &body, &mut view,
+                                );
+                                cancel |= c;
+                                submit |= s;
+                            } else {
+                                let (c, s) = self.code_prompt_pin_form(
+                                    ui, ctx, t, &prompt, create, &title, &body, &mut view,
+                                );
+                                cancel |= c;
+                                submit |= s;
+                            }
+                        });
                     };
                     if ctx.content_rect().height() < 640.0 {
                         egui::ScrollArea::vertical()
