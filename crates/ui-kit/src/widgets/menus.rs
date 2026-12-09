@@ -601,6 +601,9 @@ fn menu_item_disc_row(
         t.text_primary,
         FontId::proportional(TEXT_BODY2),
     );
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::MenuItem, ui.is_enabled(), label.to_owned())
+    });
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

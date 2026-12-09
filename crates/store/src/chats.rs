@@ -678,9 +678,30 @@ impl Store {
     /// [`StoreError`] on SQLite failures.
     pub fn export_json(&self) -> Result<String, StoreError> {
         let mut chats_json = Vec::new();
-        for chat in self.chats()? {
+        // Messages can exist without a chat row (history
+        // sync landing before the chat, a late upsert racing
+        // a chat delete). The export is the whole archive,
+        // so those chats export too, with no title invented
+        // for them, instead of their messages vanishing
+        // from the one portable copy.
+        let mut orphan_jids: Vec<String> = Vec::new();
+        {
+            let mut stmt = self.conn.prepare(
+                "SELECT DISTINCT chat_jid FROM messages
+                 WHERE chat_jid NOT IN (SELECT jid FROM chats)
+                 ORDER BY chat_jid",
+            )?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                orphan_jids.push(row?);
+            }
+        }
+        let mut export_chats: Vec<(String, String)> =
+            self.chats()?.into_iter().map(|chat| (chat.jid, chat.title)).collect();
+        export_chats.extend(orphan_jids.into_iter().map(|jid| (jid, String::new())));
+        for (chat_jid, chat_title) in export_chats {
             let mut messages_json = Vec::new();
-            for (msg, flags) in self.messages(&chat.jid)? {
+            for (msg, flags) in self.messages(&chat_jid)? {
                 messages_json.push(serde_json::json!({
                     "id": msg.id,
                     "sender": msg.sender,
@@ -691,8 +712,8 @@ impl Store {
                 }));
             }
             chats_json.push(serde_json::json!({
-                "jid": chat.jid,
-                "title": chat.title,
+                "jid": chat_jid,
+                "title": chat_title,
                 "messages": messages_json,
             }));
         }
