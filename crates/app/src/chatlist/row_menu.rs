@@ -54,7 +54,7 @@ fn row_menu_width(ctx: &egui::Context, chat: &core::model::Chat, blocked: bool) 
     let longest = labels
         .iter()
         .map(|label| {
-            ctx.fonts(|fonts| {
+            ctx.fonts_mut(|fonts| {
                 fonts
                     .layout_no_wrap(
                         label.clone(),

@@ -360,7 +360,7 @@ impl App {
                         // Two no-texture states share this
                         // tile. While the by-reference fetch
                         // is still in flight the tile glimmers
-                        // (the pack tiles' skeleton language,
+                        // (the pack tiles' wait-tile language,
                         // staggered by the tile's hash, frozen
                         // under Motion Off) and senses hover
                         // only: a click has nothing to send
@@ -386,34 +386,26 @@ impl App {
                         let sense =
                             if landed { egui::Sense::click() } else { egui::Sense::hover() };
                         let (rect, resp) = ui.allocate_exact_size(Vec2::new(52.0, 52.0), sense);
-                        let now = ui.ctx().input(|i| i.time);
-                        let pulse = if landed {
-                            1.0
-                        } else {
-                            // The glimmer advances on input
-                            // time, and nothing else repaints
-                            // while a synced tile waits for its
-                            // texture, so the animated branch
-                            // asks for the next frame itself.
-                            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
-                            let step = hash.bytes().map(u32::from).sum::<u32>() % 10;
-                            0.25 + 0.60 * crate::motion::glimmer_factor(now, -0.1 * f64::from(step))
-                        };
-                        let base = rgb(t.bg_tile);
+                        // Loading is the native wait tile: soft
+                        // gray rounded square, circular spinner.
+                        // No skeleton glimmer anywhere (owner,
+                        // 9 Dec 2026).
                         ui.painter().rect_filled(
                             rect,
-                            CornerRadius::same(t.radius.micro),
-                            egui::Color32::from_rgba_unmultiplied(
-                                base.r(),
-                                base.g(),
-                                base.b(),
-                                (255.0 * pulse) as u8,
-                            ),
+                            CornerRadius::same(12),
+                            rgb(core::theme::mix(t.bg_panel_alt, t.border, 0.35)),
                         );
+                        if !landed {
+                            let spin =
+                                egui::Rect::from_center_size(rect.center(), Vec2::splat(20.0));
+                            let mut slot =
+                                ui.new_child(egui::UiBuilder::new().max_rect(spin));
+                            slot.add(egui::Spinner::new().size(16.0).color(rgb(t.text_faint)));
+                        }
                         if landed {
                             ui.painter().rect_stroke(
                                 rect,
-                                CornerRadius::same(t.radius.micro),
+                                CornerRadius::same(12),
                                 egui::Stroke::new(1.0_f32, rgb(t.border)),
                                 egui::StrokeKind::Inside,
                             );
@@ -611,7 +603,7 @@ impl App {
                                 }),
                                 None => tile_add(ui, t, |ui| {
                                     // No art yet: the tile speaks the
-                                    // picker's skeleton language instead of
+                                    // picker's wait-tile language instead of
                                     // wearing a stock button (a pending
                                     // preview pulses, a failed one rests
                                     // static), and it still sends on
@@ -633,28 +625,28 @@ impl App {
                                     // name so it is stable per tile). A
                                     // failed preview rests at full strength
                                     // instead.
-                                    let now = ui.ctx().input(|i| i.time);
-                                    let pulse = if failed {
-                                        1.0
-                                    } else {
-                                        let step = name.bytes().map(u32::from).sum::<u32>() % 10;
-                                        let g = crate::motion::glimmer_factor(
-                                            now,
-                                            -0.1 * f64::from(step),
-                                        );
-                                        0.25 + 0.60 * g
-                                    };
-                                    let base = rgb(t.bg_tile);
                                     ui.painter().rect_filled(
                                         rect,
-                                        CornerRadius::same(t.radius.micro),
-                                        egui::Color32::from_rgba_unmultiplied(
-                                            base.r(),
-                                            base.g(),
-                                            base.b(),
-                                            (255.0 * pulse) as u8,
-                                        ),
+                                        CornerRadius::same(12),
+                                        rgb(core::theme::mix(
+                                            t.bg_panel_alt,
+                                            t.border,
+                                            0.35,
+                                        )),
                                     );
+                                    if !failed {
+                                        let spin = egui::Rect::from_center_size(
+                                            rect.center(),
+                                            Vec2::splat(20.0),
+                                        );
+                                        let mut slot = ui
+                                            .new_child(egui::UiBuilder::new().max_rect(spin));
+                                        slot.add(
+                                            egui::Spinner::new()
+                                                .size(16.0)
+                                                .color(rgb(t.text_faint)),
+                                        );
+                                    }
                                     ui.painter().rect_stroke(
                                         rect,
                                         CornerRadius::same(t.radius.micro),
@@ -1539,7 +1531,7 @@ mod tests {
 
     /// The painted bounds of one output shape, for the
     /// shapes the picker paints: frame rects, tile
-    /// skeletons and their labels, texture meshes, discs.
+    /// wait tiles and their labels, texture meshes, discs.
     fn shape_bounds(shape: &egui::Shape) -> Option<egui::Rect> {
         match shape {
             egui::Shape::Rect(r) => Some(r.rect),
@@ -1771,7 +1763,7 @@ mod tests {
         let mut min_x = f32::MAX;
         let mut tile_rows: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
         let mut tiles = 0usize;
-        assert!(!paints_text(&out, "Sticker"), "no placeholder label on skeleton tiles");
+        assert!(!paints_text(&out, "Sticker"), "no placeholder label on wait tiles");
         for clipped in &out.shapes {
             if let egui::Shape::Rect(r) = &clipped.shape {
                 let size = r.rect.size();
@@ -1788,7 +1780,7 @@ mod tests {
                 min_x = min_x.min(rect.min.x);
             }
         }
-        assert!(tiles >= 15, "control: the probe pack's tiles painted as skeletons ({tiles})");
+        assert!(tiles >= 15, "control: the probe pack's tiles painted as wait tiles ({tiles})");
         assert!(
             tile_rows.len() >= 3,
             "the tiles wrap into rows inside the panel ({} row bands)",
@@ -1812,9 +1804,9 @@ mod tests {
     /// A synced tile whose bytes landed but produced no
     /// texture (the landing decode failed, and it is never
     /// retried) rests at full strength with a border, the
-    /// pack tiles' failed look, instead of glimmering
+    /// pack tiles' failed look, instead of spinning
     /// forever like a sticker still being fetched. The
-    /// still-fetching tile next to it keeps glimmering.
+    /// still-fetching tile next to it keeps its spinner.
     #[test]
     fn synced_tile_with_undecodable_bytes_comes_to_rest() {
         let ctx = egui::Context::default();
@@ -1873,14 +1865,13 @@ mod tests {
         let (landed_rect, landed_alpha) = fills[0];
         let (_, fetching_alpha) = fills[1];
         assert_eq!(bordered.first(), Some(&landed_rect), "the landed tile wears a border");
-        // The panel is still fading in over these frames,
-        // so the tiles are compared against each other,
-        // not against absolute alpha values: the rested
-        // tile paints at full strength (the fade's opacity
-        // alone), the glimmering one strictly below it.
-        assert!(
-            landed_alpha > fetching_alpha,
-            "the landed tile rests at full strength ({landed_alpha}) while the fetching tile glimmers ({fetching_alpha})"
+        // Both tiles wear the same soft gray wait fill at
+        // the same strength: no skeleton pulse separates
+        // them (owner, 9 Dec 2026). The landed tile's border
+        // and the fetching tile's spinner are the states.
+        assert_eq!(
+            landed_alpha, fetching_alpha,
+            "both wait tiles paint at full strength"
         );
     }
 

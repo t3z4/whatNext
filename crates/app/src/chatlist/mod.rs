@@ -2,13 +2,13 @@
 //! context menu (archiving lives here, on the left).
 
 use crate::state::App;
-use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_6, SP_HALF};
+use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_6};
 use crate::tokens;
 use crate::widgets::chip;
 use core::filter::ChatFilter;
 use core::model::ChatKind;
 use core::theme::Tokens;
-use eframe::egui::{self, Margin, Pos2, RichText, Sense, Vec2};
+use eframe::egui::{self, Margin, Pos2, RichText, Vec2};
 
 /// Shared chat-row metrics: owned by the shared list-row
 /// component (`crate::widgets::list_row`), re-exported here so
