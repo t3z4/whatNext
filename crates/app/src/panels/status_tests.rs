@@ -1,7 +1,7 @@
 //! Tests for the status panel (split from status.rs).
 use super::{
     status_age_label, status_audience, status_item_seconds, status_preview, status_progress,
-    status_ring_segments, status_wake_secs, STATUS_VIEW_SECONDS,
+    status_ring_segments, status_wake_secs, viewer_step_target, STATUS_VIEW_SECONDS,
 };
 use crate::state::{App, Args, Screen};
 use eframe::egui::{Pos2, Vec2};
@@ -740,7 +740,7 @@ fn portrait_updates_surface_composes_cards() {
     assert!(texts.iter().any(|x| x == "Sarah"), "author card: {texts:?}");
     assert!(texts.iter().any(|x| x == "Channels"), "channels section: {texts:?}");
     assert!(
-        !texts.iter().any(|x| x.contains("Search...")),
+        !texts.iter().any(|x| x.contains("Search…")),
         "no search field while closed: {texts:?}"
     );
 }
@@ -797,7 +797,7 @@ fn portrait_updates_search_filters_both_sections() {
     app.panels.updates.portrait_search_open = true;
     let texts = drive_portrait(&ctx, &mut app);
     assert_eq!(
-        texts.iter().filter(|x| x.contains("Search...")).count(),
+        texts.iter().filter(|x| x.contains("Search…")).count(),
         1,
         "exactly one search field on the surface: {texts:?}"
     );
@@ -933,4 +933,13 @@ fn status_viewer_wakes_on_the_progress_cadence() {
     assert!((status_wake_secs(4.98, 5.0) - 0.02).abs() < 1e-9);
     assert_eq!(status_wake_secs(5.0, 5.0), 0.0);
     assert_eq!(status_wake_secs(6.0, 5.0), 0.0);
+}
+
+#[test]
+fn viewer_step_back_from_the_first_item_restarts_it() {
+    assert_eq!(viewer_step_target(0, 3, -1), (0, true));
+    assert_eq!(viewer_step_target(2, 3, -1), (1, false));
+    assert_eq!(viewer_step_target(0, 3, 1), (1, false));
+    assert_eq!(viewer_step_target(2, 3, 1), (2, false));
+    assert_eq!(viewer_step_target(0, 1, -1), (0, true));
 }

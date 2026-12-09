@@ -55,18 +55,28 @@ pub(crate) fn move_element(element: &mut OverlayElement, delta: Vec2) {
     center[1] = (center[1] + delta.y).clamp(0.0, 1.0);
 }
 
-/// Whether a normalized point lands on a movable element,
-/// generously: the hit box is the element's own extent with
-/// a floor, so small text stays grabbable.
+/// A movable element's half extent in normalized space,
+/// generously floored so small text stays grabbable. The
+/// hit test and the selection outline share it, so the
+/// outline the user sees is the box a press would grab,
+/// sized to the element instead of one fixed rectangle
+/// that long text overflowed and small stickers rattled in.
+pub(crate) fn element_half_extent(element: &OverlayElement) -> Option<[f32; 2]> {
+    match element {
+        OverlayElement::Stroke { .. } => None,
+        OverlayElement::Text { text, size, .. } => {
+            Some([0.04 + 0.014 * text.chars().count() as f32, size.max(0.04)])
+        }
+        OverlayElement::Sticker { width, .. } => {
+            Some([(width / 2.0).max(0.05), (width / 2.0).max(0.05)])
+        }
+    }
+}
+
+/// Whether a normalized point lands on a movable element.
 pub(crate) fn element_hit(element: &OverlayElement, point: [f32; 2]) -> bool {
-    let (center, half) = match element {
-        OverlayElement::Stroke { .. } => return false,
-        OverlayElement::Text { text, center, size, .. } => {
-            (*center, [0.04 + 0.014 * text.chars().count() as f32, size.max(0.04)])
-        }
-        OverlayElement::Sticker { center, width, .. } => {
-            (*center, [(width / 2.0).max(0.05), (width / 2.0).max(0.05)])
-        }
+    let (Some(center), Some(half)) = (element_center(element), element_half_extent(element)) else {
+        return false;
     };
     (point[0] - center[0]).abs() <= half[0] && (point[1] - center[1]).abs() <= half[1]
 }
@@ -176,8 +186,10 @@ pub(crate) fn paint_elements(ui: &egui::Ui, rect: Rect, editor: &mut PhotoEditor
             }
         }
         if editor.selected == Some(index) {
-            if let Some(center) = element_center(element) {
-                let half = Vec2::new(rect.width() * 0.14, rect.height() * 0.09);
+            if let (Some(center), Some(extent)) =
+                (element_center(element), element_half_extent(element))
+            {
+                let half = Vec2::new(rect.width() * extent[0], rect.height() * extent[1]);
                 painter.rect_stroke(
                     Rect::from_center_size(display_point(rect, center), half * 2.0),
                     CornerRadius::same(crate::theme::RADIUS_TINY),
@@ -366,6 +378,75 @@ pub(crate) fn paint_crop_overlay(ui: &egui::Ui, t: Tokens, rect: egui::Rect, cro
             rgb(t.accent),
         );
     }
+    // Edge handles at the side midpoints: each side drags
+    // on its own axis, the way the native crop frame does,
+    // so trimming one side never means hunting a corner.
+    for edge in [
+        egui::pos2(crect.center().x, crect.top()),
+        egui::pos2(crect.center().x, crect.bottom()),
+        egui::pos2(crect.left(), crect.center().y),
+        egui::pos2(crect.right(), crect.center().y),
+    ] {
+        painter.rect_filled(
+            egui::Rect::from_center_size(edge, Vec2::splat(9.0)),
+            CornerRadius::same(crate::theme::RADIUS_HAIRLINE),
+            rgb(t.accent),
+        );
+    }
+}
+
+/// The cursor the editor stage wears for the active tool at
+/// a normalized pointer point: crop corners resize on their
+/// diagonal, the crop body moves, empty image starts a new
+/// crop rectangle on the crosshair, the pen draws on the
+/// crosshair, and a placed element grabs. The stage rested
+/// on the plain arrow for every tool before, so nothing said
+/// which drag a press would start. `None` keeps the default
+/// arrow (the text and sticker tools over empty image).
+pub(crate) fn editor_cursor(
+    tool: state::EditorTool,
+    point: Option<[f32; 2]>,
+    crop: [f32; 4],
+    over_element: bool,
+    dragging: bool,
+) -> Option<egui::CursorIcon> {
+    use state::EditorTool;
+    match tool {
+        EditorTool::Pen => Some(egui::CursorIcon::Crosshair),
+        EditorTool::Text | EditorTool::Sticker => {
+            if dragging && over_element {
+                Some(egui::CursorIcon::Grabbing)
+            } else if over_element {
+                Some(egui::CursorIcon::Grab)
+            } else {
+                None
+            }
+        }
+        EditorTool::Crop => {
+            let [x, y] = point?;
+            // The same corner reach the crop drag itself
+            // uses, so the cursor changes exactly where the
+            // press would resize instead of move.
+            let near = 0.07_f32;
+            let near_x0 = (x - crop[0]).abs() < near;
+            let near_x1 = (x - crop[2]).abs() < near;
+            let near_y0 = (y - crop[1]).abs() < near;
+            let near_y1 = (y - crop[3]).abs() < near;
+            if (near_x0 && near_y0) || (near_x1 && near_y1) {
+                Some(egui::CursorIcon::ResizeNwSe)
+            } else if (near_x1 && near_y0) || (near_x0 && near_y1) {
+                Some(egui::CursorIcon::ResizeNeSw)
+            } else if (near_x0 || near_x1) && y >= crop[1] && y <= crop[3] {
+                Some(egui::CursorIcon::ResizeHorizontal)
+            } else if (near_y0 || near_y1) && x >= crop[0] && x <= crop[2] {
+                Some(egui::CursorIcon::ResizeVertical)
+            } else if x >= crop[0] && x <= crop[2] && y >= crop[1] && y <= crop[3] {
+                Some(if dragging { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab })
+            } else {
+                Some(egui::CursorIcon::Crosshair)
+            }
+        }
+    }
 }
 
 /// The pointer's normalized position over the image rect.
@@ -379,8 +460,22 @@ fn normalized_point(resp: &egui::Response, rect: egui::Rect) -> Option<[f32; 2]>
 }
 
 /// The pen tool's drag: press starts a stroke (one undo
-/// snapshot for the whole stroke), movement extends it.
+/// snapshot for the whole stroke), movement extends it,
+/// and a plain tap stamps a dot, the way the native pen
+/// answers a touch that never travels.
 pub(crate) fn pen_drag(resp: &egui::Response, rect: egui::Rect, editor: &mut state::PhotoEditor) {
+    if resp.clicked() {
+        if let Some(point) = normalized_point(resp, rect) {
+            push_editor_undo(editor);
+            editor.elements.push(state::OverlayElement::Stroke {
+                points: vec![point],
+                color: editor.color,
+                width: editor.pen_width,
+            });
+            editor.selected = None;
+        }
+        return;
+    }
     if resp.drag_started() {
         if let Some(point) = normalized_point(resp, rect) {
             push_editor_undo(editor);
@@ -476,6 +571,14 @@ pub(crate) fn crop_drag(
                 "tr"
             } else if (n.x - crop[2]).abs() < near && (n.y - crop[3]).abs() < near {
                 "tl"
+            } else if (n.x - crop[0]).abs() < near && n.y >= crop[1] && n.y <= crop[3] {
+                "er" // fix the right edge, move the left
+            } else if (n.x - crop[2]).abs() < near && n.y >= crop[1] && n.y <= crop[3] {
+                "el"
+            } else if (n.y - crop[1]).abs() < near && n.x >= crop[0] && n.x <= crop[2] {
+                "eb"
+            } else if (n.y - crop[3]).abs() < near && n.x >= crop[0] && n.x <= crop[2] {
+                "et"
             } else if crect.contains(pos) {
                 "move"
             } else {
@@ -485,6 +588,7 @@ pub(crate) fn crop_drag(
                 d.insert_temp(drag_id, mode);
                 d.insert_temp(drag_id.with("anchor"), n);
                 d.insert_temp(drag_id.with("start"), crop);
+                d.insert_temp(drag_id.with("total"), Vec2::ZERO);
             });
         }
     }
@@ -492,9 +596,26 @@ pub(crate) fn crop_drag(
         let mode: &str = ui.data(|d| d.get_temp(drag_id)).unwrap_or("move");
         let start: [f32; 4] = ui.data(|d| d.get_temp(drag_id.with("start"))).unwrap_or(crop);
         let anchor: Pos2 = ui.data(|d| d.get_temp(drag_id.with("anchor"))).unwrap_or_default();
-        let delta = resp.drag_delta();
-        let dn = Vec2::new(delta.x / rect.width(), delta.y / rect.height());
-        let next = crop_drag_rect(editor, mode, start, anchor, dn);
+        // drag_delta is only this frame's movement, while the
+        // rectangle is rebuilt from the drag-start crop every
+        // frame, so the movement must accumulate across the
+        // drag or the crop never travels further than one
+        // frame's pointer step.
+        let total: Vec2 =
+            ui.data(|d| d.get_temp::<Vec2>(drag_id.with("total"))).unwrap_or_default()
+                + resp.drag_delta();
+        ui.data_mut(|d| d.insert_temp(drag_id.with("total"), total));
+        let dn = Vec2::new(total.x / rect.width(), total.y / rect.height());
+        let ratio =
+            editor.aspect.ratio(editor.image.width() as f32 / editor.image.height().max(1) as f32);
+        let next = crop_drag_rect(
+            mode,
+            start,
+            anchor,
+            dn,
+            ratio,
+            (editor.image.width(), editor.image.height()),
+        );
         editor.crop = clamped_crop(next);
     }
 }
@@ -503,11 +624,12 @@ pub(crate) fn crop_drag(
 /// clamping: corner modes name the fixed corner, and the
 /// aspect preset reshapes around it.
 fn crop_drag_rect(
-    editor: &state::PhotoEditor,
     mode: &str,
     start: [f32; 4],
     anchor: Pos2,
     dn: Vec2,
+    ratio: Option<f32>,
+    image_size: (u32, u32),
 ) -> [f32; 4] {
     let mut next = start;
     match mode {
@@ -540,6 +662,12 @@ fn crop_drag_rect(
             next[2] = start[2] + dn.x;
             next[1] = start[1] + dn.y;
         }
+        // Edge modes name the FIXED edge; only the opposite
+        // side follows the pointer, on its own axis.
+        "er" => next[0] = start[0] + dn.x,
+        "el" => next[2] = start[2] + dn.x,
+        "eb" => next[1] = start[1] + dn.y,
+        "et" => next[3] = start[3] + dn.y,
         _ => {
             // "br": the top-left corner moves.
             next[0] = start[0] + dn.x;
@@ -550,14 +678,30 @@ fn crop_drag_rect(
     // centre for a move, which keeps its size and is
     // therefore already locked).
     if mode != "move" {
-        if let Some(ratio) =
-            editor.aspect.ratio(editor.image.width() as f32 / editor.image.height().max(1) as f32)
-        {
-            let (iw, ih) = (editor.image.width() as f32, editor.image.height() as f32);
+        if let Some(ratio) = ratio {
+            let (iw, ih) = (image_size.0 as f32, image_size.1.max(1) as f32);
             let hn = (next[2] - next[0]) * iw / ratio / ih;
+            // The fixed corner never moves: when it is a
+            // bottom corner the top edge follows the height,
+            // when it is a top corner the bottom edge does.
             match mode {
-                "tl" | "bl" => next[1] = next[3] - hn,
+                "bl" | "br" => next[1] = next[3] - hn,
                 "new" if dn.y < 0.0 => next[1] = next[3] - hn,
+                // A side drag under a lock keeps the fixed
+                // edge and grows the other axis around the
+                // rectangle's centre, so the frame stays
+                // where the user framed it.
+                "el" | "er" => {
+                    let cy = (start[1] + start[3]) / 2.0;
+                    next[1] = cy - hn / 2.0;
+                    next[3] = cy + hn / 2.0;
+                }
+                "et" | "eb" => {
+                    let wn = (next[3] - next[1]) * ih * ratio / iw;
+                    let cx = (start[0] + start[2]) / 2.0;
+                    next[0] = cx - wn / 2.0;
+                    next[2] = cx + wn / 2.0;
+                }
                 _ => next[3] = next[1] + hn,
             }
         }
@@ -567,9 +711,12 @@ fn crop_drag_rect(
 
 #[cfg(test)]
 mod tests {
-    use super::{composite, element_hit, move_element, rotate_elements};
+    use super::{
+        composite, crop_drag_rect, editor_cursor, element_half_extent, element_hit, move_element,
+        rotate_elements,
+    };
     use crate::state::OverlayElement;
-    use eframe::egui::Vec2;
+    use eframe::egui::{self, Vec2};
 
     fn red_at(image: &image::DynamicImage, x: u32, y: u32) -> [u8; 4] {
         image.to_rgba8().get_pixel(x, y).0
@@ -627,5 +774,133 @@ mod tests {
         move_element(&mut elements[0], Vec2::new(2.0, -2.0));
         let OverlayElement::Text { center, .. } = &elements[0] else { panic!("text") };
         assert_eq!(*center, [1.0, 0.0], "moving clamps inside the frame");
+    }
+
+    /// The stage cursor names the drag a press would start,
+    /// per tool and zone, on the same corner reach the crop
+    /// drag uses.
+    #[test]
+    fn editor_cursor_names_the_drag_per_tool_and_zone() {
+        use crate::state::EditorTool;
+        let crop = [0.2, 0.2, 0.8, 0.8];
+        let at = |tool, point, over, dragging| editor_cursor(tool, point, crop, over, dragging);
+        assert_eq!(
+            at(EditorTool::Crop, Some([0.2, 0.2]), false, false),
+            Some(egui::CursorIcon::ResizeNwSe)
+        );
+        assert_eq!(
+            at(EditorTool::Crop, Some([0.8, 0.2]), false, false),
+            Some(egui::CursorIcon::ResizeNeSw)
+        );
+        assert_eq!(
+            at(EditorTool::Crop, Some([0.5, 0.5]), false, false),
+            Some(egui::CursorIcon::Grab)
+        );
+        assert_eq!(
+            at(EditorTool::Crop, Some([0.5, 0.5]), false, true),
+            Some(egui::CursorIcon::Grabbing)
+        );
+        assert_eq!(
+            at(EditorTool::Crop, Some([0.05, 0.5]), false, false),
+            Some(egui::CursorIcon::Crosshair)
+        );
+        assert_eq!(
+            at(EditorTool::Crop, Some([0.2, 0.5]), false, false),
+            Some(egui::CursorIcon::ResizeHorizontal),
+            "the left edge resizes on its axis"
+        );
+        assert_eq!(
+            at(EditorTool::Crop, Some([0.5, 0.8]), false, false),
+            Some(egui::CursorIcon::ResizeVertical),
+            "the bottom edge resizes on its axis"
+        );
+        assert_eq!(at(EditorTool::Crop, None, false, false), None);
+        assert_eq!(
+            at(EditorTool::Pen, Some([0.5, 0.5]), false, false),
+            Some(egui::CursorIcon::Crosshair)
+        );
+        assert_eq!(
+            at(EditorTool::Text, Some([0.5, 0.5]), true, false),
+            Some(egui::CursorIcon::Grab)
+        );
+        assert_eq!(
+            at(EditorTool::Sticker, Some([0.5, 0.5]), true, true),
+            Some(egui::CursorIcon::Grabbing)
+        );
+        assert_eq!(at(EditorTool::Text, Some([0.5, 0.5]), false, false), None);
+    }
+
+    /// A corner drag travels the accumulated pointer
+    /// distance from the drag-start rectangle, and an
+    /// aspect lock reshapes around the fixed corner only:
+    /// dragging the bottom-right corner of a square crop
+    /// on a square image keeps the top-left corner put,
+    /// and dragging the top-left keeps the bottom-right.
+    #[test]
+    fn crop_corner_drag_keeps_the_fixed_corner() {
+        use eframe::egui::Pos2;
+        let start = [0.25, 0.25, 0.75, 0.75];
+        // Fixed top-left, moving bottom-right by (0.1, 0.3):
+        // the square lock takes the height from the width.
+        let next =
+            crop_drag_rect("tl", start, Pos2::ZERO, Vec2::new(0.1, 0.3), Some(1.0), (1000, 1000));
+        assert_eq!(next[0], 0.25, "fixed left edge stays: {next:?}");
+        assert_eq!(next[1], 0.25, "fixed top edge stays: {next:?}");
+        assert!((next[2] - 0.85).abs() < 1e-6, "{next:?}");
+        assert!((next[3] - 0.85).abs() < 1e-6, "square lock: {next:?}");
+        // Fixed bottom-right, moving top-left by (-0.1, -0.3).
+        let next =
+            crop_drag_rect("br", start, Pos2::ZERO, Vec2::new(-0.1, -0.3), Some(1.0), (1000, 1000));
+        assert_eq!(next[2], 0.75, "fixed right edge stays: {next:?}");
+        assert_eq!(next[3], 0.75, "fixed bottom edge stays: {next:?}");
+        assert!((next[0] - 0.15).abs() < 1e-6, "{next:?}");
+        assert!((next[1] - 0.15).abs() < 1e-6, "square lock: {next:?}");
+        // Edge drag, free aspect: only the dragged side
+        // moves, the fixed edge and the other axis stay.
+        let next = crop_drag_rect("er", start, Pos2::ZERO, Vec2::new(0.1, 0.3), None, (1000, 1000));
+        assert_eq!(next, [0.35, 0.25, 0.75, 0.75], "left edge follows x only: {next:?}");
+        let next = crop_drag_rect("et", start, Pos2::ZERO, Vec2::new(0.3, 0.1), None, (1000, 1000));
+        assert_eq!(next, [0.25, 0.25, 0.75, 0.85], "bottom edge follows y only: {next:?}");
+        // Edge drag under a square lock: the fixed edge
+        // stays and the other axis grows around the centre.
+        let next =
+            crop_drag_rect("el", start, Pos2::ZERO, Vec2::new(0.1, 0.0), Some(1.0), (1000, 1000));
+        assert_eq!(next[0], 0.25, "fixed left edge stays: {next:?}");
+        assert!((next[2] - 0.85).abs() < 1e-6, "{next:?}");
+        assert!((next[1] - 0.2).abs() < 1e-6 && (next[3] - 0.8).abs() < 1e-6, "centred: {next:?}");
+        // Free aspect: both moving edges follow the pointer.
+        let next = crop_drag_rect("tl", start, Pos2::ZERO, Vec2::new(0.1, 0.05), None, (1000, 500));
+        assert_eq!(next, [0.25, 0.25, 0.85, 0.8]);
+    }
+    /// The selection outline extent follows the element:
+    /// long text outlines wider than short text, a sticker
+    /// outlines its own width, and a stroke has no outline.
+    #[test]
+    fn selection_extent_follows_the_element() {
+        let short = OverlayElement::Text {
+            text: "hi".to_owned(),
+            center: [0.5, 0.5],
+            color: [255, 255, 255],
+            size: 0.08,
+        };
+        let long = OverlayElement::Text {
+            text: "a much longer caption line".to_owned(),
+            center: [0.5, 0.5],
+            color: [255, 255, 255],
+            size: 0.08,
+        };
+        let short_half = element_half_extent(&short).expect("text extent");
+        let long_half = element_half_extent(&long).expect("text extent");
+        assert!(long_half[0] > short_half[0] * 2.0, "{short_half:?} vs {long_half:?}");
+        assert_eq!(short_half[1], 0.08);
+        let sticker = OverlayElement::Sticker {
+            path: std::path::PathBuf::from("s.webp"),
+            center: [0.5, 0.5],
+            width: 0.3,
+        };
+        assert_eq!(element_half_extent(&sticker), Some([0.15, 0.15]));
+        let stroke =
+            OverlayElement::Stroke { points: vec![[0.5, 0.5]], color: [255, 0, 0], width: 0.012 };
+        assert_eq!(element_half_extent(&stroke), None);
     }
 }

@@ -436,7 +436,7 @@ impl crate::state::App {
         };
         match self.my_profile_mode() {
             crate::profile::MyProfileMode::Live => match std::fs::read(&path) {
-                Ok(bytes) if image::load_from_memory(&bytes).is_ok() => {
+                Ok(bytes) if crate::extras::decode_image_limited(&bytes).is_some() => {
                     self.panels.my_profile.picked_photo = Some(bytes);
                     self.panels.my_profile.photo_removed = false;
                     self.panels.my_profile.photo_error = false;

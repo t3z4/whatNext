@@ -74,12 +74,14 @@ pub(super) fn nav_row(
     let hov = crate::anim::hover_factor(ui, ("nav_row", id), response.hovered());
     let press =
         crate::anim::press_factor(ui, ("nav_row", id), response.is_pointer_button_down_on());
-    if press > 0.001 {
-        let fill =
-            core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
-        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, t.bg_search, hov);
+    if hov > 0.001 || press > 0.001 {
+        let fill = crate::widgets::wash_fill(
+            t.bg_panel,
+            t.bg_search,
+            core::theme::pressed_step(t.bg_panel_alt),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     }
     // No label scope runs here: the glyphs paint below, and
@@ -718,12 +720,14 @@ pub(super) fn switch_row(
     let hov = crate::anim::hover_factor(ui, ("switch_row", id), response.hovered());
     let press =
         crate::anim::press_factor(ui, ("switch_row", id), response.is_pointer_button_down_on());
-    if press > 0.001 {
-        let fill =
-            core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
-        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(t.bg_panel, t.bg_search, hov);
+    if hov > 0.001 || press > 0.001 {
+        let fill = crate::widgets::wash_fill(
+            t.bg_panel,
+            t.bg_search,
+            core::theme::pressed_step(t.bg_panel_alt),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     }
     // No label scope runs here either: the glyphs paint
@@ -824,8 +828,8 @@ mod tests {
                     |ui| {
                         let gap = ui.spacing().item_spacing.y;
                         let y0 = ui.cursor().min.y;
-                        let h_about = row_height(ui, "About", "0.4.3", 512.0);
-                        nav_row(ui, "help.about", t, "About", "0.4.3");
+                        let h_about = row_height(ui, "About", "0.1.0", 512.0);
+                        nav_row(ui, "help.about", t, "About", "0.1.0");
                         steps.push(ui.cursor().min.y - y0 - h_about - gap);
                         divider(ui, t);
                         let y1 = ui.cursor().min.y;

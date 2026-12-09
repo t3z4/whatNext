@@ -7,6 +7,13 @@ use super::*;
 /// panel-alt fill, one hover step and one pressed step, the
 /// same derivation the shared chip uses. The stock tile
 /// buttons otherwise gave no pointer feedback at all.
+/// Every state also carries a readable edge at the tile's
+/// own 12 pt radius: the resting hairline is the border
+/// rung stepped toward the faint ink (the plain border
+/// vanishes against the panel-alt fill, so a pale sticker
+/// read as borderless), and hover, press and keyboard
+/// focus (egui styles a focused button with the hovered
+/// visuals) take the accent ring.
 ///
 /// The fills are set on the caller's own Ui and restored
 /// afterwards, never in a child scope: a scope is a child
@@ -28,12 +35,16 @@ pub(super) fn tile_add<R>(
     let saved = ui.visuals().widgets.clone();
     {
         let v = ui.visuals_mut();
+        let edge = rgb(core::theme::mix(t.border, t.text_faint, 0.45));
         v.widgets.inactive.bg_fill = rgb(t.bg_panel_alt);
-        v.widgets.inactive.corner_radius = CornerRadius::same(t.radius.micro);
+        v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, edge);
+        v.widgets.inactive.corner_radius = CornerRadius::same(12);
         v.widgets.hovered.bg_fill = rgb(core::theme::hover_step(t.bg_panel_alt));
-        v.widgets.hovered.corner_radius = CornerRadius::same(t.radius.micro);
+        v.widgets.hovered.bg_stroke = egui::Stroke::new(1.5_f32, rgb(t.accent));
+        v.widgets.hovered.corner_radius = CornerRadius::same(12);
         v.widgets.active.bg_fill = rgb(core::theme::pressed_step(t.bg_panel_alt));
-        v.widgets.active.corner_radius = CornerRadius::same(t.radius.micro);
+        v.widgets.active.bg_stroke = egui::Stroke::new(1.5_f32, rgb(t.accent));
+        v.widgets.active.corner_radius = CornerRadius::same(12);
     }
     let out = add(ui);
     ui.visuals_mut().widgets = saved;

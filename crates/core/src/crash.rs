@@ -428,14 +428,14 @@ fn redact_json_secrets(text: &str) -> String {
                 let key = text[i + 1..end].to_lowercase();
                 if SECRET_KEYS.contains(&key.as_str()) {
                     let mut j = end + 1;
-                    while j < bytes.len() && matches!(bytes[j], b' ' | b'\t') {
+                    while j < bytes.len() && matches!(bytes[j], b' ' | b'\t' | b'\r' | b'\n') {
                         j += 1;
                     }
                     if j < bytes.len() && bytes[j] == b':' {
                         // Copy `"key":` verbatim, then the spacing.
                         out.push_str(&text[i..=j]);
                         i = j + 1;
-                        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
+                        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\r' | b'\n') {
                             out.push(bytes[i] as char);
                             i += 1;
                         }

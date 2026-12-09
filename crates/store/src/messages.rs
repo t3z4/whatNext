@@ -485,15 +485,19 @@ impl Store {
         }
         let tx = self.conn.unchecked_transaction()?;
         let mut deleted = 0;
-        for (chat_jid, id) in keys {
-            deleted += tx.execute(
-                "DELETE FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-            )?;
-            tx.execute(
+        {
+            // Cached statements for the whole batch: the
+            // per-key `execute` re-parsed the same SQL for
+            // every pair in the batch.
+            let mut stmt =
+                tx.prepare_cached("DELETE FROM messages WHERE chat_jid = ?1 AND id = ?2")?;
+            let mut labels = tx.prepare_cached(
                 "DELETE FROM message_labels WHERE chat_jid = ?1 AND message_id = ?2",
-                params![chat_jid, id],
             )?;
+            for (chat_jid, id) in keys {
+                deleted += stmt.execute(params![chat_jid, id])?;
+                labels.execute(params![chat_jid, id])?;
+            }
         }
         tx.commit()?;
         if deleted > 0 {
@@ -533,29 +537,32 @@ impl Store {
     pub fn delete_expired_messages(&self, now: u64) -> Result<Vec<(String, String)>, StoreError> {
         self.note_revision();
         let tx = self.conn.unchecked_transaction()?;
-        let mut removed: Vec<(String, String)> = Vec::new();
-        {
+        // One statement deletes and reports the catch: the
+        // select-then-delete-per-row form paid a second index
+        // probe and a fresh statement parse for every expired
+        // row, which is the whole cost of a large catch-up
+        // pass after the archive sat closed past many timers.
+        // The label associations of the removed rows go in
+        // the same transaction, through one cached statement.
+        let removed: Vec<(String, String)> = {
             let mut stmt = tx.prepare(
-                "SELECT chat_jid, id FROM messages
-                 WHERE expires_at != 0 AND expires_at <= ?1 AND (flags & ?2) = 0",
+                "DELETE FROM messages
+                 WHERE expires_at != 0 AND expires_at <= ?1 AND (flags & ?2) = 0
+                 RETURNING chat_jid, id",
             )?;
             let rows = stmt
                 .query_map(params![i64::try_from(now).unwrap_or(i64::MAX), FLAG_KEPT], |row| {
                     Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
                 })?;
-            for row in rows {
-                removed.push(row?);
-            }
-        }
-        for (chat_jid, id) in &removed {
-            tx.execute(
-                "DELETE FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-            )?;
-            tx.execute(
+            rows.collect::<Result<_, _>>()?
+        };
+        {
+            let mut stmt = tx.prepare_cached(
                 "DELETE FROM message_labels WHERE chat_jid = ?1 AND message_id = ?2",
-                params![chat_jid, id],
             )?;
+            for (chat_jid, id) in &removed {
+                stmt.execute(params![chat_jid, id])?;
+            }
         }
         tx.commit()?;
         if !removed.is_empty() {

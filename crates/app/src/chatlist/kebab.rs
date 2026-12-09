@@ -38,14 +38,24 @@ pub(crate) enum KebabPick {
 /// is known to be a business account; until the
 /// own-profile answer lands the menu is the personal
 /// one, so a business row never shows on a guess.
-pub(crate) fn list_kebab(ui: &mut egui::Ui, t: Tokens, is_business: bool) -> KebabPick {
+pub(crate) fn list_kebab(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    is_business: bool,
+    force_open: bool,
+) -> KebabPick {
     let mut pick = KebabPick::None;
     let kebab = crate::widgets::panel_kebab(ui, t, &crate::i18n::t("conversation.more_options"));
-    crate::widgets::stock_menu_popup(
+    // The forced form stages the real popup for the
+    // screenshot rig (--list-menu): the same anchor, frame
+    // and placement a click produces, where a hand-placed
+    // area drifted over the search pill at a fixed offset.
+    crate::widgets::stock_menu_popup_forced(
         &kebab,
         t,
         Some(crate::tokens::chatlist::KEBAB_MENU_WIDTH),
         crate::widgets::StockMenuFrame::Menu,
+        force_open,
         |ui| {
             let p = list_kebab_menu(ui, t, is_business);
             if p != KebabPick::None {
@@ -57,12 +67,12 @@ pub(crate) fn list_kebab(ui: &mut egui::Ui, t: Tokens, is_business: bool) -> Keb
     pick
 }
 
-/// The kebab menu's rows, shared by the popup above and
-/// the --list-menu QA staging, which draws the same body
-/// in an area so the screenshot rig can capture the
-/// surface (the rig cannot click the kebab). Returns the
-/// row picked this frame, if any; closing the surface
-/// stays the caller's job.
+/// The kebab menu's rows. The --list-menu QA staging
+/// holds this same popup open at the kebab, so the
+/// screenshot rig captures the surface a click produces
+/// (the rig cannot click the kebab). Returns the row
+/// picked this frame, if any; closing the surface stays
+/// the caller's job.
 pub(crate) fn list_kebab_menu(ui: &mut egui::Ui, t: Tokens, is_business: bool) -> KebabPick {
     let mut pick = KebabPick::None;
     if crate::widgets::menu_item_icon(
