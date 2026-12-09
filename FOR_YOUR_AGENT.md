@@ -90,10 +90,19 @@ while `--dev-protocol` is passed.
 
 ## Verify your change
 
+Run the public checks from section 4 of `CONTRIBUTING.md`
+locally; CI runs the same checks, scoped to the packages a
+pull request affects:
+
 ```bash
-scripts/box-gate.sh   # full test suite on a build machine
+scripts/check-change.sh --base "$(git merge-base HEAD origin/staging)"
+scripts/check-modules.sh   # boundaries, locales, icons, docs
+scripts/check-docs.sh      # documentation consistency
+scripts/ci/gate.sh --with-check --skip-release
+                           # format, check, clippy, tests
+scripts/test-app.sh        # full test suite via the repo runner
 ```
 
-Gate legs, baseline failures, and how to read a red run:
+Check legs, baseline failures, and how to read a red run:
 `docs/TESTING.md`. Module map: `MODULES.md`. Feature status:
 `docs/FEATURE-MATRIX.md`.
