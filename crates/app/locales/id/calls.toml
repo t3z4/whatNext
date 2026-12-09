@@ -60,3 +60,6 @@
 "call.copy_link" = "Salin tautan"
 "call.speaker" = "Speaker"
 "call.end" = "Akhiri panggilan"
+"call.live_only" = "Panggilan hanya berfungsi dalam mode langsung dan mode uji, bukan dalam demo luring."
+"call.already_in_progress" = "Panggilan lain sedang berlangsung."
+"call.open_chat_first" = "Buka chat yang sebenarnya untuk memulai panggilan."

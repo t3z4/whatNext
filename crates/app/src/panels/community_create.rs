@@ -240,7 +240,7 @@ fn pick_community_create_picture(app: &mut App, ctx: &egui::Context) {
         return;
     };
     let prepared = std::fs::read(&path)
-        .map_err(|e| format!("Could not read that file: {e}"))
+        .map_err(|_| crate::i18n::t("updates.media_read_error"))
         .and_then(|bytes| crate::profile::prepare_profile_jpeg(&bytes));
     match prepared {
         Ok(jpeg) => match image::load_from_memory(&jpeg) {
@@ -254,8 +254,9 @@ fn pick_community_create_picture(app: &mut App, ctx: &egui::Context) {
                 );
                 app.panels.community_create_picture = Some((jpeg, tex));
             }
-            Err(e) => {
-                app.shell.notice = Some(Notice::error(format!("That image cannot be used: {e}")));
+            Err(_) => {
+                app.shell.notice =
+                    Some(Notice::error(crate::i18n::t("profile.my_photo_error")));
             }
         },
         Err(e) => {

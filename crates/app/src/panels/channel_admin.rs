@@ -321,9 +321,9 @@ pub(crate) fn apply_channel_admin_picks(
                     Ok(jpeg) => set_channel_picture(app, chat_id, Some(jpeg)),
                     Err(e) => app.shell.notice = Some(Notice::error(e)),
                 },
-                Err(e) => {
+                Err(_) => {
                     app.shell.notice =
-                        Some(Notice::error(format!("Could not read that file: {e}")));
+                        Some(Notice::error(crate::i18n::t("updates.media_read_error")));
                 }
             }
         }
