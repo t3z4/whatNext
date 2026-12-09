@@ -416,6 +416,9 @@ pub mod profile {
     pub const META_SIZE: f32 = 11.0;
     /// Member chip radius (9 pt, shipped; off-ladder).
     pub const CHIP_RADIUS: u8 = 9;
+    /// Catalog product name in the business dock (17 pt,
+    /// shipped; off-ladder).
+    pub const PRODUCT_TITLE_SIZE: f32 = 17.0;
 }
 
 /// Rich menus and pickers (`rich_ui/*`): shipped
@@ -541,6 +544,7 @@ mod tests {
         assert_eq!(profile::NAME_SIZE, 19.0);
         assert_eq!(profile::BODY_SIZE, 13.0);
         assert_eq!(profile::CHIP_RADIUS, 9);
+        assert_eq!(profile::PRODUCT_TITLE_SIZE, 17.0);
         assert_eq!(rich::ROW_SIZE, 15.0);
         assert_eq!(rich::TITLE_SIZE, 17.0);
         assert_eq!(rich::CHIP_RADIUS, 14);

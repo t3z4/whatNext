@@ -12,6 +12,7 @@ use super::dock::{dock_prose, dock_row, dock_separator};
 use crate::icons::Icon;
 use crate::state::{BusinessState, ProductImageState};
 use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_4};
+use crate::tokens::{profile, TEXT_BODY2, TEXT_CAPTION};
 use backend::{BackendCommand, LiveBusinessProfile, LiveProduct};
 use core::theme::Tokens;
 use eframe::egui::{self, RichText};
@@ -148,13 +149,13 @@ pub(super) fn business_identity_lines(
     if !profile.categories.is_empty() {
         let names: Vec<&str> = profile.categories.iter().map(|c| c.name.as_str()).collect();
         ui.vertical_centered(|ui| {
-            ui.label(RichText::new(names.join(" • ")).size(12.0).color(rgb(t.text_secondary)));
+            ui.label(RichText::new(names.join(" • ")).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
         });
     }
     if let Some((open, summary)) = open_status(profile, crate::state::now_unix() as i64) {
         if open {
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new(summary).size(12.0).color(rgb(t.accent)));
+                ui.label(RichText::new(summary).size(TEXT_CAPTION).color(rgb(t.accent)));
             });
         }
     }
@@ -204,7 +205,7 @@ fn identity_circle_button(
         egui::pos2(rect.center().x, rect.top() + 66.0),
         egui::Align2::CENTER_CENTER,
         crate::i18n::t(label_key),
-        egui::FontId::proportional(12.0),
+        egui::FontId::proportional(TEXT_CAPTION),
         rgb(t.text_primary),
     );
     let clicked = resp.clicked();
@@ -246,7 +247,7 @@ pub(super) fn business_section(
             egui::pos2(rect.left() + super::dock::DOCK_LABEL_X, rect.center().y),
             egui::Align2::LEFT_CENTER,
             crate::i18n::t("business.this_is_business"),
-            crate::theme::medium(15.0),
+            crate::theme::medium(profile::ROW_SIZE),
             rgb(t.text_primary),
         );
         crate::icons::draw(
@@ -296,7 +297,7 @@ pub(super) fn business_section(
         dock_separator(ui, t);
         if !profile.description.is_empty() {
             dock_prose(ui, |ui| {
-                ui.label(RichText::new(&profile.description).size(15.0).color(rgb(t.text_primary)));
+                ui.label(RichText::new(&profile.description).size(profile::ROW_SIZE).color(rgb(t.text_primary)));
             });
             ui.add_space(SP_1);
         }
@@ -375,11 +376,11 @@ fn hours_list(ui: &mut egui::Ui, t: Tokens, profile: &LiveBusinessProfile) {
             ui.add_space(super::dock::DOCK_LABEL_X);
             ui.label(
                 RichText::new(crate::i18n::t(day_key(&day.day)))
-                    .size(12.0)
+                    .size(TEXT_CAPTION)
                     .color(rgb(t.text_secondary)),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(day_hours_text(day)).size(12.0).color(rgb(t.text_primary)));
+                ui.label(RichText::new(day_hours_text(day)).size(TEXT_CAPTION).color(rgb(t.text_primary)));
             });
         });
     }
@@ -422,7 +423,7 @@ pub(super) fn hours_chevron(expanded: bool) -> Icon {
 /// A secondary info line inside the business section.
 fn info_line(ui: &mut egui::Ui, t: Tokens, text: &str) {
     dock_prose(ui, |ui| {
-        ui.label(RichText::new(text).size(12.0).color(rgb(t.text_secondary)));
+        ui.label(RichText::new(text).size(TEXT_CAPTION).color(rgb(t.text_secondary)));
     });
 }
 
@@ -486,7 +487,7 @@ pub(super) fn email_target(email: &str) -> Option<String> {
 fn link_line(ui: &mut egui::Ui, t: Tokens, text: &str, target: &str) {
     dock_prose(ui, |ui| {
         let resp = ui
-            .label(RichText::new(text).size(15.0).color(rgb(t.accent)))
+            .label(RichText::new(text).size(profile::ROW_SIZE).color(rgb(t.accent)))
             .interact(egui::Sense::click());
         if resp.clicked() {
             let _ = open::that_in_background(target);
@@ -557,7 +558,7 @@ fn product_row(
     let name_g = layout_text(
         ui,
         name,
-        crate::theme::semibold(15.0),
+        crate::theme::semibold(profile::ROW_SIZE),
         rgb(t.text_primary),
         rect.right() - text_x - 8.0,
     );
@@ -592,7 +593,7 @@ fn product_row(
     let price_g = layout_text(
         ui,
         &price_line,
-        egui::FontId::proportional(12.0),
+        egui::FontId::proportional(TEXT_CAPTION),
         rgb(t.text_secondary),
         rect.right() - text_x - 8.0,
     );
@@ -682,7 +683,7 @@ pub(super) fn product_detail_body(
     if !name.is_empty() {
         dock_prose(ui, |ui| {
             ui.label(
-                RichText::new(name).font(crate::theme::semibold(17.0)).color(rgb(t.text_primary)),
+                RichText::new(name).font(crate::theme::semibold(profile::PRODUCT_TITLE_SIZE)).color(rgb(t.text_primary)),
             );
         });
     }
@@ -696,13 +697,13 @@ pub(super) fn product_detail_body(
                 if let Some(sale) = product.sale_amount_1000 {
                     ui.label(
                         RichText::new(crate::live::format_money(sale, currency))
-                            .font(crate::theme::semibold(15.0))
+                            .font(crate::theme::semibold(profile::ROW_SIZE))
                             .color(rgb(t.text_primary)),
                     );
                     if let Some(price) = product.price_amount_1000 {
                         ui.label(
                             RichText::new(crate::live::format_money(price, currency))
-                                .size(15.0)
+                                .size(profile::ROW_SIZE)
                                 .strikethrough()
                                 .color(rgb(t.text_secondary)),
                         );
@@ -710,7 +711,7 @@ pub(super) fn product_detail_body(
                 } else if let Some(price) = product.price_amount_1000 {
                     ui.label(
                         RichText::new(crate::live::format_money(price, currency))
-                            .font(crate::theme::semibold(15.0))
+                            .font(crate::theme::semibold(profile::ROW_SIZE))
                             .color(rgb(t.text_primary)),
                     );
                 }
@@ -721,7 +722,7 @@ pub(super) fn product_detail_body(
         dock_prose(ui, |ui| {
             ui.label(
                 RichText::new(crate::i18n::t("business.out_of_stock"))
-                    .size(14.0)
+                    .size(TEXT_BODY2)
                     .color(rgb(t.text_secondary)),
             );
         });
@@ -729,7 +730,7 @@ pub(super) fn product_detail_body(
     if let Some(description) = product.description.as_deref().filter(|d| !d.trim().is_empty()) {
         ui.add_space(SP_2);
         dock_prose(ui, |ui| {
-            ui.label(RichText::new(description).size(15.0).color(rgb(t.text_primary)));
+            ui.label(RichText::new(description).size(profile::ROW_SIZE).color(rgb(t.text_primary)));
         });
     }
     ui.add_space(SP_2);
@@ -748,7 +749,7 @@ pub(super) fn product_detail_body(
             );
             ui.label(
                 RichText::new(crate::i18n::tf("business.product_sold_by", "name", business_name))
-                    .size(14.0)
+                    .size(TEXT_BODY2)
                     .color(rgb(t.text_secondary)),
             );
         });
@@ -893,7 +894,7 @@ pub(crate) fn catalog_body(
         for collection in &collections {
             ui.label(
                 RichText::new(collection.name.as_deref().unwrap_or(""))
-                    .font(crate::theme::semibold(15.0))
+                    .font(crate::theme::semibold(profile::ROW_SIZE))
                     .color(rgb(t.text_primary)),
             );
             ui.add_space(SP_1);

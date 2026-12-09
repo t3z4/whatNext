@@ -98,6 +98,8 @@ MIGRATED = [
     "crates/app/src/lock_pin.rs",
     "crates/app/src/shell/mod.rs",
     "crates/app/src/connect_passkey.rs",
+    "crates/app/src/profile/own_business.rs",
+    "crates/app/src/profile/business.rs",
 ]
 
 PATTERNS = [
