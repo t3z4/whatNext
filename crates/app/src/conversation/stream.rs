@@ -2717,7 +2717,6 @@ fn paint_system_pill(ui: &egui::Ui, t: Tokens, rect: egui::Rect, kind: SystemPil
     // WhatsApp's system chips are rounded rectangles, not
     // pills: an 8pt corner in both schemes, date and
     // encryption alike (owner report, 9 Dec 2026).
-    let radius = 8;
     let fill = if kind == SystemPillKind::Encryption {
         // The fill is the system chip token itself, never a
         // mix toward the text color: the old 0.28 mix toward
