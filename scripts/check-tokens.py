@@ -100,6 +100,9 @@ MIGRATED = [
     "crates/app/src/connect_passkey.rs",
     "crates/app/src/profile/own_business.rs",
     "crates/app/src/profile/business.rs",
+    "crates/app/src/conversation/bubble/paint_cards.rs",
+    "crates/app/src/conversation/bubble/measure.rs",
+    "crates/app/src/conversation/bubble/media.rs",
 ]
 
 PATTERNS = [

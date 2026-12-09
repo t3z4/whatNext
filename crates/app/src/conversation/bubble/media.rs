@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::theme::rgb;
+use crate::tokens::{bubble, TEXT_CAPTION, TEXT_MICRO};
 use core::model::{Message, MessageKind};
 use core::theme::Tokens;
 use eframe::egui::{self, Align, Color32, CornerRadius, FontId, Layout, Pos2, Rect, Vec2};
@@ -39,12 +40,12 @@ pub(super) fn carousel_card_h(
         let title_h = if card.title.is_empty() {
             0.0
         } else {
-            layout_text(ui, &card.title, FontId::proportional(12.0), text_color, 134.0).size().y
+            layout_text(ui, &card.title, FontId::proportional(TEXT_CAPTION), text_color, 134.0).size().y
         };
         let body_h = if card.body.is_empty() {
             0.0
         } else {
-            layout_text(ui, &card.body, FontId::proportional(12.0), secondary, 134.0).size().y
+            layout_text(ui, &card.body, FontId::proportional(TEXT_CAPTION), secondary, 134.0).size().y
         };
         // The body starts at the fixed +27 offset, pushed
         // down by however far the title wrapped past its
@@ -440,7 +441,7 @@ pub(super) fn paint_tile_badge(
     label: &str,
     t: Tokens,
 ) {
-    let g = layout_text(ui, label, FontId::proportional(10.0), rgb(t.text_primary), 80.0);
+    let g = layout_text(ui, label, FontId::proportional(TEXT_MICRO), rgb(t.text_primary), 80.0);
     // Clamp the chip inside the tile it rides: on an
     // ultra-wide video's short strip the fixed 20 px anchor
     // put the badge's bottom past the tile .
@@ -527,13 +528,13 @@ pub(super) fn paint_view_once_row(
     );
     let label_color = if opened { rgb(t.text_faint) } else { rgb(t.text_primary) };
     let text_x = x + VIEW_ONCE_THUMB + 30.0;
-    let g = layout_text(ui, label, FontId::proportional(15.0), label_color, inner_w - (text_x - x));
+    let g = layout_text(ui, label, FontId::proportional(bubble::BODY_SIZE), label_color, inner_w - (text_x - x));
     painter.galley(Pos2::new(text_x, y + 8.0), g, label_color);
     if !opened {
         let g = layout_text(
             ui,
             "View once",
-            FontId::proportional(10.0),
+            FontId::proportional(TEXT_MICRO),
             rgb(t.text_faint),
             inner_w - (text_x - x),
         );
@@ -552,7 +553,7 @@ pub(super) fn view_once_special_size(ui: &egui::Ui, sentence: &str, wrap: f32) -
     let g = layout_text(
         ui,
         sentence,
-        FontId::proportional(15.0),
+        FontId::proportional(bubble::BODY_SIZE),
         Color32::WHITE,
         (wrap - 34.0).max(40.0),
     );
@@ -583,7 +584,7 @@ pub(super) fn paint_view_once_special_row(
     );
     let color = rgb(t.text_primary);
     let g =
-        layout_text(ui, sentence, FontId::proportional(15.0), color, (inner_w - 34.0).max(40.0));
+        layout_text(ui, sentence, FontId::proportional(bubble::BODY_SIZE), color, (inner_w - 34.0).max(40.0));
     painter.galley(Pos2::new(x + 32.0, y + 3.0), g, color);
 }
 
@@ -608,7 +609,7 @@ pub(super) fn paint_opened_receipt(
         faint,
         faint,
     );
-    let g = layout_text(ui, "Opened", FontId::proportional(15.0), faint, inner_w - 34.0);
+    let g = layout_text(ui, "Opened", FontId::proportional(bubble::BODY_SIZE), faint, inner_w - 34.0);
     painter.galley(Pos2::new(x + 32.0, y + 3.0), g, faint);
 }
 
@@ -741,7 +742,7 @@ pub(crate) fn message_album(
         layout_text(
             ui,
             c,
-            eframe::egui::FontId::proportional(15.0),
+            eframe::egui::FontId::proportional(bubble::BODY_SIZE),
             rgb(t.text_primary),
             grid_w - ALBUM_CAPTION_INSET * 2.0,
         )
@@ -855,7 +856,7 @@ pub(crate) fn message_album(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
                 format!("+{}", items.len() - shown),
-                eframe::egui::FontId::proportional(19.0),
+                eframe::egui::FontId::proportional(bubble::ALBUM_OVERFLOW_SIZE),
                 Color32::WHITE,
             );
         }

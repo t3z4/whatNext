@@ -355,6 +355,29 @@ pub mod media {
     }
 }
 
+/// Message bubble cards (`conversation/bubble/measure.rs`,
+/// `paint_cards.rs`, `media.rs`): the shipped off-ladder
+/// steps the card measure and paint passes share, so both
+/// passes always lay text out at the same size. The inner
+/// card body step (`INNER_BODY_SIZE` 12) stays in
+/// `conversation/bubble/mod.rs`.
+pub mod bubble {
+    /// Card names, questions, captions and button labels
+    /// (15 pt, shipped; off-ladder).
+    pub const BODY_SIZE: f32 = 15.0;
+    /// Card action rows: view votes, contact actions
+    /// (13 pt, shipped; off-ladder).
+    pub const ACTION_SIZE: f32 = 13.0;
+    /// Poll voter pick labels (11 pt, shipped; off-ladder).
+    pub const VOTER_PICK_SIZE: f32 = 11.0;
+    /// Event date tile day number (17 pt, shipped;
+    /// off-ladder).
+    pub const EVENT_DAY_SIZE: f32 = 17.0;
+    /// Album overflow count over the last tile (19 pt,
+    /// shipped; off-ladder).
+    pub const ALBUM_OVERFLOW_SIZE: f32 = 19.0;
+}
+
 /// Debug overlay accents: deliberately outside the theme
 /// so debug surfaces never read as product UI.
 pub mod debug {
@@ -545,6 +568,11 @@ mod tests {
         assert_eq!(profile::BODY_SIZE, 13.0);
         assert_eq!(profile::CHIP_RADIUS, 9);
         assert_eq!(profile::PRODUCT_TITLE_SIZE, 17.0);
+        assert_eq!(bubble::BODY_SIZE, 15.0);
+        assert_eq!(bubble::ACTION_SIZE, 13.0);
+        assert_eq!(bubble::VOTER_PICK_SIZE, 11.0);
+        assert_eq!(bubble::EVENT_DAY_SIZE, 17.0);
+        assert_eq!(bubble::ALBUM_OVERFLOW_SIZE, 19.0);
         assert_eq!(rich::ROW_SIZE, 15.0);
         assert_eq!(rich::TITLE_SIZE, 17.0);
         assert_eq!(rich::CHIP_RADIUS, 14);
