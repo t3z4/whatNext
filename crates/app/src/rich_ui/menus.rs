@@ -1662,6 +1662,17 @@ impl App {
                                     .color(rgb(t.text_faint)),
                             );
                         }
+                        if self.panels.groups.join_preview_pending.as_deref()
+                            == Some(self.panels.groups.join_link_input.trim())
+                        {
+                            ui.add_space(SP_1);
+                            crate::widgets::loading_row(
+                                ui,
+                                &crate::i18n::t("groups.join_preview_checking"),
+                                14.0,
+                                t.text_secondary,
+                            );
+                        }
                         super::group_join::draw_join_preview(self, t, ui);
                         if let Some(error) = &self.panels.groups.join_link_error {
                             ui.add_space(SP_1);
@@ -1685,7 +1696,12 @@ impl App {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        if crate::widgets::button(
+                                        let preview_pending =
+                                            self.panels.groups.join_preview_pending.as_deref()
+                                                == Some(
+                                                    self.panels.groups.join_link_input.trim(),
+                                                );
+                                        if crate::widgets::button_enabled(
                                             ui,
                                             t,
                                             &crate::i18n::t(
@@ -1696,6 +1712,7 @@ impl App {
                                                 },
                                             ),
                                             crate::widgets::Btn::Primary,
+                                            !preview_pending,
                                         )
                                         .clicked()
                                         {
@@ -1726,6 +1743,7 @@ impl App {
             self.panels.groups.join_link_open = false;
             self.panels.groups.join_link_error = None;
             self.panels.groups.join_preview = None;
+            self.panels.groups.join_preview_pending = None;
         }
     }
 

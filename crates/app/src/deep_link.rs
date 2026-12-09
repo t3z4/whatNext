@@ -568,6 +568,7 @@ fn apply_join_group(app: &mut App, ctx: &egui::Context, raw: &str, code: &str) {
     // nothing joins until the user confirms there.
     app.panels.groups.join_link_input = format!("https://chat.whatsapp.com/{code}");
     app.panels.groups.join_preview = None;
+    app.panels.groups.join_preview_pending = None;
     app.panels.groups.join_link_error = None;
     app.panels.groups.join_link_open = true;
     raise_window(ctx);

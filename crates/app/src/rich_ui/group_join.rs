@@ -35,9 +35,18 @@ pub(crate) fn do_join_group(app: &mut crate::state::App) -> bool {
         return false;
     }
     if !join_preview_showing(app) {
-        if !app.send_backend_outcome(backend::BackendCommand::FetchGroupInviteInfo { link }) {
+        if app.panels.groups.join_preview_pending.as_deref() == Some(link.as_str()) {
+            // This link's preview is already in flight: a
+            // second press waits for its outcome instead of
+            // dispatching a duplicate fetch.
             return false;
         }
+        if !app.send_backend_outcome(backend::BackendCommand::FetchGroupInviteInfo {
+            link: link.clone(),
+        }) {
+            return false;
+        }
+        app.panels.groups.join_preview_pending = Some(link);
         app.panels.groups.join_link_error = None;
         return false;
     }
@@ -47,6 +56,7 @@ pub(crate) fn do_join_group(app: &mut crate::state::App) -> bool {
     app.panels.groups.join_link_error = None;
     app.panels.groups.join_link_input.clear();
     app.panels.groups.join_preview = None;
+    app.panels.groups.join_preview_pending = None;
     true
 }
 

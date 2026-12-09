@@ -98,6 +98,12 @@ pub(crate) struct GroupsState {
     /// the official client, and only the preview's own link
     /// can be joined from it.
     pub(crate) join_preview: Option<JoinPreview>,
+    /// The link whose invite preview fetch is in flight, as
+    /// sent: a second press for the same link dispatches
+    /// nothing, and only the outcome naming this link moves
+    /// the dialog, so a stale answer for a replaced link
+    /// cannot clear or overwrite the current one.
+    pub(crate) join_preview_pending: Option<String>,
     /// The account's own member label per group, as
     /// the backend last reported it (its own participant row
     /// or a confirmed set). Drives the label editor's draft.
