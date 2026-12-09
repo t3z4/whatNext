@@ -347,7 +347,7 @@ impl App {
             }
             Err(_) => {
                 self.shell.notice =
-                    Some(Notice::error("That photo could not be opened for editing.".to_owned()));
+                    Some(Notice::error(crate::i18n::t("editor.open_failed")));
             }
         }
     }
@@ -363,9 +363,8 @@ impl App {
         let valid = self.conversation.composer.staged_chat == Some(editor.chat_id)
             && self.conversation.composer.staged.get(editor.staged_index).is_some();
         if !valid {
-            self.shell.notice = Some(Notice::error(
-                "That photo is no longer staged, so the edit was dropped.".to_owned(),
-            ));
+            self.shell.notice =
+                Some(Notice::error(crate::i18n::t("editor.no_longer_staged")));
             return;
         }
         if editor_is_noop(&editor) {
@@ -384,20 +383,20 @@ impl App {
             cropped.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg);
         if encoded.is_err() {
             self.shell.notice =
-                Some(Notice::error("The edited photo could not be written.".to_owned()));
+                Some(Notice::error(crate::i18n::t("editor.write_failed")));
             return;
         }
         let dir = pasted_dir();
         if std::fs::create_dir_all(&dir).is_err() {
             self.shell.notice =
-                Some(Notice::error("The edited photo could not be written.".to_owned()));
+                Some(Notice::error(crate::i18n::t("editor.write_failed")));
             return;
         }
         let mut path = pasted_image_path_in(&dir);
         path.set_extension("jpg");
         if std::fs::write(&path, &bytes).is_err() {
             self.shell.notice =
-                Some(Notice::error("The edited photo could not be written.".to_owned()));
+                Some(Notice::error(crate::i18n::t("editor.write_failed")));
             return;
         }
         let item = &mut self.conversation.composer.staged[editor.staged_index];
