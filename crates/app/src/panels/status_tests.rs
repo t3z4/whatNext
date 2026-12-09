@@ -758,13 +758,7 @@ fn portrait_updates_search_no_match_says_so() {
     app.panels.updates.portrait_search_open = true;
     app.panels.updates.portrait_search = "zzz-no-match".to_owned();
     let texts = drive_portrait(&ctx, &mut app);
-    assert!(
-        texts.iter().any(|x| {
-            x.contains("No status updates match this search")
-                || x.contains("Tidak ada pembaruan status yang cocok")
-        }),
-        "the no-match note paints: {texts:?}"
-    );
+    assert!(texts.iter().any(|x| x.contains("No results")), "the no-match note paints: {texts:?}");
     assert!(!texts.iter().any(|x| x == "Sarah"), "the filtered author card is gone: {texts:?}");
 }
 

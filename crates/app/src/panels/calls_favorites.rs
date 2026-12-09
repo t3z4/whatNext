@@ -84,22 +84,6 @@ pub(super) fn favorite_chats<'a>(chats: &'a [Chat], query: &str) -> Vec<&'a Chat
         .collect()
 }
 
-/// Whether `title` contains the already-lowercased `query`,
-/// case-insensitively. The panels re-run this per row per
-/// frame while a search is typed, so the common ASCII title
-/// is matched in place instead of allocating a lowercased
-/// copy of every title on every frame; a non-ASCII title
-/// keeps the exact Unicode lowercase semantics.
-pub(super) fn title_matches_query(title: &str, query: &str) -> bool {
-    if title.is_ascii() && query.is_ascii() {
-        let (hay, needle) = (title.as_bytes(), query.as_bytes());
-        needle.is_empty()
-            || hay.windows(needle.len()).any(|window| window.eq_ignore_ascii_case(needle))
-    } else {
-        title.to_lowercase().contains(query)
-    }
-}
-
 /// The favorites as identity clones: row paint needs no
 /// message history, and cloning it every frame is what
 /// hung the panel on open.

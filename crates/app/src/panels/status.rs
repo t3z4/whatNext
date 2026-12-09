@@ -867,18 +867,6 @@ impl App {
                 crate::empty_states::Pictogram::Status,
                 &crate::i18n::t("updates.empty"),
             );
-        } else if !query.is_empty()
-            && !rows.iter().any(|row| row.name.to_lowercase().contains(&query))
-        {
-            // The search filtered every author out: say
-            // so under the cards instead of leaving the
-            // section looking merely short.
-            crate::empty_states::inline(
-                ui,
-                t,
-                crate::empty_states::Pictogram::Search,
-                &crate::i18n::t("updates.no_match"),
-            );
         }
         self.open_status_create(create_media, create_text);
         if let Some(author) = mute_toggle {

@@ -10,7 +10,6 @@
 "updates.search" = "Search"
 "updates.empty" = "No status updates yet"
 "updates.empty_caption" = "Status updates from your contacts will show up here."
-"updates.no_match" = "No status updates match this search."
 "updates.my_status" = "My status"
 "updates.add_status" = "Add status"
 "updates.add_prompt" = "Tap to add a status update"
