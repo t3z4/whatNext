@@ -131,6 +131,20 @@ fn create_community_photo_step(app: &mut App, ui: &mut egui::Ui, t: Tokens) -> b
         ui.label(
             RichText::new(crate::i18n::t("community.add_photo")).size(12.5).color(rgb(t.accent)),
         );
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                crate::i18n::t("community.add_photo"),
+            )
+        });
+        if resp.has_focus() {
+            ui.painter().circle_stroke(
+                rect.center(),
+                35.25,
+                egui::Stroke::new(1.5, rgb(t.accent)),
+            );
+        }
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             pick = true;
         }
