@@ -1013,9 +1013,7 @@ mod tests {
 
     #[test]
     fn dialog_is_wide_landscape_and_clamps_narrow() {
-        // Full window: the 880 pt landscape class.
         assert_eq!(location_dialog_content_width(1440.0), 832.0);
-        // Narrow window: fits with margins, never the form class.
         assert_eq!(location_dialog_content_width(480.0), 384.0);
         assert_eq!(location_dialog_content_width(320.0), 224.0);
         assert!(location_dialog_content_width(320.0) + 48.0 < 320.0);
