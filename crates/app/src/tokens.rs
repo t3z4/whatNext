@@ -114,6 +114,33 @@ pub mod status {
     pub const STAGE_FILL: Color32 = Color32::from_rgb(32, 32, 32);
     /// Progress segment track (white at 60 alpha).
     pub const SEGMENT_TRACK: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 60);
+    /// Composer tool hover wash (white at 36 alpha).
+    pub const TOOL_HOVER_WASH: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 36);
+    /// Composer stage notice pill fill (black at 170).
+    pub const NOTICE_FILL: Color32 = Color32::from_black_alpha(170);
+    /// Composer stage notice pill radius (17 pt; the pill is
+    /// 34 pt tall).
+    pub const NOTICE_RADIUS: u8 = 17;
+    /// Video play disc over the staged media (black at 140).
+    pub const PLAY_DISC: Color32 = Color32::from_black_alpha(140);
+    /// Text-composer hint ink (white at 200 alpha).
+    pub const COMPOSER_HINT: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 200);
+    /// Caption pill radius (23 pt; the pill is 46 pt tall).
+    pub const CAPTION_PILL_RADIUS: u8 = 23;
+    /// Caption pill and staged-file chip fill (black at 150).
+    pub const CAPTION_FILL: Color32 = Color32::from_black_alpha(150);
+    /// Caption hint ink (white at 170 alpha).
+    pub const CAPTION_HINT: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 170);
+    /// Audience pill radius (20 pt; the pill is 40 pt tall).
+    pub const AUDIENCE_PILL_RADIUS: u8 = 20;
+    /// Privacy sheet dim (black at 120).
+    pub const SHEET_DIM: Color32 = Color32::from_black_alpha(120);
+    /// Emoji tab glyphs in the audience picker (19 pt,
+    /// shipped; off-ladder).
+    pub const EMOJI_TAB_SIZE: f32 = 19.0;
+    /// Audience picker name chips: radius (17 pt; the chip is
+    /// 34 pt tall).
+    pub const NAME_CHIP_RADIUS: u8 = 17;
 
     /// The stage scrim: near-black (10,10,10) at 235 times the
     /// stage phase `p`, the dim behind the viewer chrome.
