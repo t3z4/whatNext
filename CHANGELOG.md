@@ -8,6 +8,14 @@ versioning.
 
 ### Added
 
+- Multiple accounts: Add account pairs a fresh session
+  without touching the account already linked, and the
+  profile menu lists every stored account to switch
+  between
+- A demo session behind a quiet entry on the link
+  screen: sample December chats with no pairing, marked
+  as demo, with an exit back to the connection screen
+
 - Advanced settings for whatNext itself, separate from
   the WhatsApp settings: renderer choice (OpenGL or
   Wgpu, applies on restart), render scale, frame rate
@@ -26,6 +34,12 @@ versioning.
   seen instead of flooding the list
 
 ### Fixed
+
+- Adding an account while one is linked no longer shows
+  the linked state on the QR screen; it starts a fresh
+  pairing with its own QR code and phone-number flow
+- The link screen follows the app theme (light and dark)
+  and fits narrow windows
 
 - Small screens stay usable: the unknown-business safety
   card stacks its text over the Block and Continue pills

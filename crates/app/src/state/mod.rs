@@ -12,7 +12,7 @@ mod services;
 mod session;
 pub(crate) use new_chat::NewChatState;
 pub(crate) use services::Services;
-pub(crate) use session::{InteractiveAnswer, ReceiptEntry, SessionState};
+pub(crate) use session::{AccountSlot, InteractiveAnswer, ReceiptEntry, SessionState};
 
 mod chatlist;
 mod conversation;
@@ -36,6 +36,7 @@ pub(crate) use media::MediaState;
 pub(crate) use settings::SettingsState;
 pub(crate) use shell::ShellState;
 
+pub(crate) use construct::demo_seed_chats;
 mod args;
 mod business;
 mod catalog;

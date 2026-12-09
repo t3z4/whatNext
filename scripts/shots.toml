@@ -987,6 +987,28 @@ args = ["--screen", "connect", "--pair-form", "--country-picker"]
 notes = "The connect form's country picker open."
 
 [[scenario]]
+name = "connect-dark"
+group = "connect"
+mode = "demo"
+args = ["--screen", "connect", "--theme", "dark"]
+notes = "The connect screen in the dark scheme, with the faded demo entry under the footer."
+
+[[scenario]]
+name = "demo-session"
+group = "connect"
+mode = "demo"
+args = ["--demo-session"]
+notes = "The in-app demo session entered from the connect screen: demo banner with its exit over the seeded December chats."
+
+[[scenario]]
+name = "account-switcher"
+group = "connect"
+mode = "demo"
+env = { WHATNEXT_QA_ACCOUNTS = "Alex Morgan,Sam Carter" }
+args = ["--account-menu"]
+notes = "The account switcher listing every stored account, with Add account below."
+
+[[scenario]]
 name = "treatment-sweep"
 group = "chatlist"
 mode = "demo"

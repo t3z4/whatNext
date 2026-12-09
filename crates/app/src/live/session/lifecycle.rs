@@ -394,6 +394,14 @@ impl crate::state::App {
     /// history (RIF-245). A fake session owns no archive and
     /// leaves the file alone.
     pub(crate) fn end_live_session(&mut self) {
+        self.end_live_session_inner(true, true);
+    }
+
+    /// The shared teardown behind a logout and a park (see
+    /// `accounts.rs`): a logout deletes the ended slot's
+    /// archive and lands logged out; a park keeps both, so
+    /// the stored session resumes exactly as it was.
+    pub(crate) fn end_live_session_inner(&mut self, delete_archive: bool, logged_out: bool) {
         // The live call's history entry is written before the
         // session (and its archive handle) goes: no end event
         // can arrive for it after teardown, and the archive on
@@ -441,10 +449,10 @@ impl crate::state::App {
         // load's receiver went just above, so removing the file
         // now cannot strand a live writer. A fake session never
         // owned an archive and skips this (see above).
-        if ended_real_session {
+        if ended_real_session && delete_archive {
             teardown::clear_ended_session_store(self);
         }
-        self.session.logged_out = true;
+        self.session.logged_out = logged_out;
         self.chatlist.chats = Vec::new();
         self.conversation.conversation = Vec::new();
         // The presence feed belonged to the ended session: the
@@ -483,7 +491,7 @@ impl crate::state::App {
         // unlink), and a fresh link starts without one. The
         // chats' lock state itself is account state and is
         // untouched; only this device's local gate is removed.
-        if self.session.lock_code.is_some() {
+        if logged_out && self.session.lock_code.is_some() {
             self.session.lock_code = None;
             let _ = self.persist_settings();
         }

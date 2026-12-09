@@ -25,6 +25,12 @@
 
 # ---- account session (log out) ----
 "account.log_out" = "Logout"
+"connect.try_demo" = "Coba demo"
+"account.stored_account" = "Akun tersimpan"
+"account.demo_session" = "Sesi demo"
+"account.demo_not_linked" = "Data demo, tidak tertaut"
+"account.demo_banner_body" = "Chat contoh, tidak ada yang dikirim ke mana pun."
+"account.exit_demo" = "Keluar demo"
 "account.add_account" = "Tambah akun"
 "account.quit" = "Keluar"
 "account.connection" = "Koneksi"

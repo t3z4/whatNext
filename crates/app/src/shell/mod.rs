@@ -311,6 +311,9 @@ impl App {
             self.draw_ui_confirm(&ctx);
             return;
         }
+        if self.session.demo_active {
+            self.draw_demo_banner(ui);
+        }
         if self.shell.portrait {
             // No rail in the phone arrangement: the bottom
             // navigation bar takes its place. The bar is drawn
@@ -434,6 +437,49 @@ impl App {
     /// background. No pairing composition, no QR, no chat-list
     /// skeleton: this device linked before, and the screen says
     /// nothing until the backend's outcome is known.
+    /// The demo session's mark: a slim strip over the
+    /// shell naming the demo for what it is, with the exit
+    /// back to the connection screen. Present on every
+    /// screen of the demo, so demo data is never mistaken
+    /// for a linked account.
+    fn draw_demo_banner(&mut self, root: &mut egui::Ui) {
+        let t = self.tokens();
+        let mut exit = false;
+        egui::Panel::top("demo_banner").exact_size(34.0).show(root, |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.add_space(12.0);
+                ui.label(
+                    egui::RichText::new(crate::i18n::t("account.demo_session"))
+                        .size(13.0)
+                        .strong()
+                        .color(rgb(t.accent)),
+                );
+                ui.label(
+                    egui::RichText::new(crate::i18n::t("account.demo_banner_body"))
+                        .size(13.0)
+                        .color(rgb(t.text_secondary)),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(12.0);
+                    if crate::widgets::button(
+                        ui,
+                        t,
+                        &crate::i18n::t("account.exit_demo"),
+                        crate::widgets::Btn::Secondary,
+                    )
+                    .clicked()
+                    {
+                        exit = true;
+                    }
+                });
+            });
+        });
+        if exit {
+            let ctx = root.ctx().clone();
+            self.exit_demo_session(&ctx);
+        }
+    }
+
     fn draw_restoring(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
         egui::CentralPanel::default().frame(egui::Frame::new().fill(rgb(t.bg_app))).show(
