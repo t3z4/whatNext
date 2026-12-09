@@ -15,7 +15,7 @@ restating it. If a step here ever conflicts with `MODULES.md`,
 
 ## The workflow, in one view
 
-1. Branch one short-lived branch off `main`, one job per
+1. Branch one short-lived branch off `staging`, one job per
    branch. Nothing else shares the branch.
 2. Build the slice (next section), tests included, in the same
    commits as the code they cover. A behavioral fix lands
@@ -26,7 +26,7 @@ restating it. If a step here ever conflicts with `MODULES.md`,
    the full test suite on a build machine.
 4. Record the test results (totals and HEAD). A
    result without recorded test output is not a result.
-5. Open the pull request to `main` using
+5. Open the pull request to `staging` using
    `.github/pull_request_template.md`: what, why, how it was
    tested, and before/after screenshots for any UI change.
    CI runs the fast checks on the pull request: fences,
@@ -34,9 +34,10 @@ restating it. If a step here ever conflicts with `MODULES.md`,
    affected packages. The full matrix (workspace-wide legs,
    the feature matrix, and the platform test jobs) runs on
    pushes to `main` and on version tags.
-6. The branch merges into `main` after review and green CI.
-   That is the whole flow: no other long-lived branch, and
-   no direct pushes to `main` (CONTRIBUTING.md section 8).
+6. The branch merges into `staging` after review and green
+   CI, and `staging` reaches `main` through a promotion
+   pull request. No direct pushes to `staging` or `main`
+   (CONTRIBUTING.md section 8).
 7. Docs move in the same commit as the code they describe
    (the docs-truth rule, last section). A change that alters a
    version, a behavior, a surface, or a limit updates its docs
@@ -464,10 +465,12 @@ scripts/box-gate.sh --box <box-id> --branch <branch>
 
 ## Merge and release
 
-- Merge to `main` is by pull request with a merge commit, only
-  when the required CI matrix is green and the review is done
-  (CONTRIBUTING.md section 8). Rebase the branch onto `main`
-  to resolve conflicts before merging; never cherry-pick.
+- Merge to `staging` is by pull request with a merge commit,
+  only when the required CI checks are green and the review
+  is done (CONTRIBUTING.md section 8); `staging` then reaches
+  `main` through a promotion pull request. Rebase the branch
+  onto `staging` to resolve conflicts before merging; never
+  cherry-pick.
 - Releases are version tags on `main`, and only a version tag
   builds the release app. The release notes format
   and the changelog rules are in CONTRIBUTING.md section 8 and
