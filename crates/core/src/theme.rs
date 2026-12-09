@@ -710,6 +710,11 @@ impl Tokens {
     /// opaque RGB, so there is no alpha to preserve.
     #[must_use]
     pub fn adjust(self, saturation: f32, contrast: f32) -> Tokens {
+        // A non-finite control value (a hand-edited settings
+        // file or a launch flag spelling NaN) means the
+        // default, never a palette computed from NaN channels.
+        let saturation = if saturation.is_finite() { saturation } else { 1.0 };
+        let contrast = if contrast.is_finite() { contrast } else { 1.0 };
         if (saturation - 1.0).abs() < f32::EPSILON && (contrast - 1.0).abs() < f32::EPSILON {
             return self;
         }
@@ -804,7 +809,7 @@ pub(crate) fn contrast_ratio(a: Rgb, b: Rgb) -> f32 {
 /// Linear mix of two colors: `t = 0` is `a`, `t = 1` is `b`.
 #[must_use]
 pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
-    let t = t.clamp(0.0, 1.0);
+    let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
     let ch = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * t).round() as u8;
     Rgb(ch(a.0, b.0), ch(a.1, b.1), ch(a.2, b.2))
 }
