@@ -11,18 +11,60 @@ use eframe::egui::{self, FontId, Pos2};
 /// The spans of `text` that match `query`, as
 /// `(byte_range, is_match)` pairs covering the whole text in
 /// order. Matching is case-insensitive and non-overlapping;
-/// an empty query matches nothing. Comparison runs over
-/// lowercased chars so byte ranges always land on the
-/// original text's char boundaries.
+/// a multi-word query marks every word, in whichever order
+/// the words appear in the text, mirroring the word-by-word
+/// search that surfaced the row. An empty query matches
+/// nothing. Comparison runs over lowercased chars so byte
+/// ranges always land on the original text's char
+/// boundaries.
 pub(crate) fn highlight_spans(text: &str, query: &str) -> Vec<(std::ops::Range<usize>, bool)> {
-    let query = query.trim();
-    if query.is_empty() || text.is_empty() {
+    let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+    for token in query.split_whitespace() {
+        ranges.extend(match_ranges(text, token));
+    }
+    if ranges.is_empty() {
         return vec![(0..text.len(), false)];
+    }
+    ranges.sort_by_key(|range| range.start);
+    // Overlapping and adjacent word matches form one
+    // marked run, so a query whose words share letters
+    // paints as a single highlight.
+    let mut merged: Vec<std::ops::Range<usize>> = Vec::new();
+    for range in ranges {
+        if let Some(last) = merged.last_mut().filter(|last| range.start <= last.end) {
+            last.end = last.end.max(range.end);
+        } else {
+            merged.push(range);
+        }
+    }
+    let mut spans = Vec::new();
+    let mut span_start = 0usize;
+    for range in merged {
+        if range.end <= span_start {
+            continue;
+        }
+        let start = range.start.max(span_start);
+        if span_start < start {
+            spans.push((span_start..start, false));
+        }
+        spans.push((start..range.end, true));
+        span_start = range.end;
+    }
+    if span_start < text.len() {
+        spans.push((span_start..text.len(), false));
+    }
+    spans
+}
+
+/// The byte ranges of `text` that match one query word,
+/// case-insensitively and non-overlapping.
+fn match_ranges(text: &str, query: &str) -> Vec<std::ops::Range<usize>> {
+    if query.is_empty() || text.is_empty() {
+        return Vec::new();
     }
     let text_chars: Vec<(usize, char)> = text.char_indices().collect();
     let query_chars: Vec<char> = query.chars().flat_map(char::to_lowercase).collect();
-    let mut spans = Vec::new();
-    let mut span_start = 0usize;
+    let mut ranges = Vec::new();
     let mut i = 0usize;
     while i < text_chars.len() {
         let matches = i + query_chars.len() <= text_chars.len()
@@ -34,23 +76,13 @@ pub(crate) fn highlight_spans(text: &str, query: &str) -> Vec<(std::ops::Range<u
             let match_start = text_chars[i].0;
             let match_end =
                 text_chars.get(i + query_chars.len()).map_or(text.len(), |(byte, _)| *byte);
-            if span_start < match_start {
-                spans.push((span_start..match_start, false));
-            }
-            spans.push((match_start..match_end, true));
-            span_start = match_end;
+            ranges.push(match_start..match_end);
             i += query_chars.len();
         } else {
             i += 1;
         }
     }
-    if span_start < text.len() {
-        spans.push((span_start..text.len(), false));
-    }
-    if spans.is_empty() {
-        spans.push((0..text.len(), false));
-    }
-    spans
+    ranges
 }
 
 /// Paints `text` left-aligned at `pos`, with query matches
@@ -95,6 +127,16 @@ mod tests {
             highlight_spans("the the", "THE"),
             vec![(0..3, true), (3..4, false), (4..7, true)]
         );
+    }
+
+    #[test]
+    fn spans_mark_every_query_word_in_text_order() {
+        assert_eq!(
+            highlight_spans("Mike Johnson", "johnson mike"),
+            vec![(0..4, true), (4..5, false), (5..12, true)]
+        );
+        // Overlapping words merge into one marked run.
+        assert_eq!(highlight_spans("Emma", "em mma"), vec![(0..4, true)]);
     }
 
     #[test]

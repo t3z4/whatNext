@@ -2,7 +2,8 @@
 //! WhatsApp anatomy: the four category rows (Messages,
 //! Groups, Status, Calls) with their icons, state sublines
 //! and chevrons drilling into per-category pages, then the
-//! preview and outgoing-sound switches,
+//! preview, notification-sound and outgoing-sound
+//! switches,
 //! the test-notification row and the permission footnote.
 //! Every control is wired: the category toggles gate the
 //! OS popups in `crate::notify`, preview controls the popup
@@ -147,6 +148,21 @@ impl App {
         );
         self.settings.notify_preview = v;
         divider(ui, t);
+        // The sound gate is one global switch in
+        // crate::notify, so it lives here once: shown on
+        // every category page it read as a per-category
+        // choice, and flipping it under Messages silently
+        // changed Groups, Status and Calls too.
+        let mut v = self.settings.notify_sound;
+        switch_row_with(
+            ui,
+            t,
+            &crate::i18n::t("notifications.sound"),
+            &crate::i18n::t("notifications.sound_caption"),
+            &mut v,
+        );
+        self.settings.notify_sound = v;
+        divider(ui, t);
         let mut v = self.settings.notify_outgoing_sound;
         switch_row_with(ui, t, &crate::i18n::t("notifications.outgoing_sound"), "", &mut v);
         self.settings.notify_outgoing_sound = v;
@@ -196,7 +212,8 @@ impl App {
 
     /// One category's page: back arrow, title, the category
     /// switch and its caption. The switch is the same state
-    /// the row subline reads.
+    /// the row subline reads; the sound gate is global and
+    /// stays on the home page, not repeated here.
     fn notify_category_page(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens, sub: &str) {
         let (title, caption) = match sub {
             "messages" => (
@@ -250,10 +267,6 @@ impl App {
             "status" => self.settings.notify_status = v,
             _ => self.settings.notify_calls = v,
         }
-        divider(ui, t);
-        let mut sound = self.settings.notify_sound;
-        switch_row_with(ui, t, &crate::i18n::t("notifications.sound"), "", &mut sound);
-        self.settings.notify_sound = sound;
     }
 
     /// Applies an autostart flip: writes the OS entry first and
@@ -359,6 +372,8 @@ fn notify_category_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
+    let label = format!("{title}, {state}");
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -559,6 +574,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&config_home);
         let _ = std::fs::remove_dir_all(&settings_path);
         let _ = std::fs::remove_file(&settings_path);
+    }
+
+    #[test]
+    fn sound_switch_lives_once_on_the_home_page() {
+        // The sound gate is global, so its switch renders
+        // exactly once (the home page), never once per
+        // category page where it read as per-category.
+        let src = include_str!("notifications.rs");
+        assert_eq!(src.matches(concat!("notifications", ".sound\"")).count(), 1);
+        let en = include_str!("../../locales/settings.toml");
+        let id = include_str!("../../locales/id/settings.toml");
+        assert!(en.contains("\"notifications.sound_caption\""));
+        assert!(id.contains("\"notifications.sound_caption\""));
     }
 
     /// A failed settings save returns its error at the shared

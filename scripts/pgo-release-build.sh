@@ -70,8 +70,8 @@ export RUSTFLAGS="--cap-lints allow --cfg whatNext_perf_bench -Cprofile-generate
 # Instrumented build of the training harnesses only. The app crate
 # is deliberately not built here: an instrumented app build
 # OOM-kills even at 16 GiB.
-cargo test --release -p store --test perf_drain_bench --no-run --jobs 2
-cargo test --release -p core --features perf-bench --test perf_search_bench --no-run --jobs 2
+cargo test --locked --release -p store --test perf_drain_bench --no-run --jobs 2
+cargo test --locked --release -p core --features perf-bench --test perf_search_bench --no-run --jobs 2
 
 # Training, the Stage 2 recipe: drain 20k twice and 100k once,
 # filter_chats twice, message_text_matches once. Each bench runs
@@ -97,6 +97,6 @@ echo "merged $profraw_count profraw files into $merged ($(stat -c %s "$merged") 
 # link inside the runner memory (the instrumented app build
 # OOM-kills even at 16 GiB, and this link is the same shape).
 export RUSTFLAGS="-Cprofile-use=$merged"
-cargo build --release -p app --jobs 1
+cargo build --locked --release -p app --jobs 1
 
 echo "PGO release binary: target/release/whatNext ($(stat -c %s target/release/whatNext) bytes)"

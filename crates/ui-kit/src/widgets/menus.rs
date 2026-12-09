@@ -153,6 +153,9 @@ fn menu_sense(ui: &egui::Ui) -> egui::Sense {
 /// instantly under Motion Off) like every other row and button,
 /// instead of snapping between hard fills.
 fn menu_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Response, key: &str) {
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::MenuItem, ui.is_enabled(), key.to_owned())
+    });
     let hov = crate::anim::hover_factor(ui, ("menu_row", key), resp.hovered());
     let press = crate::anim::press_factor(ui, ("menu_row", key), resp.is_pointer_button_down_on());
     if press > 0.001 {
@@ -368,6 +371,9 @@ fn menu_item_context_row(
 /// the light scheme. The wash insets 6 pt at each side with
 /// the micro radius, the flyout rhythm.
 fn context_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Response, key: &str) {
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::MenuItem, ui.is_enabled(), key.to_owned())
+    });
     let hov = crate::anim::hover_factor(ui, ("context_menu_row", key), resp.hovered());
     let press =
         crate::anim::press_factor(ui, ("context_menu_row", key), resp.is_pointer_button_down_on());
@@ -454,6 +460,7 @@ pub fn menu_item_stacked(
     };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, title);
+    menu_focus_ring(ui, t, rect, &resp);
     let x = rect.left() + 16.0;
     match &desc_galley {
         None => {
