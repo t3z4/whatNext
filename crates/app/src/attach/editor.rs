@@ -80,7 +80,7 @@ fn editor_snapshot(editor: &state::PhotoEditor) -> state::EditorSnapshot {
 /// PNG's alpha and spend a generation of quality on an
 /// edit the user never made.
 fn editor_is_noop(editor: &state::PhotoEditor) -> bool {
-    editor.rotations % 4 == 0
+    editor.rotations.is_multiple_of(4)
         && editor.elements.is_empty()
         && clamped_crop(editor.crop) == [0.0, 0.0, 1.0, 1.0]
 }
