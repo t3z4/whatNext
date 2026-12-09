@@ -687,7 +687,7 @@ pub(crate) fn draw_profile_dock_takeovers(
 ) -> bool {
     // The detail shows the display name as its retailer
     // line, resolved before the scroll closure borrows.
-    let business_name = app.display_chat_title(&dock.chat);
+    let business_name = app.display_chat_title(&dock.chat).into_owned();
     if super::super::business::draw_catalog_when_open(
         ui,
         dock.t,

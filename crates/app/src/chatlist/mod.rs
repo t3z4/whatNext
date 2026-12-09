@@ -34,7 +34,7 @@ mod select;
 use filters::{filter_label_key, VerifiedBadgeMemo};
 pub(crate) use filters::{CountsMemo, FilterMemo};
 #[cfg(test)]
-use filters::roster_counts;
+pub(crate) use filters::roster_counts;
 #[cfg(test)]
 use rows::preview_adds_beyond_label;
 #[allow(unused_imports)] // chat_preview_display is called from test code only
