@@ -2957,7 +2957,7 @@ impl App {
                 13.0,
                 egui::Stroke::new(2.0, egui::Color32::WHITE),
             );
-            resp.on_hover_text(crate::i18n::t("updates.background_color"));
+            let resp = resp.on_hover_text(crate::i18n::t("updates.background_color"));
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 self.panels.updates.composer_bg =
                     (self.panels.updates.composer_bg + 1) % crate::status_composer::COMPOSER_BG_ARGB.len();
@@ -2985,7 +2985,7 @@ impl App {
                 crate::status_composer::composer_font_id(self.panels.updates.composer_font, 19.0),
                 egui::Color32::WHITE,
             );
-            resp.on_hover_text(crate::i18n::t("updates.font_style"));
+            let resp = resp.on_hover_text(crate::i18n::t("updates.font_style"));
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 self.panels.updates.composer_font =
                     (self.panels.updates.composer_font + 1) % crate::status_composer::COMPOSER_FONTS.len();
@@ -3237,7 +3237,7 @@ impl App {
             egui::Color32::WHITE,
             egui::Color32::TRANSPARENT,
         );
-        resp.on_hover_text(crate::i18n::t("updates.audience"));
+        let resp = resp.on_hover_text(crate::i18n::t("updates.audience"));
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             self.panels.updates.composer_privacy_open = true;
             self.panels.updates.composer_emoji_open = false;
@@ -3258,7 +3258,7 @@ impl App {
             egui::Color32::WHITE,
             fill,
         );
-        resp.on_hover_text(crate::i18n::t("updates.send_status"));
+        let resp = resp.on_hover_text(crate::i18n::t("updates.send_status"));
         if ready && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             *post = true;
         }
@@ -3300,6 +3300,7 @@ impl App {
         child.add_space(8.0);
         self.composer_emoji_tabs(&mut child, t);
         child.add_space(4.0);
+        let tab = self.panels.updates.composer_emoji_tab;
         let query = self.panels.updates.composer_emoji_query.trim().to_lowercase();
         let recents = self.conversation.picker.emoji_recents.clone();
         crate::widgets::show_scroll_area(
@@ -3523,7 +3524,7 @@ impl App {
                         rgb(t.accent),
                     );
                 }
-                resp.on_hover_text(crate::i18n::t(group.label_key));
+                let resp = resp.on_hover_text(crate::i18n::t(group.label_key));
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     self.panels.updates.composer_emoji_tab = idx;
                 }
@@ -3710,7 +3711,7 @@ impl App {
             egui::Color32::WHITE,
             rgb(t.accent),
         );
-        resp.on_hover_text(crate::i18n::t("common.done"));
+        let resp = resp.on_hover_text(crate::i18n::t("common.done"));
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             done = true;
         }

@@ -98,7 +98,7 @@ pub(crate) fn stage_icon_button(
         egui::Color32::WHITE,
         egui::Color32::TRANSPARENT,
     );
-    resp.on_hover_text(label);
+    let resp = resp.on_hover_text(label);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
