@@ -36,3 +36,5 @@ debug/
 
 # Release rehearsal output (scripts/release-rehearsal.sh)
 /rehearsal-out/
+
+__pycache__/
