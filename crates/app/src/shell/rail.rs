@@ -185,6 +185,20 @@ impl App {
             &self.panels.my_profile,
             t,
         );
+        // The keyboard focus ring, the rail button's own
+        // circle: the avatar is a click target like every
+        // other rail control, so tabbing to it must show.
+        if resp.has_focus() {
+            ui.painter()
+                .circle_stroke(rect.center(), 19.25, egui::Stroke::new(1.5_f32, rgb(t.accent)));
+        }
+        let account_label = crate::i18n::t("nav.account");
+        let menu_open = self.shell.account_menu_open;
+        resp.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(egui::Role::Button, true, account_label);
+            info.selected = Some(menu_open);
+            info
+        });
         if resp.clicked() {
             // The avatar is the account popup's
             // door (owner's ruling, 6 Dec 2026:
