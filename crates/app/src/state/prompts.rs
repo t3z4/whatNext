@@ -346,6 +346,10 @@ pub(crate) struct ConfirmFocusFrame {
     /// True only on frames after the first frame of the same
     /// opening: only then may Enter confirm.
     pub(crate) enter_allowed: bool,
+    /// Set only on the first frame after a close: the widget
+    /// that held focus when the dialog opened, which focus
+    /// returns to instead of dying with the dialog's buttons.
+    pub(crate) restore_focus: Option<egui::Id>,
 }
 
 /// The confirmation modal's first-frame guard, keyed to the
@@ -368,21 +372,39 @@ pub(crate) struct ConfirmFocusFrame {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct ConfirmFocusGuard {
     seen: Option<UiConfirm>,
+    return_focus: Option<egui::Id>,
 }
 
 impl ConfirmFocusGuard {
     /// Records one drawn frame's parked confirm (or its
-    /// absence) and says what that frame may do.
-    pub(crate) fn observe(&mut self, current: Option<&UiConfirm>) -> ConfirmFocusFrame {
+    /// absence), with the widget holding focus that frame,
+    /// and says what the frame may do. The opening frame
+    /// records the focused widget as the return target; a
+    /// direct swap keeps the original target, since focus
+    /// then stands on the previous dialog's own buttons.
+    pub(crate) fn observe(
+        &mut self,
+        current: Option<&UiConfirm>,
+        focused: Option<egui::Id>,
+    ) -> ConfirmFocusFrame {
         let Some(confirm) = current else {
+            let restore_focus = if self.seen.is_some() {
+                self.return_focus.take()
+            } else {
+                self.return_focus = None;
+                None
+            };
             self.seen = None;
-            return ConfirmFocusFrame { focus_cancel: false, enter_allowed: false };
+            return ConfirmFocusFrame { focus_cancel: false, enter_allowed: false, restore_focus };
         };
         if self.seen.as_ref() == Some(confirm) {
-            ConfirmFocusFrame { focus_cancel: false, enter_allowed: true }
+            ConfirmFocusFrame { focus_cancel: false, enter_allowed: true, restore_focus: None }
         } else {
+            if self.seen.is_none() {
+                self.return_focus = focused;
+            }
             self.seen = Some(confirm.clone());
-            ConfirmFocusFrame { focus_cancel: true, enter_allowed: false }
+            ConfirmFocusFrame { focus_cancel: true, enter_allowed: false, restore_focus: None }
         }
     }
 }
@@ -420,146 +442,5 @@ impl UiConfirm {
 }
 
 #[cfg(test)]
-mod confirm_tests {
-    use super::{ConfirmFocusGuard, UiConfirm};
-
-    fn s(v: &str) -> String {
-        v.to_owned()
-    }
-
-    /// One instance of every variant, in enum order.
-    fn all_variants() -> Vec<UiConfirm> {
-        vec![
-            UiConfirm::RemoveMember { chat_id: 1, address: s("a"), name: s("n"), group: s("g") },
-            UiConfirm::RemoveGroupPhoto { chat_id: 1, name: s("n") },
-            UiConfirm::LeaveGroup { chat_id: 1, name: s("n") },
-            UiConfirm::ReplaceExceptionList { category: s("c"), label: s("l"), target: None },
-            UiConfirm::ClearChat { chat_id: 1, name: s("n") },
-            UiConfirm::DeleteChat { chat_id: 1, name: s("n") },
-            UiConfirm::RemoveContact { chat_id: 1, name: s("n") },
-            UiConfirm::UnfollowChannel { chat_id: 1, name: s("n") },
-            UiConfirm::TransferChannelOwnership { chat_id: 1, user_jid: s("j"), name: s("n") },
-            UiConfirm::DemoteChannelAdmin { chat_id: 1, user_jid: s("j"), name: s("n") },
-            UiConfirm::RemoveChannelPicture { chat_id: 1, name: s("n") },
-            UiConfirm::CancelEvent { chat_id: 1, msg_id: 1, name: s("n") },
-            UiConfirm::UnlinkCommunityGroup { parent_id: 1, group_id: 2, name: s("n") },
-            UiConfirm::RemoveCommunityMember {
-                parent_id: 1,
-                address: s("a"),
-                name: s("n"),
-                group: s("g"),
-            },
-            UiConfirm::DeactivateCommunity { parent_id: 1, name: s("n") },
-            UiConfirm::ReportSpam { chat_id: 1, msg_id: 1, name: s("n") },
-            UiConfirm::ReportToAdmins { chat_id: 1, msg_id: 1, name: s("n") },
-            UiConfirm::DeleteStatus { message_id: s("m") },
-            UiConfirm::LogOut,
-            UiConfirm::DeleteLabel { label_id: s("l"), name: s("n") },
-            UiConfirm::StartFresh,
-        ]
-    }
-
-    #[test]
-    fn destructive_classification_covers_all_21_variants() {
-        let all = all_variants();
-        assert_eq!(all.len(), 21, "the UiConfirm family has 21 variants");
-        let accent: Vec<&UiConfirm> = all.iter().filter(|c| !c.is_destructive()).collect();
-        assert_eq!(accent.len(), 8, "exactly the eight non-destructive variants take the accent");
-        let destructive: Vec<&UiConfirm> = all.iter().filter(|c| c.is_destructive()).collect();
-        assert_eq!(destructive.len(), 13);
-    }
-
-    #[test]
-    fn destructive_classification_names_the_accent_eight() {
-        let all = all_variants();
-        let accent_names: Vec<String> = all
-            .iter()
-            .filter(|c| !c.is_destructive())
-            .map(|c| format!("{c:?}").split([' ', '{']).next().unwrap_or("").to_owned())
-            .collect();
-        assert_eq!(
-            accent_names,
-            [
-                "ReplaceExceptionList",
-                "TransferChannelOwnership",
-                "DemoteChannelAdmin",
-                "UnlinkCommunityGroup",
-                "ReportSpam",
-                "ReportToAdmins",
-                "LogOut",
-                "StartFresh",
-            ]
-        );
-    }
-
-    #[test]
-    fn confirm_guard_first_frame_focuses_cancel_and_forbids_enter() {
-        let mut guard = ConfirmFocusGuard::default();
-        let a = UiConfirm::LogOut;
-        let first = guard.observe(Some(&a));
-        assert!(first.focus_cancel, "the opening frame focuses Cancel");
-        assert!(!first.enter_allowed, "Enter cannot confirm on the first frame");
-        let second = guard.observe(Some(&a));
-        assert!(!second.focus_cancel, "Cancel is focused exactly once per opening");
-        assert!(second.enter_allowed, "Enter confirms from the second frame on");
-        let third = guard.observe(Some(&a));
-        assert_eq!(third, second, "later frames of the same opening stay armed");
-    }
-
-    #[test]
-    fn confirm_guard_rearms_after_a_close_with_no_exit_frame() {
-        // Motion off: the closed dialog draws no exit frame,
-        // so the only reset is the None observation itself.
-        // Reopening the very same confirm value must still be
-        // a new opening.
-        let mut guard = ConfirmFocusGuard::default();
-        let a = UiConfirm::LogOut;
-        guard.observe(Some(&a));
-        guard.observe(Some(&a));
-        let closed = guard.observe(None);
-        assert!(!closed.focus_cancel && !closed.enter_allowed);
-        let reopened = guard.observe(Some(&a));
-        assert!(reopened.focus_cancel, "a reopened dialog focuses Cancel again");
-        assert!(!reopened.enter_allowed, "a reopened dialog forbids first-frame Enter");
-    }
-
-    #[test]
-    fn confirm_guard_rearms_on_a_direct_swap() {
-        let mut guard = ConfirmFocusGuard::default();
-        let a = UiConfirm::LogOut;
-        let b = UiConfirm::StartFresh;
-        guard.observe(Some(&a));
-        assert!(guard.observe(Some(&a)).enter_allowed);
-        let swapped = guard.observe(Some(&b));
-        assert!(swapped.focus_cancel, "a swapped-in dialog focuses Cancel");
-        assert!(!swapped.enter_allowed, "a swapped-in dialog forbids first-frame Enter");
-        assert!(guard.observe(Some(&b)).enter_allowed);
-    }
-
-    #[test]
-    fn confirm_guard_stays_disarmed_while_closed() {
-        let mut guard = ConfirmFocusGuard::default();
-        for _ in 0..3 {
-            let frame = guard.observe(None);
-            assert!(!frame.focus_cancel && !frame.enter_allowed);
-        }
-    }
-
-    #[test]
-    fn deletes_removes_and_leaves_are_destructive() {
-        for c in all_variants() {
-            let name = format!("{c:?}");
-            let verb = name.split([' ', '{']).next().unwrap_or("");
-            if verb.starts_with("Delete")
-                || verb.starts_with("Remove")
-                || verb == "LeaveGroup"
-                || verb == "ClearChat"
-                || verb == "UnfollowChannel"
-                || verb == "CancelEvent"
-                || verb == "DeactivateCommunity"
-            {
-                assert!(c.is_destructive(), "{verb} must take the danger treatment");
-            }
-        }
-    }
-}
+#[path = "prompts_tests.rs"]
+mod confirm_tests;
