@@ -106,3 +106,29 @@ fn settings_back_returns_to_the_parent_page() {
     app.open_settings_page("Advanced");
     assert!(app.settings.settings_tab.parents.is_empty());
 }
+
+#[test]
+fn save_failed_text_names_the_error() {
+    let text = super::shell::settings_save_failed_text("disk full");
+    assert!(text.contains("disk full"), "{text}");
+    assert!(!text.contains("{error}"), "the placeholder is filled: {text}");
+}
+
+#[test]
+fn open_setting_for_shortcuts_opens_only_the_dialog() {
+    let ctx = egui::Context::default();
+    crate::theme::install_fonts(&ctx);
+    let mut app = App::new(Args::from_env(), &ctx);
+    app.session.live = None;
+    app.session.live_mode = false;
+    app.settings.settings_tab.tab = "Chats";
+    app.shell.settings_dest_open = false;
+    app.shell.settings_page_open = false;
+    app.settings.settings_search = "keyboard".to_owned();
+    app.open_setting("Shortcuts", "shortcuts.open");
+    assert!(app.shell.shortcuts_open);
+    assert!(!app.shell.settings_dest_open, "no stale page opens behind the dialog");
+    assert!(!app.shell.settings_page_open);
+    assert_eq!(app.settings.settings_tab.tab, "Chats");
+    assert!(app.settings.settings_search.is_empty());
+}
