@@ -173,6 +173,11 @@ pub fn encrypt_file_in_place(path: &Path, key: &[u8; 32]) -> Result<(), StoreErr
     let _ = std::fs::remove_file(&tmp);
     {
         let conn = Connection::open(path)?;
+        // Fold any WAL frames into the plaintext main file
+        // first: the sidecars are removed below before the
+        // rename, and a crash in that window must not lose
+        // rows that lived only in the WAL.
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
         apply_busy_timeout(&conn)?;
         // `sqlcipher_export` copies schema and data but not the
         // header's `user_version`, which the archive's migration
@@ -196,7 +201,18 @@ pub fn encrypt_file_in_place(path: &Path, key: &[u8; 32]) -> Result<(), StoreErr
         let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
         let _ = std::fs::remove_file(format!("{}{suffix}", tmp.display()));
     }
+    // The encrypted copy must be durable before it replaces
+    // the plaintext original: without the fsync a crash can
+    // rename an empty or torn file over the only copy, the
+    // same discipline the key file writer follows.
+    std::fs::File::open(&tmp).and_then(|f| f.sync_all()).map_err(StoreError::Io)?;
     std::fs::rename(&tmp, path).map_err(StoreError::Io)?;
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        if let Ok(dir) = std::fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+    }
     Ok(())
 }
 
@@ -628,3 +644,7 @@ mod tests;
 #[cfg(test)]
 #[path = "checkpoint_tests.rs"]
 mod checkpoint_tests;
+
+#[cfg(test)]
+#[path = "encrypt_tests.rs"]
+mod encrypt_tests;
