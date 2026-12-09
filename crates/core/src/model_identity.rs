@@ -124,5 +124,4 @@ mod tests {
         let back: Chat = serde_json::from_str(&json).unwrap();
         assert_eq!(back, chat);
     }
-
 }
