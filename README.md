@@ -63,7 +63,9 @@ See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
   repeated errors grouped into one entry
 - Advanced settings for whatNext itself, separate from the
   WhatsApp settings: renderer, render scale, frame rate
-  cap, animations, media quality, and cache size
+  cap, animations, media quality, cache size, and an
+  optional app lock code that gates the window at launch
+  (a casual-access gate on this device, not encryption)
 - English and Indonesian interface languages
 - An offline demo mode (`-- --demo`) with sample data
 

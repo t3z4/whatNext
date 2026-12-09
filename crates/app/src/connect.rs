@@ -954,7 +954,8 @@ impl App {
             (area.width() - 24.0).min(320.0),
             (if self.can_log_out() { 371.0 } else { 321.0 })
                 + other_slots as f32 * 50.0
-                + if self.session.demo_active { 50.0 } else { 0.0 },
+                + if self.session.demo_active { 50.0 } else { 0.0 }
+                + if self.settings.app_lock_enabled { 50.0 } else { 0.0 },
         );
         let anchor = self.shell.profile_anchor;
         let rect = crate::connect_shell::account_popup_rect(anchor, size, area);
@@ -1079,15 +1080,26 @@ impl App {
                                         crate::i18n::t("account.demo_not_linked"),
                                     )
                                 };
-                                ui.label(
-                                    RichText::new(name)
-                                        .size(tokens::connect::ROW_LABEL_SIZE)
-                                        .strong(),
+                                // A long push name or number
+                                // truncates inside the header
+                                // instead of painting over the
+                                // check mark beside it.
+                                ui.set_max_width((size.x - 132.0).max(80.0));
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(name)
+                                            .size(tokens::connect::ROW_LABEL_SIZE)
+                                            .strong(),
+                                    )
+                                    .truncate(),
                                 );
-                                ui.label(
-                                    RichText::new(sub)
-                                        .size(tokens::TEXT_LABEL)
-                                        .color(rgb(t.text_secondary)),
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(sub)
+                                            .size(tokens::TEXT_LABEL)
+                                            .color(rgb(t.text_secondary)),
+                                    )
+                                    .truncate(),
                                 );
                             });
                             ui.with_layout(
@@ -1132,11 +1144,15 @@ impl App {
                     rgb(t.bg_panel_alt),
                 );
             }
-            ui.painter().text(
-                Pos2::new(rrect.left() + 52.0, rrect.center().y),
-                Align2::LEFT_CENTER,
+            let label_galley = menu_label_galley(
+                ui.painter(),
                 label,
-                FontId::proportional(tokens::connect::ROW_LABEL_SIZE),
+                (rrect.width() - 64.0).max(0.0),
+                rgb(if danger { t.danger } else { t.text_primary }),
+            );
+            ui.painter().galley(
+                Pos2::new(rrect.left() + 52.0, rrect.center().y - label_galley.size().y / 2.0),
+                label_galley,
                 rgb(if danger { t.danger } else { t.text_primary }),
             );
             (Pos2::new(rrect.left() + 26.0, rrect.center().y), rresp.clicked())
@@ -1197,6 +1213,23 @@ impl App {
             self.shell.account_menu_open = false;
             let ctx = self.services.egui_ctx.clone().unwrap_or_else(|| ui.ctx().clone());
             self.add_account(&ctx);
+        }
+        if self.settings.app_lock_enabled {
+            ui.add_space(SP_1_5);
+            // Lock whatNext: the manual app-lock action,
+            // beside the account actions it belongs with.
+            let (icon_at, clicked) = row(ui, &crate::i18n::t("app_lock.lock_now"), false);
+            draw_icon(
+                ui.painter(),
+                Icon::Lock,
+                icon_at,
+                crate::icons::SIZE_MENU,
+                rgb(t.accent),
+                rgb(t.bg_panel),
+            );
+            if clicked && !exiting {
+                self.lock_app_now();
+            }
         }
         if self.session.demo_active {
             ui.add_space(SP_1_5);
@@ -1259,6 +1292,30 @@ impl App {
 #[path = "connect_account_tests.rs"]
 mod connect_account_tests;
 
+/// An account-menu row label on one line, truncated
+/// with an ellipsis to the row's width: a long account
+/// label or localized action name ends inside the
+/// popup, never past its edge.
+fn menu_label_galley(
+    painter: &egui::Painter,
+    label: &str,
+    max_w: f32,
+    color: egui::Color32,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat {
+            font_id: FontId::proportional(tokens::connect::ROW_LABEL_SIZE),
+            color,
+            ..Default::default()
+        },
+    );
+    job.wrap.max_width = max_w.max(0.0);
+    job.wrap.max_rows = 1;
+    job.wrap.overflow_character = Some('…');
+    painter.layout_job(job)
+}
+
 /// The other stored accounts as switch rows in the account
 /// menu: one row each, so every session on this device is
 /// reachable from the switcher. Returns the clicked slot.
@@ -1291,11 +1348,15 @@ fn account_switch_rows(
         } else {
             slot.label.clone()
         };
-        ui.painter().text(
-            Pos2::new(rect.left() + 52.0, rect.center().y),
-            Align2::LEFT_CENTER,
-            label,
-            FontId::proportional(tokens::connect::ROW_LABEL_SIZE),
+        let label_galley = menu_label_galley(
+            ui.painter(),
+            &label,
+            (rect.width() - 64.0).max(0.0),
+            rgb(t.text_primary),
+        );
+        ui.painter().galley(
+            Pos2::new(rect.left() + 52.0, rect.center().y - label_galley.size().y / 2.0),
+            label_galley,
             rgb(t.text_primary),
         );
         if resp.clicked() && !exiting {

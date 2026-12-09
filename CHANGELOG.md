@@ -8,6 +8,14 @@ versioning.
 
 ### Added
 
+- App lock in Advanced settings (whatNext's own
+  settings, separate from the WhatsApp settings): the
+  local lock code gates the whole window at launch and
+  from the Lock whatNext action in the account menu,
+  with a full-window lock screen, inline failure with
+  attempt count, and code-verified disabling. It is a
+  casual-access gate on this device, not encryption,
+  and the settings copy says so
 - Multiple accounts: Add account pairs a fresh session
   without touching the account already linked, and the
   profile menu lists every stored account to switch

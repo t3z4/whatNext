@@ -32,7 +32,7 @@ flags = [
     "--screen", "--theme", "--select-chat", "--scroll-to", "--scroll-top",
     "--search", "--chat-search", "--settings-search", "--account-menu",
     "--header-menu", "--labels-menu", "--row-menu", "--hover-row", "--list-menu", "--reaction-picker", "--message-info", "--message-menu", "--failed-message", "--failed-menu", "--new-chat", "--new-chat-scroll", "--new-contact", "--new-group", "--new-group-info", "--lock-prompt",
-    "--lock-create", "--lock-create-mismatch", "--confirm", "--delete-forms",
+    "--lock-create", "--lock-create-mismatch", "--app-lock", "--confirm", "--delete-forms",
     "--locked-open", "--error-notice", "--info-notice", "--frame-fallback", "--empty-communities", "--community",
     "--community-scroll", "--create-community", "--calls-filter", "--filter", "--calls-picker", "--calls-join-link",
     "--calls-join-link-preview", "--profile",
@@ -355,6 +355,13 @@ group = "chatlist"
 mode = "demo"
 args = ["--screen", "chats", "--lock-create-mismatch"]
 notes = "The create form's mismatch state: two different codes typed, the mismatch stated under the repeat field."
+
+[[scenario]]
+name = "app-lock"
+group = "chatlist"
+mode = "demo"
+args = ["--screen", "chats", "--app-lock"]
+notes = "The app lock screen gating the whole window: lock badge, honest body, code field, Unlock button."
 
 [[scenario]]
 name = "locked-open"
@@ -909,7 +916,7 @@ name = "privacy"
 group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--tab", "privacy"]
-notes = "Settings > Privacy main page. The app-lock row and form are gone (RIF-102); the lock code gates only the locked-chats folder."
+notes = "Settings > Privacy main page. App lock itself lives in Advanced settings (whatNext settings); the Privacy search entry points there."
 
 [[scenario]]
 name = "privacy-last-seen"

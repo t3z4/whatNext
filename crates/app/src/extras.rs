@@ -326,6 +326,16 @@ impl App {
             (Some(salt), Some(hash)) => core::lockcode::LockCode::from_parts(salt, hash),
             _ => None,
         };
+        // App lock: enabled only counts with a code to
+        // unlock with. A stored true with no verifier
+        // (hand-edited, or the code removed) loads as
+        // off, so the window can never lock itself shut
+        // with no way in.
+        self.settings.app_lock_enabled =
+            v["app_lock_enabled"].as_bool().unwrap_or(false) && self.session.lock_code.is_some();
+        if self.settings.app_lock_enabled {
+            self.session.app_locked = true;
+        }
         // Tray residence is on by default: the constructor
         // default is true, so the loader fallback must agree; a settings
         // file written without this key must not silently turn it off. A
@@ -462,7 +472,7 @@ impl App {
     /// writes it. Split out so tests can verify what a state
     /// change puts on disk without touching the real data dir.
     pub(crate) fn settings_json(&self) -> serde_json::Value {
-        serde_json::json!({
+        let mut doc = serde_json::json!({
             // The format stamp, written on every save from
             // this build on: its absence is how
             // the loader knows a document predates the stamp
@@ -536,7 +546,12 @@ impl App {
             "my_about_emoji": self.panels.my_profile.about_emoji,
             "my_about_expiry_secs": self.panels.my_profile.about_expiry_secs,
             "my_photo_path": self.panels.my_profile.photo_path,
-        })
+        });
+        // Inserted after the macro: the document literal
+        // sits at the json macro's recursion limit, and
+        // one more key inside it does not compile.
+        doc["app_lock_enabled"] = serde_json::json!(self.settings.app_lock_enabled);
+        doc
     }
 
     /// Polls all worker channels (staged sends,
