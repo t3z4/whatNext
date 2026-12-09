@@ -99,9 +99,14 @@ impl Recorder {
     /// when there is no microphone or the host refuses the stream.
     pub(crate) fn start() -> Result<Self, String> {
         let host = cpal::default_host();
-        let device = host.default_input_device().ok_or("No microphone found.")?;
+        let device = host
+            .default_input_device()
+            .ok_or_else(|| crate::i18n::t("voice.mic_not_found"))?;
         let supported =
-            device.default_input_config().map_err(|e| format!("Microphone unavailable: {e}"))?;
+            device.default_input_config().map_err(|e| {
+                tracing::warn!("microphone config unavailable: {e}");
+                crate::i18n::t("voice.mic_unavailable")
+            })?;
         let capture = Arc::new(Mutex::new(Capture::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let err_fn = |err: cpal::Error| {
@@ -267,10 +272,13 @@ impl Recorder {
                 ),
                 _ => {
                     let _ = ready_tx
-                        .send(Err("That microphone's audio format is not supported.".to_owned()));
+                        .send(Err(crate::i18n::t("voice.mic_unsupported")));
                 }
             })
-            .map_err(|e| format!("Could not start the recorder: {e}"))?;
+            .map_err(|e| {
+                tracing::warn!("recorder thread did not start: {e}");
+                crate::i18n::t("voice.record_start_failed")
+            })?;
         // The capture thread reports its stream startup over
         // the ready channel: a stream that will not open fails
         // the start honestly here instead of leaving a
@@ -284,7 +292,7 @@ impl Recorder {
             }
             Err(_) => {
                 stop.store(true, Ordering::SeqCst);
-                Err("Could not start the recorder.".to_owned())
+                Err(crate::i18n::t("voice.record_start_failed"))
             }
         }
     }
@@ -345,7 +353,7 @@ impl Recorder {
         };
         let secs = u32::try_from(capture.samples.len() / TARGET_RATE as usize).unwrap_or(0);
         if capture.samples.is_empty() {
-            return Err("Nothing was recorded.".to_owned());
+            return Err(crate::i18n::t("voice.record_empty"));
         }
         let bytes = encode_ogg_opus(&capture.samples)?;
         Ok((bytes, secs))
@@ -453,11 +461,13 @@ fn run_stream<T, F>(
                 }
             }
             Err(e) => {
-                let _ = ready.send(Err(format!("Could not start the recorder: {e}")));
+                tracing::warn!("microphone stream did not start: {e}");
+                let _ = ready.send(Err(crate::i18n::t("voice.record_start_failed")));
             }
         },
         Err(e) => {
-            let _ = ready.send(Err(format!("Microphone unavailable: {e}")));
+            tracing::warn!("microphone stream unavailable: {e}");
+            let _ = ready.send(Err(crate::i18n::t("voice.mic_unavailable")));
         }
     }
 }
@@ -494,7 +504,7 @@ pub(crate) fn encode_ogg_opus(pcm: &[i16]) -> Result<Vec<u8>, String> {
         .unwrap_or_else(|| Err("Opus encoder thread did not run".to_owned()));
     encoded.map_err(|e| {
         tracing::error!("voice note encode failed: {e}");
-        "That voice note could not be finished.".to_owned()
+        crate::i18n::t("voice.record_finish_failed")
     })
 }
 

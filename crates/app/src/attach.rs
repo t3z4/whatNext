@@ -847,10 +847,7 @@ impl App {
         // a comment on the post the banner names. Refuse up
         // front, the same refusal send_staged makes.
         if self.conversation.composer.comment_to.is_some() {
-            self.shell.notice = Some(Notice::info(
-                "Voice notes cannot be sent while a comment target is set. Remove the comment target first."
-                    .to_owned(),
-            ));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("voice.comment_target")));
             return;
         }
         match crate::recorder::Recorder::start() {
@@ -883,10 +880,7 @@ impl App {
         // left in place, before it is taken, so the user can
         // remove the target and finish, or cancel.
         if self.conversation.composer.comment_to.is_some() {
-            self.shell.notice = Some(Notice::info(
-                "Voice notes cannot be sent while a comment target is set. Remove the comment target first."
-                    .to_owned(),
-            ));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("voice.comment_target")));
             return;
         }
         let Some(rec) = self.media.recorder.take() else { return };
