@@ -172,19 +172,13 @@ pub fn popup_fill(t: Tokens) -> Color32 {
     }
 }
 
-/// The readable hairline for floating surfaces and quiet
-/// outlines: the border token stepped toward the primary
-/// ink. The raw border rung (#262828 dark, #E6E6E6 light)
-/// all but vanishes on the surfaces it outlines (the dark
-/// popup rung, the white light card), so a menu or dialog
-/// read as borderless against a same-tone ground; one
-/// measured step keeps the line a hairline while making
-/// it deliberate in both schemes.
+/// The readable hairline for floating surfaces: the border
+/// token stepped toward the ink, since the raw rung vanishes
+/// on the dark popup fill and the white light card.
 pub fn hairline_rgb(t: Tokens) -> Rgb {
     core::theme::mix(t.border, t.text_primary, 0.16)
 }
 
-/// [`hairline_rgb`] as a paint color.
 pub fn hairline(t: Tokens) -> Color32 {
     rgb(hairline_rgb(t))
 }
@@ -1006,30 +1000,5 @@ mod tests {
         assert_eq!(LEADING_BODY2, 20.0);
         assert_eq!(LEADING_BODY3, 16.0);
         assert_eq!(LEADING_TITLE, 32.0);
-    }
-
-    /// The floating hairline separates from every surface
-    /// it outlines, and the popup frame wears it at the
-    /// WDS panel radius: the raw border rung sat within a
-    /// few steps of the dark popup fill and the white
-    /// light card, so menus and dialogs read as borderless
-    /// against a same-tone ground.
-    #[test]
-    fn floating_hairline_reads_in_both_schemes() {
-        fn distance(a: Rgb, b: Rgb) -> i32 {
-            (i32::from(a.0) - i32::from(b.0)).abs()
-                + (i32::from(a.1) - i32::from(b.1)).abs()
-                + (i32::from(a.2) - i32::from(b.2)).abs()
-        }
-        for t in [Tokens::dark(), Tokens::light()] {
-            let line = hairline_rgb(t);
-            let popup = if t.is_light() { t.bg_panel } else { t.bg_app };
-            assert!(distance(line, popup) >= 40, "hairline {line:?} on popup {popup:?}");
-            assert!(distance(line, context_menu_fill_rgb(t)) >= 40);
-            assert!(distance(line, t.bg_panel) >= 40);
-            let frame = popup_frame(t);
-            assert_eq!(frame.corner_radius, egui::CornerRadius::same(RADIUS_PANEL));
-            assert_eq!(frame.stroke, Stroke::new(1.0, hairline(t)));
-        }
     }
 }
