@@ -33,6 +33,36 @@ fn picker_saved_name<'a>(
     })
 }
 
+/// The known @username for one picker contact, from the
+/// session's contact-info cache: the contact's own address
+/// first, then its canonical saved-contact form, then a
+/// phone form mapping to it, the same identity walk the
+/// About line takes. Empty when no fetched identity has
+/// named one yet; the picker search matches it whenever
+/// it is known, so searching a saved person's handle
+/// finds their row instead of only offering a fresh
+/// lookup for someone already in the list.
+fn picker_username(
+    app: &crate::state::App,
+    session: Option<&crate::live::LiveSession>,
+    jid: Option<&str>,
+    phone_forms: &std::collections::HashMap<&str, &str>,
+) -> String {
+    let canonical = jid.and_then(|j| session.and_then(|s| s.saved_contact_forms.get(j)));
+    let phone_form = jid.and_then(|j| phone_forms.get(j).copied());
+    [jid, canonical.map(String::as_str), phone_form]
+        .into_iter()
+        .flatten()
+        .find_map(|form| {
+            app.session
+                .contact_info
+                .get(form)
+                .and_then(|info| info.username.clone())
+                .filter(|username| !username.trim().is_empty())
+        })
+        .unwrap_or_default()
+}
+
 impl crate::state::App {
     /// Applies a favorite toggle for one chat: the mirror flips at once, in live mode the flag is written through to the
     /// archive so it survives restarts, and the change goes out through the backend as a chat action: favorites are an
@@ -1355,10 +1385,11 @@ impl crate::state::App {
                 })
                 .map(|about| picker_about_line(about))
                 .unwrap_or_default();
+            let username = picker_username(self, session, jid, &phone_forms);
             out.push(crate::state::NewChatContact {
                 name,
                 phone,
-                username: String::new(),
+                username,
                 chat_id: Some(chat.id),
                 jid: jid.map(str::to_owned).unwrap_or_default(),
                 about,
@@ -1376,10 +1407,11 @@ impl crate::state::App {
                 } else {
                     String::new()
                 };
+                let username = picker_username(self, session, Some(jid), &phone_forms);
                 out.push(crate::state::NewChatContact {
                     name: name.clone(),
                     phone,
-                    username: String::new(),
+                    username,
                     chat_id: None,
                     jid: jid.clone(),
                     about: self

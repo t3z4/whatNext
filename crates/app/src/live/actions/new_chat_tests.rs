@@ -389,3 +389,45 @@ fn new_contact_can_save_needs_a_name_and_a_plausible_number() {
     assert!(!new_contact_can_save("Nadia", "62", "8123"), "five digits total is too few");
     assert!(!new_contact_can_save("Nadia", "62", ""), "no number, no save");
 }
+
+/// A saved person's known @username reaches their picker
+/// row from the contact-info cache, and the picker search
+/// matches the handle (with or without the `@`), so
+/// searching someone already in the list finds their row
+/// instead of only offering a fresh lookup.
+#[test]
+fn picker_search_matches_a_known_username() {
+    let (mut app, _evt_tx, _ctx, _cmd_rx) = super::channel_tests::live_app();
+    let jid = "15550101@s.whatsapp.net";
+    app.chatlist.chats.clear();
+    app.session
+        .live
+        .as_mut()
+        .unwrap()
+        .saved_contacts
+        .insert(jid.to_owned(), "Emma Wilson".to_owned());
+    app.session.contact_info.insert(
+        jid.to_owned(),
+        backend::ContactUserInfo {
+            jid: jid.to_owned(),
+            pn_jid: Some(jid.to_owned()),
+            lid: None,
+            about: None,
+            picture_id: None,
+            is_business: false,
+            verified_name: None,
+            username: Some("emma.wilson".to_owned()),
+        },
+    );
+    let contacts = app.new_chat_contacts();
+    let emma = contacts
+        .iter()
+        .find(|c| c.name == "Emma Wilson")
+        .expect("the saved contact lists");
+    assert_eq!(emma.username, "emma.wilson", "the known handle reaches the row");
+    for query in ["@emma.wilson", "emma.wilson", "@EMMA"] {
+        let found = filter_new_chat_contacts(&contacts, query);
+        assert_eq!(found.len(), 1, "the handle search finds the row: {query}");
+        assert_eq!(found[0].name, "Emma Wilson");
+    }
+}
