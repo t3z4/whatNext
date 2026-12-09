@@ -350,4 +350,3 @@ pub(super) fn forward_target_row(
     });
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
-

@@ -512,7 +512,7 @@ impl App {
         self.open_status_create(create_media, create_text);
     }
 
-/// The Updates header: the destination title, the
+    /// The Updates header: the destination title, the
     /// outline plus create menu, and the kebab carrying
     /// Status privacy.
     fn updates_header(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {

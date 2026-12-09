@@ -744,6 +744,24 @@ pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
     }
 }
 
+/// Break between rows inside one group: air alone, the
+/// reference client's settings rhythm (rows in a section
+/// carry no hairlines, and neither do the sections
+/// themselves: settings_card closes a group with air
+/// too). The compact pass (owner, 1 Dec 2026) halves the
+/// break from 16 px to 8 px.
+fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
+    divider_inset(ui, t, 0.0);
+}
+
+/// Inset variant of the row break: the inset named the old
+/// hairline's start column (the theme rows name 66, the
+/// timer rows 34); with the in-group hairline gone it only
+/// keeps the call sites' spacing.
+fn divider_inset(ui: &mut egui::Ui, _t: core::theme::Tokens, _inset: f32) {
+    ui.add_space(SP_2);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -949,22 +967,4 @@ mod tests {
         // updater compares against.
         assert_eq!(version_label(), env!("CARGO_PKG_VERSION"));
     }
-}
-
-/// Break between rows inside one group: air alone, the
-/// reference client's settings rhythm (rows in a section
-/// carry no hairlines, and neither do the sections
-/// themselves: settings_card closes a group with air
-/// too). The compact pass (owner, 1 Dec 2026) halves the
-/// break from 16 px to 8 px.
-fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
-    divider_inset(ui, t, 0.0);
-}
-
-/// Inset variant of the row break: the inset named the old
-/// hairline's start column (the theme rows name 66, the
-/// timer rows 34); with the in-group hairline gone it only
-/// keeps the call sites' spacing.
-fn divider_inset(ui: &mut egui::Ui, _t: core::theme::Tokens, _inset: f32) {
-    ui.add_space(SP_2);
 }

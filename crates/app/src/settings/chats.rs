@@ -336,7 +336,7 @@ mod tests {
         // inherits one rhythm. This test lives here, with
         // the page that used to carry private copies of
         // these values, so settings/mod.rs does not grow.
-        let src = include_str!("mod.rs");
+        let src = include_str!("shell.rs");
         let label_start = src.find("fn group_label").expect("group_label exists");
         let card_start = src.find("fn settings_card").expect("settings_card exists");
         let card_end = card_start + src[card_start..].find("\n}\n").expect("the card fn closes");
