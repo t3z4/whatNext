@@ -1,7 +1,5 @@
 //! The chat-row context menu: a hand-drawn anchored popup at
-//! the native menu's measured metrics (owner frame S7; audit in
-//! the internal program evidence:
-//! ~/workspace/zaprust-scratch/whatnext-program/evidence/rif-49-row-menu/AUDIT.md).
+//! the native menu's measured metrics (owner frame S7).
 //! The stock egui context
 //! popup cannot carry these numbers: its width falls back to
 //! egui's default area size (~600 pt) and its fill is the
