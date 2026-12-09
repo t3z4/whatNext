@@ -315,16 +315,23 @@ fn joinable_group_row(
     );
     let members = joinable_member_line(chat);
     let snippet_font = FontId::proportional(tokens::TEXT_BODY2);
-    let members = crate::widgets::ellipsize(ui, &members, snippet_font.clone(), budget);
-    if !members.is_empty() {
+    let shown_members = crate::widgets::ellipsize(ui, &members, snippet_font.clone(), budget);
+    if !shown_members.is_empty() {
         painter.text(
             Pos2::new(text_left, rect.top() + crate::chat_list::SNIPPET_DY),
             egui::Align2::LEFT_CENTER,
-            members,
+            shown_members,
             snippet_font,
             rgb(t.text_secondary),
         );
     }
+    let label = if members.is_empty() {
+        chat.title.clone()
+    } else {
+        format!("{}, {}", chat.title, members)
+    };
+    row.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -408,15 +415,32 @@ fn managed_group_row(
         );
     }
     let open_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
-    if ui
-        .interact(open_rect, egui::Id::unique(("managed_group_open", chat.id)), Sense::click())
-        .clicked()
-    {
+    let open = ui.interact(
+        open_rect,
+        egui::Id::unique(("managed_group_open", chat.id)),
+        Sense::click(),
+    );
+    let preview_line = crate::chat_list::chat_preview_line(chat);
+    let open_label = if preview_line.is_empty() {
+        chat.title.clone()
+    } else {
+        format!("{}, {}", chat.title, preview_line)
+    };
+    open.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, open_label));
+    if open.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, open_rect);
+    }
+    if open.clicked() {
         action = ManagedGroupAction::Open;
     }
     let kebab = ui
         .interact(kebab_rect, egui::Id::unique(("managed_group_kebab", chat.id)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let kebab_label = crate::i18n::t("conversation.more_options");
+    kebab.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kebab_label));
+    if kebab.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, kebab_rect);
+    }
     crate::icons::draw(
         painter,
         crate::icons::Icon::MoreVert,
