@@ -106,3 +106,38 @@ fn settings_back_returns_to_the_parent_page() {
     app.open_settings_page("Advanced");
     assert!(app.settings.settings_tab.parents.is_empty());
 }
+
+#[test]
+fn leaving_a_page_clears_its_subpage_for_the_next_visit() {
+    // The shared back header sits above the Privacy
+    // subpages, so one back step can leave Privacy from
+    // inside About; the next Privacy visit must land on
+    // the Privacy home, not resurrect About. The same
+    // holds for a panel row pick while Help shows a
+    // subpage, and for a jump to a Notifications row
+    // while a category page is open.
+    let ctx = egui::Context::default();
+    let mut app = App::new(Args::for_test(), &ctx);
+    app.open_settings_panel_tab("Privacy & Security");
+    app.panels.privacy_subpage = Some("about");
+    app.settings_back();
+    assert!(!app.shell.settings_dest_open);
+    assert_eq!(app.panels.privacy_subpage, None);
+    app.open_settings_panel_tab("Privacy & Security");
+    assert_eq!(app.panels.privacy_subpage, None, "the revisit lands on the page home");
+
+    app.open_settings_panel_tab("Help");
+    app.panels.help_subpage = Some("whatsapp");
+    app.open_settings_panel_tab("Chats");
+    assert_eq!(app.panels.help_subpage, None);
+    app.open_settings_panel_tab("Help");
+    assert_eq!(app.panels.help_subpage, None, "Help reopens at its home");
+
+    app.open_settings_panel_tab("Notifications");
+    app.panels.notify_subpage = Some("calls");
+    app.open_setting("Notifications", "notifications.preview");
+    assert_eq!(app.panels.notify_subpage, None, "the jump lands on the home switches");
+    // A jump that names a subpage row still opens it.
+    app.open_setting("Privacy & Security", "privacy.lock_code");
+    assert_eq!(app.panels.privacy_subpage, Some("app_lock"));
+}

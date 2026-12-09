@@ -106,9 +106,14 @@ fn legacy_media_stem(chat_jid: &str, message_id: &str) -> String {
 /// of its user part, dash included, after this chat's prefix.
 /// Best-effort: returns how many files were removed.
 pub fn remove_downloads_for_chat(data_dir: &std::path::Path, chat_jid: &str) -> usize {
-    let user = chat_jid.split('@').next().unwrap_or(chat_jid);
-    remove_chat_downloads_in(&data_dir.join("downloads"), user)
-        + remove_chat_downloads_in(&data_dir.join("video-cache"), user)
+    // Match by the same sanitized user part the download
+    // naming rule writes: a JID whose user part carries
+    // characters the stem folds to underscores would
+    // otherwise never match its own files, and deleting the
+    // chat would leave its downloaded media behind.
+    let user = safe_user_part(chat_jid);
+    remove_chat_downloads_in(&data_dir.join("downloads"), &user)
+        + remove_chat_downloads_in(&data_dir.join("video-cache"), &user)
 }
 
 /// The chat-scoped sweep behind [`remove_downloads_for_chat`]:
@@ -309,6 +314,23 @@ mod tests {
             downloaded_media_stem("12025550123-998877@g.us", "GRP1"),
             "12025550123-998877-GRP1"
         );
+    }
+
+    /// Deleting a chat sweeps downloads saved under the
+    /// sanitized stem even when the JID user part carries
+    /// characters the stem folds away.
+    #[test]
+    fn download_removal_for_a_chat_matches_the_sanitized_stem() {
+        let root = temp_root("dl-sanitized-sweep");
+        let dir = root.join("downloads");
+        std::fs::create_dir_all(&dir).unwrap();
+        let stem = downloaded_media_stem("a.b/c@s.whatsapp.net", "M1");
+        std::fs::write(dir.join(format!("{stem}.jpg")), b"media").unwrap();
+        std::fs::write(dir.join("other-M2.jpg"), b"media").unwrap();
+        assert_eq!(remove_downloads_for_chat(&root, "a.b/c@s.whatsapp.net"), 1);
+        assert!(!dir.join(format!("{stem}.jpg")).exists(), "the chat download is swept");
+        assert!(dir.join("other-M2.jpg").exists(), "other chats are untouched");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A file saved before the dash rule changed carries
