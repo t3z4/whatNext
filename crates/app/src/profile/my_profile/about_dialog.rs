@@ -247,7 +247,7 @@ pub(super) fn draw_about_dialog(
                     ui.painter().text(
                         egui::Pos2::new(rect.left() + 40.0, cy),
                         egui::Align2::LEFT_CENTER,
-                        vis_text,
+                        vis_text.clone(),
                         egui::FontId::proportional(14.0),
                         rgb(t.text_secondary),
                     );
@@ -302,7 +302,7 @@ pub(super) fn draw_about_dialog(
                         ui.painter().text(
                             egui::Pos2::new(rect.left() + 12.0, rect.center().y + 6.0),
                             egui::Align2::LEFT_CENTER,
-                            dur_label,
+                            dur_label.clone(),
                             egui::FontId::proportional(15.0),
                             rgb(t.text_primary),
                         );
