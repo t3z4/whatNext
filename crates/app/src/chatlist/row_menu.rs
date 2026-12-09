@@ -245,7 +245,6 @@ pub(super) fn draw_row_menu_popup(
     }
 }
 
-
 /// One plain menu row: hovering it closes the Mute flyout,
 /// the way the native menu drops a submenu once the pointer
 /// moves to a sibling row, and a click records the pick.

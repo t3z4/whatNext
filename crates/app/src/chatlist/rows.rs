@@ -423,11 +423,7 @@ pub(crate) const BADGE_RIGHT_INSET: f32 = 6.0;
 pub(crate) fn badge_stack(unread_w: f32, mentions: bool) -> BadgeStack {
     let mention_d = crate::widgets::BADGE_HEIGHT;
     let width = unread_w
-        + if mentions {
-            mention_d + if unread_w > 0.0 { BADGE_GAP } else { 0.0 }
-        } else {
-            0.0
-        };
+        + if mentions { mention_d + if unread_w > 0.0 { BADGE_GAP } else { 0.0 } } else { 0.0 };
     let mention_center_from_right = mentions.then(|| {
         BADGE_RIGHT_INSET
             + unread_w

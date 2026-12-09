@@ -139,8 +139,7 @@ pub(crate) fn draw_chat_selection_bar(app: &mut App, ui: &mut egui::Ui, t: Token
     // An emptied selection disarms delete: re-picking chats
     // after unpicking every one is a new decision and earns
     // its own confirmation click.
-    let mut armed = count > 0
-        && ui.ctx().data(|d| d.get_temp::<bool>(armed_id)).unwrap_or(false);
+    let mut armed = count > 0 && ui.ctx().data(|d| d.get_temp::<bool>(armed_id)).unwrap_or(false);
     let mut close = false;
     let mut pick = BulkPick::None;
     egui::Frame::new()
