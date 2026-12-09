@@ -458,7 +458,7 @@ impl App {
                 if picker_open {
                     ui.add_space(crate::theme::SP_3);
                     if let Some(draft) = &mut self.panels.business.lists_create {
-                        crate::widgets::search_pill(
+                        let resp = crate::widgets::search_pill(
                             ui,
                             t,
                             egui::Id::unique("lists_picker_search"),
@@ -466,6 +466,17 @@ impl App {
                             &crate::i18n::t("search.clear"),
                             &mut draft.picker_search,
                         );
+                        // Escape clears the picker query first,
+                        // then steps back to the create page.
+                        if resp.has_focus()
+                            && ui.ctx().input(|i| i.key_pressed(egui::Key::Escape))
+                        {
+                            if draft.picker_search.is_empty() {
+                                back = true;
+                            } else {
+                                draft.picker_search.clear();
+                            }
+                        }
                     }
                     ui.add_space(crate::theme::SP_2);
                     let needle = self
@@ -480,6 +491,18 @@ impl App {
                         .lists_create
                         .as_ref()
                         .map_or_else(Vec::new, |d| d.picked.clone());
+                    let any_visible = roster.iter().any(|(_, title, _)| {
+                        needle.is_empty() || title.to_lowercase().contains(&needle)
+                    });
+                    if !any_visible {
+                        crate::empty_states::composed_icon(
+                            ui,
+                            t,
+                            crate::icons::Icon::Search,
+                            &crate::i18n::t("chats.no_match"),
+                            &crate::i18n::t("chats.no_match_caption"),
+                        );
+                    }
                     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                         for (id, title, group) in &roster {
                             if !needle.is_empty() && !title.to_lowercase().contains(&needle) {
@@ -490,6 +513,22 @@ impl App {
                                 egui::vec2(ui.available_width(), 56.0),
                                 egui::Sense::click(),
                             );
+                            crate::widgets::paint_list_row_wash(
+                                ui,
+                                t,
+                                rect,
+                                &resp,
+                                ("lists_picker_row", *id),
+                                false,
+                            );
+                            resp.widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::Role::CheckBox,
+                                    true,
+                                    is_in,
+                                    title.clone(),
+                                )
+                            });
                             let center = egui::Pos2::new(rect.left() + 24.0, rect.center().y);
                             crate::widgets::paint_avatar_state(
                                 ui.painter(),
@@ -500,10 +539,18 @@ impl App {
                                 (*id % 251) as u8,
                                 roster_photos.get(id).copied().unwrap_or_default(),
                             );
+                            let title_text = core::bidi::display(
+                                &crate::widgets::ellipsize(
+                                    ui,
+                                    title,
+                                    egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
+                                    (rect.width() - 56.0 - 40.0).max(0.0),
+                                ),
+                            );
                             ui.painter().text(
                                 egui::Pos2::new(rect.left() + 56.0, rect.center().y),
                                 egui::Align2::LEFT_CENTER,
-                                title,
+                                title_text,
                                 egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
                                 rgb(t.text_primary),
                             );
@@ -550,6 +597,21 @@ impl App {
                         egui::vec2(ui.available_width(), 48.0),
                         egui::Sense::click(),
                     );
+                    crate::widgets::paint_list_row_wash(
+                        ui,
+                        t,
+                        rect,
+                        &resp,
+                        "lists_add_people_row",
+                        false,
+                    );
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Button,
+                            true,
+                            crate::i18n::t("lists.add_people"),
+                        )
+                    });
                     let c = egui::Pos2::new(rect.left() + 20.0, rect.center().y);
                     ui.painter().circle_filled(c, 20.0, rgb(t.accent));
                     crate::icons::draw(
@@ -593,10 +655,28 @@ impl App {
                                 (*id % 251) as u8,
                                 roster_photos.get(id).copied().unwrap_or_default(),
                             );
-                            ui.label(
-                                egui::RichText::new(title)
-                                    .size(tokens::chatlist::ROW_SIZE)
-                                    .color(rgb(t.text_primary)),
+                            // The picked name ellipsizes before
+                            // the remove seat instead of pushing
+                            // it off the panel edge.
+                            let title_w = (ui.available_width() - 36.0).max(0.0);
+                            let (trect, _) = ui.allocate_exact_size(
+                                egui::Vec2::new(title_w, 40.0),
+                                egui::Sense::hover(),
+                            );
+                            let title_text = core::bidi::display(
+                                &crate::widgets::ellipsize(
+                                    ui,
+                                    title,
+                                    egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
+                                    title_w,
+                                ),
+                            );
+                            ui.painter().text(
+                                egui::Pos2::new(trect.left(), trect.center().y),
+                                egui::Align2::LEFT_CENTER,
+                                title_text,
+                                egui::FontId::proportional(tokens::chatlist::ROW_SIZE),
+                                rgb(t.text_primary),
                             );
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
@@ -605,6 +685,29 @@ impl App {
                                         egui::Vec2::splat(28.0),
                                         egui::Sense::click(),
                                     );
+                                    let x_hov = crate::anim::hover_factor(
+                                        ui,
+                                        ("lists_picked_remove", *id),
+                                        xresp.hovered(),
+                                    );
+                                    if x_hov > 0.001 {
+                                        ui.painter().circle_filled(
+                                            xrect.center(),
+                                            14.0,
+                                            rgb(core::theme::mix(
+                                                t.bg_panel,
+                                                t.bg_panel_alt,
+                                                x_hov,
+                                            )),
+                                        );
+                                    }
+                                    if xresp.has_focus() {
+                                        ui.painter().circle_stroke(
+                                            xrect.center(),
+                                            13.25,
+                                            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                                        );
+                                    }
                                     crate::icons::draw(
                                         ui.painter(),
                                         crate::icons::Icon::X,
@@ -613,7 +716,18 @@ impl App {
                                         rgb(t.text_secondary),
                                         rgb(t.bg_panel),
                                     );
-                                    if xresp.clicked() {
+                                    xresp.widget_info(|| {
+                                        egui::WidgetInfo::labeled(
+                                            egui::Role::Button,
+                                            true,
+                                            crate::i18n::t("common.remove"),
+                                        )
+                                    });
+                                    if xresp
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .on_hover_text(crate::i18n::t("common.remove"))
+                                        .clicked()
+                                    {
                                         remove = Some(*id);
                                     }
                                 },
