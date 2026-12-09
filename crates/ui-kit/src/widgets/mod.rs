@@ -17,6 +17,7 @@ mod inputs;
 mod list_row;
 mod menus;
 mod scroll;
+mod search;
 
 pub use atoms::*;
 pub use avatars::*;
@@ -30,6 +31,7 @@ pub use inputs::*;
 pub use list_row::*;
 pub use menus::*;
 pub use scroll::*;
+pub use search::*;
 
 /// One control's wash fill at the current hover and press
 /// factors: rest crossfades to the hover fill, and that
