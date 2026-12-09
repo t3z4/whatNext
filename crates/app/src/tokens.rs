@@ -188,24 +188,10 @@ pub mod connect {
 
 /// Channel dock (`panels/channels.rs`).
 pub mod channels {
-    /// Followers count (12.5 pt, shipped; off-ladder).
-    pub const FOLLOWERS_SIZE: f32 = 12.5;
-    /// Follow pill radius (21 pt; the pill is 42 pt tall).
-    pub const FOLLOW_PILL_RADIUS: u8 = 21;
-    /// Skeleton section bar radius (7 pt; the bar is 14 pt tall).
-    pub const SKELETON_SECTION_RADIUS: u8 = 7;
-    /// Skeleton row bar radius (6 pt; the bars are 12 pt tall).
-    pub const SKELETON_ROW_RADIUS: u8 = 6;
-    /// Follow pill label (13.5 pt, shipped; off-ladder).
-    pub const FOLLOW_LABEL_SIZE: f32 = 13.5;
-    /// Channel name (15.5 pt, shipped; off-ladder).
-    pub const NAME_SIZE: f32 = 15.5;
-    /// Channel search pill label (14.5 pt, shipped; off-ladder).
-    pub const SEARCH_PILL_LABEL_SIZE: f32 = 14.5;
-    /// Found-channel card name (15 pt, shipped; off-ladder).
-    pub const FOUND_NAME_SIZE: f32 = 15.0;
-    /// Discover subtitle (13.5 pt, shipped; off-ladder).
-    pub const DISCOVER_SUB_SIZE: f32 = 13.5;
+    /// Outline button radius (21 pt; the button is 42 pt tall).
+    pub const OUTLINE_BUTTON_RADIUS: u8 = 21;
+    /// Outline button label (14.5 pt, shipped; off-ladder).
+    pub const OUTLINE_BUTTON_LABEL_SIZE: f32 = 14.5;
     /// Section headings (19 pt, shipped; off-ladder).
     pub const HEADING_SIZE: f32 = 19.0;
     /// Emoji picker button glyphs (19 pt).
@@ -326,7 +312,7 @@ mod tests {
         assert_eq!(connect::FIELD_RADIUS, 26);
         assert_eq!(connect::FIELD_H, 52.0);
         assert_eq!(connect::TITLE_SIZE, 30.0);
-        assert_eq!(channels::FOLLOW_PILL_RADIUS, 21);
+        assert_eq!(channels::OUTLINE_BUTTON_RADIUS, 21);
         assert_eq!(channels::NAME_SIZE, 15.5);
         assert_eq!(community::BODY_SIZE, 14.5);
         assert_eq!(chatlist::TITLE_SIZE, 17.0);

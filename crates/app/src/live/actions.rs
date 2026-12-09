@@ -1713,10 +1713,6 @@ mod channel_tests {
             channel_history: HashMap::new(),
             pending_channel_votes: HashMap::new(),
             channels_list_requested: false,
-            channel_directory: Vec::new(),
-            channel_directory_requested: false,
-            channel_directory_failures: 0,
-            channel_directory_retry_at: None,
             channel_info_requested: std::collections::HashSet::new(),
             history_armed: std::collections::HashSet::new(),
             paged_chats: std::collections::HashSet::new(),
@@ -2062,156 +2058,62 @@ mod channel_tests {
         assert_eq!(msg.reactions, vec![("👍".to_owned(), 14)], "the counts are restored");
     }
 
-    /// Following from the panel's preview card caches the
-    /// followed metadata; a lookup failure lands in the one
-    /// banner as an error, not in a private panel notice.
+    /// A failed channel list lands in the one banner as
+    /// an error, not in a private panel notice.
     #[test]
-    pub(super) fn channel_follow_and_lookup_failure_lands_in_the_banner() {
+    pub(super) fn channel_list_failure_lands_in_the_banner() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
-        app.panels.channel_lookup_submitted = Some("invite-code".to_owned());
-        tx.send(BackendEvent::ChannelLookupFailed {
-            message: "That channel could not be found. Check the link and try again.".to_owned(),
-            code: "invite-code".to_owned(),
-        })
-        .unwrap();
-        drain_all(&mut app, &ctx);
-        assert!(app.panels.channel_found.is_none(), "no card for a failed lookup");
-        assert!(
-            app.shell.notice.as_ref().is_some_and(|n| n.kind == crate::state::NoticeKind::Error
-                && n.text.contains("could not be found")),
-            "the failure is stated in the banner: {:?}",
-            app.shell.notice.as_ref().map(|n| &n.text)
-        );
-        tx.send(BackendEvent::ChannelFound {
-            channel: channel_meta(CHANNEL_JID, backend::LiveChannelRole::Guest),
-            code: "invite-code".to_owned(),
-        })
-        .unwrap();
-        tx.send(BackendEvent::ChannelFollowed {
-            channel: channel_meta(CHANNEL_JID, backend::LiveChannelRole::Follower),
-        })
-        .unwrap();
-        drain_all(&mut app, &ctx);
-        assert_eq!(
-            app.panels.channel_found.as_ref().map(|c| c.role),
-            Some(backend::LiveChannelRole::Follower),
-            "the card flips to following"
-        );
-    }
-
-    /// A late answer for a superseded lookup restores
-    /// nothing, while the current query's answer still
-    /// lands, and a stale failure leaves the current
-    /// card alone.
-    #[test]
-    pub(super) fn channel_found_ignores_a_late_answer_for_a_superseded_lookup() {
-        let (mut app, tx, ctx, _cmd_rx) = live_app();
-        app.panels.channel_lookup_submitted = Some("invite-a".to_owned());
-        app.panels.channel_lookup_submitted = Some("invite-b".to_owned());
-        tx.send(BackendEvent::ChannelFound {
-            channel: channel_meta(CHANNEL_JID, backend::LiveChannelRole::Guest),
-            code: "invite-a".to_owned(),
-        })
-        .unwrap();
-        drain_all(&mut app, &ctx);
-        assert!(
-            app.panels.channel_found.is_none(),
-            "a late answer for a superseded lookup restores nothing"
-        );
-        tx.send(BackendEvent::ChannelFound {
-            channel: channel_meta(CHANNEL_JID, backend::LiveChannelRole::Guest),
-            code: "invite-b".to_owned(),
-        })
-        .unwrap();
-        drain_all(&mut app, &ctx);
-        assert_eq!(
-            app.panels.channel_found_query.as_deref(),
-            Some("invite-b"),
-            "the card records the query it answers"
-        );
-        assert!(app.panels.channel_found.is_some(), "the current query's answer lands");
-        tx.send(BackendEvent::ChannelLookupFailed {
-            message: "No channel was found for that link.".to_owned(),
-            code: "invite-a".to_owned(),
-        })
-        .unwrap();
-        drain_all(&mut app, &ctx);
-        assert!(
-            app.panels.channel_found.is_some(),
-            "a stale failure leaves the current card alone"
-        );
-    }
-
-    /// A failed channel list ends the Find page's loading
-    /// state: before the fix the skeleton kept drawing
-    /// until the three-second timeout even though the
-    /// error was already stated.
-    #[test]
-    pub(super) fn channel_list_failure_ends_the_find_loading_state() {
-        let (mut app, tx, ctx, _cmd_rx) = live_app();
-        app.panels.channel_find_loading = true;
         tx.send(BackendEvent::ChannelsListFailed {
             message: "Loading the channel list failed: connection lost".to_owned(),
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        assert!(!app.panels.channel_find_loading, "the failure settles the loading state");
         assert!(
-            app.shell.notice.as_ref().is_some_and(|n| n.kind == crate::state::NoticeKind::Error),
-            "the error is stated in the banner"
+            app.shell.notice.as_ref().is_some_and(|n| n.kind == crate::state::NoticeKind::Error
+                && n.text.contains("channel list")),
+            "the failure is stated in the banner: {:?}",
+            app.shell.notice.as_ref().map(|n| &n.text)
         );
     }
 
-    /// The directory answer is what the discovery surfaces
-    /// offer: its channels become the suggestions with their
-    /// reported names and counts, ordered by follower count,
-    /// and the answer settles the Find page's loading state
-    /// and the request latch.
+    /// The subscribed list is the account's own channels:
+    /// a followed channel and an owned channel both file
+    /// roster rows (so both show in the Channels panel
+    /// even when no chat was synced for them), while a
+    /// Guest entry files nothing.
     #[test]
-    pub(super) fn a_directory_answer_becomes_the_suggestions() {
+    pub(super) fn listed_followed_and_owned_channels_file_rows() {
         let (mut app, tx, ctx, _cmd_rx) = live_app();
-        app.panels.channel_find_loading = true;
-        let mut small = channel_meta("10000000011@newsletter", backend::LiveChannelRole::Guest);
-        small.name = "Weekend Markets".to_owned();
-        small.followers = 958;
-        let mut big = channel_meta("10000000012@newsletter", backend::LiveChannelRole::Guest);
-        big.name = "Night Trains".to_owned();
-        big.followers = 27_410;
-        tx.send(BackendEvent::ChannelDirectoryListed { channels: vec![small, big] }).unwrap();
-        drain_all(&mut app, &ctx);
-        assert!(!app.panels.channel_find_loading, "the answer settles the loading state");
-        let suggestions = app.channel_suggestions();
-        assert_eq!(suggestions.len(), 2, "both directory channels are offered: {suggestions:?}");
-        assert_eq!(suggestions[0].name, "Night Trains", "ordered by follower count");
-        assert_eq!(suggestions[0].followers, 27_410, "the reported count is the shown count");
-        assert_eq!(suggestions[1].name, "Weekend Markets");
-        assert_eq!(suggestions[1].followers, 958);
-        let session = app.session.live.as_ref().unwrap();
-        assert!(!session.channel_directory_requested, "the answer clears the request latch");
-    }
-
-    /// A channel the account follows is never a suggestion,
-    /// even when the directory offers it: the metadata's
-    /// non-Guest role is the follow state of record, so no
-    /// Follow pill is drawn for a followed channel.
-    #[test]
-    pub(super) fn a_followed_channel_is_not_a_suggestion() {
-        let (mut app, tx, ctx, _cmd_rx) = live_app();
+        let mut owned = channel_meta("10000000008@newsletter", backend::LiveChannelRole::Owner);
+        owned.name = "Weekend Builds".to_owned();
         tx.send(BackendEvent::ChannelsListed {
-            channels: vec![channel_meta(CHANNEL_JID, backend::LiveChannelRole::Follower)],
-        })
-        .unwrap();
-        tx.send(BackendEvent::ChannelDirectoryListed {
             channels: vec![
-                channel_meta(CHANNEL_JID, backend::LiveChannelRole::Guest),
+                channel_meta(CHANNEL_JID, backend::LiveChannelRole::Follower),
+                owned,
                 channel_meta("10000000012@newsletter", backend::LiveChannelRole::Guest),
             ],
         })
         .unwrap();
         drain_all(&mut app, &ctx);
-        let suggestions = app.channel_suggestions();
-        assert_eq!(suggestions.len(), 1, "only the unfollowed channel is offered: {suggestions:?}");
-        assert_eq!(suggestions[0].jid, "10000000012@newsletter");
+        let titles: Vec<&str> = app
+            .chatlist
+            .chats
+            .iter()
+            .filter(|c| c.kind == core::model::ChatKind::Channel)
+            .map(|c| c.title.as_str())
+            .collect();
+        assert!(titles.contains(&"Weekend Builds"), "the owned channel files a row: {titles:?}");
+        assert!(titles.contains(&"City News"), "the followed channel files a row: {titles:?}");
+        assert!(
+            !app.chatlist.chats.iter().any(|c| c.id == jid_id("10000000012@newsletter")),
+            "a guest entry files no row"
+        );
+        let session = app.session.live.as_ref().unwrap();
+        assert_eq!(
+            session.channel_meta.get("10000000008@newsletter").map(|m| m.role),
+            Some(backend::LiveChannelRole::Owner),
+            "the owned role is cached with the row"
+        );
     }
 
     /// Rows 103/126: the folder gate. A wrong code keeps the
@@ -2434,6 +2336,5 @@ mod channel_tests {
 mod channel_admin_tests;
 
 #[cfg(test)]
-mod channel_directory_tests;
 #[cfg(test)]
 mod new_chat_tests;

@@ -21,7 +21,7 @@ pub(crate) use chatlist::{ChatListState, RowMenuQa, RowMenuState};
 pub(crate) use conversation::ConversationState;
 pub(crate) use panels::PanelState;
 pub(crate) use panels::PendingCommunityCreate;
-pub(crate) use panels::{dock_overlays, ChannelFindFilter, GallerySection, DOCK_WIDTH};
+pub(crate) use panels::{dock_overlays, GallerySection, DOCK_WIDTH};
 pub(crate) use panels::{
     insert_decode_negative, upsert_status, StagedStatusMedia, StatusEntry, StatusViewer,
     UpdatesState,
