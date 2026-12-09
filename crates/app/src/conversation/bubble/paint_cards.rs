@@ -290,11 +290,8 @@ pub(super) fn paint_cards(
                 secondary,
             );
             let reveal = quiz_reveal(*correct, mine, my_votes);
-            let mut oy = y
-                + body_galley.size().y
-                + POLL_HINT_GAP_TOP
-                + hint_h
-                + POLL_HINT_GAP_BOTTOM;
+            let mut oy =
+                y + body_galley.size().y + POLL_HINT_GAP_TOP + hint_h + POLL_HINT_GAP_BOTTOM;
             // u64: the backend clamps each option count
             // to u32::MAX on its own, so a plain u32 sum
             // of two wire-max options overflows.
