@@ -587,16 +587,17 @@ mod tests {
         // flip with animation on: the springs are mid-flight,
         // not yet on target.
         assert_eq!(frame(&ctx, 0.0, false), [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 64.0]);
-        let mid = frame(&ctx, 0.01, true);
+        frame(&ctx, 0.0, true);
+        let mid = frame(&ctx, 0.05, true);
         assert!(mid[0] > 0.0 && mid[0] < 1.0, "hover mid-flight: {}", mid[0]);
         assert!(mid[6] > 64.0 && mid[6] < 320.0, "scalar mid-flight: {}", mid[6]);
         // Animations off at the same instant: every factor is
         // exactly on target this frame, scalar included.
         crate::motion::set_enabled(&ctx, false);
-        assert_eq!(frame(&ctx, 0.01, true), [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 320.0]);
+        assert_eq!(frame(&ctx, 0.05, true), [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 320.0]);
         // Flipping back rests just as directly, with no exit
         // travel in either direction.
-        assert_eq!(frame(&ctx, 0.02, false), [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 64.0]);
+        assert_eq!(frame(&ctx, 0.06, false), [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 64.0]);
         crate::motion::set_enabled(&ctx, true);
     }
 

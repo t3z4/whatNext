@@ -982,21 +982,3 @@ pub(super) fn settings_card(
     ui.add_space(SP_4);
     ui.add_space(SP_4);
 }
-
-/// Break between rows inside one group: air alone, the
-/// reference client's settings rhythm (rows in a section
-/// carry no hairlines, and neither do the sections
-/// themselves: settings_card closes a group with air
-/// too). The compact pass (owner, 1 Dec 2026) halves the
-/// break from 16 px to 8 px.
-pub(super) fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
-    divider_inset(ui, t, 0.0);
-}
-
-/// Inset variant of the row break: the inset named the old
-/// hairline's start column (the theme rows name 66, the
-/// timer rows 34); with the in-group hairline gone it only
-/// keeps the call sites' spacing.
-pub(super) fn divider_inset(ui: &mut egui::Ui, _t: core::theme::Tokens, _inset: f32) {
-    ui.add_space(SP_2);
-}

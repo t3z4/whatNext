@@ -49,7 +49,7 @@ use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_4};
 use crate::widgets::radio_row;
 use core::theme::ThemeId;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
-use shell::{divider, divider_inset, group_label, page_header, settings_card};
+use shell::{group_label, page_header, settings_card};
 
 /// One native chevron row: the title and its current
 /// value stacked on the left, the chevron on the shared
@@ -949,4 +949,22 @@ mod tests {
         // updater compares against.
         assert_eq!(version_label(), env!("CARGO_PKG_VERSION"));
     }
+}
+
+/// Break between rows inside one group: air alone, the
+/// reference client's settings rhythm (rows in a section
+/// carry no hairlines, and neither do the sections
+/// themselves: settings_card closes a group with air
+/// too). The compact pass (owner, 1 Dec 2026) halves the
+/// break from 16 px to 8 px.
+fn divider(ui: &mut egui::Ui, t: core::theme::Tokens) {
+    divider_inset(ui, t, 0.0);
+}
+
+/// Inset variant of the row break: the inset named the old
+/// hairline's start column (the theme rows name 66, the
+/// timer rows 34); with the in-group hairline gone it only
+/// keeps the call sites' spacing.
+fn divider_inset(ui: &mut egui::Ui, _t: core::theme::Tokens, _inset: f32) {
+    ui.add_space(SP_2);
 }

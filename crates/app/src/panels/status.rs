@@ -512,28 +512,10 @@ impl App {
         self.open_status_create(create_media, create_text);
     }
 
-    /// The Updates content, shared by the panel and the
-    /// portrait combined surface's Status section: title, My
-    /// Status row, then the feed grouped by author under
-    /// Recent updates / Viewed headers, or the feed's empty
-    /// state. The title is the panel-header semibold 19 on
-    /// both surfaces, the reference client's panel header
-    /// treatment.
-    pub(crate) fn updates_content(&mut self, ui: &mut egui::Ui, _panel: bool) {
-        let t = self.tokens();
-        let now = self.status_now();
-        self.prune_statuses();
-        // The Status privacy page and its contact picker
-        // replace the feed while they are open, the panel's
-        // drill-in shape.
-        if let Some(mode) = self.panels.updates.privacy_picker.clone() {
-            self.status_privacy_picker(ui, &mode);
-            return;
-        }
-        if self.panels.updates.privacy_open {
-            self.status_privacy_page(ui);
-            return;
-        }
+/// The Updates header: the destination title, the
+    /// outline plus create menu, and the kebab carrying
+    /// Status privacy.
+    fn updates_header(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
         // Header: the shared panel treatment (destination
         // title at semibold 22), the kebab, and the outline
         // plus circle, the reference panel's construction. The
@@ -588,6 +570,31 @@ impl App {
             // from the Status screen.
             self.panels.updates.privacy_open = true;
         }
+    }
+
+    /// The Updates content, shared by the panel and the
+    /// portrait combined surface's Status section: title, My
+    /// Status row, then the feed grouped by author under
+    /// Recent updates / Viewed headers, or the feed's empty
+    /// state. The title is the panel-header semibold 19 on
+    /// both surfaces, the reference client's panel header
+    /// treatment.
+    pub(crate) fn updates_content(&mut self, ui: &mut egui::Ui, _panel: bool) {
+        let t = self.tokens();
+        let now = self.status_now();
+        self.prune_statuses();
+        // The Status privacy page and its contact picker
+        // replace the feed while they are open, the panel's
+        // drill-in shape.
+        if let Some(mode) = self.panels.updates.privacy_picker.clone() {
+            self.status_privacy_picker(ui, &mode);
+            return;
+        }
+        if self.panels.updates.privacy_open {
+            self.status_privacy_page(ui);
+            return;
+        }
+        self.updates_header(ui, t);
         ui.add_space(SP_2);
         // The My Status row: my avatar with the add badge, the
         // title, and the state subtitle. The badge zone opens

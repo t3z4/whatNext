@@ -34,13 +34,13 @@ mod select;
 
 use filters::{filter_label_key, VerifiedBadgeMemo};
 pub(crate) use filters::{roster_counts, FilterMemo};
-#[cfg(test)]
-use rows_preview::preview_adds_beyond_label;
 #[allow(unused_imports)] // chat_preview_display is called from test code only
 pub(crate) use rows::{
     chat_has_parent_line, chat_preview_display, chat_preview_line, is_self_chat,
     preview_sender_for_label, self_chat_title, strip_device_part, window_visible,
 };
+#[cfg(test)]
+use rows_preview::preview_adds_beyond_label;
 
 pub(crate) use row_hover::chat_row;
 use row_hover::{hover_menu_rect, ChatRowOutcome};

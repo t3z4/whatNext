@@ -448,7 +448,7 @@ fn lists_picker_row(
     } else {
         ui.painter().circle_stroke(c, 11.0, egui::Stroke::new(1.5, rgb(t.text_secondary)));
     }
-    let row_label = title.clone();
+    let row_label = title.to_owned();
     resp.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::CheckBox, true, is_in, row_label.clone())
     });
