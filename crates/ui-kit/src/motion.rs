@@ -108,6 +108,22 @@ pub const MODAL_RISE_PX: f32 = 20.0;
 /// The recording bar's live dot: a soft two-beat breathing pace
 /// that reads as recording without a hard blink.
 pub const RECORDING_PULSE_RATE: f64 = 2.4;
+/// The recording bar's repaint cadence while it is mounted:
+/// the pulse, the running timer and the level waveform all
+/// read live state, so the bar wakes on this pace instead of
+/// freezing after its entrance (or spinning at display
+/// rate). Animations off rests the pulse; the timer and
+/// levels still wake on the same cadence.
+pub const RECORDING_REPAINT_MS: u64 = 50;
+/// The ringing call's accept-disc ring: one breathing cycle
+/// on this span, repainted on the spinner's cadence rather
+/// than every display frame.
+pub const CALL_RING_CYCLE_SECS: f64 = 1.6;
+/// The shared spinner's turn period and repaint cadence: a
+/// 50 ms wake keeps the arc turning smoothly at a fifth of
+/// the frame cost of an immediate repaint.
+pub const SPINNER_PERIOD_SECS: f64 = 0.9;
+pub const SPINNER_REPAINT_MS: u64 = 50;
 /// Typing-indicator wave rate (radians per second) and its
 /// repaint cadence: a pulse rate is a motion parameter
 /// (design standard section 14), so draw code carries no

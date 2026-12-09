@@ -1949,6 +1949,13 @@ fn fade(color: Color32, f: f32) -> Color32 {
 /// records; ending the recording is the composer send button's
 /// job, like native, so the bar carries no stop disc .
 fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64) {
+    // The bar reads live state (timer, levels, pulse), so it
+    // wakes on the recording cadence for as long as it is
+    // mounted; without this the timer and waveform froze
+    // once the entrance spring settled.
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(
+        crate::motion::RECORDING_REPAINT_MS,
+    ));
     let secs = app.media.recorder.as_ref().map_or(0, |r| r.elapsed_secs());
     let levels = app.media.recorder.as_ref().map_or(Vec::new(), |r| r.levels(24));
     let mut cancel = false;

@@ -94,6 +94,7 @@ Audited 9 December 2026. "Before" is the mechanism found;
 | Composer stack height, recording bar, scroll-to-bottom reveal | egui value tweens | Spring scalar |
 | Skeleton glimmer | WA 1 s ease-in-out, repainted at 20 fps | Same WA glimmer, vsync repaint; static mid tone when animations are off |
 | Typing indicator | Staggered sine wave, 33 ms timer | Unchanged (activity indicator, not a transition) |
+| Recording bar, ringing-call ring, spinner | Recording bar froze after its entrance (no wake); ring repainted every display frame; spinner literals at the call site | All paced on named cadence tokens in `motion.rs`; the recording bar wakes while mounted so timer and levels stay live, the ring and spinner wake on a 50 ms cadence |
 | Locate jump (search, starred) and scroll-to-bottom | Programmed scroll on local literals, highlight fade ignoring the Animations switch | One shared scroll travel; Animations off cuts straight to the target and the highlight wash rests steady with a single end wake |
 | Chat open, message send and receive, badge counts | Instant, like native | Instant, like native |
 | Call overlay, app lock screen | Instant appearance, shared washes | Instant appearance, shared spring washes; the code prompt popup morphs like other popups |
