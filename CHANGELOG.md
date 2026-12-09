@@ -8,6 +8,12 @@ versioning.
 
 ### Added
 
+- Location picker map: the attach menu's Location row now
+  opens an OpenStreetMap map with a draggable pin and place
+  search instead of latitude/longitude text fields. Map tiles
+  and search requests happen only while the picker is open,
+  with OpenStreetMap attribution on the map; no Google
+  dependency
 - Multiple accounts: Add account pairs a fresh session
   without touching the account already linked, and the
   profile menu lists every stored account to switch

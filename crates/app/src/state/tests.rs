@@ -1095,11 +1095,7 @@ fn composer_state_parks_and_restores_per_chat() {
         multiple: false,
         channel: None,
     });
-    app.conversation.composer.location_draft = Some(LocationDraft {
-        name: "Office".to_owned(),
-        latitude: "0".to_owned(),
-        longitude: "0".to_owned(),
-    });
+    app.conversation.composer.location_draft = Some({ let mut draft = LocationDraft::new(); draft.name = "Office".to_owned(); draft });
 
     // Switching away leaves a clean composer behind: nothing
     // composed for chat 2 is visible, let alone sendable,
