@@ -434,10 +434,8 @@ mod tests {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let t = core::theme::Tokens::dark();
-        let info = info(vec![
-            "Keluarga Besar Wijaya Kusuma Sejahtera 2026".to_owned(),
-            "   ".to_owned(),
-        ]);
+        let info =
+            info(vec!["Keluarga Besar Wijaya Kusuma Sejahtera 2026".to_owned(), "   ".to_owned()]);
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(800.0, 600.0));
         let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
         let mut out = ctx.run_ui(input, |ctx| {

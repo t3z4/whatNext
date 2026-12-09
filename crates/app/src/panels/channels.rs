@@ -951,8 +951,7 @@ pub(crate) fn channel_admin_jid(input: &str) -> Option<String> {
         if device.is_some_and(|d| d.is_empty() || !d.bytes().all(|b| b.is_ascii_digit())) {
             return None;
         }
-        let digits = (7..=15).contains(&user.len())
-            && user.bytes().all(|b| b.is_ascii_digit());
+        let digits = (7..=15).contains(&user.len()) && user.bytes().all(|b| b.is_ascii_digit());
         let lid = (7..=20).contains(&user.len()) && user.bytes().all(|b| b.is_ascii_digit());
         return match domain {
             "s.whatsapp.net" if digits => Some(format!("{user}@s.whatsapp.net")),
