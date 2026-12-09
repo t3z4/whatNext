@@ -459,8 +459,9 @@ type(scope): subject
   `feat(app): motion settings, micro-animations and localization`,
   `docs: fix contributor guide references and changelog structure`.
 - Check your subjects before pushing with
-  `scripts/check-commits.sh origin/main..HEAD`. No CI job runs
-  this check; the maintainer verifies commit subjects again at
+  `scripts/check-commits.sh origin/staging..HEAD`. CI runs
+  the same check over the pull request range (merge commits
+  excluded), and the maintainer verifies subjects again at
   review.
 
 ### Branches and releases

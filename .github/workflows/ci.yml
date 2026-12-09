@@ -108,6 +108,10 @@ jobs:
           esac
           scripts/check-change.sh --fences-only --base "$base"
 
+      - name: Commit subjects (pull request range)
+        if: github.event_name == 'pull_request'
+        run: scripts/check-commits.sh ${{ github.event.pull_request.base.sha }}..HEAD
+
       - name: Locale catalogs
         run: scripts/check-locales.sh
 
