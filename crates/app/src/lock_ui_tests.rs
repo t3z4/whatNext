@@ -17,10 +17,7 @@ fn prompt_app(ctx: &egui::Context, prompt: CodePrompt) -> App {
 
 fn run_prompt(app: &mut App, ctx: &egui::Context, time: f64) -> egui::FullOutput {
     let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(1440.0, 900.0),
-        )),
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))),
         time: Some(time),
         ..Default::default()
     };
@@ -80,17 +77,12 @@ fn collect_card_bounds(shape: &egui::Shape, out: &mut Vec<egui::Rect>) {
 /// layout painted the title alone, with no card
 /// around it and nothing after it; that header-only
 /// render is the failure this guards against.
-fn assert_full_card(
-    out: &egui::FullOutput,
-    keys: &[&str],
-    height: std::ops::RangeInclusive<f32>,
-) {
+fn assert_full_card(out: &egui::FullOutput, keys: &[&str], height: std::ops::RangeInclusive<f32>) {
     let bounds: Vec<egui::Rect> = keys
         .iter()
         .map(|key| {
             let text = crate::i18n::t(key);
-            text_bounds(out, &text)
-                .unwrap_or_else(|| panic!("the prompt paints the '{key}' text"))
+            text_bounds(out, &text).unwrap_or_else(|| panic!("the prompt paints the '{key}' text"))
         })
         .collect();
     let mut candidates = Vec::new();
@@ -147,10 +139,7 @@ fn the_app_lock_screen_paints_its_whole_card() {
     let mut app = App::new(Args::for_test(), &ctx);
     app.session.app_locked = true;
     let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(1440.0, 900.0),
-        )),
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0))),
         ..Default::default()
     };
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1440.0, 900.0));
