@@ -335,7 +335,7 @@ impl Store {
     pub fn chats(&self) -> Result<Vec<LiveChat>, StoreError> {
         let mut stmt = self.conn.prepare(
         "SELECT jid, title, kind, preview, preview_sender, timestamp, unread, archived, pinned, ephemeral_secs, muted, mute_until, locked
-             FROM chats ORDER BY timestamp DESC",
+             FROM chats ORDER BY timestamp DESC, jid ASC",
     )?;
         let rows = stmt.query_map([], |row| {
             Ok(LiveChat {
