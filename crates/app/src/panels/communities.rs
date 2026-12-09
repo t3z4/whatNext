@@ -233,7 +233,28 @@ fn other_group_row(
         egui::Stroke::new(1.0, rgb(t.accent)),
         egui::StrokeKind::Inside,
     );
-    painter.text(pill.center(), egui::Align2::CENTER_CENTER, join_label, join_font, rgb(t.accent));
+    painter.text(
+        pill.center(),
+        egui::Align2::CENTER_CENTER,
+        join_label.clone(),
+        join_font,
+        rgb(t.accent),
+    );
+    pill_resp.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            true,
+            format!("{join_label}: {}", chat.title),
+        )
+    });
+    if pill_resp.has_focus() {
+        painter.rect_stroke(
+            pill.expand(2.0),
+            CornerRadius::same(((pill.height() / 2.0).round() as u8).saturating_add(2)),
+            egui::Stroke::new(1.5, rgb(t.accent)),
+            egui::StrokeKind::Outside,
+        );
+    }
     pill_resp.clicked()
 }
 
@@ -325,6 +346,9 @@ fn joinable_group_row(
             rgb(t.text_secondary),
         );
     }
+    row.response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, chat.title.clone())
+    });
     row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -408,15 +432,43 @@ fn managed_group_row(
         );
     }
     let open_rect = egui::Rect::from_min_max(rect.min, Pos2::new(kebab_rect.left(), rect.bottom()));
-    if ui
-        .interact(open_rect, egui::Id::unique(("managed_group_open", chat.id)), Sense::click())
-        .clicked()
-    {
+    let open_resp =
+        ui.interact(open_rect, egui::Id::unique(("managed_group_open", chat.id)), Sense::click());
+    open_resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Button, true, chat.title.clone())
+    });
+    if open_resp.has_focus() {
+        painter.rect_stroke(
+            open_rect.shrink(0.75),
+            CornerRadius::same(t.radius.small),
+            egui::Stroke::new(1.5, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    if open_resp.clicked() {
         action = ManagedGroupAction::Open;
     }
     let kebab = ui
         .interact(kebab_rect, egui::Id::unique(("managed_group_kebab", chat.id)), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
+    kebab.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            true,
+            format!(
+                "{}: {}",
+                crate::i18n::t("conversation.more_options"),
+                chat.title
+            ),
+        )
+    });
+    if kebab.has_focus() {
+        painter.circle_stroke(
+            kebab_rect.center(),
+            14.25,
+            egui::Stroke::new(1.5, rgb(t.accent)),
+        );
+    }
     crate::icons::draw(
         painter,
         crate::icons::Icon::MoreVert,
