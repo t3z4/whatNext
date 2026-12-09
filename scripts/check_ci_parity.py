@@ -5,10 +5,11 @@ are the same thing, mechanically.
 Checks, all derived from the files themselves:
 
   1. Triggers. ci.yml runs the fast affected-packages gate on
-     pull requests to main and the full multi-platform matrix
-     on pushes to main and v* tags and on workflow_dispatch,
-     with docs-only main pushes skipped by path filter and
-     superseded pull request and main runs cancelled;
+     pull requests to staging and main and on pushes to
+     staging, and the full multi-platform matrix on pushes to
+     main and v* tags and on workflow_dispatch, with docs-only
+     branch pushes skipped by path filter and superseded pull
+     request and branch runs cancelled;
      build.yml triggers are exactly push of v* tags and
      workflow_dispatch with a required tag input, so the
      release app builds only from a version tag. There is no
@@ -20,7 +21,8 @@ Checks, all derived from the files themselves:
      the changes job selects, and skip docs-only changes; the
      static, feature-matrix, and linux-arm jobs call the
      shared scripts, and the full-suite jobs (feature matrix
-     and the platform test jobs) never run on a pull request.
+     and the platform test jobs) never run on a pull request
+     or a staging push.
      The gate job needs every leg.
      No ci.yml job builds the release app and no leg is
      informational (continue-on-error).
@@ -135,16 +137,22 @@ def trigger_block(text):
 
 
 trig = trigger_block(ci)
-for needle in ("pull_request:", "push:", "branches: [main]",
+for needle in ("pull_request:", "push:",
+               "branches: [main, staging]",
                'tags: ["v*"]', "paths-ignore:",
                "workflow_dispatch:"):
+    if trig.count("branches: [main, staging]") != 2:
+        fail("ci.yml: pull requests and pushes must both "
+             "target exactly main and staging")
+        break
     if needle not in trig:
         fail(f"ci.yml: expected trigger content missing: {needle!r}")
-for bad in ("schedule:", "staging"):
+for bad in ("schedule:", "nightly", "beta"):
     if bad in trig:
         fail(f"ci.yml: unexpected trigger content {bad!r} "
-             f"(must stay pull requests to main, pushes to main "
-             f"and v* tags, and workflow_dispatch)")
+             f"(must stay pull requests to staging and main, "
+             f"pushes to staging, main, and v* tags, and "
+             f"workflow_dispatch)")
 if "cancel-in-progress:" not in ci:
     fail("ci.yml: superseded runs must cancel in progress")
 
@@ -190,10 +198,11 @@ for job in ("fmt", "clippy", "tests"):
         fail(f"ci.yml: job {job} must skip docs-only changes")
 for job in ("feature-matrix", "windows", "macos",
             "linux-arm", "windows-arm"):
-    if "if: github.event_name != 'pull_request'" \
+    if ("if: github.event_name != 'pull_request' "
+            "&& github.ref != 'refs/heads/staging'") \
             not in job_block(ci, job):
         fail(f"ci.yml: full-suite job {job} must not run on "
-             f"pull requests")
+             f"pull requests or staging pushes")
 gate_block = job_block(ci, "gate")
 for leg in ("changes", "static", "fmt", "clippy", "tests",
             "feature-matrix", "windows", "macos",
@@ -407,4 +416,4 @@ if failures:
     print(f"ci parity: {len(failures)} failure(s)")
     sys.exit(1)
 print("ci parity: ok (local gate and CI run the same commands; "
-      "trunk triggers hold; release shape matches)")
+      "staging triggers hold; release shape matches)")

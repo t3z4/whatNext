@@ -55,9 +55,10 @@ that recipe for one domain.
 - Every PR description states: **what** changed, **why**, and **how it
   was tested**. Any UI or design change must include **before and after
   screenshots**; a UI PR without them is sent back unreviewed.
-- `main` must always build. No direct pushes to `main`; work
-  flows from short-lived work branches to `main` by pull
-  request only (see section 8).
+- `main` must always build. No direct pushes to `main` or
+  `staging`; work flows from short-lived work branches to
+  `staging` by pull request, and `staging` is promoted to
+  `main` by pull request (see section 8).
 
 ## 3. Development setup
 
@@ -148,7 +149,7 @@ gate is a set of scripts, and CI runs the same legs;
 gate still agree mechanically.
 
 On GitHub the gate is `.github/workflows/ci.yml`, priced by
-event. A pull request to `main` runs the fast gate: `changes`
+event. A pull request to `staging` or `main` runs the fast gate: `changes`
 selects the affected packages (changed crates plus their
 workspace dependents, via `scripts/ci/affected-packages.py`;
 shared ground outside `crates/` falls back to the whole
@@ -161,8 +162,10 @@ and parity checks. A docs-only pull request skips every Rust
 leg and runs only `static`. The full matrix (workspace-wide
 clippy and tests, `feature-matrix`, and the Windows, macOS,
 and ARM test jobs) runs on pushes to `main` and on version
-tags, not on pull requests. A final `gate` job needs every
-leg and is the single check to require for `main`. CI never
+tags, not on pull requests or staging pushes; a staging push
+runs the fast gate scoped to the packages that push changed.
+A final `gate` job needs every leg and is the single check to
+require. CI never
 builds the app: there is no release build leg in it, and the
 Build workflow runs only from a version tag, so a pull
 request and a push to `main` produce no artifacts.
@@ -222,9 +225,9 @@ The full test suite can run on a separate build machine:
 `scripts/box-gate.sh` resumes a box, syncs the branch, runs this
 section's gate plus the module fences there, and collects the results.
 
-Changes land one pull request at a time into `main`, gated by
-the CI matrix above; there is no batching step between a
-green pull request and `main`. The full suite can shard
+Changes land one pull request at a time into `staging`,
+gated by the CI matrix above, and collect there until a
+promotion pull request carries them to `main`. The full suite can shard
 the same suite across build machines with
 `scripts/gate_orchestrate.py` and share compilation through
 the sccache setup in `scripts/gate-cache.sh`; partitioning
@@ -289,18 +292,19 @@ round-trip. For iteration while you work, use the fast loop in
 docs/DEVELOPMENT.md (`scripts/dev.sh`), but the gate itself is
 always these commands in the default target dir.
 
-Workflow triggers are the trunk flow, nothing else. The CI
+Workflow triggers are the staging flow, nothing else. The CI
 workflow (`.github/workflows/ci.yml`) runs the fast
-affected-packages gate on every pull request to `main`
+affected-packages gate on every pull request to `staging` or
+`main` and on every push to `staging`
 (`changes`, `fmt`, `clippy` with `check` inside it, `tests`,
 and `static`, all under the final `gate` job; a docs-only
 pull request runs only `static`), and the full matrix
 (workspace-wide legs, `feature-matrix`, and the Windows,
 macOS, and ARM test jobs) on pushes to `main` and on `v*`
-version tags. A docs-only push to `main` skips the full
-matrix by path filter; a tag always runs it in full. A new
-push cancels the superseded run for the same pull request or
-the same `main` push. A manual `workflow_dispatch` run of the
+version tags. A docs-only branch push skips CI by path
+filter (its pull request already ran the static leg); a tag
+always runs in full. A new push cancels the superseded run
+for the same pull request or branch. A manual `workflow_dispatch` run of the
 full matrix stays available as a control run. The Build workflow
 (`.github/workflows/build.yml`) builds the release app only
 from a version tag: it runs on pushes of `v*` tags, and can be
@@ -456,24 +460,27 @@ type(scope): subject
 
 ### Branches and releases
 
-The trunk flow: short-lived work branches merge into `main`
-by pull request. `main` is the only long-lived branch. There
-is no rolling train and no automatic promotion.
+The staging flow: short-lived work branches merge into
+`staging` by pull request, collect there, and reach `main`
+only through a promotion pull request. `main` and `staging`
+are the long-lived branches. There is no automatic promotion.
 
-- `main` is the only long-lived branch and is always releasable. It
-  receives no direct feature work and no direct pushes.
-- Branch short-lived work branches off `main`
+- `main` is always releasable and receives no direct feature
+  work and no direct pushes; neither does `staging`.
+- Branch short-lived work branches off `staging`
   (`<type>/<slug>`, for example `feat/chat-search` or
   `fix/live-panic-paths`) and open a pull request back to
-  `main`. One pull request per job.
-- A pull request merges only when the required CI matrix is
-  green against the `main` baseline and the review is done. A conflicting pull request
-  never merges; if the gate fails because of the pull request's own
-  changes, the pull request does not merge and `main` stays untouched.
-- Merge pull requests with a merge commit. Rebase your branch onto
-  `main` to resolve conflicts before merging. Never cherry-pick
-  commits onto `main`, and never replay commits selectively:
-  cherry-picking silently drops commits.
+  `staging`. One pull request per job.
+- A pull request merges only when the required CI gate is
+  green and the review is done, and the merged branch is
+  deleted. A conflicting pull request never merges; if the
+  gate fails because of the pull request's own changes, the
+  pull request does not merge and the base stays untouched.
+- Merge pull requests with a merge commit. Merge the base
+  branch into your branch to resolve conflicts before merging.
+  Never cherry-pick commits onto `staging` or `main`, and
+  never replay commits selectively: cherry-picking silently
+  drops commits.
 - Releases are tags on `main`, named `v<version>`. Pushing a
   tag runs the Build workflow, which builds all three platforms
   (`linux-x86_64`, `windows-x86_64`, `macos-arm64`) and publishes
@@ -482,9 +489,11 @@ is no rolling train and no automatic promotion.
   Actions tab with an existing tag as input, for example to
   rebuild a failed release. The next release is a big one; its
   version is decided at release time by scope.
-- That is the whole flow: branch off `main`, pull request to
-  `main`, required CI green, merge, tag `main` to release. No
-  other long-lived branch and no other build trigger exists.
+- That is the whole flow: branch off `staging`, pull request
+  to `staging`, required CI green, review, merge, delete the
+  branch; promote `staging` to `main` by pull request; tag
+  `main` to release. No other long-lived branch and no other
+  build trigger exists.
 - SemVer. Release notes live in `docs/releases/v<version>.md`:
   short, one `+ ...` line per change, no prose sections. The
   matching CHANGELOG.md section carries the same changes in
