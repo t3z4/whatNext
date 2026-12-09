@@ -12,8 +12,11 @@ shrinks (ratchet rule, same as the module fences).
 
 What counts as a literal (all numeric, in non-test code):
   CornerRadius::same(<int>) / .corner_radius(<int>)
-  Color32::from_rgb(<int>, <int>, <int>)
+  Color32::from_rgb(<int>, <int>, <int>) (decimal or hex)
   Color32::from_rgba_unmultiplied(<int>, <int>, <int>, <int>)
+  Color32::from_rgba_unmultiplied_const(<int>, ...)
+  Rgb(<int>, <int>, <int>) (decimal; hex Rgb stays the
+  connect-shell palette home's spelling)
   Color32::from_gray(<int>) / from_black_alpha(<int>) /
   from_white_alpha(<int>)
   FontId::proportional(<num>) / FontId::monospace(<num>) /
@@ -63,13 +66,25 @@ MIGRATED = [
     "crates/app/src/settings/help.rs",
     "crates/app/src/settings/advanced.rs",
     "crates/app/src/settings/blocked.rs",
+    "crates/app/src/empty_states.rs",
+    "crates/app/src/labels.rs",
+    "crates/app/src/business.rs",
+    "crates/app/src/panels/starred.rs",
 ]
 
 PATTERNS = [
     ("radius literal", re.compile(r"CornerRadius::same\(\s*\d")),
     ("radius literal", re.compile(r"\.corner_radius\(\s*\d")),
     ("radius literal", re.compile(r"\.corner_radius\(CornerRadius::same\(\d")),
-    ("color literal", re.compile(r"Color32::from_rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)")),
+    (
+        "color literal",
+        re.compile(r"Color32::from_rgb\(\s*(?:0x[0-9A-Fa-f]+|\d+)\s*,\s*(?:0x[0-9A-Fa-f]+|\d+)\s*,\s*(?:0x[0-9A-Fa-f]+|\d+)\s*\)"),
+    ),
+    (
+        "color literal",
+        re.compile(r"Color32::from_rgba_unmultiplied_const\(\s*(?:0x[0-9A-Fa-f]+|\d+)\s*,"),
+    ),
+    ("color literal", re.compile(r"\bRgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)")),
     (
         "color literal",
         re.compile(r"Color32::from_rgba_unmultiplied\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)"),

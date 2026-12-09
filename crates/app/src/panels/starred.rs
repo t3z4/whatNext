@@ -497,7 +497,7 @@ impl App {
                             // row's context) and the compact date,
                             // right-aligned at the chat row's inset.
                             let date = compact_date(msg);
-                            let date_font = FontId::proportional(12.0);
+                            let date_font = FontId::proportional(tokens::TEXT_CAPTION);
                             let date_w = ui.ctx().fonts_mut(|f| {
                                 f.layout_no_wrap(date.clone(), date_font.clone(), rgb(t.text_faint))
                                     .size()
@@ -540,14 +540,14 @@ impl App {
                             let line = core::bidi::display(&crate::widgets::ellipsize(
                                 ui,
                                 &line,
-                                FontId::proportional(12.0),
+                                FontId::proportional(tokens::TEXT_CAPTION),
                                 budget,
                             ));
                             painter.text(
                                 Pos2::new(text_left, line2_y),
                                 egui::Align2::LEFT_CENTER,
                                 line,
-                                FontId::proportional(12.0),
+                                FontId::proportional(tokens::TEXT_CAPTION),
                                 rgb(t.text_secondary),
                             );
                             crate::icons::draw(

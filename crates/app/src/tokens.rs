@@ -139,6 +139,12 @@ pub mod status {
     pub const TAB_GLYPH_SIZE: f32 = 19.0;
     /// Selected-contact pill radius (17 pt; the pill is 34 pt tall).
     pub const SELECTED_PILL_RADIUS: u8 = 17;
+    /// Viewer header glyph tone (white).
+    pub const VIEWER_GLYPH: core::theme::Rgb = core::theme::Rgb(255, 255, 255);
+    /// Viewer header menu fill (26,26,26).
+    pub const VIEWER_MENU_FILL: core::theme::Rgb = core::theme::Rgb(26, 26, 26);
+    /// Viewer header menu hover fill (45,45,45).
+    pub const VIEWER_MENU_HOVER: core::theme::Rgb = core::theme::Rgb(45, 45, 45);
     /// Progress segment track (white at 60 alpha).
     pub const SEGMENT_TRACK: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 60);
 
@@ -374,6 +380,26 @@ pub mod settings {
     pub const OPTION_SIZE: f32 = 13.5;
 }
 
+/// Empty states (`empty_states.rs`).
+pub mod empty {
+    use egui::Color32;
+    /// Destination pictogram grey, measured native (#454545,
+    /// both schemes).
+    pub const PICTOGRAM_GREY: Color32 = Color32::from_rgb(0x45, 0x45, 0x45);
+    /// Encryption line and shortcut tile labels (12.5 pt,
+    /// shipped; off-ladder).
+    pub const CAPTION_SIZE: f32 = 12.5;
+    /// Shortcut tile radius (14 pt, shipped; off-ladder).
+    pub const TILE_RADIUS: u8 = 14;
+}
+
+/// Labels and business rows (`labels.rs`, `business.rs`):
+/// row titles at the shipped 15 pt step.
+pub mod rows {
+    /// Row title size (15 pt, shipped; off-ladder).
+    pub const TITLE_SIZE: f32 = 15.0;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -421,6 +447,11 @@ mod tests {
         assert_eq!(settings::ROW_SIZE, 15.0);
         assert_eq!(settings::META_SIZE, 13.0);
         assert_eq!(settings::OPTION_SIZE, 13.5);
+        assert_eq!(status::VIEWER_MENU_FILL, Rgb(26, 26, 26));
+        assert_eq!(status::VIEWER_MENU_HOVER, Rgb(45, 45, 45));
+        assert_eq!(empty::CAPTION_SIZE, 12.5);
+        assert_eq!(empty::TILE_RADIUS, 14);
+        assert_eq!(rows::TITLE_SIZE, 15.0);
         assert_eq!(RADIUS_PANEL, 16);
         assert_eq!(TEXT_BODY2, 14.0);
         assert_eq!(TEXT_MICRO, 10.0);
