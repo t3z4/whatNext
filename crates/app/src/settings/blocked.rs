@@ -20,6 +20,13 @@
 
 use super::*;
 
+/// The width a blocked row's name column may take: the
+/// row minus the 40 px avatar, the gaps around the
+/// column, and the Unblock action at its measured width.
+fn blocked_name_max(row_w: f32, unblock_w: f32) -> f32 {
+    (row_w - 40.0 - 16.0 - unblock_w - 8.0).max(0.0)
+}
+
 impl App {
     /// The profile photos for the blocked page's rows, keyed
     /// by chat id and resolved through the same funnels the
@@ -80,6 +87,31 @@ impl App {
                     divider(ui, t);
                 }
                 let chat = self.chatlist.chats.iter().find(|c| c.id == *id);
+                // The name column ellipsizes inside the
+                // room the avatar and the Unblock action
+                // leave it: an unbounded label would push
+                // the action off the row (or paint under
+                // it) for a long contact name, the same
+                // bound the picker rows already keep.
+                let unblock_label = crate::i18n::t("profile.unblock");
+                let unblock_w = ui.fonts_mut(|f| {
+                    f.layout_no_wrap(
+                        unblock_label.clone(),
+                        crate::theme::medium(15.0),
+                        egui::Color32::WHITE,
+                    )
+                    .size()
+                    .x
+                });
+                let name_max = blocked_name_max(ui.available_width(), unblock_w);
+                let shown_title =
+                    crate::widgets::ellipsize(ui, title, crate::theme::medium(15.0), name_max);
+                let shown_subtitle = crate::widgets::ellipsize(
+                    ui,
+                    subtitle,
+                    FontId::proportional(12.0),
+                    name_max,
+                );
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
                     match chat {
@@ -105,13 +137,13 @@ impl App {
                     }
                     ui.vertical(|ui| {
                         ui.label(
-                            RichText::new(title.clone())
+                            RichText::new(shown_title)
                                 .font(crate::theme::medium(15.0))
                                 .color(rgb(t.text_primary)),
                         );
                         if !subtitle.is_empty() {
                             ui.label(
-                                RichText::new(subtitle.clone())
+                                RichText::new(shown_subtitle)
                                     .size(12.0)
                                     .color(rgb(t.text_secondary)),
                             );
@@ -125,7 +157,7 @@ impl App {
                         let unblock = ui
                             .add(
                                 egui::Label::new(
-                                    RichText::new(crate::i18n::t("profile.unblock"))
+                                    RichText::new(unblock_label)
                                         .font(crate::theme::medium(15.0))
                                         .color(rgb(t.accent)),
                                 )
@@ -551,5 +583,13 @@ mod tests {
             Some(&direct),
             "the blocked row resolves the same photo as the member funnel"
         );
+    }
+
+    #[test]
+    fn blocked_name_max_reserves_the_unblock_action() {
+        // A 392 px panel row with a 64 px action leaves
+        // the name column the rest, never the whole row.
+        assert_eq!(super::blocked_name_max(392.0, 64.0), 264.0);
+        assert_eq!(super::blocked_name_max(100.0, 64.0), 0.0);
     }
 }
