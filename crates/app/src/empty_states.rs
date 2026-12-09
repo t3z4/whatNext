@@ -219,14 +219,16 @@ impl Pictogram {
     /// The WhatsApp-original filled glyph for this pictogram,
     /// with the font-size factor that makes the glyph ink
     /// span the display rect's width (the WDS paths ink
-    /// 20/24 of the em for Status and Channels, 22/24 for
-    /// Communities), or None for the raster illustrations.
+    /// 20/24 of the em for Status and Channels; the
+    /// Communities trio inks the full 24/24 width, its side
+    /// figures touching both edges of the viewBox), or None
+    /// for the raster illustrations.
     fn native_glyph(self) -> Option<(crate::icons::Icon, f32)> {
         use crate::icons::Icon;
         match self {
             Self::Status => Some((Icon::Status, 24.0 / 20.0)),
             Self::Channels => Some((Icon::Channel, 24.0 / 20.0)),
-            Self::Communities => Some((Icon::Communities, 24.0 / 22.0)),
+            Self::Communities => Some((Icon::Communities, 1.0)),
             _ => None,
         }
     }
@@ -280,13 +282,15 @@ impl Pictogram {
     /// The on-screen size in points. The native glyphs carry
     /// their measured ink size from the owner's native
     /// screenshots (status and channels about 73 pt square,
-    /// communities about 86 x 56 pt), not the enlarged
-    /// generated-illustration measure they briefly wore.
+    /// communities about 86 pt wide; its height follows the
+    /// glyph's own 15/24 ink height at that width), not the
+    /// enlarged generated-illustration measure they briefly
+    /// wore.
     pub(crate) fn display_size(self) -> Vec2 {
         match self {
             Self::Status => Vec2::new(73.0, 72.0),
             Self::Channels => Vec2::new(73.0, 73.0),
-            Self::Communities => Vec2::new(86.0, 56.0),
+            Self::Communities => Vec2::new(86.0, 54.0),
             Self::CommunitiesIntro => Vec2::new(200.0, 151.0),
             Self::ListsIntro => Vec2::new(240.0, 120.0),
             // The generated set: one 168 pt measure, each
@@ -944,59 +948,5 @@ pub(crate) fn calls_no_match(ui: &mut egui::Ui, t: Tokens, nav_inset: Option<f32
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn destination_pictograms_are_native_glyphs_without_raster() {
-        // WhatsApp has originals for these three and shows
-        // them as plain grey filled glyphs; a generated
-        // raster here is the mismatch the owner rejected.
-        for (pictogram, icon) in [
-            (Pictogram::Status, crate::icons::Icon::Status),
-            (Pictogram::Channels, crate::icons::Icon::Channel),
-            (Pictogram::Communities, crate::icons::Icon::Communities),
-        ] {
-            assert_eq!(pictogram.native_glyph().map(|(i, _)| i), Some(icon));
-            assert!(pictogram.bytes().is_none(), "{pictogram:?} carries no asset");
-            assert!(pictogram.name().is_none());
-        }
-        assert_eq!(pictogram_for(crate::icons::Icon::Communities), Pictogram::Communities);
-        assert_eq!(pictogram_for(crate::icons::Icon::Status), Pictogram::Status);
-        assert_eq!(pictogram_for(crate::icons::Icon::Channel), Pictogram::Channels);
-    }
-
-    #[test]
-    fn native_glyph_sizes_are_the_measured_ink_sizes() {
-        assert_eq!(Pictogram::Status.display_size(), Vec2::new(73.0, 72.0));
-        assert_eq!(Pictogram::Channels.display_size(), Vec2::new(73.0, 73.0));
-        assert_eq!(Pictogram::Communities.display_size(), Vec2::new(86.0, 56.0));
-    }
-
-    #[test]
-    fn generated_set_stays_raster_for_surfaces_whatsapp_lacks() {
-        // The audit's other half: surfaces WhatsApp has no
-        // empty-state original for keep the generated
-        // illustrations, and ListsIntro keeps WhatsApp Web's
-        // own artwork. None of them is a native glyph.
-        for pictogram in [
-            Pictogram::CommunitiesIntro,
-            Pictogram::ListsIntro,
-            Pictogram::Bug,
-            Pictogram::Search,
-            Pictogram::Chat,
-            Pictogram::Call,
-            Pictogram::Star,
-            Pictogram::Archive,
-            Pictogram::Group,
-            Pictogram::Lock,
-            Pictogram::Label,
-            Pictogram::Person,
-            Pictogram::Catalog,
-            Pictogram::Media,
-        ] {
-            assert!(pictogram.native_glyph().is_none(), "{pictogram:?}");
-            assert!(pictogram.bytes().is_some_and(|b| !b.is_empty()), "{pictogram:?}");
-        }
-    }
-}
+#[path = "empty_states_tests.rs"]
+mod tests;
