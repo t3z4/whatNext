@@ -1,15 +1,9 @@
 use crate::tokens;
 use eframe::egui::{self};
 
-/// The media viewer's stage palette and its small stateless
-/// helpers: the fixed dark stage colours, the stage icon
-/// button, and the transport and facts formatting. Split out
-/// of `viewer.rs` so the viewer file stays under the module
-/// fence's 1000-line ceiling; nothing here holds state, so
-/// the move is behaviour-identical.
-///
-/// The palette itself lives in `crate::tokens::viewer` and is
-/// re-exported here so existing import paths keep working.
+/// The media viewer's stateless stage helpers, split out of
+/// `viewer.rs` for the module fence. The palette lives in
+/// `crate::tokens::viewer`, re-exported for existing paths.
 pub(crate) use crate::tokens::viewer::{viewer_backdrop, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 
 /// The stable widget id of one viewer bar button: the key
@@ -19,13 +13,8 @@ fn viewer_bar_id(key: &str) -> egui::Id {
     egui::Id::unique(("viewer_bar", key.to_owned()))
 }
 
-/// One icon button on the viewer's dark stage: a circular
-/// hover wash in the stage's own palette (the theme tokens do
-/// not apply on the fixed dark stage), the glyph in the stage's
-/// text colour, a tooltip, and the pointing hand. `key` is
-/// the seat's stable identity (see `viewer_bar_id`);
-/// `active` paints the glyph filled in the accent, the
-/// starred state. Returns true on click.
+/// One icon button on the viewer's dark stage. `key` is the
+/// seat's stable identity; `active` paints the starred state.
 pub(crate) fn viewer_icon_button(
     ui: &mut egui::Ui,
     rect: egui::Rect,
@@ -102,11 +91,8 @@ pub(crate) struct ViewerTopBarAction {
     pub(crate) delete: bool,
 }
 
-/// The viewer's top bar, the native anatomy: laid out from
-/// the right edge (close, overflow, download, forward,
-/// star), registered for focus in reading order (star,
-/// forward, download, overflow, close), overflow rows
-/// after the bar. View-once offers no star/forward/download.
+/// The viewer's top bar: laid out from the right edge,
+/// registered for focus in reading order.
 pub(crate) fn viewer_top_bar(
     ui: &mut egui::Ui,
     bar: egui::Rect,
@@ -325,15 +311,9 @@ pub(crate) enum TransportAction {
     ToggleFullscreen,
 }
 
-/// The native video transport: one control bar inside the
-/// frame's bottom edge (play/pause, seek, time, mute,
-/// fullscreen), not a centre disc with the seek bar and
-/// clock stacked under the frame. `muted` is `None` when
-/// the video has no playing sound track, and then no mute
-/// button is drawn rather than a dead one. The controls
-/// register for keyboard focus in visual order (play,
-/// seek, mute, fullscreen), however their seats are
-/// measured.
+/// The native video transport bar inside the frame's bottom
+/// edge. `muted` is `None` with no sound track; controls
+/// register for keyboard focus in visual order.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn video_transport(
     ui: &mut egui::Ui,
@@ -941,6 +921,7 @@ mod tests {
                 let _ = video_transport(
                     ui,
                     control,
+                    0,
                     egui::Color32::WHITE,
                     false,
                     30.0,
