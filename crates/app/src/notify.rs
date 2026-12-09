@@ -306,6 +306,16 @@ fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool)> 
             while let Ok((summary, body, sound)) = rx.recv() {
                 let mut n = notify_rust::Notification::new();
                 n.appname("whatNext").summary(&summary).body(&body);
+                // The popup carries the app mark, not the
+                // daemon's generic placeholder: on Linux the
+                // themed icon name the desktop integration
+                // installs (the same name the tray item and
+                // the window app id resolve through). Windows
+                // and macOS take the icon from the app
+                // registration and bundle instead, so the
+                // freedesktop name is set on Linux only.
+                #[cfg(target_os = "linux")]
+                n.icon("whatNext");
                 if sound {
                     n.sound_name("message-new-instant");
                 }
