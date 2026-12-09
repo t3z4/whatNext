@@ -95,6 +95,21 @@ pub(super) fn nav_row(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
+    let row_label = if value.is_empty() {
+        title.to_owned()
+    } else {
+        format!("{title}, {value}")
+    };
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, row_label));
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            t.radius.micro,
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -292,6 +307,17 @@ fn settings_panel_row(
         FontId::proportional(13.0),
         rgb(t.text_secondary),
     );
+    let row_label = format!(
+        "{}, {}",
+        crate::i18n::t(row.title_key),
+        crate::i18n::t(row.sub_key)
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Button, true, selected, row_label)
+    });
+    if response.has_focus() {
+        crate::widgets::paint_row_focus_ring(ui, t, rect);
+    }
     if update_dot {
         ui.painter().circle_filled(
             Pos2::new(rect.right() - 14.0, rect.center().y),
