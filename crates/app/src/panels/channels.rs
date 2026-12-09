@@ -545,6 +545,16 @@ impl App {
             galley,
             rgb(t.accent),
         );
+        let button_label = label.to_owned();
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, button_label));
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                rect,
+                egui::CornerRadius::same(tokens::channels::OUTLINE_BUTTON_RADIUS),
+                egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
         resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
     }
 
@@ -635,6 +645,17 @@ impl App {
                                 rgb(t.bg_panel_alt),
                             );
                         }
+                    }
+                    let photo_label = crate::i18n::t("channels.add_photo");
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, photo_label)
+                    });
+                    if resp.has_focus() {
+                        ui.painter().circle_stroke(
+                            rect.center(),
+                            d * 0.5 - 0.75,
+                            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+                        );
                     }
                     if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         pick_photo = true;
