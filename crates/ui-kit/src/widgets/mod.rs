@@ -15,6 +15,7 @@ mod indicators;
 mod inputs;
 mod list_row;
 mod menus;
+mod rail;
 mod scroll;
 
 pub use avatars::*;
@@ -27,6 +28,7 @@ pub use indicators::*;
 pub use inputs::*;
 pub use list_row::*;
 pub use menus::*;
+pub use rail::*;
 pub use scroll::*;
 
 /// One control's wash fill at the current hover and press
