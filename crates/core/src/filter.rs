@@ -123,13 +123,10 @@ fn contains_folded(haystack: &str, needle: &str) -> bool {
             return false;
         }
         let first = needle[0];
-        hay[..=hay.len() - needle.len()]
-            .iter()
-            .enumerate()
-            .any(|(i, b)| {
-                b.eq_ignore_ascii_case(&first)
-                    && hay[i + 1..i + needle.len()].eq_ignore_ascii_case(&needle[1..])
-            })
+        hay[..=hay.len() - needle.len()].iter().enumerate().any(|(i, b)| {
+            b.eq_ignore_ascii_case(&first)
+                && hay[i + 1..i + needle.len()].eq_ignore_ascii_case(&needle[1..])
+        })
     } else {
         haystack.to_lowercase().contains(needle)
     }
