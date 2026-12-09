@@ -61,11 +61,14 @@ fn starred_entry_row(ui: &mut egui::Ui, t: Tokens, msg: &core::model::Message) -
     let hov = crate::anim::hover_factor(ui, ("dock_starred", msg.id), resp.hovered());
     let press =
         crate::anim::press_factor(ui, ("dock_starred", msg.id), resp.is_pointer_button_down_on());
-    if press > 0.001 {
-        let fill = core::theme::mix(base, core::theme::pressed_step(base), press);
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.small), rgb(fill));
-    } else if hov > 0.001 {
-        let fill = core::theme::mix(base, core::theme::hover_step(base), hov);
+    if hov > 0.001 || press > 0.001 {
+        let fill = crate::widgets::wash_fill(
+            base,
+            core::theme::hover_step(base),
+            core::theme::pressed_step(base),
+            hov,
+            press,
+        );
         ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.small), rgb(fill));
     }
     let sender = msg.sender.clone().unwrap_or_else(|| crate::i18n::t("profile.you"));
