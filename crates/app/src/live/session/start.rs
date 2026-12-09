@@ -76,8 +76,7 @@ impl crate::state::App {
         if archive.is_ok() {
             crate::profiling::mark("live_store_open");
         }
-        // The archive holds the user's chat history; keep it
-        // owner-only.
+        // The archive holds chat history; keep it owner-only.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

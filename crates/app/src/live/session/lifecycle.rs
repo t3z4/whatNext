@@ -667,7 +667,7 @@ impl crate::state::App {
         let data_dir = backend::data_dir();
         let mut slots = super::accounts::discover_accounts(&data_dir);
         if self.session.live_mode && !slots.iter().any(|slot| slot.id == self.session.account_id) {
-            slots.push(AccountSlot { id: self.session.account_id.clone(), label: String::new() });
+            slots.push(crate::state::AccountSlot { id: self.session.account_id.clone(), label: String::new() });
         }
         if let Some(session) = &self.session.live {
             if session.status.is_linked() && !session.account.is_empty() {
