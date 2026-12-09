@@ -230,11 +230,9 @@ mod tests {
         assert!(!unicode.verify("kunci-"));
         // A hand-edited settings file in uppercase hex is the
         // same stored value.
-        let upper = LockCode::from_parts(
-            &stored.salt().to_uppercase(),
-            &stored.digest().to_uppercase(),
-        )
-        .unwrap();
+        let upper =
+            LockCode::from_parts(&stored.salt().to_uppercase(), &stored.digest().to_uppercase())
+                .unwrap();
         assert!(upper.verify(" 12 34 "));
     }
 
