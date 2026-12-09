@@ -14,8 +14,8 @@ fn debug_app() -> App {
 /// Trace summaries are mirrored to the
 /// debug log file and exported in bundles, so they must not
 /// carry contact names or group titles. Chats and senders
-/// are identified by JID only, whose phone digits the ring's
-/// redaction masks.
+/// are identified by JID only, and the ring's redaction
+/// masks each JID whole.
 #[test]
 fn frame_stats_and_byte_formatting_are_measured_not_invented() {
     assert_eq!(frame_stats(&[]), (0.0, 0.0));
@@ -79,7 +79,7 @@ fn trace_summaries_carry_no_names() {
         );
     }
     assert!(entries[0].summary.starts_with("ChatUpsert "), "{}", entries[0].summary);
-    assert!(entries[1].summary.contains("from ***90@s.whatsapp.net"), "{}", entries[1].summary);
+    assert_eq!(entries[1].summary, "MessageUpsert in *** from ***");
 }
 
 /// The state dump is counts and mode only: no chat title
