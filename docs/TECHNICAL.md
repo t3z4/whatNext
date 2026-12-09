@@ -78,6 +78,11 @@ available offline as `-- --demo`). While content syncs,
 surfaces show the native loading spinner. Colors and
 corner radii come from central theme tokens in
 `crates/core/src/theme.rs`, with dark and light schemes.
+Font sizes, radii and fixed fills on migrated surfaces
+come from the token homes in `crates/ui-kit/src/tokens.rs`
+and `crates/app/src/tokens.rs`, never as literals at call
+sites; `scripts/check-tokens.py` fences the migrated set
+against regressions.
 Interface text is localized through the locale files
 described in [docs/I18N.md](I18N.md); English and
 Indonesian are included, both complete.

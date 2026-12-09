@@ -19,6 +19,7 @@
 
 use crate::anim::menu_transform;
 use crate::theme::rgb;
+use crate::tokens::{widgets, TEXT_BODY2, TEXT_CAPTION, TEXT_LABEL};
 use core::theme::{Rgb, Tokens};
 use egui::{self, FontId};
 
@@ -140,7 +141,7 @@ fn text_w(ui: &egui::Ui, text: &str, font: FontId) -> f32 {
 /// `max_w` (the native behaviour past a menu's maximum width)
 /// instead of painting past the menu's edge.
 fn paint_row_label(ui: &egui::Ui, rect: egui::Rect, x: f32, max_w: f32, label: &str, color: Rgb) {
-    paint_row_label_font(ui, rect, x, max_w, label, color, crate::theme::medium(12.0));
+    paint_row_label_font(ui, rect, x, max_w, label, color, crate::theme::medium(TEXT_LABEL));
 }
 
 /// [`paint_row_label`] in a caller font: the attach disc rows
@@ -303,7 +304,7 @@ pub fn menu_item_text_danger(ui: &mut egui::Ui, t: Tokens, label: &str) -> egui:
 
 fn menu_item_text_row(ui: &mut egui::Ui, t: Tokens, label: &str, danger: bool) -> egui::Response {
     // Text inset 16 on the left, the same again on the right.
-    let content_w = 32.0 + text_w(ui, label, crate::theme::medium(12.0));
+    let content_w = 32.0 + text_w(ui, label, crate::theme::medium(TEXT_LABEL));
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
     menu_nav_register(ui, &resp);
@@ -395,7 +396,11 @@ fn menu_item_context_row(
     let label_budget = (width - 52.0 - if submenu { 36.0 } else { 16.0 }).max(0.0);
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
-        egui::TextFormat { font_id: FontId::proportional(14.0), color: ink, ..Default::default() },
+        egui::TextFormat {
+            font_id: FontId::proportional(TEXT_BODY2),
+            color: ink,
+            ..Default::default()
+        },
     );
     job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
         egui::TextWrapMode::Truncate,
@@ -479,10 +484,10 @@ pub fn menu_item_stacked(
     // lines plus the text insets; past the wide cap the lines
     // wrap at the row's text width instead of widening it.
     let content_w = 32.0
-        + text_w(ui, title, crate::theme::medium(13.0)).max(text_w(
+        + text_w(ui, title, crate::theme::medium(widgets::MENU_TITLE_SIZE)).max(text_w(
             ui,
             description,
-            FontId::proportional(12.0),
+            FontId::proportional(TEXT_CAPTION),
         ));
     let width = menu_row_width(ui, content_w, MENU_WIDE_MAX_W);
     // Title and description wrap at the row's text width:
@@ -501,14 +506,17 @@ pub fn menu_item_stacked(
             egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Wrap, text_w);
         job
     };
-    let title_galley =
-        ui.painter().layout_job(wrap_job(title, crate::theme::medium(13.0), t.text_primary));
+    let title_galley = ui.painter().layout_job(wrap_job(
+        title,
+        crate::theme::medium(widgets::MENU_TITLE_SIZE),
+        t.text_primary,
+    ));
     let desc_galley = if description.is_empty() {
         None
     } else {
         Some(ui.painter().layout_job(wrap_job(
             description,
-            FontId::proportional(12.0),
+            FontId::proportional(TEXT_CAPTION),
             t.text_secondary,
         )))
     };
@@ -550,9 +558,11 @@ fn menu_item_row(
     // Label at the 38 pt text inset (past the icon gutter);
     // a hint rides at the right edge with its own inset, so
     // the content width reserves the gap between the two.
-    let label_w = text_w(ui, label, crate::theme::medium(12.0));
+    let label_w = text_w(ui, label, crate::theme::medium(TEXT_LABEL));
     let content_w = match hint {
-        Some(hint) => 38.0 + label_w + 24.0 + text_w(ui, hint, FontId::proportional(12.0)) + 10.0,
+        Some(hint) => {
+            38.0 + label_w + 24.0 + text_w(ui, hint, FontId::proportional(TEXT_CAPTION)) + 10.0
+        }
         None => 38.0 + label_w + 16.0,
     };
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
@@ -572,7 +582,8 @@ fn menu_item_row(
     }
     let label_max_w = match hint {
         Some(hint) => {
-            (width - 38.0 - 24.0 - text_w(ui, hint, FontId::proportional(12.0)) - 10.0).max(0.0)
+            (width - 38.0 - 24.0 - text_w(ui, hint, FontId::proportional(TEXT_CAPTION)) - 10.0)
+                .max(0.0)
         }
         None => (width - 38.0 - 16.0).max(0.0),
     };
@@ -589,7 +600,7 @@ fn menu_item_row(
             egui::pos2(rect.right() - 10.0, rect.center().y),
             egui::Align2::RIGHT_CENTER,
             hint,
-            FontId::proportional(12.0),
+            FontId::proportional(TEXT_CAPTION),
             rgb(t.text_secondary),
         );
     }
@@ -610,7 +621,7 @@ fn menu_item_disc_row(
     disc: Rgb,
     label: &str,
 ) -> egui::Response {
-    let label_w = text_w(ui, label, FontId::proportional(14.0));
+    let label_w = text_w(ui, label, FontId::proportional(TEXT_BODY2));
     let content_w = 52.0 + label_w + 16.0;
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_DISC_ROW_H), menu_sense(ui));
@@ -638,7 +649,7 @@ fn menu_item_disc_row(
         (width - 52.0 - 16.0).max(0.0),
         label,
         t.text_primary,
-        FontId::proportional(14.0),
+        FontId::proportional(TEXT_BODY2),
     );
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::MenuItem, ui.is_enabled(), label.to_owned())
