@@ -360,7 +360,8 @@ fn preview_rgba(yuv: &[u8], width: u32, height: u32) -> Option<(Vec<u8>, u32, u3
     // walks past them. Checked size arithmetic for the
     // same reason as the YUYV conversion.
     let pixels = w.checked_mul(h)?;
-    if w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0 || yuv.len() < pixels / 2 * 3 {
+    let frame_len = (pixels / 2).checked_mul(3)?;
+    if w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0 || yuv.len() < frame_len {
         return None;
     }
     let step = (w / PREVIEW_MAX_W).max(1);
@@ -428,6 +429,7 @@ mod tests {
         assert!(preview_rgba(&[128u8; 64], 1, 1).is_none());
         assert!(preview_rgba(&[128u8; 64], 3, 3).is_none());
         assert!(preview_rgba(&[128u8; 64], u32::MAX, u32::MAX).is_none());
+        assert!(preview_rgba(&[], u32::MAX - 1, u32::MAX - 1).is_none());
         assert!(yuyv_to_yuv420(&[0u8; 64], u32::MAX - 1, u32::MAX - 1).is_none());
     }
 
