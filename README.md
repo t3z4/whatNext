@@ -53,6 +53,7 @@ See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
 - Polls, reactions, replies, and forwards
 - Dark and light themes
 - Desktop notifications
+- Advanced settings: renderer, render scale, frame rate cap, media quality, cache size
 
 ## Install
 

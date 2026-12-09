@@ -688,6 +688,7 @@ impl App {
                             "Privacy & Security" => self.page_privacy(ui, t),
                             "Help" => self.page_help(ui, t),
                             "About" => self.page_about(ui, t),
+                            "Advanced" => self.page_advanced(ui, t),
                             // Any other tab value is stale
                             // (the removed Appearance page is
                             // the one a stored or launched

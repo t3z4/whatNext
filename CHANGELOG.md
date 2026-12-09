@@ -6,6 +6,14 @@ versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Advanced settings for whatNext itself, separate from
+  the WhatsApp settings: renderer choice (OpenGL or
+  Wgpu, applies on restart), render scale, frame rate
+  cap, animations on or off, media quality, cache
+  size, and debug logging
+
 ### Changed
 
 - The bug center is a popup over the current screen instead

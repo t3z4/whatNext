@@ -31,6 +31,7 @@
 //! chats, notifications, privacy, shortcuts, about and help.
 
 mod about;
+mod advanced;
 mod appearance;
 mod blocked;
 mod chats;
@@ -164,6 +165,13 @@ pub(crate) const SETTINGS_PANEL_ROWS: &[SettingsPanelRow] = &[
         title_key: "settings.panel_shortcuts",
         sub_key: "settings.panel_shortcuts_sub",
         tab: None,
+    },
+    SettingsPanelRow {
+        id: "advanced",
+        icon: crate::icons::Icon::Settings,
+        title_key: "settings.panel_advanced",
+        sub_key: "settings.panel_advanced_sub",
+        tab: Some("Advanced"),
     },
     SettingsPanelRow {
         id: "help",
@@ -306,6 +314,7 @@ fn tab_label(item: &str) -> String {
         "Privacy & Security" => crate::i18n::t("settings.privacy"),
         "Help" => crate::i18n::t("settings.panel_help"),
         "About" => crate::i18n::t("settings.about"),
+        "Advanced" => crate::i18n::t("settings.panel_advanced"),
         // Anything else is already a display string.
         other => other.to_owned(),
     }
@@ -747,7 +756,7 @@ pub(crate) fn panel_items(title: &str) -> Vec<&'static str> {
         // not a page: their tab names the dialog, so it is
         // not listed here.
         "Settings" => {
-            vec!["Chats", "Notifications", "Privacy & Security", "Help", "About"]
+            vec!["Chats", "Notifications", "Privacy & Security", "Advanced", "Help", "About"]
         }
         _ => vec![],
     }
@@ -891,7 +900,10 @@ mod tests {
         // No two rows share a tab, so a selected state names
         // exactly one row.
         let ids: Vec<&str> = SETTINGS_PANEL_ROWS.iter().map(|r| r.id).collect();
-        assert_eq!(ids, ["profile", "privacy", "chats", "notifications", "shortcuts", "help"]);
+        assert_eq!(
+            ids,
+            ["profile", "privacy", "chats", "notifications", "shortcuts", "advanced", "help"]
+        );
         let tabs: Vec<Option<&str>> = SETTINGS_PANEL_ROWS.iter().map(|r| r.tab).collect();
         assert_eq!(
             tabs,
@@ -901,13 +913,14 @@ mod tests {
                 Some("Chats"),
                 Some("Notifications"),
                 None,
+                Some("Advanced"),
                 Some("Help"),
             ]
         );
         let mut distinct: Vec<&str> = tabs.iter().flatten().copied().collect();
         distinct.sort_unstable();
         distinct.dedup();
-        assert_eq!(distinct.len(), 4, "each destination tab is carried by exactly one row");
+        assert_eq!(distinct.len(), 5, "each destination tab is carried by exactly one row");
         // Every destination is a page the settings shell can
         // actually render.
         for row in SETTINGS_PANEL_ROWS {

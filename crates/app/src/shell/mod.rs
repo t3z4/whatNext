@@ -166,7 +166,13 @@ impl App {
         // so a fractionally scaled desktop rendered at 1.0 and
         // everything read too small). The app has no zoom of
         // its own; zoom belongs to the OS.
-        ctx.set_zoom_factor(mode.density_factor());
+        // The Advanced render scale composes over the
+        // density factor: 100 percent is exactly the
+        // native scale, lower renders smaller and
+        // sharper-edged UI, higher renders larger.
+        ctx.set_zoom_factor(
+            mode.density_factor() * self.settings.advanced_render_scale as f32 / 100.0,
+        );
     }
 
     /// Draws the current screen's panes, split from
@@ -218,6 +224,20 @@ impl App {
     }
 
     fn ui_frame(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // The Advanced frame rate cap: hold this frame
+        // until the cap interval since the last frame
+        // start has passed. Uncapped (0) pays nothing.
+        let cap = self.settings.advanced_frame_cap;
+        if cap > 0 {
+            let interval = std::time::Duration::from_secs_f64(1.0 / f64::from(cap));
+            if let Some(last) = self.settings.advanced_last_frame {
+                let elapsed = last.elapsed();
+                if elapsed < interval {
+                    std::thread::sleep(interval - elapsed);
+                }
+            }
+            self.settings.advanced_last_frame = Some(std::time::Instant::now());
+        }
         let _frame_guard = crate::profiling::FrameGuard::new();
         #[cfg(feature = "profiling")]
         puffin::profile_scope!("frame_ui");

@@ -180,6 +180,24 @@ pub(crate) enum VideoPlayRoute {
 /// comfortably above both surfaces.
 const DISPLAY_PHOTO_CAP: u32 = 1024;
 
+/// The live display-photo cap (Settings > Advanced media
+/// quality). A process-wide atomic because decode call
+/// sites are free functions without App access; the
+/// settings load and the Advanced page write it, decode
+/// reads it. Only the three offered sizes are accepted.
+static DISPLAY_PHOTO_CAP_LIVE: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(DISPLAY_PHOTO_CAP);
+
+pub(crate) fn set_display_photo_cap(cap: u32) {
+    if matches!(cap, 512 | 1024 | 2048) {
+        DISPLAY_PHOTO_CAP_LIVE.store(cap, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+pub(crate) fn display_photo_cap() -> u32 {
+    DISPLAY_PHOTO_CAP_LIVE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Decodes fetched photo bytes into a texture for display.
 /// Returns None when the bytes are not a decodable image; the
 /// caller treats that as a failed fetch, never as a reason to
@@ -205,8 +223,9 @@ pub(crate) fn decode_photo(ctx: &egui::Context, bytes: &[u8]) -> Option<egui::Te
     // decoder to only ever return Err.
     let img =
         core::crash::guard_subsystem("media", || image::load_from_memory(bytes)).ok()?.ok()?;
-    let img = if img.width() > DISPLAY_PHOTO_CAP || img.height() > DISPLAY_PHOTO_CAP {
-        img.resize(DISPLAY_PHOTO_CAP, DISPLAY_PHOTO_CAP, image::imageops::FilterType::Triangle)
+    let cap = display_photo_cap();
+    let img = if img.width() > cap || img.height() > cap {
+        img.resize(cap, cap, image::imageops::FilterType::Triangle)
     } else {
         img
     };
