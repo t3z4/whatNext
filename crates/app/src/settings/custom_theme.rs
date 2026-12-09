@@ -236,6 +236,17 @@ fn theme_card(
         Some(AccentChoice::Pink) => "custom_theme.accent_pink",
         None => "custom_theme.gradient",
     });
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect,
+            radius,
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, name.clone())
+    });
     if response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(name).clicked() {
         match choice {
             Some(c) => {
