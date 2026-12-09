@@ -249,8 +249,8 @@ class Rig:
             TZ="UTC",
             LANG="C.UTF-8",
             LC_ALL="C.UTF-8",
-            **extra_env,
         )
+        env.update(extra_env)
         xvfb = subprocess.Popen(
             ["Xvfb", display, "-screen", "0", f"{width}x{height}x24"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
