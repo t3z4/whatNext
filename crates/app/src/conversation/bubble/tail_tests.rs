@@ -132,10 +132,7 @@ fn forwarded_label_follows_the_forward_metadata() {
     msg.forwarding_score = backend::FORWARDED_MANY_TIMES_THRESHOLD - 1;
     assert_eq!(forwarded_label(&msg), Some(("Forwarded".to_owned(), false)));
     msg.forwarding_score = backend::FORWARDED_MANY_TIMES_THRESHOLD;
-    assert_eq!(
-        forwarded_label(&msg),
-        Some(("Forwarded many times".to_owned(), true))
-    );
+    assert_eq!(forwarded_label(&msg), Some(("Forwarded many times".to_owned(), true)));
 }
 
 #[test]

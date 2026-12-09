@@ -373,10 +373,10 @@ pub(super) fn paint_media(
                     tex,
                     media.video_aspect,
                     &if opened {
-                    crate::i18n::t("conversation.opened")
-                } else {
-                    crate::i18n::t("conversation.video")
-                },
+                        crate::i18n::t("conversation.opened")
+                    } else {
+                        crate::i18n::t("conversation.video")
+                    },
                     opened,
                 );
             } else {

@@ -786,8 +786,7 @@ pub(crate) fn message_album(
             Some(crate::theme::TEXT_BODY * BODY_LEADING),
         )
     });
-    let card_h =
-        grid_h + caption_galley.as_ref().map_or(0.0, |g| g.size().y + 8.0) + ALBUM_META_H;
+    let card_h = grid_h + caption_galley.as_ref().map_or(0.0, |g| g.size().y + 8.0) + ALBUM_META_H;
     let align_layout = if channel_post {
         Layout::left_to_right(Align::Min)
     } else if mine {

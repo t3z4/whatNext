@@ -2016,9 +2016,8 @@ impl App {
                     }
                     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
                     let label = crate::i18n::t("conversation.scroll_to_bottom");
-                    let resp = resp
-                        .on_hover_text(&label)
-                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let resp =
+                        resp.on_hover_text(&label).on_hover_cursor(egui::CursorIcon::PointingHand);
                     resp.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone())
                     });
