@@ -341,11 +341,27 @@ fn menu_item_context_row(
         ink,
         crate::theme::context_menu_fill(t),
     );
-    ui.painter().text(
-        egui::pos2(rect.left() + 52.0, rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        label,
-        FontId::proportional(14.0),
+    // Truncate inside the menu like every other row
+    // family: a long localized label otherwise paints
+    // past the menu edge (and under the submenu chevron).
+    let label_budget =
+        (width - 52.0 - if submenu { 36.0 } else { 16.0 }).max(0.0);
+    let mut job = egui::text::LayoutJob::single_section(
+        label.to_owned(),
+        egui::TextFormat {
+            font_id: FontId::proportional(14.0),
+            color: ink,
+            ..Default::default()
+        },
+    );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        label_budget,
+    );
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(
+        egui::pos2(rect.left() + 52.0, rect.center().y - galley.size().y / 2.0),
+        galley,
         ink,
     );
     if submenu {
@@ -445,7 +461,7 @@ pub fn menu_item_stacked(
         Some(ui.painter().layout_job(wrap_job(
             description,
             FontId::proportional(12.0),
-            t.text_faint,
+            t.text_secondary,
         )))
     };
     let height = match &desc_galley {
@@ -467,7 +483,7 @@ pub fn menu_item_stacked(
                 title_galley,
                 rgb(t.text_primary),
             );
-            ui.painter().galley(egui::pos2(x, desc_y), galley.clone(), rgb(t.text_faint));
+            ui.painter().galley(egui::pos2(x, desc_y), galley.clone(), rgb(t.text_secondary));
         }
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -523,7 +539,7 @@ fn menu_item_row(
             egui::Align2::RIGHT_CENTER,
             hint,
             FontId::proportional(12.0),
-            rgb(t.text_faint),
+            rgb(t.text_secondary),
         );
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
