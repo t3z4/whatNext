@@ -20,6 +20,7 @@
 "conversation.voice_call" = "Panggilan suara"
 "conversation.video_call" = "Panggilan video"
 "conversation.view_profile" = "Lihat profil"
+"conversation.scroll_to_latest" = "Gulir ke pesan terbaru"
 "conversation.contact_info" = "Info kontak"
 "conversation.add_to_favorites" = "Tambah ke favorit"
 "conversation.remove_from_favorites" = "Hapus dari favorit"

@@ -21,6 +21,7 @@
 "conversation.voice_call" = "Voice call"
 "conversation.video_call" = "Video call"
 "conversation.view_profile" = "View profile"
+"conversation.scroll_to_latest" = "Scroll to latest messages"
 "conversation.contact_info" = "Contact info"
 "conversation.add_to_favorites" = "Add to favorites"
 "conversation.remove_from_favorites" = "Remove from favorites"

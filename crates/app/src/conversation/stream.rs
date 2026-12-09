@@ -2056,6 +2056,29 @@ impl App {
                             scale,
                         );
                     }
+                    let scroll_label = if chat.unread > 0 {
+                        format!(
+                            "{}, {}",
+                            crate::i18n::t("conversation.scroll_to_latest"),
+                            crate::i18n::tf(
+                                "conversation.unread_messages",
+                                "count",
+                                &chat.unread.to_string(),
+                            )
+                        )
+                    } else {
+                        crate::i18n::t("conversation.scroll_to_latest")
+                    };
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, scroll_label)
+                    });
+                    if resp.has_focus() {
+                        painter.circle_stroke(
+                            rect.center(),
+                            22.25,
+                            Stroke::new(1.5_f32, rgb(t.accent)),
+                        );
+                    }
                     if resp.clicked() {
                         btn_clicked = true;
                     }
@@ -2904,7 +2927,19 @@ pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::Notic
         }
     }
     let card = egui::Rect::from_center_size(row.center(), size);
+    if has_span {
+        let notice_label = body.clone();
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, notice_label));
+    }
     let painter = ui.painter();
+    if has_span && resp.has_focus() {
+        painter.rect_stroke(
+            card,
+            CornerRadius::same(t.radius.panel),
+            Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
     paint_system_chip_surface(painter, t, card, fill);
     // The job is center-aligned, so the galley's rows are
     // laid out around its own center line: its rect starts
