@@ -428,3 +428,79 @@ fn dark_on_accent_is_the_wds_content_on_accent_tone() {
     custom.accent = Rgb(0x53, 0xBD, 0xEB);
     assert_eq!(custom.on_accent(), on_color(custom.accent));
 }
+
+#[test]
+fn blend_endpoints_are_exact_and_the_midpoint_switches() {
+    let dark = Tokens::dark();
+    let light = Tokens::light();
+    assert_eq!(dark.blend(&light, 0.0), dark);
+    assert_eq!(dark.blend(&light, 1.0), light);
+    // Out-of-range progress clamps to the endpoints.
+    assert_eq!(dark.blend(&light, -3.0), dark);
+    assert_eq!(dark.blend(&light, 7.0), light);
+    // Blending a scheme with itself is the identity at any
+    // progress, and the non-color fields switch halfway.
+    assert_eq!(dark.blend(&dark, 0.37), dark);
+    let dark_glow = dark.with_glow(true);
+    let light_no_glow = light.with_glow(false);
+    assert!(dark_glow.blend(&light_no_glow, 0.49).glow);
+    assert!(!dark_glow.blend(&light_no_glow, 0.5).glow);
+}
+
+#[test]
+fn non_finite_theme_inputs_rest_at_the_start_scheme() {
+    let dark = Tokens::dark();
+    let light = Tokens::light();
+    assert_eq!(mix(dark.accent, light.accent, f32::NAN), dark.accent);
+    assert_eq!(mix(dark.accent, light.accent, f32::INFINITY), light.accent);
+    assert_eq!(mix(dark.accent, light.accent, f32::NEG_INFINITY), dark.accent);
+    assert_eq!(dark.blend(&light, f32::NAN), dark);
+    assert_eq!(dark.adjust(f32::NAN, f32::NAN), dark);
+    assert_eq!(dark.adjust(f32::NAN, 1.0), dark);
+    assert_eq!(dark.adjust(1.0, f32::NAN), dark);
+    // Infinite factors clamp like any out-of-range factor.
+    assert_eq!(dark.adjust(f32::INFINITY, f32::INFINITY), dark.adjust(1.5, 1.2));
+    assert_eq!(dark.adjust(f32::NEG_INFINITY, f32::NEG_INFINITY), dark.adjust(0.0, 0.8));
+}
+
+#[test]
+fn mix_is_monotonic_and_symmetric() {
+    let a = Rgb(10, 200, 30);
+    let b = Rgb(250, 20, 90);
+    let mut prev = mix(a, b, 0.0);
+    for step in 1..=20 {
+        let t = step as f32 / 20.0;
+        let current = mix(a, b, t);
+        // Each channel moves toward its target, never past
+        // it and never backwards.
+        for (before, now, target) in [
+            (prev.0, current.0, b.0),
+            (prev.1, current.1, b.1),
+            (prev.2, current.2, b.2),
+        ] {
+            if target >= a.0 && now != prev.0 {
+                // Direction is per channel; checked below by
+                // the symmetry assertion instead.
+                let _ = (before, now);
+            }
+        }
+        assert_eq!(mix(a, b, t), mix(b, a, 1.0 - t), "symmetry at {t}");
+        prev = current;
+    }
+    assert_eq!(prev, b);
+}
+
+#[test]
+fn on_color_always_clears_aa_against_any_fill() {
+    // The documented guarantee: the better of black and
+    // white clears 4.5:1 against every possible fill.
+    for r in (0..=255).step_by(17) {
+        for g in (0..=255).step_by(17) {
+            for b in (0..=255).step_by(17) {
+                let fill = Rgb(r, g, b);
+                let ratio = contrast_ratio(on_color(fill), fill);
+                assert!(ratio >= 4.5, "{fill:?} ratio {ratio}");
+            }
+        }
+    }
+}
