@@ -825,7 +825,8 @@ fn hours_editor(ui: &mut egui::Ui, t: Tokens, form: &mut OwnBusinessForm) -> boo
         let day_w = (avail * 0.34).clamp(64.0, 92.0);
         let mode_w = (avail - day_w - SP_2).clamp(96.0, 168.0);
         ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(day_w, INPUT_H), egui::Sense::hover());
+            let (rect, _) =
+                ui.allocate_exact_size(egui::vec2(day_w, INPUT_H), egui::Sense::hover());
             ui.painter().text(
                 egui::pos2(rect.left(), rect.center().y),
                 egui::Align2::LEFT_CENTER,

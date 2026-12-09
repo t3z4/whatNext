@@ -2114,10 +2114,7 @@ mod tests {
             .expect("a delta");
         assert_eq!(
             update.websites,
-            Some(vec![
-                "https://shop.example".to_owned(),
-                "https://second.example".to_owned()
-            ]),
+            Some(vec!["https://shop.example".to_owned(), "https://second.example".to_owned()]),
             "both boxes commit in order"
         );
     }
