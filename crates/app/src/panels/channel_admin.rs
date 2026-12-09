@@ -322,8 +322,11 @@ pub(crate) fn apply_channel_admin_picks(
                     Err(e) => app.shell.notice = Some(Notice::error(e)),
                 },
                 Err(e) => {
-                    app.shell.notice =
-                        Some(Notice::error(format!("Could not read that file: {e}")));
+                    app.shell.notice = Some(Notice::error(crate::i18n::tf(
+                        "channels.photo_read_error",
+                        "error",
+                        &e.to_string(),
+                    )));
                 }
             }
         }

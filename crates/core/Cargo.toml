@@ -34,7 +34,7 @@ unicode-bidi = "0.3"
 idna = "1"
 ring = "0.17"
 base64 = "0.22"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 # The keyring backend must be a real persistent platform store,
 # selected explicitly per target (see the store crate's manifest

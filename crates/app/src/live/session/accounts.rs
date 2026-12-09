@@ -44,15 +44,104 @@ pub(crate) fn prepare_archive_path(
     path
 }
 
+/// Whether this platform's default file system treats two
+/// slot ids that differ only in letter case as the same
+/// folder. Windows and macOS do, so there `Account-2` and
+/// `account-2` are one stored session, never two; on Linux
+/// they are two folders and stay two slots.
+const CASE_INSENSITIVE_SLOT_FS: bool = cfg!(any(windows, target_os = "macos"));
+
+/// Whether two slot ids name the same stored session on
+/// this platform (see [`CASE_INSENSITIVE_SLOT_FS`]).
+pub(crate) fn same_slot_id(a: &str, b: &str) -> bool {
+    same_slot_id_on(a, b, CASE_INSENSITIVE_SLOT_FS)
+}
+
+fn same_slot_id_on(a: &str, b: &str, case_insensitive: bool) -> bool {
+    if case_insensitive {
+        a.to_lowercase() == b.to_lowercase()
+    } else {
+        a == b
+    }
+}
+
+/// The spelling a registry id is stored under. The first
+/// slot's id is historical and exact (`default` decides
+/// the top-level archive path), so on a case-insensitive
+/// file system a `Default` line names that same slot and
+/// is canonicalized to it instead of opening the stored
+/// session beside a fresh, empty archive. On Linux the
+/// two spellings are two folders and both stand.
+fn canonical_slot_id(id: &str, case_insensitive: bool) -> &str {
+    if case_insensitive && same_slot_id_on(id, DEFAULT_ACCOUNT, true) {
+        DEFAULT_ACCOUNT
+    } else {
+        id
+    }
+}
+
+/// One entry per stored session, first occurrence wins, so
+/// a registry that picked up duplicate lines lists each
+/// slot once and rewriting it heals the file.
+fn dedupe_slots(slots: Vec<AccountSlot>, case_insensitive: bool) -> Vec<AccountSlot> {
+    let mut kept: Vec<AccountSlot> = Vec::with_capacity(slots.len());
+    for slot in slots {
+        if !kept.iter().any(|seen| same_slot_id_on(&seen.id, &slot.id, case_insensitive)) {
+            kept.push(slot);
+        }
+    }
+    kept
+}
+
+/// Whether a slot id can name its folder under `accounts/`
+/// on every platform the data directory may move to. The
+/// ids the app mints (`default`, `account-<n>`) always
+/// pass; a registry line that does not is not a slot this
+/// build can open. Windows reserves the device names,
+/// strips a trailing dot (aliasing the slot without it),
+/// reads a colon as an alternate data stream, and forbids
+/// the remaining characters outright; a bare dot segment
+/// joins straight back to the data directory, aliasing
+/// the first slot's archive and session store.
+fn is_portable_slot_id(id: &str) -> bool {
+    if id.is_empty()
+        || id == "."
+        || id == ".."
+        || id.ends_with('.')
+        || id.len() > 255
+        || id.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        || id.chars().any(char::is_control)
+    {
+        return false;
+    }
+    let stem = id.split('.').next().unwrap_or(id).to_ascii_uppercase();
+    if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return false;
+    }
+    let reserved_numbered = ["COM", "LPT"].iter().any(|prefix| {
+        stem.strip_prefix(prefix).is_some_and(|rest| {
+            rest.len() == 1 && matches!(rest, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9")
+        })
+    });
+    !reserved_numbered
+}
+
 /// The next free slot id given the ids already taken. Ids
 /// are never reused while their directory exists, so an
 /// added account can never inherit a previous slot's
-/// session store by accident.
+/// session store by accident. On a case-insensitive file
+/// system a taken `Account-2` also blocks `account-2`:
+/// minting it would pair the new account inside the
+/// stored session's folder.
 pub(crate) fn next_account_id(taken: &[String]) -> String {
+    next_account_id_on(taken, CASE_INSENSITIVE_SLOT_FS)
+}
+
+fn next_account_id_on(taken: &[String], case_insensitive: bool) -> String {
     let mut n = 2;
     loop {
         let candidate = format!("account-{n}");
-        if !taken.iter().any(|id| id == &candidate) {
+        if !taken.iter().any(|id| same_slot_id_on(id, &candidate, case_insensitive)) {
             return candidate;
         }
         n += 1;
@@ -68,31 +157,23 @@ pub(crate) fn registry_path(data_dir: &std::path::Path) -> std::path::PathBuf {
 }
 
 pub(crate) fn parse_registry(text: &str) -> Vec<AccountSlot> {
-    text.lines()
+    let slots = text
+        .lines()
         .filter_map(|line| {
             let (id, label) = line.split_once('\t')?;
             let id = id.trim();
-            // A slot id becomes one path segment under
-            // accounts/, so it must be exactly that: no
-            // separators, and no dot segment either. A bare
-            // ".." carries no separator yet joins straight
-            // back to the data directory, aliasing the first
-            // slot's archive and session store.
-            if id.is_empty()
-                || id == "."
-                || id == ".."
-                || id.contains(['/', '\\'])
-                || id.chars().any(char::is_control)
-            {
+            if !is_portable_slot_id(id) {
                 return None;
             }
+            let id = canonical_slot_id(id, CASE_INSENSITIVE_SLOT_FS);
             Some(AccountSlot { id: id.to_owned(), label: label.trim().to_owned() })
         })
-        .collect()
+        .collect();
+    dedupe_slots(slots, CASE_INSENSITIVE_SLOT_FS)
 }
 
 pub(crate) fn format_registry(slots: &[AccountSlot]) -> String {
-    slots
+    dedupe_slots(slots.to_vec(), CASE_INSENSITIVE_SLOT_FS)
         .iter()
         .map(|slot| format!("{}\t{}\n", slot.id, slot.label.replace(['\t', '\n', '\r'], " ")))
         .collect()
@@ -124,7 +205,15 @@ pub(crate) fn discover_accounts(data_dir: &std::path::Path) -> Vec<AccountSlot> 
     // The first slot reads first, the rest in id order.
     on_disk.sort_by_key(|id| id != DEFAULT_ACCOUNT);
     for id in on_disk {
-        if !slots.iter().any(|slot| slot.id == id) {
+        // A registry spelling that differs from the folder
+        // only in case names the same stored session on a
+        // case-insensitive file system: keep its label, but
+        // adopt the folder's spelling so the switcher, the
+        // archive path, and the next registry write all
+        // agree on one id.
+        if let Some(slot) = slots.iter_mut().find(|slot| same_slot_id(&slot.id, &id)) {
+            slot.id = id;
+        } else {
             slots.push(AccountSlot { label: String::new(), id });
         }
     }
@@ -135,7 +224,7 @@ pub(crate) fn discover_accounts(data_dir: &std::path::Path) -> Vec<AccountSlot> 
     slots.sort_by(|a, b| {
         (a.id != DEFAULT_ACCOUNT).cmp(&(b.id != DEFAULT_ACCOUNT)).then(a.id.cmp(&b.id))
     });
-    slots
+    dedupe_slots(slots, CASE_INSENSITIVE_SLOT_FS)
 }
 
 #[cfg(test)]
@@ -171,6 +260,101 @@ mod tests {
         assert!(parse_registry(".\tX\n").is_empty());
         assert!(parse_registry("a\\b\tX\n").is_empty());
         assert!(parse_registry("no-tab-line\n").is_empty());
+    }
+
+    #[test]
+    fn registry_keeps_one_entry_per_slot_id() {
+        // A registry that picked up duplicate lines (an
+        // interrupted rewrite, a hand edit, a merge of two
+        // data directories) must not list the same stored
+        // session twice in the switcher, and rewriting it
+        // must heal the file instead of persisting the
+        // duplicates forever.
+        let slots = parse_registry("account-2\tSam\naccount-2\tSam again\ndefault\tAlex\n");
+        let ids: Vec<&str> = slots.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["account-2", "default"]);
+        assert_eq!(slots[0].label, "Sam", "the first label wins");
+        let duplicated = vec![
+            AccountSlot { id: "account-2".to_owned(), label: "Sam".to_owned() },
+            AccountSlot { id: "account-2".to_owned(), label: "Sam again".to_owned() },
+        ];
+        assert_eq!(format_registry(&duplicated), "account-2\tSam\n");
+    }
+
+    #[test]
+    fn registry_rejects_ids_that_are_not_portable_folder_names() {
+        // A slot id becomes one folder name under accounts/
+        // on every platform the data directory may move to.
+        // Windows reserves device names, strips a trailing
+        // dot (aliasing the slot without it), reads a colon
+        // as an alternate data stream, and forbids the rest
+        // of these characters outright, so none of them can
+        // name a session store there.
+        for id in [
+            "CON",
+            "con.txt",
+            "PRN",
+            "AUX",
+            "NUL",
+            "COM1",
+            "lpt9",
+            "account-2.",
+            "account-2:old",
+            "a<b",
+            "a>b",
+            "a\"b",
+            "a|b",
+            "a?b",
+            "a*b",
+        ] {
+            assert!(parse_registry(&format!("{id}\tX\n")).is_empty(), "{id} is not portable");
+        }
+        // The ids the app itself mints stay valid.
+        assert_eq!(parse_registry("default\tAlex\naccount-2\tSam\n").len(), 2);
+        // A folder name past the common 255-byte limit
+        // cannot be created on the target either.
+        let long = "a".repeat(256);
+        assert!(parse_registry(&format!("{long}\tX\n")).is_empty());
+    }
+
+    #[test]
+    fn case_variants_are_one_slot_only_where_the_file_system_says_so() {
+        // Windows and macOS fold case in folder names, so
+        // there the two spellings are one stored session:
+        // listing both would duplicate it in the switcher,
+        // and minting `account-2` beside a taken
+        // `Account-2` would pair a new account inside the
+        // stored session's folder. On Linux they are two
+        // folders and both stay.
+        let slots = vec![
+            AccountSlot { id: "Account-2".to_owned(), label: "Sam".to_owned() },
+            AccountSlot { id: "account-2".to_owned(), label: "Sam again".to_owned() },
+        ];
+        assert_eq!(dedupe_slots(slots.clone(), true).len(), 1);
+        assert_eq!(dedupe_slots(slots, false).len(), 2);
+        assert_eq!(next_account_id_on(&["Account-2".to_owned()], true), "account-3");
+        assert_eq!(next_account_id_on(&["Account-2".to_owned()], false), "account-2");
+        assert!(same_slot_id_on("Default", "default", true));
+        assert!(!same_slot_id_on("Default", "default", false));
+        assert_eq!(canonical_slot_id("Default", true), "default");
+        assert_eq!(canonical_slot_id("Default", false), "Default");
+        assert_eq!(canonical_slot_id("account-2", true), "account-2");
+    }
+
+    #[test]
+    fn discovery_never_lists_a_stored_session_twice() {
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-accounts-dup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let slot = dir.join("accounts").join("account-2");
+        std::fs::create_dir_all(&slot).unwrap();
+        std::fs::write(slot.join("session.db"), b"x").unwrap();
+        std::fs::write(dir.join("accounts-registry.txt"), "account-2\tSam\naccount-2\tSam again\n")
+            .unwrap();
+        let slots = discover_accounts(&dir);
+        let ids: Vec<&str> = slots.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, ["account-2"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

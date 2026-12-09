@@ -433,15 +433,18 @@ const SKIN_TONE_ELIGIBLE: &[&str] = &[
 /// emoji and tone 0 return the input unchanged; an eligible
 /// emoji drops its variation selector and takes the
 /// modifier after its base character.
-pub(crate) fn apply_skin_tone(emoji: &str, tone: u8) -> String {
+pub(crate) fn apply_skin_tone(emoji: &str, tone: u8) -> std::borrow::Cow<'_, str> {
+    // Borrowed unless a modifier actually applies: the picker
+    // runs this for every cell every frame, and the owned
+    // copy per cell was pure allocation churn.
     if tone == 0 || !SKIN_TONE_ELIGIBLE.contains(&emoji) {
-        return emoji.to_owned();
+        return std::borrow::Cow::Borrowed(emoji);
     }
     let Some(modifier) = SKIN_TONE_MODIFIERS.get(usize::from(tone - 1)) else {
-        return emoji.to_owned();
+        return std::borrow::Cow::Borrowed(emoji);
     };
     let base = emoji.strip_suffix('\u{fe0f}').unwrap_or(emoji);
-    format!("{base}{modifier}")
+    std::borrow::Cow::Owned(format!("{base}{modifier}"))
 }
 
 /// Whether one sticker (or pack) name matches the sticker

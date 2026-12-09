@@ -91,4 +91,29 @@ mod tests {
         assert_eq!(Tokens::dark().bg_panel, Rgb(0x16, 0x17, 0x17));
         assert_eq!(Tokens::light().bg_panel, Rgb(0xFF, 0xFF, 0xFF));
     }
+
+    /// The floating hairline separates from every surface
+    /// it outlines, and the popup frame wears it at the
+    /// WDS panel radius: the raw border rung sat within a
+    /// few steps of the dark popup fill and the white
+    /// light card, so menus and dialogs read as borderless
+    /// against a same-tone ground.
+    #[test]
+    fn floating_hairline_reads_in_both_schemes() {
+        fn distance(a: Rgb, b: Rgb) -> i32 {
+            (i32::from(a.0) - i32::from(b.0)).abs()
+                + (i32::from(a.1) - i32::from(b.1)).abs()
+                + (i32::from(a.2) - i32::from(b.2)).abs()
+        }
+        for t in [Tokens::dark(), Tokens::light()] {
+            let line = hairline_rgb(t);
+            let popup = if t.is_light() { t.bg_panel } else { t.bg_app };
+            assert!(distance(line, popup) >= 40, "hairline {line:?} on popup {popup:?}");
+            assert!(distance(line, context_menu_fill_rgb(t)) >= 40);
+            assert!(distance(line, t.bg_panel) >= 40);
+            let frame = popup_frame(t);
+            assert_eq!(frame.corner_radius, egui::CornerRadius::same(RADIUS_PANEL));
+            assert_eq!(frame.stroke, egui::Stroke::new(1.0, hairline(t)));
+        }
+    }
 }

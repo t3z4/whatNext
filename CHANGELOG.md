@@ -14,6 +14,10 @@ versioning.
 - Rendering does less repeated work per frame: the chat
   list, message stream, selection, theme and label paths
   reuse shared tables instead of copying them each frame
+- Dialogs, menus and the toast share one scrim, hairline
+  and pill anatomy that reads in both colour schemes
+- The location picker stacks its footer hint above the
+  actions on narrow windows instead of squeezing them
 
 ## [0.1.0] - 2026-12-09
 
