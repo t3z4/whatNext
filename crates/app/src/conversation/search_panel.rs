@@ -290,11 +290,7 @@ impl App {
             })
             .inner
         });
-        let focus_p = crate::anim::switch_factor(
-            ui,
-            "in_chat_search_focus",
-            out.inner.has_focus(),
-        );
+        let focus_p = crate::anim::switch_factor(ui, "in_chat_search_focus", out.inner.has_focus());
         if focus_p > 0.001 {
             let ring = t.accent;
             ui.painter().rect_stroke(
@@ -351,12 +347,18 @@ impl App {
 /// reads as state at a glance beside the arrows that move
 /// it, not as loose text in the strip.
 fn match_count_pill(ui: &mut egui::Ui, t: Tokens, label: &str) {
-    let galley =
-        ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(13.0), rgb(t.text_secondary));
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        FontId::proportional(13.0),
+        rgb(t.text_secondary),
+    );
     let (pill, _) = ui.allocate_exact_size(Vec2::new(galley.size().x + 20.0, 28.0), Sense::hover());
     ui.painter().rect_filled(pill, CornerRadius::same(14), rgb(t.bg_panel_alt));
     ui.painter().galley(
-        egui::pos2(pill.center().x - galley.size().x / 2.0, pill.center().y - galley.size().y / 2.0),
+        egui::pos2(
+            pill.center().x - galley.size().x / 2.0,
+            pill.center().y - galley.size().y / 2.0,
+        ),
         galley,
         rgb(t.text_secondary),
     );
@@ -366,7 +368,12 @@ fn match_count_pill(ui: &mut egui::Ui, t: Tokens, label: &str) {
 /// disabled, not merely faint: it takes no hover wash and no
 /// click, so the ends of the match list feel like ends.
 /// Returns the step a click asked for.
-fn search_step_buttons(ui: &mut egui::Ui, t: Tokens, can_prev: bool, can_next: bool) -> Option<i64> {
+fn search_step_buttons(
+    ui: &mut egui::Ui,
+    t: Tokens,
+    can_prev: bool,
+    can_next: bool,
+) -> Option<i64> {
     let prev = ui
         .add_enabled_ui(can_prev, |ui| {
             crate::widgets::icon_button(

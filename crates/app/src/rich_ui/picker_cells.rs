@@ -28,7 +28,12 @@ pub(super) fn picker_tab_icon(tab_id: &str) -> crate::icons::Icon {
 /// Dismissal is the composer emoji button toggle, a
 /// primary click outside the panel, or Escape (see
 /// draw_picker).
-pub(super) fn picker_tab_row(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens, active: &str) {
+pub(super) fn picker_tab_row(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    active: &str,
+) {
     ui.horizontal(|ui| {
         let tab_size = crate::tokens::pickers::TAB_BUTTON_SIZE;
         if picker_tab_button(
@@ -142,15 +147,15 @@ pub(super) fn glyph_button(
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(cell), egui::Sense::click());
     let seat = crate::anim::selection_factor(ui, ("glyph_seat", &key), selected);
     let hov = crate::anim::hover_factor(ui, ("glyph_hover", &key), resp.hovered());
-    let press =
-        crate::anim::press_scale_factor(ui, ("glyph_press", &key), resp.is_pointer_button_down_on());
+    let press = crate::anim::press_scale_factor(
+        ui,
+        ("glyph_press", &key),
+        resp.is_pointer_button_down_on(),
+    );
     let wash = (hov * 0.55).max(seat.clamp(0.0, 1.0));
     if wash > 0.001 {
-        let base = if selected {
-            core::theme::mix(t.bg_panel, t.accent, 0.22)
-        } else {
-            t.bg_panel_alt
-        };
+        let base =
+            if selected { core::theme::mix(t.bg_panel, t.accent, 0.22) } else { t.bg_panel_alt };
         let fill = core::theme::mix(t.bg_panel, base, wash);
         ui.painter().rect_filled(rect, CornerRadius::same(t.radius.micro), rgb(fill));
     }
@@ -202,11 +207,8 @@ pub(super) fn picker_tab_button(
     );
     let disc = (seat.clamp(0.0, 1.0)).max(hov * 0.6);
     if disc > 0.001 {
-        let base = if active {
-            core::theme::mix(t.bg_panel, t.accent, 0.22)
-        } else {
-            t.bg_panel_alt
-        };
+        let base =
+            if active { core::theme::mix(t.bg_panel, t.accent, 0.22) } else { t.bg_panel_alt };
         let fill = core::theme::mix(t.bg_panel, base, disc);
         ui.painter().circle_filled(rect.center(), size / 2.0 - 2.0, rgb(fill));
     }
@@ -228,7 +230,6 @@ pub(super) fn picker_tab_button(
     );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip).clicked()
 }
-
 
 /// A picker search with no match says so in the composed
 /// empty anatomy instead of leaving a blank grid that reads

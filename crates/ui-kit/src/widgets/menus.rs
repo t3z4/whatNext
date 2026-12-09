@@ -287,8 +287,11 @@ pub fn menu_item_context(
     // small grow on hover, a press dip, so the row feels held
     // rather than merely washed.
     let hov = crate::anim::hover_factor(ui, ("context_menu_row", label), resp.hovered());
-    let press =
-        crate::anim::press_scale_factor(ui, ("context_menu_row", label), resp.is_pointer_button_down_on());
+    let press = crate::anim::press_scale_factor(
+        ui,
+        ("context_menu_row", label),
+        resp.is_pointer_button_down_on(),
+    );
     crate::icons::draw(
         ui.painter(),
         icon,
@@ -492,8 +495,7 @@ fn menu_item_disc_row(
     let label_w = text_w(ui, label, FontId::proportional(14.0));
     let content_w = 52.0 + label_w + 16.0;
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(width, MENU_DISC_ROW_H), menu_sense(ui));
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_DISC_ROW_H), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
     menu_focus_ring(ui, t, rect, &resp);
     let hov = crate::anim::hover_factor(ui, ("menu_row", label), resp.hovered());

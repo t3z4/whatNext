@@ -581,98 +581,83 @@ fn label_picker_row(
     active_ids: &std::collections::HashSet<String>,
 ) -> bool {
     let on = active_ids.contains(&label.id);
-        // The context menu's 41 pt row: dot seat at
-        // the icon centre, name at the label inset
-        // in regular 14 pt, check at the right
-        // edge. The old 32 pt row squeezed a
-        // medium 15 pt name beside a 6 pt dot and
-        // let long names paint under the check.
-        let (rect, resp) = ui.allocate_exact_size(
-            Vec2::new(ui.available_width(), crate::widgets::MENU_DISC_ROW_H),
-            Sense::click(),
+    // The context menu's 41 pt row: dot seat at
+    // the icon centre, name at the label inset
+    // in regular 14 pt, check at the right
+    // edge. The old 32 pt row squeezed a
+    // medium 15 pt name beside a 6 pt dot and
+    // let long names paint under the check.
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), crate::widgets::MENU_DISC_ROW_H),
+        Sense::click(),
+    );
+    let hov =
+        crate::anim::hover_factor(ui, ("label_picker_row", label.id.as_str()), resp.hovered());
+    let press = crate::anim::press_factor(
+        ui,
+        ("label_picker_row", label.id.as_str()),
+        resp.is_pointer_button_down_on(),
+    );
+    if press > 0.001 {
+        ui.painter().rect_filled(
+            rect,
+            CornerRadius::same(t.radius.micro),
+            rgb(core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press)),
         );
-        let hov = crate::anim::hover_factor(
-            ui,
-            ("label_picker_row", label.id.as_str()),
-            resp.hovered(),
+    } else if hov > 0.001 {
+        ui.painter().rect_filled(
+            rect,
+            CornerRadius::same(t.radius.micro),
+            rgb(core::theme::mix(t.bg_panel, t.bg_panel_alt, hov)),
         );
-        let press = crate::anim::press_factor(
-            ui,
-            ("label_picker_row", label.id.as_str()),
-            resp.is_pointer_button_down_on(),
+    }
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect.shrink(0.75),
+            CornerRadius::same(t.radius.micro),
+            egui::Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
         );
-        if press > 0.001 {
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(t.radius.micro),
-                rgb(core::theme::mix(
-                    t.bg_panel_alt,
-                    core::theme::pressed_step(t.bg_panel_alt),
-                    press,
-                )),
-            );
-        } else if hov > 0.001 {
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(t.radius.micro),
-                rgb(core::theme::mix(t.bg_panel, t.bg_panel_alt, hov)),
-            );
-        }
-        if resp.has_focus() {
-            ui.painter().rect_stroke(
-                rect.shrink(0.75),
-                CornerRadius::same(t.radius.micro),
-                egui::Stroke::new(1.5_f32, rgb(t.accent)),
-                egui::StrokeKind::Inside,
-            );
-        }
-        let color = crate::live::label_color(label.color);
-        let dot = Pos2::new(rect.left() + 18.0, rect.center().y);
-        ui.painter().circle_filled(
-            dot,
-            12.0,
-            rgb(core::theme::mix(t.bg_panel, color, 0.22)),
+    }
+    let color = crate::live::label_color(label.color);
+    let dot = Pos2::new(rect.left() + 18.0, rect.center().y);
+    ui.painter().circle_filled(dot, 12.0, rgb(core::theme::mix(t.bg_panel, color, 0.22)));
+    ui.painter().circle_filled(dot, 6.0, rgb(color));
+    // Truncating galley: the name ends before
+    // the check's seat, never under it.
+    let mut job = egui::text::LayoutJob::single_section(
+        label.name.clone(),
+        egui::TextFormat {
+            font_id: FontId::proportional(14.0),
+            color: rgb(t.text_primary),
+            ..Default::default()
+        },
+    );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::text::TextWrapMode::Truncate,
+        (rect.width() - 40.0 - 32.0).max(0.0),
+    );
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(
+        Pos2::new(rect.left() + 40.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        rgb(t.text_primary),
+    );
+    // The check springs in and out on toggle
+    // (the switch spring), so the state change
+    // the click just made is the thing that
+    // moves, instead of a glyph popping.
+    let check_p = crate::anim::switch_factor(ui, ("label_picker_check", label.id.as_str()), on);
+    if check_p > 0.001 {
+        crate::icons::draw(
+            ui.painter(),
+            crate::icons::Icon::Check,
+            Pos2::new(rect.right() - 16.0, rect.center().y),
+            crate::icons::SIZE_ROW * (0.6 + 0.4 * check_p),
+            rgb(t.accent),
+            rgb(t.bg_panel),
         );
-        ui.painter().circle_filled(dot, 6.0, rgb(color));
-        // Truncating galley: the name ends before
-        // the check's seat, never under it.
-        let mut job = egui::text::LayoutJob::single_section(
-            label.name.clone(),
-            egui::TextFormat {
-                font_id: FontId::proportional(14.0),
-                color: rgb(t.text_primary),
-                ..Default::default()
-            },
-        );
-        job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-            egui::text::TextWrapMode::Truncate,
-            (rect.width() - 40.0 - 32.0).max(0.0),
-        );
-        let galley = ui.painter().layout_job(job);
-        ui.painter().galley(
-            Pos2::new(rect.left() + 40.0, rect.center().y - galley.size().y / 2.0),
-            galley,
-            rgb(t.text_primary),
-        );
-        // The check springs in and out on toggle
-        // (the switch spring), so the state change
-        // the click just made is the thing that
-        // moves, instead of a glyph popping.
-        let check_p = crate::anim::switch_factor(
-            ui,
-            ("label_picker_check", label.id.as_str()),
-            on,
-        );
-        if check_p > 0.001 {
-            crate::icons::draw(
-                ui.painter(),
-                crate::icons::Icon::Check,
-                Pos2::new(rect.right() - 16.0, rect.center().y),
-                crate::icons::SIZE_ROW * (0.6 + 0.4 * check_p),
-                rgb(t.accent),
-                rgb(t.bg_panel),
-            );
-        }
+    }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -776,8 +761,7 @@ fn draw_label_color_grid(ui: &mut egui::Ui, t: Tokens, current: Option<i32>) -> 
                         ),
                     );
                 }
-                ui.painter()
-                    .circle_filled(rect.center(), 17.5 * (1.0 - 0.08 * press), rgb(color));
+                ui.painter().circle_filled(rect.center(), 17.5 * (1.0 - 0.08 * press), rgb(color));
                 if chosen > 0.001 {
                     ui.painter().circle_stroke(
                         rect.center(),

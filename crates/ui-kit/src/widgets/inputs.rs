@@ -499,11 +499,8 @@ pub fn search_pill(
                 if has_query {
                     let (x_rect, x_resp) =
                         ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
-                    let hov = crate::anim::hover_factor(
-                        ui,
-                        ("search_pill_clear", id),
-                        x_resp.hovered(),
-                    );
+                    let hov =
+                        crate::anim::hover_factor(ui, ("search_pill_clear", id), x_resp.hovered());
                     let press = crate::anim::press_scale_factor(
                         ui,
                         ("search_pill_clear", id),

@@ -194,7 +194,9 @@ impl App {
                     |ui| {
                         ui.set_width(if query.is_empty() { 292.0 } else { 340.0 });
                         let mut used: Option<String> = None;
-                        let any_hit = crate::rich_ui::emoji::GROUPS.iter().any(|g| g.emoji.iter().any(|e| emoji::matches(e, &query)));
+                        let any_hit = crate::rich_ui::emoji::GROUPS
+                            .iter()
+                            .any(|g| g.emoji.iter().any(|e| emoji::matches(e, &query)));
                         if query.is_empty() && !recents.is_empty() {
                             section_label(ui, t, &crate::i18n::t("emoji.recent"));
                             ui.horizontal_wrapped(|ui| {
@@ -580,10 +582,7 @@ impl App {
                         rgb(core::theme::mix(t.text_faint, t.text_secondary, head_hov)),
                         rgb(t.bg_panel),
                     );
-                    if head_resp
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
+                    if head_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         self.open_sticker_pack(pack);
                     }
                     ui.horizontal_wrapped(|ui| {
