@@ -12,11 +12,9 @@ use eframe::egui::{self};
 /// re-exported here so existing import paths keep working.
 pub(crate) use crate::tokens::viewer::{viewer_backdrop, VIEWER_TEXT, VIEWER_TEXT_SECONDARY};
 
-/// The stable widget id of one viewer bar button. The key
-/// names the seat, never the current label: a toggle whose
-/// label flips with its state (star / unstar) keeps the
-/// same id across the flip, so keyboard focus stays on it
-/// instead of dropping when the label changes.
+/// The stable widget id of one viewer bar button: the key
+/// names the seat, never the label, so a toggle whose label
+/// flips (star / unstar) keeps its id and keyboard focus.
 fn viewer_bar_id(key: &str) -> egui::Id {
     egui::Id::unique(("viewer_bar", key.to_owned()))
 }
@@ -91,9 +89,8 @@ pub(crate) fn viewer_icon_button(
     resp.clicked()
 }
 
-/// What one frame of the viewer's top bar asked for. The
-/// viewer owns the media and the overflow state, so the bar
-/// only reports; it never touches either itself.
+/// What one frame of the viewer's top bar asked for; the
+/// bar only reports, the viewer owns media and overflow.
 #[derive(Default)]
 pub(crate) struct ViewerTopBarAction {
     pub(crate) close: bool,
@@ -105,15 +102,11 @@ pub(crate) struct ViewerTopBarAction {
     pub(crate) delete: bool,
 }
 
-/// The viewer's top bar action set, the native anatomy:
-/// laid out from the bar's right edge (close, overflow,
-/// download, forward, star), but registered for keyboard
-/// focus in visual reading order, left to right (star,
-/// forward, download, overflow, close), with the overflow
-/// menu's rows after the bar they drop from. View-once
-/// media offers none of star / forward / download (it is
-/// viewed once, in place, and never kept or relayed; the
-/// actions refuse as a backstop too).
+/// The viewer's top bar, the native anatomy: laid out from
+/// the right edge (close, overflow, download, forward,
+/// star), registered for focus in reading order (star,
+/// forward, download, overflow, close), overflow rows
+/// after the bar. View-once offers no star/forward/download.
 pub(crate) fn viewer_top_bar(
     ui: &mut egui::Ui,
     bar: egui::Rect,
@@ -123,9 +116,8 @@ pub(crate) fn viewer_top_bar(
     overflow_open: bool,
 ) -> ViewerTopBarAction {
     let mut action = ViewerTopBarAction::default();
-    // Seats are measured from the right edge first, so the
-    // buttons below can be created in reading order without
-    // moving a single pixel.
+    // Seats measured from the right first, so the buttons
+    // can be created in reading order, pixel-identical.
     let mut bx = bar.right() - 12.0;
     let mut slot = || {
         bx -= 40.0;
@@ -197,11 +189,8 @@ pub(crate) fn viewer_top_bar(
     ) {
         action.close = true;
     }
-    // The overflow menu: the viewer's remaining real
-    // per-message actions (message info and delete for me,
-    // both owned by the same menu code as the bubble's
-    // context menu). Choosing one closes the viewer onto
-    // that surface.
+    // Overflow: message info and delete for me, the same
+    // actions as the bubble's context menu.
     if overflow_open {
         match paint_overflow_menu(ui, bar, t) {
             Some(0) => action.info = true,
@@ -246,13 +235,10 @@ pub(crate) fn seek_slider_focused(ctx: &egui::Context) -> bool {
     ctx.memory(|m| m.focused()) == Some(seek_slider_id())
 }
 
-/// The media step an arrow key asks for in a viewer, or
-/// none while the seek slider holds keyboard focus: then
-/// the arrows step the position instead of the media, the
-/// slider's own keyboard contract. Shared by the media
-/// viewer and the status viewer, whose video stage (and
-/// its seek slider) is the same surface. When both arrows
-/// land in one frame the right one wins, as before.
+/// The media step an arrow key asks for, or none while
+/// the seek slider holds focus (then arrows step the
+/// position). Shared by media and status viewers, whose
+/// stage and slider are the same; right wins a tie.
 pub(crate) fn arrow_step(seek_focused: bool, left: bool, right: bool) -> Option<i32> {
     if seek_focused {
         None
@@ -283,13 +269,9 @@ fn seek_widget_info(label: String, position: f64, duration: f64) -> egui::Widget
     egui::WidgetInfo::slider(duration > 0.0, seek_clamp(position, duration), label)
 }
 
-/// The rest of the seek slider's accessibility contract,
-/// which `WidgetInfo` has no fields for: the range a
-/// screen reader may set (the whole media) and the step
-/// its increment and decrement actions move by, the same
-/// step the arrow keys use. Declared on the accesskit
-/// node the way egui's own slider declares it, with the
-/// actions the transport answers below.
+/// The seek slider's range and step on its accesskit
+/// node (WidgetInfo has no fields for them), declared the
+/// way egui's own slider does, with answered actions.
 fn declare_seek_slider(ui: &egui::Ui, position: f64, duration: f64) {
     if duration <= 0.0 {
         return;
@@ -309,8 +291,7 @@ fn declare_seek_slider(ui: &egui::Ui, position: f64, duration: f64) {
     });
 }
 
-/// A seek a screen reader asked for through the slider's
-/// declared actions: an absolute set, or increment /
+/// A screen-reader seek: an absolute set, or increment /
 /// decrement steps from the presented position.
 fn seek_action_request(ui: &egui::Ui, position: f64, duration: f64) -> Option<f64> {
     if duration <= 0.0 {
@@ -368,14 +349,8 @@ pub(crate) fn video_transport(
     painter.rect_filled(control, egui::CornerRadius::ZERO, tokens::viewer::CONTROL_BAR);
     let mut action = None;
     // The transport's buttons are the stage's own icon
-    // button, not a second hand-rolled dialect: the same
-    // hover wash, press step, focus ring, pointing hand and
-    // tooltip the viewer's top bar wears. They rested as
-    // bare glyphs with no state at all before.
-    // Seats first, measured as before (play at the left,
-    // fullscreen and mute from the right edge, the seek bar
-    // and clock between), so the controls can be created in
-    // visual order below without moving a pixel.
+    // button (wash, press, ring, tooltip), seats measured
+    // first so creation follows visual order, pixel-same.
     let play_center = egui::Pos2::new(control.left() + 24.0, control.center().y);
     let play_rect = egui::Rect::from_center_size(play_center, egui::Vec2::splat(36.0));
     let mut bx = control.right();

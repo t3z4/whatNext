@@ -63,12 +63,9 @@ impl App {
                     for (screen, icon, label) in &rail_labels {
                         let screen = *screen;
                         // The badge language: Chats carries the
-                        // total unread count pill; Status carries
-                        // the plain accent dot while an unviewed
-                        // update exists. Channels carries no
-                        // marker: the corpus documents the dot
-                        // for Status only (REPORT section 2.1;
-                        // ).
+                        // unread count pill; Status the plain
+                        // accent dot while an unviewed update
+                        // exists. Channels carries no marker.
                         let count = match screen {
                             Screen::Chats => unread,
                             _ => 0,
@@ -106,12 +103,9 @@ impl App {
                         ui.add_space(SP_1);
                         self.rail_bug_center_entry(ui, t);
                         ui.add_space(SP_1);
-                        // The update entry, above the bug center
-                        // entry: a click opens the update
-                        // dialog (and starts a manual check when
-                        // nothing stands); the dot is the standing
-                        // offer or staged restart, the same signal
-                        // the Settings > About row carries.
+                        // The update entry, above bug center: a
+                        // click opens the update dialog; the dot
+                        // is the standing offer or staged restart.
                         {
                             let dot = self.update_available();
                             let label = crate::i18n::t("nav.update");

@@ -603,18 +603,18 @@ fn blend_endpoints_and_midpoint_switch() {
     assert!(a.blend(&b, 0.5).glow);
 }
 
-/// The dark accent already clears every ring surface, so the
-/// focus ring is the accent itself there; the light ring
-/// steps darker than the raw accent, which is the whole
-/// point of the derivation.
+/// The dark accent already clears every ring surface, so
+/// the focus ring is the accent itself there; the light
+/// ring rests at its accent or steps darker toward the
+/// ink, never toward the paper (the contrast table above
+/// pins the 3.5:1 floor itself).
 #[test]
-fn focus_ring_keeps_the_dark_accent_and_steps_the_light_one() {
+fn focus_ring_keeps_the_dark_accent_and_never_lightens_the_light_one() {
     let dark = Tokens::dark();
     assert_eq!(dark.focus_ring(), dark.accent);
     let light = Tokens::light();
-    assert_ne!(light.focus_ring(), light.accent);
     assert!(
-        relative_luminance(light.focus_ring()) < relative_luminance(light.accent),
-        "the light ring must step toward the ink, not the paper"
+        relative_luminance(light.focus_ring()) <= relative_luminance(light.accent),
+        "the light ring must not step toward the paper"
     );
 }

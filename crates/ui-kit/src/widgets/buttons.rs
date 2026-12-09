@@ -498,16 +498,11 @@ pub fn rail_badge_center(button: egui::Rect, size: Vec2, rail_right: f32) -> Pos
     Pos2::new(anchored.x.min(max_x), anchored.y)
 }
 
-/// A navigation rail button: icon in a 40 px square with the
-/// reference client's selected treatment (a filled circle
-/// behind the icon: the native client's selected disc,
-/// measured at 40 points in its 64 point rail), plus the one
-/// badge language every surface shares: a numeric count pill
-/// at the top-right anchor when `badge_count > 0`, a plain
-/// accent dot at the same anchor when `dot` is set, and no
-/// marker at all otherwise. `dot_label` names what the dot
-/// means for the accessible name, when the caller has
-/// words for it; the badge count names itself.
+/// A navigation rail button: icon in a 40 px square with
+/// the selected disc (40 points in the 64 point rail), plus
+/// the shared badge language: a count pill when
+/// `badge_count > 0`, a plain dot when `dot` is set.
+/// `dot_label` names the dot for the accessible name.
 #[allow(clippy::too_many_arguments)]
 pub fn rail_button(
     ui: &mut egui::Ui,
@@ -552,13 +547,9 @@ pub fn rail_button(
         ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     }
     if seat > 0.001 {
-        // The selected circle rests on the ladder's top rung
-        // (the `bg_search` token) stepped a touch toward the
-        // ink: on the dark scheme that lands at #343535, within
-        // a step of the native circle sampled from the owner's
-        // screenshots (#343636). Hover and press step the disc
-        // itself, so the selected destination answers the
-        // pointer instead of sitting inert under it.
+        // The selected circle rests on `bg_search` stepped
+        // toward the ink (#343535 dark, near the sampled
+        // #343636); hover and press step the disc itself.
         let rest = core::theme::mix(t.bg_search, t.text_primary, 0.03);
         let fill = if selected {
             super::wash_fill(
@@ -584,11 +575,8 @@ pub fn rail_button(
         ui.painter().circle_filled(rect.center(), 20.0 * (0.55 + 0.45 * seat), disc);
     }
     let color = rgb(core::theme::mix(t.text_secondary, t.text_primary, seat.clamp(0.0, 1.0)));
-    // The two-style language: the resting glyph is the outline
-    // construction, the selected glyph is filled. Hover alone
-    // never fills the glyph (the native rule, REPORT section
-    // 2.1): an unselected item under the pointer keeps the
-    // outline construction, with only the hover wash behind it.
+    // Two-style language: resting glyph outline, selected
+    // filled; hover alone never fills (native rule).
     if seat > 0.5 {
         crate::icons::draw_filled(
             ui.painter(),
@@ -609,17 +597,13 @@ pub fn rail_button(
         );
     }
     if badge_count > 0 {
-        // A count badge at the button's top-right, painted by
-        // the shared badge component, anchored to sit on the
-        // 40 px rail button.
+        // Count badge at the top-right, shared component.
         let label = core::filter::format_count(u64::from(badge_count));
         let size = badge_size(ui, &label, 1.0);
         let center = rail_badge_center(rect, size, ui.max_rect().right());
         paint_badge(ui.painter(), center, &label, size, t, false, 1.0);
     } else if dot {
-        // The plain presence dot (Status with an unviewed
-        // update): the accent disc at the same top-right
-        // anchor the count pill uses.
+        // Presence dot at the count pill's anchor.
         let size = Vec2::splat(10.0);
         let center = rail_badge_center(rect, size, ui.max_rect().right());
         ui.painter().circle_filled(center, 5.0, accent);
@@ -627,16 +611,12 @@ pub fn rail_button(
     if response.has_focus() {
         ui.painter().circle_stroke(rect.center(), 19.25, Stroke::new(1.5_f32, rgb(t.accent)));
     }
-    // The badge count and the dot's meaning ride in the
-    // accessible name: painted markers alone never reach a
-    // screen reader.
+    // Badge count and dot meaning ride in the accessible
+    // name: painted markers never reach a screen reader.
     let accessible = if badge_count > 0 {
         format!("{label} ({})", core::filter::format_count(u64::from(badge_count)))
-    } else if dot {
-        match dot_label {
-            Some(dot_label) => format!("{label} ({dot_label})"),
-            None => label.to_owned(),
-        }
+    } else if dot && dot_label.is_some() {
+        format!("{label} ({})", dot_label.unwrap_or_default())
     } else {
         label.to_owned()
     };
