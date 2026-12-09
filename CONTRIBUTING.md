@@ -563,7 +563,7 @@ connection events as they arrive.
 ## Translations
 
 User-facing strings live in locale files. English is the source
-locale; Indonesian is complete at 1,340 keys, at parity with
+locale; Indonesian is complete at 1,341 keys, at parity with
 English in every domain (the coverage details are in
 `docs/I18N.md`). The UI language follows the system locale by
 default, and Settings, Advanced, App language can override it
