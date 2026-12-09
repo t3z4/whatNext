@@ -127,6 +127,14 @@ Download `whatNext-macos-arm64.dmg` from
 open it, and drag whatNext into Applications. The macOS
 build is arm64 only; there is no Intel build.
 
+The macOS build is not signed or notarized, so Gatekeeper
+can block the first launch with a warning that the app
+cannot be verified. If that happens, right-click (or
+Control-click) whatNext in Applications and choose Open,
+then confirm; or allow it under System Settings, Privacy
+and Security. Verify the download against `SHA256SUMS`
+first, as described above.
+
 ## First run
 
 Run whatNext, then link your phone: on the phone, open

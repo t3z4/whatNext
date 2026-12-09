@@ -58,7 +58,7 @@ sees `App`, session state, or the backend.
 | `attach.rs` + `attach/editor.rs` | the attach flow: portal file picking, staging above the composer, media sends; also the location form and the voice recorder wiring; the full-window photo editor stage lives in `attach/editor.rs` | `ConversationState` | `cargo test -p app attach::` |
 | `bug_center.rs` + `bug_center/popup.rs` | the bug center panel: the session error log, area and cause classification, copy and GitHub report actions; the popup surface in `popup.rs`, tests in `bug_center/tests.rs` | `ShellState` | `cargo test -p app bug_center::` |
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray/`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
-| `debug_ui.rs` | debug banner/inspector, trace ring UI, diagnostic bundle export, JSON state dump, dev-agent protocol channel (FOR_YOUR_AGENT.md) | `DebugState` in `ShellState` | `cargo test -p app debug_ui::` |
+| `debug_ui.rs` | debug banner/inspector, trace ring UI, diagnostic bundle export, JSON state dump, dev-agent protocol channel | `DebugState` in `ShellState` | `cargo test -p app debug_ui::` |
 | `passkey/`, `connect_passkey.rs` | the passkey link gate: the ceremony seam and platform engine in `passkey/`, the gate's connect-card panel in `connect_passkey.rs`; the pattern is `docs/PLATFORM-FEATURES.md` | `SessionState` (on `LiveSession`) | `cargo test -p app passkey::` |
 
 WP-24 landed the final state split: `state/mod.rs` is now a
@@ -444,14 +444,18 @@ gating.
 
 ## Fences (scripts/check-modules.sh)
 
-Where the fences run: locally with `scripts/check-modules.sh`,
-in CI as part of the `static` job in `.github/workflows/ci.yml`
-(change-scoped, against the pull request base), and before
-merge through the change preflight (`scripts/check-change.sh`,
-CONTRIBUTING.md section 4), which runs the fences plain and
-with `--ratchet` against the change's merge-base and reports
-inherited drift separately from violations the change itself
-introduces. Exit code 1 with named violations when any fence
+Where the fences run: locally as a full-tree audit with
+`scripts/check-modules.sh`, in CI as part of the `static` job
+in `.github/workflows/ci.yml`, and before merge through the
+change preflight (`scripts/check-change.sh`, CONTRIBUTING.md
+section 4). CI and the preflight are both change-scoped: they
+run the fences against the change's base (the pull request
+base in CI; locally, the merge-base with `origin/staging`
+when that base is passed to the preflight), including the
+ratchet check against that base, and they report inherited
+drift separately from violations the change itself
+introduces. The plain full-tree audit is a local report, not
+the CI gate. Exit code 1 with named violations when any fence
 fails.
 
 | Fence | Rule | Number |
@@ -471,10 +475,14 @@ fails.
 Ratchet rule: every number above, every
 threshold in `clippy.toml`, and every ceiling in the manifest may
 only ever decrease. `scripts/check-modules.sh --ratchet <base-ref>`
-verifies this against a base commit; it runs locally and
-pre-push, against the change's own base (CI runs the plain fence
-pass, per "Where the fences run" above). Loosening any limit
-requires explicit maintainer approval in review.
+verifies this against a base commit. The change-scoped runs
+above enforce it the same way: CI checks ratchet loosening
+against the pull request base, and the local preflight (and
+the optional pre-push hook that runs its fences-only leg)
+checks it against the base it is given, which for a branch
+headed to `staging` is the merge-base with `origin/staging`.
+Loosening any limit requires explicit maintainer approval in
+review.
 
 Trunk re-baseline (8 Dec 2026): merges had
 drifted main to 98 fence violations against the manifest

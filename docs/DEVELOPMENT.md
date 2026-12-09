@@ -117,9 +117,13 @@ brew install cmake perl
 
 The Build workflow ships Linux, Windows, and macOS artifacts
 from a version tag on `main`, and only from a version tag.
-Signing and notarization for macOS builds are covered by
-[`packaging/RELEASE-SIGNING.md`](../packaging/RELEASE-SIGNING.md),
-not here.
+Release checksum signing is covered by
+[`packaging/RELEASE-SIGNING.md`](../packaging/RELEASE-SIGNING.md).
+That is separate from macOS code signing and notarization:
+without Apple signing credentials configured, the macOS app
+and DMG ship unsigned and Gatekeeper can block the first
+launch; see the macOS section of
+[`docs/INSTALL.md`](INSTALL.md).
 
 ### Runtime note (Linux)
 
