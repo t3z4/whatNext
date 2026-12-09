@@ -542,6 +542,74 @@ mod tests {
     }
 
     #[test]
+    fn factors_rest_on_target_the_same_frame_animations_turn_off() {
+        // Reduced motion: every spring factor lands on its
+        // target immediately, even mid-flight, and flips back
+        // just as directly. No factor may keep travelling
+        // after the switch turns off.
+        let ctx = egui::Context::default();
+        let frame = |ctx: &egui::Context, time: f64, on: bool| {
+            let input = egui::RawInput { time: Some(time), ..Default::default() };
+            let mut seen = [0.0f32; 7];
+            let out = ctx.run_pass(input, |ctx| {
+                let ui = egui::Ui::new(
+                    ctx.clone(),
+                    egui::Id::unique("reduced_motion_root"),
+                    egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(800.0, 600.0),
+                    )),
+                );
+                seen = [
+                    super::hover_factor(&ui, "probe", on),
+                    super::press_factor(&ui, "probe", on),
+                    super::press_scale_factor(&ui, "probe", on),
+                    super::switch_factor(&ui, "probe", on),
+                    super::swap_factor(&ui, "probe", on),
+                    super::selection_factor(&ui, "probe", on),
+                    super::scalar(&ui, "probe", if on { 320.0 } else { 64.0 }, 0.25),
+                ];
+            });
+            out.drop_without_applying_deltas();
+            seen
+        };
+        // Seed every factor at rest on the off state, then
+        // flip with animation on: the springs are mid-flight,
+        // not yet on target.
+        assert_eq!(frame(&ctx, 0.0, false), [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 64.0]);
+        let mid = frame(&ctx, 0.01, true);
+        assert!(mid[0] > 0.0 && mid[0] < 1.0, "hover mid-flight: {}", mid[0]);
+        assert!(mid[6] > 64.0 && mid[6] < 320.0, "scalar mid-flight: {}", mid[6]);
+        // Animations off at the same instant: every factor is
+        // exactly on target this frame, scalar included.
+        crate::motion::set_enabled(&ctx, false);
+        assert_eq!(frame(&ctx, 0.01, true), [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 320.0]);
+        // Flipping back rests just as directly, with no exit
+        // travel in either direction.
+        assert_eq!(frame(&ctx, 0.02, false), [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 64.0]);
+        crate::motion::set_enabled(&ctx, true);
+    }
+
+    #[test]
+    fn modal_phase_rests_open_or_gone_when_animations_are_off() {
+        let ctx = egui::Context::default();
+        let frame = |ctx: &egui::Context, time: f64, open: bool| {
+            let input = egui::RawInput { time: Some(time), ..Default::default() };
+            let mut seen = None;
+            let out = ctx.run_pass(input, |ctx| {
+                seen = super::modal_phase(ctx, "probe_modal", open);
+            });
+            out.drop_without_applying_deltas();
+            seen
+        };
+        crate::motion::set_enabled(&ctx, false);
+        assert_eq!(frame(&ctx, 0.0, false), None, "closed modal is not drawn");
+        assert_eq!(frame(&ctx, 0.0, true), Some(1.0), "open modal rests at full phase");
+        assert_eq!(frame(&ctx, 0.01, false), None, "no exit tail when animations are off");
+        crate::motion::set_enabled(&ctx, true);
+    }
+
+    #[test]
     fn removed_inventions_rest_at_identity() {
         // Wave 0.6.0 locks: no message entrance, no
         // badge pop and no activation pop . The stubs
