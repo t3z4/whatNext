@@ -49,4 +49,3 @@ fn checkpoint_truncate_reports_a_busy_reader() {
     drop(reader);
     assert!(store.checkpoint_truncate().is_ok(), "the truncation lands once the reader lets go");
 }
-
