@@ -436,6 +436,7 @@ pub(crate) fn initial_groups() -> GroupsState {
         join_link_input: String::new(),
         join_link_error: None,
         join_preview: None,
+        join_preview_pending: None,
         own_member_labels: std::collections::HashMap::new(),
         member_search: String::new(),
         member_search_open: false,
