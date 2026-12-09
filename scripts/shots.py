@@ -237,10 +237,9 @@ class Rig:
                 for a in scenario.get("args", [])]
         if scenario["mode"] == "demo":
             app_args = ["--demo"] + args
-            extra_env = {}
         else:
             app_args = ["--fake-backend", "--fake-linked"] + args
-            extra_env = {k: str(v) for k, v in scenario.get("env", {}).items()}
+        extra_env = {k: str(v) for k, v in scenario.get("env", {}).items()}
         display_number = free_display()
         display = f":{display_number}"
         env = dict(

@@ -793,7 +793,7 @@ name = "settings-advanced-id"
 group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--tab", "advanced"]
-env = { LANG = "id_ID.UTF-8" }
+env = { LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
 notes = "The Advanced page in Indonesian (Bahasa aplikasi): the complete id catalog rendering with WhatsApp Indonesian wording."
 
 [[scenario]]
