@@ -435,15 +435,19 @@ impl Store {
         }
         let tx = self.conn.unchecked_transaction()?;
         let mut deleted = 0;
-        for (chat_jid, id) in keys {
-            deleted += tx.execute(
-                "DELETE FROM messages WHERE chat_jid = ?1 AND id = ?2",
-                params![chat_jid, id],
-            )?;
-            tx.execute(
+        {
+            // Cached statements for the whole batch: the
+            // per-key `execute` re-parsed the same SQL for
+            // every pair in the batch.
+            let mut stmt =
+                tx.prepare_cached("DELETE FROM messages WHERE chat_jid = ?1 AND id = ?2")?;
+            let mut labels = tx.prepare_cached(
                 "DELETE FROM message_labels WHERE chat_jid = ?1 AND message_id = ?2",
-                params![chat_jid, id],
             )?;
+            for (chat_jid, id) in keys {
+                deleted += stmt.execute(params![chat_jid, id])?;
+                labels.execute(params![chat_jid, id])?;
+            }
         }
         tx.commit()?;
         if deleted > 0 {
