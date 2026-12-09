@@ -69,23 +69,7 @@ impl App {
                 frame.show(ui, |ui| {
                     ui.set_width(crate::widgets::dialog_content_width(ctx));
                     ui.add_enabled_ui(!exiting, |ui| {
-                        let (title, body) = match prompt {
-                            CodePrompt::CreateThenEnableAppLock => (
-                                crate::i18n::t("app_lock.create_title"),
-                                crate::i18n::t("app_lock.create_body"),
-                            ),
-                            CodePrompt::DisableAppLock => (
-                                crate::i18n::t("app_lock.disable_title"),
-                                crate::i18n::t("app_lock.disable_body"),
-                            ),
-                            _ if create => (
-                                crate::i18n::t("locked.create_title"),
-                                crate::i18n::t("locked.create_body"),
-                            ),
-                            _ => {
-                                (crate::i18n::t("nav.locked"), crate::i18n::t("locked.prompt_body"))
-                            }
-                        };
+                        let (title, body) = code_prompt_text(&prompt, create);
                         code_prompt_header(ui, t, &title);
                         ui.add_space(SP_2);
                         ui.label(RichText::new(body).size(12.0).color(rgb(t.text_secondary)));
@@ -106,49 +90,7 @@ impl App {
                             submit = true;
                         }
                         ui.add_space(SP_2_5);
-                        ui.horizontal(|ui| {
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                &crate::i18n::t("common.cancel"),
-                                crate::widgets::Btn::Quiet,
-                            )
-                            .clicked()
-                            {
-                                cancel = true;
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    // The create button arms only
-                                    // when the form validates; the
-                                    // unlock button always submits
-                                    // (its failure is the inline
-                                    // Wrong error, as before).
-                                    let enabled = !create
-                                        || crate::state::validate_new_code(
-                                            &self.session.code_entry,
-                                            &self.session.code_entry_repeat,
-                                        )
-                                        .is_ok();
-                                    if crate::widgets::button_enabled(
-                                        ui,
-                                        t,
-                                        &crate::i18n::t(match prompt {
-                                            CodePrompt::DisableAppLock => "app_lock.disable",
-                                            _ if create => "locked.create_code",
-                                            _ => "locked.unlock",
-                                        }),
-                                        crate::widgets::Btn::Primary,
-                                        enabled,
-                                    )
-                                    .clicked()
-                                    {
-                                        submit = true;
-                                    }
-                                },
-                            );
-                        });
+                        self.code_prompt_buttons(ui, t, &prompt, create, &mut cancel, &mut submit);
                     });
                 });
             });
@@ -167,6 +109,61 @@ impl App {
         }
     }
 
+    /// The code prompt's button row: Cancel on the
+    /// left, the primary action on the right. The
+    /// create button arms only when the form
+    /// validates; the unlock button always submits
+    /// (its failure is the inline Wrong error).
+    fn code_prompt_buttons(
+        &mut self,
+        ui: &mut egui::Ui,
+        t: core::theme::Tokens,
+        prompt: &CodePrompt,
+        create: bool,
+        cancel: &mut bool,
+        submit: &mut bool,
+    ) {
+        ui.horizontal(|ui| {
+            if crate::widgets::button(
+                ui,
+                t,
+                &crate::i18n::t("common.cancel"),
+                crate::widgets::Btn::Quiet,
+            )
+            .clicked()
+            {
+                *cancel = true;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // The create button arms only
+                // when the form validates; the
+                // unlock button always submits
+                // (its failure is the inline
+                // Wrong error, as before).
+                let enabled = !create
+                    || crate::state::validate_new_code(
+                        &self.session.code_entry,
+                        &self.session.code_entry_repeat,
+                    )
+                    .is_ok();
+                if crate::widgets::button_enabled(
+                    ui,
+                    t,
+                    &crate::i18n::t(match prompt {
+                        CodePrompt::DisableAppLock => "app_lock.disable",
+                        _ if create => "locked.create_code",
+                        _ => "locked.unlock",
+                    }),
+                    crate::widgets::Btn::Primary,
+                    enabled,
+                )
+                .clicked()
+                {
+                    *submit = true;
+                }
+            });
+        });
+    }
     /// The code prompt's first field: its label, the field
     /// itself with its show/hide toggle, and the create
     /// form's live error, computed from what has been typed
@@ -413,6 +410,22 @@ fn code_prompt_header(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str) {
 fn code_field_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: String) {
     ui.label(RichText::new(text).font(crate::theme::semibold(12.5)).color(rgb(t.text_primary)));
     ui.add_space(SP_1);
+}
+
+/// The code prompt's title and body for its kind.
+fn code_prompt_text(prompt: &CodePrompt, create: bool) -> (String, String) {
+    match prompt {
+        CodePrompt::CreateThenEnableAppLock => {
+            (crate::i18n::t("app_lock.create_title"), crate::i18n::t("app_lock.create_body"))
+        }
+        CodePrompt::DisableAppLock => {
+            (crate::i18n::t("app_lock.disable_title"), crate::i18n::t("app_lock.disable_body"))
+        }
+        _ if create => {
+            (crate::i18n::t("locked.create_title"), crate::i18n::t("locked.create_body"))
+        }
+        _ => (crate::i18n::t("nav.locked"), crate::i18n::t("locked.prompt_body")),
+    }
 }
 
 #[cfg(test)]

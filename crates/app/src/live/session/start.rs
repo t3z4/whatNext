@@ -98,29 +98,7 @@ impl crate::state::App {
             }
         }
         if let Some(store) = &store_opt {
-            // The blocked set's persisted home is this encrypted archive. A
-            // set already stored here is the last known truth and replaces whatever
-            // the settings file's legacy copy said. With nothing
-            // stored yet, a non-empty legacy copy (loaded from
-            // settings.json at startup) migrates in, so blocks
-            // made under an older build survive the move; from
-            // here on the settings file never carries the set
-            // again (settings_json omits it).
-            match store.blocked_chats() {
-                Ok(Some(ids)) => {
-                    self.session.blocked_chats = ids.into_iter().collect();
-                }
-                Ok(None) if !self.session.blocked_chats.is_empty() => {
-                    let mut ids: Vec<u64> = self.session.blocked_chats.iter().copied().collect();
-                    ids.sort_unstable();
-                    let _ = store.set_blocked_chats(&ids);
-                }
-                _ => {}
-            }
-            // The label and quick-reply sets' persisted home is
-            // the same archive: the stored sets are the launch
-            // seed the backend's sync events then correct.
-            self.load_business_archive(store);
+            self.seed_from_archive(store);
         }
         let repaint_ctx = ctx.clone();
         // The wake is visibility-aware: while the
@@ -212,15 +190,50 @@ impl crate::state::App {
         if fake {
             self.trace_fake_script();
         }
-        // The archive load itself: the
-        // store goes to a worker thread, which reads the whole
-        // archive into a snapshot and sends it back with the
-        // store (see load_archive_snapshot). The session's
-        // store slot stays empty until the snapshot lands, and
-        // poll_backend holds event application meanwhile, so
-        // nothing can write to or read from a half-loaded
-        // archive. With no store (the archive failed to open)
-        // there is nothing to load and no worker runs.
+        self.spawn_archive_load(ctx, store_opt);
+    }
+
+    /// Seeds the blocked set and the business sets
+    /// from the opened archive, migrating the legacy
+    /// settings copy of the blocked set in when the
+    /// archive holds none yet.
+    fn seed_from_archive(&mut self, store: &store::Store) {
+        // The blocked set's persisted home is this encrypted archive. A
+        // set already stored here is the last known truth and replaces whatever
+        // the settings file's legacy copy said. With nothing
+        // stored yet, a non-empty legacy copy (loaded from
+        // settings.json at startup) migrates in, so blocks
+        // made under an older build survive the move; from
+        // here on the settings file never carries the set
+        // again (settings_json omits it).
+        match store.blocked_chats() {
+            Ok(Some(ids)) => {
+                self.session.blocked_chats = ids.into_iter().collect();
+            }
+            Ok(None) if !self.session.blocked_chats.is_empty() => {
+                let mut ids: Vec<u64> = self.session.blocked_chats.iter().copied().collect();
+                ids.sort_unstable();
+                let _ = store.set_blocked_chats(&ids);
+            }
+            _ => {}
+        }
+        // The label and quick-reply sets' persisted home is
+        // the same archive: the stored sets are the launch
+        // seed the backend's sync events then correct.
+        self.load_business_archive(store);
+    }
+
+    /// Hands the store to the archive-load worker,
+    /// which reads the whole archive into a snapshot
+    /// and sends it back with the store (see
+    /// load_archive_snapshot). The session's store
+    /// slot stays empty until the snapshot lands, and
+    /// poll_backend holds event application meanwhile,
+    /// so nothing can write to or read from a
+    /// half-loaded archive. With no store (the archive
+    /// failed to open) there is nothing to load and no
+    /// worker runs.
+    fn spawn_archive_load(&mut self, ctx: &egui::Context, store_opt: Option<store::Store>) {
         if let Some(store) = store_opt {
             let (tx, rx) = std::sync::mpsc::channel();
             let wake_ctx = ctx.clone();

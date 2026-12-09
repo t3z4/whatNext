@@ -706,8 +706,8 @@ impl App {
                             "Privacy & Security" => self.page_privacy(ui, t),
                             "Help" => self.page_help(ui, t),
                             "About" => self.page_about(ui, t),
-                            "Advanced" => self.page_advanced(ui, t),
-                            "Custom Theme" => self.page_custom_theme(ui, t),
+                            "Advanced" => super::advanced::page_advanced(self, ui, t),
+                            "Custom Theme" => super::custom_theme::page_custom_theme(self, ui, t),
                             // Any other tab value is stale
                             // (the removed Appearance page is
                             // the one a stored or launched

@@ -16,6 +16,10 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Stroke, Vec2,
 };
 
+mod account_menu;
+
+use account_menu::{account_menu_row, account_switch_rows};
+
 /// The QR slot's edge: a square that holds the plate, its 10pt
 /// margin, the quiet zone, and the code (see `qr_layout`).
 pub(crate) const QR_SLOT: f32 = 264.0;
@@ -1128,35 +1132,11 @@ impl App {
     /// switch rows for the other stored accounts, profile,
     /// manage, add account, exit demo, log out, quit.
     fn account_menu_actions(&mut self, ui: &mut egui::Ui, t: Tokens, size: Vec2, exiting: bool) {
-        // The action rows share one shape: a
-        // 44-point row with the hover wash, an icon
-        // slot at +26 and the label at +52. The
-        // closure paints the wash and label and
-        // returns the icon centre and the click;
-        // each row paints its icon and runs its action.
-        let row = |ui: &mut egui::Ui, label: &str, danger: bool| -> (Pos2, bool) {
-            let (rrect, rresp) =
-                ui.allocate_exact_size(Vec2::new(size.x - 28.0, 44.0), Sense::click());
-            if rresp.hovered() {
-                ui.painter().rect_filled(
-                    rrect,
-                    CornerRadius::same(tokens::RADIUS_SMALL),
-                    rgb(t.bg_panel_alt),
-                );
-            }
-            let label_galley = menu_label_galley(
-                ui.painter(),
-                label,
-                (rrect.width() - 64.0).max(0.0),
-                rgb(if danger { t.danger } else { t.text_primary }),
-            );
-            ui.painter().galley(
-                Pos2::new(rrect.left() + 52.0, rrect.center().y - label_galley.size().y / 2.0),
-                label_galley,
-                rgb(if danger { t.danger } else { t.text_primary }),
-            );
-            (Pos2::new(rrect.left() + 26.0, rrect.center().y), rresp.clicked())
-        };
+        self.account_menu_primary(ui, t, size, exiting);
+        self.account_menu_session(ui, t, size, exiting);
+    }
+
+    fn account_menu_primary(&mut self, ui: &mut egui::Ui, t: Tokens, size: Vec2, exiting: bool) {
         if let Some(slot_id) = account_switch_rows(
             ui,
             t,
@@ -1172,7 +1152,8 @@ impl App {
         ui.add_space(SP_1_5);
         // My profile: the signed-in user's own
         // profile editor (name, about, photo).
-        let (icon_at, clicked) = row(ui, &crate::i18n::t("profile.my_title"), false);
+        let (icon_at, clicked) =
+            account_menu_row(ui, t, size, &crate::i18n::t("profile.my_title"), false);
         crate::widgets::paint_own_avatar(ui.painter(), icon_at, 14.0);
         if clicked && !exiting {
             self.shell.account_menu_open = false;
@@ -1181,7 +1162,8 @@ impl App {
         ui.add_space(SP_1_5);
         // Manage profiles: the deep link to the
         // Settings home, this popup's management surface.
-        let (icon_at, clicked) = row(ui, &crate::i18n::t("account.manage_profiles"), false);
+        let (icon_at, clicked) =
+            account_menu_row(ui, t, size, &crate::i18n::t("account.manage_profiles"), false);
         draw_icon(
             ui.painter(),
             Icon::Settings,
@@ -1200,7 +1182,8 @@ impl App {
         // the linked account parks untouched and the
         // connect screen shows a new QR code, never
         // the existing account's linked state.
-        let (icon_at, clicked) = row(ui, &crate::i18n::t("account.add_account"), false);
+        let (icon_at, clicked) =
+            account_menu_row(ui, t, size, &crate::i18n::t("account.add_account"), false);
         draw_icon(
             ui.painter(),
             Icon::Plus,
@@ -1214,11 +1197,15 @@ impl App {
             let ctx = self.services.egui_ctx.clone().unwrap_or_else(|| ui.ctx().clone());
             self.add_account(&ctx);
         }
+    }
+
+    fn account_menu_session(&mut self, ui: &mut egui::Ui, t: Tokens, size: Vec2, exiting: bool) {
         if self.settings.app_lock_enabled {
             ui.add_space(SP_1_5);
             // Lock whatNext: the manual app-lock action,
             // beside the account actions it belongs with.
-            let (icon_at, clicked) = row(ui, &crate::i18n::t("app_lock.lock_now"), false);
+            let (icon_at, clicked) =
+                account_menu_row(ui, t, size, &crate::i18n::t("app_lock.lock_now"), false);
             draw_icon(
                 ui.painter(),
                 Icon::Lock,
@@ -1233,7 +1220,8 @@ impl App {
         }
         if self.session.demo_active {
             ui.add_space(SP_1_5);
-            let (icon_at, clicked) = row(ui, &crate::i18n::t("account.exit_demo"), false);
+            let (icon_at, clicked) =
+                account_menu_row(ui, t, size, &crate::i18n::t("account.exit_demo"), false);
             draw_icon(
                 ui.painter(),
                 Icon::LogOut,
@@ -1253,7 +1241,8 @@ impl App {
             // Log out: unlinks this device. A
             // destructive action, so the row only
             // parks the house confirmation.
-            let (icon_at, clicked) = row(ui, &crate::i18n::t("account.log_out"), true);
+            let (icon_at, clicked) =
+                account_menu_row(ui, t, size, &crate::i18n::t("account.log_out"), true);
             draw_icon(
                 ui.painter(),
                 Icon::LogOut,
@@ -1271,7 +1260,8 @@ impl App {
         // Quit: the in-app exit, reachable whenever
         // the window is visible, tray or no tray; the
         // flag tells the tray's close path not to hide it.
-        let (icon_at, clicked) = row(ui, &crate::i18n::t("account.quit"), false);
+        let (icon_at, clicked) =
+            account_menu_row(ui, t, size, &crate::i18n::t("account.quit"), false);
         draw_icon(
             ui.painter(),
             Icon::X,
@@ -1291,80 +1281,6 @@ impl App {
 #[cfg(test)]
 #[path = "connect_account_tests.rs"]
 mod connect_account_tests;
-
-/// An account-menu row label on one line, truncated
-/// with an ellipsis to the row's width: a long account
-/// label or localized action name ends inside the
-/// popup, never past its edge.
-fn menu_label_galley(
-    painter: &egui::Painter,
-    label: &str,
-    max_w: f32,
-    color: egui::Color32,
-) -> std::sync::Arc<egui::Galley> {
-    let mut job = egui::text::LayoutJob::single_section(
-        label.to_owned(),
-        egui::TextFormat {
-            font_id: FontId::proportional(tokens::connect::ROW_LABEL_SIZE),
-            color,
-            ..Default::default()
-        },
-    );
-    job.wrap.max_width = max_w.max(0.0);
-    job.wrap.max_rows = 1;
-    job.wrap.overflow_character = Some('…');
-    painter.layout_job(job)
-}
-
-/// The other stored accounts as switch rows in the account
-/// menu: one row each, so every session on this device is
-/// reachable from the switcher. Returns the clicked slot.
-fn account_switch_rows(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    width: f32,
-    known: &[crate::state::AccountSlot],
-    current: &str,
-    exiting: bool,
-) -> Option<String> {
-    let mut chosen = None;
-    for slot in known.iter().filter(|slot| slot.id != current) {
-        ui.add_space(SP_1_5);
-        let (rect, resp) = ui.allocate_exact_size(Vec2::new(width - 28.0, 44.0), Sense::click());
-        if resp.hovered() {
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(tokens::RADIUS_SMALL),
-                rgb(t.bg_panel_alt),
-            );
-        }
-        crate::widgets::paint_own_avatar(
-            ui.painter(),
-            Pos2::new(rect.left() + 26.0, rect.center().y),
-            14.0,
-        );
-        let label = if slot.label.is_empty() {
-            crate::i18n::t("account.stored_account")
-        } else {
-            slot.label.clone()
-        };
-        let label_galley = menu_label_galley(
-            ui.painter(),
-            &label,
-            (rect.width() - 64.0).max(0.0),
-            rgb(t.text_primary),
-        );
-        ui.painter().galley(
-            Pos2::new(rect.left() + 52.0, rect.center().y - label_galley.size().y / 2.0),
-            label_galley,
-            rgb(t.text_primary),
-        );
-        if resp.clicked() && !exiting {
-            chosen = Some(slot.id.clone());
-        }
-    }
-    chosen
-}
 
 /// The eight code tiles in two rows of four, shared by the
 /// pairing code panel and the passkey verification panel: one

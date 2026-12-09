@@ -89,46 +89,7 @@ pub(super) fn try_handle_profile(
             ctx.events.emit(BackendEvent::OwnProfile(ctx.own_profile_state.clone()));
         }
         BackendCommand::UpdateOwnProfile { name, about, about_emoji, about_expiry_secs, photo } => {
-            if let Some(log) = &ctx.command_log {
-                let mut log = log.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                if let Some(name) = &name {
-                    log.push(format!("profile:name={name}"));
-                }
-                if let Some(about) = &about {
-                    log.push(format!("profile:about={about}"));
-                    if let Some(emoji) = &about_emoji {
-                        log.push(format!("profile:about_emoji={emoji}"));
-                    }
-                    if let Some(secs) = about_expiry_secs {
-                        log.push(format!("profile:about_expiry={secs}"));
-                    }
-                }
-                if let Some(photo) = &photo {
-                    match photo {
-                        Some(bytes) => log.push(format!("profile:photo=set:{}", bytes.len())),
-                        None => log.push("profile:photo=remove".to_owned()),
-                    }
-                }
-            }
-            // Mirrors the real backend (and the library behind it): an empty name is refused before
-            // anything is applied, the failure is reported, and the unchanged profile is re-emitted so the UI reconciles with what was kept.
-            if name.as_deref().is_some_and(|n| n.trim().is_empty()) {
-                ctx.events.emit(BackendEvent::OwnProfileSaveFailed {
-                    message: "Profile change failed: the name cannot be empty.".to_owned(),
-                });
-                ctx.events.emit(BackendEvent::OwnProfile(ctx.own_profile_state.clone()));
-            } else {
-                if let Some(name) = name {
-                    ctx.own_profile_state.name = name.trim().to_owned();
-                }
-                if let Some(about) = about {
-                    ctx.own_profile_state.about = about.trim().to_owned();
-                }
-                if let Some(photo) = photo {
-                    ctx.own_profile_state.photo = photo;
-                }
-                ctx.events.emit(BackendEvent::OwnProfile(ctx.own_profile_state.clone()));
-            }
+            handle_update_own_profile(ctx, name, about, about_emoji, about_expiry_secs, photo);
         }
         BackendCommand::SetLinkPreviews { enabled } => {
             // The fake never fetches a page (demo mode is offline by construction), so the flag is only
@@ -195,4 +156,57 @@ pub(super) fn try_handle_profile(
         _ => return Err(cmd),
     }
     Ok(ArmFlow::Done)
+}
+
+/// Applies one own-profile update to the fake's live
+/// copy and re-emits the full profile, mirroring the
+/// real backend's re-read after a change.
+fn handle_update_own_profile(
+    ctx: &mut FakeCtx<'_>,
+    name: Option<String>,
+    about: Option<String>,
+    about_emoji: Option<String>,
+    about_expiry_secs: Option<u64>,
+    photo: Option<Option<Vec<u8>>>,
+) {
+    if let Some(log) = &ctx.command_log {
+        let mut log = log.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(name) = &name {
+            log.push(format!("profile:name={name}"));
+        }
+        if let Some(about) = &about {
+            log.push(format!("profile:about={about}"));
+            if let Some(emoji) = &about_emoji {
+                log.push(format!("profile:about_emoji={emoji}"));
+            }
+            if let Some(secs) = about_expiry_secs {
+                log.push(format!("profile:about_expiry={secs}"));
+            }
+        }
+        if let Some(photo) = &photo {
+            match photo {
+                Some(bytes) => log.push(format!("profile:photo=set:{}", bytes.len())),
+                None => log.push("profile:photo=remove".to_owned()),
+            }
+        }
+    }
+    // Mirrors the real backend (and the library behind it): an empty name is refused before
+    // anything is applied, the failure is reported, and the unchanged profile is re-emitted so the UI reconciles with what was kept.
+    if name.as_deref().is_some_and(|n| n.trim().is_empty()) {
+        ctx.events.emit(BackendEvent::OwnProfileSaveFailed {
+            message: "Profile change failed: the name cannot be empty.".to_owned(),
+        });
+        ctx.events.emit(BackendEvent::OwnProfile(ctx.own_profile_state.clone()));
+    } else {
+        if let Some(name) = name {
+            ctx.own_profile_state.name = name.trim().to_owned();
+        }
+        if let Some(about) = about {
+            ctx.own_profile_state.about = about.trim().to_owned();
+        }
+        if let Some(photo) = photo {
+            ctx.own_profile_state.photo = photo;
+        }
+        ctx.events.emit(BackendEvent::OwnProfile(ctx.own_profile_state.clone()));
+    }
 }
