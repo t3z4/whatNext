@@ -197,46 +197,37 @@ async fn post_text_arm(
     background_argb: u32,
     font: u8,
 ) {
-        // A status post is a sender-key fan-out to
-        // its audience, so the command carries the
-        // audience JIDs. Unusable entries are dropped;
-        // an empty text, or a post with nobody left
-        // to receive it, is refused honestly instead
-        // of being sent to nobody.
-        let audience: Vec<Jid> =
-            recipients.iter().filter_map(|r| r.parse::<Jid>().ok()).collect();
-        if text.trim().is_empty() {
-            ctx.events.emit(BackendEvent::StatusPostFailed {
-                message: "That status is empty, nothing was posted.".to_owned(),
-            });
-        } else if audience.is_empty() {
-            ctx.events.emit(BackendEvent::StatusPostFailed {
-                message: "There is nobody to post that status to.".to_owned(),
-            });
-        } else if super::super::business::own_account_is_business(&ctx.client).await {
-            ctx.events.emit(BackendEvent::StatusPostFailed {
-                message: "Adding status is not supported on linked devices for a WhatsApp Business account."
+    // A status post is a sender-key fan-out to
+    // its audience, so the command carries the
+    // audience JIDs. Unusable entries are dropped;
+    // an empty text, or a post with nobody left
+    // to receive it, is refused honestly instead
+    // of being sent to nobody.
+    let audience: Vec<Jid> = recipients.iter().filter_map(|r| r.parse::<Jid>().ok()).collect();
+    if text.trim().is_empty() {
+        ctx.events.emit(BackendEvent::StatusPostFailed {
+            message: "That status is empty, nothing was posted.".to_owned(),
+        });
+    } else if audience.is_empty() {
+        ctx.events.emit(BackendEvent::StatusPostFailed {
+            message: "There is nobody to post that status to.".to_owned(),
+        });
+    } else if super::super::business::own_account_is_business(&ctx.client).await {
+        ctx.events.emit(BackendEvent::StatusPostFailed {
+            message:
+                "Adding status is not supported on linked devices for a WhatsApp Business account."
                     .to_owned(),
-            });
-        } else {
-            let setting = status_privacy_setting(&privacy);
-            match post_text_status(
-                &ctx.client,
-                &text,
-                &audience,
-                setting,
-                background_argb,
-                font,
-            )
-            .await
-            {
-                Ok(sent) => ctx.events.emit(BackendEvent::StatusPosted {
-                    text,
-                    message_id: sent.message_id.to_string(),
-                }),
-                Err(e) => ctx.events.emit(BackendEvent::StatusPostFailed {
-                    message: format!("Posting the status failed: {e}"),
-                }),
-            }
+        });
+    } else {
+        let setting = status_privacy_setting(&privacy);
+        match post_text_status(&ctx.client, &text, &audience, setting, background_argb, font).await
+        {
+            Ok(sent) => ctx
+                .events
+                .emit(BackendEvent::StatusPosted { text, message_id: sent.message_id.to_string() }),
+            Err(e) => ctx.events.emit(BackendEvent::StatusPostFailed {
+                message: format!("Posting the status failed: {e}"),
+            }),
         }
+    }
 }
