@@ -62,14 +62,24 @@ pub(crate) fn mask_phones(text: &str) -> String {
     out
 }
 
-/// Byte offset of a case-insensitive "bearer " prefix in `text`.
-fn find_bearer(text: &str) -> Option<usize> {
+/// Byte offset of an ASCII case-insensitive `needle` in
+/// `text`, at or after `from`. Searching bytes keeps every
+/// offset valid in the original string: lowercasing first
+/// would shift offsets for characters whose lowercase form
+/// has a different byte length, misplacing the mask (and
+/// potentially slicing inside a character).
+fn find_ascii_ci(text: &str, needle: &[u8], from: usize) -> Option<usize> {
     let b = text.as_bytes();
-    let needle = b"bearer ";
-    if b.len() < needle.len() {
+    if b.len() < needle.len() || from > b.len() - needle.len() {
         return None;
     }
-    (0..=b.len() - needle.len()).find(|&i| b[i..i + needle.len()].eq_ignore_ascii_case(needle))
+    (from..=b.len() - needle.len())
+        .find(|&i| b[i..i + needle.len()].eq_ignore_ascii_case(needle))
+}
+
+/// Byte offset of a case-insensitive "bearer " prefix in `text`.
+fn find_bearer(text: &str) -> Option<usize> {
+    find_ascii_ci(text, b"bearer ", 0)
 }
 
 /// Redacts secrets from a log line or summary. Applied to every
@@ -131,10 +141,26 @@ pub fn redact(text: &str) -> String {
     // pair_code=XXXX / api_key=... / token=... assignments,
     // wherever they appear (log lines, JSON members, prose).
     let mut masked = out.clone();
-    for key in ["pair_code=", "api_key=", "apikey=", "token=", "password="] {
+    for key in [
+        "pair_code=",
+        "api_key=",
+        "api-key=",
+        "apikey=",
+        "access_token=",
+        "refresh_token=",
+        "client_secret=",
+        "token=",
+        "password=",
+    ] {
         let mut search_from = 0;
-        while let Some(pos) = masked[search_from..].to_lowercase().find(key) {
-            let value_start = search_from + pos + key.len();
+        while let Some(pos) = find_ascii_ci(&masked, key.as_bytes(), search_from) {
+            let mut value_start = pos + key.len();
+            // A quoted value masks inside its quotes; masking
+            // from the quote itself would replace nothing and
+            // leave the secret standing after the mask.
+            if matches!(masked[value_start..].chars().next(), Some('"' | '\'')) {
+                value_start += 1;
+            }
             let value_end = masked[value_start..]
                 .find(|c: char| {
                     !(c.is_ascii_alphanumeric()
@@ -609,6 +635,21 @@ mod tests {
         assert!(!out.contains("ABCD2345"), "pair code leaked: {out}");
         assert!(!out.contains("555-013"), "phone leaked: {out}");
         assert!(out.contains("***72"), "mask keeps last 2 digits: {out}");
+    }
+
+    #[test]
+    fn redact_masks_assignments_after_unicode_and_inside_quotes() {
+        // U+0130 lowercases to a longer byte sequence, so a
+        // lowercase-then-search offset lands inside the value
+        // and leaves part of the secret unmasked.
+        let out = redact("\u{130}\u{130} token=SuperSecretValue end");
+        assert!(!out.contains("SuperSecret"), "{out}");
+        assert!(out.contains("token=***"), "{out}");
+        let quoted = redact("config token=\"QuotedSecretValue\" api-key='AnotherSecret'");
+        assert!(!quoted.contains("QuotedSecret"), "{quoted}");
+        assert!(!quoted.contains("AnotherSecret"), "{quoted}");
+        let upper = redact("ACCESS_TOKEN=UpperSecretValue");
+        assert!(!upper.contains("UpperSecret"), "{upper}");
     }
 
     #[test]
