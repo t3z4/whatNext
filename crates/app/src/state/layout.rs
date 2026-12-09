@@ -131,7 +131,6 @@ impl Screen {
                 | Self::Starred
                 | Self::Calls
                 | Self::Communities
-                | Self::BugCenter
                 | Self::Labels
         )
     }
