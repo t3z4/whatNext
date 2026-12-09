@@ -60,6 +60,36 @@ pub(crate) fn do_join_group(app: &mut crate::state::App) -> bool {
     true
 }
 
+/// Fetches a group's invite link, or resets it when
+/// `reset` holds. A dispatched reset drops the link on
+/// screen at once: the old link is being revoked, so it
+/// must not stay copyable while the fresh one is in
+/// flight (or after a failure, when Show link refetches
+/// whatever the server still honors). A reset that never
+/// left the app changes nothing.
+pub(crate) fn fetch_invite_link(app: &mut crate::state::App, chat_id: u64, reset: bool) -> bool {
+    let Some(jid) = app.live_jid(chat_id) else {
+        return false;
+    };
+    if !app.send_backend_outcome(backend::BackendCommand::FetchGroupInviteLink {
+        chat_jid: jid,
+        reset,
+    }) {
+        return false;
+    }
+    if reset
+        && app
+            .panels
+            .groups
+            .invite_link
+            .as_ref()
+            .is_some_and(|(id, _)| *id == chat_id)
+    {
+        app.panels.groups.invite_link = None;
+    }
+    true
+}
+
 /// Paints the invite preview card for the link currently
 /// typed into the join dialog, when the backend has
 /// reported one for exactly that link: the group's photo

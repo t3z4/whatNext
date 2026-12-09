@@ -941,9 +941,12 @@ impl App {
     /// number to invite to, and the notice says so instead of
     /// copying a dead link.
     fn copy_invite_link(&mut self, ctx: &egui::Context) {
+        // The phone form only: a LID's digits are not a
+        // phone number, and wa.me/<lid> is a dead link.
         let number: String = self
             .own_jids()
-            .first()
+            .iter()
+            .find(|jid| jid.ends_with("@s.whatsapp.net"))
             .map(|jid| jid.chars().take_while(|c| c.is_ascii_digit()).collect())
             .unwrap_or_default();
         if number.is_empty() {

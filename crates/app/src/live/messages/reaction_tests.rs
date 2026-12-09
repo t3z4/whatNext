@@ -1434,3 +1434,33 @@ fn join_preview_fetch_is_claimed_by_its_link() {
         "the outstanding link's preview lands"
     );
 }
+
+/// A dispatched invite-link reset drops the old link at
+/// once, so the link being revoked never stays copyable
+/// while the fresh one is in flight; a plain fetch keeps
+/// the link on screen.
+#[test]
+fn invite_link_reset_drops_the_old_link_at_once() {
+    let (mut app, _tx, _ctx, cmd_rx) = live_app();
+    let chat_id = jid_id("120363000000000002@g.us");
+    app.session
+        .live
+        .as_mut()
+        .unwrap()
+        .jids
+        .insert(chat_id, "120363000000000002@g.us".to_owned());
+    app.panels.groups.invite_link =
+        Some((chat_id, "https://chat.whatsapp.com/oldcode".to_owned()));
+    assert!(crate::rich_ui::group_join::fetch_invite_link(&mut app, chat_id, false));
+    assert!(app.panels.groups.invite_link.is_some(), "a fetch keeps the shown link");
+    let _ = cmd_rx.try_recv();
+    assert!(crate::rich_ui::group_join::fetch_invite_link(&mut app, chat_id, true));
+    assert!(
+        app.panels.groups.invite_link.is_none(),
+        "a dispatched reset drops the revoked link"
+    );
+    match cmd_rx.try_recv() {
+        Ok(BackendCommand::FetchGroupInviteLink { reset, .. }) => assert!(reset),
+        other => panic!("expected the reset fetch, got {other:?}"),
+    }
+}
