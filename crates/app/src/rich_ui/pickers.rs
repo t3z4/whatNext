@@ -1112,7 +1112,7 @@ pub(crate) fn sticker_webp(bytes: &[u8]) -> Result<Vec<u8>, String> {
     // Sticker source bytes can come from an imported pack, so
     // they decode under the shared dimension limits.
     let img = crate::extras::decode_image_limited(bytes)
-        .ok_or_else(|| "not a readable image".to_owned())?;
+        .ok_or_else(|| "not a readable image, or it exceeds the size limits".to_owned())?;
     let fitted = img.resize(512, 512, image::imageops::FilterType::Lanczos3);
     let mut canvas = image::RgbaImage::new(512, 512);
     let x = (512u32.saturating_sub(fitted.width())) / 2;
