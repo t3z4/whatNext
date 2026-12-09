@@ -324,8 +324,14 @@ impl Store {
             None => Some(MessageData::default()),
             Some(text) => match Self::parse_message_data(text, chat_jid, id) {
                 Ok(data) => Some(data),
-                Err(err) => {
-                    eprintln!("view-once caption scrub: skipping undecodable message {id} in chat {chat_jid}: {err}");
+                Err(_err) => {
+                    // No identifiers here: stderr lands in
+                    // logs and bug reports, the chat JID is a
+                    // phone number, and the error value itself
+                    // carries both identifiers. The scrub
+                    // outcome is the same without naming the
+                    // row.
+                    eprintln!("view-once caption scrub: skipping an undecodable message");
                     None
                 }
             },
