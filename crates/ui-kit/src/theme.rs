@@ -268,17 +268,6 @@ pub fn modal_shadow(t: Tokens) -> egui::Shadow {
     }
 }
 
-/// The one backdrop dim for modal surfaces (account modal,
-/// profile panels): every modal darkens
-/// the app behind it by the same amount, scaled by the surface's
-/// popup phase progress `p` so the dim fades in and out with the
-/// modal it belongs to. The photo viewer is the deliberate
-/// exception: it is a viewer, not a modal, and keeps its own
-/// near-opaque backdrop.
-pub fn modal_dim(p: f32) -> Color32 {
-    Color32::from_black_alpha((140.0 * p.clamp(0.0, 1.0)) as u8)
-}
-
 /// The confirmation dialog's backdrop: the tinted WDS
 /// `--modal-backdrop-solid` family. Both schemes dim with
 /// the same deep tint (#111B21): dark at modal opacity,

@@ -67,17 +67,9 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
     let expanded = app.shell.bug_log.expanded.clone();
     let copied_fresh = app.error_copied_fresh();
     let mut actions = PopupActions::default();
-    egui::Area::new(egui::Id::unique("bug_center_dim"))
-        .order(egui::Order::Middle)
-        .fixed_pos(egui::Pos2::ZERO)
-        .show(ctx, |ui| {
-            let screen = ui.ctx().content_rect();
-            let resp = ui.allocate_rect(screen, egui::Sense::click());
-            ui.painter().rect_filled(screen, 0.0, crate::theme::modal_dim(phase));
-            if resp.clicked() {
-                actions.close = true;
-            }
-        });
+    if crate::widgets::dialog_backdrop_below_phase(ctx, "bug_center", t, phase) {
+        actions.close = true;
+    }
     egui::Area::new(egui::Id::unique("bug_center_popup"))
         .pivot(egui::Align2::CENTER_CENTER)
         .anchor(
@@ -89,7 +81,7 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
             if phase < 0.999 {
                 ui.set_opacity(phase.clamp(0.0, 1.0));
             }
-            crate::theme::dialog_frame(t).show(ui, |ui| {
+            crate::widgets::dialog_frame(t).show(ui, |ui| {
                 let view = PopupView {
                     entries: &entries,
                     groups: &groups,

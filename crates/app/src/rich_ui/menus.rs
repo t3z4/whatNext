@@ -1360,17 +1360,9 @@ impl App {
         if !exiting && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             close = true;
         }
-        egui::Area::new(egui::Id::unique("message_info_dim"))
-            .order(egui::Order::Middle)
-            .fixed_pos(egui::Pos2::ZERO)
-            .show(ctx, |ui| {
-                let screen = ui.ctx().content_rect();
-                let resp = ui.allocate_rect(screen, egui::Sense::click());
-                ui.painter().rect_filled(screen, 0.0, crate::theme::modal_backdrop(t, p));
-                if resp.clicked() && !exiting {
-                    close = true;
-                }
-            });
+        if crate::widgets::dialog_backdrop_below_phase(ctx, "message_info", t, p) && !exiting {
+            close = true;
+        }
         let entries = self.session.receipt_log.get(&msg_id).cloned().unwrap_or_default();
         let chat = self.chatlist.chats.iter().find(|c| c.id == self.chatlist.selected_chat);
         let kind = chat.map_or(core::model::ChatKind::Dm, |c| c.kind);
@@ -1391,7 +1383,7 @@ impl App {
                 if p < 0.999 {
                     ui.set_opacity(p);
                 }
-                let frame = crate::theme::dialog_frame(t).fill(crate::theme::popup_fill(t));
+                let frame = crate::widgets::dialog_frame(t);
                 show_popup(frame, t, ui, |ui| {
                     ui.set_width(272.0);
                     ui.add_enabled_ui(!exiting, |ui| {
