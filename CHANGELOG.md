@@ -8,6 +8,11 @@ versioning.
 
 ### Changed
 
++ Message bubbles get the native thin bottom edge: a
+  one-point shadow line under every bubble, album card
+  and system pill, in both schemes, instead of a flat
+  silhouette melting into the chat ground. Stickers stay
+  bare artwork with no shadow
 + Images wear rounded corners everywhere WhatsApp
   rounds them: chat photo, video and GIF tiles, album
   cells, view-once and quoted thumbnails, link-preview,

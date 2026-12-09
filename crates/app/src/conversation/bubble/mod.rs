@@ -1127,9 +1127,16 @@ pub(crate) fn message_bubble(
         let painter = &painter;
         let bubble_fill = if mine { t.bubble_out } else { t.bubble_in };
         let bubble_color = rgb(bubble_fill);
-        // Flat, like native (RIF-227): the fill step alone
-        // separates the bubble from the chat background. No
-        // under-shadow, no top-edge hairline.
+        // The native bottom edge: the thin bubble shadow
+        // under the fill, painted first so only its lower
+        // line shows past the bubble's silhouette. Stickers
+        // are bare artwork and take no shadow.
+        if msg.kind != MessageKind::Sticker {
+            painter.add(
+                crate::theme::bubble_shadow(t)
+                    .as_shape(rect, CornerRadius::same(t.radius.bubble)),
+            );
+        }
         if mine {
             if let Some(gradient) = t.gradient {
                 // The custom gradient wears the outgoing

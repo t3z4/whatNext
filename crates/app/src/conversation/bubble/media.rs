@@ -742,10 +742,12 @@ pub(crate) fn message_album(
     let painter = ui.painter();
     let bubble_fill = if mine { t.bubble_out } else { t.bubble_in };
     let bubble_color = rgb(bubble_fill);
-    // Borderless like every bubble (design standard section
-    // 8): tone only, at the bubble radius. This album card kept
-    // a frame stroke and a shadow call after the Phase 1 purge
-    // because it paints through its own path.
+    // An album card is a bubble, so it wears the same thin
+    // bottom edge as every other bubble, under its fill.
+    painter.add(
+        crate::theme::bubble_shadow(t)
+            .as_shape(card, eframe::egui::CornerRadius::same(BUBBLE_RADIUS)),
+    );
     painter.rect_filled(card, eframe::egui::CornerRadius::same(BUBBLE_RADIUS), bubble_color);
     // An album card is a bubble: when it opens its sender run
     // it carries the same tail, at the same corner, as a
@@ -763,6 +765,23 @@ pub(crate) fn message_album(
             ),
             tile,
         );
+        // The tile's outer corners follow the bubble radius
+        // where the tile meets the card's own corner; inner
+        // corners take the micro step. A caption below the
+        // grid means the bottom tiles meet no card corner.
+        let last_row = (shown - 1) / 2;
+        let outer = BUBBLE_RADIUS;
+        let inner = t.radius.micro;
+        let tile_radius = CornerRadius {
+            nw: if i == 0 { outer } else { inner },
+            ne: if col == 1.0 || shown == 1 { outer } else { inner },
+            se: if caption.is_none() && i / 2 == last_row && (col == 1.0 || shown == 1) {
+                outer
+            } else {
+                inner
+            },
+            sw: if caption.is_none() && i / 2 == last_row && col == 0.0 { outer } else { inner },
+        };
         // A video cell paints its own thumbnail or the neutral
         // placeholder: the demo photo and the photo texture cache
         // belong to photos, and a video must never borrow them.
@@ -787,11 +806,11 @@ pub(crate) fn message_album(
                 tex,
                 rect,
                 uv,
-                CornerRadius::same(t.radius.micro),
+                tile_radius,
                 Color32::WHITE,
             );
         } else {
-            painter.rect_filled(rect, eframe::egui::CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
+            painter.rect_filled(rect, tile_radius, rgb(t.bg_panel_alt));
         }
         // Videos wear the play disc; the "+N" overlay caps the grid.
         if let MessageKind::Video { .. } = &item.kind {
@@ -808,11 +827,7 @@ pub(crate) fn message_album(
             );
         }
         if i == shown - 1 && items.len() > shown {
-            painter.rect_filled(
-                rect,
-                eframe::egui::CornerRadius::same(t.radius.micro),
-                crate::tokens::media::TIME_SCRIM,
-            );
+            painter.rect_filled(rect, tile_radius, crate::tokens::media::TIME_SCRIM);
             painter.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,

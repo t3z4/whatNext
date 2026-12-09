@@ -431,6 +431,7 @@ pub(crate) fn draw_call_reactions(
     if call.phase == CallUiPhase::Active {
         ui.add_space(SP_SECTION);
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
             ui.add_space(18.0);
             for emoji in REACTIONS {
                 let mine = call.my_reaction.as_deref() == Some(emoji);
@@ -652,6 +653,10 @@ pub(crate) fn call_disc_row(
     let row_w = n * CALL_DISC + (n - 1.0) * gap;
     let mut clicked = None;
     ui.horizontal(|ui| {
+        // The gap is the row's own spacing: egui's item
+        // spacing on top of it pushed the last disc past
+        // the column edge at the minimum window width.
+        ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space((ui.available_width() - row_w).max(0.0) / 2.0);
         for (icon, bg, glyph, label, id) in discs {
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(CALL_DISC), Sense::click());
