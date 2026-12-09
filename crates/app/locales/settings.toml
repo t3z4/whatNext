@@ -302,4 +302,5 @@
 "app_lock.continue" = "Continue"
 "app_lock.delete_digit" = "Delete digit"
 "app_lock.digit" = "Digit {digit}"
+"app_lock.enter_password" = "Enter your password to open whatNext"
 "app_lock.pin_too_short" = "Use at least 4 digits."

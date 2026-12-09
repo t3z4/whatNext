@@ -551,7 +551,7 @@ fn draw_search_layer(
     );
     layer.add_space(8.0);
     let has_query = !draft.search.trim().is_empty();
-    let action_w = if has_query { 64.0 } else { 0.0 };
+    let action_w = if has_query { 76.0 } else { 0.0 };
     let clear_w = if draft.search.is_empty() { 0.0 } else { 30.0 };
     let field_w = (search_rect.width() - 14.0 - 20.0 - 8.0 - clear_w - action_w - 12.0).max(60.0);
     let field = layer.add(

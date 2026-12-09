@@ -302,4 +302,5 @@
 "app_lock.continue" = "Lanjut"
 "app_lock.delete_digit" = "Hapus digit"
 "app_lock.digit" = "Digit {digit}"
+"app_lock.enter_password" = "Masukkan kata sandi untuk membuka whatNext"
 "app_lock.pin_too_short" = "Gunakan minimal 4 digit."

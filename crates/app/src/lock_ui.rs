@@ -630,7 +630,11 @@ impl App {
                     ui.add_space(SP_1);
                     centered_label(
                         ui,
-                        &crate::i18n::t("app_lock.enter_pin"),
+                        &crate::i18n::t(if *password_mode {
+                            "app_lock.enter_password"
+                        } else {
+                            "app_lock.enter_pin"
+                        }),
                         egui::FontId::proportional(14.0),
                         rgb(t.text_secondary),
                         column_w,
@@ -708,7 +712,7 @@ impl App {
                         ui,
                         t,
                         &crate::i18n::t("locked.unlock"),
-                        ready || *password_mode,
+                        ready,
                         column_w,
                     ) {
                         submit = true;
