@@ -1,7 +1,7 @@
 //! Text inputs and form controls: text fields, selects, number fields,
 //! form rows, radio rows, switches and the search pill.
 
-use crate::theme::{rgb, SP_HALF};
+use crate::theme::rgb;
 use crate::tokens::{widgets, TEXT_CAPTION};
 use core::theme::Tokens;
 use egui::{self, Color32, CornerRadius, FontId, Pos2, Sense, Stroke, Vec2};
