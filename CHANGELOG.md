@@ -8,6 +8,14 @@ versioning.
 
 ### Changed
 
++ README is minimal: icon, title, tagline, one visual,
+  WhatsApp Features only, literal Install steps, a short
+  credit line, and one link to the technical reference,
+  which moved to docs/TECHNICAL.md. whatNext-specific
+  capabilities (bug center, Advanced settings, Custom
+  Theme, app lock, demo session, multiple accounts,
+  lazy-load states, interface languages) are described
+  there instead of in Features
 + Location picker is a wide landscape dialog: the
   OpenStreetMap map fills it (tiles darkened on the
   client in the dark scheme, attribution unchanged),
