@@ -115,6 +115,7 @@ pub(super) fn a_directory_failure_keeps_the_cached_directory() {
     })
     .unwrap();
     drain_all(&mut app, &ctx);
+    app.shell.notice = None;
     tx.send(BackendEvent::ChannelDirectoryFailed {
         message: "Loading the channel directory failed: WhatsApp refused it for this account"
             .to_owned(),
