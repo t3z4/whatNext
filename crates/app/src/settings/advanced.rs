@@ -257,14 +257,8 @@ fn advanced_language(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens) {
             rgb(t.text_secondary),
             rgb(fill),
         );
-        let info_label = format!(
-            "{}, {}",
-            crate::i18n::t("advanced_page.language"),
-            current_label
-        );
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::ComboBox, true, info_label)
-        });
+        let info_label = format!("{}, {}", crate::i18n::t("advanced_page.language"), current_label);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, info_label));
         let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
         crate::widgets::stock_menu_popup_forced(
             &response,
