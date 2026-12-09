@@ -69,8 +69,8 @@ fn lists_intro_asset_matches_its_display_aspect() {
     // display rect cannot stretch the artwork (the
     // 512 x 272 file with its renderer margin stretched
     // about 6 percent sideways in the 240 x 120 rect).
-    let img = image::load_from_memory(Pictogram::ListsIntro.bytes().expect("raster"))
-        .expect("decodes");
+    let img =
+        image::load_from_memory(Pictogram::ListsIntro.bytes().expect("raster")).expect("decodes");
     let size = Pictogram::ListsIntro.display_size();
     assert_eq!(img.width() as f32, size.x * 2.0);
     assert_eq!(img.height() as f32, size.y * 2.0);
