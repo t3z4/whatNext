@@ -50,7 +50,12 @@ pub(crate) fn brand_mark(ui: &mut egui::Ui, t: core::theme::Tokens, size: f32) {
 
 /// Paints the brand mark centred at `center` without
 /// allocating layout space (the dial's centre).
-fn paint_brand_mark(painter: &egui::Painter, t: core::theme::Tokens, center: egui::Pos2, size: f32) {
+fn paint_brand_mark(
+    painter: &egui::Painter,
+    t: core::theme::Tokens,
+    center: egui::Pos2,
+    size: f32,
+) {
     let rect = egui::Rect::from_center_size(center, Vec2::splat(size));
     if let Some(tex) = crate::widgets::brand_texture(painter.ctx(), t) {
         painter.image(
@@ -62,7 +67,14 @@ fn paint_brand_mark(painter: &egui::Painter, t: core::theme::Tokens, center: egu
     } else {
         let tint = core::theme::mix(t.accent, t.bg_panel, 0.82);
         painter.circle_filled(center, size / 2.0, rgb(tint));
-        crate::icons::draw(painter, crate::icons::Icon::Lock, center, size * 0.52, rgb(t.accent), rgb(tint));
+        crate::icons::draw(
+            painter,
+            crate::icons::Icon::Lock,
+            center,
+            size * 0.52,
+            rgb(t.accent),
+            rgb(tint),
+        );
     }
 }
 
@@ -254,11 +266,8 @@ pub(crate) fn draw_pin_dial(
         egui::Pos2::new(row.min.x, row.min.y),
         Vec2::new(clear_galley.size().x + 32.0, 40.0),
     );
-    let clear_resp = ui.interact(
-        clear_rect,
-        egui::Id::unique((id_salt, "pin_clear")),
-        egui::Sense::click(),
-    );
+    let clear_resp =
+        ui.interact(clear_rect, egui::Id::unique((id_salt, "pin_clear")), egui::Sense::click());
     clear_resp
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, clear_label.clone()));
     let hov = crate::anim::hover_factor(ui, (id_salt, "pin_clear"), clear_resp.hovered());
@@ -277,7 +286,11 @@ pub(crate) fn draw_pin_dial(
             egui::StrokeKind::Inside,
         );
     }
-    painter.galley(clear_rect.center() - clear_galley.size() / 2.0, clear_galley, rgb(t.text_secondary));
+    painter.galley(
+        clear_rect.center() - clear_galley.size() / 2.0,
+        clear_galley,
+        rgb(t.text_secondary),
+    );
     if clear_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
         entry.clear();
     }
@@ -286,11 +299,8 @@ pub(crate) fn draw_pin_dial(
         egui::Pos2::new(row.max.x - 56.0, row.min.y),
         Vec2::new(56.0, 40.0),
     );
-    let back_resp = ui.interact(
-        back_rect,
-        egui::Id::unique((id_salt, "pin_back")),
-        egui::Sense::click(),
-    );
+    let back_resp =
+        ui.interact(back_rect, egui::Id::unique((id_salt, "pin_back")), egui::Sense::click());
     let back_label = crate::i18n::t("app_lock.delete_digit");
     back_resp
         .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, back_label.clone()));
@@ -318,10 +328,7 @@ pub(crate) fn draw_pin_dial(
         rgb(t.text_secondary),
         rgb(t.bg_panel),
     );
-    if back_resp
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(back_label)
-        .clicked()
+    if back_resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(back_label).clicked()
     {
         entry.pop();
     }
@@ -378,13 +385,7 @@ pub(crate) fn lock_primary_button(
             egui::StrokeKind::Inside,
         );
     }
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        label,
-        crate::theme::medium(14.0),
-        ink,
-    );
+    painter.text(rect.center(), Align2::CENTER_CENTER, label, crate::theme::medium(14.0), ink);
     enabled && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -392,9 +393,11 @@ pub(crate) fn lock_primary_button(
 /// secondary ink, hover wash, no pill competing with the
 /// primary action and no accent shouting over it.
 pub(crate) fn mode_toggle(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str) -> bool {
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), crate::theme::medium(13.0), rgb(t.text_secondary));
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        crate::theme::medium(13.0),
+        rgb(t.text_secondary),
+    );
     let (rect, resp) =
         ui.allocate_exact_size(Vec2::new(galley.size().x + 24.0, 30.0), egui::Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));

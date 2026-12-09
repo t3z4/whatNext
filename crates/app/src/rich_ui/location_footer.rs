@@ -5,8 +5,6 @@
 
 use eframe::egui::{self, FontId, RichText, Stroke};
 
-use core::theme::Tokens;
-
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
 
 use super::location_map::layer_stroke;
@@ -115,4 +113,3 @@ fn place_name_field(
         );
     }
 }
-

@@ -15,14 +15,14 @@
 //! current-location button: the app has no geolocation
 //! source, and a button that guessed would be a fake.
 
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, Vec2};
 
 use crate::state::{
     LocationDraft, LocationFetch, LocationSearchHit, LocationSearchState, LocationTile,
 };
 use core::theme::Tokens;
 
-use crate::theme::{rgb, SP_1, SP_2, SP_3};
+use crate::theme::rgb;
 
 /// Tile edge in pixels, the OSM raster standard.
 const TILE_PX: f64 = 256.0;
@@ -77,11 +77,8 @@ fn http_agent() -> ureq::Agent {
 /// unit-tested; alpha is untouched.
 pub(crate) fn darken_tile_pixels(rgba: &mut [u8]) {
     for px in rgba.as_chunks_mut::<4>().0 {
-        let (r, g, b) = (
-            255.0 - f32::from(px[0]),
-            255.0 - f32::from(px[1]),
-            255.0 - f32::from(px[2]),
-        );
+        let (r, g, b) =
+            (255.0 - f32::from(px[0]), 255.0 - f32::from(px[1]), 255.0 - f32::from(px[2]));
         // Hue-rotate 180 degrees (the CSS filter matrix).
         let (r, g, b) = (
             -0.574 * r + 1.430 * g + 0.144 * b,
@@ -330,11 +327,7 @@ fn draw_pin(painter: &egui::Painter, t: Tokens, tip: Pos2) {
     painter.circle_filled(Pos2::new(tip.x, tip.y + 2.0), 7.0, Color32::from_black_alpha(72));
     // Tapered tip from the head's lower flanks to the point.
     painter.add(egui::Shape::convex_polygon(
-        vec![
-            Pos2::new(head.x - 11.0, head.y + 10.0),
-            Pos2::new(head.x + 11.0, head.y + 10.0),
-            tip,
-        ],
+        vec![Pos2::new(head.x - 11.0, head.y + 10.0), Pos2::new(head.x + 11.0, head.y + 10.0), tip],
         rgb(t.danger),
         Stroke::NONE,
     ));
@@ -654,12 +647,10 @@ fn draw_search_layer(
             _ => (crate::i18n::t("attach.location_search_empty"), t.text_secondary),
         };
         if draft.search_state == LocationSearchState::Searching {
-            let mut slot = ui.new_child(
-                egui::UiBuilder::new().max_rect(Rect::from_center_size(
-                    Pos2::new(panel.min.x + 24.0, panel.center().y),
-                    Vec2::splat(18.0),
-                )),
-            );
+            let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(
+                Pos2::new(panel.min.x + 24.0, panel.center().y),
+                Vec2::splat(18.0),
+            )));
             crate::widgets::spinner(&mut slot, 18.0);
         } else {
             crate::icons::draw(

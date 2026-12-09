@@ -264,7 +264,14 @@ impl App {
             // without crowding its padding.
             let dial_d = (content_w - 64.0).clamp(240.0, 288.0);
             if confirm_stage {
-                draw_pin_dial(ui, t, &mut self.session.code_entry_repeat, dial_d, shake, "code_prompt");
+                draw_pin_dial(
+                    ui,
+                    t,
+                    &mut self.session.code_entry_repeat,
+                    dial_d,
+                    shake,
+                    "code_prompt",
+                );
             } else {
                 draw_pin_dial(ui, t, &mut self.session.code_entry, dial_d, shake, "code_prompt");
             }
@@ -569,11 +576,35 @@ impl App {
         let dial_d = (avail_w - 64.0).min(avail_h - 400.0).clamp(232.0, 312.0);
         let column_w = dial_d.max(280.0);
         let content_h = if *password_mode {
-            52.0 + SP_3 + 34.0 + SP_1 + 20.0 + SP_6 + 44.0 + SP_1 + 18.0 + SP_3 + 44.0 + SP_2
-                + 30.0 + SP_4 + 40.0
+            52.0 + SP_3
+                + 34.0
+                + SP_1
+                + 20.0
+                + SP_6
+                + 44.0
+                + SP_1
+                + 18.0
+                + SP_3
+                + 44.0
+                + SP_2
+                + 30.0
+                + SP_4
+                + 40.0
         } else {
-            34.0 + SP_1 + 20.0 + SP_3 + 18.0 + SP_1 + dial_d + 10.0 + 40.0 + SP_3 + 44.0 + SP_2
-                + 30.0 + SP_4 + 40.0
+            34.0 + SP_1
+                + 20.0
+                + SP_3
+                + 18.0
+                + SP_1
+                + dial_d
+                + 10.0
+                + 40.0
+                + SP_3
+                + 44.0
+                + SP_2
+                + 30.0
+                + SP_4
+                + 40.0
         };
         let top = ((avail_h - content_h) / 2.0).max(16.0);
         ui.vertical_centered(|ui| {
@@ -661,7 +692,14 @@ impl App {
                             submit = true;
                         }
                         let shake = shake_offset(ctx, "app_lock", self.session.app_lock_attempts);
-                        draw_pin_dial(ui, t, &mut self.session.app_lock_entry, dial_d, shake, "app_lock");
+                        draw_pin_dial(
+                            ui,
+                            t,
+                            &mut self.session.app_lock_entry,
+                            dial_d,
+                            shake,
+                            "app_lock",
+                        );
                         ui.add_space(SP_3);
                     }
                     let ready =
@@ -727,7 +765,8 @@ fn code_prompt_header(ui: &mut egui::Ui, t: core::theme::Tokens, title: &str) ->
 /// labelled for assistive tech. Returns whether clicked.
 fn close_button(ui: &mut egui::Ui, t: core::theme::Tokens, center: egui::Pos2) -> bool {
     let rect = egui::Rect::from_center_size(center, Vec2::splat(36.0));
-    let resp = ui.interact(rect, egui::Id::unique(("lock_close", center.x as i32)), egui::Sense::click());
+    let resp =
+        ui.interact(rect, egui::Id::unique(("lock_close", center.x as i32)), egui::Sense::click());
     let label = crate::i18n::t("common.close");
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
     let hov = crate::anim::hover_factor(ui, "lock_close", resp.hovered());
@@ -741,7 +780,14 @@ fn close_button(ui: &mut egui::Ui, t: core::theme::Tokens, center: egui::Pos2) -
     if resp.has_focus() {
         ui.painter().circle_stroke(center, 18.0, egui::Stroke::new(2.0_f32, rgb(t.accent)));
     }
-    crate::icons::draw(ui.painter(), crate::icons::Icon::X, center, 18.0, rgb(t.text_secondary), rgb(t.bg_panel));
+    crate::icons::draw(
+        ui.painter(),
+        crate::icons::Icon::X,
+        center,
+        18.0,
+        rgb(t.text_secondary),
+        rgb(t.bg_panel),
+    );
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label).clicked()
 }
 

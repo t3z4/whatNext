@@ -506,8 +506,10 @@ impl Args {
                 }
                 "--location-dialog" => args.location_dialog = true,
                 "--location-state" => {
-                    args.location_state =
-                        qa_state(argv.get(i + 1), &["results", "searching", "empty", "tiles-failed"]);
+                    args.location_state = qa_state(
+                        argv.get(i + 1),
+                        &["results", "searching", "empty", "tiles-failed"],
+                    );
                     args.location_dialog |= args.location_state.is_some();
                     i += usize::from(argv.get(i + 1).is_some());
                 }
