@@ -131,7 +131,7 @@ notes = "The open conversation located at its third message (the search-jump loc
 name = "conversation-media-quote"
 group = "conversation"
 mode = "demo"
-args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "24"]
+args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "23"]
 notes = "The open conversation located at its 24th message (id 127, David's reply quoting Ava's photo), with the video quote (id 128) just below it: the media-quote thumbnails in frame."
 
 [[scenario]]
@@ -771,7 +771,7 @@ notes = "The emoji picker in the light scheme: seated tab, search pill and grid 
 name = "conversation-sticker"
 group = "conversation"
 mode = "demo"
-args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "24"]
+args = ["--screen", "chats", "--select-chat", "1", "--scroll-to", "23"]
 notes = "The open conversation located at its sticker message: bare transparent artwork, timestamp pill below, no bubble fill."
 
 [[scenario]]
