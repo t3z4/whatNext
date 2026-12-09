@@ -74,10 +74,10 @@ pub(super) fn spawn_contact_queue(
             // save and removal.
             let failure = panic_failure(&op);
             let client = client.clone();
-            let events = events.clone();
+            let op_events = events.clone();
             let identities = identities.clone();
             let joined = tokio::spawn(async move {
-                handle_contact_op(&client, &events, &identities, op).await;
+                handle_contact_op(&client, &op_events, &identities, op).await;
             })
             .await;
             if let Err(join_error) = joined {
