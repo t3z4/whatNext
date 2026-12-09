@@ -340,13 +340,11 @@ impl App {
                     sender_key_ids,
                     sender_color_by_id,
                 } = &*prepass;
-                // Owned id list for the same reason as the
-                // sender key snapshot above: the closure must
-                // not borrow self across the loop's &mut calls.
-                let convo_ids: Vec<u64> =
-                    self.conversation.conversation.iter().map(|m| m.id).collect();
-                let divider_before =
-                    |i: usize| divider.is_some_and(|d| d.first_unread_id == convo_ids[i]);
+                // The divider's first-unread message id: the
+                // loop compares it against each painted
+                // message's own id, so no per-frame copy of
+                // the conversation's id list is needed.
+                let divider_first_id = divider.map(|d| d.first_unread_id);
                 // Sender grouping (WhatsApp's rhythm):
                 // consecutive messages from the same sender
                 // pack tight (3 px) and share one sender
@@ -673,13 +671,13 @@ impl App {
                         encryption_notice(ui, t);
                         ui.add_space(SP_2);
                     }
-                    if divider_before(idx) {
+                    if divider_first_id == Some(msg.id) {
                         if let Some(d) = divider {
                             unread_divider_row(ui, t, d.count);
                         }
                         ui.add_space(SP_2);
                     }
-                    let sep_break = day_break || divider_before(idx);
+                    let sep_break = day_break || divider_first_id == Some(msg.id);
                     // Album: two or more consecutive photos or videos
                     // from the same sender collapse into one grid
                     // card; the run is consumed in a single step.
@@ -971,7 +969,7 @@ impl App {
                         };
                     let next_sep_break = idx + 1 < total
                         && (self.conversation.conversation[idx + 1].day_label() != msg.day_label()
-                            || divider_before(idx + 1));
+                            || divider_first_id == Some(self.conversation.conversation[idx + 1].id));
                     let group_last = next_sep_break
                         || match (&key, self.conversation.conversation.get(idx + 1)) {
                             (Some(k), Some(next)) => {
