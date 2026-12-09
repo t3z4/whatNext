@@ -643,7 +643,7 @@ impl App {
         // the composer; the rest of the row opens my statuses
         // in the viewer when I have any, and the composer when
         // I have none (the reference client's split).
-        let (open_composer, open_mine) = self.my_status_row(ui, t, now);
+        let (open_composer, open_mine) = crate::status_row::my_status_row(self, ui, t, now);
         if open_composer {
             self.panels.updates.composer_open = true;
             self.panels.updates.error = None;
