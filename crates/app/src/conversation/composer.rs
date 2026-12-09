@@ -1112,6 +1112,25 @@ impl App {
                                             );
                                             let sresp = sresp
                                                 .on_hover_cursor(egui::CursorIcon::PointingHand);
+                                            // The slot is one button
+                                            // with two faces: the
+                                            // microphone on an empty
+                                            // draft, send once there
+                                            // is a take or a draft to
+                                            // send. Its spoken label
+                                            // follows the face.
+                                            let slot_label = if has_text {
+                                                crate::i18n::t("composer.send")
+                                            } else {
+                                                crate::i18n::t("voice.record_label")
+                                            };
+                                            sresp.widget_info(|| {
+                                                egui::WidgetInfo::labeled(
+                                                    egui::Role::Button,
+                                                    true,
+                                                    slot_label.clone(),
+                                                )
+                                            });
                                             let sc = srect.center();
                                             let pulse_r = slot_r;
                                             // The microphone and the send
@@ -1943,6 +1962,12 @@ fn fade(color: Color32, f: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), a)
 }
 
+/// The recording timer's label, in the same m:ss shape the
+/// voice bubble states its duration in.
+fn recording_timer_label(secs: u64) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
 /// The live recording bar: pulsing dot, running timer, level
 /// waveform and cancel, in place of the composer input.
 fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64) {
@@ -1965,7 +1990,7 @@ fn draw_recording_bar(app: &mut App, ui: &mut egui::Ui, t: Tokens, now: f64) {
         };
         let red = rgb(t.danger);
         ui.painter().circle_filled(dot.center(), 5.5, fade(red, pulse));
-        let label = format!("{:02}:{:02}", secs / 60, secs % 60);
+        let label = recording_timer_label(secs);
         ui.label(
             RichText::new(label).font(crate::theme::semibold(12.0)).color(rgb(t.text_primary)),
         );
@@ -2024,6 +2049,14 @@ mod tests {
     // measured in the running app, where a one-line field is
     // 29 px tall including its 12 px of frame margins.
     const LINE_H: f32 = 17.0;
+
+    #[test]
+    fn recording_timer_states_minutes_like_the_bubble() {
+        assert_eq!(recording_timer_label(0), "0:00");
+        assert_eq!(recording_timer_label(7), "0:07");
+        assert_eq!(recording_timer_label(65), "1:05");
+        assert_eq!(recording_timer_label(300), "5:00");
+    }
 
     #[test]
     fn empty_draft_is_the_one_line_pill() {
