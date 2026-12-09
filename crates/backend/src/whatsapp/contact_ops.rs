@@ -95,59 +95,55 @@ async fn handle_contact_op(
     identities: &std::sync::Mutex<super::translate::IdentityBook>,
     op: ContactOp,
 ) {
-            match op {
-                ContactOp::Save(phone, full_name, first_name, save_on_primary, request_id) => {
-                    match crate::phone_digits(&phone) {
-                        None => events.emit(BackendEvent::ContactSaveFailed {
-                            phone,
-                            message: "That does not look like a phone number: \
+    match op {
+        ContactOp::Save(phone, full_name, first_name, save_on_primary, request_id) => {
+            match crate::phone_digits(&phone) {
+                None => events.emit(BackendEvent::ContactSaveFailed {
+                    phone,
+                    message: "That does not look like a phone number: \
                                       use the full international format, digits only."
-                                .to_owned(),
-                            request_id,
-                        }),
-                        Some(digits) => {
-                            match super::profile::save_contact(
-                                client,
-                                &digits,
-                                &full_name,
-                                &first_name,
-                                save_on_primary,
-                            )
-                            .await
-                            {
-                                Ok(()) => {
-                                    events.emit(BackendEvent::ContactSaved { phone, request_id })
-                                }
-                                Err(message) => events.emit(BackendEvent::ContactSaveFailed {
-                                    phone,
-                                    message,
-                                    request_id,
-                                }),
-                            }
-                        }
-                    }
-                }
-                ContactOp::Remove(phone, request_id) => match crate::phone_digits(&phone) {
-                    None => events.emit(BackendEvent::ContactRemoveFailed {
-                        phone,
-                        message: "That does not look like a phone number: \
-                                  use the full international format, digits only."
-                            .to_owned(),
-                        request_id,
-                    }),
-                    Some(digits) => match super::profile::remove_contact(client, &digits).await {
-                        Ok(()) => {
-                            reconcile_removed_contact(identities, events, &digits);
-                            events.emit(BackendEvent::ContactRemoved { phone, request_id })
-                        }
-                        Err(message) => events.emit(BackendEvent::ContactRemoveFailed {
+                        .to_owned(),
+                    request_id,
+                }),
+                Some(digits) => {
+                    match super::profile::save_contact(
+                        client,
+                        &digits,
+                        &full_name,
+                        &first_name,
+                        save_on_primary,
+                    )
+                    .await
+                    {
+                        Ok(()) => events.emit(BackendEvent::ContactSaved { phone, request_id }),
+                        Err(message) => events.emit(BackendEvent::ContactSaveFailed {
                             phone,
                             message,
                             request_id,
                         }),
-                    },
-                },
+                    }
+                }
             }
+        }
+        ContactOp::Remove(phone, request_id) => match crate::phone_digits(&phone) {
+            None => events.emit(BackendEvent::ContactRemoveFailed {
+                phone,
+                message: "That does not look like a phone number: \
+                                  use the full international format, digits only."
+                    .to_owned(),
+                request_id,
+            }),
+            Some(digits) => match super::profile::remove_contact(client, &digits).await {
+                Ok(()) => {
+                    reconcile_removed_contact(identities, events, &digits);
+                    events.emit(BackendEvent::ContactRemoved { phone, request_id })
+                }
+                Err(message) => {
+                    events.emit(BackendEvent::ContactRemoveFailed { phone, message, request_id })
+                }
+            },
+        },
+    }
 }
 
 #[cfg(test)]
