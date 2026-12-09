@@ -61,6 +61,23 @@ fn fit_text(painter: &egui::Painter, text: &str, font: egui::FontId, max_w: f32)
     format!("{out}…")
 }
 
+/// The thumbnail strip's first tile x. A strip that fits
+/// centres on the panel; a longer strip shifts so the
+/// selected tile stays fully on the panel instead of
+/// centring the overflow off both edges, where tiles
+/// could neither be seen nor clicked. The shift clamps
+/// to the strip's own ends, so the first and last tiles
+/// rest at the panel margins.
+fn strip_start_x(left: f32, right: f32, total: f32, selected_offset: f32) -> f32 {
+    let center = (left + right) / 2.0;
+    if total <= right - left - 32.0 {
+        return center - total / 2.0;
+    }
+    let lo = right - 16.0 - total;
+    let hi = left + 16.0;
+    (center - selected_offset).clamp(lo.min(hi), hi.max(lo))
+}
+
 /// The texture the stage paints for the selected file: a
 /// photo decodes at stage size (the 160 px strip thumbnail
 /// would smear across the screen), cached by path in the
@@ -241,7 +258,15 @@ impl App {
         let rect = egui::Rect::from_min_size(panel.min + Vec2::new(12.0, 12.0), Vec2::splat(40.0));
         let resp = ui
             .interact(rect, egui::Id::unique("doc_preview_close"), Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::i18n::t("common.close"));
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                crate::i18n::t("common.close"),
+            )
+        });
         stage_disc_wash(ui, "close", rect, &resp, t, None);
         crate::icons::draw(
             ui.painter(),
@@ -456,7 +481,8 @@ impl App {
         let tile = 54.0;
         let gap = 8.0;
         let total = (len as f32 + 1.0) * tile + (len as f32) * gap;
-        let mut x = panel.center().x - total / 2.0;
+        let selected_offset = selected as f32 * (tile + gap) + tile / 2.0;
+        let mut x = strip_start_x(panel.left(), panel.right(), total, selected_offset);
         let y = panel.bottom() - 148.0;
         let mut select: Option<usize> = None;
         let mut remove: Option<usize> = None;
@@ -465,7 +491,16 @@ impl App {
             let rect = egui::Rect::from_min_size(egui::pos2(x, y), Vec2::splat(tile));
             let resp = ui
                 .interact(rect, egui::Id::unique(("doc_preview_tile", i)), Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(&staged_item.name);
+            resp.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::Role::Button,
+                    true,
+                    i == selected,
+                    staged_item.name.clone(),
+                )
+            });
             let tile_hov = crate::anim::hover_factor(ui, ("doc_stage_tile", i), resp.hovered());
             if let Some(tex) = &staged_item.thumb {
                 crate::widgets::paint_rounded_image(
@@ -525,13 +560,32 @@ impl App {
                 select = Some(i);
             }
             let badge_c = egui::pos2(rect.right() - 2.0, rect.top() + 2.0);
+            // The badge paints at 16 across but takes a
+            // 24-wide hit zone: removing one file from a
+            // strip is a precision tap the painted disc
+            // alone makes needlessly hard.
             let badge = ui
                 .interact(
-                    egui::Rect::from_center_size(badge_c, Vec2::splat(16.0)),
+                    egui::Rect::from_center_size(badge_c, Vec2::splat(24.0)),
                     egui::Id::unique(("doc_preview_remove", i)),
                     Sense::click(),
                 )
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(crate::i18n::t("common.remove"));
+            badge.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    crate::i18n::t("common.remove"),
+                )
+            });
+            if badge.has_focus() {
+                ui.painter().circle_stroke(
+                    badge_c,
+                    11.0,
+                    Stroke::new(1.5, rgb(t.accent)),
+                );
+            }
             ui.painter().circle_filled(badge_c, 8.0, rgb(t.bg_panel));
             crate::icons::draw(
                 ui.painter(),
@@ -549,7 +603,15 @@ impl App {
         let add_rect = egui::Rect::from_min_size(egui::pos2(x, y), Vec2::splat(tile));
         let add_resp = ui
             .interact(add_rect, egui::Id::unique("doc_preview_add"), Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(crate::i18n::t("common.add"));
+        add_resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Button,
+                true,
+                crate::i18n::t("common.add"),
+            )
+        });
         let add_hov = crate::anim::hover_factor(ui, ("doc_stage_add",), add_resp.hovered());
         if add_hov > 0.001 {
             ui.painter().rect_filled(
@@ -755,7 +817,7 @@ fn draw_doc_send_disc(
 
 #[cfg(test)]
 mod tests {
-    use super::{doc_size_label, first_staged_item};
+    use super::{doc_size_label, first_staged_item, strip_start_x};
     use crate::state::{StagedKind, StagedMedia};
 
     fn staged_item(kind: StagedKind, name: &str) -> StagedMedia {
@@ -786,6 +848,21 @@ mod tests {
         let photos = vec![staged_item(StagedKind::Photo, "a.png")];
         assert_eq!(first_staged_item(&photos, 0), Some(0));
         assert_eq!(first_staged_item(&staged, 3), None);
+    }
+
+    #[test]
+    fn strip_centres_when_it_fits_and_keeps_selection_visible_when_not() {
+        // Fits: centred on the panel.
+        assert_eq!(strip_start_x(0.0, 800.0, 200.0, 27.0), 300.0);
+        // Overflow with the first tile selected: the strip
+        // rests at the left margin.
+        assert_eq!(strip_start_x(0.0, 400.0, 900.0, 27.0), 16.0);
+        // Overflow with a middle tile selected: that tile
+        // centres on the panel.
+        assert_eq!(strip_start_x(0.0, 400.0, 900.0, 450.0), -250.0);
+        // Overflow with the last tile selected: the strip
+        // rests at the right margin, add tile included.
+        assert_eq!(strip_start_x(0.0, 400.0, 900.0, 873.0), -516.0);
     }
 
     /// The preview's size label follows the document
