@@ -16,10 +16,8 @@ const GROUP: &str = "222@g.us";
 
 fn temp_db(tag: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!(
-        "whatNext-archive-integration-{}-{n}-{tag}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir()
+        .join(format!("whatNext-archive-integration-{}-{n}-{tag}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir.join("archive.db")
 }
@@ -56,13 +54,17 @@ fn seed(store: &Store) {
     store
         .upsert_messages(&[
             (
-                LiveMessage::text("A1", ANA, Some("Ana".to_owned()), "the ferry leaves at dawn", 100, false),
+                LiveMessage::text(
+                    "A1",
+                    ANA,
+                    Some("Ana".to_owned()),
+                    "the ferry leaves at dawn",
+                    100,
+                    false,
+                ),
                 FLAG_STARRED,
             ),
-            (
-                LiveMessage::text("A2", ANA, None, "tickets are booked", 300, true),
-                0,
-            ),
+            (LiveMessage::text("A2", ANA, None, "tickets are booked", 300, true), 0),
             (
                 LiveMessage::text(
                     "G1",
@@ -98,9 +100,7 @@ fn seed(store: &Store) {
         })
         .unwrap();
     store.set_blocked_chats(&[42]).unwrap();
-    store
-        .set_sticker_favorites(&["hash-one".to_owned(), "hash-two".to_owned()])
-        .unwrap();
+    store.set_sticker_favorites(&["hash-one".to_owned(), "hash-two".to_owned()]).unwrap();
     store
         .record_call(&CallRecord {
             id: 0,
@@ -130,20 +130,14 @@ fn the_whole_archive_survives_a_reopen() {
     assert_eq!(store.messages(ANA).unwrap().len(), 2);
     assert_eq!(store.chat_favorites().unwrap(), [ANA.to_owned()]);
     assert_eq!(store.labels().unwrap()[0].name, "Travel");
-    assert_eq!(
-        store.chat_labels().unwrap(),
-        [("7".to_owned(), ANA.to_owned())]
-    );
+    assert_eq!(store.chat_labels().unwrap(), [("7".to_owned(), ANA.to_owned())]);
     assert_eq!(
         store.message_labels().unwrap(),
         [("7".to_owned(), ANA.to_owned(), "A1".to_owned())]
     );
     assert_eq!(store.quick_replies().unwrap()[0].shortcut, "ferry");
     assert_eq!(store.blocked_chats().unwrap(), Some(vec![42]));
-    assert_eq!(
-        store.sticker_favorites().unwrap(),
-        ["hash-one".to_owned(), "hash-two".to_owned()]
-    );
+    assert_eq!(store.sticker_favorites().unwrap(), ["hash-one".to_owned(), "hash-two".to_owned()]);
     let calls = store.call_history().unwrap();
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].duration_secs, 65);
@@ -198,13 +192,11 @@ fn the_json_export_carries_chats_messages_and_flags() {
     let path = temp_db("export");
     let store = Store::open(&path, &KEY).unwrap();
 
-    let empty: serde_json::Value =
-        serde_json::from_str(&store.export_json().unwrap()).unwrap();
+    let empty: serde_json::Value = serde_json::from_str(&store.export_json().unwrap()).unwrap();
     assert_eq!(empty["chats"], serde_json::json!([]));
 
     seed(&store);
-    let export: serde_json::Value =
-        serde_json::from_str(&store.export_json().unwrap()).unwrap();
+    let export: serde_json::Value = serde_json::from_str(&store.export_json().unwrap()).unwrap();
     let chats = export["chats"].as_array().unwrap();
     assert_eq!(chats.len(), 2);
     let ana = chats.iter().find(|c| c["jid"] == ANA).unwrap();
