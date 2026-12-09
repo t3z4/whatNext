@@ -17,6 +17,7 @@
 "nav.bug_center" = "Pusat bug"
 "nav.calls" = "Panggilan"
 "nav.updates" = "Pembaruan"
+"nav.new_updates" = "pembaruan baru"
 
 # ---- connect ----
 "connect.step_open_phone" = "Buka WhatsApp di telepon Anda"
