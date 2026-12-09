@@ -32,7 +32,9 @@ the focused chat; walking past the painted rows scrolls
 the target row into view. Escape closes one layer per
 press: a menu, picker or dialog standing over the
 conversation takes the press, and only a bare conversation
-closes.
+closes. The confirmation dialog opens with focus on its
+safe action and returns focus to the widget that opened it
+when it closes.
 
 Hit targets follow the WCAG 2.5.8 AA floor of 24 pt. The
 picker chip remove buttons, the password reveal toggle and
