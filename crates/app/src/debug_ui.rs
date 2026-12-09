@@ -497,14 +497,16 @@ impl App {
         let matching = core::debug::log_ring()
             .lock()
             .map(|ring| {
-                ring.filtered(self.shell.debug.log_max_rank, &self.shell.debug.log_filter, usize::MAX)
+                ring.filtered(
+                    self.shell.debug.log_max_rank,
+                    &self.shell.debug.log_filter,
+                    usize::MAX,
+                )
             })
             .unwrap_or_default();
         let shown = matching.len().min(100);
         ui.label(
-            RichText::new(count_heading("Live logs", shown, matching.len()))
-                .size(12.0)
-                .strong(),
+            RichText::new(count_heading("Live logs", shown, matching.len())).size(12.0).strong(),
         );
         ui.horizontal(|ui| {
             for (label, rank) in [
@@ -543,11 +545,7 @@ impl App {
     fn trace_section(&self, ui: &mut egui::Ui, title: &str, stages: &[&str]) {
         let entries = self.shell.debug.trace.entries();
         let total = entries.iter().filter(|e| stages.contains(&e.stage.as_str())).count();
-        ui.label(
-            RichText::new(count_heading(title, total.min(30), total))
-                .size(12.0)
-                .strong(),
-        );
+        ui.label(RichText::new(count_heading(title, total.min(30), total)).size(12.0).strong());
         let mut shown = 0;
         for entry in entries.iter().rev() {
             if stages.contains(&entry.stage.as_str()) {

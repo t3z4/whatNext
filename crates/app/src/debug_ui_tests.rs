@@ -31,10 +31,7 @@ fn frame_stats_and_byte_formatting_are_measured_not_invented() {
     assert_eq!(parse_vmrss("Name:\tx\n"), None);
     assert_eq!(count_heading("Live logs", 0, 0), "Live logs (0)");
     assert_eq!(count_heading("Live logs", 12, 12), "Live logs (12)");
-    assert_eq!(
-        count_heading("Live logs", 100, 342),
-        "Live logs (showing 100 of 342)"
-    );
+    assert_eq!(count_heading("Live logs", 100, 342), "Live logs (showing 100 of 342)");
 }
 
 #[test]
@@ -87,11 +84,7 @@ fn trace_summaries_carry_no_names() {
     assert_eq!(entries[0].summary, "ChatUpsert ***");
     assert!(entries[1].summary.ends_with("from ***"), "{}", entries[1].summary);
     for entry in &entries {
-        assert!(
-            !entry.summary.contains('@'),
-            "a JID domain reached the trace: {}",
-            entry.summary
-        );
+        assert!(!entry.summary.contains('@'), "a JID domain reached the trace: {}", entry.summary);
     }
 }
 
@@ -123,7 +116,8 @@ fn trace_summaries_carry_no_titles_or_paths() {
     let entries = app.shell.debug.trace.entries();
     assert_eq!(entries.len(), 3);
     for entry in &entries {
-        for leaked in ["Family Group", "private words", "secretcode", "/home/alice", "family-photo"] {
+        for leaked in ["Family Group", "private words", "secretcode", "/home/alice", "family-photo"]
+        {
             assert!(
                 !entry.summary.contains(leaked),
                 "{leaked} reached the trace: {}",
