@@ -525,24 +525,9 @@ pub fn rgb(c: Rgb) -> Color32 {
 }
 
 pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
-    // The shell calls this every frame, but the visuals and
-    // global style it writes are a pure function of the
-    // tokens: while they stand, rebuilding the widget table
-    // and re-inserting the text styles is the same answer
-    // paid for again. The last applied tokens ride in temp
-    // data beside the egui theme it was applied under (an
-    // operating-system dark/light flip swaps egui's style
-    // slot under unchanged tokens); a token or theme change
-    // re-applies in full the same frame.
-    let applied_id = egui::Id::unique("apply_visuals_tokens");
-    let applied = (t, ctx.theme());
-    if ctx.data(|d| d.get_temp::<(Tokens, egui::Theme)>(applied_id)) == Some(applied) {
-        return;
-    }
-    ctx.data_mut(|d| d.insert_temp(applied_id, applied));
-    // Base the egui visuals on the theme's own luminance: several derived
-    // colors (strong text, widget foregrounds) come from the base, so a
-    // light theme must start from Visuals::light().
+    if crate::tokens::visuals_current(ctx, t) { return; }
+    // Base the egui visuals on the theme's own luminance,
+    // so derived colors come from the right base.
     let mut visuals = if t.is_light() { egui::Visuals::light() } else { egui::Visuals::dark() };
     // The field fill every input surface shares: the alt panel stepped
     // toward the app background, so a field reads as recessed against a
@@ -660,61 +645,7 @@ pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
     });
 }
 
-/// The semibold UI family for names and headings: egui has no
-/// weight axis, so weights are separate families. The native
-/// emphasis weight is the Roboto variable `wght` 545
-/// . No variable Roboto face is bundled, so this
-/// family leads with the bundled static Roboto SemiBold face
-/// (600), which brackets 545 from above, with Medium (500)
-/// second for any glyph the SemiBold subset lacks, and Inter
-/// SemiBold (600) behind it per glyph: the rendered emphasis
-/// stays Roboto first, like native, at 600 instead of 500.
-pub fn semibold(size: f32) -> egui::FontId {
-    egui::FontId::new(size, named_family("semibold"))
-}
-
-/// The medium UI family (Roboto Medium) for emphasised labels.
-pub fn medium(size: f32) -> egui::FontId {
-    egui::FontId::new(size, named_family("medium"))
-}
-
-/// The bold UI family (the bundled bold subset face).
-pub fn bold(size: f32) -> egui::FontId {
-    egui::FontId::new(size, named_family("bold"))
-}
-
-/// The oblique UI family (the bundled oblique subset face).
-pub fn oblique(size: f32) -> egui::FontId {
-    egui::FontId::new(size, named_family("oblique"))
-}
-
-/// A named font family with its name shared, not allocated:
-/// `FontFamily::Name` holds an `Arc<str>`, and building one
-/// from a string literal allocates a fresh copy of the name
-/// on every call. Icon and label painters build font ids
-/// per glyph and per row, so the bundled families' names
-/// are interned once and cloned by refcount from there.
-/// An unlisted name still works, allocated as before.
-pub fn named_family(name: &'static str) -> egui::FontFamily {
-    use std::sync::{Arc, OnceLock};
-    macro_rules! interned {
-        ($slot:ident, $name:literal) => {{
-            static $slot: OnceLock<Arc<str>> = OnceLock::new();
-            egui::FontFamily::Name($slot.get_or_init(|| Arc::from($name)).clone())
-        }};
-    }
-    match name {
-        "semibold" => interned!(SEMIBOLD, "semibold"),
-        "medium" => interned!(MEDIUM, "medium"),
-        "bold" => interned!(BOLD, "bold"),
-        "oblique" => interned!(OBLIQUE, "oblique"),
-        "whatNext-material" => interned!(MATERIAL, "whatNext-material"),
-        "whatNext-material-filled" => interned!(MATERIAL_FILLED, "whatNext-material-filled"),
-        "whatNext-wds" => interned!(WDS, "whatNext-wds"),
-        "whatNext-wds-filled" => interned!(WDS_FILLED, "whatNext-wds-filled"),
-        other => egui::FontFamily::Name(other.into()),
-    }
-}
+pub use crate::font_family::{bold, medium, named_family, oblique, semibold};
 
 /// Installs the bundled fonts (Roboto for the UI, Inter as its
 /// fallback, markdown bold / oblique subsets) into egui. Called once from `main`. The
