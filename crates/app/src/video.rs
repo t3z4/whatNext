@@ -1229,7 +1229,9 @@ impl VideoAudioPlayer {
                 }
                 AudioSink::Device => run_audio_device(thread_state, thread_stop, rate, ready_tx),
             })
-            .map_err(|e| crate::i18n::tf("viewer.playback_start_failed", "error", &e.to_string()))?;
+            .map_err(|e| {
+                crate::i18n::tf("viewer.playback_start_failed", "error", &e.to_string())
+            })?;
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(Self { state, stop, thread: Some(thread), sample_rate: rate }),
             Ok(Err(message)) => {
@@ -1358,11 +1360,9 @@ fn run_audio_device(
                 ((s.clamp(-1.0, 1.0) * 0.5 + 0.5) * 65535.0) as u16
             })
         }
-        other => Err(crate::i18n::tf(
-            "viewer.audio_format_unsupported",
-            "format",
-            &format!("{other:?}"),
-        )),
+        other => {
+            Err(crate::i18n::tf("viewer.audio_format_unsupported", "format", &format!("{other:?}")))
+        }
     };
     let stream = match stream {
         Ok(stream) => stream,

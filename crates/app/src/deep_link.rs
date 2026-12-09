@@ -499,15 +499,13 @@ fn park(app: &mut App, raw: &str) {
 /// link that can never apply ends in exactly one notice.
 fn apply_raw(app: &mut App, ctx: &egui::Context, raw: &str) {
     let Some(action) = parse_link(raw) else {
-        app.shell.notice =
-            Some(Notice::error(crate::i18n::t("shell.link_not_openable")));
+        app.shell.notice = Some(Notice::error(crate::i18n::t("shell.link_not_openable")));
         return;
     };
     if !app.session.live_mode {
         // Demo mode has no session and no real JIDs; dropping
         // the link silently would read as a broken handler.
-        app.shell.notice =
-            Some(Notice::info(crate::i18n::t("shell.link_demo")));
+        app.shell.notice = Some(Notice::info(crate::i18n::t("shell.link_demo")));
         return;
     }
     match action {
@@ -528,19 +526,15 @@ fn apply_open_chat(app: &mut App, ctx: &egui::Context, raw: &str, jid: &str) {
         .as_ref()
         .and_then(|session| session.jids.iter().find(|(_, j)| *j == jid).map(|(id, _)| *id));
     let Some(chat_id) = found else {
-        app.shell.notice = Some(Notice::error(crate::i18n::tf(
-            "shell.link_chat_missing",
-            "jid",
-            jid,
-        )));
+        app.shell.notice =
+            Some(Notice::error(crate::i18n::tf("shell.link_chat_missing", "jid", jid)));
         return;
     };
     // A locked chat stays behind the locked folder's gate; a
     // link must not route around it.
     let locked = app.chatlist.chats.iter().find(|c| c.id == chat_id).is_some_and(|c| c.locked);
     if locked && !app.session.folder_unlocked {
-        app.shell.notice =
-            Some(Notice::info(crate::i18n::t("shell.link_chat_locked")));
+        app.shell.notice = Some(Notice::info(crate::i18n::t("shell.link_chat_locked")));
         return;
     }
     app.shell.screen = chat_link_screen(locked);

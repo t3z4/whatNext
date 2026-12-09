@@ -410,12 +410,11 @@ impl App {
             self.conversation.composer.staged.push(staged_from_path(ctx, &path));
         }
         if !refused.is_empty() {
-            self.shell.notice =
-                Some(Notice::error(crate::i18n::tf(
-                    "attach.not_attached",
-                    "list",
-                    &refused.join(", "),
-                )));
+            self.shell.notice = Some(Notice::error(crate::i18n::tf(
+                "attach.not_attached",
+                "list",
+                &refused.join(", "),
+            )));
         }
         // The stage belongs to the chat it was attached in;
         // `send_staged` refuses to send it anywhere else.
@@ -450,9 +449,7 @@ impl App {
         // taken: the stage, its caption and the armed target all
         // stay in place for the user to resolve.
         if self.conversation.composer.comment_to.is_some() {
-            self.shell.notice = Some(Notice::info(
-                crate::i18n::t("attach.comment_target_files"),
-            ));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("attach.comment_target_files")));
             return;
         }
         // Hard backstop behind the per-chat parking: a stage
@@ -470,9 +467,7 @@ impl App {
             self.conversation.composer.staged_caption.clear();
             self.conversation.composer.staged_chat = None;
             self.conversation.composer.doc_preview = None;
-            self.shell.notice = Some(Notice::info(
-                crate::i18n::t("attach.different_chat_files"),
-            ));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("attach.different_chat_files")));
             return;
         }
         if self.session.live_mode {
@@ -833,12 +828,11 @@ impl App {
         let _ = std::fs::create_dir_all(&dir);
         let path = pasted_image_path_in(&dir);
         if let Err(e) = rgba.save(&path) {
-            self.shell.notice =
-                Some(Notice::error(crate::i18n::tf(
-                    "attach.pasted_image_save_failed",
-                    "error",
-                    &e.to_string(),
-                )));
+            self.shell.notice = Some(Notice::error(crate::i18n::tf(
+                "attach.pasted_image_save_failed",
+                "error",
+                &e.to_string(),
+            )));
             return;
         }
         self.stage_files(ctx, vec![path.clone()]);
@@ -863,9 +857,7 @@ impl App {
         // a comment on the post the banner names. Refuse up
         // front, the same refusal send_staged makes.
         if self.conversation.composer.comment_to.is_some() {
-            self.shell.notice = Some(Notice::info(
-                crate::i18n::t("attach.comment_target_voice"),
-            ));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("attach.comment_target_voice")));
             return;
         }
         match crate::recorder::Recorder::start() {
@@ -898,9 +890,7 @@ impl App {
         // left in place, before it is taken, so the user can
         // remove the target and finish, or cancel.
         if self.conversation.composer.comment_to.is_some() {
-            self.shell.notice = Some(Notice::info(
-                crate::i18n::t("attach.comment_target_voice"),
-            ));
+            self.shell.notice = Some(Notice::info(crate::i18n::t("attach.comment_target_voice")));
             return;
         }
         let Some(rec) = self.media.recorder.take() else { return };

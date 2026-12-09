@@ -420,11 +420,8 @@ pub(super) fn doc_sub_line(
     view_once: bool,
     opened: bool,
 ) -> String {
-    let mut line = if size_bytes > 0 {
-        human_size(size_bytes)
-    } else {
-        crate::i18n::t("attach.document")
-    };
+    let mut line =
+        if size_bytes > 0 { human_size(size_bytes) } else { crate::i18n::t("attach.document") };
     if let Some(pages) = page_count {
         if pages == 1 {
             line.push_str(&format!(" · {}", crate::i18n::t("message.page_one")));
