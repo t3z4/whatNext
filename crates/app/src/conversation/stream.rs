@@ -2875,7 +2875,13 @@ pub(crate) fn notice_card(ui: &mut egui::Ui, t: Tokens, kind: core::model::Notic
     }
     let card = egui::Rect::from_center_size(row.center(), size);
     let painter = ui.painter();
-    painter.rect(card, CornerRadius::same(12), fill, Stroke::NONE, egui::StrokeKind::Inside);
+    painter.rect(
+        card,
+        CornerRadius::same(t.radius.small),
+        fill,
+        Stroke::NONE,
+        egui::StrokeKind::Inside,
+    );
     // The job is center-aligned, so the galley's rows are
     // laid out around its own center line: its rect starts
     // at (-width / 2, 0), not at the origin. Painting at

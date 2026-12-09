@@ -53,7 +53,7 @@ See the full list of changes in [CHANGELOG.md](CHANGELOG.md).
 - Voice notes
 - Voice and video calls
 - Polls, reactions, replies, and forwards
-- Dark and light themes
+- Dark and light themes, plus an opt-in Custom Theme (accent colors, gradient, corner radius) in whatNext settings
 - Desktop notifications
 - Business information editing: description, address,
   opening hours, categories, and website links

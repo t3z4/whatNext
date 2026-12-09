@@ -1451,7 +1451,7 @@ impl App {
     fn draw_channel_create_desc_field(&mut self, ui: &mut egui::Ui, t: Tokens) {
         egui::Frame::new()
             .fill(crate::widgets::field_fill(t))
-            .corner_radius(egui::CornerRadius::same(crate::theme::RADIUS_SMALL))
+            .corner_radius(egui::CornerRadius::same(t.radius.small))
             .inner_margin(Margin::symmetric(12, 10))
             .show(ui, |ui| {
                 ui.label(
@@ -1486,7 +1486,7 @@ impl App {
         let mut open = false;
         egui::Frame::new()
             .fill(rgb(t.bg_panel_alt))
-            .corner_radius(egui::CornerRadius::same(tokens::RADIUS_SMALL))
+            .corner_radius(egui::CornerRadius::same(t.radius.small))
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {

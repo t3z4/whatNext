@@ -477,6 +477,33 @@ fn retired_preset_documents_fall_back_to_the_builtin_scheme() {
     assert!(doc.get("theme_preset").is_none(), "the saved document drops the retired key");
 }
 
+/// The Custom Theme choice round-trips through the
+/// settings document, an old document without the key
+/// loads as the disabled native theme, and disabled
+/// resolves to the exact native tokens.
+#[test]
+fn custom_theme_roundtrips_and_old_documents_stay_native() {
+    let mut fresh = demo_app();
+    fresh.apply_settings_document(&serde_json::json!({}));
+    assert!(!fresh.settings.custom_theme.enabled, "no key means native");
+    assert_eq!(
+        fresh.base_tokens(),
+        Tokens::dark().adjust(1.0, 1.0).with_glow(false),
+        "disabled custom theme is the native identity"
+    );
+    fresh.settings.custom_theme = core::theme::CustomTheme {
+        enabled: true,
+        accent: core::theme::AccentChoice::Blue,
+        radius_scale_x100: 150,
+        ..core::theme::CustomTheme::default()
+    };
+    let doc = fresh.settings_json();
+    let reloaded = reload_from_document(&doc);
+    assert_eq!(reloaded.settings.custom_theme, fresh.settings.custom_theme);
+    assert_eq!(reloaded.base_tokens().radius.panel, 24, "radius scale resolves live");
+    assert_ne!(reloaded.base_tokens().accent, Tokens::dark().accent);
+}
+
 /// Tray residence is on by default.
 /// A document without the key must not turn it off (the
 /// constructor default and the loader fallback agree), a

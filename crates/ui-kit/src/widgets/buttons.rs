@@ -444,19 +444,11 @@ pub fn rail_button(
             let pressed = core::theme::pressed_step(t.bg_panel_alt);
             let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
             glyph_bg = rgb(fill);
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(crate::theme::RADIUS_SMALL),
-                rgb(fill),
-            );
+            ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
         } else if hov > 0.001 {
             let fill = core::theme::mix(t.bg_app, t.bg_panel_alt, hov);
             glyph_bg = rgb(fill);
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(crate::theme::RADIUS_SMALL),
-                rgb(fill),
-            );
+            ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
         }
     }
     let color = if selected { rgb(t.text_primary) } else { rgb(t.text_secondary) };

@@ -43,6 +43,22 @@ impl App {
         );
         ui.add_space(SP_4);
 
+        // Custom Theme lives inside Advanced: whatNext's
+        // own appearance choice, separate from the native
+        // theme row in Chats. The row drills to its page.
+        group_label(ui, t, &crate::i18n::t("custom_theme.group"));
+        settings_card(ui, t, |ui| {
+            if nav_row(
+                ui,
+                "advanced.custom_theme",
+                t,
+                &crate::i18n::t("custom_theme.title"),
+                &crate::i18n::t("custom_theme.panel_sub"),
+            ) {
+                self.settings.settings_tab = "Custom Theme";
+            }
+        });
+
         // Renderer: applies on the next launch (the
         // backend is chosen before the window exists).
         group_label(ui, t, &crate::i18n::t("advanced_page.renderer"));

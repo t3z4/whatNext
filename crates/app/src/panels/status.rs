@@ -3301,7 +3301,7 @@ impl App {
                             .unwrap_or_else(|| rgb(self.tokens().accent));
                         painter.rect_filled(
                             stage_rect,
-                            CornerRadius::same(tokens::RADIUS_SMALL),
+                            CornerRadius::same(self.tokens().radius.small),
                             fill,
                         );
                         let mut slot = ui.new_child(
@@ -3629,7 +3629,7 @@ impl App {
                     }
                     let frame = egui::Frame::new()
                         .fill(tokens::status::VIEWERS_SHEET_FILL)
-                        .corner_radius(CornerRadius::same(tokens::RADIUS_PANEL))
+                        .corner_radius(CornerRadius::same(self.tokens().radius.panel))
                         .inner_margin(Margin::symmetric(16, 12));
                     let _ = frame.show(ui, |ui| {
                         ui.set_width(stage_w - 32.0);
@@ -3790,7 +3790,7 @@ impl App {
         }
         painter.rect_filled(
             stage_rect,
-            CornerRadius::same(tokens::RADIUS_SMALL),
+            CornerRadius::same(self.tokens().radius.small),
             tokens::status::STAGE_FILL,
         );
         match self.media.photo_fetch.get(&vid) {
@@ -3829,7 +3829,7 @@ impl App {
         let painter = ui.painter().clone();
         painter.rect_filled(
             stage_rect,
-            CornerRadius::same(tokens::RADIUS_SMALL),
+            CornerRadius::same(self.tokens().radius.small),
             tokens::status::STAGE_FILL,
         );
         painter.text(

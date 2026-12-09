@@ -304,6 +304,42 @@ pub mod pickers {
     pub const TAB_BUTTON_SIZE: f32 = 36.0;
 }
 
+/// Media bubbles and attach overlay: the scrims painted
+/// over photos so glyphs and timestamps stay legible.
+/// Fixed dark scrims by design (they sit on arbitrary
+/// photo content, not on a theme surface).
+pub mod media {
+    use egui::Color32;
+
+    /// Play / affordance disc over media (black at 150).
+    pub const DISC_SCRIM: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 150);
+    /// Stronger disc scrim (black at 160).
+    pub const DISC_SCRIM_STRONG: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 160);
+    /// Timestamp pill over media: near-black at 150.
+    pub const TIME_SCRIM: Color32 = Color32::from_rgba_unmultiplied_const(10, 12, 14, 150);
+    /// Attach overlay dim (black at 110).
+    pub const OVERLAY_DIM: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 110);
+    /// Call overlay chip fill (black at 140).
+    pub const CALL_CHIP: Color32 = Color32::from_black_alpha(140);
+
+    /// The send plane glyph over the accent disc: white at
+    /// the morph's alpha.
+    pub(crate) fn send_glyph(alpha: u8) -> Color32 {
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, alpha)
+    }
+}
+
+/// Debug overlay accents: deliberately outside the theme
+/// so debug surfaces never read as product UI.
+pub mod debug {
+    use egui::Color32;
+
+    /// Debug warning accent.
+    pub const ACCENT: Color32 = Color32::from_rgb(0xE0, 0x6C, 0x50);
+    /// Debug healthy accent.
+    pub const HEALTHY: Color32 = Color32::from_rgb(0x2E, 0xA6, 0x6E);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

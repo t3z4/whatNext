@@ -67,7 +67,7 @@ pub fn text_field_password_reveal(
 ) -> egui::Response {
     let frame = egui::Frame::new()
         .fill(field_fill(t))
-        .corner_radius(crate::theme::RADIUS_MICRO)
+        .corner_radius(t.radius.micro)
         .inner_margin(egui::Margin::symmetric(10, 8));
     let shown = frame.show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -104,7 +104,7 @@ pub fn text_field_password_reveal(
     if resp.has_focus() {
         ui.painter().rect_stroke(
             shown.response.rect,
-            crate::theme::RADIUS_MICRO,
+            t.radius.micro,
             Stroke::new(1.5_f32, rgb(t.accent)),
             egui::StrokeKind::Inside,
         );
@@ -123,7 +123,7 @@ fn text_field_impl(
 ) -> egui::Response {
     let frame = egui::Frame::new()
         .fill(field_fill(t))
-        .corner_radius(crate::theme::RADIUS_MICRO)
+        .corner_radius(t.radius.micro)
         .inner_margin(egui::Margin::symmetric(10, 8));
     let shown = frame.show(ui, |ui| {
         let edit = if rows > 1 {
@@ -145,7 +145,7 @@ fn text_field_impl(
     if resp.has_focus() {
         ui.painter().rect_stroke(
             shown.response.rect,
-            crate::theme::RADIUS_MICRO,
+            t.radius.micro,
             Stroke::new(1.5_f32, rgb(t.accent)),
             egui::StrokeKind::Inside,
         );
@@ -196,10 +196,10 @@ pub fn radio_row(
     if press > 0.001 {
         let pressed = core::theme::pressed_step(t.bg_panel_alt);
         let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     }
     let cy = rect.center().y;
     let ring_c = Pos2::new(rect.left() + 14.0, cy);
@@ -214,15 +214,15 @@ pub fn radio_row(
     let mut x = rect.left() + 34.0;
     if let Some((surface, panel)) = swatch {
         let sw = egui::Rect::from_min_size(Pos2::new(x, cy - 8.0), Vec2::new(24.0, 16.0));
-        ui.painter().rect_filled(sw, CornerRadius::same(4), surface);
+        ui.painter().rect_filled(sw, CornerRadius::same(crate::theme::RADIUS_TINY), surface);
         let strip = egui::Rect::from_min_max(
             Pos2::new(sw.left() + 1.0, sw.top() + 1.0),
             Pos2::new(sw.left() + 7.0, sw.bottom() - 1.0),
         );
-        ui.painter().rect_filled(strip, CornerRadius::same(2), panel);
+        ui.painter().rect_filled(strip, CornerRadius::same(crate::theme::RADIUS_HAIRLINE), panel);
         ui.painter().rect_stroke(
             sw,
-            CornerRadius::same(4),
+            CornerRadius::same(crate::theme::RADIUS_TINY),
             Stroke::new(1.0_f32, rgb(t.border)),
             egui::StrokeKind::Inside,
         );
@@ -398,15 +398,15 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
     if press > 0.001 {
         let fill =
             core::theme::mix(t.bg_panel_alt, core::theme::pressed_step(t.bg_panel_alt), press);
-        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-        ui.painter().rect_filled(rect, crate::theme::RADIUS_MICRO, rgb(fill));
+        ui.painter().rect_filled(rect, t.radius.micro, rgb(fill));
     }
     let cy = rect.center().y;
     let bx = egui::Rect::from_min_size(Pos2::new(rect.left() + 11.0, cy - 9.0), Vec2::splat(18.0));
     if checked {
-        ui.painter().rect_filled(bx, CornerRadius::same(4), rgb(t.accent));
+        ui.painter().rect_filled(bx, CornerRadius::same(crate::theme::RADIUS_TINY), rgb(t.accent));
         crate::icons::draw(
             ui.painter(),
             crate::icons::Icon::Check,
@@ -418,7 +418,7 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
     } else {
         ui.painter().rect_stroke(
             bx,
-            CornerRadius::same(4),
+            CornerRadius::same(crate::theme::RADIUS_TINY),
             Stroke::new(1.5_f32, rgb(t.text_faint)),
             egui::StrokeKind::Inside,
         );

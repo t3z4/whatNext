@@ -400,7 +400,7 @@ impl App {
                         );
                         ui.painter().rect_filled(
                             menu_rect,
-                            egui::CornerRadius::same(crate::theme::RADIUS_MICRO),
+                            egui::CornerRadius::same(t.radius.micro),
                             tokens::viewer::OVERFLOW_MENU_FILL,
                         );
                         let info_label = crate::i18n::t("menu.message_info");
@@ -422,7 +422,7 @@ impl App {
                             if resp.hovered() {
                                 ui.painter().rect_filled(
                                     row,
-                                    egui::CornerRadius::same(crate::theme::RADIUS_MICRO),
+                                    egui::CornerRadius::same(t.radius.micro),
                                     tokens::viewer::OVERFLOW_ROW_HOVER,
                                 );
                             }
@@ -700,7 +700,7 @@ impl App {
         let painter = ui.painter().clone();
         painter.rect_filled(
             frame_rect,
-            egui::CornerRadius::same(tokens::RADIUS_MICRO),
+            egui::CornerRadius::same(t.radius.micro),
             rgb(t.bg_panel_alt),
         );
         let mut content_a = 0.0;

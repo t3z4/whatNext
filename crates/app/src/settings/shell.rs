@@ -30,7 +30,7 @@ impl App {
                     if selected {
                         ui.painter().rect_filled(
                             rect,
-                            CornerRadius::same(crate::theme::RADIUS_SMALL),
+                            CornerRadius::same(t.radius.small),
                             rgb(t.bg_panel_alt),
                         );
                     } else {
@@ -42,7 +42,7 @@ impl App {
                         if hov > 0.001 {
                             ui.painter().rect_filled(
                                 rect,
-                                CornerRadius::same(crate::theme::RADIUS_SMALL),
+                                CornerRadius::same(t.radius.small),
                                 crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
                             );
                         }
@@ -54,7 +54,7 @@ impl App {
                         if press > 0.001 {
                             ui.painter().rect_filled(
                                 rect,
-                                CornerRadius::same(crate::theme::RADIUS_SMALL),
+                                CornerRadius::same(t.radius.small),
                                 crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
                             );
                         }
@@ -689,6 +689,7 @@ impl App {
                             "Help" => self.page_help(ui, t),
                             "About" => self.page_about(ui, t),
                             "Advanced" => self.page_advanced(ui, t),
+                            "Custom Theme" => self.page_custom_theme(ui, t),
                             // Any other tab value is stale
                             // (the removed Appearance page is
                             // the one a stored or launched

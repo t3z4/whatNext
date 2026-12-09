@@ -1116,7 +1116,18 @@ pub(crate) fn message_bubble(
         // Flat, like native (RIF-227): the fill step alone
         // separates the bubble from the chat background. No
         // under-shadow, no top-edge hairline.
-        painter.rect_filled(rect, CornerRadius::same(BUBBLE_RADIUS), bubble_color);
+        if mine {
+            if let Some(gradient) = t.gradient {
+                // The custom gradient wears the outgoing
+                // bubble; the flat midpoint stays the token
+                // color every other surface reads.
+                crate::theme::paint_gradient_rounded_rect(painter, rect, t.radius.bubble, gradient);
+            } else {
+                painter.rect_filled(rect, CornerRadius::same(t.radius.bubble), bubble_color);
+            }
+        } else {
+            painter.rect_filled(rect, CornerRadius::same(t.radius.bubble), bubble_color);
+        }
         // The first bubble of a sender run carries the tail at
         // its top speaker-side corner, in the bubble's own
         // fill, inside the bubble's existing footprint.

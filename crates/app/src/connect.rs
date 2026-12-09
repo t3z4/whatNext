@@ -799,7 +799,7 @@ impl App {
                                 if resp.hovered() {
                                     ui.painter().rect_filled(
                                         row,
-                                        CornerRadius::same(tokens::RADIUS_MICRO),
+                                        CornerRadius::same(t.radius.micro),
                                         rgb(t.bg_panel_alt),
                                     );
                                 }
@@ -929,7 +929,7 @@ impl App {
                 ui.set_width(size.x - 24.0);
                 egui::Frame::new()
                     .fill(rgb(t.bg_panel_alt))
-                    .corner_radius(CornerRadius::same(tokens::RADIUS_SMALL))
+                    .corner_radius(CornerRadius::same(t.radius.small))
                     .inner_margin(Margin::symmetric(10, 8))
                     .show(ui, |ui| {
                         ui.set_width(size.x - 48.0);
@@ -1057,7 +1057,7 @@ impl App {
                     if rresp.hovered() {
                         ui.painter().rect_filled(
                             rrect,
-                            CornerRadius::same(tokens::RADIUS_SMALL),
+                            CornerRadius::same(t.radius.small),
                             rgb(t.bg_panel_alt),
                         );
                     }
@@ -1186,7 +1186,7 @@ pub(crate) fn draw_pair_code_tiles(ui: &mut egui::Ui, t: Tokens, tiles: [Option<
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
                     ui.painter().rect_filled(
                         rect,
-                        CornerRadius::same(tokens::RADIUS_SMALL),
+                        CornerRadius::same(t.radius.small),
                         rgb(t.bg_panel_alt),
                     );
                     // The tiles sit inside one flat card, so
@@ -1197,7 +1197,7 @@ pub(crate) fn draw_pair_code_tiles(ui: &mut egui::Ui, t: Tokens, tiles: [Option<
                     let bc = rgb(t.border);
                     ui.painter().rect_stroke(
                         rect,
-                        CornerRadius::same(tokens::RADIUS_SMALL),
+                        CornerRadius::same(t.radius.small),
                         Stroke::new(
                             1.0_f32,
                             Color32::from_rgba_unmultiplied(bc.r(), bc.g(), bc.b(), 100),
