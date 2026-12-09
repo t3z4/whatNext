@@ -3378,8 +3378,7 @@ impl App {
         let width = (screen.width() - 32.0).clamp(0.0, 460.0);
         let sheet_h = crate::widgets::dialog_height_for(screen.height(), 520.0);
         let sheet = egui::Rect::from_center_size(screen.center(), Vec2::new(width, sheet_h));
-        ui.painter()
-            .rect_filled(sheet, CornerRadius::same(tokens::RADIUS_PANEL), rgb(t.bg_panel));
+        ui.painter().rect_filled(sheet, CornerRadius::same(tokens::RADIUS_PANEL), rgb(t.bg_panel));
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(sheet.shrink2(Vec2::new(20.0, 16.0)))
