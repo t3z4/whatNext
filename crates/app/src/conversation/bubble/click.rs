@@ -150,7 +150,7 @@ pub(super) fn click_action(
             response.interact_pointer_pos().and_then(|pos| {
                 let hint_h = layout_text(
                     ui,
-                    &poll_select_hint(*multiple),
+                    &poll_select_hint(multiple),
                     FontId::proportional(13.0),
                     text_color,
                     inner_w,
