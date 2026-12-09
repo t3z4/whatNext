@@ -55,6 +55,19 @@ fn notice_card_width(area_w: f32, text_w: f32, chrome_w: f32) -> f32 {
     (text_w + chrome_w).min(cap)
 }
 
+/// Whether a URL may go to the system browser opener. Every
+/// caller builds an https link in code (issue forms, the
+/// release page), so anything else is a bug or tampered data
+/// and must not reach the OS handler, where another scheme
+/// could invoke a local application. Whitespace, control
+/// characters and backslashes are refused for the same
+/// parser-disagreement reason the fetch validators refuse
+/// them.
+fn browser_url_allowed(url: &str) -> bool {
+    url.starts_with("https://")
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\')
+}
+
 /// Opens `url` in the system browser. On failure, copies the URL to
 /// the clipboard and sets a notice telling the user what happened.
 pub(crate) fn open_or_copy(app: &mut App, ui: &egui::Ui, url: &str) {
@@ -65,7 +78,7 @@ pub(crate) fn open_or_copy(app: &mut App, ui: &egui::Ui, url: &str) {
 /// no `Ui` (a dialog applying its action flags after its draw
 /// closures have closed).
 pub(crate) fn open_or_copy_ctx(app: &mut App, ctx: &egui::Context, url: &str) {
-    if open::that(url).is_err() {
+    if !browser_url_allowed(url) || open::that(url).is_err() {
         ctx.copy_text(url.to_owned());
         app.shell.notice = Some(Notice::info(
             "Could not open a browser, the link was copied to your clipboard.".to_owned(),
@@ -81,7 +94,7 @@ fn open_or_copy_with(
     url: &str,
     opener: impl Fn(&str) -> std::io::Result<()>,
 ) {
-    if opener(url).is_err() {
+    if !browser_url_allowed(url) || opener(url).is_err() {
         ui.ctx().copy_text(url.to_owned());
         app.shell.notice = Some(Notice::info(
             "Could not open a browser, the link was copied to your clipboard.".to_owned(),
@@ -501,6 +514,17 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn only_plain_https_urls_reach_the_browser_opener() {
+        assert!(browser_url_allowed("https://github.com/t3z4/whatNext/issues/new"));
+        assert!(!browser_url_allowed("http://github.com/t3z4/whatNext"));
+        assert!(!browser_url_allowed("file:///etc/passwd"));
+        assert!(!browser_url_allowed("whatNext://chat/123"));
+        assert!(!browser_url_allowed("https://github.com\\@evil.example/"));
+        assert!(!browser_url_allowed("https://github.com/a b"));
+        assert!(!browser_url_allowed(""));
     }
 
     /// The About page's Report a bug action reaches the browser
