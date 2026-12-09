@@ -695,7 +695,11 @@ pub fn menu_popup<R>(
                     .fixed_pos(egui::Pos2::ZERO)
                     .show(ctx, |ui| {
                         let screen = ui.ctx().content_rect();
-                        if ui.allocate_rect(screen, egui::Sense::click()).clicked() {
+                        // Pointer-only catcher, like the dialog
+                        // backdrop: Escape dismisses from the
+                        // keyboard, and a full-screen Tab stop with
+                        // no ring or name would strand focus.
+                        if ui.allocate_rect(screen, egui::Sense::CLICK).clicked() {
                             dismissed = true;
                         }
                     });
