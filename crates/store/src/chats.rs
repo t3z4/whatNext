@@ -444,9 +444,15 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn delete_label(&self, label_id: &str) -> Result<(), StoreError> {
-        self.conn.execute("DELETE FROM chat_labels WHERE label_id = ?1", params![label_id])?;
-        self.conn.execute("DELETE FROM message_labels WHERE label_id = ?1", params![label_id])?;
-        self.conn.execute("DELETE FROM labels WHERE id = ?1", params![label_id])?;
+        // One transaction: the definition and its
+        // associations go together, so an interrupted
+        // delete cannot leave associations pointing at a
+        // label that no longer exists (or the reverse).
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM chat_labels WHERE label_id = ?1", params![label_id])?;
+        tx.execute("DELETE FROM message_labels WHERE label_id = ?1", params![label_id])?;
+        tx.execute("DELETE FROM labels WHERE id = ?1", params![label_id])?;
+        tx.commit()?;
         Ok(())
     }
 
