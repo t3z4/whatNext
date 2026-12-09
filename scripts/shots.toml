@@ -527,6 +527,7 @@ name = "status-composer"
 group = "panels"
 mode = "demo"
 args = ["--screen", "updates", "--status-composer"]
+env = { LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
 notes = "The full-screen text status composer on its coloured stage: close, emoji, Aa and palette tools, the centred type-a-status field, the audience pill and the send FAB."
 
 [[scenario]]
@@ -534,7 +535,7 @@ name = "status-composer-emoji"
 group = "panels"
 mode = "demo"
 args = ["--screen", "updates"]
-env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "emoji" }
+env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "emoji", LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
 notes = "The status composer with its emoji picker sheet open: search field, category tabs and the emoji grid."
 
 [[scenario]]
@@ -542,7 +543,7 @@ name = "status-composer-privacy"
 group = "panels"
 mode = "fake"
 args = ["--screen", "updates"]
-env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "privacy" }
+env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "privacy", LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
 dismiss_call = true
 notes = "The Status privacy sheet over the composer: radio audiences with Edit sublines and the Instagram story toggle."
 
@@ -551,7 +552,7 @@ name = "status-composer-picker"
 group = "panels"
 mode = "fake"
 args = ["--screen", "updates"]
-env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "picker" }
+env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "picker", LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
 dismiss_call = true
 notes = "The exclusion contact picker over the composer: selected chips, checkbox rows, footer count and the green confirm FAB."
 
@@ -560,7 +561,7 @@ name = "status-composer-media"
 group = "panels"
 mode = "demo"
 args = ["--screen", "updates"]
-env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "media" }
+env = { WHATNEXT_STATUS_COMPOSER_SURFACE = "media", LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
 notes = "The photo status composer: the staged photo on the black stage, caption pill, audience pill and send FAB."
 
 [[scenario]]
