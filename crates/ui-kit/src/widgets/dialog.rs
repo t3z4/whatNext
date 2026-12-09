@@ -98,6 +98,18 @@ pub fn dialog_content_width(ctx: &egui::Context) -> f32 {
     dialog_content_width_for(ctx.content_rect().width(), 352.0)
 }
 
+/// The height for a centered dialog that prefers
+/// `preferred` points at a given window height: the
+/// preference stands while it fits, and on a short window
+/// (or a raised render scale, which shrinks the point
+/// height under the window minimum) the dialog yields so
+/// its title and close action stay on screen with a 16 pt
+/// margin from each edge, the vertical twin of
+/// [`dialog_content_width_for`].
+pub fn dialog_height_for(window_height: f32, preferred: f32) -> f32 {
+    preferred.min((window_height - 32.0).max(0.0))
+}
+
 /// The dialog title: the WDS dialog headline step (20 pt
 /// strong, primary text), the same step the confirmation
 /// modal's title wears.
@@ -143,7 +155,7 @@ pub fn dialog_actions(
 
 #[cfg(test)]
 mod tests {
-    use super::dialog_content_width_for;
+    use super::{dialog_content_width_for, dialog_height_for};
 
     #[test]
     fn dialog_content_keeps_its_preference_on_desktop() {
@@ -167,5 +179,15 @@ mod tests {
         // scale) keeps yielding instead of hitting a floor.
         assert_eq!(dialog_content_width_for(240.0, 352.0), 160.0);
         assert_eq!(dialog_content_width_for(60.0, 352.0), 0.0);
+    }
+
+    #[test]
+    fn dialog_height_yields_inside_a_short_window() {
+        assert_eq!(dialog_height_for(900.0, 428.0), 428.0);
+        assert_eq!(dialog_height_for(460.0, 428.0), 428.0);
+        // A point height under the window minimum keeps the
+        // whole dialog on screen with both edge margins.
+        assert_eq!(dialog_height_for(340.0, 428.0), 308.0);
+        assert_eq!(dialog_height_for(20.0, 428.0), 0.0);
     }
 }
