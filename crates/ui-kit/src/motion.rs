@@ -1,16 +1,34 @@
-//! Central motion system: one place owns durations and easing,
-//! so every animation in the app behaves the same. There is no
-//! motion setting: WhatsApp has none, and the invented
-//! Full/Reduced/Off preference was removed with wave 0.6.0
-//! (RIF-174); every run below plays at its stated span.
+//! Central motion system: one place owns how every surface
+//! moves, so the whole app has one motion feel.
 //!
-//! Repaint discipline: an animation requests repaints only while
-//! it runs. Each surface keeps an `Option<Anim>`; the draw code
-//! calls [`Anim::drive`] which schedules
-//! `request_repaint_after(remaining)` while unfinished and clears
-//! the slot when done. When nothing is animating, nothing asks for
-//! repaints and egui idles as usual; the state-machine test at the
-//! bottom of this file proves an animation reaches a terminal
+//! Philosophy: motion explains spatial relationship. A surface
+//! morphs from the thing that opened it (its anchor, its row,
+//! its previous geometry) toward its resting geometry, and it
+//! travels on a damped spring, never on a linear ramp and
+//! never as a fade in place. Springs are interruptible: closing
+//! a surface mid-entrance, or retargeting a width mid-glide,
+//! keeps the current value and velocity, so direction changes
+//! never jump or restart from a dead stop. The spring is
+//! evaluated in closed form from its start state, so the value
+//! at a time is exact at any frame rate and costs one
+//! exponential and at most one sine/cosine pair per surface
+//! per frame. The duration tokens below stay as the WA-sourced
+//! spans the presets are tuned to land near; they no longer
+//! cut a run off at a hard deadline, which is what made the
+//! old fixed-duration tweens land stiffly.
+//!
+//! The Advanced Animations switch is published into the egui
+//! context once per frame ([`set_enabled`]); every helper in
+//! `anim` and every run here reads it, so off means every
+//! surface lands in its end state on the same frame, app-wide.
+//!
+//! Repaint discipline: an animation requests the next repaint
+//! (the display's own cadence, via `request_repaint`) only
+//! while it runs. A timed `request_repaint_after` would cap
+//! the run below the refresh rate and step it visibly, so no
+//! run here uses one. When nothing is animating, nothing asks
+//! for repaints and egui idles as usual; the tests at the
+//! bottom of this file prove a run reaches a terminal
 //! no-repaint state.
 
 /// Standard durations in milliseconds. Everything animated in the
@@ -200,107 +218,308 @@ pub fn glimmer_factor(time: f64, stagger: f64) -> f32 {
     ease_css_in_out(leg) as f32
 }
 
-/// One running animation, driven by absolute time (seconds, from
-/// the egui input clock) so it is frame-rate independent.
-#[derive(Debug, Clone, Copy)]
+
+/// Whether interface animation is on, published by the app
+/// once per frame from the Advanced Animations switch. Stored
+/// in egui temp data so the free-function helpers in `anim`
+/// (which have no App access) read the same truth as the
+/// surfaces that hold an [`Anim`] slot. Defaults to on, so a
+/// surface drawn before the first publish still animates.
+pub fn set_enabled(ctx: &egui::Context, on: bool) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("motion_enabled"), on));
+}
+
+/// The published Animations switch; see [`set_enabled`].
+#[must_use]
+pub fn enabled(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("motion_enabled"))).unwrap_or(true)
+}
+
+/// One damped-spring tuning: stiffness `k` (the square of the
+/// natural frequency) and damping ratio `zeta` (1 is critically
+/// damped, below 1 overshoots). Presets are tuned so a 0 to 1
+/// run reads as settled near the WA duration token of its
+/// surface family, with the long soft tail a spring lands on
+/// instead of a tween's hard stop.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spring {
+    pub stiffness: f64,
+    pub zeta: f64,
+}
+
+impl Spring {
+    /// Menus, popups, hover and press washes: fast attack, a
+    /// whisper of overshoot, settled around the FADE span.
+    pub const SNAPPY: Spring = Spring { stiffness: 520.0, zeta: 0.92 };
+    /// Modals, panel drills and the dock glide: the MODAL and
+    /// PANEL span, critically damped so a large surface never
+    /// bounces past its seat.
+    pub const GENTLE: Spring = Spring { stiffness: 300.0, zeta: 1.0 };
+    /// Selection discs and pills morphing between seats: a
+    /// small visible overshoot (about 2 percent) so the disc
+    /// reads as one object travelling, not two discs swapping.
+    pub const SUBTLE_BOUNCE: Spring = Spring { stiffness: 420.0, zeta: 0.78 };
+    /// Exits: stiffer than any entrance, so closing feels
+    /// decisive and never lags behind the pointer.
+    pub const EXIT: Spring = Spring { stiffness: 760.0, zeta: 1.0 };
+    /// Hover washes: settled near the HOVER span.
+    pub const HOVER: Spring = Spring { stiffness: 900.0, zeta: 1.0 };
+    /// Press washes and the press scale: settled near PRESS.
+    pub const PRESS: Spring = Spring { stiffness: 1400.0, zeta: 1.0 };
+
+    /// The spring whose settle lands near `duration_ms`, for
+    /// the duration-token call sites ([`Anim::start`]): the
+    /// natural frequency is chosen so the run is about 99
+    /// percent home at the token, clamped to the range the
+    /// presets occupy so no token invents a new feel.
+    #[must_use]
+    pub fn for_duration_ms(duration_ms: f64) -> Spring {
+        let secs = (duration_ms / 1000.0).max(0.001);
+        let omega = (6.0 / secs).clamp(14.0, 38.0);
+        Spring { stiffness: omega * omega, zeta: 0.96 }
+    }
+}
+
+/// A geometry morph between two seats: position, size, corner
+/// radius and opacity travel together on one spring progress,
+/// so a surface reads as the same object changing shape (the
+/// snackbar card resizing between notices, a selection pill
+/// moving between tabs) instead of one shape vanishing and
+/// another appearing. `p` may overshoot slightly on a
+/// [`Spring::SUBTLE_BOUNCE`] run; opacity and radius clamp.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Morph {
+    pub rect: egui::Rect,
+    pub radius: f32,
+    pub opacity: f32,
+}
+
+impl Morph {
+    #[must_use]
+    pub fn new(rect: egui::Rect, radius: f32, opacity: f32) -> Self {
+        Self { rect, radius, opacity }
+    }
+
+    /// This morph travelled `p` of the way toward `to`.
+    #[must_use]
+    pub fn toward(self, to: Morph, p: f32) -> Morph {
+        let lerp = |a: f32, b: f32| a + (b - a) * p;
+        Morph {
+            rect: egui::Rect::from_min_max(
+                egui::pos2(
+                    lerp(self.rect.min.x, to.rect.min.x),
+                    lerp(self.rect.min.y, to.rect.min.y),
+                ),
+                egui::pos2(
+                    lerp(self.rect.max.x, to.rect.max.x),
+                    lerp(self.rect.max.y, to.rect.max.y),
+                ),
+            ),
+            radius: lerp(self.radius, to.radius).max(0.0),
+            opacity: lerp(self.opacity, to.opacity).clamp(0.0, 1.0),
+        }
+    }
+}
+
+/// One running animation: a damped spring from a start value
+/// and velocity toward a target, evaluated in closed form at
+/// absolute time (seconds, from the egui input clock), so it
+/// is frame-rate independent and exact after a dropped frame.
+/// Retargeting ([`Anim::retarget`]) starts a new run from the
+/// current value and velocity, which is what makes every
+/// surface interruptible mid-flight with no jump and no dead
+/// stop. A zero-duration or disabled run rests at its target.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Anim {
     start: f64,
-    duration: f64,
+    from: f64,
+    velocity: f64,
+    target: f64,
+    spring: Spring,
+    instant: bool,
 }
 
 impl Anim {
-    /// Starts an animation at `now` lasting `duration_ms`
-    /// milliseconds.
+    /// Starts a 0 to 1 run at `now` on the spring tuned to the
+    /// `duration_ms` token (see [`Spring::for_duration_ms`]).
+    /// A zero duration rests at 1 immediately.
     #[must_use]
     pub fn start(now: f64, duration_ms: f64) -> Self {
-        Self { start: now, duration: (duration_ms / 1000.0).max(0.0) }
+        Self {
+            start: now,
+            from: 0.0,
+            velocity: 0.0,
+            target: 1.0,
+            spring: Spring::for_duration_ms(duration_ms),
+            instant: duration_ms <= 0.0,
+        }
     }
 
-    /// Eased progress in [0, 1] at `now`. A zero-duration animation
-    /// is always complete.
+    /// Starts a run from `from` with `velocity` toward
+    /// `target` on `spring`. The general form behind every
+    /// retarget and every scalar glide.
+    #[must_use]
+    pub fn spring_to(now: f64, from: f64, velocity: f64, target: f64, spring: Spring) -> Self {
+        Self { start: now, from, velocity, target, spring, instant: false }
+    }
+
+    /// A run already at rest on `value`.
+    #[must_use]
+    pub fn resting(value: f64) -> Self {
+        Self {
+            start: 0.0,
+            from: value,
+            velocity: 0.0,
+            target: value,
+            spring: Spring::SNAPPY,
+            instant: true,
+        }
+    }
+
+    /// The spring's value and velocity at `now`, in closed
+    /// form. Before the start time the start state holds.
+    #[must_use]
+    pub fn state_at(&self, now: f64) -> (f64, f64) {
+        if self.instant {
+            return (self.target, 0.0);
+        }
+        let t = (now - self.start).max(0.0);
+        let omega = self.spring.stiffness.sqrt();
+        let zeta = self.spring.zeta;
+        let a = self.from - self.target;
+        if (zeta - 1.0).abs() < 1e-9 {
+            // Critically damped: x = target + e^-wt (A + B t).
+            let b = self.velocity + omega * a;
+            let e = (-omega * t).exp();
+            (self.target + e * (a + b * t), e * (b - omega * (a + b * t)))
+        } else if zeta < 1.0 {
+            // Underdamped: decaying oscillation around target.
+            let wd = omega * (1.0 - zeta * zeta).sqrt();
+            let b = (self.velocity + zeta * omega * a) / wd;
+            let e = (-zeta * omega * t).exp();
+            let (sin, cos) = (wd * t).sin_cos();
+            let x = self.target + e * (a * cos + b * sin);
+            let v = e * ((b * wd - zeta * omega * a) * cos
+                - (a * wd + zeta * omega * b) * sin);
+            (x, v)
+        } else {
+            // Overdamped: two real roots, no oscillation.
+            let disc = omega * (zeta * zeta - 1.0).sqrt();
+            let (r1, r2) = (-zeta * omega + disc, -zeta * omega - disc);
+            let c1 = (self.velocity - r2 * a) / (r1 - r2);
+            let c2 = a - c1;
+            let (e1, e2) = ((r1 * t).exp(), (r2 * t).exp());
+            (self.target + c1 * e1 + c2 * e2, c1 * r1 * e1 + c2 * r2 * e2)
+        }
+    }
+
+    /// A new run toward `target` on `spring`, starting from
+    /// this run's value and velocity at `now`: the interrupt
+    /// and retarget primitive. Direction flips keep their
+    /// momentum instead of restarting from rest.
+    #[must_use]
+    pub fn retarget(&self, now: f64, target: f64, spring: Spring) -> Self {
+        let (value, velocity) = self.state_at(now);
+        Self::spring_to(now, value, velocity, target, spring)
+    }
+
+    /// The run's target value.
+    #[must_use]
+    pub fn target(&self) -> f64 {
+        self.target
+    }
+
+    /// Eased progress at `now`. The spring value itself, not
+    /// clamped: a subtle-bounce run overshoots a little past
+    /// its target, which geometry callers want and opacity
+    /// callers clamp (see [`Morph::toward`]). Callers that
+    /// need a strict 0..1 factor clamp at their paint site.
     #[must_use]
     pub fn progress(&self, now: f64) -> f32 {
-        if self.duration <= 0.0 {
-            return 1.0;
-        }
-        let raw = (now - self.start) / self.duration;
-        ease_out_cubic(raw) as f32
+        self.state_at(now).0 as f32
     }
 
-    /// Whether the animation has finished at `now`.
+    /// Whether the spring has settled at `now`: close enough
+    /// to the target and slow enough that the remaining travel
+    /// is invisible (under a tenth of a percent of a 0..1 run,
+    /// under a tenth of a point of a width glide), with a hard
+    /// cap so a pathological run still terminates.
     #[must_use]
     pub fn done(&self, now: f64) -> bool {
-        self.duration <= 0.0 || now - self.start >= self.duration
+        if self.instant {
+            return true;
+        }
+        if now - self.start > 2.0 {
+            return true;
+        }
+        let (value, velocity) = self.state_at(now);
+        (value - self.target).abs() < 0.001 && velocity.abs() < 0.02
     }
 
     /// Whether the animation still needs repaints at `now`. This
     /// is the repaint-discipline invariant: false forever after
-    /// completion.
+    /// settling.
     #[must_use]
     pub fn needs_repaint(&self, now: f64) -> bool {
         !self.done(now)
     }
 
-    /// Remaining time in milliseconds (for `request_repaint_after`).
+    /// Approximate remaining time in milliseconds, for callers
+    /// scheduling around a run. The drive path itself requests
+    /// the next display frame, never a timed wake.
     #[must_use]
     pub fn remaining_ms(&self, now: f64) -> u64 {
-        let left = (self.start + self.duration - now) * 1000.0;
-        if left <= 0.0 {
-            0
-        } else {
-            left.ceil() as u64
+        if self.done(now) {
+            return 0;
         }
+        let omega = self.spring.stiffness.sqrt().max(1.0);
+        let settle = self.start + 7.0 / omega;
+        ((settle - now) * 1000.0).clamp(0.0, 2000.0).ceil() as u64
     }
 
-    /// Eased progress at `now` on a caller-chosen easing curve
-    /// (the WA signature curve for panel-family runs), instead of
-    /// the default ease-out cubic [`Self::progress`] applies.
+    /// Progress on a caller-chosen easing curve. Kept for the
+    /// panel-family call sites that named the WA signature
+    /// curve: the spring supersedes the curve (its velocity
+    /// profile is the signature curve's fast attack and long
+    /// tail, with interruptibility the curve cannot offer), so
+    /// the curve argument no longer shapes the run.
     #[must_use]
-    pub fn progress_with(&self, now: f64, ease: fn(f64) -> f64) -> f32 {
-        if self.duration <= 0.0 {
-            return 1.0;
-        }
-        let raw = (now - self.start) / self.duration;
-        ease(raw) as f32
+    pub fn progress_with(&self, now: f64, _ease: fn(f64) -> f64) -> f32 {
+        self.progress(now)
     }
 
-    /// [`Self::drive`] on a caller-chosen easing curve: same
-    /// repaint discipline, same terminal slot clearing.
+    /// [`Self::drive`] for the panel-family call sites; see
+    /// [`Self::progress_with`] for why the curve is inert.
     pub fn drive_with(
         slot: &mut Option<Anim>,
         ctx: &egui::Context,
         now: f64,
-        ease: fn(f64) -> f64,
+        _ease: fn(f64) -> f64,
     ) -> f32 {
-        let Some(anim) = *slot else {
-            return 1.0;
-        };
-        let p = anim.progress_with(now, ease);
-        if anim.needs_repaint(now) {
-            ctx.request_repaint_after(std::time::Duration::from_millis(
-                anim.remaining_ms(now).min(50),
-            ));
-        } else {
-            *slot = None;
-        }
-        p
+        Self::drive(slot, ctx, now)
     }
 
-    /// Drives one animation slot for this frame: returns the eased
-    /// progress to render with, schedules the next repaint while
-    /// running, and clears the slot when finished so an idle app
-    /// never keeps repainting for a dead animation.
+    /// Drives one animation slot for this frame: returns the
+    /// progress to render with, requests the next display frame
+    /// while running (never a timed wake, which would cap the
+    /// run below the refresh rate and step it), and clears the
+    /// slot once settled so an idle app never keeps repainting
+    /// for a dead animation. With animation disabled the slot
+    /// lands on its target and clears.
     pub fn drive(slot: &mut Option<Anim>, ctx: &egui::Context, now: f64) -> f32 {
         let Some(anim) = *slot else {
             return 1.0;
         };
+        if !enabled(ctx) {
+            *slot = None;
+            return anim.target as f32;
+        }
         let p = anim.progress(now);
         if anim.needs_repaint(now) {
-            ctx.request_repaint_after(std::time::Duration::from_millis(
-                anim.remaining_ms(now).min(50),
-            ));
+            ctx.request_repaint();
         } else {
             *slot = None;
+            return anim.target as f32;
         }
         p
     }
@@ -387,13 +606,103 @@ mod tests {
         assert_eq!(anim.progress(10.0), 0.0);
         assert!(anim.progress(10.1) > 0.0 && anim.progress(10.1) < 1.0);
         assert!(anim.needs_repaint(10.1), "still running mid-way");
-        assert!(anim.done(10.25));
-        assert!(!anim.needs_repaint(10.25), "terminal: no repaint at completion");
+        assert!(anim.done(10.6), "settled well inside the cap");
+        assert!(!anim.needs_repaint(10.6), "terminal: no repaint at completion");
         assert!(!anim.needs_repaint(99.0), "and never again after");
-        assert_eq!(anim.progress(99.0), 1.0);
+        assert!((anim.progress(99.0) - 1.0).abs() < 1e-6);
         // A zero-duration run is complete from the first frame.
         let instant = Anim::start(3.0, 0.0);
         assert!(instant.done(3.0));
         assert!(!instant.needs_repaint(3.0));
+        assert_eq!(instant.progress(3.0), 1.0);
+    }
+
+    #[test]
+    fn spring_presets_settle_near_their_wa_spans() {
+        // Each preset is most of the way home inside its WA
+        // span and settled (the done threshold) shortly after,
+        // with the soft tail instead of a hard stop.
+        for (spring, span) in [
+            (Spring::SNAPPY, 0.20),
+            (Spring::GENTLE, 0.30),
+            (Spring::EXIT, 0.15),
+            (Spring::HOVER, 0.15),
+            (Spring::PRESS, 0.12),
+        ] {
+            let run = Anim::spring_to(0.0, 0.0, 0.0, 1.0, spring);
+            assert!(run.progress(span) > 0.85, "{spring:?} at its span: {}", run.progress(span));
+            assert!(run.done(span * 2.5), "{spring:?} settled by 2.5 spans");
+        }
+        // The subtle bounce overshoots a little, never a lot.
+        let bounce = Anim::spring_to(0.0, 0.0, 0.0, 1.0, Spring::SUBTLE_BOUNCE);
+        let peak = (0..=100).map(|i| bounce.progress(f64::from(i) / 200.0)).fold(0.0_f32, f32::max);
+        assert!(peak > 1.005 && peak < 1.05, "subtle overshoot, got {peak}");
+        // Critically damped presets never overshoot.
+        let gentle = Anim::spring_to(0.0, 0.0, 0.0, 1.0, Spring::GENTLE);
+        assert!((0..=100).all(|i| gentle.progress(f64::from(i) / 200.0) <= 1.0));
+    }
+
+    #[test]
+    fn retargeting_keeps_value_and_velocity() {
+        // Closing a popup mid-entrance: the exit run starts
+        // exactly where the entrance had reached, still moving
+        // outward, so it decelerates and returns instead of
+        // jumping or restarting from a dead stop.
+        let enter = Anim::spring_to(0.0, 0.0, 0.0, 1.0, Spring::SNAPPY);
+        let (value, velocity) = enter.state_at(0.08);
+        assert!(value > 0.3 && velocity > 1.0, "mid-flight: {value}, {velocity}");
+        let exit = enter.retarget(0.08, 0.0, Spring::EXIT);
+        let (exit_value, exit_velocity) = exit.state_at(0.08);
+        assert!((exit_value - value).abs() < 1e-9, "no value jump");
+        assert!((exit_velocity - velocity).abs() < 1e-9, "no velocity jump");
+        assert!(exit.progress(0.10) > exit.progress(0.08), "momentum carries it out first");
+        assert!(exit.done(0.6), "and it still settles home");
+        // A width glide retargeted mid-flight behaves the same
+        // at pixel scale.
+        let dock = Anim::spring_to(0.0, 0.0, 0.0, 440.0, Spring::GENTLE);
+        let turned = dock.retarget(0.1, 0.0, Spring::EXIT);
+        assert!((turned.state_at(0.1).0 - dock.state_at(0.1).0).abs() < 1e-9);
+        assert!(turned.done(1.0));
+    }
+
+    #[test]
+    fn morph_travels_geometry_radius_and_opacity_together() {
+        let from = Morph::new(egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(40.0, 40.0)), 20.0, 0.0);
+        let to = Morph::new(egui::Rect::from_min_size(egui::pos2(100.0, 50.0), egui::vec2(320.0, 200.0)), 16.0, 1.0);
+        let mid = from.toward(to, 0.5);
+        assert_eq!(mid.rect.min, egui::pos2(50.0, 25.0));
+        assert_eq!(mid.rect.max, egui::pos2(210.0, 145.0));
+        assert_eq!(mid.radius, 18.0);
+        assert_eq!(mid.opacity, 0.5);
+        // Overshoot moves geometry past the seat but opacity
+        // and radius stay in range.
+        let over = from.toward(to, 1.02);
+        assert!(over.rect.min.x > 100.0);
+        assert_eq!(over.opacity, 1.0);
+        assert!(over.radius >= 0.0);
+    }
+
+    /// Frame-cost probe, run on demand on a worker box:
+    /// `cargo test -p ui-kit motion_cost -- --ignored --nocapture`.
+    /// Prints the per-evaluation cost of the spring against the
+    /// bezier curve it replaces, so the frame budget claim is a
+    /// measurement, not an assertion.
+    #[test]
+    #[ignore = "timing probe, run explicitly on a worker box"]
+    fn motion_cost_probe() {
+        let run = Anim::spring_to(0.0, 0.0, 0.0, 1.0, Spring::SNAPPY);
+        let n = 200_000_u32;
+        let bench = |label: &str, mut f: Box<dyn FnMut(f64) -> f64>| {
+            let start = std::time::Instant::now();
+            let mut acc = 0.0;
+            for i in 0..n {
+                acc += f(f64::from(i % 300) / 1000.0);
+            }
+            let per = start.elapsed().as_nanos() as f64 / f64::from(n);
+            println!("{label}: {per:.1} ns/eval (acc {acc:.2})");
+        };
+        bench("spring state_at", Box::new(move |t| run.state_at(t).0));
+        bench("wa signature bezier", Box::new(|t| ease_wa_signature(t / 0.3)));
+        bench("ease_out_cubic", Box::new(|t| ease_out_cubic(t / 0.3)));
     }
 }

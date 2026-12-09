@@ -64,6 +64,16 @@ versioning.
 
 ### Changed
 
+- Motion is spring-based app-wide: menus, dialogs and popups
+  morph from their anchor, panel drills and the profile dock
+  glide, the rail disc and bottom-bar pill travel between
+  icons, and the toast morphs out and resizes between
+  notices, all interruptible mid-flight instead of restarting
+  a fixed-duration tween. Runs repaint at the display rate
+  instead of a 20 fps timer, and the Advanced Animations
+  switch now governs every surface, not only panel slides.
+  Chat switching and message arrival still cut instantly,
+  like native. The design contract is docs/MOTION.md
 - Share a thought opens the native About dialog (emoji
   picker, 50-character counter, visibility row, duration
   dropdown, preset thoughts) instead of an inline editor;

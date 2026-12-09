@@ -420,44 +420,55 @@ pub fn rail_button(
     // circle's fill when selected, the rail's own fill at rest,
     // the hover or pressed wash while those run.
     let mut glyph_bg = rgb(t.bg_app);
-    if selected {
+    // The selection disc morphs: the seat springs in with a
+    // small overshoot on the button gaining selection and
+    // shrinks out on the one losing it, so the disc reads as
+    // travelling between icons instead of teleporting. Hover
+    // and press washes paint under it and crossfade on their
+    // own springs.
+    let seat = crate::anim::selection_factor(ui, ("rail_button", label), selected);
+    let hov = crate::anim::hover_factor(ui, ("rail_button", label), response.hovered());
+    let press = crate::anim::press_factor(
+        ui,
+        ("rail_button", label),
+        response.is_pointer_button_down_on(),
+    );
+    if !selected && press > 0.001 {
+        let pressed = core::theme::pressed_step(t.bg_panel_alt);
+        let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
+        glyph_bg = rgb(fill);
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
+    } else if !selected && hov > 0.001 {
+        let fill = core::theme::mix(t.bg_app, t.bg_panel_alt, hov);
+        glyph_bg = rgb(fill);
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
+    }
+    if seat > 0.001 {
         // The selected circle rests on the ladder's top rung
         // (the `bg_search` token) stepped a touch toward the
         // ink: on the dark scheme that lands at #343535, within
         // a step of the native circle sampled from the owner's
-        // screenshots (#343636). The icon takes the primary
-        // text tone, as the reference's does.
+        // screenshots (#343636).
         let fill = core::theme::mix(t.bg_search, t.text_primary, 0.03);
-        glyph_bg = rgb(fill);
-        ui.painter().circle_filled(rect.center(), 20.0, rgb(fill));
-    } else {
-        // Unselected hover and pressed washes run through the
-        // shared factors, crossfading on HOVER and PRESS like
-        // every other row and button instead of snapping.
-        let hov = crate::anim::hover_factor(ui, ("rail_button", label), response.hovered());
-        let press = crate::anim::press_factor(
-            ui,
-            ("rail_button", label),
-            response.is_pointer_button_down_on(),
-        );
-        if press > 0.001 {
-            let pressed = core::theme::pressed_step(t.bg_panel_alt);
-            let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
+        if seat > 0.5 {
             glyph_bg = rgb(fill);
-            ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
-        } else if hov > 0.001 {
-            let fill = core::theme::mix(t.bg_app, t.bg_panel_alt, hov);
-            glyph_bg = rgb(fill);
-            ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
         }
+        let base = rgb(fill);
+        let disc = Color32::from_rgba_unmultiplied(
+            base.r(),
+            base.g(),
+            base.b(),
+            (seat.clamp(0.0, 1.0) * 255.0) as u8,
+        );
+        ui.painter().circle_filled(rect.center(), 20.0 * (0.55 + 0.45 * seat), disc);
     }
-    let color = if selected { rgb(t.text_primary) } else { rgb(t.text_secondary) };
+    let color = rgb(core::theme::mix(t.text_secondary, t.text_primary, seat.clamp(0.0, 1.0)));
     // The two-style language: the resting glyph is the outline
     // construction, the selected glyph is filled. Hover alone
     // never fills the glyph (the native rule, REPORT section
     // 2.1): an unselected item under the pointer keeps the
     // outline construction, with only the hover wash behind it.
-    if selected {
+    if seat > 0.5 {
         crate::icons::draw_filled(
             ui.painter(),
             icon,

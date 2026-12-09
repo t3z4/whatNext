@@ -239,6 +239,10 @@ impl App {
         #[cfg(feature = "profiling")]
         puffin::profile_scope!("frame_ui");
         let ctx = ui.ctx().clone();
+        // Publish the Advanced Animations switch for the
+        // motion helpers, which have no App access: off lands
+        // every surface in its end state the same frame.
+        crate::motion::set_enabled(&ctx, self.settings.advanced_animations);
         self.step_restore_gate();
         apply_visuals(&ctx, self.shell.tokens);
         self.refresh_layout_mode(&ctx);

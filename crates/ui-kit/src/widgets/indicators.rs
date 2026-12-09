@@ -198,9 +198,17 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
 /// in its surface, shifted by WA's -.1s steps.
 pub fn skeleton_fill(painter: &egui::Painter, t: Tokens, stagger: usize) -> Color32 {
     let ctx = painter.ctx();
-    ctx.request_repaint_after(std::time::Duration::from_millis(50));
-    let now = ctx.input(|i| i.time);
-    let g = crate::motion::glimmer_factor(now, -0.1 * (stagger % 10) as f64);
+    // The glimmer asks for the next display frame while it
+    // runs (a 50 ms timer stepped it at 20 fps, visibly
+    // chunky against the 1 s ease). With animation off the
+    // placeholder rests at the mid tone and asks for nothing.
+    let g = if crate::motion::enabled(ctx) {
+        ctx.request_repaint();
+        let now = ctx.input(|i| i.time);
+        crate::motion::glimmer_factor(now, -0.1 * (stagger % 10) as f64)
+    } else {
+        0.5
+    };
     let base = rgb(t.bg_tile);
     Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), (255.0 * (0.25 + 0.60 * g)) as u8)
 }

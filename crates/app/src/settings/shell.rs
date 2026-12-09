@@ -668,7 +668,8 @@ impl App {
             ui.ctx(),
             now,
             crate::motion::ease_wa_signature,
-        );
+        )
+        .clamp(0.0, 1.0);
         let page_area = egui::ScrollArea::vertical().auto_shrink([false, false]);
         let page_body = |ui: &mut egui::Ui| {
             if fade_p < 0.999 {
