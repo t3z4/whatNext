@@ -193,17 +193,22 @@ impl App {
         let hov = crate::anim::hover_factor(ui, "rail_profile_avatar", resp.hovered());
         let press =
             crate::anim::press_factor(ui, "rail_profile_avatar", resp.is_pointer_button_down_on());
-        if press > 0.001 {
+        // One wash at the stronger of the two alphas: the
+        // branched form suppressed the hover wash while the
+        // press decayed, then snapped it back in.
+        let wash_a = (hov * 115.0).max(press * 170.0);
+        if wash_a > 0.5 {
             ui.painter().circle_filled(
                 rect.center(),
                 15.0,
-                crate::theme::glass_wash(t, t.bg_panel_alt, (press * 170.0) as u8),
+                crate::theme::glass_wash(t, t.bg_panel_alt, wash_a as u8),
             );
-        } else if hov > 0.001 {
-            ui.painter().circle_filled(
+        }
+        if resp.has_focus() {
+            ui.painter().circle_stroke(
                 rect.center(),
-                15.0,
-                crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 115.0) as u8),
+                19.25,
+                egui::Stroke::new(1.5_f32, rgb(t.accent)),
             );
         }
         crate::profile::paint_my_avatar_disc(

@@ -553,3 +553,115 @@ fn phantom_dm_rows_are_hidden_from_the_list() {
     assert!(ChatFilter::All.matches(&group));
     assert!(ChatFilter::Groups.matches(&group));
 }
+
+/// The whole filter matrix at once: every combination of
+/// kind, archived, locked, pinned, favorite, and unread
+/// must land in exactly the folders the rules state, with
+/// no combination leaking into a list it does not belong
+/// to or vanishing from its state folder.
+#[test]
+fn every_chat_state_lands_in_exactly_its_folders() {
+    let base = demo_chats().into_iter().find(|c| c.kind == ChatKind::Dm).unwrap();
+    let mut chats = Vec::new();
+    let mut id = 0u64;
+    for kind in [ChatKind::Dm, ChatKind::Group, ChatKind::Channel] {
+        for archived in [false, true] {
+            for locked in [false, true] {
+                for pinned in [false, true] {
+                    for favorite in [false, true] {
+                        for unread in [0u32, 3] {
+                            id += 1;
+                            let mut chat = base.clone();
+                            chat.id = id;
+                            chat.kind = kind;
+                            chat.archived = archived;
+                            chat.locked = locked;
+                            chat.pinned = pinned;
+                            chat.favorite = favorite;
+                            chat.unread = unread;
+                            chat.preview = "halo".to_owned();
+                            chat.meta_ai = false;
+                            chats.push(chat);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(chats.len(), 96);
+    for chat in &chats {
+        let state = format!(
+            "{:?} archived={} locked={} pinned={} favorite={} unread={}",
+            chat.kind, chat.archived, chat.locked, chat.pinned, chat.favorite, chat.unread
+        );
+        // The state folders are exact.
+        assert_eq!(ChatFilter::Locked.matches(chat), chat.locked, "{state}");
+        assert_eq!(ChatFilter::Archived.matches(chat), chat.archived && !chat.locked, "{state}");
+        // No ordinary list ever shows a locked or archived
+        // chat, whatever its other fields say.
+        for filter in [
+            ChatFilter::All,
+            ChatFilter::Unread,
+            ChatFilter::Private,
+            ChatFilter::Favorites,
+            ChatFilter::Groups,
+            ChatFilter::Channels,
+        ] {
+            if chat.locked || chat.archived {
+                assert!(!filter.matches(chat), "{filter:?} leaked {state}");
+            }
+        }
+        if !chat.locked && !chat.archived {
+            assert_eq!(
+                ChatFilter::Channels.matches(chat),
+                chat.kind == ChatKind::Channel,
+                "{state}"
+            );
+            if chat.kind != ChatKind::Channel {
+                assert!(ChatFilter::All.matches(chat), "{state}");
+                assert_eq!(ChatFilter::Unread.matches(chat), chat.unread > 0, "{state}");
+                assert_eq!(ChatFilter::Private.matches(chat), chat.kind == ChatKind::Dm, "{state}");
+                assert_eq!(
+                    ChatFilter::Groups.matches(chat),
+                    chat.kind == ChatKind::Group,
+                    "{state}"
+                );
+                assert_eq!(ChatFilter::Favorites.matches(chat), chat.favorite, "{state}");
+            }
+        }
+    }
+    // The badge counts agree with the same matrix.
+    assert_eq!(locked_count(&chats), 48);
+    assert_eq!(archived_unread_count(&chats), 24);
+    let expected_unread: u32 =
+        chats.iter().filter(|c| !c.locked && c.kind != ChatKind::Channel).map(|c| c.unread).sum();
+    assert_eq!(total_unread(&chats), expected_unread);
+    // A plain-list search over the matrix finds archived
+    // chats by title but never locked chats or channels.
+    let found = filter_chats(&chats, ChatFilter::All, "halo");
+    assert!(found.iter().all(|c| !c.locked && c.kind != ChatKind::Channel));
+    assert!(found.iter().any(|c| c.archived), "archived chats are findable");
+    let unsearched = filter_chats(&chats, ChatFilter::All, "");
+    assert!(unsearched.iter().all(|c| !c.archived && !c.locked));
+    // Pinned chats lead, in their original relative order.
+    let pinned_ids: Vec<u64> = found.iter().filter(|c| c.pinned).map(|c| c.id).collect();
+    let lead_ids: Vec<u64> = found.iter().take(pinned_ids.len()).map(|c| c.id).collect();
+    assert_eq!(lead_ids, pinned_ids);
+}
+
+#[test]
+fn count_formatting_holds_at_every_boundary() {
+    for (count, expected) in [
+        (0u64, "0"),
+        (9, "9"),
+        (999, "999"),
+        (1_000, "1K+"),
+        (1_999, "1K+"),
+        (999_999, "999K+"),
+        (1_000_000, "1M+"),
+        (12_345_678, "12M+"),
+    ] {
+        assert_eq!(format_count(count), expected, "{count}");
+    }
+    assert!(format_count(u64::MAX).ends_with("M+"));
+}

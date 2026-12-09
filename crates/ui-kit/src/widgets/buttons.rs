@@ -514,13 +514,14 @@ pub fn rail_button(
     let hov = crate::anim::hover_factor(ui, ("rail_button", label), response.hovered());
     let press =
         crate::anim::press_factor(ui, ("rail_button", label), response.is_pointer_button_down_on());
-    if !selected && press > 0.001 {
-        let pressed = core::theme::pressed_step(t.bg_panel_alt);
-        let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-        glyph_bg = rgb(fill);
-        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
-    } else if !selected && hov > 0.001 {
-        let fill = core::theme::mix(t.bg_app, t.bg_panel_alt, hov);
+    if !selected && (hov > 0.001 || press > 0.001) {
+        let fill = super::wash_fill(
+            t.bg_app,
+            t.bg_panel_alt,
+            core::theme::pressed_step(t.bg_panel_alt),
+            hov,
+            press,
+        );
         glyph_bg = rgb(fill);
         ui.painter().rect_filled(rect, CornerRadius::same(t.radius.small), rgb(fill));
     }
@@ -529,8 +530,21 @@ pub fn rail_button(
         // (the `bg_search` token) stepped a touch toward the
         // ink: on the dark scheme that lands at #343535, within
         // a step of the native circle sampled from the owner's
-        // screenshots (#343636).
-        let fill = core::theme::mix(t.bg_search, t.text_primary, 0.03);
+        // screenshots (#343636). Hover and press step the disc
+        // itself, so the selected destination answers the
+        // pointer instead of sitting inert under it.
+        let rest = core::theme::mix(t.bg_search, t.text_primary, 0.03);
+        let fill = if selected {
+            super::wash_fill(
+                rest,
+                core::theme::hover_step(rest),
+                core::theme::pressed_step(rest),
+                hov,
+                press,
+            )
+        } else {
+            rest
+        };
         if seat > 0.5 {
             glyph_bg = rgb(fill);
         }
