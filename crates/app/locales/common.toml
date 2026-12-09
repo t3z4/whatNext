@@ -78,6 +78,7 @@
 "bug_center.reopen" = "Reopen"
 "bug_center.fingerprint" = "Fingerprint"
 "notice.retry" = "Retry"
+"notice.link_copied" = "Could not open a browser, the link was copied to your clipboard."
 "notice.report_sent" = "Reported. Thanks for letting us know about"
 "notice.group_created" = "Group created."
 "notice.creating_poll" = "Creating poll…"
