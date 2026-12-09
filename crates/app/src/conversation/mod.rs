@@ -143,9 +143,7 @@ impl App {
         let t = self.tokens();
         let chat = self.selected().clone();
         // A channel's header menu swaps the chat-only rows for
-        // its own, in order: Channel info, mute toggle, unfollow
-        // . Post view counts are not drawn; no such
-        // field reaches the app (see docs/FEATURE-MATRIX.md).
+        // its own, in order: Channel info, mute toggle, unfollow.
         let is_channel = chat.kind == core::model::ChatKind::Channel;
         let channel_meta = if is_channel { self.channel_meta_for(chat.id) } else { None };
         let mut action: Option<&'static str> = None;

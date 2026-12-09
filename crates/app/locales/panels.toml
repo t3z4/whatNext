@@ -109,7 +109,7 @@
 "channels.demote_title" = "Demote {name}?"
 "channels.demote_confirm" = "Demote"
 "channels.transfer_ownership" = "Transfer ownership"
-"channels.transfer_title" = "Transfer channel ownership?"
+"channels.transfer_title" = "Transfer channel ownership to {name}?"
 "channels.transfer_confirm" = "Transfer"
 
 # ---- profile panel ----
