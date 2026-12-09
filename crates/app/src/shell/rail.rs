@@ -41,7 +41,11 @@ impl App {
                     // group filter live in the chat list's own
                     // surfaces, not on the rail.
                     let rail_labels = [
-                        (Screen::Chats, crate::icons::Icon::ChatLines, crate::i18n::ts("nav.chats")),
+                        (
+                            Screen::Chats,
+                            crate::icons::Icon::ChatLines,
+                            crate::i18n::ts("nav.chats"),
+                        ),
                         (Screen::Calls, crate::icons::Icon::Phone, crate::i18n::ts("nav.calls")),
                         (
                             Screen::Updates,

@@ -387,7 +387,8 @@ fn job_cached(
     leading: Option<f32>,
     mention_spans: &[String],
 ) -> egui::text::LayoutJob {
-    let key = job_cache_key(msg_id, text, size, color, code_bg, mention_color, leading, mention_spans);
+    let key =
+        job_cache_key(msg_id, text, size, color, code_bg, mention_color, leading, mention_spans);
     JOB_CACHE.with(|cache| {
         if let Some(job) = cache.borrow().get(&key) {
             return job.clone();
@@ -757,7 +758,16 @@ pub(crate) fn galley_leading_for_mentions(
     mention_spans: &[String],
 ) -> Arc<Galley> {
     let key = GalleyCacheKey {
-        job: job_cache_key(msg_id, text, size, color, code_bg, mention_color, leading, mention_spans),
+        job: job_cache_key(
+            msg_id,
+            text,
+            size,
+            color,
+            code_bg,
+            mention_color,
+            leading,
+            mention_spans,
+        ),
         wrap_bits: wrap.to_bits(),
         scale_bits: ui.ctx().pixels_per_point().to_bits(),
         font_epoch: crate::emoji_font::font_epoch(),

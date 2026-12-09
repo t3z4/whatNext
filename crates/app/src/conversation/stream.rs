@@ -313,15 +313,11 @@ impl App {
                     match cached {
                         Some(memo) => memo.prepass,
                         None => {
-                            let built =
-                                std::sync::Arc::new(self.build_stream_prepass(ui.ctx(), t));
+                            let built = std::sync::Arc::new(self.build_stream_prepass(ui.ctx(), t));
                             ctx.data_mut(|d| {
                                 d.insert_temp(
                                     stream_prepass_id(),
-                                    StreamPrepassMemo {
-                                        key: prepass_key,
-                                        prepass: built.clone(),
-                                    },
+                                    StreamPrepassMemo { key: prepass_key, prepass: built.clone() },
                                 );
                             });
                             built
@@ -966,7 +962,8 @@ impl App {
                         };
                     let next_sep_break = idx + 1 < total
                         && (self.conversation.conversation[idx + 1].day_label() != msg.day_label()
-                            || divider_first_id == Some(self.conversation.conversation[idx + 1].id));
+                            || divider_first_id
+                                == Some(self.conversation.conversation[idx + 1].id));
                     let group_last = next_sep_break
                         || match (&key, self.conversation.conversation.get(idx + 1)) {
                             (Some(k), Some(next)) => {
@@ -1343,7 +1340,7 @@ impl App {
                             crate::widgets::AvatarPhoto::Absent
                         },
                         sender_color: sender_key_ids[idx]
-                                .and_then(|id| sender_color_by_id.get(id as usize).copied()),
+                            .and_then(|id| sender_color_by_id.get(id as usize).copied()),
                         quoted_color: msg.quoted_sender.as_deref().and_then(|name| {
                             let key = key_by_name.get(name).map(String::as_str).unwrap_or(name);
                             sender_colors.get(key).copied()
@@ -2333,10 +2330,7 @@ impl App {
     /// paint closure borrows the conversation throughout.
     fn mention_display_tables(
         &self,
-    ) -> (
-        std::collections::HashMap<u64, String>,
-        std::collections::HashMap<u64, Vec<String>>,
-    ) {
+    ) -> (std::collections::HashMap<u64, String>, std::collections::HashMap<u64, Vec<String>>) {
         // Mention display bodies, resolved up front for the
         // same borrow reason: a message whose wire mentions are
         // known gets a body whose `@<number>` spans carry the
@@ -2424,7 +2418,12 @@ impl App {
             .conversation
             .conversation
             .iter()
-            .filter_map(|m| Some((m.sender.clone()?, sender_key(live_keys, &self.session.sender_jids, m)?.to_owned())))
+            .filter_map(|m| {
+                Some((
+                    m.sender.clone()?,
+                    sender_key(live_keys, &self.session.sender_jids, m)?.to_owned(),
+                ))
+            })
             .collect();
         // Sender colors for this conversation, assigned
         // without replacement (see assign_sender_colors) over

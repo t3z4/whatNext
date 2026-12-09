@@ -56,4 +56,3 @@ pub fn semibold(size: f32) -> egui::FontId {
 pub fn medium(size: f32) -> egui::FontId {
     egui::FontId::new(size, named_family("medium"))
 }
-

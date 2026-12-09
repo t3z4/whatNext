@@ -123,10 +123,7 @@ pub(crate) fn draw_chat_selection_bar(app: &mut App, ui: &mut egui::Ui, t: Token
     // another device, say) leaves the selection with it,
     // so the count never names a chat the bar cannot act
     // on.
-    let selection = if selection
-        .iter()
-        .all(|id| app.chatlist.chats.iter().any(|c| c.id == *id))
-    {
+    let selection = if selection.iter().all(|id| app.chatlist.chats.iter().any(|c| c.id == *id)) {
         selection
     } else {
         let pruned: HashSet<u64> = selection

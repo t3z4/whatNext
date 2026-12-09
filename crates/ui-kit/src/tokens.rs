@@ -92,4 +92,3 @@ pub(crate) fn visuals_current(ctx: &egui::Context, t: core::theme::Tokens) -> bo
     ctx.data_mut(|d| d.insert_temp(applied_id, applied));
     false
 }
-

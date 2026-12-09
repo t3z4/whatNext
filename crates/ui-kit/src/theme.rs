@@ -525,7 +525,9 @@ pub fn rgb(c: Rgb) -> Color32 {
 }
 
 pub fn apply_visuals(ctx: &egui::Context, t: Tokens) {
-    if crate::tokens::visuals_current(ctx, t) { return; }
+    if crate::tokens::visuals_current(ctx, t) {
+        return;
+    }
     // Base the egui visuals on the theme's own luminance,
     // so derived colors come from the right base.
     let mut visuals = if t.is_light() { egui::Visuals::light() } else { egui::Visuals::dark() };

@@ -659,17 +659,14 @@ impl crate::state::App {
                 }
             }
         }
-        std::sync::Arc::make_mut(&mut self.session.sender_jids)
-            .insert(msg_id, jid.to_owned());
+        std::sync::Arc::make_mut(&mut self.session.sender_jids).insert(msg_id, jid.to_owned());
         self.session.sender_msgs.entry(jid.to_owned()).or_default().insert(msg_id);
     }
 
     /// Drops one message from both directions of the sender
     /// index (the message is being forgotten).
     pub(crate) fn drop_sender_jid(&mut self, msg_id: u64) {
-        if let Some(old) =
-            std::sync::Arc::make_mut(&mut self.session.sender_jids).remove(&msg_id)
-        {
+        if let Some(old) = std::sync::Arc::make_mut(&mut self.session.sender_jids).remove(&msg_id) {
             if let Some(set) = self.session.sender_msgs.get_mut(&old) {
                 set.remove(&msg_id);
             }

@@ -264,10 +264,7 @@ pub(crate) fn draw_filter_chip(
     };
     let name = crate::i18n::ts(filter_label_key(f));
     let label: std::borrow::Cow<'_, str> = if count > 0 {
-        std::borrow::Cow::Owned(format!(
-            "{name} {}",
-            core::filter::format_count(count as u64)
-        ))
+        std::borrow::Cow::Owned(format!("{name} {}", core::filter::format_count(count as u64)))
     } else {
         std::borrow::Cow::Borrowed(name)
     };
@@ -554,8 +551,7 @@ pub(crate) fn draw_chat_list_search_prep(
         for jid in &memo.dm_jids {
             app.ensure_verified_name(jid);
         }
-        ui.ctx()
-            .data_mut(|d| d.insert_temp(badge_id, std::sync::Arc::new(memo)));
+        ui.ctx().data_mut(|d| d.insert_temp(badge_id, std::sync::Arc::new(memo)));
     }
     (photos, searching)
 }

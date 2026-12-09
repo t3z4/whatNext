@@ -1010,9 +1010,7 @@ impl App {
     /// the row strip: both shared from the memo, so a frame
     /// whose key and parent-line fold stand allocates
     /// neither vector.
-    pub(crate) fn visible_rows(
-        &self,
-    ) -> (std::sync::Arc<Vec<usize>>, std::sync::Arc<Vec<f32>>) {
+    pub(crate) fn visible_rows(&self) -> (std::sync::Arc<Vec<usize>>, std::sync::Arc<Vec<f32>>) {
         let (indices, heights) = self.visible_memo();
         let fold = self.parent_line_fold(&indices);
         let memo = self.chatlist.filter_memo.borrow();
@@ -1049,8 +1047,7 @@ impl App {
     fn parent_line_fold(&self, indices: &[usize]) -> u64 {
         let mut fp: u64 = 0xcbf2_9ce4_8422_2325;
         for &i in indices {
-            let parent =
-                self.chatlist.chats.get(i).is_some_and(super::rows::chat_has_parent_line);
+            let parent = self.chatlist.chats.get(i).is_some_and(super::rows::chat_has_parent_line);
             fp ^= u64::from(parent);
             fp = fp.wrapping_mul(0x0100_0000_01b3);
         }
@@ -1062,9 +1059,7 @@ impl App {
     /// compares the key's fields in place: building the key
     /// first cloned the search query and the label ID on
     /// every call, hit or miss.
-    fn visible_memo(
-        &self,
-    ) -> (std::sync::Arc<Vec<usize>>, std::sync::Arc<Vec<f32>>) {
+    fn visible_memo(&self) -> (std::sync::Arc<Vec<usize>>, std::sync::Arc<Vec<f32>>) {
         let label_members =
             self.panels.business.label_filter.as_ref().map_or(0, |label_id| {
                 label_members_fold(&self.panels.business.chat_labels, label_id)

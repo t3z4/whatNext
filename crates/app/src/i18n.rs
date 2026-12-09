@@ -193,10 +193,7 @@ fn merge(files: &[(&str, &str)]) -> HashMap<&'static str, &'static str> {
     let mut merged = HashMap::new();
     for (_, source) in files {
         for (key, value) in parse(source) {
-            merged.insert(
-                &*Box::leak(key.into_boxed_str()),
-                &*Box::leak(value.into_boxed_str()),
-            );
+            merged.insert(&*Box::leak(key.into_boxed_str()), &*Box::leak(value.into_boxed_str()));
         }
     }
     merged
