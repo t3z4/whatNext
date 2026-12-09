@@ -187,9 +187,10 @@ impl App {
         );
         if key != self.conversation.chat_search.cache_key {
             let query_changed = key.0 != self.conversation.chat_search.cache_key.0;
+            let needle = query.trim().to_lowercase();
             self.conversation.chat_search.matches = msgs
                 .iter()
-                .filter(|m| core::filter::message_text_matches(m, &query))
+                .filter(|m| core::filter::message_text_matches_folded(m, &needle))
                 .map(|m| m.id)
                 .collect();
             self.conversation.chat_search.cache_key = key;
