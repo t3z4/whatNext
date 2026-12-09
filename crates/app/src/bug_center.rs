@@ -444,7 +444,11 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
                             close = true;
                         }
                         if !entries.is_empty()
-                            && text_action(ui, &crate::i18n::t("bug_center.clear_all"), rgb(t.accent))
+                            && text_action(
+                                ui,
+                                &crate::i18n::t("bug_center.clear_all"),
+                                rgb(t.accent),
+                            )
                         {
                             clear = true;
                         }
@@ -460,8 +464,14 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
                     egui::ScrollArea::vertical().max_height(max_h).show(ui, |ui| {
                         for (i, entry) in entries.iter().enumerate() {
                             bug_entry_row(
-                                app, ui, entry, i, &mut copy_idx, &mut report_idx,
-                                &mut dismiss_idx, t,
+                                app,
+                                ui,
+                                entry,
+                                i,
+                                &mut copy_idx,
+                                &mut report_idx,
+                                &mut dismiss_idx,
+                                t,
                             );
                             if i + 1 < entries.len() {
                                 ui.add_space(SP_3);
