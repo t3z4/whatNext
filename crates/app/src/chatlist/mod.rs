@@ -213,7 +213,7 @@ mod search_tests {
         app.chatlist.filter = ChatFilter::Favorites;
         let painted = drive_chat_list(&mut app, &ctx);
         assert!(
-            painted.iter().any(|text| text == "No chats in Favourites"),
+            painted.iter().any(|text| text == "No chats in Favorites"),
             "the empty state names the filter: {painted:?}"
         );
         assert!(

@@ -154,15 +154,15 @@ it adds no QA hooks to the app.
 - `attach-menu` opens the composer's attach menu over the first
   demo chat (`--attach-menu`): the eight native rows in native
   order at the context menu's 41 pt pitch, each a white glyph
-  on its coloured disc. `attach-menu-light` and
+  on its colored disc. `attach-menu-light` and
   `picker-emoji-light` capture the same surfaces in the light
   scheme.
 - `status-feed` opens the Updates screen with the seeded demo
   feed (`--status-feed`): segmented rings, time-only subtitles,
   the Recent/Viewed split, and the share empty state (the
-  plain grey native status ring glyph, circular creation
+  plain gray native status ring glyph, circular creation
   actions). `status-composer` opens the
-  full-screen text composer on its coloured stage, and
+  full-screen text composer on its colored stage, and
   `WHATNEXT_STATUS_COMPOSER_SURFACE` opens its emoji sheet, Status
   privacy sheet, exclusion picker, or staged-photo stage
   (`status-composer-emoji`, `status-composer-privacy`,

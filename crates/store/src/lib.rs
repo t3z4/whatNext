@@ -59,6 +59,10 @@ mod migration_tests;
 #[path = "lock_tests.rs"]
 mod lock_tests;
 
+#[cfg(test)]
+#[path = "edge_tests.rs"]
+mod edge_tests;
+
 pub use search::SearchHit;
 
 use backend::{LiveChat, LiveChatKind, LiveMessage};
