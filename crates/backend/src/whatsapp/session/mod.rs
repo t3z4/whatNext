@@ -537,14 +537,36 @@ pub(super) async fn run_async(
                 // clear the newer connection's offer.
                 let offer_generation = super::bots::begin_offer_fetch(&bot_personas);
                 tokio::spawn(async move {
-                    if let Ok(list) = client_bots.bots().list().await {
-                        let offer = super::bots::meta_ai_offer(&list);
-                        let Some(chat_jid) =
-                            super::bots::record_offer(&bot_personas, offer_generation, offer)
-                        else {
-                            return;
-                        };
-                        sink_bots.emit(BackendEvent::MetaAiOffered { chat_jid });
+                    // Unlike the cosmetic fetches, a failed
+                    // directory read is not silent: an empty
+                    // offer book routes Meta AI sends to the
+                    // dead classic address. Retry a few times
+                    // with backoff and log every failure; the
+                    // send path also refreshes on demand.
+                    for attempt in 0..3 {
+                        if attempt > 0 {
+                            tokio::time::sleep(std::time::Duration::from_secs(2 * attempt)).await;
+                        }
+                        match client_bots.bots().list().await {
+                            Ok(list) => {
+                                let offer = super::bots::meta_ai_offer(&list);
+                                let Some(chat_jid) = super::bots::record_offer(
+                                    &bot_personas,
+                                    offer_generation,
+                                    offer,
+                                ) else {
+                                    return;
+                                };
+                                sink_bots.emit(BackendEvent::MetaAiOffered { chat_jid });
+                                return;
+                            }
+                            Err(e) => {
+                                tracing::warn!(
+                                    "bot directory fetch failed (attempt {}): {e}",
+                                    attempt + 1
+                                );
+                            }
+                        }
                     }
                 });
                 // The channel sweep rides the same pattern: one

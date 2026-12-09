@@ -13,6 +13,11 @@ versioning.
   row window instead of decoding every caller's picture
   up front, which thrashed the avatar texture cache into
   a per-frame decode storm
+- Meta AI sends no longer vanish silently when the bot
+  directory fetch fails or is still in flight: the send
+  refreshes the directory first and fails honestly if the
+  server offers no assistant, instead of going out to the
+  legacy address that is acked and never delivered
 
 ## [0.8.0] - 2026-12-09
 
