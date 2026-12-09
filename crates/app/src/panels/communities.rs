@@ -1268,9 +1268,7 @@ impl App {
     }
 
     /// Draws the open community's home into the left panel
-    /// (the shell calls this instead of the screen's own panel
-    /// while `open_community` is set; the content area keeps
-    /// the conversation) and applies its intents.
+    /// and applies its intents.
     pub(crate) fn draw_community_home(&mut self, root: &mut egui::Ui) {
         let Some(open_id) = self.panels.open_community else {
             return;
