@@ -58,7 +58,14 @@ pub(super) fn paint_cards(
                     .map_or(Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)), |a| {
                         cover_uv(banner.size(), Vec2::new(a, 1.0))
                     });
-                painter.image(tex, banner, uv, Color32::WHITE);
+                crate::widgets::paint_rounded_image(
+                    painter,
+                    tex,
+                    banner,
+                    uv,
+                    CornerRadius { nw: INNER_CARD_RADIUS, ne: INNER_CARD_RADIUS, se: 0, sw: 0 },
+                    Color32::WHITE,
+                );
             }
             let row_x = x + DOC_CARD_PAD_X;
             let row_w = inner_w - 2.0 * DOC_CARD_PAD_X;
@@ -650,7 +657,14 @@ pub(super) fn paint_cards(
                     .map_or(Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)), |a| {
                         cover_uv(banner.size(), Vec2::new(a, 1.0))
                     });
-                painter.image(tex, banner, uv, Color32::WHITE);
+                crate::widgets::paint_rounded_image(
+                    painter,
+                    tex,
+                    banner,
+                    uv,
+                    CornerRadius::same(INNER_CARD_RADIUS),
+                    Color32::WHITE,
+                );
             } else {
                 crate::icons::draw(
                     painter,

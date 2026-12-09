@@ -371,10 +371,12 @@ impl App {
             // pasting it flat on the chat backdrop.
             ui.painter()
                 .add(crate::theme::modal_shadow(t).as_shape(rect, CornerRadius::same(t.radius.panel)));
-            ui.painter().image(
+            crate::widgets::paint_rounded_image(
+                ui.painter(),
                 tex_id,
                 rect,
                 egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                CornerRadius::same(t.radius.panel),
                 egui::Color32::WHITE,
             );
             return;
@@ -462,10 +464,12 @@ impl App {
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             let tile_hov = crate::anim::hover_factor(ui, ("doc_stage_tile", i), resp.hovered());
             if let Some(tex) = &staged_item.thumb {
-                ui.painter().image(
+                crate::widgets::paint_rounded_image(
+                    ui.painter(),
                     tex.id(),
                     rect,
                     egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                    CornerRadius::same(t.radius.micro),
                     egui::Color32::WHITE,
                 );
             } else {

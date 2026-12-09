@@ -407,13 +407,15 @@ impl App {
                                                 edit = Some(i);
                                             }
                                             if let Some(tex) = &item.thumb {
-                                                ui.painter().image(
+                                                crate::widgets::paint_rounded_image(
+                                                    ui.painter(),
                                                     tex.id(),
                                                     tile_rect,
                                                     egui::Rect::from_min_max(
                                                         Pos2::ZERO,
                                                         Pos2::new(1.0, 1.0),
                                                     ),
+                                                    CornerRadius::same(t.radius.micro),
                                                     Color32::WHITE,
                                                 );
                                             } else {

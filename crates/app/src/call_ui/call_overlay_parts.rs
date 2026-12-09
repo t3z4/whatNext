@@ -152,10 +152,12 @@ pub(crate) fn draw_call_stage(
     );
     ui.painter().rect_filled(rect, f32::from(t.radius.panel), rgb(t.bg_panel_alt));
     if let Some(ref tex) = media_stage {
-        ui.painter().image(
+        crate::widgets::paint_rounded_image(
+            ui.painter(),
             tex.id(),
             rect,
             egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            egui::CornerRadius::same(t.radius.panel),
             egui::Color32::WHITE,
         );
     } else {
@@ -186,10 +188,12 @@ pub(crate) fn draw_call_stage(
                 egui::pos2(rect.max.x - 96.0, rect.max.y - 70.0),
                 Vec2::new(88.0, 62.0),
             );
-            ui.painter().image(
+            crate::widgets::paint_rounded_image(
+                ui.painter(),
                 tex.id(),
                 tile,
                 egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                egui::CornerRadius::same(t.radius.micro),
                 egui::Color32::WHITE,
             );
             ui.painter().rect_stroke(

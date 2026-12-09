@@ -213,10 +213,12 @@ pub(super) fn paint_media(
             }
             .or(media.photo_thumb);
             if let Some(tex) = tex {
-                painter.image(
+                crate::widgets::paint_rounded_image(
+                    painter,
                     tex,
                     img_rect,
                     Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+                    CornerRadius::same(INNER_CARD_RADIUS),
                     Color32::WHITE,
                 );
             } else if media.photo_tile == crate::media::PhotoTile::Failed {
@@ -398,10 +400,12 @@ pub(super) fn paint_media(
                 // neutral panel above is the presentation.
                 if media.video_tile == crate::media::VideoTile::Thumb {
                     if let Some(tex) = media.video_thumb {
-                        painter.image(
+                        crate::widgets::paint_rounded_image(
+                            painter,
                             tex,
                             img_rect,
                             Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+                            CornerRadius::same(INNER_CARD_RADIUS),
                             Color32::WHITE,
                         );
                     }
@@ -446,10 +450,12 @@ pub(super) fn paint_media(
                     // viewer, where the same loop runs with its
                     // transport rules).
                     if let Some(frame_tex) = media.gif_frame {
-                        painter.image(
+                        crate::widgets::paint_rounded_image(
+                            painter,
                             frame_tex,
                             img_rect,
                             Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+                            CornerRadius::same(INNER_CARD_RADIUS),
                             Color32::WHITE,
                         );
                     }

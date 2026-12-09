@@ -8,6 +8,16 @@ versioning.
 
 ### Changed
 
++ Images wear rounded corners everywhere WhatsApp
+  rounds them: chat photo, video and GIF tiles, album
+  cells, view-once and quoted thumbnails, link-preview,
+  document and location banners, gallery cells, catalog
+  product tiles, staged-media tiles and strip, the media
+  viewer and call stage frames, status photos and the
+  profile avatar disc, each cut to its surface's radius
+  token per corner. Stickers, transparent illustrations,
+  the photo editor canvas and map tiles keep their
+  square paint, as native does
 + Call stage, media viewer, document stage and the
   generic settings dialogs get a directed polish pass:
   the call stage rises in on the modal spring with a

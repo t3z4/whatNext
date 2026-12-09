@@ -498,10 +498,12 @@ fn product_row(
     }
     match business.product_images.get(image_url) {
         Some(ProductImageState::Ready(handle)) => {
-            painter.image(
+            crate::widgets::paint_rounded_image(
+                &painter,
                 handle.id(),
                 tile,
                 egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                egui::CornerRadius::same(t.radius.micro),
                 egui::Color32::WHITE,
             );
         }
@@ -620,10 +622,12 @@ pub(super) fn product_detail_body(
         );
         match business.product_images.get(image_url) {
             Some(ProductImageState::Ready(handle)) => {
-                ui.painter().image(
+                crate::widgets::paint_rounded_image(
+                    ui.painter(),
                     handle.id(),
                     tile,
                     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::CornerRadius::same(t.radius.micro),
                     egui::Color32::WHITE,
                 );
             }

@@ -235,13 +235,15 @@ impl App {
                             size,
                         );
                         photo_bottom = Some(img_rect.bottom());
-                        ui.painter().image(
+                        crate::widgets::paint_rounded_image(
+                            ui.painter(),
                             tex.id(),
                             img_rect,
                             egui::Rect::from_min_max(
                                 egui::Pos2::new(0.0, 0.0),
                                 egui::Pos2::new(1.0, 1.0),
                             ),
+                            egui::CornerRadius::same(t.radius.panel),
                             egui::Color32::WHITE,
                         );
                     }
@@ -699,18 +701,22 @@ impl App {
             None
         };
         if let Some(tex) = frame_tex {
-            painter.image(
+            crate::widgets::paint_rounded_image(
+                &painter,
                 tex,
                 frame_rect,
                 egui::Rect::from_min_max(egui::Pos2::new(0.0, 0.0), egui::Pos2::new(1.0, 1.0)),
+                egui::CornerRadius::same(t.radius.panel),
                 egui::Color32::WHITE,
             );
             content_a = 1.0;
         } else if let Some(tex) = thumb {
-            painter.image(
+            crate::widgets::paint_rounded_image(
+                &painter,
                 tex,
                 frame_rect,
                 egui::Rect::from_min_max(egui::Pos2::new(0.0, 0.0), egui::Pos2::new(1.0, 1.0)),
+                egui::CornerRadius::same(t.radius.panel),
                 egui::Color32::WHITE,
             );
             content_a = 1.0;

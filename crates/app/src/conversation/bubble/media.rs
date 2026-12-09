@@ -500,7 +500,14 @@ pub(super) fn paint_view_once_row(
         let uv = tex_aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
             cover_uv(thumb.size(), Vec2::new(a, 1.0))
         });
-        painter.image(tex, thumb, uv, Color32::WHITE);
+        crate::widgets::paint_rounded_image(
+            painter,
+            tex,
+            thumb,
+            uv,
+            CornerRadius::same(t.radius.micro),
+            Color32::WHITE,
+        );
         let bubble = if mine { t.bubble_out } else { t.bubble_in };
         painter.rect_filled(
             thumb,
@@ -775,9 +782,16 @@ pub(crate) fn message_album(
             } else {
                 cover_uv(rect.size(), tex_size)
             };
-            painter.image(tex, rect, uv, Color32::WHITE);
+            crate::widgets::paint_rounded_image(
+                painter,
+                tex,
+                rect,
+                uv,
+                CornerRadius::same(t.radius.micro),
+                Color32::WHITE,
+            );
         } else {
-            painter.rect_filled(rect, eframe::egui::CornerRadius::ZERO, rgb(t.bg_panel_alt));
+            painter.rect_filled(rect, eframe::egui::CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
         }
         // Videos wear the play disc; the "+N" overlay caps the grid.
         if let MessageKind::Video { .. } = &item.kind {
@@ -796,7 +810,7 @@ pub(crate) fn message_album(
         if i == shown - 1 && items.len() > shown {
             painter.rect_filled(
                 rect,
-                eframe::egui::CornerRadius::ZERO,
+                eframe::egui::CornerRadius::same(t.radius.micro),
                 crate::tokens::media::TIME_SCRIM,
             );
             painter.text(

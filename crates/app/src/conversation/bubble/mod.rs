@@ -621,7 +621,14 @@ fn paint_embed(
             let uv = aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
                 cover_uv(img.size(), Vec2::new(a, 1.0))
             });
-            painter.image(tex, img, uv, Color32::WHITE);
+            crate::widgets::paint_rounded_image(
+                painter,
+                tex,
+                img,
+                uv,
+                CornerRadius { nw: INNER_CARD_RADIUS, ne: INNER_CARD_RADIUS, se: 0, sw: 0 },
+                Color32::WHITE,
+            );
         }
         ty += EMBED_WIDE_IMG_H;
     }
@@ -647,7 +654,14 @@ fn paint_embed(
             let uv = aspect.map_or(Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), |a| {
                 cover_uv(thumb.size(), Vec2::new(a, 1.0))
             });
-            painter.image(tex, thumb, uv, Color32::WHITE);
+            crate::widgets::paint_rounded_image(
+                painter,
+                tex,
+                thumb,
+                uv,
+                CornerRadius { nw: INNER_CARD_RADIUS, ne: 0, se: 0, sw: INNER_CARD_RADIUS },
+                Color32::WHITE,
+            );
         }
         x + e.thumb_side + 10.0
     } else {

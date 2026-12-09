@@ -369,14 +369,15 @@ fn paint_my_avatar(
     t: Tokens,
 ) {
     if let Some(tex) = &state.photo_texture {
-        let rect = egui::Rect::from_center_size(center, Vec2::splat(radius * 2.0));
-        // egui shapes have no circular clip; a rounded rect with
-        // the radius at half the size reads as a disc.
-        painter.image(
+        // The photo clipped to the avatar disc itself, the
+        // same circular mesh every other photo avatar uses:
+        // a square paint here stuck corners out of the disc.
+        crate::widgets::paint_photo_avatar_cropped(
+            painter,
+            center,
+            radius,
             tex.id(),
-            rect,
             egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
-            egui::Color32::WHITE,
         );
         painter.circle_stroke(center, radius, Stroke::new(1.0_f32, rgb(t.border)));
     } else if state.profile_loading {
