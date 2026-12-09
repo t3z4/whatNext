@@ -2970,7 +2970,7 @@ fn notice_job(
             egui::text::TextFormat {
                 font_id: FontId::new(
                     SYSTEM_PILL_FONT,
-                    egui::FontFamily::Name("whatNext-material".into()),
+                    crate::theme::named_family("whatNext-material"),
                 ),
                 color: ink,
                 ..Default::default()
@@ -2995,7 +2995,7 @@ fn notice_job(
                 &body[at..],
                 0.0,
                 egui::text::TextFormat {
-                    font_id: FontId::new(SYSTEM_PILL_FONT, egui::FontFamily::Name("bold".into())),
+                    font_id: crate::theme::bold(SYSTEM_PILL_FONT),
                     color: ink,
                     ..Default::default()
                 },
@@ -3087,13 +3087,13 @@ fn otp_job(
         &crate::icons::glyph(crate::icons::Icon::Key).to_string(),
         0.0,
         egui::text::TextFormat {
-            font_id: FontId::new(15.0, egui::FontFamily::Name("whatNext-material".into())),
+            font_id: FontId::new(15.0, crate::theme::named_family("whatNext-material")),
             color: glyph_ink,
             ..Default::default()
         },
     );
     let italic = egui::text::TextFormat {
-        font_id: FontId::new(15.0, egui::FontFamily::Name("oblique".into())),
+        font_id: crate::theme::oblique(15.0),
         color: ink,
         ..Default::default()
     };
@@ -3104,7 +3104,7 @@ fn otp_job(
                 &body[at..],
                 0.0,
                 egui::text::TextFormat {
-                    font_id: FontId::new(15.0, egui::FontFamily::Name("bold".into())),
+                    font_id: crate::theme::bold(15.0),
                     color: link_ink,
                     ..Default::default()
                 },

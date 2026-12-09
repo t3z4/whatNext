@@ -263,7 +263,7 @@ const FORWARDED_GAP: f32 = 4.0;
 /// The forwarded line's font: 12 px oblique, the small italic
 /// label of the native head stack.
 pub(crate) fn forwarded_font() -> FontId {
-    FontId::new(12.0, FontFamily::Name("oblique".into()))
+    crate::theme::oblique(12.0)
 }
 
 /// The forwarded line a message carries at the top of its

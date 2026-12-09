@@ -570,7 +570,7 @@ pub(crate) fn style_format(
 ) -> TextFormat {
     if style.mention {
         TextFormat {
-            font_id: FontId::new(size, FontFamily::Name("bold".into())),
+            font_id: crate::theme::bold(size),
             color: mention_color,
             line_height: leading,
             ..Default::default()
@@ -597,14 +597,14 @@ pub(crate) fn style_format(
         }
     } else if style.bold {
         TextFormat {
-            font_id: FontId::new(size, FontFamily::Name("bold".into())),
+            font_id: crate::theme::bold(size),
             color,
             line_height: leading,
             ..Default::default()
         }
     } else if style.italic {
         TextFormat {
-            font_id: FontId::new(size, FontFamily::Name("oblique".into())),
+            font_id: crate::theme::oblique(size),
             color,
             line_height: leading,
             ..Default::default()

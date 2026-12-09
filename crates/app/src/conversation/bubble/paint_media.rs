@@ -39,7 +39,7 @@ pub(super) fn paint_media(
             let g = layout_text(
                 ui,
                 &crate::i18n::t("message.undecryptable"),
-                FontId::new(crate::theme::TEXT_BODY, egui::FontFamily::Name("oblique".into())),
+                crate::theme::oblique(crate::theme::TEXT_BODY),
                 secondary,
                 inner_w,
             );
@@ -62,7 +62,7 @@ pub(super) fn paint_media(
             let g = layout_text(
                 ui,
                 body_text,
-                FontId::new(crate::theme::TEXT_BODY, egui::FontFamily::Name("oblique".into())),
+                crate::theme::oblique(crate::theme::TEXT_BODY),
                 secondary,
                 inner_w - 24.0,
             );

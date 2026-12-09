@@ -55,7 +55,7 @@ pub(crate) fn composer_font_value(index: usize) -> u8 {
 pub(crate) fn composer_font_id(index: usize, size: f32) -> FontId {
     match composer_font_value(index) {
         3 => crate::theme::semibold(size),
-        2 => FontId::new(size, egui::FontFamily::Name("oblique".into())),
+        2 => crate::theme::oblique(size),
         7 => FontId::monospace(size),
         _ => FontId::proportional(size),
     }
