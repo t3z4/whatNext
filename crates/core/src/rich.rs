@@ -400,13 +400,14 @@ pub fn apply_my_reaction(
 /// previews). Trailing punctuation is trimmed.
 #[must_use]
 pub fn first_url(text: &str) -> Option<String> {
-    for word in text.split_whitespace() {
-        if word.starts_with("https://") || word.starts_with("http://") {
-            let trimmed = word.trim_end_matches(['.', ',', ')', ']', '!', '?']);
-            return Some(trimmed.to_string());
-        }
-    }
-    None
+    // Scan for the scheme itself, not a word that starts with
+    // it: a link in parentheses or quotes is still the first
+    // link, and the earlier of an http and an https link wins.
+    let start = [text.find("https://"), text.find("http://")].into_iter().flatten().min()?;
+    let rest = &text[start..];
+    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let trimmed = rest[..end].trim_end_matches(['.', ',', ')', ']', '!', '?', '"', '\'', '>']);
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 /// A parsed OpenGraph preview (title + optional description).
@@ -885,5 +886,83 @@ mod tests {
         let retracted = retract_event_response(&duplicated);
         assert_eq!((retracted.going, retracted.maybe, retracted.not_going), (0, 1, 1));
         assert_eq!(retracted.ballots.len(), 2);
+    }
+
+    #[test]
+    fn first_url_finds_wrapped_and_earlier_links() {
+        assert_eq!(
+            first_url("look (https://example.com/page).").as_deref(),
+            Some("https://example.com/page")
+        );
+        assert_eq!(
+            first_url("say \"https://example.com/a\" ok").as_deref(),
+            Some("https://example.com/a")
+        );
+        assert_eq!(
+            first_url("http://first.example/a https://second.example/b").as_deref(),
+            Some("http://first.example/a")
+        );
+        assert_eq!(first_url("no scheme example.com/a"), None);
+        assert_eq!(first_url(""), None);
+    }
+
+    #[test]
+    fn event_datetime_calendar_edges() {
+        // Leap years follow the Gregorian rule, including the
+        // century exceptions.
+        assert!(parse_event_datetime("2024-02-29", "12:00").is_some());
+        assert!(parse_event_datetime("2000-02-29", "12:00").is_some());
+        assert!(parse_event_datetime("1900-02-29", "12:00").is_none());
+        assert!(parse_event_datetime("2026-02-29", "12:00").is_none());
+        assert!(parse_event_datetime("2026-04-31", "12:00").is_none());
+        assert!(parse_event_datetime("2026-01-01", "24:00").is_none());
+        assert!(parse_event_datetime("2026-01-01", "23:60").is_none());
+        assert!(parse_event_datetime("0000-01-01", "00:00").is_none());
+        assert!(parse_event_datetime("10000-01-01", "00:00").is_none());
+        // The epoch itself, and one minute before it.
+        assert_eq!(parse_event_datetime("1970-01-01", "00:00"), Some(0));
+        assert_eq!(parse_event_datetime("1969-12-31", "23:59"), Some(-60));
+        assert_eq!(event_date_parts("2026-12-09"), Some((2026, 12, 9)));
+        assert_eq!(event_date_parts("2026-13-01"), None);
+    }
+
+    #[test]
+    fn calendar_shift_edges() {
+        assert_eq!(month_calendar(2024, 2).unwrap().1, 29);
+        assert_eq!(month_calendar(1900, 2).unwrap().1, 28);
+        assert_eq!(month_calendar(2026, 13), None);
+        assert_eq!(month_calendar(0, 1), None);
+        assert_eq!(shift_calendar_month(2026, 12, 1), Some((2027, 1)));
+        assert_eq!(shift_calendar_month(2026, 1, -1), Some((2025, 12)));
+        assert_eq!(shift_calendar_month(9999, 12, 1), None);
+        assert_eq!(shift_calendar_month(1, 1, -1), None);
+        assert_eq!(shift_calendar_month(2026, 6, i64::MAX), None);
+        assert_eq!(shift_event_date("2026-12-31", 1).as_deref(), Some("2027-01-01"));
+        assert_eq!(shift_event_date("2024-02-28", 1).as_deref(), Some("2024-02-29"));
+        assert_eq!(shift_event_date("9999-12-31", 1), None);
+        assert_eq!(shift_event_date("not a date", 1), None);
+        assert_eq!(shift_event_time("23:59", 1).as_deref(), Some("00:00"));
+        assert_eq!(shift_event_time("00:00", -1).as_deref(), Some("23:59"));
+        assert_eq!(shift_event_time("12:00", i64::MAX).as_deref(), Some("06:07"));
+        assert_eq!(shift_event_time("25:00", 1), None);
+    }
+
+    #[test]
+    fn poll_percents_and_reaction_edges() {
+        let options = vec![("a".to_owned(), 1), ("b".to_owned(), 1), ("c".to_owned(), 1)];
+        assert_eq!(poll_percents(&options), vec![33, 33, 33]);
+        assert_eq!(poll_percents(&[]), Vec::<u32>::new());
+        assert_eq!(
+            poll_percents(&[("a".to_owned(), u32::MAX), ("b".to_owned(), u32::MAX)]),
+            vec![50, 50]
+        );
+        // A saturated count stays saturated instead of wrapping.
+        let (out, mine) = apply_my_reaction(&[("x".to_owned(), u32::MAX)], None, "x");
+        assert_eq!(out, vec![("x".to_owned(), u32::MAX)]);
+        assert_eq!(mine.as_deref(), Some("x"));
+        // Removing my only reaction drops the entry entirely.
+        let (out, mine) = apply_my_reaction(&[("x".to_owned(), 1)], Some("x"), "x");
+        assert!(out.is_empty());
+        assert_eq!(mine, None);
     }
 }
