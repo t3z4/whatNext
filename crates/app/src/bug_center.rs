@@ -162,6 +162,7 @@ impl BugLog {
                 kind: BugKind::Error,
                 origin: notice.origin.clone(),
                 detail: notice.detail.clone(),
+                crash: None,
             },
         );
         self.trim();
