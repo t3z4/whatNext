@@ -248,7 +248,8 @@ pub fn radio_row(
             .x
             .min((rect.right() - x).max(0.0) / 2.0)
     };
-    let label_budget = (rect.right() - x - if hint.is_empty() { 0.0 } else { hint_w + 10.0 }).max(0.0);
+    let label_budget =
+        (rect.right() - x - if hint.is_empty() { 0.0 } else { hint_w + 10.0 }).max(0.0);
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
@@ -257,8 +258,10 @@ pub fn radio_row(
             ..Default::default()
         },
     );
-    job.wrap =
-        egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Truncate, label_budget);
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        label_budget,
+    );
     let galley = ui.painter().layout_job(job);
     let label_w = galley.size().x;
     ui.painter().galley(Pos2::new(x, cy - galley.size().y / 2.0), galley, rgb(t.text_primary));
@@ -271,8 +274,10 @@ pub fn radio_row(
                 ..Default::default()
             },
         );
-        job.wrap =
-            egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Truncate, hint_w);
+        job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+            egui::TextWrapMode::Truncate,
+            hint_w,
+        );
         let galley = ui.painter().layout_job(job);
         ui.painter().galley(
             Pos2::new(x + label_w + 10.0, cy - galley.size().y / 2.0),

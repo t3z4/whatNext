@@ -289,8 +289,7 @@ fn button_impl(
     // Loading: spinner and label centre as one group, the
     // label shifted right by half the spinner slot.
     let label_center = if loading { prect.center() + Vec2::new(11.0, 0.0) } else { prect.center() };
-    let label_budget =
-        (prect.width() - 28.0 - if loading { 22.0 } else { 0.0 }).max(0.0) / scale;
+    let label_budget = (prect.width() - 28.0 - if loading { 22.0 } else { 0.0 }).max(0.0) / scale;
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat {
@@ -299,14 +298,12 @@ fn button_impl(
             ..Default::default()
         },
     );
-    job.wrap =
-        egui::text::TextWrapping::from_wrap_mode_and_width(egui::TextWrapMode::Truncate, label_budget);
-    let galley = painter.layout_job(job);
-    painter.galley(
-        label_center - galley.size() / 2.0,
-        galley,
-        rgb(text),
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        label_budget,
     );
+    let galley = painter.layout_job(job);
+    painter.galley(label_center - galley.size() / 2.0, galley, rgb(text));
     if loading {
         let spinner_rect = egui::Rect::from_center_size(
             Pos2::new(label_center.x - text_w / 2.0 - 11.0, prect.center().y),
@@ -542,10 +539,7 @@ pub fn chip(ui: &mut egui::Ui, label: &str, selected: bool, t: Tokens) -> egui::
     // and truncates, like the shared button; the flow row
     // still never squeezes a chip that fits.
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(
-            (text_size.x + 2.0 * CHIP_PAD_X).min(ui.available_width()).max(0.0),
-            CHIP_HEIGHT,
-        ),
+        Vec2::new((text_size.x + 2.0 * CHIP_PAD_X).min(ui.available_width()).max(0.0), CHIP_HEIGHT),
         Sense::click(),
     );
     let hov = crate::anim::hover_factor(ui, ("chip", label, selected), response.hovered());
@@ -725,10 +719,7 @@ mod tests {
         crate::theme::install_fonts(&ctx);
         let t = Tokens::dark();
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                Pos2::ZERO,
-                Vec2::new(800.0, 600.0),
-            )),
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))),
             ..Default::default()
         };
         let mut out = ctx.run_pass(input, |ctx| {

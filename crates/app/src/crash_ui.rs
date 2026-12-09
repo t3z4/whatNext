@@ -414,19 +414,17 @@ impl App {
                 ui.add_space(SP_3);
                 let label = crate::i18n::t("notice.retry");
                 let resp = ui.add(
-                    egui::Label::new(
-                        RichText::new(label).size(NOTICE_TEXT).strong().color(rgb(
-                            // The accent stepped to AA on the
-                            // card's own fill: the raw light
-                            // accent on the white card is
-                            // 3.0:1 at this size.
-                            core::theme::contrast_stepped(
-                                t.accent,
-                                context_menu_fill_rgb(t),
-                                t.text_primary,
-                            ),
-                        )),
-                    )
+                    egui::Label::new(RichText::new(label).size(NOTICE_TEXT).strong().color(rgb(
+                        // The accent stepped to AA on the
+                        // card's own fill: the raw light
+                        // accent on the white card is
+                        // 3.0:1 at this size.
+                        core::theme::contrast_stepped(
+                            t.accent,
+                            context_menu_fill_rgb(t),
+                            t.text_primary,
+                        ),
+                    )))
                     .sense(egui::Sense::click()),
                 );
                 if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {

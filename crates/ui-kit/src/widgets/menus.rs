@@ -344,15 +344,10 @@ fn menu_item_context_row(
     // Truncate inside the menu like every other row
     // family: a long localized label otherwise paints
     // past the menu edge (and under the submenu chevron).
-    let label_budget =
-        (width - 52.0 - if submenu { 36.0 } else { 16.0 }).max(0.0);
+    let label_budget = (width - 52.0 - if submenu { 36.0 } else { 16.0 }).max(0.0);
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
-        egui::TextFormat {
-            font_id: FontId::proportional(14.0),
-            color: ink,
-            ..Default::default()
-        },
+        egui::TextFormat { font_id: FontId::proportional(14.0), color: ink, ..Default::default() },
     );
     job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
         egui::TextWrapMode::Truncate,

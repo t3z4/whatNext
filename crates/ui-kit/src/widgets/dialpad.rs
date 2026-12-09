@@ -77,8 +77,10 @@ pub fn dialpad_body(
     ui.add_space(SP_2);
     ui.vertical_centered(|ui| {
         ui.add(
-            egui::Label::new(RichText::new(labels.subtitle).size(13.0).color(rgb(t.text_secondary)))
-                .wrap(),
+            egui::Label::new(
+                RichText::new(labels.subtitle).size(13.0).color(rgb(t.text_secondary)),
+            )
+            .wrap(),
         );
     });
     // The lookup state's reserved slot: one line tall whether
@@ -91,7 +93,10 @@ pub fn dialpad_body(
         if checking {
             super::loading_row(ui, labels.checking, 14.0, t.text_secondary);
         } else if let Some(text) = labels.not_found {
-            ui.add(egui::Label::new(RichText::new(text).size(12.0).color(rgb(t.text_secondary))).wrap());
+            ui.add(
+                egui::Label::new(RichText::new(text).size(12.0).color(rgb(t.text_secondary)))
+                    .wrap(),
+            );
         } else if let Some(error) = labels.error {
             ui.add(egui::Label::new(RichText::new(error).size(12.0).color(rgb(t.danger))).wrap());
         }
@@ -213,7 +218,10 @@ mod tests {
         assert_eq!(dialpad_slot_height(400.0, &labels(None, None)), 20.0);
         assert_eq!(dialpad_slot_height(400.0, &labels(Some("Not on WhatsApp"), None)), 20.0);
         assert_eq!(
-            dialpad_slot_height(160.0, &labels(None, Some("The lookup failed, check the connection"))),
+            dialpad_slot_height(
+                160.0,
+                &labels(None, Some("The lookup failed, check the connection"))
+            ),
             36.0
         );
     }

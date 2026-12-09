@@ -472,7 +472,14 @@ fn popup_header(ui: &mut egui::Ui, t: core::theme::Tokens, view: &PopupView<'_>)
 /// Paints a pill's label centred, truncating inside the
 /// pill's padding so a long localized label never paints
 /// past the pill it names.
-fn pill_label(ui: &egui::Ui, rect: egui::Rect, label: &str, font: egui::FontId, ink: egui::Color32, pad: f32) {
+fn pill_label(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    label: &str,
+    font: egui::FontId,
+    ink: egui::Color32,
+    pad: f32,
+) {
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
         egui::TextFormat { font_id: font, color: ink, ..Default::default() },
@@ -519,11 +526,8 @@ fn filter_chip(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, selected:
     // (accent stepped toward the primary ink): the raw
     // accent on the light selected tint is under 3:1 at
     // caption size.
-    let ink = if selected {
-        core::theme::mix(t.accent, t.text_primary, 0.3)
-    } else {
-        t.text_secondary
-    };
+    let ink =
+        if selected { core::theme::mix(t.accent, t.text_primary, 0.3) } else { t.text_secondary };
     pill_label(ui, rect, label, egui::FontId::proportional(TEXT_CAPTION), rgb(ink), 24.0);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
