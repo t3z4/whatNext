@@ -22,6 +22,10 @@ use crate::theme::rgb;
 use core::theme::{Rgb, Tokens};
 use egui::{self, FontId};
 
+#[path = "menus_nav.rs"]
+mod nav;
+use nav::{menu_nav_begin, menu_nav_close, menu_nav_end, menu_nav_register};
+
 /// The narrowest a popup menu's inner width (inside the frame)
 /// may be. The native kebab is compact and vertical: it hugs
 /// its longest label (owner, 9 Dec 2026, the 200 pt floor read
@@ -276,6 +280,7 @@ fn menu_item_text_row(ui: &mut egui::Ui, t: Tokens, label: &str, danger: bool) -
     let content_w = 32.0 + text_w(ui, label, crate::theme::medium(12.0));
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
+    menu_nav_register(ui, &resp);
     menu_wash(ui, t, rect, &resp, label);
     menu_focus_ring(ui, t, rect, &resp);
     paint_row_label(
@@ -329,6 +334,7 @@ fn menu_item_context_row(
 ) -> egui::Response {
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 41.0), menu_sense(ui));
+    menu_nav_register(ui, &resp);
     context_wash(ui, t, rect, &resp, label);
     menu_focus_ring(
         ui,
@@ -485,6 +491,7 @@ pub fn menu_item_stacked(
         Some(galley) => title_galley.size().y + galley.size().y + 23.0,
     };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), menu_sense(ui));
+    menu_nav_register(ui, &resp);
     menu_wash(ui, t, rect, &resp, title);
     menu_focus_ring(ui, t, rect, &resp);
     let x = rect.left() + 16.0;
@@ -524,6 +531,7 @@ fn menu_item_row(
     };
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
+    menu_nav_register(ui, &resp);
     menu_wash(ui, t, rect, &resp, label);
     menu_focus_ring(ui, t, rect, &resp);
     if let Some((icon, color)) = icon {
@@ -580,6 +588,7 @@ fn menu_item_disc_row(
     let content_w = 52.0 + label_w + 16.0;
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_DISC_ROW_H), menu_sense(ui));
+    menu_nav_register(ui, &resp);
     menu_wash(ui, t, rect, &resp, label);
     menu_focus_ring(ui, t, rect, &resp);
     let hov = crate::anim::hover_factor(ui, ("menu_row", label), resp.hovered());
@@ -709,6 +718,7 @@ pub fn menu_popup<R>(
         MenuAnchor::At(pos) => area.fixed_pos(pos),
         MenuAnchor::Pivot(pivot, pos) => area.pivot(pivot).fixed_pos(pos),
     };
+    let nav_id = egui::Id::unique(("menu_nav", key));
     let out = area.show(ctx, |ui| {
         if phase < 0.999 {
             ui.set_opacity(phase);
@@ -716,9 +726,24 @@ pub fn menu_popup<R>(
         // The frame and the disabled scope each wrap the
         // content's return in their own response, so the
         // content value sits two inners down from the
-        // frame's response.
-        crate::theme::popup_frame(t).show(ui, |ui| ui.add_enabled_ui(!exiting, add)).inner.inner
+        // frame's response. The navigation scope wraps the
+        // rows so arrows, Home, End and Tab move inside
+        // the menu while it stands open.
+        crate::theme::popup_frame(t)
+            .show(ui, |ui| {
+                ui.add_enabled_ui(!exiting, |ui| {
+                    menu_nav_begin(ui.ctx(), nav_id, None, !exiting);
+                    let value = add(ui);
+                    menu_nav_end(ui.ctx(), nav_id);
+                    value
+                })
+            })
+            .inner
+            .inner
     });
+    if dismissed || exiting {
+        menu_nav_close(ctx, nav_id, None);
+    }
     menu_transform(ctx, egui::Id::unique(key), transform_origin, phase);
     (out.inner, MenuPopup { rect: out.response.rect, dismissed })
 }
@@ -808,7 +833,16 @@ fn stock_menu_popup_open<R>(
     if force_open {
         popup = popup.open(true);
     }
-    let out = popup.show(add);
+    let nav_id = egui::Id::unique(("menu_nav", egui::Popup::default_response_id(anchor)));
+    let out = popup.show(|ui| {
+        menu_nav_begin(ui.ctx(), nav_id, Some(anchor.id), true);
+        let value = add(ui);
+        menu_nav_end(ui.ctx(), nav_id);
+        value
+    });
+    if out.is_none() {
+        menu_nav_close(&anchor.ctx, nav_id, Some(anchor.id));
+    }
     crate::anim::stock_popup_enter(
         &anchor.ctx,
         egui::Popup::default_response_id(anchor),

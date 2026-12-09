@@ -201,7 +201,20 @@ fn https_host_port(url: &str) -> Option<(String, u16)> {
     }
     let port = match port {
         None => 443,
-        Some(text) => text.parse().ok()?,
+        // Digits only, and never zero: a signed or zero port is
+        // not a port a fetcher can connect to, and accepting a
+        // spelling the fetcher reads differently would break
+        // the pin the validation exists to provide.
+        Some(text) => {
+            if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let port: u16 = text.parse().ok()?;
+            if port == 0 {
+                return None;
+            }
+            port
+        }
     };
     let host = host.to_lowercase();
     let host = if host.is_ascii() || host.parse::<std::net::IpAddr>().is_ok() {
@@ -565,6 +578,43 @@ mod tests {
             "",
         ] {
             assert!(!public_https_url_allowed(bad), "{bad} must be rejected");
+        }
+    }
+
+    #[test]
+    fn https_host_port_rejects_unusable_ports() {
+        for bad in [
+            "https://8.8.8.8:0/x",
+            "https://8.8.8.8:+443/x",
+            "https://8.8.8.8:-1/x",
+            "https://8.8.8.8:/x",
+            "https://8.8.8.8:44a3/x",
+            "https://[2606:4700:4700::1111]:0/x",
+            "https://[2606:4700:4700::1111]junk/x",
+        ] {
+            assert!(https_host_port(bad).is_none(), "{bad} must be rejected");
+            assert!(validated_target(bad).is_none(), "{bad} must be rejected");
+        }
+        // The boundary ports and a leading-zero spelling of a
+        // real port still parse to the port they name.
+        assert_eq!(https_host_port("https://8.8.8.8:1/x").unwrap().1, 1);
+        assert_eq!(https_host_port("https://8.8.8.8:65535/x").unwrap().1, 65535);
+        assert_eq!(https_host_port("https://8.8.8.8:0443/x").unwrap().1, 443);
+    }
+
+    #[test]
+    fn https_host_port_authority_edges() {
+        // Userinfo, including an empty one and several @
+        // signs, never becomes the host.
+        assert_eq!(https_host_port("https://@8.8.8.8/x").unwrap().0, "8.8.8.8");
+        assert_eq!(https_host_port("https://a@b@8.8.8.8/x").unwrap().0, "8.8.8.8");
+        // Query and fragment delimit the authority too, and
+        // the scheme spelling is case-insensitive.
+        assert_eq!(https_host_port("HTTPS://8.8.8.8?x=1").unwrap().0, "8.8.8.8");
+        assert_eq!(https_host_port("https://8.8.8.8#frag").unwrap().0, "8.8.8.8");
+        // No host, no target, however the authority is spelled.
+        for bad in ["https:///x", "https://:443/x", "https://@/x", "https://[]/x"] {
+            assert!(https_host_port(bad).is_none(), "{bad} must be rejected");
         }
     }
 }
