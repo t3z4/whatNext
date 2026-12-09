@@ -141,7 +141,12 @@ impl App {
         // data, like the viewer's other cross-frame state.
         let overflow_id = egui::Id::unique("viewer_overflow_open");
         let mut overflow_open: bool = root.ctx().data(|d| d.get_temp(overflow_id)).unwrap_or(false);
-        if open_now {
+        // While the video seek slider holds keyboard focus the
+        // arrows step the position instead of the media, the
+        // slider's own keyboard contract.
+        let seek_focused =
+            root.ctx().memory(|m| m.focused()) == Some(egui::Id::unique("video_seek"));
+        if open_now && !seek_focused {
             if root.ctx().input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
                 nav_to = prev_id.or(nav_to);
             }

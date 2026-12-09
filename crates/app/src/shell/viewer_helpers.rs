@@ -29,6 +29,7 @@ pub(crate) fn viewer_icon_button(
         .interact(rect, egui::Id::unique(("viewer_bar", tooltip.to_owned())), egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tooltip);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip.to_owned()));
     // The wash springs in and deepens under a press, like
     // every other control; the starred seat rests at full
     // wash. The focus ring keeps the bar keyboard-readable
@@ -231,6 +232,44 @@ pub(crate) fn video_transport(
             accent,
         );
     }
+    let seek_label = crate::i18n::t("viewer.seek");
+    bar_resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Slider, duration > 0.0, seek_label.clone())
+    });
+    if bar_resp.has_focus() {
+        // The ring wraps the seek hit area, so the focused
+        // slider reads at the size the pointer grabs.
+        ui.painter().rect_stroke(
+            bar.expand2(egui::Vec2::new(0.0, 10.0)),
+            egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
+            egui::Stroke::new(1.5, egui::Color32::WHITE),
+            egui::StrokeKind::Inside,
+        );
+        // Arrow keys step the position while the slider holds
+        // focus, Home and End reach the ends: the keyboard
+        // counterpart of clicking or dragging the bar. The
+        // step is a twentieth of the duration, at least a
+        // second, so short clips still move visibly.
+        if duration > 0.0 {
+            let step = (duration / 20.0).max(1.0);
+            let target = ui.input(|i| {
+                if i.key_pressed(egui::Key::ArrowLeft) {
+                    Some(position - step)
+                } else if i.key_pressed(egui::Key::ArrowRight) {
+                    Some(position + step)
+                } else if i.key_pressed(egui::Key::Home) {
+                    Some(0.0)
+                } else if i.key_pressed(egui::Key::End) {
+                    Some(duration)
+                } else {
+                    None
+                }
+            });
+            if let Some(target) = target {
+                action = Some(TransportAction::Seek(seek_clamp(target, duration)));
+            }
+        }
+    }
     if bar_resp.clicked() || bar_resp.dragged() {
         if let Some(pos) = bar_resp.interact_pointer_pos() {
             let frac = ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0);
@@ -312,7 +351,22 @@ pub(crate) fn paint_overflow_menu(
             egui::Id::unique(("viewer_overflow_row", which)),
             egui::Sense::click(),
         );
-        let row_hov = crate::anim::hover_factor(ui, ("viewer_overflow_row", which), resp.hovered());
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::MenuItem, true, label.to_owned())
+        });
+        let row_hov = crate::anim::hover_factor(
+            ui,
+            ("viewer_overflow_row", which),
+            resp.hovered() || resp.has_focus(),
+        );
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                row.shrink2(egui::Vec2::new(6.0, 3.0)),
+                egui::CornerRadius::same(t.radius.micro),
+                egui::Stroke::new(1.5, VIEWER_TEXT),
+                egui::StrokeKind::Inside,
+            );
+        }
         if row_hov > 0.001 {
             let wash = tokens::viewer::OVERFLOW_ROW_HOVER;
             ui.painter().rect_filled(
@@ -558,5 +612,31 @@ mod viewer_zoom_tests {
         zoom.toggle(pos2(500.0, 416.0), fit(), stage());
         assert_eq!(zoom.scale, 1.0, "double click again returns to fit");
         assert_eq!(zoom.pan, vec2(0.0, 0.0));
+    }
+}
+
+/// A keyboard seek target held inside the media: stepping
+/// past either end lands on the end, never outside it.
+fn seek_clamp(target: f64, duration: f64) -> f64 {
+    target.clamp(0.0, duration.max(0.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{seek_clamp, video_clock};
+
+    #[test]
+    fn keyboard_seek_stays_inside_the_media() {
+        assert_eq!(seek_clamp(-5.0, 60.0), 0.0);
+        assert_eq!(seek_clamp(30.0, 60.0), 30.0);
+        assert_eq!(seek_clamp(90.0, 60.0), 60.0);
+        assert_eq!(seek_clamp(10.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn transport_clock_reads_minutes_then_hours() {
+        assert_eq!(video_clock(0.0), "0:00");
+        assert_eq!(video_clock(65.0), "1:05");
+        assert_eq!(video_clock(3661.0), "1:01:01");
     }
 }

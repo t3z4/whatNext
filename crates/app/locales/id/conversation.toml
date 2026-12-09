@@ -200,6 +200,7 @@
 "viewer.fullscreen" = "Layar penuh"
 "viewer.play" = "Putar"
 "viewer.pause" = "Jeda"
+"viewer.seek" = "Posisi putar"
 "viewer.you" = "Anda"
 "photo.unavailable" = "Foto tidak tersedia"
 "voice.demo_unavailable" = "Pesan suara tidak dapat diputar dalam mode uji."
