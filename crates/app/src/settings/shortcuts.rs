@@ -47,10 +47,10 @@ impl App {
                 let screen = ui.ctx().content_rect();
                 let width = (screen.width() - 32.0).clamp(240.0, 880.0);
                 let height = (screen.height() - 48.0).clamp(280.0, 640.0);
-                crate::widgets::dialog_frame(t).inner_margin(Margin::symmetric(28, 24)).show(
+                crate::widgets::dialog_frame(t).show(
                     ui,
                     |ui| {
-                        ui.set_width(width - 56.0);
+                        ui.set_width(width - 48.0);
                         ui.set_height(height - 48.0);
                         crate::widgets::dialog_title(ui, &crate::i18n::t("shortcuts.title"));
                         ui.add_space(SP_3);

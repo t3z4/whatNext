@@ -182,11 +182,8 @@ pub(super) fn draw_row_menu_popup(
             if phase < 0.999 {
                 ui.set_opacity(phase);
             }
-            egui::Frame::new()
+            crate::theme::menu_frame(t)
                 .fill(crate::theme::context_menu_fill(t))
-                .corner_radius(egui::CornerRadius::same(t.radius.panel))
-                .stroke(egui::Stroke::new(1.0_f32, crate::theme::rgb(t.border)))
-                .shadow(crate::theme::overlay_shadow(t))
                 .inner_margin(egui::Margin::symmetric(0, ROW_MENU_PAD_Y))
                 .show(ui, |ui| {
                     ui.set_width(size.x);
@@ -200,11 +197,8 @@ pub(super) fn draw_row_menu_popup(
             .order(egui::Order::Foreground)
             .fixed_pos(fly_rect.min)
             .show(ctx, |ui| {
-                egui::Frame::new()
+                crate::theme::menu_frame(t)
                     .fill(crate::theme::context_menu_fill(t))
-                    .corner_radius(egui::CornerRadius::same(t.radius.panel))
-                    .stroke(egui::Stroke::new(1.0_f32, crate::theme::rgb(t.border)))
-                    .shadow(crate::theme::overlay_shadow(t))
                     .inner_margin(egui::Margin::symmetric(0, ROW_MENU_PAD_Y))
                     .show(ui, |ui| {
                         ui.set_width(fly_w);

@@ -28,6 +28,30 @@ pub const RADIUS_HAIRLINE: u8 = 2;
 /// small media corners. Fixed geometry like the hairline;
 /// the runtime ladder scales panel/dialog/small/micro/bubble.
 pub const RADIUS_TINY: u8 = 4;
+/// The bottom-sheet corner radius (`--bottom-sheet-corner-radius:
+/// 24px`): sheets anchored to the bottom edge round at this
+/// step, between the card (16) and dialog (32) steps. The
+/// runtime ladder derives it as the panel/dialog midpoint, so
+/// a scaled custom theme moves it with the ladder.
+pub const RADIUS_BOTTOM_SHEET: u8 = 24;
+/// The menu-cell corner radius (`--menu-list-cell-corner-radius:
+/// 0px`): a menu row's hover wash runs edge to edge and square,
+/// never as an inset rounded pill inside the menu frame.
+pub const RADIUS_MENU_CELL: u8 = 0;
+/// The popover padding (`--popover-padding: 16px`): the one
+/// inner inset for padded popups and bottom sheets.
+pub const POPOVER_PADDING: i8 = 16;
+/// The menu frame's vertical padding
+/// (`--options-menu-addon-padding-top: 8px`): rows carry their
+/// own horizontal insets and run edge to edge, so the frame
+/// pads only above the first row and below the last.
+pub const MENU_PAD_Y: i8 = 8;
+/// The drawer (info dock) content inset: 16 pt horizontal,
+/// 12 pt vertical, shared by the inline column and the
+/// narrow-window overlay so the two placements paint the
+/// same content box.
+pub const DRAWER_INSET_X: i8 = 16;
+pub const DRAWER_INSET_Y: i8 = 12;
 
 /// The default-avatar tint pairs, dark register: a tinted
 /// disc and the brighter glyph tone over it, one hue family
@@ -207,18 +231,19 @@ pub fn context_menu_danger(t: Tokens) -> Color32 {
 /// carry no shadow at all (see [`card_shadow`]); floating
 /// surfaces keep this soft shadow because they sit over live
 /// content, which is also WA's split.
-pub fn overlay_shadow(t: Tokens) -> egui::Shadow {
-    // The canonical overlay shadow: thin and neutral, offset
-    // [0, 2], blur 8, alpha at most 32 light / 64 dark.
-    if t.is_light() {
-        egui::Shadow {
-            offset: [0, 2],
-            blur: 8,
-            spread: 0,
-            color: Color32::from_rgba_unmultiplied(17, 27, 33, 32),
-        }
-    } else {
-        egui::Shadow { offset: [0, 2], blur: 8, spread: 0, color: Color32::from_black_alpha(64) }
+pub fn overlay_shadow(_t: Tokens) -> egui::Shadow {
+    // The native dropdown shadow is two layers over the
+    // shadow tint (11, 20, 26): 0 2px 5px at 26 percent and
+    // 0 2px 10px at 16 percent. egui paints one shadow, so
+    // the frame carries the deeper layer's offset and blur
+    // at the first layer's alpha (0.26 * 255 = 66), the same
+    // in both schemes, as the native shadow does not follow
+    // the scheme.
+    egui::Shadow {
+        offset: [0, 2],
+        blur: 10,
+        spread: 0,
+        color: Color32::from_rgba_unmultiplied(11, 20, 26, 66),
     }
 }
 
@@ -251,20 +276,18 @@ pub fn bubble_shadow(t: Tokens) -> egui::Shadow {
 /// drop is long and soft in both schemes and never degrades to
 /// the card shadow; the dim does the separating and the shadow
 /// grounds the sheet.
-pub fn modal_shadow(t: Tokens) -> egui::Shadow {
-    // Deeper than the float tier: a modal must separate
-    // from the dimmed app at a glance, above all in the
-    // light scheme where the card and the app behind it
-    // are both near white.
-    if t.is_light() {
-        egui::Shadow {
-            offset: [0, 8],
-            blur: 28,
-            spread: 0,
-            color: Color32::from_rgba_unmultiplied(17, 27, 33, 72),
-        }
-    } else {
-        egui::Shadow { offset: [0, 8], blur: 28, spread: 0, color: Color32::from_black_alpha(110) }
+pub fn modal_shadow(_t: Tokens) -> egui::Shadow {
+    // The native modal elevation: 0 12px 28px at the
+    // shadow-2 alpha (20 percent, 51 of 255), over the
+    // tinted backdrop that does the separating. One shadow
+    // in egui, so the shallower 0 2px 4px companion layer
+    // and the inset hairline fold into this layer and the
+    // frame's border stroke.
+    egui::Shadow {
+        offset: [0, 12],
+        blur: 28,
+        spread: 0,
+        color: Color32::from_black_alpha(51),
     }
 }
 
@@ -410,24 +433,64 @@ pub fn glass_panel_frame(t: Tokens, radius: u8) -> egui::Frame {
         .shadow(glass_shadow(t))
 }
 
-/// The one popup and modal frame (UiConfirm
-/// is the exemplar): the stacked-panel fill at the panel
-/// radius with the shared overlay shadow and the (12, 10)
-/// inner margin. Every dialog, menu and modal in the app
-/// frames through here, so the family cannot drift into
-/// per-surface dialects again.
+/// The one padded popup frame: the stacked-panel fill at
+/// the panel radius with the shared overlay shadow and the
+/// native popover padding (16 pt on both axes). Padded
+/// popups (pickers, filter popovers, mention lists) frame
+/// through here; row menus keep [`menu_frame`], whose rows
+/// carry their own insets, and centered dialogs keep
+/// [`dialog_frame`].
 pub fn popup_frame(t: Tokens) -> egui::Frame {
-    glass_panel_frame(t, t.radius.panel).inner_margin(egui::Margin::symmetric(12, 10))
+    glass_panel_frame(t, t.radius.panel)
+        .inner_margin(egui::Margin::symmetric(POPOVER_PADDING, POPOVER_PADDING))
+}
+
+/// The one menu frame: the stacked-panel fill at the panel
+/// radius with the shared overlay shadow and the native
+/// menu padding, 8 pt above the first row and below the
+/// last and none at the sides, so row washes run edge to
+/// edge at the square menu-cell radius. Every anchored and
+/// stock row menu frames through here; the chat-row context
+/// menu keeps its measured 9 pt vertical padding over this
+/// same frame.
+pub fn menu_frame(t: Tokens) -> egui::Frame {
+    glass_panel_frame(t, t.radius.panel).inner_margin(egui::Margin::symmetric(0, MENU_PAD_Y))
+}
+
+/// The bottom-sheet frame: the stacked-panel fill at the
+/// bottom-sheet radius (the panel/dialog midpoint, 24 pt
+/// native) with the modal shadow and the popover padding.
+/// Sheets anchored to the bottom edge frame through here,
+/// never through the dialog frame's 32 pt radius.
+pub fn bottom_sheet_frame(t: Tokens) -> egui::Frame {
+    let radius = ((u16::from(t.radius.panel) + u16::from(t.radius.dialog)) / 2) as u8;
+    glass_panel_frame(t, radius)
+        .shadow(modal_shadow(t))
+        .inner_margin(egui::Margin::symmetric(POPOVER_PADDING, POPOVER_PADDING))
+}
+
+/// The drawer frame: the info dock as a real column (or its
+/// narrow-window overlay) is square, shadowless and
+/// borderless on the panel fill, separated from the
+/// conversation by its left seam alone. The content inset
+/// is the shared drawer inset both placements paint.
+pub fn drawer_frame(t: Tokens) -> egui::Frame {
+    egui::Frame::new()
+        .fill(rgb(t.bg_panel))
+        .corner_radius(egui::CornerRadius::ZERO)
+        .inner_margin(egui::Margin::symmetric(DRAWER_INSET_X, DRAWER_INSET_Y))
 }
 
 /// The centered-dialog frame (the confirmation modal is the
 /// exemplar): the stacked-panel fill at the WDS dialog radius
-/// (32) with the shared overlay shadow and 24 pt inner
+/// (32) with the modal shadow and 24 pt inner
 /// padding on both axes, the native dialog's content inset.
 /// Menus and popovers keep [`popup_frame`]; only centered
 /// dialogs frame through here.
 pub fn dialog_frame(t: Tokens) -> egui::Frame {
-    glass_panel_frame(t, t.radius.dialog).inner_margin(egui::Margin::symmetric(24, 24))
+    glass_panel_frame(t, t.radius.dialog)
+        .shadow(modal_shadow(t))
+        .inner_margin(egui::Margin::symmetric(24, 24))
 }
 
 /// The underlay: a solid rect of the chat background laid under
@@ -984,6 +1047,48 @@ mod tests {
     fn dialog_radius_is_the_wds_dialog_step() {
         assert_eq!(RADIUS_DIALOG, 32);
         assert_eq!(RADIUS_PANEL, 16, "menus and popovers keep the WDS card radius ");
+        assert_eq!(RADIUS_BOTTOM_SHEET, 24);
+        assert_eq!(RADIUS_MENU_CELL, 0);
+        assert_eq!(POPOVER_PADDING, 16);
+        assert_eq!(MENU_PAD_Y, 8);
+    }
+
+    #[test]
+    fn floating_frames_carry_the_native_geometry() {
+        for t in [Tokens::dark(), Tokens::light()] {
+            let menu = menu_frame(t);
+            assert_eq!(menu.corner_radius, egui::CornerRadius::same(RADIUS_PANEL));
+            assert_eq!(menu.inner_margin, egui::Margin::symmetric(0, MENU_PAD_Y));
+            assert_eq!(menu.shadow, overlay_shadow(t));
+            let popup = popup_frame(t);
+            assert_eq!(
+                popup.inner_margin,
+                egui::Margin::symmetric(POPOVER_PADDING, POPOVER_PADDING)
+            );
+            let dialog = dialog_frame(t);
+            assert_eq!(dialog.corner_radius, egui::CornerRadius::same(RADIUS_DIALOG));
+            assert_eq!(dialog.shadow, modal_shadow(t));
+            let sheet = bottom_sheet_frame(t);
+            assert_eq!(sheet.corner_radius, egui::CornerRadius::same(RADIUS_BOTTOM_SHEET));
+            assert_eq!(sheet.shadow, modal_shadow(t));
+            let drawer = drawer_frame(t);
+            assert_eq!(drawer.corner_radius, egui::CornerRadius::ZERO);
+            assert_eq!(drawer.shadow, egui::Shadow::default());
+            assert_eq!(drawer.stroke, egui::Stroke::NONE);
+            assert_eq!(
+                drawer.inner_margin,
+                egui::Margin::symmetric(DRAWER_INSET_X, DRAWER_INSET_Y)
+            );
+        }
+        // The native shadow geometry, pinned: dropdown
+        // 0 2px 10px at 26 percent, modal 0 12px 28px at
+        // 20 percent, identical in both schemes.
+        assert_eq!(overlay_shadow(Tokens::dark()), overlay_shadow(Tokens::light()));
+        assert_eq!(overlay_shadow(Tokens::dark()).offset, [0, 2]);
+        assert_eq!(overlay_shadow(Tokens::dark()).blur, 10);
+        assert_eq!(modal_shadow(Tokens::dark()), modal_shadow(Tokens::light()));
+        assert_eq!(modal_shadow(Tokens::dark()).offset, [0, 12]);
+        assert_eq!(modal_shadow(Tokens::dark()).blur, 28);
     }
 
     #[test]

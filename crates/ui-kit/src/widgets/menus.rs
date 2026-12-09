@@ -29,11 +29,11 @@ use egui::{self, FontId};
 /// two-row menu from collapsing to a sliver.
 pub const MENU_MIN_W: f32 = 168.0;
 
-/// The widest a standard popup menu's inner width may be. With
-/// the frame margins (16 pt stock popup frame, 24 pt for the
-/// shared `popup_frame`) a capped menu totals 272 to 280 pt,
-/// the top of the native menu family; a longer label truncates
-/// with an ellipsis instead of widening the menu past it.
+/// The widest a standard popup menu's inner width may be. The
+/// menu frame pads only vertically, so a capped menu totals
+/// 256 pt, inside the native menu family; a longer label
+/// truncates with an ellipsis instead of widening the menu
+/// past it.
 pub const MENU_MAX_W: f32 = 256.0;
 
 /// The attach menu's icon disc: a 32 pt coloured disc in the
@@ -161,22 +161,23 @@ fn menu_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Respon
     if press > 0.001 {
         let pressed = core::theme::pressed_step(t.bg_panel_alt);
         let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
+        ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
+        ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, rgb(fill));
     }
 }
 
 /// The keyboard focus ring on a menu row: the text fields'
-/// 1.5 px accent ring inside the wash rect, so tabbing through
-/// a menu shows where the keyboard stands (the hover wash
-/// alone left keyboard focus invisible).
+/// 1.5 px accent ring inside the wash rect, square like the
+/// menu cell it outlines, so tabbing through a menu shows
+/// where the keyboard stands (the hover wash alone left
+/// keyboard focus invisible).
 fn menu_focus_ring(ui: &egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Response) {
     if resp.has_focus() {
         ui.painter().rect_stroke(
             rect.shrink(0.75),
-            egui::CornerRadius::same(t.radius.micro),
+            egui::CornerRadius::ZERO,
             egui::Stroke::new(1.5_f32, rgb(t.accent)),
             egui::StrokeKind::Inside,
         );
@@ -317,15 +318,7 @@ fn menu_item_context_row(
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 41.0), menu_sense(ui));
     context_wash(ui, t, rect, &resp, label);
-    menu_focus_ring(
-        ui,
-        t,
-        egui::Rect::from_min_max(
-            egui::pos2(rect.left() + 6.0, rect.top()),
-            egui::pos2(rect.right() - 6.0, rect.bottom()),
-        ),
-        &resp,
-    );
+    menu_focus_ring(ui, t, rect, &resp);
     let ink = if danger { crate::theme::context_menu_danger(t) } else { rgb(t.text_primary) };
     // The icon answers the pointer on the shared springs: a
     // small grow on hover, a press dip, so the row feels held
@@ -368,8 +361,8 @@ fn menu_item_context_row(
 /// animation factors over the menu fill, lightened toward
 /// white in the dark scheme (the fill is a mid rung; a panel
 /// step would darken it) and stepped toward the panel alt in
-/// the light scheme. The wash insets 6 pt at each side with
-/// the micro radius, the flyout rhythm.
+/// the light scheme. The wash runs edge to edge and square,
+/// the native menu cell, like every other menu row.
 fn context_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Response, key: &str) {
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::MenuItem, ui.is_enabled(), key.to_owned())
@@ -378,18 +371,15 @@ fn context_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Res
     let press =
         crate::anim::press_factor(ui, ("context_menu_row", key), resp.is_pointer_button_down_on());
     let fill = crate::theme::context_menu_fill_rgb(t);
-    let wash = egui::Rect::from_min_max(
-        egui::pos2(rect.left() + 6.0, rect.top()),
-        egui::pos2(rect.right() - 6.0, rect.bottom()),
-    );
+    let wash = rect;
     if press > 0.001 {
         let target = if t.is_light() { t.bg_panel_alt } else { Rgb(0xFF, 0xFF, 0xFF) };
         let fill_now = core::theme::mix(fill, target, 0.14 * press);
-        ui.painter().rect_filled(wash, egui::CornerRadius::same(t.radius.micro), rgb(fill_now));
+        ui.painter().rect_filled(wash, egui::CornerRadius::ZERO, rgb(fill_now));
     } else if hov > 0.001 {
         let target = if t.is_light() { t.bg_panel_alt } else { Rgb(0xFF, 0xFF, 0xFF) };
         let fill_now = core::theme::mix(fill, target, 0.08 * hov);
-        ui.painter().rect_filled(wash, egui::CornerRadius::same(t.radius.micro), rgb(fill_now));
+        ui.painter().rect_filled(wash, egui::CornerRadius::ZERO, rgb(fill_now));
     }
 }
 
@@ -620,7 +610,7 @@ pub struct MenuPopup {
 }
 
 /// The one anchored menu popup shell: an `Area` at the
-/// anchor wearing the shared `popup_frame`, fading and
+/// anchor wearing the shared `menu_frame`, fading and
 /// scaling in on the caller's popup phase and out on the
 /// same motion reversed, its rows disabled while it
 /// exits, and dismissed by Escape or the caller's
@@ -688,7 +678,7 @@ pub fn menu_popup<R>(
         // content's return in their own response, so the
         // content value sits two inners down from the
         // frame's response.
-        crate::theme::popup_frame(t).show(ui, |ui| ui.add_enabled_ui(!exiting, add)).inner.inner
+        crate::theme::menu_frame(t).show(ui, |ui| ui.add_enabled_ui(!exiting, add)).inner.inner
     });
     menu_transform(ctx, egui::Id::unique(key), transform_origin, phase);
     (out.inner, MenuPopup { rect: out.response.rect, dismissed })
@@ -701,11 +691,12 @@ pub fn menu_popup<R>(
 /// panel frame, pickers keep the padded popup frame.
 #[derive(Clone, Copy, Debug)]
 pub enum StockMenuFrame {
-    /// Glass panel frame at the panel radius, no inner
-    /// margin: the menu rows carry their own padding and
-    /// run edge to edge (the kebab menu family).
+    /// The shared menu frame: 8 pt vertical padding, none
+    /// at the sides, so the menu rows carry their own
+    /// horizontal insets and run edge to edge (the kebab
+    /// menu family).
     Menu,
-    /// The shared popup frame, inner margin (12, 10):
+    /// The shared popup frame at the popover padding:
     /// content that is not menu rows (the emoji grids,
     /// the channel find filter).
     Padded,
@@ -754,7 +745,7 @@ pub fn stock_menu_popup_forced<R>(
 /// the variant exists.
 fn stock_menu_frame(t: Tokens, frame: StockMenuFrame) -> egui::Frame {
     match frame {
-        StockMenuFrame::Menu => crate::theme::glass_panel_frame(t, t.radius.panel),
+        StockMenuFrame::Menu => crate::theme::menu_frame(t),
         StockMenuFrame::Padded => crate::theme::popup_frame(t),
     }
 }
@@ -848,18 +839,22 @@ mod tests {
 
     #[test]
     fn stock_menu_frames_differ_only_in_inner_margin() {
-        // The migration contract: the shared
-        // shell must reproduce the two frames the call
-        // sites hand-rolled, so a migrated surface paints
-        // the same box. Same fill and radius, margin is
-        // the only difference.
+        // The two variants share fill, radius, border and
+        // shadow; the inner margin is the only difference:
+        // menu rows pad vertically only, padded content
+        // takes the popover padding on both axes.
         for t in [core::theme::Tokens::dark(), core::theme::Tokens::light()] {
             let menu = stock_menu_frame(t, StockMenuFrame::Menu);
             let padded = stock_menu_frame(t, StockMenuFrame::Padded);
             assert_eq!(menu.fill, padded.fill);
             assert_eq!(menu.corner_radius, padded.corner_radius);
-            assert_eq!(menu.inner_margin, egui::Margin::ZERO);
-            assert_eq!(padded.inner_margin, egui::Margin::symmetric(12, 10));
+            assert_eq!(menu.inner_margin, egui::Margin::symmetric(0, crate::theme::MENU_PAD_Y));
+            assert_eq!(
+                padded.inner_margin,
+                egui::Margin::symmetric(crate::theme::POPOVER_PADDING, crate::theme::POPOVER_PADDING)
+            );
+            assert_eq!(menu.shadow, padded.shadow);
+            assert_eq!(menu.stroke, padded.stroke);
         }
     }
 }

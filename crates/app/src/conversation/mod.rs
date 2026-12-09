@@ -574,11 +574,7 @@ impl App {
             let panel = egui::Panel::right("profile_dock")
                 .exact_size(dock_w)
                 .resizable(false)
-                .frame(
-                    egui::Frame::new()
-                        .fill(rgb(t.bg_panel))
-                        .inner_margin(Margin::symmetric(16, 12)),
-                )
+                .frame(crate::theme::drawer_frame(t))
                 .show(root, |ui| {
                     self.draw_dock_content(ui, dock_exiting);
                 });
