@@ -34,10 +34,6 @@ pub const RADIUS_TINY: u8 = 4;
 /// runtime ladder derives it as the panel/dialog midpoint, so
 /// a scaled custom theme moves it with the ladder.
 pub const RADIUS_BOTTOM_SHEET: u8 = 24;
-/// The menu-cell corner radius (`--menu-list-cell-corner-radius:
-/// 0px`): a menu row's hover wash runs edge to edge and square,
-/// never as an inset rounded pill inside the menu frame.
-pub const RADIUS_MENU_CELL: u8 = 0;
 /// The popover padding (`--popover-padding: 16px`): the one
 /// inner inset for padded popups and bottom sheets.
 pub const POPOVER_PADDING: i8 = 16;
@@ -448,8 +444,8 @@ pub fn popup_frame(t: Tokens) -> egui::Frame {
 /// The one menu frame: the stacked-panel fill at the panel
 /// radius with the shared overlay shadow and the native
 /// menu padding, 8 pt above the first row and below the
-/// last and none at the sides, so row washes run edge to
-/// edge at the square menu-cell radius. Every anchored and
+/// last and none at the sides, so rows span the full menu
+/// width. Every anchored and
 /// stock row menu frames through here; the chat-row context
 /// menu keeps its measured 9 pt vertical padding over this
 /// same frame.
@@ -1048,7 +1044,6 @@ mod tests {
         assert_eq!(RADIUS_DIALOG, 32);
         assert_eq!(RADIUS_PANEL, 16, "menus and popovers keep the WDS card radius ");
         assert_eq!(RADIUS_BOTTOM_SHEET, 24);
-        assert_eq!(RADIUS_MENU_CELL, 0);
         assert_eq!(POPOVER_PADDING, 16);
         assert_eq!(MENU_PAD_Y, 8);
     }

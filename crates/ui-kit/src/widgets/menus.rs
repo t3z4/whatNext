@@ -161,23 +161,22 @@ fn menu_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Respon
     if press > 0.001 {
         let pressed = core::theme::pressed_step(t.bg_panel_alt);
         let fill = core::theme::mix(t.bg_panel_alt, pressed, press);
-        ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, rgb(fill));
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
     } else if hov > 0.001 {
         let fill = core::theme::mix(t.bg_panel, t.bg_panel_alt, hov);
-        ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, rgb(fill));
+        ui.painter().rect_filled(rect, egui::CornerRadius::same(t.radius.micro), rgb(fill));
     }
 }
 
 /// The keyboard focus ring on a menu row: the text fields'
-/// 1.5 px accent ring inside the wash rect, square like the
-/// menu cell it outlines, so tabbing through a menu shows
-/// where the keyboard stands (the hover wash alone left
-/// keyboard focus invisible).
+/// 1.5 px accent ring inside the wash rect, so tabbing through
+/// a menu shows where the keyboard stands (the hover wash
+/// alone left keyboard focus invisible).
 fn menu_focus_ring(ui: &egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Response) {
     if resp.has_focus() {
         ui.painter().rect_stroke(
             rect.shrink(0.75),
-            egui::CornerRadius::ZERO,
+            egui::CornerRadius::same(t.radius.micro),
             egui::Stroke::new(1.5_f32, rgb(t.accent)),
             egui::StrokeKind::Inside,
         );
@@ -265,7 +264,15 @@ fn menu_item_text_row(ui: &mut egui::Ui, t: Tokens, label: &str, danger: bool) -
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
-    menu_focus_ring(ui, t, rect, &resp);
+    menu_focus_ring(
+        ui,
+        t,
+        egui::Rect::from_min_max(
+            egui::pos2(rect.left() + 6.0, rect.top()),
+            egui::pos2(rect.right() - 6.0, rect.bottom()),
+        ),
+        &resp,
+    );
     paint_row_label(
         ui,
         rect,
@@ -318,7 +325,15 @@ fn menu_item_context_row(
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 41.0), menu_sense(ui));
     context_wash(ui, t, rect, &resp, label);
-    menu_focus_ring(ui, t, rect, &resp);
+    menu_focus_ring(
+        ui,
+        t,
+        egui::Rect::from_min_max(
+            egui::pos2(rect.left() + 6.0, rect.top()),
+            egui::pos2(rect.right() - 6.0, rect.bottom()),
+        ),
+        &resp,
+    );
     let ink = if danger { crate::theme::context_menu_danger(t) } else { rgb(t.text_primary) };
     // The icon answers the pointer on the shared springs: a
     // small grow on hover, a press dip, so the row feels held
@@ -361,8 +376,11 @@ fn menu_item_context_row(
 /// animation factors over the menu fill, lightened toward
 /// white in the dark scheme (the fill is a mid rung; a panel
 /// step would darken it) and stepped toward the panel alt in
-/// the light scheme. The wash runs edge to edge and square,
-/// the native menu cell, like every other menu row.
+/// the light scheme. The wash insets 6 pt at each side with
+/// the micro radius, the flyout rhythm: egui cannot clip a
+/// square wash to the frame's rounded corners the way the
+/// native overflow-hidden menu cell is clipped, so the inset
+/// rounded wash is what keeps the hover inside the frame.
 fn context_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Response, key: &str) {
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::MenuItem, ui.is_enabled(), key.to_owned())
@@ -371,15 +389,18 @@ fn context_wash(ui: &mut egui::Ui, t: Tokens, rect: egui::Rect, resp: &egui::Res
     let press =
         crate::anim::press_factor(ui, ("context_menu_row", key), resp.is_pointer_button_down_on());
     let fill = crate::theme::context_menu_fill_rgb(t);
-    let wash = rect;
+    let wash = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + 6.0, rect.top()),
+        egui::pos2(rect.right() - 6.0, rect.bottom()),
+    );
     if press > 0.001 {
         let target = if t.is_light() { t.bg_panel_alt } else { Rgb(0xFF, 0xFF, 0xFF) };
         let fill_now = core::theme::mix(fill, target, 0.14 * press);
-        ui.painter().rect_filled(wash, egui::CornerRadius::ZERO, rgb(fill_now));
+        ui.painter().rect_filled(wash, egui::CornerRadius::same(t.radius.micro), rgb(fill_now));
     } else if hov > 0.001 {
         let target = if t.is_light() { t.bg_panel_alt } else { Rgb(0xFF, 0xFF, 0xFF) };
         let fill_now = core::theme::mix(fill, target, 0.08 * hov);
-        ui.painter().rect_filled(wash, egui::CornerRadius::ZERO, rgb(fill_now));
+        ui.painter().rect_filled(wash, egui::CornerRadius::same(t.radius.micro), rgb(fill_now));
     }
 }
 
@@ -450,7 +471,15 @@ pub fn menu_item_stacked(
     };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, title);
-    menu_focus_ring(ui, t, rect, &resp);
+    menu_focus_ring(
+        ui,
+        t,
+        egui::Rect::from_min_max(
+            egui::pos2(rect.left() + 6.0, rect.top()),
+            egui::pos2(rect.right() - 6.0, rect.bottom()),
+        ),
+        &resp,
+    );
     let x = rect.left() + 16.0;
     match &desc_galley {
         None => {
@@ -489,7 +518,15 @@ fn menu_item_row(
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
-    menu_focus_ring(ui, t, rect, &resp);
+    menu_focus_ring(
+        ui,
+        t,
+        egui::Rect::from_min_max(
+            egui::pos2(rect.left() + 6.0, rect.top()),
+            egui::pos2(rect.right() - 6.0, rect.bottom()),
+        ),
+        &resp,
+    );
     if let Some((icon, color)) = icon {
         crate::icons::draw(
             ui.painter(),
@@ -545,7 +582,15 @@ fn menu_item_disc_row(
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_DISC_ROW_H), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
-    menu_focus_ring(ui, t, rect, &resp);
+    menu_focus_ring(
+        ui,
+        t,
+        egui::Rect::from_min_max(
+            egui::pos2(rect.left() + 6.0, rect.top()),
+            egui::pos2(rect.right() - 6.0, rect.bottom()),
+        ),
+        &resp,
+    );
     let hov = crate::anim::hover_factor(ui, ("menu_row", label), resp.hovered());
     let press =
         crate::anim::press_scale_factor(ui, ("menu_row", label), resp.is_pointer_button_down_on());
