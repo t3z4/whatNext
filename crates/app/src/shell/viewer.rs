@@ -1,6 +1,6 @@
 use super::viewer_helpers::{
-    video_clock, video_size, video_transport, viewer_backdrop, viewer_icon_button, TransportAction,
-    VIEWER_TEXT, VIEWER_TEXT_SECONDARY,
+    arrow_step, seek_slider_focused, video_clock, video_size, video_transport, viewer_backdrop,
+    viewer_icon_button, viewer_top_bar, TransportAction, VIEWER_TEXT, VIEWER_TEXT_SECONDARY,
 };
 use crate::state::App;
 use crate::theme::rgb;
@@ -141,17 +141,18 @@ impl App {
         // data, like the viewer's other cross-frame state.
         let overflow_id = egui::Id::unique("viewer_overflow_open");
         let mut overflow_open: bool = root.ctx().data(|d| d.get_temp(overflow_id)).unwrap_or(false);
-        // A focused seek bar owns the arrows (five-second
-        // steps); stepping media then would fight the seek.
-        let seek_focused =
-            root.ctx().memory(|m| m.focused() == Some(egui::Id::unique("video_seek")));
-        if open_now && !seek_focused {
-            if root.ctx().input(|i| i.key_pressed(egui::Key::ArrowLeft)) {
-                nav_to = prev_id.or(nav_to);
-            }
-            if root.ctx().input(|i| i.key_pressed(egui::Key::ArrowRight)) {
-                nav_to = next_id.or(nav_to);
-            }
+        // The arrows step through the media, unless the
+        // video seek slider holds keyboard focus and they
+        // step the position instead (the shared guard).
+        if open_now {
+            let (left, right) = root.ctx().input(|i| {
+                (i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight))
+            });
+            nav_to = match arrow_step(seek_slider_focused(root.ctx()), left, right) {
+                Some(-1) => prev_id.or(nav_to),
+                Some(_) => next_id.or(nav_to),
+                None => nav_to,
+            };
         }
         egui::Area::new(egui::Id::unique("photo_viewer"))
             .fixed_pos(screen_rect.min)
@@ -324,89 +325,21 @@ impl App {
                             VIEWER_TEXT_SECONDARY,
                         );
                     }
-                    // The right-hand action set, laid out from the
-                    // bar's right edge: close, overflow, download,
-                    // forward, star. View-once media offers none of
-                    // star / forward / download (it is viewed once,
-                    // in place, and never kept or relayed; the
-                    // actions refuse as a backstop too).
-                    let mut bx = bar.right() - 12.0;
-                    let mut slot = || {
-                        bx -= 40.0;
-                        egui::Rect::from_min_size(
-                            egui::Pos2::new(bx, bar.top() + 12.0),
-                            egui::Vec2::splat(40.0),
-                        )
-                    };
-                    let close_rect = slot();
-                    if viewer_icon_button(
-                        ui,
-                        close_rect,
-                        crate::icons::Icon::Cancel,
-                        &crate::i18n::t("common.close"),
-                        false,
-                    ) {
-                        close = true;
-                    }
-                    let overflow_rect = slot();
-                    if viewer_icon_button(
-                        ui,
-                        overflow_rect,
-                        crate::icons::Icon::MoreVert,
-                        &crate::i18n::t("conversation.more_options"),
-                        overflow_open,
-                    ) {
+                    // The right-hand action set and its
+                    // overflow menu, registered in reading
+                    // order by the shared top bar.
+                    let top = viewer_top_bar(ui, bar, t, view_once, starred, overflow_open);
+                    close = close || top.close;
+                    if top.toggle_overflow {
                         overflow_open = !overflow_open;
                     }
-                    if !view_once {
-                        let dl_rect = slot();
-                        if viewer_icon_button(
-                            ui,
-                            dl_rect,
-                            crate::icons::Icon::Download,
-                            &crate::i18n::t("viewer.download"),
-                            false,
-                        ) {
-                            download_clicked = true;
-                        }
-                        let fwd_rect = slot();
-                        if viewer_icon_button(
-                            ui,
-                            fwd_rect,
-                            crate::icons::Icon::Forward,
-                            &crate::i18n::t("menu.forward"),
-                            false,
-                        ) {
-                            forward_clicked = true;
-                        }
-                        let star_rect = slot();
-                        if viewer_icon_button(
-                            ui,
-                            star_rect,
-                            crate::icons::Icon::Star,
-                            &crate::i18n::t(if starred { "menu.unstar" } else { "menu.star" }),
-                            starred,
-                        ) {
-                            star_clicked = true;
-                        }
-                    }
-                    // The overflow menu: the viewer's remaining
-                    // real per-message actions (message info and
-                    // delete for me, both owned by the same menu
-                    // code as the bubble's context menu). Choosing
-                    // one closes the viewer onto that surface.
-                    if overflow_open {
-                        match super::viewer_helpers::paint_overflow_menu(ui, bar, t) {
-                            Some(0) => {
-                                overflow_open = false;
-                                info_clicked = true;
-                            }
-                            Some(_) => {
-                                overflow_open = false;
-                                delete_clicked = true;
-                            }
-                            None => {}
-                        }
+                    download_clicked = download_clicked || top.download;
+                    forward_clicked = forward_clicked || top.forward;
+                    star_clicked = star_clicked || top.star;
+                    if top.info || top.delete {
+                        overflow_open = false;
+                        info_clicked = info_clicked || top.info;
+                        delete_clicked = delete_clicked || top.delete;
                     }
                     // Side navigation: the previous and next media
                     // items ride the stage's side edges, as in the
@@ -422,6 +355,7 @@ impl App {
                         if viewer_icon_button(
                             ui,
                             r,
+                            "previous",
                             crate::icons::Icon::ChevronLeft,
                             &crate::i18n::t("viewer.previous"),
                             false,
@@ -438,6 +372,7 @@ impl App {
                         if viewer_icon_button(
                             ui,
                             r,
+                            "next",
                             crate::icons::Icon::ChevronRight,
                             &crate::i18n::t("viewer.next"),
                             false,

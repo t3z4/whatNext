@@ -21,6 +21,7 @@
 "nav.badge_unread_one" = "1 unread message"
 "nav.badge_unread" = "{count} unread messages"
 "nav.badge_new" = "new content"
+"nav.new_updates" = "new updates"
 
 # ---- connect ----
 "connect.title" = "Scan to log in"

@@ -20,6 +20,7 @@
 "nav.badge_unread_one" = "1 pesan belum dibaca"
 "nav.badge_unread" = "{count} pesan belum dibaca"
 "nav.badge_new" = "konten baru"
+"nav.new_updates" = "pembaruan baru"
 
 # ---- connect ----
 "connect.step_open_phone" = "Buka WhatsApp di telepon Anda"
