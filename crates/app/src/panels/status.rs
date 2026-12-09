@@ -756,7 +756,6 @@ impl App {
         }
     }
 
-
     /// Applies a status create-menu pick: Text opens the
     /// composer; Photos & videos runs the media picker and
     /// opens the composer once a photo or video is staged,

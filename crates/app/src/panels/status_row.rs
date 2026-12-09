@@ -15,7 +15,12 @@ use eframe::egui::{self, Align2, FontId, Pos2, Sense, Vec2};
 /// composer; the rest of the row opens my statuses in
 /// the viewer when I have any, and the composer when I
 /// have none (the reference client's split).
-pub(crate) fn my_status_row(app: &mut App, ui: &mut egui::Ui, t: core::theme::Tokens, now: i64) -> (bool, bool) {
+pub(crate) fn my_status_row(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    t: core::theme::Tokens,
+    now: i64,
+) -> (bool, bool) {
     let mut open_composer = false;
     let mut open_mine = false;
     {
@@ -75,11 +80,7 @@ pub(crate) fn my_status_row(app: &mut App, ui: &mut egui::Ui, t: core::theme::To
             rgb(t.text_secondary),
         );
         row.response.widget_info(|| {
-            egui::WidgetInfo::labeled(
-                egui::Role::Button,
-                true,
-                crate::i18n::t("updates.my_status"),
-            )
+            egui::WidgetInfo::labeled(egui::Role::Button, true, crate::i18n::t("updates.my_status"))
         });
         let pointer_pos = resp.interact_pointer_pos();
         if row.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -131,4 +132,5 @@ fn paint_my_status_badge(painter: &egui::Painter, t: Tokens, avatar_center: Pos2
         crate::icons::SIZE_BADGE,
         tokens::status::ADD_BADGE_GLYPH,
         tokens::status::ADD_BADGE_DISC,
-    );    }
+    );
+}

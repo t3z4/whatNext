@@ -124,8 +124,11 @@ fn pick_channel_create_picture(app: &mut App, ctx: &egui::Context) {
                 app.panels.channel_create_picture = Some((jpeg, tex));
             }
             Err(e) => {
-                app.shell.notice =
-                    Some(Notice::error(crate::i18n::tf("channels.photo_unusable", "error", &e.to_string())));
+                app.shell.notice = Some(Notice::error(crate::i18n::tf(
+                    "channels.photo_unusable",
+                    "error",
+                    &e.to_string(),
+                )));
             }
         },
         Err(e) => {

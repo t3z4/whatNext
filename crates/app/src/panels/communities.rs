@@ -1701,37 +1701,37 @@ impl App {
         y: f32,
         link_galley: std::sync::Arc<egui::Galley>,
     ) {
-    let link_rect = egui::Rect::from_min_size(
-        Pos2::new(cx - link_galley.size().x / 2.0, y),
-        link_galley.size(),
-    );
-    let resp =
-        ui.interact(link_rect, egui::Id::unique("communities_see_examples"), Sense::click());
-    painter.galley(link_rect.min, link_galley, rgb(t.accent));
-    resp.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::Role::Link,
-            true,
-            crate::i18n::t("communities.see_examples"),
-        )
-    });
-    if resp.hovered() || resp.has_focus() {
-        painter.line_segment(
-            [link_rect.left_bottom(), link_rect.right_bottom()],
-            egui::Stroke::new(1.0, rgb(t.accent)),
+        let link_rect = egui::Rect::from_min_size(
+            Pos2::new(cx - link_galley.size().x / 2.0, y),
+            link_galley.size(),
         );
-    }
-    if resp.has_focus() {
-        painter.rect_stroke(
-            link_rect.expand(3.0),
-            egui::CornerRadius::same(t.radius.micro),
-            egui::Stroke::new(1.5, rgb(t.accent)),
-            egui::StrokeKind::Outside,
-        );
-    }
-    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-        let _ = open::that("https://faq.whatsapp.com/495856382464992");
-    }
+        let resp =
+            ui.interact(link_rect, egui::Id::unique("communities_see_examples"), Sense::click());
+        painter.galley(link_rect.min, link_galley, rgb(t.accent));
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::Role::Link,
+                true,
+                crate::i18n::t("communities.see_examples"),
+            )
+        });
+        if resp.hovered() || resp.has_focus() {
+            painter.line_segment(
+                [link_rect.left_bottom(), link_rect.right_bottom()],
+                egui::Stroke::new(1.0, rgb(t.accent)),
+            );
+        }
+        if resp.has_focus() {
+            painter.rect_stroke(
+                link_rect.expand(3.0),
+                egui::CornerRadius::same(t.radius.micro),
+                egui::Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Outside,
+            );
+        }
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            let _ = open::that("https://faq.whatsapp.com/495856382464992");
+        }
     }
 
     /// Each community's own picture through the shared
