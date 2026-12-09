@@ -3290,6 +3290,7 @@ impl App {
             t,
             egui::Id::unique("status_composer_emoji_search"),
             &crate::i18n::t("emoji.search_hint"),
+            &crate::i18n::t("search.clear"),
             &mut self.panels.updates.composer_emoji_query,
         );
         child.add_space(8.0);
@@ -3450,6 +3451,7 @@ impl App {
             t,
             egui::Id::unique("status_composer_picker_search"),
             &crate::i18n::t("updates.picker_search"),
+            &crate::i18n::t("search.clear"),
             &mut self.panels.updates.composer_picker_query,
         );
         self.composer_picker_chips(&mut child, t, &contacts);

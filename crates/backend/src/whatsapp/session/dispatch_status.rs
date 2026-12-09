@@ -60,7 +60,7 @@ pub(super) async fn try_handle_status(
                     thumbnail,
                     seconds,
                     &audience,
-                    status_privacy_setting(&privacy),
+                    status_privacy_setting(privacy),
                 )
                 .await
                 {
@@ -219,7 +219,7 @@ async fn post_text_arm(
                     .to_owned(),
         });
     } else {
-        let setting = status_privacy_setting(&privacy);
+        let setting = status_privacy_setting(privacy);
         match post_text_status(&ctx.client, &text, &audience, setting, background_argb, font).await
         {
             Ok(sent) => ctx
