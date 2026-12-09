@@ -163,6 +163,37 @@ pub fn button_loading(ui: &mut egui::Ui, t: Tokens, label: &str, kind: Btn) -> e
     button_impl(ui, t, label, kind, false, None, true)
 }
 
+/// One quiet text action: a plain coloured label with a
+/// real hit area, the pointing hand, a hover wash and the
+/// shared focus ring. The snackbar's Retry, the error
+/// surfaces' Copy details / Report pair and the bug
+/// center's entry actions all speak in this voice; each
+/// hand-rolled a bare clickable label before, with a
+/// text-height hit target and no keyboard focus state.
+pub fn text_action(ui: &mut egui::Ui, t: Tokens, label: &str, color: Rgb, size: f32) -> bool {
+    let font = crate::theme::medium(size);
+    let text_w = ui
+        .ctx()
+        .fonts_mut(|f| f.layout_no_wrap(label.to_owned(), font.clone(), rgb(color)).size().x);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(text_w + 16.0, 28.0), Sense::click());
+    let hov = crate::anim::hover_factor(ui, ("text_action", label), resp.hovered());
+    if hov > 0.001 {
+        let fill = core::theme::mix(t.bg_panel, t.bg_search, hov);
+        ui.painter().rect_filled(rect, CornerRadius::same(t.radius.micro), rgb(fill));
+    }
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect.shrink(0.75),
+            CornerRadius::same(t.radius.micro),
+            Stroke::new(1.5_f32, rgb(t.accent)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, font, rgb(color));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.to_owned()));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 /// The resting, hover and pressed fills, the stroke, the
 /// label ink and the focus ring for one button kind.
 ///
