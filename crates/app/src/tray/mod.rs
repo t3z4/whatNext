@@ -66,9 +66,12 @@ pub(crate) enum TrayAction {
 /// as the tray tooltip (macOS also shows the bare count
 /// as its status item title); the full text itself is
 /// one formatter so the platforms cannot drift apart.
+/// The count goes through the shared badge formatter, so
+/// a five-figure backlog reads "12K+" here exactly as it
+/// does on the rail badge instead of a raw integer.
 pub(crate) fn tray_title(unread: u32) -> String {
     if unread > 0 {
-        format!("whatNext ({unread})")
+        format!("whatNext ({})", core::filter::format_count(u64::from(unread)))
     } else {
         "whatNext".to_owned()
     }
@@ -499,8 +502,8 @@ impl App {
                 if !self.services.tray_hide_notice_shown {
                     self.services.tray_hide_notice_shown = true;
                     crate::notify::fire_os_notification(
-                        crate::i18n::t("shell.tray_still_running_title"),
-                        crate::i18n::t("shell.tray_still_running_body"),
+                        crate::i18n::t("tray.still_running_title"),
+                        crate::i18n::t("tray.still_running_body"),
                         false,
                     );
                 }
@@ -513,8 +516,8 @@ impl App {
                 if !self.services.tray_hide_failed_notice_shown {
                     self.services.tray_hide_failed_notice_shown = true;
                     crate::notify::fire_os_notification(
-                        crate::i18n::t("shell.tray_hide_failed_title"),
-                        crate::i18n::t("shell.tray_hide_failed_body"),
+                        crate::i18n::t("tray.hide_failed_title"),
+                        crate::i18n::t("tray.hide_failed_body"),
                         false,
                     );
                 }
@@ -728,5 +731,6 @@ mod tests {
         assert_eq!(tray_title(0), "whatNext");
         assert_eq!(tray_title(1), "whatNext (1)");
         assert_eq!(tray_title(23), "whatNext (23)");
+        assert_eq!(tray_title(12_345), "whatNext (12K+)", "the badge cap applies here too");
     }
 }

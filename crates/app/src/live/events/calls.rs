@@ -9,30 +9,20 @@ use crate::state::App;
 /// (see `super::App::apply_event`).
 /// The call popup's summary and body: a locked chat rings
 /// without identifying itself, exactly like its message
-/// notifications (see notify::compose), so the popup must
-/// not leak the chat's title; with previews on, an unlocked
-/// chat rings under its own title.
+/// notifications (see notify::compose), so the popup leaks
+/// neither the chat's title nor whether the call carries
+/// video; with previews off an unlocked chat is just as
+/// generic. Only an unlocked chat with previews on rings
+/// under its own title with the call kind named.
 fn call_popup_text(locked: bool, preview: bool, title: String, video: bool) -> (String, String) {
-    if locked {
-        (
-            "whatNext".to_owned(),
-            crate::i18n::t(if video {
-                "notifications.incoming_video_call"
-            } else {
-                "notifications.incoming_voice_call"
-            }),
-        )
-    } else if preview {
-        (
-            title,
-            crate::i18n::t(if video {
-                "notifications.incoming_video_call"
-            } else {
-                "notifications.incoming_voice_call"
-            }),
-        )
+    if locked || !preview {
+        ("whatNext".to_owned(), crate::i18n::t("call.incoming"))
     } else {
-        ("whatNext".to_owned(), crate::i18n::t("notifications.incoming_call"))
+        let title = title.trim();
+        (
+            if title.is_empty() { "whatNext".to_owned() } else { title.to_owned() },
+            crate::i18n::t(if video { "call.incoming_video" } else { "call.incoming_voice" }),
+        )
     }
 }
 
@@ -479,4 +469,33 @@ pub(super) fn record_call(app: &mut App, mut record: backend::CallRecord) {
         .position(|e| e.timestamp <= entry.timestamp)
         .unwrap_or(app.calls.live_entries.len());
     app.calls.live_entries.insert(pos, entry);
+}
+
+#[cfg(test)]
+mod call_popup_tests {
+    use super::call_popup_text;
+
+    #[test]
+    fn locked_and_preview_off_ring_generically() {
+        for (locked, preview) in [(true, true), (true, false), (false, false)] {
+            for video in [true, false] {
+                let (summary, body) = call_popup_text(locked, preview, "Ada".to_owned(), video);
+                assert_eq!(summary, "whatNext", "no title leak: locked={locked} preview={preview}");
+                assert_eq!(body, "Incoming call", "no call-kind leak: video={video}");
+            }
+        }
+    }
+
+    #[test]
+    fn unlocked_preview_names_title_and_kind() {
+        assert_eq!(
+            call_popup_text(false, true, " Ada ".to_owned(), true),
+            ("Ada".to_owned(), "Incoming video call".to_owned())
+        );
+        assert_eq!(
+            call_popup_text(false, true, "  ".to_owned(), false),
+            ("whatNext".to_owned(), "Incoming voice call".to_owned()),
+            "a blank title still gets a named popup"
+        );
+    }
 }
