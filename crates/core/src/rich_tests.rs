@@ -3,6 +3,10 @@
 
 use super::*;
 
+fn options() -> Vec<(String, u32)> {
+    vec![("A".to_string(), 3), ("B".to_string(), 5), ("C".to_string(), 0)]
+}
+
 #[test]
 fn duplicated_selections_and_ballots_count_once() {
     // A stored selection with a duplicate index retracts
