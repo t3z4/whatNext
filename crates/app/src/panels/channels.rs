@@ -8,12 +8,11 @@
 //! the shared chat row; everything the roster cannot say
 //! (role, follower count, verified flag, invite code) comes
 //! from the backend's channel metadata in the live session.
-//! Discovery (find by invite link) rides the panel's
-//! search: a non-empty query offers the invite lookup
-//! under the rows and opens the Find page on its answer,
-//! while the header always carries the plus; creation is
-//! a dedicated page in the panel that replaces the list
-//! while it is open. The
+//! The list is the account's own channels only: the ones
+//! it follows and the ones it owns or admins. There is no
+//! channel directory or discovery surface. The header
+//! always carries the plus; creation is a dedicated page
+//! in the panel that replaces the list while it is open. The
 //! forms are pure local state and open without a session;
 //! only their submission rides the backend, and in demo
 //! mode a channel submit creates the channel locally,
@@ -27,7 +26,6 @@
 use crate::state::{App, Notice, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_4, SP_6};
 use crate::tokens;
-use crate::widgets::{stock_menu_popup, StockMenuFrame};
 use backend::BackendCommand;
 use core::model::{Chat, ChatKind};
 use core::theme::Tokens;
@@ -174,20 +172,12 @@ impl App {
     /// The Channels left panel: header with the panel's
     /// actions, the search pill, and the channel rows. The
     /// pill sits directly below the header, the native S12
-    /// construction, and filters the followed rows by
-    /// title; while its text is non-empty the matching
-    /// directory suggestions show under the rows. The
-    /// panel carries no discovery block: the native panel
-    /// is rows only, and the WA Web block that used to sit
-    /// under them is gone (the portrait Updates section
-    /// keeps its own block). A non-empty search still
-    /// offers the invite lookup under the suggestions, so
-    /// a channel absent from the cached directory stays
-    /// reachable by link or code from the desktop panel:
-    /// the lookup opens the Find page seeded with the
-    /// query, where the found card paints. While the
-    /// create page is open it replaces the list wholesale
-    /// (see
+    /// construction, and filters the account's own channel
+    /// rows (followed, owned and admined alike) by title.
+    /// The panel carries no discovery block and no
+    /// directory suggestions: the rows are the whole
+    /// surface. While the create page is open it replaces
+    /// the list wholesale (see
     /// [`App::draw_channel_create_page`]).
     pub(crate) fn draw_channels_panel(&mut self, root: &mut egui::Ui) {
         let t = self.tokens();
@@ -197,14 +187,6 @@ impl App {
         // replaces the list instead of expanding inside it.
         if self.panels.channel_create_open {
             self.draw_channel_create_page(root);
-            return;
-        }
-        // The Find channels page likewise replaces the list
-        // while it is open (the native discovery page the
-        // portrait section's Explore more button and the
-        // panel search's invite lookup open).
-        if self.panels.channel_find_page_open {
-            self.draw_channel_find_page(root);
             return;
         }
         let _live = self.session.live_mode;
@@ -219,8 +201,7 @@ impl App {
                 // Header: the shared panel treatment, the destination's title
                 // at semibold 22 and the outline plus circle that opens the
                 // create page, the reference panel's construction (the
-                // plus is the header's only action; discovery rides
-                // the search below, not a block in this panel).
+                // plus is the header's only action).
                 // Navigation between destinations is the rail's
                 // job, so no back chevron rides here.
                 ui.horizontal(|ui| {
@@ -252,11 +233,9 @@ impl App {
                 ui.add_space(SP_2);
                 // Rows: the roster's channel chats, newest
                 // first like the chat list, filtered by the
-                // pill's text. While the text is non-empty
-                // the matching directory suggestions show
-                // under the rows, the portrait section's
-                // search behavior; with no text the panel
-                // is rows only, the native S12 shape.
+                // pill's text. Rows only, the native S12
+                // shape: followed and owned channels alike,
+                // nothing the account does not have.
                 let query = self.panels.channel_panel_query.trim().to_lowercase();
                 let rows: Vec<Chat> = self
                     .chatlist
@@ -268,26 +247,14 @@ impl App {
                     .collect();
                 let mut clicked: Option<u64> = None;
                 let mut row_pick: Option<(u64, ChannelPick)> = None;
-                let mut follow_jid: Option<String> = None;
-                let mut lookup = false;
                 crate::widgets::show_scroll_area_at_panel_edge(
                     ui,
                     "channels_list",
                     egui::ScrollArea::vertical().auto_shrink([false, false]),
                     |ui| {
                         (clicked, row_pick) = self.channels_row_list(ui, &rows);
-                        if !query.is_empty() {
-                            follow_jid = self.channels_search_suggestions(ui, &query);
-                            lookup = Self::channels_invite_lookup_button(ui, t);
-                        }
                     },
                 );
-                if let Some(jid) = follow_jid {
-                    self.follow_channel(jid);
-                }
-                if lookup {
-                    self.open_channel_lookup_from_panel();
-                }
                 self.apply_channel_row_pick(clicked, row_pick);
             });
         crate::widgets::soft_right_edge(root, panel.response.rect, t);
@@ -306,52 +273,17 @@ impl App {
                 }
             }
         }
-        self.channels_request_directory();
-    }
-
-    /// The directory ask the discovery surfaces share:
-    /// while no directory answer is in flight, ask for the
-    /// recommended feed; the answer (or its failure) clears
-    /// the latch, so a later show may ask again and the
-    /// first show never asks twice.
-    /// Returns whether an answer is now in flight (sent
-    /// here or already standing), so the Find page only
-    /// shows its skeleton while a real ask is out. During
-    /// failure backoff nothing is sent and the cached
-    /// directory is what the surfaces show.
-    pub(crate) fn channels_request_directory(&mut self) -> bool {
-        if !self.session.live_mode {
-            return false;
-        }
-        let now = std::time::Instant::now();
-        let (in_flight, backed_off) = self.session.live.as_ref().map_or((false, false), |s| {
-            (s.channel_directory_requested, s.channel_directory_retry_at.is_some_and(|at| at > now))
-        });
-        if in_flight {
-            return true;
-        }
-        if backed_off {
-            return false;
-        }
-        if self.send_backend_outcome(BackendCommand::FetchChannelDirectory) {
-            if let Some(session) = &mut self.session.live {
-                session.channel_directory_requested = true;
-            }
-            return true;
-        }
-        false
     }
 
     /// The portrait Updates surface's Channels section: the
-    /// section title, then the panel's rows and discovery
-    /// block rendered inline in the combined surface's
-    /// scroll (see `draw_updates_portrait`), without the
-    /// panel's own scaffolding or scroll area. `query` is
-    /// the surface's one search text: it filters the
-    /// followed rows by title, and while it is non-empty
-    /// the discovery block gives way to the matching
-    /// suggestions (the directory data the client carries),
-    /// so the one field searches the whole section.
+    /// section title, then the account's own channel rows
+    /// rendered inline in the combined surface's scroll
+    /// (see `draw_updates_portrait`), without the panel's
+    /// own scaffolding or scroll area, and the create
+    /// action under them. `query` is the surface's one
+    /// search text: it filters the rows by title. No
+    /// discovery block and no directory suggestions: the
+    /// section lists only channels the account has.
     pub(crate) fn channels_section(&mut self, ui: &mut egui::Ui, query: &str) {
         let t = self.tokens();
         ui.label(
@@ -372,66 +304,19 @@ impl App {
         let (clicked, row_pick) = self.channels_row_list(ui, &rows);
         self.apply_channel_row_pick(clicked, row_pick);
         if query.is_empty() {
-            let (follow_jid, explore_more, create_new) = self.channels_discovery_block(ui, t);
-            self.apply_channel_discovery_outcome(follow_jid, explore_more, create_new);
-        } else if let Some(jid) = self.channels_search_suggestions(ui, &query) {
-            self.send_backend(BackendCommand::FollowChannel { jid });
-        }
-    }
-
-    /// The portrait search's channel results beyond the
-    /// followed rows: the session's known suggestions
-    /// whose name matches the query, drawn with the
-    /// discovery block's own suggestion row. Returns the
-    /// JID whose Follow was clicked.
-    fn channels_search_suggestions(&mut self, ui: &mut egui::Ui, query: &str) -> Option<String> {
-        let t = self.tokens();
-        let suggestions: Vec<backend::LiveChannel> = self
-            .channel_suggestions()
-            .into_iter()
-            .filter(|s| s.name.to_lowercase().contains(query))
-            .collect();
-        let mut follow = None;
-        for suggestion in &suggestions {
-            if self.draw_channel_suggestion_row(ui, t, suggestion) {
-                follow = Some(suggestion.jid.clone());
+            ui.add_space(SP_4);
+            if Self::channel_outline_button(
+                ui,
+                t,
+                crate::icons::Icon::Plus,
+                &crate::i18n::t("channels.create_action"),
+            ) {
+                self.panels.channel_create_open = true;
             }
         }
-        follow
     }
 
-    /// The invite lookup action under the desktop panel's
-    /// search suggestions: the query can be a link or code
-    /// for a channel the cached directory does not carry,
-    /// and a name match among the suggestions resolves
-    /// neither, so the lookup stays reachable without the
-    /// discovery block. Same action and label as the Find
-    /// page's own lookup. Returns whether it was clicked.
-    fn channels_invite_lookup_button(ui: &mut egui::Ui, t: Tokens) -> bool {
-        ui.add_space(SP_2);
-        crate::widgets::button(
-            ui,
-            t,
-            &crate::i18n::t("channels.find_action"),
-            crate::widgets::Btn::Secondary,
-        )
-        .clicked()
-    }
-
-    /// Opens the invite lookup from the desktop panel
-    /// search: seed the Find page with the panel query as
-    /// typed, open it so the found card has its surface,
-    /// and submit at once. The lookup is the wait now, so
-    /// the directory skeleton does not mask its answer.
-    fn open_channel_lookup_from_panel(&mut self) {
-        let code = self.panels.channel_panel_query.trim().to_owned();
-        self.panels.channel_find_query = code.clone();
-        self.open_channel_find_page();
-        self.panels.channel_find_loading = false;
-        self.submit_channel_lookup(code);
-    }
-
-    /// The followed rows themselves: the shared chat row
+    /// The account's own channel rows: the shared chat row
     /// with the channel context menu, returning the row
     /// click and the menu pick for the caller to apply.
     fn channels_row_list(
@@ -587,114 +472,6 @@ impl App {
         }
     }
 
-    /// The discovery block the portrait Updates section
-    /// renders under its rows: headline, sub-line, the
-    /// suggested rows for channels the session knows but
-    /// does not follow, and the Explore more and Create
-    /// channel outline buttons. The desktop panel no longer
-    /// draws it: the native S12 panel is rows only, and
-    /// this block is the WA Web pattern. Returns what the
-    /// block asked for (a follow, the find page, the create
-    /// page) for the caller to apply.
-    fn channels_discovery_block(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: Tokens,
-    ) -> (Option<String>, bool, bool) {
-        let suggestions = self.channel_suggestions();
-        let mut follow_jid: Option<String> = None;
-        let mut explore_more = false;
-        let mut create_new = false;
-        ui.add_space(SP_6);
-        ui.label(
-            RichText::new(crate::i18n::t("channels.discover_title"))
-                .font(crate::theme::semibold(tokens::channels::HEADING_SIZE))
-                .color(rgb(t.text_primary)),
-        );
-        ui.add_space(SP_1);
-        ui.label(
-            RichText::new(crate::i18n::t("channels.discover_sub"))
-                .size(tokens::channels::DISCOVER_SUB_SIZE)
-                .color(rgb(t.text_secondary)),
-        );
-        if !suggestions.is_empty() {
-            ui.add_space(SP_3);
-            for channel in &suggestions {
-                if self.draw_channel_suggestion_row(ui, t, channel) {
-                    follow_jid = Some(channel.jid.clone());
-                }
-            }
-        }
-        ui.add_space(SP_4);
-        if Self::channel_outline_button(
-            ui,
-            t,
-            crate::icons::Icon::GridView,
-            &crate::i18n::t("channels.explore_more"),
-        ) {
-            explore_more = true;
-        }
-        ui.add_space(SP_2);
-        if Self::channel_outline_button(
-            ui,
-            t,
-            crate::icons::Icon::Plus,
-            &crate::i18n::t("channels.create_action"),
-        ) {
-            create_new = true;
-        }
-        (follow_jid, explore_more, create_new)
-    }
-
-    /// Applies the discovery block's outcomes: the follow
-    /// command, the find page, the create page.
-    fn apply_channel_discovery_outcome(
-        &mut self,
-        follow_jid: Option<String>,
-        explore_more: bool,
-        create_new: bool,
-    ) {
-        if let Some(jid) = follow_jid {
-            self.follow_channel(jid);
-        }
-        if explore_more {
-            self.open_channel_find_page();
-        }
-        if create_new {
-            self.panels.channel_create_open = true;
-        }
-    }
-
-    /// The channels the discovery surfaces offer: the
-    /// directory the backend reported (the recommended
-    /// feed) merged with the Guest-role metadata the
-    /// session holds (invite lookups land there), minus
-    /// every channel the account already follows: a
-    /// non-Guest role in the metadata is the follow state
-    /// of record, and a followed channel never shows as a
-    /// suggestion with a Follow pill. Only metadata the
-    /// backend actually reported counts; nothing is
-    /// invented. Ordered by follower count, the ranking
-    /// signal the metadata carries.
-    pub(crate) fn channel_suggestions(&self) -> Vec<backend::LiveChannel> {
-        let Some(session) = &self.session.live else {
-            return Vec::new();
-        };
-        let mut out: Vec<backend::LiveChannel> = Vec::new();
-        for channel in session.channel_directory.iter().chain(session.channel_meta.values()) {
-            let followed = session
-                .channel_meta
-                .get(&channel.jid)
-                .is_some_and(|meta| meta.role != backend::LiveChannelRole::Guest);
-            if followed || out.iter().any(|seen| seen.jid == channel.jid) {
-                continue;
-            }
-            out.push(channel.clone());
-        }
-        out.sort_by_key(|c| std::cmp::Reverse(c.followers));
-        out
-    }
-
     /// Sends a channel follow, at most one in flight per
     /// channel: until the follow outcome lands, the metadata
     /// still shows the channel as a Guest, so a repeat from
@@ -707,169 +484,8 @@ impl App {
         self.send_backend(BackendCommand::FollowChannel { jid });
     }
 
-    /// Opens the Find channels page: in live mode it asks
-    /// for the directory (a fresh ask whenever no answer is
-    /// in flight) and the page shows its skeleton rows until
-    /// the answer lands (the timeout fallback covers a
-    /// backend that never answers); in demo mode there is
-    /// nothing to load.
-    pub(crate) fn open_channel_find_page(&mut self) {
-        self.panels.channel_find_page_open = true;
-        self.panels.channel_find_opened_at = Some(std::time::Instant::now());
-        if self.session.live_mode {
-            self.panels.channel_find_loading = self.channels_request_directory();
-        } else {
-            self.panels.channel_find_loading = false;
-        }
-    }
-
-    /// One suggested channel row: the avatar (the channel's
-    /// photo when the avatar pipeline has one for its JID,
-    /// else the alt disc with the channel glyph, the native
-    /// photo-less channel avatar), the name with the
-    /// verified badge where the metadata carries one (the
-    /// fallback label where it carries no name at all),
-    /// the follower-count line, and the Follow pill at the
-    /// right (the native pill: the search surface fill with
-    /// primary text). Returns true when Follow was clicked.
-    fn draw_channel_suggestion_row(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: Tokens,
-        channel: &backend::LiveChannel,
-    ) -> bool {
-        let (rect, resp) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), 68.0), Sense::click());
-        crate::widgets::paint_list_row_wash(
-            ui,
-            t,
-            rect,
-            &resp,
-            ("channel_suggestion", channel.jid.as_str()),
-            false,
-        );
-        let avatar = egui::Rect::from_min_size(
-            Pos2::new(rect.left() + 4.0, rect.center().y - 24.0),
-            Vec2::splat(48.0),
-        );
-        self.ensure_avatar(ui.ctx(), &channel.jid);
-        match self.live_avatar(&channel.jid) {
-            Some(tex) => {
-                ui.painter().image(
-                    tex.id(),
-                    avatar,
-                    egui::Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
-                    egui::Color32::WHITE,
-                );
-            }
-            None => {
-                ui.painter().circle_filled(avatar.center(), 24.0, rgb(t.bg_panel_alt));
-                crate::icons::draw(
-                    ui.painter(),
-                    crate::icons::Icon::Channel,
-                    avatar.center(),
-                    24.0,
-                    rgb(t.text_secondary),
-                    rgb(t.bg_panel_alt),
-                );
-            }
-        }
-        let text_x = avatar.right() + 12.0;
-        // The Follow pill's geometry first: the name's bound
-        // is measured against it.
-        let follow_label = crate::i18n::t("channels.follow");
-        let follow_galley = ui.painter().layout_no_wrap(
-            follow_label,
-            crate::theme::medium(tokens::channels::FOLLOW_LABEL_SIZE),
-            rgb(t.text_primary),
-        );
-        let pill = egui::Rect::from_min_size(
-            Pos2::new(rect.right() - follow_galley.size().x - 32.0, rect.center().y - 16.0),
-            Vec2::new(follow_galley.size().x + 28.0, 32.0),
-        );
-        // The name is a truncating galley bounded by the
-        // space before the pill, minus the verified badge's
-        // reserve: an unbounded no-wrap layout lets a long
-        // server name paint under the pill and push the
-        // badge off the row (the found card bounds its name
-        // the same way). A channel the directory carries
-        // without a name shows the fallback label, never a
-        // blank row.
-        let badge_reserve = if channel.verified { 25.0 } else { 0.0 };
-        let name_max = (pill.left() - 8.0 - badge_reserve - text_x).max(0.0);
-        let name = if channel.name.trim().is_empty() {
-            crate::i18n::t("channels.unnamed")
-        } else {
-            channel.name.clone()
-        };
-        let mut name_job = egui::text::LayoutJob::single_section(
-            name,
-            egui::TextFormat {
-                font_id: crate::theme::medium(tokens::channels::NAME_SIZE),
-                color: rgb(t.text_primary),
-                ..Default::default()
-            },
-        );
-        name_job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-            egui::TextWrapMode::Truncate,
-            name_max,
-        );
-        let name_galley = ui.painter().layout_job(name_job);
-        ui.painter().galley(
-            Pos2::new(text_x, rect.center().y - 17.0),
-            name_galley.clone(),
-            rgb(t.text_primary),
-        );
-        if channel.verified {
-            let badge_center =
-                Pos2::new(text_x + name_galley.size().x + 10.0, rect.center().y - 9.0);
-            crate::widgets::verified_badge(ui.painter(), badge_center, 7.5, t);
-        }
-        ui.painter().text(
-            Pos2::new(text_x, rect.center().y + 8.0),
-            egui::Align2::LEFT_TOP,
-            followers_text(channel.followers),
-            egui::FontId::proportional(tokens::channels::FOLLOWERS_SIZE),
-            rgb(t.text_secondary),
-        );
-        // The Follow pill at the row's right edge. While a
-        // follow for this channel is still unanswered, the
-        // pill rests dimmed and inert: the channel stays a
-        // Guest in the metadata until the refresh lands, so
-        // an actionable pill would send a duplicate join.
-        let pending = self.panels.channel_follow_pending.contains(&channel.jid);
-        let pill_resp = ui.interact(
-            pill,
-            egui::Id::unique(("channel_follow", channel.jid.as_str())),
-            if pending { Sense::hover() } else { Sense::click() },
-        );
-        ui.painter().rect_filled(
-            pill,
-            egui::CornerRadius::same((pill.height() / 2.0) as u8),
-            rgb(t.bg_search),
-        );
-        if pending {
-            // Native loading: the pill carries the shared
-            // spinner while the follow is unanswered, not a
-            // dimmed label that reads as disabled forever.
-            let spinner_rect = egui::Rect::from_center_size(pill.center(), Vec2::splat(16.0));
-            let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spinner_rect));
-            crate::widgets::spinner(&mut slot, 16.0);
-        } else {
-            ui.painter().galley(
-                Pos2::new(
-                    pill.center().x - follow_galley.size().x / 2.0,
-                    pill.center().y - follow_galley.size().y / 2.0,
-                ),
-                follow_galley,
-                rgb(t.text_primary),
-            );
-        }
-        !pending && pill_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-    }
-
     /// A full-width outline button with an icon, the native
-    /// discovery block's button construction: a hairline
+    /// portrait section's button construction: a hairline
     /// ring in a quiet mid tone, the icon and label in the
     /// accent, centred as a group. Returns true on click.
     fn channel_outline_button(
@@ -884,19 +500,19 @@ impl App {
         if resp.hovered() {
             ui.painter().rect_filled(
                 rect,
-                egui::CornerRadius::same(tokens::channels::FOLLOW_PILL_RADIUS),
+                egui::CornerRadius::same(tokens::channels::OUTLINE_BUTTON_RADIUS),
                 rgb(t.bg_panel_alt),
             );
         }
         ui.painter().rect_stroke(
             rect,
-            egui::CornerRadius::same(tokens::channels::FOLLOW_PILL_RADIUS),
+            egui::CornerRadius::same(tokens::channels::OUTLINE_BUTTON_RADIUS),
             egui::Stroke::new(1.0, rgb(ring)),
             egui::StrokeKind::Inside,
         );
         let galley = ui.painter().layout_no_wrap(
             label.to_owned(),
-            crate::theme::medium(tokens::channels::SEARCH_PILL_LABEL_SIZE),
+            crate::theme::medium(tokens::channels::OUTLINE_BUTTON_LABEL_SIZE),
             rgb(t.accent),
         );
         let group_w = 22.0 + 8.0 + galley.size().x;
@@ -916,255 +532,6 @@ impl App {
             rgb(t.accent),
         );
         resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
-    }
-
-    /// The Find channels page: the native discovery page in
-    /// the left panel. A back chevron and the page title,
-    /// the filter icon at the right (its menu carries WA
-    /// Web's directory filter set with the native labels),
-    /// the search pill, and the results. While the directory
-    /// answer the page asked for on open is outstanding it
-    /// shows the native skeleton rows; afterwards it shows
-    /// the found card when an invite lookup has landed one,
-    /// and the suggested rows, filtered by the search text
-    /// and ordered by the active filter. Any non-empty
-    /// search text also offers the invite lookup for that
-    /// text below the rows, for channels the directory does
-    /// not carry.
-    pub(crate) fn draw_channel_find_page(&mut self, root: &mut egui::Ui) {
-        let t = self.tokens();
-        if self.panels.channel_find_loading {
-            let stale = self
-                .panels
-                .channel_find_opened_at
-                .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(3));
-            if stale {
-                self.panels.channel_find_loading = false;
-            } else {
-                root.ctx().request_repaint_after(std::time::Duration::from_millis(120));
-            }
-        }
-        let mut back = false;
-        let mut follow_jid: Option<String> = None;
-        let mut lookup_code: Option<String> = None;
-        let panel = self
-            .list_panel(root)
-            .frame(
-                egui::Frame::new()
-                    .fill(rgb(t.bg_panel))
-                    .inner_margin(Margin::symmetric(crate::theme::LIST_PANEL_INSET_X, 8)),
-            )
-            .show(root, |ui| {
-                ui.horizontal(|ui| {
-                    if crate::widgets::icon_button(
-                        ui,
-                        t,
-                        crate::icons::Icon::ArrowBack,
-                        32.0,
-                        &crate::i18n::t("common.back"),
-                        None,
-                    )
-                    .clicked()
-                    {
-                        back = true;
-                    }
-                    crate::widgets::panel_title(ui, t, &crate::i18n::t("channels.find_title"));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let filter_resp = crate::widgets::icon_button(
-                            ui,
-                            t,
-                            crate::icons::Icon::FilterList,
-                            28.0,
-                            &crate::i18n::t(self.panels.channel_find_filter.label_key()),
-                            None,
-                        );
-                        let mut picked: Option<crate::state::ChannelFindFilter> = None;
-                        stock_menu_popup(&filter_resp, t, None, StockMenuFrame::Padded, |ui| {
-                            ui.set_min_width(180.0);
-                            for filter in crate::state::ChannelFindFilter::ALL {
-                                let active = filter == self.panels.channel_find_filter;
-                                let icon =
-                                    if active { Some(crate::icons::Icon::Check) } else { None };
-                                // A filter the channel
-                                // metadata cannot honour
-                                // (see ChannelFindFilter::
-                                // supported) renders
-                                // disabled: present in the
-                                // native menu's shape, but
-                                // not a selection that
-                                // changes nothing.
-                                let resp = ui
-                                    .add_enabled_ui(filter.supported(), |ui| {
-                                        crate::widgets::menu_item_icon(
-                                            ui,
-                                            t,
-                                            icon,
-                                            &crate::i18n::t(filter.label_key()),
-                                            None,
-                                        )
-                                    })
-                                    .inner;
-                                if resp.clicked() {
-                                    picked = Some(filter);
-                                    ui.close();
-                                }
-                            }
-                        });
-                        if let Some(filter) = picked {
-                            self.panels.channel_find_filter = filter;
-                        }
-                    });
-                });
-                ui.add_space(SP_3);
-                crate::widgets::search_pill(
-                    ui,
-                    t,
-                    egui::Id::unique("channel_find_search"),
-                    &crate::i18n::t("channels.search_hint"),
-                    &mut self.panels.channel_find_query,
-                );
-                ui.add_space(SP_2);
-                crate::widgets::show_scroll_area(
-                    ui,
-                    "channel_find_list",
-                    egui::ScrollArea::vertical().auto_shrink([false, false]),
-                    |ui| {
-                        if self.panels.channel_find_loading {
-                            Self::draw_channel_find_skeleton(ui, t);
-                            return;
-                        }
-                        // The found card answers one query:
-                        // it paints only while the search text
-                        // still reads that query, so editing
-                        // the text hides the stale answer.
-                        let found_matches_query = self.panels.channel_found_query.as_deref()
-                            == Some(self.panels.channel_find_query.trim());
-                        if found_matches_query {
-                            if let Some(found) = self.panels.channel_found.clone() {
-                                self.draw_channel_found_card(ui, t, &found);
-                                ui.add_space(SP_3);
-                            }
-                        }
-                        let query = self.panels.channel_find_query.trim().to_lowercase();
-                        let mut results: Vec<backend::LiveChannel> = self
-                            .channel_suggestions()
-                            .into_iter()
-                            .filter(|c| query.is_empty() || c.name.to_lowercase().contains(&query))
-                            .collect();
-                        // The active filter orders the
-                        // results: Explore and Popular keep
-                        // the suggestions' follower order (the
-                        // only ranking the metadata carries),
-                        // New puts the most recently created
-                        // first (an unknown creation time, 0,
-                        // sorts last). The remaining native
-                        // filters are not selectable (see
-                        // ChannelFindFilter::supported).
-                        if self.panels.channel_find_filter == crate::state::ChannelFindFilter::New {
-                            results.sort_by_key(|c| std::cmp::Reverse(c.created_at));
-                        }
-                        for channel in &results {
-                            if self.draw_channel_suggestion_row(ui, t, channel) {
-                                follow_jid = Some(channel.jid.clone());
-                            }
-                        }
-                        // The invite lookup is offered for
-                        // every non-empty query, not only when
-                        // no name matches: a query can be an
-                        // invite code, or a name the user wants
-                        // resolved exactly, and a cached name
-                        // match resolves neither.
-                        if !query.is_empty() {
-                            ui.add_space(SP_2);
-                            if crate::widgets::button(
-                                ui,
-                                t,
-                                &crate::i18n::t("channels.find_action"),
-                                crate::widgets::Btn::Secondary,
-                            )
-                            .clicked()
-                            {
-                                lookup_code =
-                                    Some(self.panels.channel_find_query.trim().to_owned());
-                            }
-                        }
-                    },
-                );
-            });
-        crate::widgets::soft_right_edge(root, panel.response.rect, t);
-        if back {
-            self.panels.channel_find_page_open = false;
-        }
-        if let Some(jid) = follow_jid {
-            self.follow_channel(jid);
-        }
-        if let Some(code) = lookup_code {
-            self.submit_channel_lookup(code);
-        }
-    }
-
-    /// Submits an invite lookup for a link or code: a new
-    /// lookup supersedes the previous answer at once, so
-    /// the old card's Follow button must not stay live
-    /// while the new query is still unanswered. Shared by
-    /// the Find page and the desktop panel's search.
-    fn submit_channel_lookup(&mut self, code: String) {
-        if code.is_empty() {
-            return;
-        }
-        self.panels.channel_lookup_submitted = Some(code.clone());
-        self.panels.channel_found = None;
-        self.panels.channel_found_query = None;
-        self.send_backend(BackendCommand::LookupChannel { code });
-    }
-
-    /// The Find channels page's loading state, the native
-    /// skeleton: a section bar, three channel rows (a disc
-    /// and two bars each), a second section bar, two more
-    /// rows, all in the panel's alt surface tone.
-    fn draw_channel_find_skeleton(ui: &mut egui::Ui, t: Tokens) {
-        let bar = rgb(t.bg_panel_alt);
-        let w = ui.available_width();
-        let section = |ui: &mut egui::Ui| {
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 14.0), Sense::hover());
-            ui.painter().rect_filled(
-                rect,
-                egui::CornerRadius::same(tokens::channels::SKELETON_SECTION_RADIUS),
-                bar,
-            );
-            ui.add_space(10.0);
-        };
-        let row = |ui: &mut egui::Ui| {
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 64.0), Sense::hover());
-            ui.painter().circle_filled(Pos2::new(rect.left() + 28.0, rect.center().y), 24.0, bar);
-            let bar1 = egui::Rect::from_min_size(
-                Pos2::new(rect.left() + 68.0, rect.center().y - 14.0),
-                Vec2::new((w - 68.0) * 0.62, 12.0),
-            );
-            ui.painter().rect_filled(
-                bar1,
-                egui::CornerRadius::same(tokens::channels::SKELETON_ROW_RADIUS),
-                bar,
-            );
-            let bar2 = egui::Rect::from_min_size(
-                Pos2::new(rect.left() + 68.0, rect.center().y + 4.0),
-                Vec2::new((w - 68.0) * 0.38, 12.0),
-            );
-            ui.painter().rect_filled(
-                bar2,
-                egui::CornerRadius::same(tokens::channels::SKELETON_ROW_RADIUS),
-                bar,
-            );
-        };
-        section(ui);
-        for _ in 0..3 {
-            row(ui);
-        }
-        ui.add_space(6.0);
-        section(ui);
-        for _ in 0..2 {
-            row(ui);
-        }
     }
 
     /// The create channel page: a dedicated page in the
@@ -1470,113 +837,6 @@ impl App {
                 );
             });
     }
-
-    /// The found channel's preview card: identity, follower
-    /// count, description, and the follow state. Following
-    /// files the channel's chat row (the backend emits it
-    /// ahead of the follow event), so a followed card offers
-    /// the way in.
-    fn draw_channel_found_card(
-        &mut self,
-        ui: &mut egui::Ui,
-        t: Tokens,
-        found: &backend::LiveChannel,
-    ) {
-        let mut follow = false;
-        let mut open = false;
-        egui::Frame::new()
-            .fill(rgb(t.bg_panel_alt))
-            .corner_radius(egui::CornerRadius::same(tokens::RADIUS_SMALL))
-            .inner_margin(Margin::same(12))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    // The name is a truncating galley bounded
-                    // by the card's width minus the verified
-                    // badge's reserve: a raw unbounded label
-                    // lets a long server name paint past the
-                    // card and push the badge offscreen.
-                    let spacing = ui.spacing().item_spacing.x;
-                    let badge_w = if found.verified { spacing + 16.0 } else { 0.0 };
-                    let name_max = (ui.available_width() - badge_w).max(0.0);
-                    let mut job = egui::text::LayoutJob::single_section(
-                        found.name.clone(),
-                        egui::TextFormat {
-                            font_id: crate::theme::semibold(tokens::channels::FOUND_NAME_SIZE),
-                            color: rgb(t.text_primary),
-                            ..Default::default()
-                        },
-                    );
-                    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
-                        egui::TextWrapMode::Truncate,
-                        name_max,
-                    );
-                    let galley = ui.painter().layout_job(job);
-                    let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
-                    ui.painter().galley(rect.min, galley, rgb(t.text_primary));
-                    if found.verified {
-                        let (r, _) =
-                            ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
-                        crate::widgets::verified_badge(ui.painter(), r.center(), 7.5, t);
-                    }
-                });
-                ui.label(
-                    RichText::new(followers_text(found.followers))
-                        .size(tokens::TEXT_LABEL)
-                        .color(rgb(t.text_secondary)),
-                );
-                if !found.description.is_empty() {
-                    ui.add_space(SP_1);
-                    ui.label(
-                        RichText::new(&found.description)
-                            .size(tokens::TEXT_LABEL)
-                            .color(rgb(t.text_secondary)),
-                    );
-                }
-                ui.add_space(SP_2);
-                if found.role == backend::LiveChannelRole::Guest {
-                    if crate::widgets::button(
-                        ui,
-                        t,
-                        &crate::i18n::t("channels.follow"),
-                        crate::widgets::Btn::Primary,
-                    )
-                    .clicked()
-                    {
-                        follow = true;
-                    }
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(crate::i18n::t("channels.following"))
-                                .size(tokens::TEXT_LABEL)
-                                .color(rgb(t.accent)),
-                        );
-                        ui.add_space(SP_2);
-                        if crate::widgets::button(
-                            ui,
-                            t,
-                            &crate::i18n::t("channels.open"),
-                            crate::widgets::Btn::Secondary,
-                        )
-                        .clicked()
-                        {
-                            open = true;
-                        }
-                    });
-                }
-            });
-        if follow {
-            self.follow_channel(found.jid.clone());
-        }
-        if open {
-            let chat_id = crate::live::jid_id(&found.jid);
-            if self.chatlist.chats.iter().any(|c| c.id == chat_id) {
-                self.panels.channel_found = None;
-                self.panels.channel_find_page_open = false;
-                self.select_chat_now(chat_id);
-            }
-        }
-    }
 }
 
 /// Resolves the admin target field into the JID the
@@ -1845,34 +1105,6 @@ mod tests {
         })
     }
 
-    /// One headless frame of the Find channels page at a
-    /// fixed screen size.
-    fn run_find_page(
-        app: &mut crate::state::App,
-        ctx: &egui::Context,
-        frame: &mut u32,
-        events: Vec<egui::Event>,
-    ) -> egui::FullOutput {
-        *frame += 1;
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
-        let input = egui::RawInput {
-            screen_rect: Some(screen),
-            time: Some(f64::from(*frame) * 0.05),
-            events,
-            ..Default::default()
-        };
-        let mut out = ctx.run_ui(input, |ctx| {
-            let mut root = egui::Ui::new(
-                ctx.clone(),
-                egui::Id::unique("channel_find_test_root"),
-                egui::UiBuilder::new().max_rect(screen),
-            );
-            app.draw_channel_find_page(&mut root);
-        });
-        out.textures_delta.clear();
-        out
-    }
-
     fn painted_texts(out: &egui::FullOutput) -> Vec<String> {
         out.shapes
             .iter()
@@ -1881,51 +1113,6 @@ mod tests {
                 _ => None,
             })
             .collect()
-    }
-
-    /// The found card paints only while the search text
-    /// still reads the query it answers: editing the
-    /// query hides the stale card, so its Follow button
-    /// cannot be reached for a query the user no longer
-    /// asks about.
-    #[test]
-    fn found_card_hides_when_the_query_changes() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
-        assert!(app.session.live.is_none(), "the test constructor starts no live session");
-        app.session.live = None;
-        app.session.live_mode = false;
-        app.panels.channel_find_page_open = true;
-        app.panels.channel_find_loading = false;
-        app.panels.channel_found = Some(backend::LiveChannel {
-            jid: "123@newsletter".to_owned(),
-            name: "Found Channel Zed".to_owned(),
-            description: String::new(),
-            followers: 42,
-            verified: false,
-            role: backend::LiveChannelRole::Guest,
-            muted: false,
-            follower_muted: false,
-            invite_code: None,
-            created_at: 0,
-        });
-        app.panels.channel_found_query = Some("invite-a".to_owned());
-        app.panels.channel_find_query = "invite-a".to_owned();
-        let mut frame = 0;
-        let out = run_find_page(&mut app, &ctx, &mut frame, Vec::new());
-        let painted = painted_texts(&out);
-        assert!(
-            painted.iter().any(|text| text.contains("Found Channel Zed")),
-            "the card paints for its own query: {painted:?}"
-        );
-        app.panels.channel_find_query = "invite-b".to_owned();
-        let out = run_find_page(&mut app, &ctx, &mut frame, Vec::new());
-        let painted = painted_texts(&out);
-        assert!(
-            painted.iter().all(|text| !text.contains("Found Channel Zed")),
-            "editing the query hides the stale card: {painted:?}"
-        );
     }
 
     /// Opening a followed channel from portrait Updates
@@ -2095,10 +1282,10 @@ mod tests {
         );
     }
 
-    /// The desktop panel carries no discovery block: the
-    /// WA Web headline, sub-line and Explore more button
-    /// are gone, and the search pill paints under the
-    /// header instead.
+    /// The desktop panel shows only the account's own
+    /// channels: no discovery headline, no Explore more,
+    /// no Find channels entry, and the search pill paints
+    /// under the header instead.
     #[test]
     fn panel_has_no_discovery_block() {
         let ctx = egui::Context::default();
@@ -2115,60 +1302,16 @@ mod tests {
             "Stay updated on your favorite topics",
             "Find channels to follow below",
             "Explore more",
+            "Find channels",
         ] {
             assert!(
                 painted.iter().all(|text| !text.contains(banned)),
-                "the discovery block is gone from the panel: {painted:?}"
+                "no discovery surface paints in the panel: {painted:?}"
             );
         }
         assert!(
             painted.iter().any(|text| text.contains("Search")),
             "the search pill paints under the header: {painted:?}"
-        );
-    }
-
-    /// A suggestion whose directory entry carries no name
-    /// shows the fallback label instead of a blank row.
-    #[test]
-    fn suggestion_row_falls_back_when_the_name_is_empty() {
-        let ctx = egui::Context::default();
-        crate::theme::install_fonts(&ctx);
-        let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
-        assert!(app.session.live.is_none(), "the test constructor starts no live session");
-        app.session.live = None;
-        app.session.live_mode = false;
-        let channel = backend::LiveChannel {
-            jid: "123@newsletter".to_owned(),
-            name: String::new(),
-            description: String::new(),
-            followers: 42,
-            verified: false,
-            role: backend::LiveChannelRole::Guest,
-            muted: false,
-            follower_muted: false,
-            invite_code: None,
-            created_at: 0,
-        };
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::new(500.0, 800.0));
-        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
-        let mut out = ctx.run_ui(input, |ctx| {
-            let mut root = egui::Ui::new(
-                ctx.clone(),
-                egui::Id::unique("channel_suggestion_test_root"),
-                egui::UiBuilder::new().max_rect(screen),
-            );
-            let t = app.tokens();
-            app.draw_channel_suggestion_row(&mut root, t, &channel);
-        });
-        out.textures_delta.clear();
-        let painted = painted_texts(&out);
-        assert!(
-            painted.iter().any(|text| text == "Channel"),
-            "a nameless suggestion shows the fallback label: {painted:?}"
-        );
-        assert!(
-            painted.iter().any(|text| text.contains("Follow")),
-            "the Follow pill still paints: {painted:?}"
         );
     }
 
@@ -2223,15 +1366,12 @@ mod tests {
         );
     }
 
-    /// The desktop panel search keeps the invite lookup
-    /// reachable without the discovery block: a query
-    /// matching no followed row still offers Find
-    /// channel, and clicking it opens the Find page
-    /// seeded with the query and submits the lookup, so
-    /// a channel absent from the cached directory can be
-    /// resolved by link or code from the desktop panel.
+    /// The desktop panel search filters the account's own
+    /// rows and nothing else: a query matching no row
+    /// offers no directory, no invite lookup and no Find
+    /// entry, only the empty result.
     #[test]
-    fn panel_search_offers_the_invite_lookup() {
+    fn panel_search_offers_no_directory() {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut app = crate::state::App::new(crate::state::Args::for_test(), &ctx);
@@ -2241,33 +1381,14 @@ mod tests {
         seed_demo_chats(&mut app);
         app.panels.channel_panel_query = "invite-code-xyz".to_owned();
         let mut frame = 0;
-        let mut out = run_channels_panel(&mut app, &ctx, &mut frame, Vec::new());
-        for _ in 0..3 {
-            out = run_channels_panel(&mut app, &ctx, &mut frame, Vec::new());
+        let out = run_channels_panel(&mut app, &ctx, &mut frame, Vec::new());
+        let painted = painted_texts(&out);
+        for banned in ["Find channel", "Find channels", "Explore more", "City News Daily"] {
+            assert!(
+                painted.iter().all(|text| !text.contains(banned)),
+                "a no-match search offers no directory surface: {painted:?}"
+            );
         }
-        let action = painted_rect(&out, "Find channel")
-            .expect("the invite lookup action paints under the search results");
-        let at = action.center();
-        run_channels_panel(&mut app, &ctx, &mut frame, vec![egui::Event::PointerMoved(at)]);
-        let event = |pressed: bool| egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
-        run_channels_panel(&mut app, &ctx, &mut frame, vec![event(true)]);
-        run_channels_panel(&mut app, &ctx, &mut frame, vec![event(false)]);
-        run_channels_panel(&mut app, &ctx, &mut frame, Vec::new());
-        assert!(app.panels.channel_find_page_open, "the lookup opens the Find page");
-        assert_eq!(
-            app.panels.channel_find_query, "invite-code-xyz",
-            "the Find page is seeded with the panel query"
-        );
-        assert_eq!(
-            app.panels.channel_lookup_submitted.as_deref(),
-            Some("invite-code-xyz"),
-            "the lookup is submitted for the entered code"
-        );
     }
 
     /// While a channel create is in flight the Create

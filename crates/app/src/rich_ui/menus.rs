@@ -1058,7 +1058,7 @@ impl App {
     ) -> Option<(String, String)> {
         let mut pick: Option<(String, String)> = None;
         let screen = ctx.content_rect();
-        let width = (screen.width() - 32.0).clamp(280.0, 520.0);
+        let width = (screen.width() - 32.0).clamp(220.0, 520.0);
         egui::Area::new(egui::Id::unique("list_sheet"))
             .pivot(Align2::CENTER_BOTTOM)
             .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -16.0))

@@ -25,6 +25,18 @@
 //! count and first/last seen, instead of flooding the list.
 //! Bare notices still derive a coarse area and likely cause
 //! from the message text, labelled as derived.
+//!
+//! Issue management: every entry is an issue with a stable
+//! fingerprint, a state (new, seen, reported, fixed in a
+//! version), and a severity. State and severity persist on
+//! disk keyed by fingerprint, so marking an issue fixed
+//! survives restarts and a recurrence after a fix reopens
+//! it. The popup groups issues by subsystem, searches and
+//! filters them, and reports one issue or the whole visible
+//! set in one tap as GitHub-ready markdown or an exported
+//! diagnostic bundle. The user sees a plain list and a
+//! Report button; the developer detail (origin, cause
+//! chain, fingerprint, state controls) expands per issue.
 
 use crate::empty_states::composed as empty;
 use crate::icons::Icon;
@@ -81,6 +93,109 @@ pub(crate) enum LikelyCause {
     Unknown,
 }
 
+/// Where an issue stands in its life. `Fixed` carries the
+/// version it was fixed in on the entry itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IssueState {
+    New,
+    Seen,
+    Reported,
+    Fixed,
+}
+
+impl IssueState {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            IssueState::New => "new",
+            IssueState::Seen => "seen",
+            IssueState::Reported => "reported",
+            IssueState::Fixed => "fixed",
+        }
+    }
+
+    fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "new" => Some(IssueState::New),
+            "seen" => Some(IssueState::Seen),
+            "reported" => Some(IssueState::Reported),
+            "fixed" => Some(IssueState::Fixed),
+            _ => None,
+        }
+    }
+}
+
+/// How much an issue matters. Derived at capture (a crash is
+/// critical, a failed send outranks a refused directory) and
+/// adjustable in the developer detail; the adjusted value
+/// persists by fingerprint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Severity {
+    Low,
+    Medium,
+    High,
+    Critical,
+}
+
+impl Severity {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Severity::Low => "low",
+            Severity::Medium => "medium",
+            Severity::High => "high",
+            Severity::Critical => "critical",
+        }
+    }
+
+    fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "low" => Some(Severity::Low),
+            "medium" => Some(Severity::Medium),
+            "high" => Some(Severity::High),
+            "critical" => Some(Severity::Critical),
+            _ => None,
+        }
+    }
+
+    fn bumped(self) -> Self {
+        match self {
+            Severity::Low => Severity::Medium,
+            Severity::Medium => Severity::High,
+            Severity::High | Severity::Critical => Severity::Critical,
+        }
+    }
+}
+
+/// The popup's state filter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum IssueFilter {
+    #[default]
+    All,
+    New,
+    Seen,
+    Reported,
+    Fixed,
+}
+
+impl IssueFilter {
+    pub(crate) const ALL: [IssueFilter; 5] = [
+        IssueFilter::All,
+        IssueFilter::New,
+        IssueFilter::Seen,
+        IssueFilter::Reported,
+        IssueFilter::Fixed,
+    ];
+
+    fn matches(self, state: IssueState) -> bool {
+        match self {
+            IssueFilter::All => true,
+            IssueFilter::New => state == IssueState::New,
+            IssueFilter::Seen => state == IssueState::Seen,
+            IssueFilter::Reported => state == IssueState::Reported,
+            IssueFilter::Fixed => state == IssueState::Fixed,
+        }
+    }
+}
+
 /// One collected failure: the message as shown, when it
 /// happened (unix seconds, local wall clock at display time),
 /// and the derived area and likely cause.
@@ -103,16 +218,120 @@ pub(crate) struct BugEntry {
     /// The crash report behind a Crash entry, for its Copy and
     /// Report actions. None for Error entries.
     pub crash: Option<std::rc::Rc<core::crash::CrashReport>>,
+    /// Issue lifecycle state.
+    pub state: IssueState,
+    /// Version the issue was marked fixed in, when Fixed.
+    pub fixed_in: Option<String>,
+    /// Derived or user-adjusted severity.
+    pub severity: Severity,
+}
+
+impl BugEntry {
+    /// Stable identity across sessions: same kind, message and
+    /// origin identity is the same issue. FNV-1a over the
+    /// dedupe identity, hex. Carries no identifier itself.
+    pub(crate) fn fingerprint(&self) -> String {
+        let identity = format!(
+            "{:?}|{}|{}",
+            self.kind,
+            self.message,
+            self.origin.as_ref().map(|o| o.dedupe_key()).unwrap_or_default()
+        );
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in identity.bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        format!("{hash:016x}")
+    }
+
+    /// Grouping key: the exact subsystem when known, else the
+    /// derived area, crashes under their own group.
+    pub(crate) fn group_key(&self) -> String {
+        if self.kind == BugKind::Crash {
+            return "crash".to_owned();
+        }
+        match &self.origin {
+            Some(origin) => origin.subsystem.clone(),
+            None => format!("{:?}", self.area).to_lowercase(),
+        }
+    }
+
+    /// Whether the search text matches this issue: message,
+    /// origin, area, cause, state and severity all count.
+    fn matches_query(&self, query: &str) -> bool {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return true;
+        }
+        let haystack = format!(
+            "{} {} {} {:?} {:?} {} {}",
+            self.message,
+            self.origin.as_ref().map(|o| o.dedupe_key()).unwrap_or_default(),
+            self.group_key(),
+            self.area,
+            self.cause,
+            self.state.as_str(),
+            self.severity.as_str(),
+        )
+        .to_lowercase();
+        q.split_whitespace().all(|word| haystack.contains(word))
+    }
+}
+
+/// Severity at capture: a crash is critical; failures that
+/// block the user's own action (send, sync, calls) are high;
+/// a refused or rate-limited request is medium; the rest low.
+/// A failure seen five or more times bumps one step.
+pub(crate) fn derive_severity(
+    kind: BugKind,
+    area: BugArea,
+    cause: LikelyCause,
+    count: u32,
+) -> Severity {
+    let base = if kind == BugKind::Crash {
+        Severity::Critical
+    } else if matches!(area, BugArea::MessageSend | BugArea::Sync | BugArea::Calls) {
+        Severity::High
+    } else if matches!(
+        cause,
+        LikelyCause::Permission | LikelyCause::RateLimited | LikelyCause::Storage
+    ) {
+        Severity::Medium
+    } else {
+        Severity::Low
+    };
+    if count >= 5 {
+        base.bumped()
+    } else {
+        base
+    }
+}
+
+/// Persisted per-issue management state, keyed by
+/// fingerprint in `bug-issues.json` under the data dir.
+#[derive(Debug, Clone)]
+struct PersistedIssue {
+    state: IssueState,
+    fixed_in: Option<String>,
+    severity: Severity,
 }
 
 /// The session's collected failures, plus the dedup and
 /// seen bookkeeping the banner pass and the rail dot need.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct BugLog {
     pub entries: Vec<BugEntry>,
     /// Whether the bug center popup is open over the
     /// current screen (owner ruling: a popup, not a panel).
     pub open: bool,
+    /// Popup search text.
+    pub query: String,
+    /// Popup state filter.
+    pub filter: IssueFilter,
+    /// Fingerprint of the issue whose developer detail is
+    /// expanded, if any.
+    pub expanded: Option<String>,
     /// The `created_at` of the last notice logged: the banner
     /// pass sees the same standing notice every frame, and this
     /// is what keeps it to one entry.
@@ -124,12 +343,125 @@ pub(crate) struct BugLog {
     /// off disk yet this session. Read once: the banner pass
     /// runs every frame and must not hit the disk every time.
     crash_loaded: bool,
+    /// Where issue state persists; None in tests that do not
+    /// opt in, so they never touch the real data dir.
+    store_path: Option<std::path::PathBuf>,
+    persisted: std::collections::HashMap<String, PersistedIssue>,
+}
+
+impl Default for BugLog {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            open: false,
+            query: String::new(),
+            filter: IssueFilter::All,
+            expanded: None,
+            last_logged: None,
+            seen_count: 0,
+            crash_loaded: false,
+            store_path: None,
+            persisted: std::collections::HashMap::new(),
+        }
+    }
 }
 
 impl BugLog {
-    /// An empty log, popup open or closed.
+    /// An empty log, popup open or closed, with persisted
+    /// issue state loaded from the data dir.
     pub(crate) fn new(open: bool) -> Self {
-        Self { open, ..Self::default() }
+        let path = backend::data_dir().join("bug-issues.json");
+        let persisted = load_persisted(&path);
+        Self { open, store_path: Some(path), persisted, ..Self::default() }
+    }
+
+    /// Test constructor with an explicit store path.
+    #[cfg(test)]
+    fn with_store(path: std::path::PathBuf) -> Self {
+        let persisted = load_persisted(&path);
+        Self { store_path: Some(path), persisted, ..Self::default() }
+    }
+
+    /// Applies persisted state/severity to a fresh entry.
+    fn apply_persisted(&self, entry: &mut BugEntry) {
+        if let Some(saved) = self.persisted.get(&entry.fingerprint()) {
+            entry.state = saved.state;
+            entry.fixed_in = saved.fixed_in.clone();
+            entry.severity = saved.severity;
+        }
+    }
+
+    /// Records one entry's management state to disk.
+    fn persist_entry(&mut self, entry: &BugEntry) {
+        self.persisted.insert(
+            entry.fingerprint(),
+            PersistedIssue {
+                state: entry.state,
+                fixed_in: entry.fixed_in.clone(),
+                severity: entry.severity,
+            },
+        );
+        if let Some(path) = &self.store_path {
+            save_persisted(path, &self.persisted);
+        }
+    }
+
+    /// Sets an issue's state, persisting it. Marking fixed
+    /// records the current version; reopening clears it.
+    pub(crate) fn set_state(&mut self, index: usize, state: IssueState) {
+        let Some(entry) = self.entries.get_mut(index) else {
+            return;
+        };
+        entry.state = state;
+        entry.fixed_in = if state == IssueState::Fixed {
+            Some(env!("CARGO_PKG_VERSION").to_owned())
+        } else {
+            None
+        };
+        let entry = entry.clone();
+        self.persist_entry(&entry);
+    }
+
+    /// Sets an issue's severity, persisting it.
+    pub(crate) fn set_severity(&mut self, index: usize, severity: Severity) {
+        let Some(entry) = self.entries.get_mut(index) else {
+            return;
+        };
+        entry.severity = severity;
+        let entry = entry.clone();
+        self.persist_entry(&entry);
+    }
+
+    /// Indices of entries matching the popup search + filter,
+    /// newest first (the stored order).
+    pub(crate) fn visible_indices(&self) -> Vec<usize> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| self.filter.matches(e.state) && e.matches_query(&self.query))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Visible indices grouped by subsystem/area, groups in
+    /// first-appearance order.
+    pub(crate) fn visible_groups(&self) -> Vec<(String, Vec<usize>)> {
+        let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+        for index in self.visible_indices() {
+            let key = self.entries[index].group_key();
+            match groups.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, members)) => members.push(index),
+                None => groups.push((key, vec![index])),
+            }
+        }
+        groups
+    }
+
+    /// Counts for the popup summary line.
+    pub(crate) fn summary_counts(&self) -> (usize, usize, usize) {
+        let new = self.entries.iter().filter(|e| e.state == IssueState::New).count();
+        let critical = self.entries.iter().filter(|e| e.severity == Severity::Critical).count();
+        (self.entries.len(), new, critical)
     }
 
     /// Records an Error notice, once per notice instance: a
@@ -160,24 +492,51 @@ impl BugLog {
             if entry.detail.is_none() {
                 entry.detail = notice.detail.clone();
             }
+            // A recurrence after a fix is a regression: the
+            // issue reopens instead of staying fixed.
+            let reopened = entry.state == IssueState::Fixed;
+            if reopened {
+                entry.state = IssueState::New;
+                entry.fixed_in = None;
+            }
+            if entry.count == 5 {
+                entry.severity = entry.severity.bumped();
+            }
             self.entries.insert(0, entry);
+            if reopened {
+                let entry = self.entries[0].clone();
+                self.persist_entry(&entry);
+            }
             return;
         }
-        self.entries.insert(
-            0,
-            BugEntry {
-                message: notice.text.clone(),
-                at_unix: now,
-                last_unix: now,
-                count: 1,
-                area: error_area(&notice.text),
-                cause: likely_cause(&notice.text),
-                kind: BugKind::Error,
-                origin: notice.origin.clone(),
-                detail: notice.detail.clone(),
-                crash: None,
-            },
-        );
+        let area = error_area(&notice.text);
+        let cause = likely_cause(&notice.text);
+        let mut entry = BugEntry {
+            message: notice.text.clone(),
+            at_unix: now,
+            last_unix: now,
+            count: 1,
+            area,
+            cause,
+            kind: BugKind::Error,
+            origin: notice.origin.clone(),
+            detail: notice.detail.clone(),
+            crash: None,
+            state: IssueState::New,
+            fixed_in: None,
+            severity: derive_severity(BugKind::Error, area, cause, 1),
+        };
+        self.apply_persisted(&mut entry);
+        if entry.state == IssueState::Fixed {
+            // Seen again after the fix shipped: regression.
+            entry.state = IssueState::New;
+            entry.fixed_in = None;
+            self.entries.insert(0, entry);
+            let entry = self.entries[0].clone();
+            self.persist_entry(&entry);
+        } else {
+            self.entries.insert(0, entry);
+        }
         self.trim();
     }
 
@@ -194,21 +553,23 @@ impl BugLog {
         if let Some(report) = core::crash::unseen_report(&dir) {
             let message = report.summary();
             let at_unix = report.timestamp_unix;
-            self.entries.insert(
-                0,
-                BugEntry {
-                    message,
-                    at_unix,
-                    last_unix: at_unix,
-                    count: 1,
-                    area: BugArea::App,
-                    cause: LikelyCause::Unknown,
-                    kind: BugKind::Crash,
-                    origin: None,
-                    detail: None,
-                    crash: Some(std::rc::Rc::new(report)),
-                },
-            );
+            let mut entry = BugEntry {
+                message,
+                at_unix,
+                last_unix: at_unix,
+                count: 1,
+                area: BugArea::App,
+                cause: LikelyCause::Unknown,
+                kind: BugKind::Crash,
+                origin: None,
+                detail: None,
+                crash: Some(std::rc::Rc::new(report)),
+                state: IssueState::New,
+                fixed_in: None,
+                severity: Severity::Critical,
+            };
+            self.apply_persisted(&mut entry);
+            self.entries.insert(0, entry);
             self.trim();
         }
     }
@@ -234,9 +595,20 @@ impl BugLog {
         self.entries.len().saturating_sub(self.seen_count)
     }
 
-    /// Marks every current entry seen (opening the panel).
+    /// Marks every current entry seen (opening the panel):
+    /// the rail dot clears and New issues become Seen.
     pub(crate) fn mark_seen(&mut self) {
         self.seen_count = self.entries.len();
+        let mut changed = Vec::new();
+        for entry in &mut self.entries {
+            if entry.state == IssueState::New {
+                entry.state = IssueState::Seen;
+                changed.push(entry.clone());
+            }
+        }
+        for entry in &changed {
+            self.persist_entry(entry);
+        }
     }
 
     /// Drops every entry. Clearing the list is not a crash
@@ -270,6 +642,140 @@ impl BugLog {
         }
         self.seen_count = self.seen_count.min(self.entries.len());
     }
+}
+
+/// Loads persisted issue state. A missing or unreadable file
+/// is an empty map: management state must never block the
+/// log itself.
+fn load_persisted(path: &std::path::Path) -> std::collections::HashMap<String, PersistedIssue> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return std::collections::HashMap::new();
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return std::collections::HashMap::new();
+    };
+    let mut out = std::collections::HashMap::new();
+    if let Some(map) = value.as_object() {
+        for (fingerprint, saved) in map {
+            let state = saved.get("state").and_then(|v| v.as_str()).and_then(IssueState::from_str);
+            let severity =
+                saved.get("severity").and_then(|v| v.as_str()).and_then(Severity::from_str);
+            if let (Some(state), Some(severity)) = (state, severity) {
+                out.insert(
+                    fingerprint.clone(),
+                    PersistedIssue {
+                        state,
+                        fixed_in: saved.get("fixed_in").and_then(|v| v.as_str()).map(str::to_owned),
+                        severity,
+                    },
+                );
+            }
+        }
+    }
+    out
+}
+
+/// Saves persisted issue state atomically (temp + rename),
+/// owner-only on Unix. Best effort: a failed save loses the
+/// management state, never the issue itself.
+fn save_persisted(
+    path: &std::path::Path,
+    persisted: &std::collections::HashMap<String, PersistedIssue>,
+) {
+    let mut map = serde_json::Map::new();
+    for (fingerprint, saved) in persisted {
+        map.insert(
+            fingerprint.clone(),
+            serde_json::json!({
+                "state": saved.state.as_str(),
+                "fixed_in": saved.fixed_in,
+                "severity": saved.severity.as_str(),
+            }),
+        );
+    }
+    let Ok(text) = serde_json::to_string_pretty(&serde_json::Value::Object(map)) else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, text).is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+        }
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
+/// GitHub-ready markdown for one issue: summary table plus
+/// the full auditable report in a code fence. The report
+/// text arrives already scrubbed by `core::error_report`;
+/// this only formats it.
+pub(crate) fn issue_markdown(entry: &BugEntry, report_text: &str) -> String {
+    let origin = entry
+        .origin
+        .as_ref()
+        .map(|o| format!("{}/{} ({})", o.subsystem, o.operation, o.kind))
+        .unwrap_or_else(|| entry.group_key());
+    format!(
+        "## {}\n\n\
+         | Field | Value |\n\
+         |---|---|\n\
+         | Fingerprint | `{}` |\n\
+         | Group | {} |\n\
+         | Origin | {} |\n\
+         | Severity | {} |\n\
+         | State | {}{} |\n\
+         | Occurrences | {} |\n\n\
+         ```text\n{}\n```\n",
+        entry.message,
+        entry.fingerprint(),
+        entry.group_key(),
+        origin,
+        entry.severity.as_str(),
+        entry.state.as_str(),
+        entry.fixed_in.as_ref().map(|v| format!(" in {v}")).unwrap_or_default(),
+        entry.count,
+        report_text.trim_end(),
+    )
+}
+
+/// GitHub-ready markdown bundle for a set of issues: one
+/// header with counts, then each issue. This is the one-tap
+/// report body and the exported bundle content.
+pub(crate) fn bundle_markdown(issues: &[(BugEntry, String)]) -> String {
+    let critical = issues.iter().filter(|(e, _)| e.severity == Severity::Critical).count();
+    let mut out = format!(
+        "# whatNext bug report bundle\n\n{} issue(s), {} critical. Generated locally; \
+         reports contain no phone numbers, chat identifiers, message contents, or \
+         contact names. Please check once more before submitting.\n\n",
+        issues.len(),
+        critical,
+    );
+    for (entry, report_text) in issues {
+        out.push_str(&issue_markdown(entry, report_text));
+        out.push('\n');
+    }
+    out
+}
+
+/// Writes a bundle to `bug-reports/` under the data dir,
+/// owner-only on Unix, and returns its path.
+pub(crate) fn export_bundle(markdown: &str) -> std::io::Result<std::path::PathBuf> {
+    let dir = backend::data_dir().join("bug-reports");
+    std::fs::create_dir_all(&dir)?;
+    let stamp = crate::state::now_unix();
+    let path = dir.join(format!("whatnext-bug-bundle-{stamp}.md"));
+    std::fs::write(&path, markdown)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(path)
 }
 
 /// Where the failure happened, classified from the message
@@ -624,9 +1130,9 @@ mod tests {
         log.log_error(&first);
         assert_eq!(log.entries.len(), 1, "the banner pass sees one notice every frame");
         assert_eq!(log.entries[0].count, 1, "same standing notice is not a repeat");
-        // The owner's screenshot case: the same channel
-        // directory error at 09:00, 09:24 and 11:29 is ONE
-        // entry seen three times, not three rows.
+        // The owner's screenshot case: the same error
+        // banner seen three times is ONE entry, not
+        // three rows.
         for _ in 0..2 {
             log.log_error(&notice("Export failed: the export worker stopped."));
         }
@@ -644,11 +1150,11 @@ mod tests {
     fn detailed_notice_origin_reaches_the_entry() {
         let mut log = BugLog::default();
         log.log_error(&Notice::error_detailed(
-            "Could not load the recommended channels.",
+            "Could not load your channels.",
             core::error_report::ErrorOrigin::new(
                 "channels",
-                "fetch_channel_directory",
-                "directory request refused",
+                "fetch_channels",
+                "list request refused",
                 vec!["MEX GraphQL error: code=403".to_owned()],
             ),
             "MEX GraphQL error: code=403",
@@ -656,7 +1162,7 @@ mod tests {
         let entry = &log.entries[0];
         let origin = entry.origin.as_ref().expect("origin recorded");
         assert_eq!(origin.subsystem, "channels");
-        assert_eq!(origin.operation, "fetch_channel_directory");
+        assert_eq!(origin.operation, "fetch_channels");
         assert_eq!(entry.detail.as_deref(), Some("MEX GraphQL error: code=403"));
     }
 
@@ -709,6 +1215,9 @@ mod tests {
             origin: None,
             detail: None,
             crash: Some(std::rc::Rc::new(report.clone())),
+            state: IssueState::New,
+            fixed_in: None,
+            severity: Severity::Critical,
         }
     }
 
@@ -748,5 +1257,99 @@ mod tests {
         assert_eq!(log.entries[0].message, "First failure");
         log.dismiss(99);
         assert_eq!(log.entries.len(), 1, "an out-of-range dismiss is a no-op");
+    }
+
+    #[test]
+    fn issue_state_severity_and_fixed_version_persist_by_fingerprint() {
+        let dir = std::env::temp_dir().join(format!("whatnext-bug-issues-{}", std::process::id()));
+        let path = dir.join("bug-issues.json");
+        let mut log = BugLog::with_store(path.clone());
+        log.log_error(&notice("The message was not sent."));
+        assert_eq!(log.entries[0].state, IssueState::New);
+        assert_eq!(log.entries[0].severity, Severity::High, "send failures are high");
+        log.set_severity(0, Severity::Critical);
+        log.set_state(0, IssueState::Fixed);
+        assert_eq!(log.entries[0].fixed_in.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+        // A fresh log over the same store restores management
+        // state, and the recurrence reopens the fixed issue.
+        let mut reopened = BugLog::with_store(path.clone());
+        reopened.log_error(&notice("The message was not sent."));
+        assert_eq!(reopened.entries[0].state, IssueState::New, "recurrence reopens");
+        assert_eq!(reopened.entries[0].fixed_in, None);
+        assert_eq!(reopened.entries[0].severity, Severity::Critical, "severity persisted");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn search_filter_and_grouping_organize_issues() {
+        let mut log = BugLog::default();
+        log.log_error(&Notice::error_detailed(
+            "Could not load the recommended channels.",
+            core::error_report::ErrorOrigin::new(
+                "channels",
+                "fetch_channel_directory",
+                "directory request refused",
+                vec!["code=403".to_owned()],
+            ),
+            "code=403",
+        ));
+        log.log_error(&notice("Export failed: the export worker stopped."));
+        log.log_error(&notice("The message was not sent."));
+        let groups = log.visible_groups();
+        assert_eq!(groups.len(), 3, "channels, export, send groups: {groups:?}");
+        assert!(groups.iter().any(|(k, _)| k == "channels"));
+        log.query = "channels refused".to_owned();
+        assert_eq!(log.visible_indices().len(), 1, "search matches origin words");
+        log.query = "high".to_owned();
+        assert_eq!(log.visible_indices().len(), 1, "search matches severity");
+        log.query.clear();
+        log.set_state(0, IssueState::Reported);
+        log.filter = IssueFilter::Reported;
+        assert_eq!(log.visible_indices().len(), 1);
+        log.filter = IssueFilter::Fixed;
+        assert!(log.visible_indices().is_empty());
+        let (total, new, _) = log.summary_counts();
+        assert_eq!((total, new), (3, 2));
+    }
+
+    #[test]
+    fn bundle_markdown_is_github_ready_and_carries_no_identifiers() {
+        let mut log = BugLog::default();
+        log.log_error(&notice("Export failed."));
+        let entry = log.entries[0].clone();
+        let report = core::error_report::ErrorReport::capture(
+            "Export failed for 6281234567890@s.whatsapp.net",
+            None,
+            "Exports",
+            "0.8.0",
+            core::error_report::SessionSummary::demo(),
+        );
+        let bundle = bundle_markdown(&[(entry, report.to_text())]);
+        assert!(bundle.contains("# whatNext bug report bundle"), "{bundle}");
+        assert!(bundle.contains("| Fingerprint |"), "{bundle}");
+        assert!(bundle.contains("| Severity |"), "{bundle}");
+        assert!(!bundle.contains("6281234567890"), "identifier leaked: {bundle}");
+        assert!(!bundle.contains("@s.whatsapp.net"), "JID leaked: {bundle}");
+    }
+
+    #[test]
+    fn severity_derivation_ranks_crash_send_and_refusal() {
+        assert_eq!(
+            derive_severity(BugKind::Crash, BugArea::App, LikelyCause::Unknown, 1),
+            Severity::Critical
+        );
+        assert_eq!(
+            derive_severity(BugKind::Error, BugArea::MessageSend, LikelyCause::Send, 1),
+            Severity::High
+        );
+        assert_eq!(
+            derive_severity(BugKind::Error, BugArea::Groups, LikelyCause::Permission, 1),
+            Severity::Medium
+        );
+        assert_eq!(
+            derive_severity(BugKind::Error, BugArea::App, LikelyCause::Unknown, 5),
+            Severity::Medium,
+            "five occurrences bump one step"
+        );
     }
 }

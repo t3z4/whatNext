@@ -1178,7 +1178,7 @@ fn draw_about_dialog(
                     }
                     ui.add_space(SP_1);
                     ui.label(
-                        RichText::new(crate::i18n::t("profile.my_about"))
+                        RichText::new(crate::i18n::t("profile.my_about_dialog_title"))
                             .font(crate::theme::semibold(crate::theme::TEXT_HEADING)),
                     );
                 });

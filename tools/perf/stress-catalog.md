@@ -1,7 +1,7 @@
 # Stress scenario catalog
 
 Six rig-runnable stress scenarios for the whatNext performance
-tooling (RIF-82, WAVE-0.7.0 Pillar 4). Each scenario names its
+tooling. Each scenario names its
 scale tier, what it measures, and the pass threshold it is judged
 against. Every number reported from a scenario run is a measured
 number from the run itself: frame time p95, memory ceiling,
@@ -11,7 +11,7 @@ invented values.
 ## How to run
 
 Store-level scenarios (S1 store part, S3, S4) run in one command
-on a worker box:
+on a build machine:
 
 ```bash
 tools/perf/run_stress.sh --tier 10k --seed 7 --workdir /tmp/stress-10k
@@ -45,8 +45,7 @@ accepts.
 - Memory ceiling stated and held at the top tier; the number is
   set by the baseline run and then treated as a regression fence.
 
-The first baseline measurement landed on 8 Dec 2026 (RIF-260,
-seed 7, Upstash large aarch64, store-level scenarios S1 reopen,
+The first baseline measurement landed on 8 Dec 2026 (seed 7, Upstash large aarch64, store-level scenarios S1 reopen,
 S3, S4 plus the S5 drain): `tools/perf/baseline-0.6.0.json`.
 Measured verdicts against the proposals above: store reopen
 3.9 ms at 1m, heaviest-chat paging 0.2 ms median at every tier,
@@ -173,7 +172,7 @@ frame part, S6) remain not measured.
   `media_gallery.thumbnails_decoded`.
 - Note: this scenario is written against per-chat galleries,
   not the global Media Hub. The global hub is being removed
-  under RIF-86 (composite surface, against the primitives-only
+  as a composite surface, against the primitives-only
   rule), so no scenario in this catalog may depend on it.
 
 ## Output shape

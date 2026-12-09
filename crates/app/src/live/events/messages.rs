@@ -895,8 +895,8 @@ pub(super) fn try_apply(
                 app.apply_revoke(chat_id, &chat_jid, mid, &pid);
             }
         }
-        // Channels (parity P5): metadata, discovery,
-        // membership, history pagination state, live
+        // Channels (parity P5): metadata, membership,
+        // history pagination state, live
         // counters, and the typed settle/rollback pairs of
         // design standard section 27. Successes land as
         // state changes the surface already shows; failures

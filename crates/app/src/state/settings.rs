@@ -96,4 +96,32 @@ pub(crate) struct SettingsState {
     pub(crate) link_previews_synced: Option<bool>,
     /// Last persisted notification-toggle tuple (persist on change).
     pub(crate) notify_snapshot: Option<(bool, bool, bool, bool, bool, bool, bool)>,
+    // ---- whatNext advanced settings (Settings > Advanced,
+    // separate from the WhatsApp settings; persisted in
+    // settings.json under advanced_* keys) ----
+    /// Rendering backend chosen for the next launch:
+    /// "glow" (OpenGL) or "wgpu" (Vulkan/Metal/DX12).
+    /// Read in main before the window is created.
+    pub(crate) advanced_renderer: String,
+    /// Render resolution scale in percent (75..150),
+    /// applied live as the egui zoom factor over the
+    /// display's own scaling.
+    pub(crate) advanced_render_scale: u32,
+    /// Frame rate cap in fps; 0 is uncapped.
+    pub(crate) advanced_frame_cap: u32,
+    /// Interface animations on or off (off completes
+    /// every animation instantly).
+    pub(crate) advanced_animations: bool,
+    /// Longest side, in pixels, a decoded display photo
+    /// keeps (512, 1024 or 2048): media quality.
+    pub(crate) advanced_media_cap: u32,
+    /// Texture cache size scale in percent (50..400)
+    /// over the built-in entry caps.
+    pub(crate) advanced_cache_scale: u32,
+    /// Debug logging on the next launch (verbose tracing
+    /// to the data dir; the inspector stays a debug-build
+    /// surface).
+    pub(crate) advanced_debug: bool,
+    /// Last frame start, for the frame rate cap throttle.
+    pub(crate) advanced_last_frame: Option<std::time::Instant>,
 }

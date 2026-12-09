@@ -389,7 +389,7 @@ name = "bug-center"
 group = "chatlist"
 mode = "demo"
 args = ["--screen", "bug-center", "--error-notice"]
-notes = "The bug center popup over the chat list: the seeded Error notice logged with its origin, count and first/last seen, plus Copy and Report actions. A seeded crash file adds the crash entry."
+notes = "The bug center popup over the chat list: the seeded Error notice as a managed issue with severity, state, origin, count and first/last seen, grouped by subsystem under search, state filter chips and Report all / Copy bundle / Export bundle actions. A seeded crash file adds the crash entry."
 
 [[scenario]]
 name = "bug-center-empty"
@@ -780,6 +780,21 @@ group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--tab", "chats"]
 notes = "The Chats settings page: Display and Chat settings cards. The native media rows and Default chat theme row stay omitted until their verified anatomy and backing land (RIF-198)."
+
+[[scenario]]
+name = "settings-advanced"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "advanced"]
+notes = "The Advanced page: whatNext's own settings, separate from the WhatsApp settings (app language, renderer, render scale, frame rate cap, animations, media quality, cache size, debug logging)."
+
+[[scenario]]
+name = "settings-advanced-id"
+group = "settings"
+mode = "demo"
+args = ["--screen", "settings", "--tab", "advanced"]
+env = { LANG = "id_ID.UTF-8", LC_ALL = "id_ID.UTF-8" }
+notes = "The Advanced page in Indonesian (Bahasa aplikasi): the complete id catalog rendering with WhatsApp Indonesian wording."
 
 [[scenario]]
 name = "settings-light"
@@ -1285,3 +1300,30 @@ group = "settings"
 mode = "demo"
 args = ["--screen", "settings", "--about-dialog", "--theme", "light"]
 notes = "The About modal in the light theme."
+
+[[scenario]]
+name = "conversation-narrow"
+group = "conversation"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "chats", "--select-chat", "1"]
+notes = "The open conversation at phone width: header name truncation, action row, composer and notice cards must stay inside 400 points."
+
+[[scenario]]
+name = "chats-narrow"
+group = "chatlist"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "chats"]
+notes = "The chat list at phone width with the portrait bottom bar."
+
+[[scenario]]
+name = "settings-narrow"
+group = "settings"
+mode = "demo"
+width = 400
+height = 800
+args = ["--screen", "settings"]
+notes = "Settings at phone width: row labels keep the width their controls do not use."
