@@ -613,6 +613,9 @@ pub(super) fn a_passing_code_opens_the_locked_folder() {
 #[test]
 pub(super) fn code_prompt_create_flow_sets_the_code() {
     let (mut app, _tx, _ctx, _cmd_rx) = live_app();
+    // The rig's data home may carry a code from an
+    // earlier test; start from the no-code state.
+    app.session.lock_code = None;
     app.session.code_prompt = Some(crate::state::CodePrompt::CreateThenFolder);
     app.session.code_entry = "12".to_owned();
     app.session.code_entry_repeat = "12".to_owned();
