@@ -28,9 +28,12 @@ use std::time::Duration;
 
 use core::update::{InstallKind, ReleaseInfo, UpdateError, Version};
 
-use crate::state::{now_unix, App, Notice, NoticeKind};
+use crate::state::{now_unix, App, Notice};
 
 mod dialog;
+mod poll;
+
+pub(crate) use poll::download_toast_text;
 
 /// GitHub API endpoint for the newest stable release.
 fn latest_release_url() -> String {
@@ -176,7 +179,7 @@ pub(crate) struct UpdateFailure {
 }
 
 impl UpdateFailure {
-    fn new(kind: UpdateErrorKind, message: impl Into<String>) -> Self {
+    pub(crate) fn new(kind: UpdateErrorKind, message: impl Into<String>) -> Self {
         Self { kind, message: message.into() }
     }
 
@@ -339,23 +342,6 @@ pub(crate) fn progress_fraction(received: u64, total: u64) -> Option<f32> {
     Some(((received as f64 / total as f64).min(1.0)) as f32)
 }
 
-/// The background download toast's text for a progress
-/// snapshot: a percent while the total is known, the plain
-/// line before the first chunk lands. The dialog closed
-/// when the download started, so this toast is the only
-/// progress surface; the poll refreshes it as the percent
-/// moves.
-pub(crate) fn download_toast_text(received: u64, total: u64) -> String {
-    match progress_fraction(received, total) {
-        Some(frac) => crate::i18n::tf(
-            "about_page.dialog_downloading",
-            "percent",
-            &((frac * 100.0).round() as u32).to_string(),
-        ),
-        None => crate::i18n::t("about_page.dialog_downloading_unknown"),
-    }
-}
-
 /// Messages from the update worker threads.
 pub(crate) enum UpdateMsg {
     /// A version check finished.
@@ -412,7 +398,7 @@ impl App {
     /// completes successfully, so a failed check (silent or
     /// manual) does not suppress the next auto-check for 24
     /// hours.
-    fn note_update_check_completed(&mut self) {
+    pub(crate) fn note_update_check_completed(&mut self) {
         self.services.update.last_check = now_unix();
         let _ = self.persist_settings();
     }
@@ -528,161 +514,6 @@ impl App {
         self.services.update.rx = Some(rx);
     }
 
-    /// Per-frame updater housekeeping: the once-a-day silent check
-    /// on startup, and draining worker results.
-    pub(crate) fn poll_update(&mut self, ctx: &egui::Context) {
-        if !self.services.update.startup_done {
-            self.services.update.startup_done = true;
-            if auto_check_due(
-                self.services.update.auto_check,
-                self.services.update.last_check,
-                now_unix(),
-            ) {
-                self.start_update_check(ctx, false);
-            }
-        }
-        // The download runs behind a toast, so its percent
-        // rides the toast: refresh the text as it moves,
-        // but only while the toast this download raised
-        // still stands. A notice another action raised in
-        // the meantime is never clobbered.
-        if self.services.update.phase == UpdatePhase::Downloading {
-            if let Some(progress) = &self.services.update.progress {
-                let (received, total) = progress.snapshot();
-                let toast = download_toast_text(received, total);
-                let standing = self.shell.notice.as_ref().is_some_and(|notice| {
-                    notice.kind == NoticeKind::Busy
-                        && self.services.update.download_toast.as_deref()
-                            == Some(notice.text.as_str())
-                });
-                if standing && self.services.update.download_toast.as_deref() != Some(&toast) {
-                    self.services.update.download_toast = Some(toast.clone());
-                    self.shell.notice = Some(Notice::busy(toast));
-                }
-            }
-        }
-        // Watchdog: a check worker that outlives its
-        // transport timeout plus slack is abandoned. The
-        // phase resolves and the busy toast is replaced, so
-        // the updater can never strand the UI in Checking.
-        if self.services.update.phase == UpdatePhase::Checking
-            && self
-                .services
-                .update
-                .worker_started
-                .is_some_and(|started| started.elapsed() > Duration::from_secs(40))
-        {
-            self.services.update.rx = None;
-            self.services.update.worker_started = None;
-            if self.services.update.manual {
-                let failure = UpdateFailure::new(
-                    UpdateErrorKind::WorkerStopped,
-                    crate::i18n::t("about_page.failure_check_stopped"),
-                );
-                self.shell.notice = Some(Notice::error(failure.user_message()));
-                self.services.update.phase = UpdatePhase::Failed(failure);
-            } else {
-                self.services.update.phase = UpdatePhase::Idle;
-            }
-            return;
-        }
-        let Some(rx) = &self.services.update.rx else {
-            return;
-        };
-        let msg = match rx.try_recv() {
-            Ok(msg) => msg,
-            Err(std::sync::mpsc::TryRecvError::Empty) => return,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                // A worker that died without reporting (spawn
-                // failure, panic) must never strand the UI. Any
-                // non-terminal phase becomes a failure the user can
-                // retry, except a silent check, which just resets.
-                self.services.update.rx = None;
-                self.services.update.worker_started = None;
-                match self.services.update.phase {
-                    UpdatePhase::Checking => {
-                        // A dead worker is a failed check: no
-                        // stamp, so the next auto-check
-                        // is not suppressed for a day.
-                        if self.services.update.manual {
-                            self.services.update.phase = UpdatePhase::Failed(UpdateFailure::new(
-                                UpdateErrorKind::WorkerStopped,
-                                crate::i18n::t("about_page.failure_check_stopped"),
-                            ));
-                        } else {
-                            self.services.update.phase = UpdatePhase::Idle;
-                        }
-                    }
-                    UpdatePhase::Downloading => {
-                        self.services.update.progress = None;
-                        self.services.update.download_toast = None;
-                        self.services.update.phase = UpdatePhase::Failed(UpdateFailure::new(
-                            UpdateErrorKind::WorkerStopped,
-                            crate::i18n::t("about_page.failure_download_stopped"),
-                        ));
-                    }
-                    _ => {}
-                }
-                return;
-            }
-        };
-        self.services.update.rx = None;
-        self.services.update.worker_started = None;
-        match msg {
-            UpdateMsg::Checked(result) => {
-                // Stamp on success only, so a
-                // failed check does not suppress retries for
-                // the next 24 hours.
-                if result.is_ok() {
-                    self.note_update_check_completed();
-                }
-                match result {
-                    Ok(release) => {
-                        // An unparseable own version refuses
-                        // the comparison: nothing is
-                        // offered on a guess.
-                        if current_version().is_some_and(|v| release.version.is_newer_than(&v)) {
-                            self.services.update.release = Some(release);
-                            self.services.update.phase = UpdatePhase::Available;
-                            if self.services.update.manual {
-                                self.services.update.dialog_open = true;
-                            }
-                        } else {
-                            self.services.update.release = None;
-                            self.services.update.phase = UpdatePhase::UpToDate;
-                            if self.services.update.manual {
-                                self.shell.notice = Some(Notice::info(crate::i18n::t(
-                                    "about_page.status_up_to_date",
-                                )));
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        if self.services.update.manual {
-                            self.shell.notice = Some(Notice::error(e.user_message()));
-                            self.services.update.phase = UpdatePhase::Failed(e);
-                        } else {
-                            self.services.update.phase = UpdatePhase::Idle;
-                        }
-                    }
-                }
-            }
-            UpdateMsg::Downloaded(Ok(path)) => {
-                self.services.update.progress = None;
-                self.services.update.download_toast = None;
-                self.services.update.target = Some(path);
-                self.services.update.phase = UpdatePhase::Ready;
-                self.services.update.dialog_open = true;
-            }
-            UpdateMsg::Downloaded(Err(e)) => {
-                self.services.update.progress = None;
-                self.services.update.download_toast = None;
-                self.shell.notice = Some(Notice::error(e.user_message()));
-                self.services.update.phase = UpdatePhase::Failed(e);
-            }
-        }
-    }
-
     /// Launches the staged update and exits: the freshly swapped
     /// binary on most platforms, the verified installer on
     /// Windows (exiting first is what lets it replace this copy).
@@ -789,7 +620,7 @@ pub(crate) fn demo_release() -> ReleaseInfo {
 /// user has not opted out in Settings > About, and only when the
 /// last completed check is at least a day old. Manual checks from
 /// About never consult this; they are the user's own action.
-fn auto_check_due(auto_check: bool, last_check: u64, now: u64) -> bool {
+pub(crate) fn auto_check_due(auto_check: bool, last_check: u64, now: u64) -> bool {
     auto_check && now.saturating_sub(last_check) >= 86_400
 }
 
