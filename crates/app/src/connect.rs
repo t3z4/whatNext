@@ -514,7 +514,7 @@ impl App {
                 ui.add_space(SP_2);
                 ui.label(
                     RichText::new(crate::i18n::t("connect.waiting_code"))
-                        .size(14.0)
+                        .size(tokens::connect::WAITING_CODE_SIZE)
                         .color(rgb(t.text_faint)),
                 );
             }
