@@ -28,7 +28,9 @@
 
 use crate::empty_states::composed as empty;
 use crate::icons::Icon;
-use crate::state::{App, Notice, NoticeKind};
+use crate::state::{Notice, NoticeKind};
+#[cfg(test)]
+use crate::state::App;
 use crate::theme::{rgb, SP_1, SP_2, SP_3, TEXT_BODY2, TEXT_CAPTION};
 use eframe::egui::{self, RichText};
 
