@@ -180,5 +180,8 @@ fn migration_to_v21_adds_label_cleanup_indexes() {
         "message cleanup seeks its index: {message_plan}"
     );
     let chat_plan = plan("DELETE FROM chat_labels WHERE chat_jid = '111@s.whatsapp.net'");
-    assert!(chat_plan.contains("idx_chat_labels_chat"), "chat cleanup seeks its index: {chat_plan}");
+    assert!(
+        chat_plan.contains("idx_chat_labels_chat"),
+        "chat cleanup seeks its index: {chat_plan}"
+    );
 }
