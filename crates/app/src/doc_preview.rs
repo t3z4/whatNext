@@ -433,7 +433,8 @@ impl App {
             ui.painter().galley(pill.min + Vec2::new(10.0, 5.0), galley, rgb(t.on_accent()));
         }
         let name_w = (stage.width() - 96.0).clamp(0.0, 460.0);
-        let name = fit_text(ui.painter(), &name, crate::theme::medium(tokens::rich::ROW_SIZE), name_w);
+        let name =
+            fit_text(ui.painter(), &name, crate::theme::medium(tokens::rich::ROW_SIZE), name_w);
         ui.painter().text(
             egui::pos2(stage.center().x, card.bottom() + 22.0),
             egui::Align2::CENTER_CENTER,
