@@ -407,10 +407,8 @@ pub(crate) fn paint_search_highlights(
     origin: egui::Pos2,
     t: Tokens,
 ) {
-    let query = ui
-        .ctx()
-        .data(|data| data.get_temp::<String>(search_query_id()))
-        .unwrap_or_default();
+    let query =
+        ui.ctx().data(|data| data.get_temp::<String>(search_query_id())).unwrap_or_default();
     if query.is_empty() {
         return;
     }
@@ -559,7 +557,11 @@ fn search_clear_button(ui: &mut egui::Ui, t: Tokens) -> bool {
 /// (the direction the up arrow walks, away from the newest
 /// match typing landed on), newer on Shift+Enter.
 fn enter_step(shift: bool) -> i64 {
-    if shift { 1 } else { -1 }
+    if shift {
+        1
+    } else {
+        -1
+    }
 }
 
 /// Where the strip stands after the match list recomputes
@@ -569,7 +571,11 @@ fn enter_step(shift: bool) -> i64 {
 /// when matches return after a stretch with none, so the
 /// count and the arrows never describe a position the
 /// strip is not on.
-fn resolve_current(prev_id: Option<u64>, prev_index: Option<usize>, matches: &[u64]) -> Option<usize> {
+fn resolve_current(
+    prev_id: Option<u64>,
+    prev_index: Option<usize>,
+    matches: &[u64],
+) -> Option<usize> {
     if matches.is_empty() {
         return None;
     }
@@ -608,7 +614,9 @@ fn match_label(current: Option<usize>, len: usize, query_empty: bool) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use super::{enter_step, match_label, phrase_ranges, resolve_current, step_match, strip_reserve};
+    use super::{
+        enter_step, match_label, phrase_ranges, resolve_current, step_match, strip_reserve,
+    };
 
     #[test]
     fn stepping_clamps_at_both_ends() {
