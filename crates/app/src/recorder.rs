@@ -99,14 +99,12 @@ impl Recorder {
     /// when there is no microphone or the host refuses the stream.
     pub(crate) fn start() -> Result<Self, String> {
         let host = cpal::default_host();
-        let device = host
-            .default_input_device()
-            .ok_or_else(|| crate::i18n::t("voice.mic_not_found"))?;
-        let supported =
-            device.default_input_config().map_err(|e| {
-                tracing::warn!("microphone config unavailable: {e}");
-                crate::i18n::t("voice.mic_unavailable")
-            })?;
+        let device =
+            host.default_input_device().ok_or_else(|| crate::i18n::t("voice.mic_not_found"))?;
+        let supported = device.default_input_config().map_err(|e| {
+            tracing::warn!("microphone config unavailable: {e}");
+            crate::i18n::t("voice.mic_unavailable")
+        })?;
         let capture = Arc::new(Mutex::new(Capture::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let err_fn = |err: cpal::Error| {
@@ -271,8 +269,7 @@ impl Recorder {
                     ready_tx,
                 ),
                 _ => {
-                    let _ = ready_tx
-                        .send(Err(crate::i18n::t("voice.mic_unsupported")));
+                    let _ = ready_tx.send(Err(crate::i18n::t("voice.mic_unsupported")));
                 }
             })
             .map_err(|e| {

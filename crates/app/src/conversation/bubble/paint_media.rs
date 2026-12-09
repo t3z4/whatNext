@@ -754,11 +754,8 @@ pub(super) fn paint_media(
                     CornerRadius::same((prect.height() / 2.0).round() as u8),
                     fill,
                 );
-                let speed_name = format!(
-                    "{}: {}",
-                    crate::i18n::t("voice.speed_label"),
-                    speed_label(s.speed)
-                );
+                let speed_name =
+                    format!("{}: {}", crate::i18n::t("voice.speed_label"), speed_label(s.speed));
                 resp.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::Button, true, speed_name.clone())
                 });

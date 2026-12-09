@@ -150,7 +150,11 @@ pub(super) fn voice_shown_secs(elapsed_secs: f32, total_secs: u32) -> u32 {
     } else {
         0
     };
-    if total_secs > 0 { shown.min(total_secs) } else { shown }
+    if total_secs > 0 {
+        shown.min(total_secs)
+    } else {
+        shown
+    }
 }
 
 /// Whether an incoming voice note wears the unplayed dot:
