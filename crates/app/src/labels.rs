@@ -10,10 +10,10 @@
 //! for saves and toggles, ack-gated deletes).
 
 use crate::empty_states::composed as empty;
-use crate::tokens;
 use crate::icons::Icon;
 use crate::state::{App, LabelPickerTarget, Screen};
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5};
+use crate::tokens;
 use core::theme::Tokens;
 use eframe::egui::{self, CornerRadius, FontId, Margin, Pos2, RichText, Sense, Vec2};
 
@@ -425,7 +425,9 @@ impl App {
         }
         ui.add_space(SP_2);
         ui.label(
-            RichText::new(crate::i18n::t("labels.color")).size(tokens::TEXT_CAPTION).color(rgb(t.text_secondary)),
+            RichText::new(crate::i18n::t("labels.color"))
+                .size(tokens::TEXT_CAPTION)
+                .color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_1);
         let current = self.panels.business.label_editor.as_ref().map(|f| f.color);

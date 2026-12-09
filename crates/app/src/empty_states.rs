@@ -41,7 +41,10 @@
 //! own background so no darker band crosses it. Chats, Status
 //! and Channels right panes have no footer at all.
 
-use crate::{state::{App, NewChatStep, Screen}, tokens};
+use crate::{
+    state::{App, NewChatStep, Screen},
+    tokens,
+};
 
 /// The composed list-panel empty state by locale keys: the
 /// one-line call every panel uses, so the anatomy
@@ -116,7 +119,12 @@ pub(crate) fn illustrated(
         empty_label(ui, title, crate::theme::semibold(tokens::TEXT_BODY), rgb(t.text_primary));
         if !caption.is_empty() {
             ui.add_space(crate::theme::SP_1);
-            empty_label(ui, caption, FontId::proportional(tokens::TEXT_BODY2), rgb(t.text_secondary));
+            empty_label(
+                ui,
+                caption,
+                FontId::proportional(tokens::TEXT_BODY2),
+                rgb(t.text_secondary),
+            );
         }
     });
 }

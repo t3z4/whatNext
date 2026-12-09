@@ -8,13 +8,13 @@
 //! keeps its legacy size; `super::dock` re-exports the row
 //! functions so existing call paths are unchanged.
 
-use crate::tokens;
 use super::dock::{
     dock_card_fill, DOCK_ICON_SIZE, DOCK_ICON_X, DOCK_LABEL_X, DOCK_MEMBER_NAME_MIN, DOCK_ROW_H,
 };
 use super::ProfileIntents;
 use crate::icons::Icon;
 use crate::theme::{medium, rgb, SP_1, SP_SECTION, TEXT_BODY};
+use crate::tokens;
 use core::theme::Tokens;
 use eframe::egui::{self, CornerRadius, RichText};
 

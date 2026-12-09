@@ -4,11 +4,11 @@
 //! panel.rs only assembles the context and calls the draw steps.
 
 use super::super::dock::{dock_row, profile_header, profile_user_body};
-use crate::tokens;
 use super::super::{ProfileIntents, ProfileKind};
 use crate::icons::Icon;
 use crate::state::App;
 use crate::theme::{rgb, SP_2, SP_3};
+use crate::tokens;
 use core::model::{Chat, ChatKind, Community};
 use eframe::egui::{self, RichText};
 

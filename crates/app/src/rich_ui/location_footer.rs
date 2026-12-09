@@ -3,8 +3,8 @@
 //! Split from `location_map` (the map surface) so each
 //! file stays under the module ceiling.
 
-use eframe::egui::{self, FontId, RichText, Stroke};
 use crate::tokens;
+use eframe::egui::{self, FontId, RichText, Stroke};
 
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
 

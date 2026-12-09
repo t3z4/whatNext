@@ -15,8 +15,8 @@
 //! whatsapp-rust); demo mode creates locally.
 
 use crate::state::{App, Notice};
-use crate::tokens;
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_6};
+use crate::tokens;
 use core::model::{Chat, ChatKind, Community};
 use core::theme::Tokens;
 use eframe::egui::{self, RichText, Sense, Vec2};
@@ -130,7 +130,9 @@ fn create_community_photo_step(app: &mut App, ui: &mut egui::Ui, t: Tokens) -> b
         }
         ui.add_space(SP_1);
         ui.label(
-            RichText::new(crate::i18n::t("community.add_photo")).size(tokens::community::CAPTION_SIZE).color(rgb(t.accent)),
+            RichText::new(crate::i18n::t("community.add_photo"))
+                .size(tokens::community::CAPTION_SIZE)
+                .color(rgb(t.accent)),
         );
         if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             pick = true;
@@ -160,7 +162,9 @@ fn create_community_notes(ui: &mut egui::Ui, t: Tokens) {
             ui.add_space(4.0);
             ui.add(
                 egui::Label::new(
-                    RichText::new(crate::i18n::t(key)).size(tokens::TEXT_CAPTION).color(rgb(t.text_secondary)),
+                    RichText::new(crate::i18n::t(key))
+                        .size(tokens::TEXT_CAPTION)
+                        .color(rgb(t.text_secondary)),
                 )
                 .wrap(),
             );

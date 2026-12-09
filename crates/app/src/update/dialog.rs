@@ -12,8 +12,8 @@
 //! block: the dialog only reads the standing update state and
 //! calls the updater's own entry points.
 
-use core::update::{InstallKind, ReleaseInfo};
 use crate::tokens;
+use core::update::{InstallKind, ReleaseInfo};
 
 use crate::state::App;
 
@@ -402,7 +402,11 @@ fn actions_row(
 /// One "label: version" line of the dialog.
 fn version_line(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, version: &str) {
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(label).size(tokens::update::BODY_SIZE).color(crate::theme::rgb(t.text_secondary)));
+        ui.label(
+            egui::RichText::new(label)
+                .size(tokens::update::BODY_SIZE)
+                .color(crate::theme::rgb(t.text_secondary)),
+        );
         ui.label(
             egui::RichText::new(version)
                 .size(tokens::update::BODY_SIZE)

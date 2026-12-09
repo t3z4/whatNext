@@ -3,7 +3,6 @@
 //! `ProfileKind::Group` arm of `draw_profile_dock`; the arm's
 //! dispatcher below only calls them in the original order.
 
-use crate::tokens;
 use super::super::dock::{
     dock_card_section, dock_info_row, dock_prose, dock_row, dock_separator, info_bottom_rows,
     InfoDanger, DOCK_LABEL_X,
@@ -13,6 +12,7 @@ use super::dock_parts::ProfileDockCtx;
 use crate::icons::Icon;
 use crate::state::{App, Notice, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
+use crate::tokens;
 use crate::widgets::{button, text_field, Btn};
 use core::model::ChatKind;
 use eframe::egui::{self, RichText};
@@ -74,7 +74,11 @@ pub(crate) fn draw_profile_group_description(
         egui::vec2(ui.available_width(), 28.0),
         egui::Layout::left_to_right(egui::Align::Min),
         |ui| {
-            ui.label(RichText::new(desc).size(tokens::profile::BODY_SIZE).color(rgb(dock.t.text_primary)));
+            ui.label(
+                RichText::new(desc)
+                    .size(tokens::profile::BODY_SIZE)
+                    .color(rgb(dock.t.text_primary)),
+            );
             if app.session.live.is_some() {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                     if crate::widgets::icon_button(
@@ -302,7 +306,11 @@ pub(crate) fn draw_profile_group_invite_page(
                 ui.add_space(SP_3);
             }
             dock_prose(ui, |ui| {
-                ui.label(RichText::new(link.clone()).size(tokens::TEXT_CAPTION).color(rgb(dock.t.text_primary)));
+                ui.label(
+                    RichText::new(link.clone())
+                        .size(tokens::TEXT_CAPTION)
+                        .color(rgb(dock.t.text_primary)),
+                );
             });
             ui.add_space(SP_2);
             ui.horizontal(|ui| {
@@ -664,7 +672,11 @@ pub(crate) fn draw_profile_group_reported_card(
     reported_error: &Option<String>,
 ) {
     if let Some(message) = &reported_error {
-        ui.label(RichText::new(message.clone()).size(tokens::TEXT_CAPTION).color(rgb(dock.t.text_secondary)));
+        ui.label(
+            RichText::new(message.clone())
+                .size(tokens::TEXT_CAPTION)
+                .color(rgb(dock.t.text_secondary)),
+        );
         if button(ui, dock.t, &crate::i18n::t("profile.reported_retry"), Btn::Secondary).clicked() {
             app.panels.groups.reported_error = None;
             app.panels.groups.reported_requested.remove(&dock.chat.id);

@@ -6,11 +6,11 @@
 //! nothing invented.
 
 use super::dock::{dock_info_row, dock_separator, dock_toggle_row, media_thumb_strip};
-use crate::tokens;
 use super::ProfileIntents;
 use crate::icons::Icon;
 use crate::state::{App, Notice, UiConfirm};
 use crate::theme::{rgb, SP_1, SP_3};
+use crate::tokens;
 use eframe::egui::{self, RichText};
 
 /// What the channel dock body raised: the mute flip, a copied
@@ -39,7 +39,11 @@ pub(crate) fn channel_dock_head(
     if let Some(m) = meta {
         if !m.description.is_empty() {
             ui.add_space(SP_3);
-            ui.label(RichText::new(&m.description).size(tokens::profile::BODY_SIZE).color(rgb(t.text_primary)));
+            ui.label(
+                RichText::new(&m.description)
+                    .size(tokens::profile::BODY_SIZE)
+                    .color(rgb(t.text_primary)),
+            );
         }
         let role_note = match m.role {
             backend::LiveChannelRole::Owner => Some(crate::i18n::t("channels.role_owner")),

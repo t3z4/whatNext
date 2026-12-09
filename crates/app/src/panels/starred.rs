@@ -21,6 +21,7 @@
 
 use crate::state::{App, Screen};
 use crate::theme::{rgb, SP_2};
+use crate::tokens;
 use core::filter::ChatFilter;
 use core::model::{Chat, Message, MessageKind, PreviewMedia};
 use eframe::egui::{self, FontId, Margin, Pos2, Sense};

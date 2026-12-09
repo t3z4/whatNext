@@ -6,9 +6,9 @@
 //! `crate::live::session::passkey_link`.
 
 use crate::connect::{FIELD_W, QR_SLOT};
-use crate::tokens;
 use crate::state::App;
 use crate::theme::{rgb, SP_1_5, SP_2, SP_3};
+use crate::tokens;
 use core::theme::Tokens;
 use eframe::egui::{self, RichText, Sense, Vec2};
 
@@ -28,7 +28,11 @@ pub(crate) fn connect_passkey_panel(
     stage: &crate::passkey::PasskeyStage,
 ) {
     ui.add_space(SP_1_5);
-    ui.label(RichText::new(crate::i18n::t("connect.passkey_title")).size(tokens::connect::ROW_LABEL_SIZE).strong());
+    ui.label(
+        RichText::new(crate::i18n::t("connect.passkey_title"))
+            .size(tokens::connect::ROW_LABEL_SIZE)
+            .strong(),
+    );
     ui.add_space(SP_3);
     match stage {
         crate::passkey::PasskeyStage::AwaitingAssertion { .. } => {
@@ -223,7 +227,11 @@ fn connect_passkey_phase_line(
 ) {
     use crate::passkey::CeremonyPhase;
     let line = |ui: &mut egui::Ui, key: &str| {
-        ui.label(RichText::new(crate::i18n::t(key)).size(tokens::TEXT_CAPTION).color(rgb(t.text_secondary)));
+        ui.label(
+            RichText::new(crate::i18n::t(key))
+                .size(tokens::TEXT_CAPTION)
+                .color(rgb(t.text_secondary)),
+        );
     };
     match phase {
         CeremonyPhase::Starting | CeremonyPhase::SearchingKey => {

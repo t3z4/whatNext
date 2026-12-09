@@ -526,7 +526,9 @@ fn hex_field(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, value: &mut
     });
     if !value.trim().is_empty() && Rgb::parse_hex(value).is_err() {
         ui.label(
-            RichText::new(crate::i18n::t("custom_theme.hex_error")).size(tokens::settings::META_SIZE).color(rgb(t.danger)),
+            RichText::new(crate::i18n::t("custom_theme.hex_error"))
+                .size(tokens::settings::META_SIZE)
+                .color(rgb(t.danger)),
         );
     }
     ui.add_space(SP_2);

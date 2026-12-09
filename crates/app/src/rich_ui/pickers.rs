@@ -1185,7 +1185,9 @@ fn forward_target_chip(
                     seed,
                     photo,
                 );
-                ui.label(RichText::new(title).size(tokens::rich::BODY_SIZE).color(rgb(t.text_primary)));
+                ui.label(
+                    RichText::new(title).size(tokens::rich::BODY_SIZE).color(rgb(t.text_primary)),
+                );
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
                 crate::icons::draw(
                     ui.painter(),

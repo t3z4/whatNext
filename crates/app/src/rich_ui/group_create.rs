@@ -13,8 +13,8 @@
 //! 3; the panel in `menus` and the entry points elsewhere
 //! call in here.
 
-use eframe::egui::{self, RichText, Vec2};
 use crate::tokens;
+use eframe::egui::{self, RichText, Vec2};
 
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
 
@@ -235,7 +235,11 @@ fn draw_participant_list(app: &mut crate::state::App, ui: &mut egui::Ui, t: core
             if section != Some(key) {
                 section = Some(key);
                 ui.add_space(SP_2);
-                ui.label(RichText::new(key.to_string()).size(tokens::rich::BODY_SIZE).color(rgb(t.text_secondary)));
+                ui.label(
+                    RichText::new(key.to_string())
+                        .size(tokens::rich::BODY_SIZE)
+                        .color(rgb(t.text_secondary)),
+                );
                 ui.add_space(SP_1);
             }
             let selected =
@@ -372,7 +376,11 @@ fn participant_chip(
                     super::menus::new_chat_seed(&contact.name, &contact.phone),
                     photo,
                 );
-                ui.label(RichText::new(&contact.name).size(tokens::rich::BODY_SIZE).color(rgb(t.text_primary)));
+                ui.label(
+                    RichText::new(&contact.name)
+                        .size(tokens::rich::BODY_SIZE)
+                        .color(rgb(t.text_primary)),
+                );
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::click());
                 crate::icons::draw(
                     ui.painter(),

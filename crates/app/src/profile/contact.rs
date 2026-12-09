@@ -5,10 +5,10 @@
 //! other profile kind has them.
 
 use super::dock::{dock_separator, DOCK_LABEL_X};
-use crate::tokens;
 use super::ProfileIntents;
 use crate::icons::Icon;
 use crate::theme::{rgb, SP_2, SP_SECTION, TEXT_BODY};
+use crate::tokens;
 use crate::widgets::paint_chat_avatar_state;
 use core::model::{Chat, ChatKind};
 use core::theme::Tokens;

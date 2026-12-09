@@ -160,9 +160,17 @@ fn message_info_header(ui: &mut egui::Ui, t: core::theme::Tokens, msg: &Message,
         .corner_radius(CornerRadius::same(t.radius.micro))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
-            ui.label(RichText::new(msg.preview_text()).size(tokens::rich::BODY_SIZE).color(rgb(t.text_primary)));
+            ui.label(
+                RichText::new(msg.preview_text())
+                    .size(tokens::rich::BODY_SIZE)
+                    .color(rgb(t.text_primary)),
+            );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                ui.label(RichText::new(msg.time.clone()).size(tokens::rich::META_SIZE).color(rgb(t.text_faint)));
+                ui.label(
+                    RichText::new(msg.time.clone())
+                        .size(tokens::rich::META_SIZE)
+                        .color(rgb(t.text_faint)),
+                );
             });
         });
     ui.add_space(SP_2);
@@ -184,16 +192,25 @@ fn message_info_receipt_sections(
         }
         any_section = true;
         ui.label(
-            RichText::new(crate::i18n::t(key)).size(tokens::TEXT_CAPTION).strong().color(rgb(t.text_secondary)),
+            RichText::new(crate::i18n::t(key))
+                .size(tokens::TEXT_CAPTION)
+                .strong()
+                .color(rgb(t.text_secondary)),
         );
         ui.add_space(SP_1);
         for row in rows {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new(row.label.clone()).size(tokens::rich::BODY_SIZE).color(rgb(t.text_primary)),
+                        RichText::new(row.label.clone())
+                            .size(tokens::rich::BODY_SIZE)
+                            .color(rgb(t.text_primary)),
                     );
-                    ui.label(RichText::new(row.at.clone()).size(tokens::rich::META_SIZE).color(rgb(t.text_faint)));
+                    ui.label(
+                        RichText::new(row.at.clone())
+                            .size(tokens::rich::META_SIZE)
+                            .color(rgb(t.text_faint)),
+                    );
                 });
                 let _ = (icon, color);
             });
@@ -1073,7 +1090,9 @@ impl App {
                     ui.add_enabled_ui(!exiting, |ui| {
                         if let Some((title, sections)) = list_data {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new(title).size(tokens::rich::ROW_SIZE).strong());
+                                ui.label(
+                                    RichText::new(title).size(tokens::rich::ROW_SIZE).strong(),
+                                );
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
@@ -1246,7 +1265,8 @@ impl App {
                                             if ui
                                                 .add(
                                                     egui::Button::new(
-                                                        RichText::new(*emoji).size(tokens::rich::HEADING_SIZE),
+                                                        RichText::new(*emoji)
+                                                            .size(tokens::rich::HEADING_SIZE),
                                                     )
                                                     .frame(false),
                                                 )
@@ -1265,8 +1285,10 @@ impl App {
                             for emoji in QUICK_REACTIONS {
                                 if ui
                                     .add(
-                                        egui::Button::new(RichText::new(emoji).size(tokens::rich::HEADING_SIZE))
-                                            .frame(false),
+                                        egui::Button::new(
+                                            RichText::new(emoji).size(tokens::rich::HEADING_SIZE),
+                                        )
+                                        .frame(false),
                                     )
                                     .clicked()
                                 {
@@ -1667,7 +1689,11 @@ impl App {
                         super::group_join::draw_join_preview(self, t, ui);
                         if let Some(error) = &self.panels.groups.join_link_error {
                             ui.add_space(SP_1);
-                            ui.label(RichText::new(error.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
+                            ui.label(
+                                RichText::new(error.clone())
+                                    .size(tokens::TEXT_CAPTION)
+                                    .color(rgb(t.danger)),
+                            );
                         }
                         ui.add_space(SP_6);
                         ui.horizontal(|ui| {
@@ -2163,7 +2189,9 @@ impl App {
             }
             if let Some(error) = &lookup_error {
                 ui.add_space(SP_1);
-                ui.label(RichText::new(error.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
+                ui.label(
+                    RichText::new(error.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.danger)),
+                );
             }
             // The self-chat entry: always present, as in the
             // native panel.
@@ -2220,7 +2248,9 @@ impl App {
                         section = Some(key);
                         ui.add_space(SP_2);
                         ui.label(
-                            RichText::new(key.to_string()).size(tokens::rich::BODY_SIZE).color(rgb(t.text_secondary)),
+                            RichText::new(key.to_string())
+                                .size(tokens::rich::BODY_SIZE)
+                                .color(rgb(t.text_secondary)),
                         );
                         ui.add_space(SP_1);
                     }
@@ -2497,11 +2527,19 @@ impl App {
                 }
                 if let Some(error) = &self.panels.new_chat.error {
                     ui.add_space(SP_1);
-                    ui.label(RichText::new(error.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
+                    ui.label(
+                        RichText::new(error.clone())
+                            .size(tokens::TEXT_CAPTION)
+                            .color(rgb(t.danger)),
+                    );
                 }
                 if let Some(error) = &self.panels.new_chat.save_error {
                     ui.add_space(SP_1);
-                    ui.label(RichText::new(error.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
+                    ui.label(
+                        RichText::new(error.clone())
+                            .size(tokens::TEXT_CAPTION)
+                            .color(rgb(t.danger)),
+                    );
                 }
             });
         });

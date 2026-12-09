@@ -2959,11 +2959,7 @@ impl App {
             let rect = egui::Rect::from_center_size(center, Vec2::splat(44.0));
             let resp = ui.interact(rect, egui::Id::unique("status_composer_font"), Sense::click());
             if resp.hovered() {
-                painter.circle_filled(
-                    center,
-                    20.0,
-                    tokens::status::TOOL_HOVER_WASH,
-                );
+                painter.circle_filled(center, 20.0, tokens::status::TOOL_HOVER_WASH);
             }
             painter.text(
                 center,
@@ -3004,7 +3000,11 @@ impl App {
                 Pos2::new(screen.center().x, screen.bottom() - 96.0),
                 Vec2::new(galley.size().x + 28.0, 34.0),
             );
-            painter.rect_filled(rect, CornerRadius::same(tokens::status::NOTICE_PILL_RADIUS), tokens::status::NOTICE_PILL_FILL);
+            painter.rect_filled(
+                rect,
+                CornerRadius::same(tokens::status::NOTICE_PILL_RADIUS),
+                tokens::status::NOTICE_PILL_FILL,
+            );
             painter.galley(
                 Pos2::new(
                     rect.center().x - galley.size().x / 2.0,
@@ -3189,8 +3189,11 @@ impl App {
             &self.panels.updates.status_privacy_mode,
             self.panels.updates.status_privacy_list.len(),
         );
-        let galley =
-            ui.painter().layout_no_wrap(label, FontId::proportional(tokens::TEXT_BODY2), egui::Color32::WHITE);
+        let galley = ui.painter().layout_no_wrap(
+            label,
+            FontId::proportional(tokens::TEXT_BODY2),
+            egui::Color32::WHITE,
+        );
         let pill = egui::Rect::from_min_size(
             Pos2::new(screen.left() + 20.0, screen.bottom() - 64.0),
             Vec2::new(galley.size().x + 64.0, 40.0),
@@ -3432,7 +3435,9 @@ impl App {
                 back = true;
             }
             ui.label(
-                RichText::new(title).font(crate::theme::semibold(tokens::status::HEADING_SIZE)).color(rgb(t.text_primary)),
+                RichText::new(title)
+                    .font(crate::theme::semibold(tokens::status::HEADING_SIZE))
+                    .color(rgb(t.text_primary)),
             );
         });
         child.add_space(10.0);
@@ -3629,7 +3634,11 @@ impl App {
                         Vec2::new(galley.size().x + 62.0, 34.0),
                         Sense::click(),
                     );
-                    ui.painter().rect_filled(rect, CornerRadius::same(tokens::status::SELECTED_PILL_RADIUS), rgb(t.bg_search));
+                    ui.painter().rect_filled(
+                        rect,
+                        CornerRadius::same(tokens::status::SELECTED_PILL_RADIUS),
+                        rgb(t.bg_search),
+                    );
                     let photo = self.member_avatar_state(ui.ctx(), jid, &name);
                     crate::widgets::paint_person_avatar_state(
                         ui.painter(),

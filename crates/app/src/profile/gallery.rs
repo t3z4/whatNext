@@ -15,9 +15,9 @@
 //! panel applies them after the draw.
 
 use crate::icons::Icon;
-use crate::tokens;
 use crate::state::GallerySection;
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_HALF};
+use crate::tokens;
 use core::model::{Message, MessageKind};
 use core::theme::Tokens;
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Vec2};
@@ -571,7 +571,12 @@ fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
             .map_or_else(|| link_host(url), str::to_owned);
         let left = rect.left() + 10.0;
         let budget = (rect.width() - 20.0).max(0.0);
-        let title = crate::widgets::ellipsize(ui, &title, crate::theme::medium(tokens::profile::ROW_SIZE), budget);
+        let title = crate::widgets::ellipsize(
+            ui,
+            &title,
+            crate::theme::medium(tokens::profile::ROW_SIZE),
+            budget,
+        );
         painter.text(
             Pos2::new(left, rect.top() + 15.0),
             egui::Align2::LEFT_CENTER,
@@ -579,7 +584,12 @@ fn links_rows(ui: &mut egui::Ui, t: Tokens, rows: &[(&Message, String)]) {
             crate::theme::medium(tokens::profile::ROW_SIZE),
             rgb(t.text_primary),
         );
-        let url_text = crate::widgets::ellipsize(ui, url, egui::FontId::proportional(tokens::TEXT_CAPTION), budget);
+        let url_text = crate::widgets::ellipsize(
+            ui,
+            url,
+            egui::FontId::proportional(tokens::TEXT_CAPTION),
+            budget,
+        );
         painter.text(
             Pos2::new(left, rect.top() + 35.0),
             egui::Align2::LEFT_CENTER,
@@ -664,7 +674,12 @@ fn docs_rows(
         );
         let left = rect.left() + 38.0;
         let budget = (rect.width() - 48.0).max(0.0);
-        let name = crate::widgets::ellipsize(ui, name, crate::theme::medium(tokens::profile::ROW_SIZE), budget);
+        let name = crate::widgets::ellipsize(
+            ui,
+            name,
+            crate::theme::medium(tokens::profile::ROW_SIZE),
+            budget,
+        );
         painter.text(
             Pos2::new(left, rect.top() + 15.0),
             egui::Align2::LEFT_CENTER,

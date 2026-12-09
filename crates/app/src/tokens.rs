@@ -113,8 +113,7 @@ pub mod status {
     /// Stage fill behind failed / unloaded media (32,32,32).
     pub const STAGE_FILL: Color32 = Color32::from_rgb(32, 32, 32);
     /// Composer tool hover wash (white at 36 alpha).
-    pub const TOOL_HOVER_WASH: Color32 =
-        Color32::from_rgba_unmultiplied_const(255, 255, 255, 36);
+    pub const TOOL_HOVER_WASH: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 36);
     /// Composer notice pill radius (17 pt; the pill is 34 pt tall).
     pub const NOTICE_PILL_RADIUS: u8 = 17;
     /// Composer notice pill fill (black at 170).
@@ -122,8 +121,7 @@ pub mod status {
     /// Play disc over staged video (black at 140).
     pub const PLAY_DISC: Color32 = Color32::from_black_alpha(140);
     /// Composer text hint on the coloured stage (white at 200).
-    pub const STAGE_HINT_TEXT: Color32 =
-        Color32::from_rgba_unmultiplied_const(255, 255, 255, 200);
+    pub const STAGE_HINT_TEXT: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 200);
     /// Caption pill radius (23 pt; the pill is 46 pt tall).
     pub const CAPTION_PILL_RADIUS: u8 = 23;
     /// Caption pill and staged-file chip fill (black at 150).

@@ -210,8 +210,12 @@ pub(super) fn draw_favorite_row(
     );
     let text_left = rect.left() + crate::chat_list::TEXT_X;
     let name_budget = (rect.right() - 88.0 - text_left).max(0.0);
-    let name_text =
-        crate::widgets::ellipsize(ui, &chat.title, crate::theme::medium(tokens::rich::ROW_SIZE), name_budget);
+    let name_text = crate::widgets::ellipsize(
+        ui,
+        &chat.title,
+        crate::theme::medium(tokens::rich::ROW_SIZE),
+        name_budget,
+    );
     painter.text(
         Pos2::new(text_left, rect.center().y),
         egui::Align2::LEFT_CENTER,

@@ -1,7 +1,7 @@
 use super::*;
-use crate::tokens;
 use crate::state::App;
 use crate::theme::{rgb, SP_1, SP_2, SP_2_5, SP_3, SP_3_5, SP_SECTION};
+use crate::tokens;
 
 impl App {
     pub(crate) fn draw_simple_list_panel(&mut self, root: &mut egui::Ui, title: &str) {

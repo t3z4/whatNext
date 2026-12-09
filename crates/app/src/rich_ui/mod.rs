@@ -22,8 +22,8 @@ mod poll;
 mod popup;
 mod sticker_pack;
 
-use backend::BackendCommand;
 use crate::tokens;
+use backend::BackendCommand;
 use core::model::{Message, MessageKind};
 use eframe::egui::{self, Align2, CornerRadius, Margin, RichText, Vec2};
 
@@ -688,7 +688,9 @@ impl App {
                                         rgb(t.bg_panel_alt),
                                     );
                                     ui.label(
-                                        RichText::new(text).size(tokens::TEXT_CAPTION).color(rgb(t.text_secondary)),
+                                        RichText::new(text)
+                                            .size(tokens::TEXT_CAPTION)
+                                            .color(rgb(t.text_secondary)),
                                     );
                                 });
                             });
@@ -1201,7 +1203,11 @@ impl App {
                             // empty label would leave a phantom
                             // gap under it.
                             ui.add_space(SP_2);
-                            ui.label(RichText::new(&body).size(tokens::rich::ROW_SIZE).color(rgb(t.text_secondary)));
+                            ui.label(
+                                RichText::new(&body)
+                                    .size(tokens::rich::ROW_SIZE)
+                                    .color(rgb(t.text_secondary)),
+                            );
                         }
                         if matches!(confirm, UiConfirm::ClearChat { .. }) {
                             // The keep-starred choice the wire

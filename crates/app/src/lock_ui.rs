@@ -24,8 +24,8 @@ use crate::lock_pin::{
     pin_keyboard, shake_offset,
 };
 use crate::state::{App, CodeError, CodePrompt};
-use crate::tokens;
 use crate::theme::{rgb, SP_1, SP_1_5, SP_2, SP_2_5, SP_3, SP_4, SP_6};
+use crate::tokens;
 use eframe::egui::{self, Align2, RichText, Vec2};
 
 /// View state for the code prompt, kept in egui temp data:
@@ -477,9 +477,15 @@ impl App {
     ) -> bool {
         if create {
             ui.add_space(SP_1);
-            ui.label(RichText::new(crate::i18n::t("locked.too_short")).size(tokens::TEXT_CAPTION).color(rgb(
-                if live_error == Some(CodeError::TooShort) { t.danger } else { t.text_faint },
-            )));
+            ui.label(
+                RichText::new(crate::i18n::t("locked.too_short")).size(tokens::TEXT_CAPTION).color(
+                    rgb(if live_error == Some(CodeError::TooShort) {
+                        t.danger
+                    } else {
+                        t.text_faint
+                    }),
+                ),
+            );
             ui.add_space(SP_2);
             code_field_label(ui, t, crate::i18n::t("locked.repeat_hint"));
             let shown = *reveal_repeat;
@@ -793,7 +799,11 @@ fn close_button(ui: &mut egui::Ui, t: core::theme::Tokens, center: egui::Pos2) -
 
 /// A code field's label, set above its field.
 fn code_field_label(ui: &mut egui::Ui, t: core::theme::Tokens, text: String) {
-    ui.label(RichText::new(text).font(crate::theme::semibold(tokens::lock::CAPTION_SIZE)).color(rgb(t.text_primary)));
+    ui.label(
+        RichText::new(text)
+            .font(crate::theme::semibold(tokens::lock::CAPTION_SIZE))
+            .color(rgb(t.text_primary)),
+    );
     ui.add_space(SP_1);
 }
 

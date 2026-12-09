@@ -3,8 +3,8 @@
 //! and the preview card the dialog paints for the typed
 //! link.
 
-use eframe::egui::{self, RichText};
 use crate::tokens;
+use eframe::egui::{self, RichText};
 
 use crate::theme::{rgb, SP_1, SP_2};
 
@@ -112,7 +112,9 @@ pub(crate) fn draw_join_preview(
             if let Some(description) = &preview.description {
                 ui.add_space(SP_1);
                 ui.label(
-                    RichText::new(description.clone()).size(tokens::TEXT_CAPTION).color(rgb(t.text_secondary)),
+                    RichText::new(description.clone())
+                        .size(tokens::TEXT_CAPTION)
+                        .color(rgb(t.text_secondary)),
                 );
             }
             if let Some(creator) = &preview.creator_label {

@@ -386,7 +386,13 @@ pub(crate) fn lock_primary_button(
             egui::StrokeKind::Inside,
         );
     }
-    painter.text(rect.center(), Align2::CENTER_CENTER, label, crate::theme::medium(tokens::TEXT_BODY2), ink);
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        crate::theme::medium(tokens::TEXT_BODY2),
+        ink,
+    );
     enabled && resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 

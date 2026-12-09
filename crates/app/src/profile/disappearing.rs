@@ -14,8 +14,8 @@
 //! that could never take effect (UNVERIFIED).
 
 use crate::icons::Icon;
-use crate::tokens;
 use crate::theme::{rgb, SP_2, SP_3, SP_4};
+use crate::tokens;
 use core::theme::Tokens;
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, Sense, Vec2};
 

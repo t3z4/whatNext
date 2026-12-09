@@ -61,12 +61,16 @@ fn segmented_track(
     let title = crate::i18n::t(label_key);
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new(&title).font(crate::theme::semibold(tokens::TEXT_BODY2)).color(rgb(t.text_secondary)),
+            RichText::new(&title)
+                .font(crate::theme::semibold(tokens::TEXT_BODY2))
+                .color(rgb(t.text_secondary)),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some(current) = labels.get(current_idx) {
                 ui.label(
-                    RichText::new(current).font(crate::theme::semibold(tokens::settings::META_SIZE)).color(rgb(t.accent)),
+                    RichText::new(current)
+                        .font(crate::theme::semibold(tokens::settings::META_SIZE))
+                        .color(rgb(t.accent)),
                 );
             }
         });
@@ -108,8 +112,11 @@ fn segmented_track(
                 painter.rect_filled(seg.shrink(4.0), CornerRadius::same(t.radius.small), rgb(wash));
             }
             let selected = idx == current_idx;
-            let font =
-                if selected { crate::theme::semibold(tokens::settings::OPTION_SIZE) } else { FontId::proportional(tokens::settings::OPTION_SIZE) };
+            let font = if selected {
+                crate::theme::semibold(tokens::settings::OPTION_SIZE)
+            } else {
+                FontId::proportional(tokens::settings::OPTION_SIZE)
+            };
             let shown = crate::widgets::ellipsize(ui, label, font.clone(), seg_w - 16.0);
             painter.text(
                 Pos2::new(seg.center().x, seg.center().y - 3.0),

@@ -6,8 +6,8 @@
 //! unchanged.
 
 use crate::state::{App, Notice, PanelState, UiConfirm};
-use crate::tokens;
 use crate::theme::{rgb, SP_1, SP_2, SP_3};
+use crate::tokens;
 use backend::BackendCommand;
 use core::theme::Tokens;
 use eframe::egui::{self, RichText};

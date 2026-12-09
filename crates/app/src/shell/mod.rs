@@ -2,8 +2,8 @@
 //! collapsed-sidebar strip.
 
 use crate::state::{layout_mode_for_content, App, LayoutMode, Screen};
-use crate::tokens;
 use crate::theme::{apply_visuals, rgb};
+use crate::tokens;
 use eframe::egui::{self};
 
 mod layout;

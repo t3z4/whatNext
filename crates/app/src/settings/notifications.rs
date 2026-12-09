@@ -12,8 +12,8 @@
 //! button fires a real desktop notification.
 
 use super::*;
-use crate::tokens;
 use crate::icons::Icon;
+use crate::tokens;
 
 impl App {
     pub(crate) fn page_notifications(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {

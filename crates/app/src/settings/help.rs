@@ -87,7 +87,10 @@ impl App {
                     self.panels.help_subpage = None;
                 }
                 ui.add_space(SP_1);
-                ui.label(RichText::new(help_sub_title(sub)).font(crate::theme::semibold(tokens::settings::HEADING_SIZE)));
+                ui.label(
+                    RichText::new(help_sub_title(sub))
+                        .font(crate::theme::semibold(tokens::settings::HEADING_SIZE)),
+                );
             } else {
                 ui.label(
                     RichText::new(crate::i18n::t("settings.panel_help"))
@@ -167,7 +170,10 @@ impl App {
             }
             ui.add_space(SP_2);
             ui.vertical(|ui| {
-                ui.label(RichText::new("whatNext").font(crate::theme::semibold(tokens::settings::WORDMARK_SIZE)));
+                ui.label(
+                    RichText::new("whatNext")
+                        .font(crate::theme::semibold(tokens::settings::WORDMARK_SIZE)),
+                );
                 ui.label(
                     RichText::new(crate::i18n::t("help_page.tagline"))
                         .font(FontId::proportional(tokens::TEXT_BODY2))

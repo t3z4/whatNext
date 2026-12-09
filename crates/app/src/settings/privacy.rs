@@ -16,9 +16,9 @@
 //! for the same rule).
 
 use super::*;
-use crate::tokens;
 use crate::empty_states::composed as empty;
 use crate::icons::Icon;
+use crate::tokens;
 
 impl App {
     pub(crate) fn page_privacy(&mut self, ui: &mut egui::Ui, t: core::theme::Tokens) {
@@ -231,12 +231,18 @@ impl App {
                     ui.label(RichText::new(&title).size(tokens::TEXT_BODY));
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.label(RichText::new(&desc).size(tokens::TEXT_BODY2).color(rgb(t.text_secondary)));
+                        ui.label(
+                            RichText::new(&desc)
+                                .size(tokens::TEXT_BODY2)
+                                .color(rgb(t.text_secondary)),
+                        );
                         ui.label(RichText::new(" ").size(tokens::TEXT_BODY2));
                         let link = ui
                             .add(
                                 egui::Label::new(
-                                    RichText::new(&learn).size(tokens::TEXT_BODY2).color(rgb(t.accent)),
+                                    RichText::new(&learn)
+                                        .size(tokens::TEXT_BODY2)
+                                        .color(rgb(t.accent)),
                                 )
                                 .sense(Sense::click()),
                             )

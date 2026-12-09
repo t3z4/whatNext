@@ -4,9 +4,9 @@
 //! `super::panel` composes.
 
 use super::ProfileIntents;
-use crate::{icons::Icon, tokens};
 use crate::theme::{rgb, SP_1, SP_2, SP_3, SP_SECTION, TEXT_BODY};
 use crate::widgets::{chip, paint_chat_avatar_state, verified_badge};
+use crate::{icons::Icon, tokens};
 use core::model::Chat;
 use core::theme::Tokens;
 use eframe::egui::{self, CornerRadius, RichText, Stroke};
@@ -294,11 +294,15 @@ pub(super) fn dock_card_section<R>(
     dock_card(ui, t, |ui| {
         ui.horizontal(|ui| {
             ui.add_space(DOCK_LABEL_X);
-            ui.label(RichText::new(title).size(tokens::TEXT_CAPTION).strong().color(rgb(t.text_primary)));
+            ui.label(
+                RichText::new(title).size(tokens::TEXT_CAPTION).strong().color(rgb(t.text_primary)),
+            );
         });
         if let Some(caption) = caption {
             dock_prose(ui, |ui| {
-                ui.label(RichText::new(caption).size(tokens::TEXT_CAPTION).color(rgb(t.text_faint)));
+                ui.label(
+                    RichText::new(caption).size(tokens::TEXT_CAPTION).color(rgb(t.text_faint)),
+                );
             });
         }
         ui.add_space(SP_1);
@@ -596,7 +600,11 @@ pub(crate) fn verify_body(
             ui.vertical_centered(|ui| {
                 for line in 0..3 {
                     let text = groups[line * 4..line * 4 + 4].join("  ");
-                    ui.label(RichText::new(text).size(tokens::profile::ROW_SIZE).color(rgb(t.text_primary)));
+                    ui.label(
+                        RichText::new(text)
+                            .size(tokens::profile::ROW_SIZE)
+                            .color(rgb(t.text_primary)),
+                    );
                 }
             });
         }
@@ -927,7 +935,9 @@ pub(crate) fn profile_user_body(
     if let Some(about) = about {
         dock_card_section(ui, t, &crate::i18n::t("profile.about"), None, |ui| {
             dock_prose(ui, |ui| {
-                ui.label(RichText::new(about).size(tokens::TEXT_CAPTION).color(rgb(t.text_secondary)));
+                ui.label(
+                    RichText::new(about).size(tokens::TEXT_CAPTION).color(rgb(t.text_secondary)),
+                );
             });
         });
     }

@@ -175,7 +175,9 @@ pub(super) fn paint_link_preview(
         }
         ui.vertical(|ui| {
             ui.label(
-                RichText::new(name).font(crate::theme::semibold(tokens::rich::ROW_SIZE)).color(rgb(t.text_primary)),
+                RichText::new(name)
+                    .font(crate::theme::semibold(tokens::rich::ROW_SIZE))
+                    .color(rgb(t.text_primary)),
             );
             ui.horizontal(|ui| {
                 let (kind_rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());

@@ -5,8 +5,8 @@
 //! labels surfaces in `labels`.
 
 use crate::state::{App, OrderDialogState};
-use crate::tokens;
 use crate::theme::{rgb, SP_1, SP_3};
+use crate::tokens;
 use eframe::egui::{self, RichText, Vec2};
 
 /// The order status's display word for a wire spelling.
@@ -71,14 +71,22 @@ impl App {
                         summary.push_str(" · ");
                         summary.push_str(word);
                     }
-                    ui.label(RichText::new(summary).size(tokens::TEXT_CAPTION).color(rgb(t.text_secondary)));
+                    ui.label(
+                        RichText::new(summary)
+                            .size(tokens::TEXT_CAPTION)
+                            .color(rgb(t.text_secondary)),
+                    );
                     ui.add_space(SP_3);
                     match &state {
                         OrderDialogState::Loading => {
                             crate::widgets::loading_fields(ui, t, 3);
                         }
                         OrderDialogState::Failed(message) => {
-                            ui.label(RichText::new(message).size(tokens::TEXT_CAPTION).color(rgb(t.danger)));
+                            ui.label(
+                                RichText::new(message)
+                                    .size(tokens::TEXT_CAPTION)
+                                    .color(rgb(t.danger)),
+                            );
                             let (c, r) = crate::crash_ui::error_action_row(ui, rgb(t.accent));
                             copy_report |= c;
                             send_report |= r;
@@ -101,7 +109,9 @@ impl App {
                                         }
                                     }
                                     ui.label(
-                                        RichText::new(line).size(tokens::rows::TITLE_SIZE).color(rgb(t.text_primary)),
+                                        RichText::new(line)
+                                            .size(tokens::rows::TITLE_SIZE)
+                                            .color(rgb(t.text_primary)),
                                     );
                                     if let Some(price) = item.price_amount_1000 {
                                         let currency =
@@ -196,7 +206,8 @@ fn total_row(ui: &mut egui::Ui, t: core::theme::Tokens, label: &str, amount: Str
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let text = RichText::new(amount).size(tokens::rows::TITLE_SIZE);
             ui.label(if strong {
-                text.font(crate::theme::semibold(tokens::rows::TITLE_SIZE)).color(rgb(t.text_primary))
+                text.font(crate::theme::semibold(tokens::rows::TITLE_SIZE))
+                    .color(rgb(t.text_primary))
             } else {
                 text.color(rgb(t.text_secondary))
             });
