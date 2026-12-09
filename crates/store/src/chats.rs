@@ -859,3 +859,67 @@ fn kind_of(s: &str) -> LiveChatKind {
         _ => LiveChatKind::Dm,
     }
 }
+
+#[cfg(test)]
+mod pure_tests {
+    use super::*;
+
+    #[test]
+    fn chat_kind_spelling_round_trips_and_unknown_reads_as_dm() {
+        assert_eq!(kind_str(LiveChatKind::Dm), "dm");
+        assert_eq!(kind_str(LiveChatKind::Group), "group");
+        assert_eq!(kind_str(LiveChatKind::Channel), "channel");
+        assert_eq!(kind_str(LiveChatKind::Broadcast), "broadcast");
+        assert_eq!(kind_of("group"), LiveChatKind::Group);
+        assert_eq!(kind_of("channel"), LiveChatKind::Channel);
+        assert_eq!(kind_of("broadcast"), LiveChatKind::Broadcast);
+        assert_eq!(kind_of("dm"), LiveChatKind::Dm);
+        assert_eq!(kind_of(""), LiveChatKind::Dm);
+        assert_eq!(kind_of("GROUP"), LiveChatKind::Dm, "stored spellings are lowercase");
+    }
+
+    #[test]
+    fn masked_identifier_masks_only_long_digit_users() {
+        assert_eq!(masked_identifier("6281234567890@s.whatsapp.net"), "+628 ••• 7890");
+        assert_eq!(masked_identifier("120363012345678@g.us"), "120 ••• 5678");
+        assert_eq!(masked_identifier("123456@s.whatsapp.net"), "123456");
+        assert_eq!(masked_identifier("1234567@s.whatsapp.net"), "+123 ••• 4567");
+        assert_eq!(masked_identifier("sarah@s.whatsapp.net"), "sarah");
+        assert_eq!(masked_identifier("6281234567890"), "628 ••• 7890");
+    }
+
+    #[test]
+    fn server_masked_candidates_cover_every_glyph_spelling() {
+        let candidates = server_masked_candidates("6281234");
+        assert_eq!(
+            candidates,
+            ["+62•••34", "+62∙∙∙34", "+62․․․34", "+62███34", "+62···34", "+62●●●34", "+62∗∗∗34",]
+        );
+        for candidate in &candidates {
+            assert!(candidate.starts_with("+62"), "{candidate}");
+            assert!(candidate.ends_with("34"), "{candidate}");
+            assert!(is_server_masked_phone(candidate), "{candidate}");
+            assert!(is_unresolved_title(candidate), "{candidate}");
+        }
+        let mut distinct = candidates.clone();
+        distinct.sort();
+        distinct.dedup();
+        assert_eq!(distinct.len(), candidates.len(), "glyph spellings stay distinct");
+        assert!(server_masked_candidates("628123").is_empty(), "too short to mask");
+        assert!(server_masked_candidates("62812a4").is_empty(), "not all digits");
+    }
+
+    #[test]
+    fn unresolved_titles_are_exactly_the_placeholder_shapes() {
+        assert!(is_unresolved_title("628123456"), "nine raw digits");
+        assert!(!is_unresolved_title("62812345"), "eight digits can be a name");
+        assert!(is_unresolved_title("+0"));
+        assert!(is_unresolved_title("+123456"));
+        assert!(!is_unresolved_title("+1234567"), "seven digits is a real short number");
+        assert!(is_unresolved_title("+628 ••• 7890"));
+        assert!(is_unresolved_title("628 ••• 7890"));
+        assert!(!is_unresolved_title("+62 ••• 789"), "mask tail is four digits");
+        assert!(!is_unresolved_title("Sarah 628123456"));
+        assert!(!is_unresolved_title(""));
+    }
+}

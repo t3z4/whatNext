@@ -127,7 +127,11 @@ fn native_light_table_is_the_wds_palette() {
     assert_eq!(t.bg_chat, Rgb(0xF5, 0xF1, 0xEB));
     assert_eq!(t.text_primary, Rgb(0x0A, 0x0A, 0x0A));
     assert_eq!(t.text_secondary, Rgb(0x66, 0x66, 0x66));
-    assert_eq!(t.accent, Rgb(0x1D, 0xAA, 0x61));
+    // The accent is the WDS light accent stepped to AA
+    // depth for small text (see the constructor note);
+    // faint text is the family secondary grey-blue.
+    assert_eq!(t.accent, Rgb(0x16, 0x81, 0x4A));
+    assert_eq!(t.text_faint, Rgb(0x66, 0x77, 0x81));
     assert_eq!(t.chip_active, Rgb(0xD9, 0xFD, 0xD3));
     assert_eq!(t.bubble_out, Rgb(0xD9, 0xFD, 0xD3));
     assert_eq!(t.bubble_in, t.bg_panel);
@@ -190,23 +194,52 @@ fn retired_theme_names_degrade_to_dark() {
     assert_eq!(ThemeId::ALL, [ThemeId::Dark, ThemeId::Light, ThemeId::Auto]);
 }
 
-/// WCAG AA contract for every shipped theme: body text
-/// ≥ 4.5:1 on app/panel/bubble surfaces, secondary text
-/// ≥ 4.5:1, faint text ≥ 3:1 (large/secondary use), badge and
-/// system-chip text ≥ 4.5:1, accent ≥ 3:1 as a UI color.
+/// Contrast floors for every shipped theme. This is not a
+/// blanket WCAG AA pass: primary and secondary text hold
+/// ≥ 4.5:1 (AA for small text) on every surface they paint
+/// on (app, panel, chat, search, tiles, chip and both
+/// bubbles), badge and system-chip text hold ≥ 4.5:1,
+/// faint text holds ≥ 4.5:1 on the panel and incoming
+/// bubble, and the accent holds ≥ 4.5:1 on the panel, app
+/// ground and incoming bubble. The exceptions, pinned
+/// below AA rather than hidden by the test name, are faint
+/// text on the remaining tinted surfaces at a ≥ 3:1 floor
+/// and the accent on the chat ground, search, chip and
+/// outgoing bubble at a ≥ 4:1 floor; the accent on-color
+/// holds ≥ 4.5:1.
 #[test]
-fn shipped_themes_meet_wcag_aa() {
+fn shipped_themes_meet_contrast_floors() {
     for (name, t) in all_shipped_tokens() {
         let name = &name;
         let t = &t;
         for (label, fg, bg, min) in [
             ("text_primary on bg_app", t.text_primary, t.bg_app, 4.5),
             ("text_primary on bg_panel", t.text_primary, t.bg_panel, 4.5),
+            ("text_primary on bg_chat", t.text_primary, t.bg_chat, 4.5),
+            ("text_primary on bg_search", t.text_primary, t.bg_search, 4.5),
+            ("text_primary on chip_active", t.text_primary, t.chip_active, 4.5),
             ("text_primary on bubble_in", t.text_primary, t.bubble_in, 4.5),
             ("text_primary on bubble_out", t.text_primary, t.bubble_out, 4.5),
             ("text_secondary on bg_panel", t.text_secondary, t.bg_panel, 4.5),
             ("text_secondary on bg_app", t.text_secondary, t.bg_app, 4.5),
+            ("text_secondary on bg_chat", t.text_secondary, t.bg_chat, 4.5),
+            ("text_secondary on bg_panel_alt", t.text_secondary, t.bg_panel_alt, 4.5),
+            ("text_secondary on bg_search", t.text_secondary, t.bg_search, 4.5),
+            ("text_secondary on bg_tile", t.text_secondary, t.bg_tile, 4.5),
+            ("text_secondary on bg_tile_alt", t.text_secondary, t.bg_tile_alt, 4.5),
+            ("text_secondary on chip_active", t.text_secondary, t.chip_active, 4.5),
+            ("text_secondary on bubble_in", t.text_secondary, t.bubble_in, 4.5),
+            ("text_secondary on bubble_out", t.text_secondary, t.bubble_out, 4.5),
+            ("text_faint on bg_panel", t.text_faint, t.bg_panel, 4.5),
+            ("text_faint on bubble_in", t.text_faint, t.bubble_in, 4.5),
             ("text_faint on bg_app", t.text_faint, t.bg_app, 3.0),
+            ("text_faint on bg_chat", t.text_faint, t.bg_chat, 3.0),
+            ("text_faint on bg_panel_alt", t.text_faint, t.bg_panel_alt, 3.0),
+            ("text_faint on bg_search", t.text_faint, t.bg_search, 3.0),
+            ("text_faint on bg_tile", t.text_faint, t.bg_tile, 3.0),
+            ("text_faint on bg_tile_alt", t.text_faint, t.bg_tile_alt, 3.0),
+            ("text_faint on chip_active", t.text_faint, t.chip_active, 3.0),
+            ("text_faint on bubble_out", t.text_faint, t.bubble_out, 3.0),
             ("badge_text on badge_bg", t.badge_text, t.badge_bg, 4.5),
             ("system_text on system_chip", t.system_text, t.system_chip, 4.5),
             (
@@ -216,21 +249,18 @@ fn shipped_themes_meet_wcag_aa() {
                 4.5,
             ),
             ("notice_system_text on notice_system", t.notice_system_text, t.notice_system, 4.5),
-            ("accent on bg_panel", t.accent, t.bg_panel, 3.0),
-            // Measured 9 Dec 2026 (dark / light): primary
-            // text on chat 15.34 / 17.60, on search
-            // 11.47 / 17.65, on the selected chip
-            // 11.47 / 17.86; secondary on incoming bubble
-            // 6.03 / 5.74, on search 5.32 / 5.12; danger
+            ("accent on bg_panel", t.accent, t.bg_panel, 4.5),
+            ("accent on bg_app", t.accent, t.bg_app, 4.5),
+            ("accent on bubble_in", t.accent, t.bubble_in, 4.5),
+            ("accent on bg_chat", t.accent, t.bg_chat, 4.0),
+            ("accent on bg_search", t.accent, t.bg_search, 4.0),
+            ("accent on chip_active", t.accent, t.chip_active, 4.0),
+            ("accent on bubble_out", t.accent, t.bubble_out, 4.0),
+            // Measured 9 Dec 2026 (dark / light): danger
             // on panel 5.55 / 4.61; the selected nav glyph
             // on its chip pill 12.12 / 4.53. The read tick
             // is a UI glyph, held to the 3:1 floor:
             // 4.59 / 3.62 on the outgoing bubble.
-            ("text_primary on bg_chat", t.text_primary, t.bg_chat, 4.5),
-            ("text_primary on bg_search", t.text_primary, t.bg_search, 4.5),
-            ("text_primary on chip_active", t.text_primary, t.chip_active, 4.5),
-            ("text_secondary on bubble_in", t.text_secondary, t.bubble_in, 4.5),
-            ("text_secondary on bg_search", t.text_secondary, t.bg_search, 4.5),
             ("danger on bg_panel", t.danger, t.bg_panel, 4.5),
             ("on_accent on accent", t.on_accent(), t.accent, 4.5),
             ("on_danger on danger", t.on_danger(), t.danger, 4.5),
