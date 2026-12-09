@@ -317,11 +317,11 @@ pub(crate) fn draw_location_map(ui: &mut egui::Ui, t: Tokens, draft: &mut Locati
     let (pin_x, pin_y) = world_pixel(draft.pin_latitude, draft.pin_longitude, zoom);
     let pin_pos =
         Pos2::new(rect.min.x + (pin_x - origin_x) as f32, rect.min.y + (pin_y - origin_y) as f32);
-    crate::icons::draw(
+    crate::icons::draw_filled(
         &painter,
         crate::icons::Icon::LocationOn,
-        Pos2::new(pin_pos.x, pin_pos.y - 14.0),
-        32.0,
+        Pos2::new(pin_pos.x, pin_pos.y - 18.0),
+        40.0,
         rgb(t.danger),
         Color32::TRANSPARENT,
     );
