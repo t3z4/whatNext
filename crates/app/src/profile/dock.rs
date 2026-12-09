@@ -140,9 +140,26 @@ pub(super) fn profile_title_block(
             t,
         );
     }
-    ui.vertical_centered(|ui| {
-        ui.label(RichText::new(subtitle).size(12.0).color(rgb(t.text_secondary)));
-    });
+    // The subtitle centres on one truncating line bounded by
+    // the title margin: a long presence or member line must
+    // not paint past the dock edges the title already keeps.
+    let mut job = egui::text::LayoutJob::single_section(
+        subtitle.to_owned(),
+        egui::TextFormat {
+            font_id: egui::FontId::proportional(12.0),
+            color: rgb(t.text_secondary),
+            ..Default::default()
+        },
+    );
+    job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        (ui.available_width() - 2.0 * DOCK_TITLE_MARGIN).max(0.0),
+    );
+    let galley = ui.painter().layout_job(job);
+    let (row, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), galley.size().y), egui::Sense::hover());
+    let origin = egui::pos2(row.center().x - galley.size().x / 2.0, row.top());
+    ui.painter().galley(origin, galley, rgb(t.text_secondary));
 }
 /// The margin the header title keeps from the dock's edges:
 /// a fitting title centres inside this
@@ -292,8 +309,7 @@ pub(super) fn dock_card_section<R>(
 ) -> R {
     ui.add_space(SP_SECTION);
     dock_card(ui, t, |ui| {
-        ui.horizontal(|ui| {
-            ui.add_space(DOCK_LABEL_X);
+        dock_prose(ui, |ui| {
             ui.label(RichText::new(title).size(12.0).strong().color(rgb(t.text_primary)));
         });
         if let Some(caption) = caption {
@@ -499,7 +515,21 @@ pub(super) fn dock_info_row(
         );
     }
     let label_x = rect.left() + DOCK_LABEL_X;
-    let text_max = (rect.right() - 40.0 - label_x).max(0.0);
+    // A right-aligned value reserves its measured width plus
+    // the chevron and a gap, so a long count never paints
+    // over the label or subtitle it sits beside.
+    let value_reserve = value.map_or(40.0, |value| {
+        ui.painter()
+            .layout_no_wrap(
+                value.to_owned(),
+                crate::theme::medium(TEXT_BODY),
+                rgb(t.text_secondary),
+            )
+            .size()
+            .x
+            + 34.0
+    });
+    let text_max = (rect.right() - value_reserve - label_x).max(0.0);
     let label_y = if subtitle.is_some() { rect.top() + 10.0 } else { rect.center().y - 9.0 };
     let mut job = egui::text::LayoutJob::single_section(
         label.to_owned(),
@@ -996,7 +1026,10 @@ pub(crate) fn profile_ai_body(
 
 #[cfg(test)]
 mod tests {
-    use super::{dock_member_row, dock_row, title_scrolls, DOCK_TITLE_MARGIN};
+    use super::{
+        dock_info_row, dock_member_row, dock_row, profile_title_block, title_scrolls,
+        DOCK_TITLE_MARGIN,
+    };
     use crate::icons::Icon;
 
     #[test]
@@ -1147,5 +1180,109 @@ mod tests {
             "the kebab ends at {:.1}, past the dock's right edge (304)",
             kebab_rect.right()
         );
+    }
+
+    /// A long media count reserves its measured width: the
+    /// label truncates before the value instead of painting
+    /// under it at the narrow dock width.
+    #[test]
+    fn dock_info_row_label_stays_clear_of_a_long_value() {
+        let ctx = eframe::egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let t = core::theme::Tokens::dark();
+        let input = eframe::egui::RawInput {
+            screen_rect: Some(eframe::egui::Rect::from_min_size(
+                eframe::egui::Pos2::ZERO,
+                eframe::egui::Vec2::new(800.0, 600.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| {
+            let rect = eframe::egui::Rect::from_min_max(
+                eframe::egui::pos2(16.0, 0.0),
+                eframe::egui::pos2(304.0, 42.0),
+            );
+            let mut row_ui = eframe::egui::Ui::new(
+                ctx.clone(),
+                eframe::egui::Id::unique("profile-info-row-value"),
+                eframe::egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(eframe::egui::Layout::top_down(eframe::egui::Align::Min)),
+            );
+            dock_info_row(
+                &mut row_ui,
+                t,
+                None,
+                "Media, links and documents shared in this chat",
+                None,
+                Some("123456"),
+                t.text_primary,
+            );
+        });
+        out.textures_delta.clear();
+        let bounds = |needle: &str| {
+            out.shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    eframe::egui::Shape::Text(text) if text.galley.job.text == needle => {
+                        Some(clipped.shape.visual_bounding_rect())
+                    }
+                    _ => None,
+                })
+                .expect("the text paints")
+        };
+        let label = bounds("Media, links and documents shared in this chat");
+        let value = bounds("123456");
+        assert!(
+            label.right() <= value.left(),
+            "label ends at {:.1}, value starts at {:.1}",
+            label.right(),
+            value.left()
+        );
+    }
+
+    /// The header subtitle truncates inside the title margin
+    /// instead of painting past the dock edges.
+    #[test]
+    fn dock_subtitle_stays_inside_the_title_margin() {
+        let ctx = eframe::egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let t = core::theme::Tokens::dark();
+        let chat = core::model::demo_chats().into_iter().next().expect("a demo chat");
+        let subtitle = "last seen recently at a very long and detailed presence line";
+        let input = eframe::egui::RawInput {
+            screen_rect: Some(eframe::egui::Rect::from_min_size(
+                eframe::egui::Pos2::ZERO,
+                eframe::egui::Vec2::new(800.0, 600.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_pass(input, |ctx| {
+            let rect = eframe::egui::Rect::from_min_max(
+                eframe::egui::pos2(16.0, 0.0),
+                eframe::egui::pos2(304.0, 80.0),
+            );
+            let mut row_ui = eframe::egui::Ui::new(
+                ctx.clone(),
+                eframe::egui::Id::unique("profile-subtitle-bound"),
+                eframe::egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(eframe::egui::Layout::top_down(eframe::egui::Align::Min)),
+            );
+            profile_title_block(&mut row_ui, t, &chat, "Sarah", subtitle);
+        });
+        out.textures_delta.clear();
+        let painted = out
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                eframe::egui::Shape::Text(text) if text.galley.job.text == subtitle => {
+                    Some(clipped.shape.visual_bounding_rect())
+                }
+                _ => None,
+            })
+            .expect("the subtitle paints");
+        assert!(painted.left() >= 31.5, "subtitle starts at {:.1}", painted.left());
+        assert!(painted.right() <= 288.5, "subtitle ends at {:.1}", painted.right());
     }
 }

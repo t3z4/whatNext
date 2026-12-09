@@ -126,7 +126,7 @@ fn common_group_row(ui: &mut egui::Ui, t: Tokens, group: &CommonGroup) -> bool {
     let center = egui::pos2(rect.left() + 26.0, rect.center().y);
     paint_chat_avatar_state(ui.painter(), center, 22.0, &group.chat, group.photo);
     let text_x = rect.left() + 58.0;
-    let text_max = (rect.right() - text_x).max(0.0);
+    let text_max = (rect.right() - 16.0 - text_x).max(0.0);
     let mut y = rect.top() + if group.caption.is_some() { 6.0 } else { 10.0 };
     if let Some(caption) = &group.caption {
         paint_truncated(

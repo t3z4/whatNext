@@ -70,11 +70,26 @@ fn starred_entry_row(ui: &mut egui::Ui, t: Tokens, msg: &core::model::Message) -
     }
     let sender = msg.sender.clone().unwrap_or_else(|| crate::i18n::t("profile.you"));
     let meta = format!("{}  ·  {}", sender, crate::starred::compact_date(msg));
-    ui.painter().text(
-        egui::pos2(rect.left() + 16.0, rect.top() + 12.0),
-        egui::Align2::LEFT_CENTER,
+    // The meta line truncates inside the row like the
+    // snippet below it: a long sender name must not paint
+    // past the dock edge.
+    let mut meta_job = egui::text::LayoutJob::single_section(
         meta,
-        egui::FontId::proportional(11.5),
+        egui::TextFormat {
+            font_id: egui::FontId::proportional(11.5),
+            color: rgb(t.text_secondary),
+            ..Default::default()
+        },
+    );
+    meta_job.wrap = egui::text::TextWrapping::from_wrap_mode_and_width(
+        egui::TextWrapMode::Truncate,
+        (width - 32.0).max(0.0),
+    );
+    let meta_galley = ui.painter().layout_job(meta_job);
+    let meta_y = rect.top() + 12.0 - meta_galley.size().y / 2.0;
+    ui.painter().galley(
+        egui::pos2(rect.left() + 16.0, meta_y),
+        meta_galley,
         rgb(t.text_secondary),
     );
     // The row's text is the global Starred panel's snippet,
