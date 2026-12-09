@@ -303,7 +303,21 @@ pub fn issue_url_for(title: &str, body: &str) -> String {
 /// chat identifier in any form, so the entire JID, local part
 /// and domain, is replaced with `***` before that scrub runs.
 fn scrub_jids(text: &str) -> String {
-    const DOMAINS: &[&str] = &["s.whatsapp.net", "g.us", "lid", "broadcast"];
+    // Every JID domain the app itself recognizes, longest
+    // first so a suffix domain never shadows a fuller one:
+    // user, group, channel, bot and legacy shapes all carry
+    // an identifying local part.
+    const DOMAINS: &[&str] = &[
+        "s.whatsapp.net",
+        "newsletter",
+        "broadcast",
+        "hosted.lid",
+        "hosted",
+        "g.us",
+        "c.us",
+        "lid",
+        "bot",
+    ];
     let mut out = String::with_capacity(text.len());
     let bytes = text.as_bytes();
     let mut i = 0;
@@ -405,6 +419,23 @@ mod tests {
         let text = report.to_text();
         assert!(text.contains("Details: none"), "{text}");
         assert!(text.contains("Session: mode=demo, connected=no, sync=not applicable"), "{text}");
+    }
+
+    #[test]
+    fn scrub_jids_covers_channel_bot_and_legacy_domains() {
+        for jid in [
+            "120363000000000005@newsletter",
+            "867051314767696@bot",
+            "6281234567890@c.us",
+            "123456789@hosted.lid",
+            "12025550123-998877@g.us",
+        ] {
+            let out = scrub_jids(&format!("fetch for {jid} failed"));
+            assert!(!out.contains('@'), "{jid} survived scrubbing: {out}");
+            assert!(out.contains("***"), "{jid} was not masked: {out}");
+        }
+        // Ordinary text with an at sign is left alone.
+        assert_eq!(scrub_jids("meet @ noon"), "meet @ noon");
     }
 
     #[test]
