@@ -255,14 +255,7 @@ pub(super) fn dock_card_fill(t: Tokens) -> core::theme::Rgb {
 /// but never at full border contrast (design standard,
 /// hairline discipline).
 pub(super) fn dock_separator(ui: &mut egui::Ui, t: Tokens) {
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
-    let c = rgb(t.border);
-    ui.painter().hline(
-        (rect.left() + DOCK_LABEL_X)..=rect.right(),
-        rect.center().y,
-        Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 100)),
-    );
+    crate::widgets::hairline_soft(ui, t, DOCK_LABEL_X);
 }
 
 /// One grouped dock section, flat on the panel: no fill, border
@@ -276,14 +269,8 @@ pub(super) fn dock_card<R>(
     ui: &mut egui::Ui,
     _t: Tokens,
     body: impl FnOnce(&mut egui::Ui) -> R,
-) -> egui::InnerResponse<R> {
-    egui::Frame::new().show(ui, |ui| {
-        // Every section spans the dock's full content width:
-        // a section whose body is one short row must not hug
-        // its content while its neighbours stretch.
-        ui.set_min_width(ui.available_width());
-        body(ui)
-    })
+) -> R {
+    crate::widgets::flat_section(ui, body)
 }
 
 /// Prose on the dock's label line (section captions, the
@@ -323,7 +310,6 @@ pub(super) fn dock_card_section<R>(
         ui.add_space(SP_1);
         body(ui)
     })
-    .inner
 }
 
 /// One full-width tappable dock row: an optional icon centred on

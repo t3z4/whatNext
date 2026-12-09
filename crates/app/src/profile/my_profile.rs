@@ -773,7 +773,7 @@ fn avatar_block(
 /// voice: small, secondary, with a short gap before its
 /// content row.
 fn section_label(ui: &mut egui::Ui, t: Tokens, label: &str) {
-    ui.label(RichText::new(label).size(14.0).color(rgb(t.text_secondary)));
+    crate::widgets::section_label_body(ui, t, label);
     ui.add_space(SP_1_5);
 }
 

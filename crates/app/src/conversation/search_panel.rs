@@ -13,9 +13,9 @@
 //! the down arrow back to newer ones, clamped at both ends.
 
 use crate::state::App;
-use crate::theme::{self, rgb, SP_1, SP_2};
+use crate::theme::{rgb, SP_1, SP_2};
 use core::theme::Tokens;
-use eframe::egui::{self, Align2, CornerRadius, FontId, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, CornerRadius, FontId, Sense, Stroke, Vec2};
 
 impl App {
     /// Opens the in-chat search strip: the session arms its
@@ -234,81 +234,28 @@ impl App {
         self.conversation.highlight_started = None;
     }
 
-    /// The rounded query field: the search pill recipe (the
-    /// chat list's field) with the magnifier inside at the
-    /// left and, while the query is non-empty, the clear
-    /// button inside at the right. The accent ring shows
-    /// while the editor holds focus. The editor fills the
-    /// field's height, so its galley is centered vertically.
-    /// Enter steps to the next match, Shift+Enter to the
-    /// previous, the WA Web keys.
+    /// The query field: the one shared search pill at the
+    /// width the strip leaves it, so the in-chat field and
+    /// the list panels' field are the same atom (40 pt tall,
+    /// magnifier and clear disc in the same slots). Enter
+    /// steps to the next match, Shift+Enter to the previous,
+    /// the WA Web keys.
     fn draw_search_field(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let hint = crate::i18n::t("search.in_chat_hint");
-        let has_query = !self.conversation.chat_search.query.is_empty();
+        let clear_label = crate::i18n::t("search.clear");
         // Reserve the count, arrows and close button so the
         // field takes the rest of the strip.
         let field_w = (ui.available_width() - 220.0).max(72.0);
-        let frame = egui::Frame::new()
-            .fill(theme::glass_tint(t, t.bg_search))
-            .corner_radius(20.0)
-            .inner_margin(egui::Margin::symmetric(12, 0));
-        let out = frame.show(ui, |ui| {
-            ui.set_width(field_w);
-            ui.horizontal(|ui| {
-                ui.set_height(40.0);
-                let (icon_rect, _) =
-                    ui.allocate_exact_size(Vec2::new(22.0, ui.available_height()), Sense::hover());
-                crate::icons::draw(
-                    ui.painter(),
-                    crate::icons::Icon::Search,
-                    icon_rect.center(),
-                    19.0,
-                    rgb(t.text_faint),
-                    theme::glass_tint(t, t.bg_search),
-                );
-                let clear_w = if has_query { 26.0 } else { 0.0 };
-                let editor_w = (ui.available_width() - clear_w).max(40.0);
-                let resp = ui.add_sized(
-                    [editor_w, ui.available_height()],
-                    egui::TextEdit::singleline(&mut self.conversation.chat_search.query)
-                        .id(egui::Id::unique("in_chat_search_field"))
-                        .frame(egui::Frame::NONE)
-                        .align(Align2::LEFT_CENTER)
-                        .font(FontId::proportional(15.0))
-                        .text_color(rgb(t.text_primary))
-                        .hint_text(
-                            RichText::new(hint)
-                                .font(FontId::proportional(15.0))
-                                .color(rgb(t.text_faint)),
-                        ),
-                );
-                if has_query && search_clear_button(ui, t) {
-                    self.conversation.chat_search.query.clear();
-                    self.conversation.chat_search.focus_armed = true;
-                }
-                resp
-            })
-            .inner
-        });
-        let focus_p = crate::anim::switch_factor(ui, "in_chat_search_focus", out.inner.has_focus());
-        if focus_p > 0.001 {
-            let ring = t.accent;
-            ui.painter().rect_stroke(
-                out.response.rect,
-                CornerRadius::same(20),
-                Stroke::new(
-                    1.5,
-                    egui::Color32::from_rgba_unmultiplied(
-                        ring.0,
-                        ring.1,
-                        ring.2,
-                        (255.0 * focus_p) as u8,
-                    ),
-                ),
-                egui::StrokeKind::Inside,
-            );
-        }
-        if out.inner.has_focus() {
+        let resp = crate::widgets::search_pill_sized(
+            ui,
+            t,
+            egui::Id::unique("in_chat_search_field"),
+            &hint,
+            &clear_label,
+            &mut self.conversation.chat_search.query,
+            field_w,
+        );
+        if resp.has_focus() {
             let (enter, shift) =
                 ui.ctx().input(|i| (i.key_pressed(egui::Key::Enter), i.modifiers.shift));
             if enter {
@@ -317,7 +264,7 @@ impl App {
         }
         if self.conversation.chat_search.focus_armed {
             self.conversation.chat_search.focus_armed = false;
-            out.inner.request_focus();
+            resp.request_focus();
         }
     }
 
@@ -405,42 +352,6 @@ fn search_step_buttons(
         return Some(1);
     }
     None
-}
-
-/// The search field's clear disc, hover wash on the shared
-/// spring; returns whether it was clicked.
-fn search_clear_button(ui: &mut egui::Ui, t: Tokens) -> bool {
-    let (x_rect, x_resp) =
-        ui.allocate_exact_size(Vec2::new(26.0, ui.available_height()), Sense::click());
-    let x_hov = crate::anim::hover_factor(ui, "in_chat_search_clear", x_resp.hovered());
-    if x_hov > 0.001 {
-        ui.painter().circle_filled(
-            x_rect.center(),
-            11.0,
-            rgb(core::theme::mix(t.bg_search, t.bg_panel_alt, x_hov)),
-        );
-    }
-    crate::icons::draw(
-        ui.painter(),
-        crate::icons::Icon::X,
-        x_rect.center(),
-        16.0,
-        rgb(t.text_secondary),
-        theme::glass_tint(t, t.bg_search),
-    );
-    let clear_label = crate::i18n::t("search.clear");
-    x_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, clear_label.clone()));
-    if x_resp.has_focus() {
-        ui.painter().circle_stroke(
-            x_rect.center(),
-            12.25,
-            egui::Stroke::new(1.5_f32, rgb(t.accent)),
-        );
-    }
-    x_resp
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(crate::i18n::t("search.clear"))
-        .clicked()
 }
 
 /// The match index one step from `current`, clamped at both

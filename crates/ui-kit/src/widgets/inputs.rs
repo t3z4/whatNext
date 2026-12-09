@@ -25,7 +25,7 @@ fn field_fill_rgb(t: Tokens) -> core::theme::Rgb {
 /// rings never stack). Fields rested inert under the pointer
 /// before, so a form gave no sign which field a click would
 /// land in until the click itself.
-fn paint_field_hover_ring(
+pub(super) fn paint_field_hover_ring(
     ui: &egui::Ui,
     t: Tokens,
     rect: egui::Rect,
@@ -612,171 +612,9 @@ pub fn checkbox_row(ui: &mut egui::Ui, t: Tokens, checked: bool, label: &str) ->
     response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
-/// The one search pill for list panels (chat list, starred,
-/// calls) and the pickers: a 40 pt pill on the active surface
-/// wash, the search glyph 16 px in with a 12 px gap to the
-/// frameless 15 pt editor (the reference search bar's pointer
-/// density), a clear disc while the query is
-/// non-empty (the native field's own way out, so a query never
-/// has to be selected and deleted by hand), and the shared
-/// accent focus ring, which fades in on the switch spring
-/// while the glyph takes the accent with it. Each panel passes
-/// its own stable [`egui::Id`] so the panels keep separate
-/// editor state, and the localized clear label for the disc's
-/// tooltip. Returns the editor's response; a clear marks it
-/// changed, like typing does.
-/// The editor's share of the search pill at a row width:
-/// the pill's fixed parts (frame margins, glyph, gaps, the
-/// clear disc while a query stands) come off the row, and
-/// the editor takes what remains, down to nothing in a
-/// row too narrow for the fixed parts alone. A floor here
-/// only pushed the pill past the panel edge.
-fn search_editor_width(available_width: f32, has_query: bool) -> f32 {
-    let clear_w = if has_query { 36.0 } else { 0.0 };
-    (available_width - 64.0 - clear_w).max(0.0)
-}
-
-pub fn search_pill(
-    ui: &mut egui::Ui,
-    t: Tokens,
-    id: egui::Id,
-    hint: &str,
-    clear_label: &str,
-    value: &mut String,
-) -> egui::Response {
-    let has_query = !value.is_empty();
-    let search_width = search_editor_width(ui.available_width(), has_query);
-    let focused = ui.ctx().memory(|m| m.has_focus(id));
-    let focus_p = crate::anim::switch_factor(ui, ("search_pill_focus", id), focused);
-    let fill = core::theme::active_surface_step(t.bg_panel, t.text_primary);
-    let search_frame = egui::Frame::new()
-        .fill(rgb(fill))
-        .corner_radius(CornerRadius::same(widgets::SEARCH_PILL_RADIUS))
-        .inner_margin(egui::Margin::symmetric(16, crate::theme::SP_2_5 as i8))
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
-            ui.horizontal(|ui| {
-                {
-                    let (irect, _) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::Search,
-                        irect.center(),
-                        crate::icons::SIZE_MENU,
-                        rgb(core::theme::mix(t.text_faint, t.accent, focus_p)),
-                        rgb(fill),
-                    );
-                }
-                let search = egui::TextEdit::singleline(value)
-                    .id(id)
-                    .hint_text(hint)
-                    .font(FontId::proportional(widgets::BODY_SIZE))
-                    .desired_width(search_width)
-                    .frame(egui::Frame::NONE);
-                let resp = ui.add(search);
-                let mut cleared = false;
-                if has_query {
-                    let (x_rect, x_resp) =
-                        ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
-                    let hov =
-                        crate::anim::hover_factor(ui, ("search_pill_clear", id), x_resp.hovered());
-                    let press = crate::anim::press_scale_factor(
-                        ui,
-                        ("search_pill_clear", id),
-                        x_resp.is_pointer_button_down_on(),
-                    );
-                    let wash_press = crate::anim::press_factor(
-                        ui,
-                        ("search_pill_clear", id),
-                        x_resp.is_pointer_button_down_on(),
-                    );
-                    if hov > 0.001 || wash_press > 0.001 {
-                        // The disc steps on press as well as
-                        // dipping, chained through the hover
-                        // fill so a release never snaps.
-                        let fill = super::wash_fill(
-                            t.bg_search,
-                            t.bg_panel_alt,
-                            core::theme::pressed_step(t.bg_panel_alt),
-                            hov,
-                            wash_press,
-                        );
-                        ui.painter().circle_filled(
-                            x_rect.center(),
-                            11.0 * (1.0 - 0.08 * press),
-                            rgb(fill),
-                        );
-                    }
-                    crate::icons::draw(
-                        ui.painter(),
-                        crate::icons::Icon::X,
-                        x_rect.center(),
-                        15.0 * (1.0 - 0.08 * press),
-                        rgb(core::theme::mix(t.text_secondary, t.text_primary, hov)),
-                        rgb(fill),
-                    );
-                    if x_resp.has_focus() {
-                        ui.painter().circle_stroke(
-                            x_rect.center(),
-                            11.25,
-                            Stroke::new(1.5_f32, rgb(t.accent)),
-                        );
-                    }
-                    x_resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::Button, true, clear_label.to_owned())
-                    });
-                    let x_resp = x_resp
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(clear_label);
-                    if x_resp.clicked() {
-                        value.clear();
-                        cleared = true;
-                    }
-                }
-                (resp, cleared)
-            })
-            .inner
-        });
-    paint_field_hover_ring(
-        ui,
-        t,
-        search_frame.response.rect,
-        CornerRadius::same(widgets::SEARCH_PILL_RADIUS),
-        id,
-        ui.is_enabled() && ui.rect_contains_pointer(search_frame.response.rect),
-        focused,
-    );
-    if focus_p > 0.001 {
-        let ring = t.accent;
-        ui.painter().rect_stroke(
-            search_frame.response.rect,
-            CornerRadius::same(widgets::SEARCH_PILL_RADIUS),
-            Stroke::new(
-                1.5_f32,
-                Color32::from_rgba_unmultiplied(ring.0, ring.1, ring.2, (255.0 * focus_p) as u8),
-            ),
-            egui::StrokeKind::Inside,
-        );
-    }
-    let (mut resp, cleared) = search_frame.inner;
-    if cleared {
-        resp.mark_changed();
-        resp.request_focus();
-    }
-    resp
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{checkbox_row, form_control_w_for, radio_row, search_editor_width, FORM_CONTROL_W};
-
-    #[test]
-    fn search_editor_width_never_overflows_a_narrow_row() {
-        assert_eq!(search_editor_width(440.0, false), 376.0);
-        assert_eq!(search_editor_width(440.0, true), 340.0);
-        assert_eq!(search_editor_width(80.0, true), 0.0);
-        assert_eq!(search_editor_width(40.0, false), 0.0);
-    }
+    use super::{checkbox_row, form_control_w_for, radio_row, FORM_CONTROL_W};
 
     /// A long radio label and hint stay inside a narrow
     /// row instead of painting past its right edge.
@@ -821,7 +659,6 @@ mod tests {
             }
         }
     }
-
     #[test]
     fn form_control_width_clamps_to_what_the_row_offers() {
         assert_eq!(form_control_w_for(512.0), FORM_CONTROL_W);

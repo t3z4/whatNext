@@ -962,7 +962,7 @@ pub(super) fn settings_card(
     _t: core::theme::Tokens,
     body: impl FnOnce(&mut egui::Ui),
 ) {
-    body(ui);
+    crate::widgets::flat_section(ui, body);
     ui.add_space(SP_4);
     ui.add_space(SP_4);
 }
