@@ -41,9 +41,7 @@ impl Store {
         use rusqlite::OptionalExtension;
         let row = self
             .conn
-            .prepare_cached(
-                "SELECT picture_id, bytes, fetched_at FROM avatars WHERE jid = ?1",
-            )?
+            .prepare_cached("SELECT picture_id, bytes, fetched_at FROM avatars WHERE jid = ?1")?
             .query_row(params![jid], |row| {
                 Ok((
                     row.get::<_, Option<String>>(0)?,
@@ -84,9 +82,7 @@ impl Store {
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn delete_avatar(&self, jid: &str) -> Result<(), StoreError> {
-        self.conn
-            .prepare_cached("DELETE FROM avatars WHERE jid = ?1")?
-            .execute(params![jid])?;
+        self.conn.prepare_cached("DELETE FROM avatars WHERE jid = ?1")?.execute(params![jid])?;
         Ok(())
     }
 

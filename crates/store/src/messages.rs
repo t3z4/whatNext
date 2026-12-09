@@ -116,8 +116,7 @@ impl Store {
         chat_jid: &str,
         id: &str,
     ) -> Result<Option<MessageData>, StoreError> {
-        Ok(Self::read_message_row_data(conn, chat_jid, id)?
-            .map(|data| data.unwrap_or_default()))
+        Ok(Self::read_message_row_data(conn, chat_jid, id)?.map(|data| data.unwrap_or_default()))
     }
 
     /// Serializes one payload and writes it back to its row
@@ -136,9 +135,7 @@ impl Store {
             StoreError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
         })?;
         let changed = conn
-            .prepare_cached(
-                "UPDATE messages SET data = ?3 WHERE chat_jid = ?1 AND id = ?2",
-            )?
+            .prepare_cached("UPDATE messages SET data = ?3 WHERE chat_jid = ?1 AND id = ?2")?
             .execute(params![chat_jid, id, data_json])?;
         Ok(changed)
     }
@@ -623,9 +620,7 @@ impl Store {
         self.note_revision();
         let changed = self
             .conn
-            .prepare_cached(
-                "UPDATE messages SET flags = ?3 WHERE chat_jid = ?1 AND id = ?2",
-            )?
+            .prepare_cached("UPDATE messages SET flags = ?3 WHERE chat_jid = ?1 AND id = ?2")?
             .execute(params![chat_jid, id, flags])?;
         self.note_write_commit();
         Ok(changed > 0)

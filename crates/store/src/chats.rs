@@ -393,9 +393,7 @@ impl Store {
         // changed, the same rule the label and quick-reply
         // upserts below apply.
         self.conn
-            .prepare_cached(
-                "UPDATE chats SET favorite = ?2 WHERE jid = ?1 AND favorite != ?2",
-            )?
+            .prepare_cached("UPDATE chats SET favorite = ?2 WHERE jid = ?1 AND favorite != ?2")?
             .execute(params![chat_jid, i64::from(favorite)])?;
         Ok(())
     }

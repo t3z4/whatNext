@@ -2007,11 +2007,7 @@ fn an_identical_poll_tally_is_not_rewritten() {
     store.set_poll_tally(chat, "poll-1", &[1, 0, 0], &[0], &ballots).unwrap();
     let commits = store.write_commit_count();
     store.set_poll_tally(chat, "poll-1", &[1, 0, 0], &[0], &ballots).unwrap();
-    assert_eq!(
-        store.write_commit_count(),
-        commits,
-        "the identical tally issues no write commit"
-    );
+    assert_eq!(store.write_commit_count(), commits, "the identical tally issues no write commit");
     store.set_poll_tally(chat, "poll-1", &[2, 0, 0], &[0], &ballots).unwrap();
     assert_eq!(store.write_commit_count(), commits + 1, "a changed tally writes");
 }
@@ -2024,19 +2020,13 @@ fn payload_writers_start_a_payload_for_a_plain_row_only() {
     let store = Store::open_in_memory().unwrap();
     let msg = scripted_messages()[0].clone();
     store.upsert_message(&msg, 0).unwrap();
-    store
-        .test_support_execute("UPDATE messages SET data = NULL")
-        .unwrap();
+    store.test_support_execute("UPDATE messages SET data = NULL").unwrap();
     assert!(
-        store
-            .set_message_delivery(&msg.chat_jid, &msg.id, backend::DeliveryState::Sent)
-            .unwrap(),
+        store.set_message_delivery(&msg.chat_jid, &msg.id, backend::DeliveryState::Sent).unwrap(),
         "a plain row accepts a delivery payload"
     );
     assert!(
-        !store
-            .set_message_delivery(&msg.chat_jid, "nope", backend::DeliveryState::Sent)
-            .unwrap(),
+        !store.set_message_delivery(&msg.chat_jid, "nope", backend::DeliveryState::Sent).unwrap(),
         "a missing row reports false"
     );
     let rows = store.messages(&msg.chat_jid).unwrap();
