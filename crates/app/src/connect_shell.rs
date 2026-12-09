@@ -201,7 +201,7 @@ fn link_impl(
         if resp.has_focus() {
             painter.rect_stroke(
                 rect,
-                CornerRadius::same(4),
+                CornerRadius::same(tokens::RADIUS_HAIRLINE),
                 Stroke::new(1.5_f32, rgb(pal.link_green)),
                 egui::StrokeKind::Inside,
             );
