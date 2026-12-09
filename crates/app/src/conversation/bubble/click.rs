@@ -139,7 +139,7 @@ pub(super) fn click_action(
             })
         }
         MessageKind::Order { .. } => Some(BubbleAction::OpenOrder(msg.id)),
-        MessageKind::Poll { ref options, .. } => {
+        MessageKind::Poll { ref options, multiple, .. } => {
             // Rows start below the question galley;
             // each row is as tall as its label's
             // wrap (the measure and paint passes'
@@ -148,8 +148,24 @@ pub(super) fn click_action(
             // sits the View votes row, which toggles the
             // voter list instead of voting.
             response.interact_pointer_pos().and_then(|pos| {
-                let mut row_top =
-                    rect.top() + pad_top + sender_h + fwd_h + quote_h + body_galley.size().y + 8.0;
+                let hint_h = layout_text(
+                    ui,
+                    &poll_select_hint(*multiple),
+                    FontId::proportional(13.0),
+                    text_color,
+                    inner_w,
+                )
+                .size()
+                .y;
+                let mut row_top = rect.top()
+                    + pad_top
+                    + sender_h
+                    + fwd_h
+                    + quote_h
+                    + body_galley.size().y
+                    + POLL_HINT_GAP_TOP
+                    + hint_h
+                    + POLL_HINT_GAP_BOTTOM;
                 let mut hit = None;
                 if pos.y >= row_top {
                     for (idx, (label, _)) in options.iter().enumerate() {

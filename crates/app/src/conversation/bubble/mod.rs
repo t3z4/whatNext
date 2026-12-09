@@ -45,8 +45,8 @@ use media::{
     DOC_THUMB_H, VIEW_ONCE_THUMB,
 };
 use poll::{
-    paint_poll_option_mark, poll_option_row_h, poll_votes_block_h, quiz_reveal, POLL_VOTER_ROW_H,
-    POLL_VOTES_ROW_H,
+    paint_poll_option_mark, poll_option_row_h, poll_select_hint, poll_votes_block_h, quiz_reveal,
+    POLL_HINT_GAP_BOTTOM, POLL_HINT_GAP_TOP, POLL_VOTER_ROW_H, POLL_VOTES_ROW_H,
 };
 use system::{
     buttons_block_h, event_card_h, event_desc_h, event_head_h, event_row_h, event_show_guests,
