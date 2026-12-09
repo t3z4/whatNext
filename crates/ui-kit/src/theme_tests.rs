@@ -183,3 +183,16 @@ fn type_scale_is_the_wds_ladder() {
     assert_eq!(LEADING_BODY3, 16.0);
     assert_eq!(LEADING_TITLE, 32.0);
 }
+
+#[test]
+fn apply_visuals_pins_the_interaction_contract() {
+    let ctx = egui::Context::default();
+    apply_visuals(&ctx, Tokens::dark());
+    let style = ctx.global_style();
+    let interaction = &style.interaction;
+    assert!(!interaction.selectable_labels);
+    assert!(interaction.show_tooltips_only_when_still);
+    assert_eq!(interaction.tooltip_delay, 0.5);
+    assert_eq!(interaction.tooltip_grace_time, 0.2);
+    assert_eq!(ctx.global_style().visuals.interact_cursor, Some(egui::CursorIcon::PointingHand));
+}
