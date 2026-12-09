@@ -434,9 +434,7 @@ impl App {
                     );
                 }
                 let label = crate::i18n::ts("chats.new_chat");
-                resp.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, true, label)
-                });
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
                 resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
             });
         if clicked {
@@ -486,9 +484,7 @@ impl App {
                     );
                 }
                 let label = crate::i18n::ts("calls.new_call");
-                resp.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, true, label)
-                });
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
                 resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
             });
         if clicked {
@@ -534,9 +530,7 @@ impl App {
                     );
                 }
                 let label = crate::i18n::ts("updates.composer_title");
-                resp.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::Role::Button, true, label)
-                });
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
                 let resp =
                     resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
                 crate::updates::status_create_menu(t, &resp, &mut media, &mut composer);
