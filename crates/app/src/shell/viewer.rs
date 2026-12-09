@@ -280,26 +280,12 @@ impl App {
                         rgb(t.tick_read),
                         (rect.width() - 120.0).clamp(80.0, 860.0),
                     );
-                    // The caption sits in its own translucent
-                    // pill, the same stage band as the top
-                    // bar, so a caption over the photo's foot
-                    // stays readable.
-                    let cap_pill = egui::Rect::from_min_size(
-                        egui::Pos2::new(
-                            rect.center().x - galley.size().x / 2.0 - 14.0,
-                            cap_y - 7.0,
-                        ),
-                        galley.size() + egui::Vec2::new(28.0, 14.0),
-                    );
-                    ui.painter().rect_filled(
-                        cap_pill,
-                        egui::CornerRadius::same(t.radius.panel),
-                        tokens::viewer::CONTROL_BAR,
-                    );
-                    ui.painter().galley(
-                        egui::Pos2::new(rect.center().x - galley.size().x / 2.0, cap_y),
+                    super::viewer_helpers::paint_caption_pill(
+                        ui,
                         galley,
-                        tokens::viewer::CAPTION_TEXT,
+                        rect.center().x,
+                        cap_y,
+                        t,
                     );
                     ui.set_opacity(view_p);
                 }
@@ -431,68 +417,16 @@ impl App {
                     // code as the bubble's context menu). Choosing
                     // one closes the viewer onto that surface.
                     if overflow_open {
-                        let menu_w = 208.0;
-                        let menu_rect = egui::Rect::from_min_size(
-                            egui::Pos2::new(bar.right() - 12.0 - menu_w, bar.bottom() + 4.0),
-                            egui::Vec2::new(menu_w, 84.0),
-                        );
-                        ui.painter().add(
-                            crate::theme::overlay_shadow(t)
-                                .as_shape(menu_rect, egui::CornerRadius::same(t.radius.panel)),
-                        );
-                        ui.painter().rect_filled(
-                            menu_rect,
-                            egui::CornerRadius::same(t.radius.panel),
-                            tokens::viewer::OVERFLOW_MENU_FILL,
-                        );
-                        let info_label = crate::i18n::t("menu.message_info");
-                        let delete_label = crate::i18n::t("menu.delete_for_me");
-                        let rows: [(&str, u8); 2] = [(&info_label, 0), (&delete_label, 1)];
-                        for (label, which) in rows {
-                            let row = egui::Rect::from_min_size(
-                                egui::Pos2::new(
-                                    menu_rect.left(),
-                                    menu_rect.top() + f32::from(which) * 42.0,
-                                ),
-                                egui::Vec2::new(menu_w, 42.0),
-                            );
-                            let resp = ui.interact(
-                                row,
-                                egui::Id::unique(("viewer_overflow_row", which)),
-                                egui::Sense::click(),
-                            );
-                            let row_hov = crate::anim::hover_factor(
-                                ui,
-                                ("viewer_overflow_row", which),
-                                resp.hovered(),
-                            );
-                            if row_hov > 0.001 {
-                                ui.painter().rect_filled(
-                                    row.shrink2(egui::Vec2::new(6.0, 3.0)),
-                                    egui::CornerRadius::same(t.radius.micro),
-                                    egui::Color32::from_rgba_unmultiplied(
-                                        255,
-                                        255,
-                                        255,
-                                        (row_hov * 14.0) as u8,
-                                    ),
-                                );
-                            }
-                            ui.painter().text(
-                                egui::Pos2::new(row.left() + 14.0, row.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                label,
-                                egui::FontId::proportional(tokens::viewer::ROW_LABEL_SIZE),
-                                VIEWER_TEXT,
-                            );
-                            if resp.clicked() {
+                        match super::viewer_helpers::paint_overflow_menu(ui, bar, t) {
+                            Some(0) => {
                                 overflow_open = false;
-                                if which == 0 {
-                                    info_clicked = true;
-                                } else {
-                                    delete_clicked = true;
-                                }
+                                info_clicked = true;
                             }
+                            Some(_) => {
+                                overflow_open = false;
+                                delete_clicked = true;
+                            }
+                            None => {}
                         }
                     }
                     // Side navigation: the previous and next media

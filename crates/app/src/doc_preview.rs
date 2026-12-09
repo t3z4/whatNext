@@ -675,54 +675,71 @@ impl App {
                 self.conversation.composer.staged[0].view_once = !on;
             }
         }
-        let disc_c = egui::pos2(row_x + row_w - 24.0, panel.bottom() - 52.0);
-        let disc = egui::Rect::from_center_size(disc_c, Vec2::splat(48.0));
-        let send_resp = ui
-            .interact(disc, egui::Id::unique("doc_preview_send"), Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        // The send disc answers the pointer like the call
-        // discs: the fill steps on hover and press springs
-        // and the disc dips a touch under a press, over the
-        // overlay shadow that grounds it on the stage.
-        let send_hov = crate::anim::hover_factor(ui, ("doc_stage_send",), send_resp.hovered());
-        let send_press =
-            crate::anim::press_factor(ui, ("doc_stage_send",), send_resp.is_pointer_button_down_on());
-        let send_fill = if send_press > 0.001 {
-            core::theme::mix(t.accent, core::theme::pressed_step(t.accent), send_press)
-        } else {
-            core::theme::mix(t.accent, core::theme::hover_step(t.accent), send_hov)
-        };
-        let send_r = 24.0 - send_press * 1.5;
-        ui.painter().add(crate::theme::overlay_shadow(t).as_shape(disc, CornerRadius::same(24)));
-        ui.painter().circle_filled(disc_c, send_r, rgb(send_fill));
-        if send_resp.has_focus() {
-            ui.painter().circle_stroke(disc_c, 27.0, Stroke::new(1.5, rgb(t.accent)));
-        }
-        crate::icons::draw(
-            ui.painter(),
-            crate::icons::Icon::Send,
-            disc_c,
-            22.0,
-            egui::Color32::WHITE,
-            rgb(send_fill),
-        );
-        if len > 1 {
-            let badge_c = egui::pos2(disc_c.x + 17.0, disc_c.y - 17.0);
-            ui.painter().circle_filled(badge_c, 9.0, rgb(t.accent));
-            ui.painter().circle_stroke(badge_c, 9.0, Stroke::new(2.0, rgb(t.bg_chat)));
-            ui.painter().text(
-                badge_c,
-                egui::Align2::CENTER_CENTER,
-                len.to_string(),
-                crate::theme::semibold(10.0),
-                egui::Color32::WHITE,
-            );
-        }
-        if send_resp.clicked() {
+        if draw_doc_send_disc(ui, panel, row_x, row_w, len, t) {
             send = true;
         }
         send
     }
+}
+
+/// The caption row's send disc, badged with the file count
+/// when more than one file is staged: true when clicked.
+/// It answers the pointer like the call discs: the fill
+/// steps on hover and press springs and the disc dips a
+/// touch under a press, over the overlay shadow that
+/// grounds it on the stage.
+fn draw_doc_send_disc(
+    ui: &mut egui::Ui,
+    panel: egui::Rect,
+    row_x: f32,
+    row_w: f32,
+    len: usize,
+    t: Tokens,
+) -> bool {
+    let disc_c = egui::pos2(row_x + row_w - 24.0, panel.bottom() - 52.0);
+    let disc = egui::Rect::from_center_size(disc_c, Vec2::splat(48.0));
+    let send_resp = ui
+        .interact(disc, egui::Id::unique("doc_preview_send"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    // The send disc answers the pointer like the call
+    // discs: the fill steps on hover and press springs
+    // and the disc dips a touch under a press, over the
+    // overlay shadow that grounds it on the stage.
+    let send_hov = crate::anim::hover_factor(ui, ("doc_stage_send",), send_resp.hovered());
+    let send_press =
+        crate::anim::press_factor(ui, ("doc_stage_send",), send_resp.is_pointer_button_down_on());
+    let send_fill = if send_press > 0.001 {
+        core::theme::mix(t.accent, core::theme::pressed_step(t.accent), send_press)
+    } else {
+        core::theme::mix(t.accent, core::theme::hover_step(t.accent), send_hov)
+    };
+    let send_r = 24.0 - send_press * 1.5;
+    ui.painter().add(crate::theme::overlay_shadow(t).as_shape(disc, CornerRadius::same(24)));
+    ui.painter().circle_filled(disc_c, send_r, rgb(send_fill));
+    if send_resp.has_focus() {
+        ui.painter().circle_stroke(disc_c, 27.0, Stroke::new(1.5, rgb(t.accent)));
+    }
+    crate::icons::draw(
+        ui.painter(),
+        crate::icons::Icon::Send,
+        disc_c,
+        22.0,
+        egui::Color32::WHITE,
+        rgb(send_fill),
+    );
+    if len > 1 {
+        let badge_c = egui::pos2(disc_c.x + 17.0, disc_c.y - 17.0);
+        ui.painter().circle_filled(badge_c, 9.0, rgb(t.accent));
+        ui.painter().circle_stroke(badge_c, 9.0, Stroke::new(2.0, rgb(t.bg_chat)));
+        ui.painter().text(
+            badge_c,
+            egui::Align2::CENTER_CENTER,
+            len.to_string(),
+            crate::theme::semibold(10.0),
+            egui::Color32::WHITE,
+        );
+    }
+    send_resp.clicked()
 }
 
 #[cfg(test)]
