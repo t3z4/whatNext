@@ -1693,10 +1693,9 @@ impl App {
                     // system browser at the map: the same
                     // open-external route links take, on the
                     // user's own click only.
-                    let url = format!(
-                        "https://www.openstreetmap.org/?mlat={latitude}&mlon={longitude}#map=16/{latitude}/{longitude}"
-                    );
-                    let _ = open::that(url);
+                    if let Some(url) = crate::rich_ui::osm_map_url(latitude, longitude) {
+                        let _ = open::that(url);
+                    }
                 }
                 BubbleAction::ContextMenu(id) => {
                     self.conversation.bubble_menu = Some(id);
