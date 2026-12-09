@@ -148,6 +148,7 @@ crate and the test command that covers each one.
 | Debian / Ubuntu | `.deb` (lowercase package name: `whatnext`) |
 | Fedora / RPM distributions | `.rpm`, or the one-line install script |
 | Any Linux (x86_64) | AppImage and bare binary |
+| Arch Linux | `PKGBUILD` in `packaging/arch/` (not a release asset yet) |
 
 Install steps per platform are in
 [docs/INSTALL.md](docs/INSTALL.md). Release assets are
