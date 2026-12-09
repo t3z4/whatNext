@@ -315,7 +315,7 @@ pub(super) fn paint_media(
                 );
                 let spin = Rect::from_center_size(rect.center(), Vec2::splat(28.0));
                 let mut slot = ui.new_child(egui::UiBuilder::new().max_rect(spin));
-                slot.add(egui::Spinner::new().size(24.0).color(rgb(t.text_faint)));
+                slot.add(egui::Spinner::new().size(24.0).color(rgb(t.text_secondary)));
             } else {
                 painter.rect_filled(rect, CornerRadius::same(16), rgb(t.bg_panel_alt));
                 // A failed fetch paints the Info glyph, not
