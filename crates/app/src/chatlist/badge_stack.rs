@@ -100,4 +100,3 @@ mod badge_line_tests {
         assert_eq!(count_only.mention_center_from_right, None);
     }
 }
-
