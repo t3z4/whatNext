@@ -387,6 +387,9 @@ pub mod debug {
     pub const ACCENT: Color32 = Color32::from_rgb(0xE0, 0x6C, 0x50);
     /// Debug healthy accent.
     pub const HEALTHY: Color32 = Color32::from_rgb(0x2E, 0xA6, 0x6E);
+    /// Performance overlay stat lines (11 pt, shipped;
+    /// off-ladder).
+    pub const STAT_SIZE: f32 = 11.0;
 }
 
 /// Settings pages (`settings/*`): the shipped off-ladder
@@ -573,6 +576,7 @@ mod tests {
         assert_eq!(bubble::VOTER_PICK_SIZE, 11.0);
         assert_eq!(bubble::EVENT_DAY_SIZE, 17.0);
         assert_eq!(bubble::ALBUM_OVERFLOW_SIZE, 19.0);
+        assert_eq!(debug::STAT_SIZE, 11.0);
         assert_eq!(rich::ROW_SIZE, 15.0);
         assert_eq!(rich::TITLE_SIZE, 17.0);
         assert_eq!(rich::CHIP_RADIUS, 14);

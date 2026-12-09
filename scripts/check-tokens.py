@@ -103,6 +103,7 @@ MIGRATED = [
     "crates/app/src/conversation/bubble/paint_cards.rs",
     "crates/app/src/conversation/bubble/measure.rs",
     "crates/app/src/conversation/bubble/media.rs",
+    "crates/app/src/debug_ui.rs",
 ]
 
 PATTERNS = [
