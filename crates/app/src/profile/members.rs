@@ -54,10 +54,15 @@ pub(super) fn dock_toggle_row(
             rgb(t.bg_panel),
         );
     }
+    // The label ellipsizes before the switch: a long
+    // localized toggle name otherwise paints under it.
+    let label_budget =
+        (rect.right() - crate::widgets::SWITCH_W - 16.0 - (rect.left() + DOCK_LABEL_X)).max(0.0);
+    let shown = crate::widgets::ellipsize(ui, label, crate::theme::medium(TEXT_BODY), label_budget);
     ui.painter().text(
         egui::pos2(rect.left() + DOCK_LABEL_X, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        label,
+        shown,
         crate::theme::medium(TEXT_BODY),
         rgb(t.text_primary),
     );

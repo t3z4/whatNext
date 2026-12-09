@@ -231,10 +231,24 @@ pub(crate) fn profile_gallery_body(
         );
         let resp = ui.interact(cell, ui.scope_id().with(("gallery_tab", i)), Sense::click());
         let active = section == *sec;
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                cell.shrink(0.75),
+                CornerRadius::same(t.radius.micro),
+                Stroke::new(1.5_f32, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let shown = crate::widgets::ellipsize(
+            ui,
+            label,
+            egui::FontId::proportional(14.0),
+            (cell.width() - 16.0).max(0.0),
+        );
         ui.painter().text(
             cell.center(),
             egui::Align2::CENTER_CENTER,
-            label,
+            shown,
             egui::FontId::proportional(14.0),
             rgb(if active { t.text_primary } else { t.text_secondary }),
         );
