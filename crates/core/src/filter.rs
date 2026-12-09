@@ -394,8 +394,8 @@ fn parse_full_date(label: &str) -> Option<(i64, u32, u32)> {
     // day, so it sorts and jumps as unparseable instead of
     // landing on a neighbouring real date.
     let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-    let month_len = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-        [(m - 1) as usize];
+    let month_len =
+        [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][(m - 1) as usize];
     (d >= 1 && d <= month_len).then_some((y, m, d))
 }
 

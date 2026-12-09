@@ -38,11 +38,8 @@ fn apply_basic_settings(app: &mut App, v: &serde_json::Value) {
     // Only the protocol's own durations load: any other
     // stored value (hand-edited, or wide enough to wrap a
     // u32) is off, never a timer no surface can show.
-    app.settings.default_ephemeral_secs = clamp_choice(
-        v["default_ephemeral_secs"].as_u64(),
-        &core::model::EPHEMERAL_OPTIONS,
-        0,
-    );
+    app.settings.default_ephemeral_secs =
+        clamp_choice(v["default_ephemeral_secs"].as_u64(), &core::model::EPHEMERAL_OPTIONS, 0);
     app.settings.chat_doodle = v["chat_doodle"].as_bool().unwrap_or(true);
     app.settings.link_previews = v["link_previews"].as_bool().unwrap_or(true);
 }

@@ -359,10 +359,7 @@ fn starred_sort_ignores_impossible_day_and_clock_labels() {
     // The one real date ranks first; impossible labels sort
     // as the oldest day instead of a neighbouring real date.
     assert_eq!(starred[0].2.id, 2);
-    assert_eq!(
-        message_day_ordinal(&chats[0].messages[0], 20_000),
-        None
-    );
+    assert_eq!(message_day_ordinal(&chats[0].messages[0], 20_000), None);
     assert!(message_day_ordinal(&chats[0].messages[2], 20_000).is_some());
 }
 

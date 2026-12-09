@@ -73,8 +73,7 @@ fn find_ascii_ci(text: &str, needle: &[u8], from: usize) -> Option<usize> {
     if b.len() < needle.len() || from > b.len() - needle.len() {
         return None;
     }
-    (from..=b.len() - needle.len())
-        .find(|&i| b[i..i + needle.len()].eq_ignore_ascii_case(needle))
+    (from..=b.len() - needle.len()).find(|&i| b[i..i + needle.len()].eq_ignore_ascii_case(needle))
 }
 
 /// Byte offset of a case-insensitive "bearer " prefix in `text`.

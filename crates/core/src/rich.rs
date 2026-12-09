@@ -12,8 +12,7 @@
 /// selection as the set it is, never decrement twice for one
 /// vote.
 fn normalize_selection(selection: &[usize], option_count: usize) -> Vec<usize> {
-    let mut out: Vec<usize> =
-        selection.iter().copied().filter(|i| *i < option_count).collect();
+    let mut out: Vec<usize> = selection.iter().copied().filter(|i| *i < option_count).collect();
     out.sort_unstable();
     out.dedup();
     out
@@ -657,10 +656,7 @@ mod tests {
         assert_eq!(mine, vec![2]);
         // A duplicated voter ballot: the last one is the
         // voter's selection, and replacing it moves one vote.
-        let ballots = vec![
-            ("voter".to_owned(), vec![0]),
-            ("voter".to_owned(), vec![1, 1]),
-        ];
+        let ballots = vec![("voter".to_owned(), vec![0]), ("voter".to_owned(), vec![1, 1])];
         let PollTally { options: opts, ballots, .. } =
             apply_poll_ballot(&options(), &[], &ballots, "voter", false, &[2]);
         assert_eq!(opts[0].1, 3, "the stale first ballot never counted");
