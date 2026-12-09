@@ -107,6 +107,35 @@ fn stage_texture(
     }
 }
 
+/// The stage's round chrome (close, edit, view-once): a
+/// spring hover wash that grows in instead of snapping, a
+/// deeper press wash, and the accent focus ring, the same
+/// answers the call discs give. `rest` paints the resting
+/// disc when the control carries one (the armed view-once
+/// toggle); the plain chrome rests transparent on the stage.
+fn stage_disc_wash(
+    ui: &egui::Ui,
+    key: &'static str,
+    rect: egui::Rect,
+    resp: &egui::Response,
+    t: Tokens,
+    rest: Option<egui::Color32>,
+) {
+    let hov = crate::anim::hover_factor(ui, ("doc_stage_disc", key), resp.hovered());
+    let press =
+        crate::anim::press_factor(ui, ("doc_stage_disc", key), resp.is_pointer_button_down_on());
+    if let Some(fill) = rest {
+        ui.painter().circle_filled(rect.center(), 20.0, fill);
+    } else if hov > 0.001 || press > 0.001 {
+        let alpha = (hov * 150.0 + press * 105.0).min(255.0) as u8;
+        ui.painter()
+            .circle_filled(rect.center(), 20.0, crate::theme::glass_wash(t, t.bg_panel_alt, alpha));
+    }
+    if resp.has_focus() {
+        ui.painter().circle_stroke(rect.center(), 23.0, Stroke::new(1.5, rgb(t.accent)));
+    }
+}
+
 impl App {
     /// Drops the whole stage without sending: the preview
     /// screen's close (its X, or Escape). Pasted temp files
@@ -210,9 +239,7 @@ impl App {
         let resp = ui
             .interact(rect, egui::Id::unique("doc_preview_close"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        if resp.hovered() {
-            ui.painter().circle_filled(rect.center(), 20.0, rgb(t.bg_panel_alt));
-        }
+        stage_disc_wash(ui, "close", rect, &resp, t, None);
         crate::icons::draw(
             ui.painter(),
             crate::icons::Icon::X,
@@ -245,9 +272,7 @@ impl App {
             .interact(rect, egui::Id::unique("stage_edit"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(crate::i18n::t("composer.edit_photo"));
-        if resp.hovered() {
-            ui.painter().circle_filled(rect.center(), 20.0, rgb(t.bg_panel_alt));
-        }
+        stage_disc_wash(ui, "edit", rect, &resp, t, None);
         crate::icons::draw(
             ui.painter(),
             crate::icons::Icon::Edit,
@@ -281,10 +306,24 @@ impl App {
             .interact(rect, egui::Id::unique("stage_hd"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(crate::i18n::t("editor.hd_hint"));
+        let hov = crate::anim::hover_factor(ui, ("doc_stage_hd",), resp.hovered());
         if on {
-            ui.painter().rect_filled(rect, CornerRadius::same(t.radius.panel), rgb(t.accent));
-        } else if resp.hovered() {
-            ui.painter().rect_filled(rect, CornerRadius::same(t.radius.panel), rgb(t.bg_panel_alt));
+            let stepped = core::theme::mix(t.accent, core::theme::hover_step(t.accent), hov);
+            ui.painter().rect_filled(rect, CornerRadius::same(t.radius.panel), rgb(stepped));
+        } else if hov > 0.001 {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(t.radius.panel),
+                crate::theme::glass_wash(t, t.bg_panel_alt, (hov * 255.0) as u8),
+            );
+        }
+        if resp.has_focus() {
+            ui.painter().rect_stroke(
+                rect.expand(3.0),
+                CornerRadius::same(t.radius.panel),
+                Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Outside,
+            );
         }
         ui.painter().text(
             rect.center(),
@@ -327,6 +366,11 @@ impl App {
             let avail = Vec2::new(stage.width() - 96.0, stage.height());
             let scale = (avail.x / tex_size.x).min(avail.y / tex_size.y);
             let rect = egui::Rect::from_center_size(stage.center(), tex_size * scale);
+            // The photo floats on the stage ground: the modal
+            // shadow under its frame grounds it instead of
+            // pasting it flat on the chat backdrop.
+            ui.painter()
+                .add(crate::theme::modal_shadow(t).as_shape(rect, CornerRadius::same(t.radius.panel)));
             ui.painter().image(
                 tex_id,
                 rect,
@@ -336,7 +380,13 @@ impl App {
             return;
         }
         let card = egui::Rect::from_center_size(stage.center(), Vec2::new(232.0, 248.0));
-        ui.painter().rect_filled(card, CornerRadius::same(t.radius.small), rgb(t.bg_panel_alt));
+        // The document card is the stage's one floating
+        // surface: the panel radius and the modal shadow, so
+        // it reads as a sheet held over the backdrop in both
+        // schemes (white on cream needs the shadow most).
+        ui.painter()
+            .add(crate::theme::modal_shadow(t).as_shape(card, CornerRadius::same(t.radius.panel)));
+        ui.painter().rect_filled(card, CornerRadius::same(t.radius.panel), rgb(t.bg_panel_alt));
         let ext = name
             .rsplit_once('.')
             .map(|(_, e)| e)
@@ -351,13 +401,18 @@ impl App {
             rgb(t.bg_panel_alt),
         );
         if let Some(ext) = ext {
-            ui.painter().text(
+            // The extension as a small accent pill under the
+            // glyph: the file type is the card's one fact, so
+            // it carries the accent instead of sitting as
+            // plain grey text.
+            let galley =
+                ui.painter().layout_no_wrap(ext, crate::theme::semibold(12.0), rgb(t.on_accent()));
+            let pill = egui::Rect::from_center_size(
                 egui::pos2(card.center().x, card.top() + 168.0),
-                egui::Align2::CENTER_CENTER,
-                ext,
-                crate::theme::semibold(14.0),
-                rgb(t.text_secondary),
+                galley.size() + Vec2::new(20.0, 10.0),
             );
+            ui.painter().rect_filled(pill, CornerRadius::same(t.radius.panel), rgb(t.accent));
+            ui.painter().galley(pill.min + Vec2::new(10.0, 5.0), galley, rgb(t.on_accent()));
         }
         let name_w = (stage.width() - 96.0).min(460.0);
         let name = fit_text(ui.painter(), &name, crate::theme::medium(15.0), name_w);
@@ -405,6 +460,7 @@ impl App {
             let resp = ui
                 .interact(rect, egui::Id::unique(("doc_preview_tile", i)), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
+            let tile_hov = crate::anim::hover_factor(ui, ("doc_stage_tile", i), resp.hovered());
             if let Some(tex) = &staged_item.thumb {
                 ui.painter().image(
                     tex.id(),
@@ -413,7 +469,8 @@ impl App {
                     egui::Color32::WHITE,
                 );
             } else {
-                ui.painter().rect_filled(rect, CornerRadius::same(6), rgb(t.bg_panel_alt));
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::same(t.radius.micro), rgb(t.bg_panel_alt));
                 crate::icons::draw(
                     ui.painter(),
                     crate::icons::Icon::Document,
@@ -423,11 +480,33 @@ impl App {
                     rgb(t.bg_panel_alt),
                 );
             }
+            if tile_hov > 0.001 && i != selected {
+                ui.painter().rect_filled(
+                    rect,
+                    CornerRadius::same(t.radius.micro),
+                    crate::theme::glass_wash(t, t.bg_panel_alt, (tile_hov * 110.0) as u8),
+                );
+            }
             if i == selected {
                 ui.painter().rect_stroke(
                     rect,
-                    CornerRadius::same(6),
+                    CornerRadius::same(t.radius.micro),
                     Stroke::new(2.0, rgb(t.accent)),
+                    egui::StrokeKind::Outside,
+                );
+            } else {
+                ui.painter().rect_stroke(
+                    rect,
+                    CornerRadius::same(t.radius.micro),
+                    Stroke::new(1.0, rgb(t.border)),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if resp.has_focus() {
+                ui.painter().rect_stroke(
+                    rect.expand(3.0),
+                    CornerRadius::same(t.radius.micro),
+                    Stroke::new(1.5, rgb(t.accent)),
                     egui::StrokeKind::Outside,
                 );
             }
@@ -460,12 +539,28 @@ impl App {
         let add_resp = ui
             .interact(add_rect, egui::Id::unique("doc_preview_add"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let add_hov = crate::anim::hover_factor(ui, ("doc_stage_add",), add_resp.hovered());
+        if add_hov > 0.001 {
+            ui.painter().rect_filled(
+                add_rect,
+                CornerRadius::same(t.radius.micro),
+                crate::theme::glass_wash(t, t.bg_panel_alt, (add_hov * 200.0) as u8),
+            );
+        }
         ui.painter().rect_stroke(
             add_rect,
-            CornerRadius::same(6),
+            CornerRadius::same(t.radius.micro),
             Stroke::new(1.0, rgb(t.border)),
             egui::StrokeKind::Inside,
         );
+        if add_resp.has_focus() {
+            ui.painter().rect_stroke(
+                add_rect.expand(3.0),
+                CornerRadius::same(t.radius.micro),
+                Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Outside,
+            );
+        }
         crate::icons::draw(
             ui.painter(),
             crate::icons::Icon::Plus,
@@ -517,6 +612,7 @@ impl App {
             egui::pos2(row_x, panel.bottom() - 76.0),
             Vec2::new(pill_w, 48.0),
         );
+        ui.painter().add(crate::theme::overlay_shadow(t).as_shape(pill, CornerRadius::same(24)));
         ui.painter().rect_filled(pill, CornerRadius::same(24), rgb(t.bg_panel_alt));
         let inner = pill.shrink2(Vec2::new(16.0, 6.0));
         let mut child = ui.new_child(
@@ -535,6 +631,17 @@ impl App {
             edit.request_focus();
             ctx.data_mut(|d| d.insert_temp(focus_key, true));
         }
+        if edit.has_focus() {
+            // The caption pill wears the accent ring while it
+            // holds the keyboard, so the stage's one text
+            // field states where typing lands.
+            ui.painter().rect_stroke(
+                pill,
+                CornerRadius::same(24),
+                Stroke::new(1.5, rgb(t.accent)),
+                egui::StrokeKind::Inside,
+            );
+        }
         let mut send = edit.has_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter));
 
         if view_once {
@@ -548,11 +655,14 @@ impl App {
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(crate::i18n::t("attach.view_once"));
-            if on {
-                ui.painter().circle_filled(tog_c, 20.0, rgb(t.accent));
-            } else if tog.hovered() {
-                ui.painter().circle_filled(tog_c, 20.0, rgb(t.bg_panel_alt));
-            }
+            stage_disc_wash(
+                ui,
+                "view_once",
+                egui::Rect::from_center_size(tog_c, Vec2::splat(40.0)),
+                &tog,
+                t,
+                on.then(|| rgb(t.accent)),
+            );
             crate::icons::draw(
                 ui.painter(),
                 crate::icons::Icon::LooksOne,
@@ -570,14 +680,31 @@ impl App {
         let send_resp = ui
             .interact(disc, egui::Id::unique("doc_preview_send"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
-        ui.painter().circle_filled(disc_c, 24.0, rgb(t.accent));
+        // The send disc answers the pointer like the call
+        // discs: the fill steps on hover and press springs
+        // and the disc dips a touch under a press, over the
+        // overlay shadow that grounds it on the stage.
+        let send_hov = crate::anim::hover_factor(ui, ("doc_stage_send",), send_resp.hovered());
+        let send_press =
+            crate::anim::press_factor(ui, ("doc_stage_send",), send_resp.is_pointer_button_down_on());
+        let send_fill = if send_press > 0.001 {
+            core::theme::mix(t.accent, core::theme::pressed_step(t.accent), send_press)
+        } else {
+            core::theme::mix(t.accent, core::theme::hover_step(t.accent), send_hov)
+        };
+        let send_r = 24.0 - send_press * 1.5;
+        ui.painter().add(crate::theme::overlay_shadow(t).as_shape(disc, CornerRadius::same(24)));
+        ui.painter().circle_filled(disc_c, send_r, rgb(send_fill));
+        if send_resp.has_focus() {
+            ui.painter().circle_stroke(disc_c, 27.0, Stroke::new(1.5, rgb(t.accent)));
+        }
         crate::icons::draw(
             ui.painter(),
             crate::icons::Icon::Send,
             disc_c,
             22.0,
             egui::Color32::WHITE,
-            rgb(t.accent),
+            rgb(send_fill),
         );
         if len > 1 {
             let badge_c = egui::pos2(disc_c.x + 17.0, disc_c.y - 17.0);

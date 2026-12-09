@@ -29,11 +29,33 @@ pub(crate) fn viewer_icon_button(
         .interact(rect, egui::Id::unique(("viewer_bar", tooltip.to_owned())), egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(tooltip);
-    if resp.hovered() || active {
+    // The wash springs in and deepens under a press, like
+    // every other control; the starred seat rests at full
+    // wash. The focus ring keeps the bar keyboard-readable
+    // on the dark stage.
+    let hov = crate::anim::hover_factor(ui, ("viewer_bar_wash", tooltip.to_owned()), resp.hovered());
+    let press = crate::anim::press_factor(
+        ui,
+        ("viewer_bar_wash", tooltip.to_owned()),
+        resp.is_pointer_button_down_on(),
+    );
+    let wash_a = if active {
+        22
+    } else {
+        (hov * 22.0 + press * 18.0).min(40.0) as u8
+    };
+    if wash_a > 0 {
         ui.painter().circle_filled(
             rect.center(),
-            tokens::viewer::WASH_RADIUS,
-            tokens::viewer::WASH,
+            tokens::viewer::WASH_RADIUS - press * 1.0,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, wash_a),
+        );
+    }
+    if resp.has_focus() {
+        ui.painter().circle_stroke(
+            rect.center(),
+            tokens::viewer::WASH_RADIUS + 2.0,
+            egui::Stroke::new(1.5, VIEWER_TEXT),
         );
     }
     let color = if active { tokens::viewer::STAR_GLYPH } else { VIEWER_TEXT };
@@ -189,16 +211,26 @@ pub(crate) fn video_transport(
         egui::CornerRadius::same(tokens::RADIUS_HAIRLINE),
         tokens::viewer::SEEK_TRACK,
     );
-    if duration > 0.0 {
-        let frac = (position / duration).clamp(0.0, 1.0) as f32;
-        let filled = egui::Rect::from_min_size(bar.min, egui::Vec2::new(bar.width() * frac, 4.0));
-        painter.rect_filled(filled, egui::CornerRadius::same(tokens::RADIUS_HAIRLINE), accent);
-    }
     let bar_resp = ui.interact(
         bar.expand2(egui::Vec2::new(0.0, 10.0)),
         egui::Id::unique("video_seek"),
         egui::Sense::click_and_drag(),
     );
+    if duration > 0.0 {
+        let frac = (position / duration).clamp(0.0, 1.0) as f32;
+        let filled = egui::Rect::from_min_size(bar.min, egui::Vec2::new(bar.width() * frac, 4.0));
+        painter.rect_filled(filled, egui::CornerRadius::same(tokens::RADIUS_HAIRLINE), accent);
+        // The seek knob at the presented position: the
+        // transport's one grabbable point, growing a touch
+        // on the hover spring while the pointer is on the
+        // bar, as the native transport's thumb does.
+        let knob_hov = crate::anim::hover_factor(ui, ("video_seek_knob",), bar_resp.hovered());
+        painter.circle_filled(
+            egui::Pos2::new(bar.left() + bar.width() * frac, bar.center().y),
+            6.0 + knob_hov * 2.0,
+            accent,
+        );
+    }
     if bar_resp.clicked() || bar_resp.dragged() {
         if let Some(pos) = bar_resp.interact_pointer_pos() {
             let frac = ((pos.x - bar.left()) / bar.width()).clamp(0.0, 1.0);

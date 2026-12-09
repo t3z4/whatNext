@@ -280,6 +280,22 @@ impl App {
                         rgb(t.tick_read),
                         (rect.width() - 120.0).clamp(80.0, 860.0),
                     );
+                    // The caption sits in its own translucent
+                    // pill, the same stage band as the top
+                    // bar, so a caption over the photo's foot
+                    // stays readable.
+                    let cap_pill = egui::Rect::from_min_size(
+                        egui::Pos2::new(
+                            rect.center().x - galley.size().x / 2.0 - 14.0,
+                            cap_y - 7.0,
+                        ),
+                        galley.size() + egui::Vec2::new(28.0, 14.0),
+                    );
+                    ui.painter().rect_filled(
+                        cap_pill,
+                        egui::CornerRadius::same(t.radius.panel),
+                        tokens::viewer::CONTROL_BAR,
+                    );
                     ui.painter().galley(
                         egui::Pos2::new(rect.center().x - galley.size().x / 2.0, cap_y),
                         galley,
@@ -296,6 +312,25 @@ impl App {
                 if !exiting {
                     let bar =
                         egui::Rect::from_min_size(rect.min, egui::Vec2::new(rect.width(), 64.0));
+                    // The top bar rides a translucent stage
+                    // band: sender, date and actions stay
+                    // readable over a bright photo instead of
+                    // washing out against it, and the hairline
+                    // under the band separates chrome from
+                    // picture without a card.
+                    ui.painter().rect_filled(
+                        bar,
+                        egui::CornerRadius::ZERO,
+                        tokens::viewer::CONTROL_BAR,
+                    );
+                    ui.painter().hline(
+                        bar.x_range(),
+                        bar.bottom(),
+                        egui::Stroke::new(
+                            1.0,
+                            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 18),
+                        ),
+                    );
                     let when = if day_label.is_empty() {
                         time_label.clone()
                     } else {
@@ -401,9 +436,13 @@ impl App {
                             egui::Pos2::new(bar.right() - 12.0 - menu_w, bar.bottom() + 4.0),
                             egui::Vec2::new(menu_w, 84.0),
                         );
+                        ui.painter().add(
+                            crate::theme::overlay_shadow(t)
+                                .as_shape(menu_rect, egui::CornerRadius::same(t.radius.panel)),
+                        );
                         ui.painter().rect_filled(
                             menu_rect,
-                            egui::CornerRadius::same(t.radius.micro),
+                            egui::CornerRadius::same(t.radius.panel),
                             tokens::viewer::OVERFLOW_MENU_FILL,
                         );
                         let info_label = crate::i18n::t("menu.message_info");
@@ -422,11 +461,21 @@ impl App {
                                 egui::Id::unique(("viewer_overflow_row", which)),
                                 egui::Sense::click(),
                             );
-                            if resp.hovered() {
+                            let row_hov = crate::anim::hover_factor(
+                                ui,
+                                ("viewer_overflow_row", which),
+                                resp.hovered(),
+                            );
+                            if row_hov > 0.001 {
                                 ui.painter().rect_filled(
-                                    row,
+                                    row.shrink2(egui::Vec2::new(6.0, 3.0)),
                                     egui::CornerRadius::same(t.radius.micro),
-                                    tokens::viewer::OVERFLOW_ROW_HOVER,
+                                    egui::Color32::from_rgba_unmultiplied(
+                                        255,
+                                        255,
+                                        255,
+                                        (row_hov * 14.0) as u8,
+                                    ),
                                 );
                             }
                             ui.painter().text(
@@ -456,6 +505,8 @@ impl App {
                             egui::Pos2::new(rect.left() + 36.0, rect.center().y),
                             egui::Vec2::splat(40.0),
                         );
+                        ui.painter()
+                            .circle_filled(r.center(), 20.0, tokens::viewer::CONTROL_BAR);
                         if viewer_icon_button(
                             ui,
                             r,
@@ -471,6 +522,8 @@ impl App {
                             egui::Pos2::new(rect.right() - 36.0, rect.center().y),
                             egui::Vec2::splat(40.0),
                         );
+                        ui.painter()
+                            .circle_filled(r.center(), 20.0, tokens::viewer::CONTROL_BAR);
                         if viewer_icon_button(
                             ui,
                             r,

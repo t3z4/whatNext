@@ -41,8 +41,8 @@ pub(crate) fn call_overlay_layout(
     let identity_h = STAGE_AVATAR_RADIUS * 2.0
         + SP_2
         + 25.0
-        + 2.0
-        + 16.0
+        + 6.0
+        + 24.0
         + if call.video_note.is_some() { 18.0 } else { 0.0 };
     let reactions_h = if call.phase == CallUiPhase::Active { SP_SECTION + 36.0 } else { 0.0 };
     let group_row =
@@ -89,7 +89,7 @@ pub(crate) fn paint_call_stage_caption(
     call: &CallUi,
     rect: egui::Rect,
 ) {
-    let _t = app.shell.tokens;
+    let t = app.shell.tokens;
     let sharing_jid = call.participants.iter().find(|p| p.sharing).map(|p| p.jid.clone());
     let caption = if let Some(jid) = &sharing_jid {
         Some(format!(
@@ -121,7 +121,8 @@ pub(crate) fn paint_call_stage_caption(
         // entirely above the
         // stage.
         if rect.contains_rect(chip) {
-            ui.painter().rect_filled(chip, 8.0, crate::tokens::media::CALL_CHIP);
+            ui.painter()
+            .rect_filled(chip, f32::from(t.radius.micro), crate::tokens::media::CALL_CHIP);
             ui.painter().galley(chip.min + Vec2::new(7.0, 3.0), galley, egui::Color32::WHITE);
         }
     }
@@ -140,7 +141,10 @@ pub(crate) fn draw_call_stage(
     let media_stage = app.calls.media.stage_texture.clone();
     let media_preview = app.calls.media.preview_texture.clone();
     let (rect, _stage_resp) = ui.allocate_exact_size(Vec2::new(stage_w, stage_h), Sense::hover());
-    ui.painter().rect_filled(rect, 12.0, rgb(t.bg_panel_alt));
+    ui.painter().add(
+        crate::theme::modal_shadow(t).as_shape(rect, egui::CornerRadius::same(t.radius.panel)),
+    );
+    ui.painter().rect_filled(rect, f32::from(t.radius.panel), rgb(t.bg_panel_alt));
     if let Some(ref tex) = media_stage {
         ui.painter().image(
             tex.id(),
@@ -151,7 +155,7 @@ pub(crate) fn draw_call_stage(
     } else {
         // No remote frame yet: the stage is a skeleton
         // block, never a placeholder glyph.
-        crate::widgets::paint_skeleton_block(ui.painter(), rect, 12, t, 0);
+        crate::widgets::paint_skeleton_block(ui.painter(), rect, t.radius.panel, t, 0);
     }
     // The local preview tile. It
     // paints only when the stage
@@ -167,7 +171,7 @@ pub(crate) fn draw_call_stage(
             Vec2::new(88.0, 62.0),
         );
         if media_preview.is_none() && call.video {
-            crate::widgets::paint_skeleton_block(ui.painter(), tile, 8, t, 1);
+            crate::widgets::paint_skeleton_block(ui.painter(), tile, t.radius.micro, t, 1);
         }
     }
     if let Some(ref tex) = media_preview {
@@ -184,7 +188,7 @@ pub(crate) fn draw_call_stage(
             );
             ui.painter().rect_stroke(
                 tile,
-                8.0,
+                f32::from(t.radius.micro),
                 egui::Stroke::new(1.0, egui::Color32::from_white_alpha(70)),
                 egui::StrokeKind::Inside,
             );
@@ -212,6 +216,11 @@ pub(crate) fn draw_call_identity(ui: &mut egui::Ui, app: &mut App, call: &CallUi
     {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(radius * 2.0), Sense::hover());
         let center = rect.center();
+        // A quiet halo seat behind the identity avatar: the
+        // alt-panel disc and its hairline lift the face off
+        // the flat stage ground without inventing a card.
+        ui.painter().circle_filled(center, radius + 6.0, rgb(t.bg_panel_alt));
+        ui.painter().circle_stroke(center, radius + 6.0, egui::Stroke::new(1.0, rgb(t.border)));
         match app.chatlist.chats.iter().find(|c| c.id == call.chat_id).cloned() {
             Some(chat) => {
                 let photo = app.chat_avatar_state(ui.ctx(), &chat);
@@ -231,8 +240,23 @@ pub(crate) fn draw_call_identity(ui: &mut egui::Ui, app: &mut App, call: &CallUi
     ui.label(
         RichText::new(&call.title).font(crate::theme::semibold(19.0)).color(rgb(t.text_primary)),
     );
-    ui.add_space(2.0);
-    ui.label(RichText::new(call.status_line()).size(12.0).color(rgb(t.text_secondary)));
+    ui.add_space(6.0);
+    // The status line as a small pill on the alt-panel
+    // tone: ringing, connecting and the talk timer are the
+    // stage's live fact, so they sit in a seat of their own
+    // instead of floating as faint text under the name.
+    {
+        let status = call.status_line();
+        let galley = ui.painter().layout_no_wrap(
+            status,
+            egui::FontId::proportional(12.0),
+            rgb(t.text_secondary),
+        );
+        let (rect, _) =
+            ui.allocate_exact_size(galley.size() + Vec2::new(24.0, 10.0), Sense::hover());
+        ui.painter().rect_filled(rect, f32::from(t.radius.panel), rgb(t.bg_panel_alt));
+        ui.painter().galley(rect.min + Vec2::new(12.0, 5.0), galley, rgb(t.text_secondary));
+    }
     if let Some(note) = &call.video_note {
         ui.add_space(2.0);
         ui.label(RichText::new(note).size(12.0).color(rgb(t.text_secondary)));
@@ -400,11 +424,46 @@ pub(crate) fn draw_call_reactions(
             ui.add_space(18.0);
             for emoji in REACTIONS {
                 let mine = call.my_reaction.as_deref() == Some(emoji);
-                let mut button =
-                    egui::Button::new(RichText::new(emoji).size(crate::theme::TEXT_HEADING))
-                        .corner_radius(18.0);
-                button = if mine { button.fill(rgb(t.bg_panel_alt)) } else { button.frame(false) };
-                if ui.add(button).clicked() {
+                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
+                let hov =
+                    crate::anim::hover_factor(ui, ("call_reaction", emoji), resp.hovered());
+                let press = crate::anim::press_factor(
+                    ui,
+                    ("call_reaction", emoji),
+                    resp.is_pointer_button_down_on(),
+                );
+                if mine || hov > 0.001 || press > 0.001 {
+                    let alpha = if mine {
+                        255
+                    } else {
+                        (hov * 150.0 + press * 105.0).min(255.0) as u8
+                    };
+                    ui.painter().circle_filled(
+                        rect.center(),
+                        18.0 - press * 1.0,
+                        crate::theme::glass_wash(t, t.bg_panel_alt, alpha),
+                    );
+                }
+                if mine {
+                    ui.painter()
+                        .circle_stroke(rect.center(), 18.0, egui::Stroke::new(1.5, rgb(t.accent)));
+                }
+                if resp.has_focus() {
+                    ui.painter()
+                        .circle_stroke(rect.center(), 20.0, egui::Stroke::new(1.5, rgb(t.accent)));
+                }
+                let galley = ui.painter().layout_no_wrap(
+                    emoji.to_owned(),
+                    egui::FontId::proportional(crate::theme::TEXT_HEADING),
+                    rgb(t.text_primary),
+                );
+                ui.painter()
+                    .galley(rect.center() - galley.size() / 2.0, galley, rgb(t.text_primary));
+                if resp
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(emoji)
+                    .clicked()
+                {
                     action = Some(format!("react:{emoji}"));
                 }
             }

@@ -1416,7 +1416,34 @@ fn call_disc_row(
             let bg = egui::Color32::from_rgba_unmultiplied(stepped.0, stepped.1, stepped.2, bg.a());
             let (bg, glyph) = if pending { (dim(bg), dim(*glyph)) } else { (bg, *glyph) };
             let center = rect.center();
-            ui.painter().circle_filled(center, CALL_DISC / 2.0, bg);
+            // The discs float on the stage: the overlay
+            // shadow grounds each one, and a press dips the
+            // disc a touch on the press spring, the same
+            // answer the send disc gives on the doc stage.
+            ui.painter().add(
+                crate::theme::overlay_shadow(t)
+                    .as_shape(rect, egui::CornerRadius::same((CALL_DISC / 2.0) as u8)),
+            );
+            if *id == "accept" && !pending {
+                // A ringing call says so on the Accept disc:
+                // one soft ring breathing out of it while the
+                // call waits, gone the frame it is answered
+                // or declined. Real state only; an active
+                // call's discs never pulse.
+                let now = ui.ctx().input(|i| i.time);
+                let cycle = (now % 1.6) / 1.6;
+                let alpha = ((1.0 - cycle) * 110.0) as u8;
+                ui.painter().circle_stroke(
+                    center,
+                    CALL_DISC / 2.0 + 3.0 + (cycle as f32) * 9.0,
+                    egui::Stroke::new(
+                        2.0,
+                        egui::Color32::from_rgba_unmultiplied(bg.r(), bg.g(), bg.b(), alpha),
+                    ),
+                );
+                ui.ctx().request_repaint();
+            }
+            ui.painter().circle_filled(center, CALL_DISC / 2.0 - press * 1.5, bg);
             // The keyboard focus ring, in the house widget
             // idiom (1.5 px accent stroke): the click sense
             // makes the disc tab-focusable and egui turns
@@ -1630,8 +1657,20 @@ impl App {
             return;
         }
         let Some(call) = self.calls.active.clone() else {
+            // Keep the entrance run honest: a call that left
+            // retargets it closed, so the next call rises in
+            // again instead of inheriting a settled phase.
+            let _ = crate::anim::modal_phase(ctx, "call_overlay", false);
             return;
         };
+        // The stage rises in on the modal spring (the WA
+        // modal family's fade plus rise): the ground is
+        // opaque from the first frame so the conversation
+        // never flashes through, and the identity, sections
+        // and discs travel the last stretch together. A call
+        // that ends still leaves at once, like native; only
+        // the entrance is eased.
+        let enter_p = crate::anim::modal_phase(ctx, "call_overlay", true).unwrap_or(1.0);
         let t = self.shell.tokens;
         let mut action: Option<String> = None;
         let window = ctx.content_rect();
@@ -1653,12 +1692,20 @@ impl App {
                 let mut content = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(egui::Rect::from_min_size(
-                            egui::pos2(window.min.x + layout.col_x, window.min.y + layout.start_y),
+                            egui::pos2(
+                                window.min.x + layout.col_x,
+                                window.min.y
+                                    + layout.start_y
+                                    + (1.0 - enter_p) * crate::motion::MODAL_RISE_PX,
+                            ),
                             Vec2::new(layout.col_w, layout.content_h),
                         ))
                         .layout(egui::Layout::top_down(egui::Align::Center)),
                 );
                 let ui = &mut content;
+                if enter_p < 0.999 {
+                    ui.set_opacity(enter_p);
+                }
                 if layout.stage_on {
                     draw_call_stage(ui, self, &call, layout.stage_w, layout.stage_h);
                 }

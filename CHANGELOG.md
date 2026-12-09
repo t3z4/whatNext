@@ -8,6 +8,22 @@ versioning.
 
 ### Changed
 
++ Call stage, media viewer, document stage and the
+  generic settings dialogs get a directed polish pass:
+  the call stage rises in on the modal spring with a
+  halo seat for the avatar, the status in its own pill,
+  shadowed action discs that dip under a press, a soft
+  ringing ring on Accept and spring reaction discs; the
+  media viewer top bar and caption ride a translucent
+  stage band so they stay readable over bright photos,
+  with spring icon washes, a shadowed overflow menu and
+  a seek knob; the document stage card floats on the
+  modal shadow with an accent extension pill, and its
+  chrome, strip, caption pill and send disc answer the
+  pointer on springs with focus rings; the theme chooser
+  and keyboard shortcuts dialogs move onto the one
+  centered-dialog shell (tinted backdrop, dialog radius,
+  modal shadow, shared action row) and rise with it
 + Location picker is a wide landscape dialog: the
   OpenStreetMap map fills it (tiles darkened on the
   client in the dark scheme, attribution unchanged),
