@@ -354,7 +354,7 @@ pub(super) fn draw_call_row(
     let back_resp =
         ui.interact(back_rect, egui::Id::unique(("call_back", entry.id)), Sense::click());
     if back_resp.hovered() {
-        painter.circle_filled(back_rect.center(), 17.0, rgb(t.bg_panel_alt));
+        painter.circle_filled(back_rect.center(), 17.0, crate::theme::panel_step_fill(t));
     }
     if back_resp.has_focus() {
         painter.circle_stroke(back_rect.center(), 19.0, egui::Stroke::new(1.5, rgb(t.accent)));
@@ -1303,7 +1303,7 @@ impl App {
                                     painter.rect_filled(
                                         rect,
                                         CornerRadius::same(t.radius.micro),
-                                        rgb(t.bg_panel_alt),
+                                        crate::theme::panel_step_fill(t),
                                     );
                                 }
                                 let avatar_center = Pos2::new(rect.left() + 20.0, rect.center().y);
