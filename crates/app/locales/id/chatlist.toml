@@ -83,6 +83,8 @@
 "search.in_chat_hint" = "Cari di chat"
 "search.clear" = "Hapus pencarian"
 "search.no_results" = "Tidak ada hasil"
+"search.previous_match" = "Hasil sebelumnya"
+"search.next_match" = "Hasil berikutnya"
 "labels.title" = "Label"
 "labels.new" = "Label baru"
 "labels.edit" = "Edit label"

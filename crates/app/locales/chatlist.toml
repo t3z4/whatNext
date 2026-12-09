@@ -83,6 +83,8 @@
 "search.in_chat_hint" = "Search in chat"
 "search.clear" = "Clear search"
 "search.no_results" = "No results"
+"search.previous_match" = "Previous match"
+"search.next_match" = "Next match"
 "labels.title" = "Labels"
 "labels.new" = "New label"
 "labels.edit" = "Edit label"

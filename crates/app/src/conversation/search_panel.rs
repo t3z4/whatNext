@@ -117,15 +117,32 @@ impl App {
             .inner_margin(egui::Margin::symmetric(12, 8))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    self.draw_search_field(ui, t);
-                    ui.add_space(SP_2);
                     let label = match_label(
                         self.conversation.chat_search.current,
                         self.conversation.chat_search.matches.len(),
                         self.conversation.chat_search.query.trim().is_empty(),
                     );
+                    // The field takes what the count, the
+                    // arrows and the close button leave: the
+                    // reserve follows the label actually
+                    // shown, so the no-results line never
+                    // squeezes the arrows and an empty query
+                    // gives the field the whole strip.
+                    let label_w = label.as_deref().map_or(0.0, |label| {
+                        ui.painter()
+                            .layout_no_wrap(
+                                label.to_owned(),
+                                FontId::proportional(13.0),
+                                rgb(t.text_secondary),
+                            )
+                            .size()
+                            .x
+                    });
+                    let reserve = strip_reserve(label_w, label.is_some());
+                    self.draw_search_field(ui, t, reserve);
+                    ui.add_space(SP_2);
                     if let Some(label) = label {
-                        match_count_pill(ui, t, &label);
+                        match_count_label(ui, t, &label);
                         ui.add_space(SP_1);
                     }
                     let (cur, len) = (
@@ -264,12 +281,12 @@ impl App {
     /// the newer one: typing lands on the newest match, so
     /// Enter walking newer would be a dead key at the end
     /// it starts from.
-    fn draw_search_field(&mut self, ui: &mut egui::Ui, t: Tokens) {
+    fn draw_search_field(&mut self, ui: &mut egui::Ui, t: Tokens, reserve: f32) {
         let hint = crate::i18n::t("search.in_chat_hint");
         let has_query = !self.conversation.chat_search.query.is_empty();
         // Reserve the count, arrows and close button so the
         // field takes the rest of the strip.
-        let field_w = (ui.available_width() - 220.0).max(72.0);
+        let field_w = (ui.available_width() - reserve).max(72.0);
         let frame = egui::Frame::new()
             .fill(theme::glass_tint(t, t.bg_search))
             .corner_radius(20.0)
@@ -443,22 +460,26 @@ fn phrase_ranges(text: &str, query: &str) -> Vec<(usize, usize)> {
     ranges
 }
 
-/// The match count on its seat pill, so the match position
-/// reads as state at a glance beside the arrows that move
-/// it, not as loose text in the strip.
-fn match_count_pill(ui: &mut egui::Ui, t: Tokens, label: &str) {
+/// What the strip reserves beside the field: the gap, the
+/// count label when one shows, the two step arrows and the
+/// close button, each at the size it draws.
+fn strip_reserve(label_w: f32, has_label: bool) -> f32 {
+    let label = if has_label { label_w + SP_1 } else { 0.0 };
+    SP_2 + label + 32.0 + 32.0 + 32.0
+}
+
+/// The match count as plain secondary text beside the
+/// arrows that move it, the native strip anatomy: no seat
+/// pill of our own invention around it.
+fn match_count_label(ui: &mut egui::Ui, t: Tokens, label: &str) {
     let galley = ui.painter().layout_no_wrap(
         label.to_owned(),
         FontId::proportional(13.0),
         rgb(t.text_secondary),
     );
-    let (pill, _) = ui.allocate_exact_size(Vec2::new(galley.size().x + 20.0, 28.0), Sense::hover());
-    ui.painter().rect_filled(pill, CornerRadius::same(14), rgb(t.bg_panel_alt));
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(galley.size().x, 40.0), Sense::hover());
     ui.painter().galley(
-        egui::pos2(
-            pill.center().x - galley.size().x / 2.0,
-            pill.center().y - galley.size().y / 2.0,
-        ),
+        egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0),
         galley,
         rgb(t.text_secondary),
     );
@@ -481,7 +502,7 @@ fn search_step_buttons(
                 t,
                 crate::icons::Icon::ChevronUp,
                 32.0,
-                &crate::i18n::t("viewer.previous"),
+                &crate::i18n::t("search.previous_match"),
                 Some(if can_prev { t.text_primary } else { t.text_faint }),
             )
         })
@@ -496,7 +517,7 @@ fn search_step_buttons(
                 t,
                 crate::icons::Icon::ChevronDown,
                 32.0,
-                &crate::i18n::t("viewer.next"),
+                &crate::i18n::t("search.next_match"),
                 Some(if can_next { t.text_primary } else { t.text_faint }),
             )
         })
@@ -587,7 +608,7 @@ fn match_label(current: Option<usize>, len: usize, query_empty: bool) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use super::{enter_step, match_label, phrase_ranges, resolve_current, step_match};
+    use super::{enter_step, match_label, phrase_ranges, resolve_current, step_match, strip_reserve};
 
     #[test]
     fn stepping_clamps_at_both_ends() {
@@ -634,6 +655,23 @@ mod tests {
         assert_eq!(phrase_ranges("aaaa", "aa"), vec![(0, 2), (2, 4)], "non-overlapping");
         assert!(phrase_ranges("hello", "").is_empty(), "an empty term marks nothing");
         assert!(phrase_ranges("hello", "bye").is_empty());
+    }
+
+    #[test]
+    fn strip_reserve_follows_the_label_shown() {
+        assert!(
+            strip_reserve(0.0, false) < strip_reserve(30.0, true),
+            "a count label reserves its own width"
+        );
+        assert!(
+            strip_reserve(30.0, true) < strip_reserve(90.0, true),
+            "the wider no-results line reserves more than a short count"
+        );
+        assert_eq!(
+            strip_reserve(90.0, true) - strip_reserve(30.0, true),
+            60.0,
+            "the reserve grows by exactly the label growth"
+        );
     }
 
     #[test]

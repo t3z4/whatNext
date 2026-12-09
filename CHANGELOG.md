@@ -8,6 +8,9 @@ versioning.
 
 ### Changed
 
+- In-chat search shows its match count as plain text
+  beside the step arrows, and the field width follows
+  the count shown instead of a fixed reserve
 - In-chat search marks the matched term inside visible
   bubbles and captions while the search strip is open
 
