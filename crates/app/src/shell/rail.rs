@@ -143,9 +143,9 @@ impl App {
     fn rail_bug_center_entry(&mut self, ui: &mut egui::Ui, t: Tokens) {
         let dot = self.shell.bug_log.unseen_count() > 0;
         let label = crate::i18n::t("nav.bug_center");
-        let selected = self.shell.bug_center_open;
+        let selected = self.shell.bug_log.open;
         if rail_button(ui, crate::icons::Icon::BugReport, &label, selected, 0, dot, t) {
-            self.shell.bug_center_open = !self.shell.bug_center_open;
+            self.shell.bug_log.open = !self.shell.bug_log.open;
         }
     }
 

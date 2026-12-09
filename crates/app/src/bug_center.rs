@@ -108,6 +108,9 @@ pub(crate) struct BugEntry {
 #[derive(Debug, Default)]
 pub(crate) struct BugLog {
     pub entries: Vec<BugEntry>,
+    /// Whether the bug center popup is open over the
+    /// current screen (owner ruling: a popup, not a panel).
+    pub open: bool,
     /// The `created_at` of the last notice logged: the banner
     /// pass sees the same standing notice every frame, and this
     /// is what keeps it to one entry.
@@ -459,7 +462,7 @@ mod tests {
                 egui::Id::unique("bug_center_panel_test_root"),
                 egui::UiBuilder::new().max_rect(screen),
             );
-            app.shell.bug_center_open = true;
+            app.shell.bug_log.open = true;
             draw_bug_center_popup(app, &root.ctx().clone());
         });
         out.textures_delta.clear();
@@ -529,7 +532,7 @@ mod tests {
                     egui::Id::unique("bug_center_empty_test_root"),
                     egui::UiBuilder::new().max_rect(screen),
                 );
-                app.shell.bug_center_open = true;
+                app.shell.bug_log.open = true;
                 draw_bug_center_popup(&mut app, &root.ctx().clone());
             });
             out.textures_delta.clear();

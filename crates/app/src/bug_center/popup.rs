@@ -13,7 +13,7 @@ use crate::state::App;
 /// Backdrop click, Escape, or the close button dismisses it;
 /// the screen underneath never changes.
 pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
-    if !app.shell.bug_center_open {
+    if !app.shell.bug_log.open {
         return;
     }
     let t = app.tokens();
@@ -89,7 +89,7 @@ pub(crate) fn draw_bug_center_popup(app: &mut App, ctx: &egui::Context) {
         close = true;
     }
     if close {
-        app.shell.bug_center_open = false;
+        app.shell.bug_log.open = false;
     }
     if clear {
         app.shell.bug_log.clear();
