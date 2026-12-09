@@ -264,15 +264,7 @@ fn menu_item_text_row(ui: &mut egui::Ui, t: Tokens, label: &str, danger: bool) -
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
-    menu_focus_ring(
-        ui,
-        t,
-        egui::Rect::from_min_max(
-            egui::pos2(rect.left() + 6.0, rect.top()),
-            egui::pos2(rect.right() - 6.0, rect.bottom()),
-        ),
-        &resp,
-    );
+    menu_focus_ring(ui, t, rect, &resp);
     paint_row_label(
         ui,
         rect,
@@ -471,15 +463,7 @@ pub fn menu_item_stacked(
     };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, title);
-    menu_focus_ring(
-        ui,
-        t,
-        egui::Rect::from_min_max(
-            egui::pos2(rect.left() + 6.0, rect.top()),
-            egui::pos2(rect.right() - 6.0, rect.bottom()),
-        ),
-        &resp,
-    );
+    menu_focus_ring(ui, t, rect, &resp);
     let x = rect.left() + 16.0;
     match &desc_galley {
         None => {
@@ -518,15 +502,7 @@ fn menu_item_row(
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_ROW_H), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
-    menu_focus_ring(
-        ui,
-        t,
-        egui::Rect::from_min_max(
-            egui::pos2(rect.left() + 6.0, rect.top()),
-            egui::pos2(rect.right() - 6.0, rect.bottom()),
-        ),
-        &resp,
-    );
+    menu_focus_ring(ui, t, rect, &resp);
     if let Some((icon, color)) = icon {
         crate::icons::draw(
             ui.painter(),
@@ -582,15 +558,7 @@ fn menu_item_disc_row(
     let width = menu_row_width(ui, content_w, MENU_MAX_W);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, MENU_DISC_ROW_H), menu_sense(ui));
     menu_wash(ui, t, rect, &resp, label);
-    menu_focus_ring(
-        ui,
-        t,
-        egui::Rect::from_min_max(
-            egui::pos2(rect.left() + 6.0, rect.top()),
-            egui::pos2(rect.right() - 6.0, rect.bottom()),
-        ),
-        &resp,
-    );
+    menu_focus_ring(ui, t, rect, &resp);
     let hov = crate::anim::hover_factor(ui, ("menu_row", label), resp.hovered());
     let press =
         crate::anim::press_scale_factor(ui, ("menu_row", label), resp.is_pointer_button_down_on());
