@@ -22,7 +22,11 @@ impl QrMatrix {
         if x >= self.size || y >= self.size {
             return false;
         }
-        self.modules[y * self.size + x]
+        // The fields are public, so a matrix whose modules
+        // do not fill its stated size can exist; a missing
+        // module reads light like an out-of-range coordinate
+        // instead of panicking the painter.
+        self.modules.get(y * self.size + x).copied().unwrap_or(false)
     }
 }
 
@@ -54,6 +58,13 @@ mod tests {
         assert!(m.dark(0, m.size - 1));
         assert!(m.dark(3, 3), "finder core must be dark");
         assert!(!m.dark(m.size, 0), "out of range reads light");
+    }
+
+    #[test]
+    fn a_short_module_list_reads_light_instead_of_panicking() {
+        let m = QrMatrix { size: 21, modules: vec![true; 10] };
+        assert!(m.dark(0, 0), "present modules still read");
+        assert!(!m.dark(20, 20), "missing modules read light");
     }
 
     #[test]
